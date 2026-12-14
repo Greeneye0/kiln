@@ -693,7 +693,7 @@ Env make_env() {
         if (!type || !rd(type + E.type_hash, hashes, sizeof hashes) || hashes[0] != name) return 0;
         return hashes[1];
     };
-    e.game_text_support = &nc_registry_game_text_reason;  // 0.2.0-dev.33 F
+    e.game_text_support = &nc_registry_game_text_reason;  // 0.2.0-dev.33.3 F
     e.game_text_slot = &nc_registry_game_text_slot;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };
     e.level_guard = [](std::string* why) { return level_guard_set(true, why); };
@@ -1172,7 +1172,7 @@ void look_for_other_hooks(bool force) {
     runner().set_hook_lines(std::move(lines));
 }
 
-// 0.2.0-dev.33 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
+// 0.2.0-dev.33.3 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
 // record a text tag of its own on the client world; what this side cannot do is refused by name (each mod that gave a text) and
 // leaves the plan's texts. An unchanged set does nothing there, so the same start's handoff again (a world load) is free.
 void hand_game_texts(RegistryLive& in) {

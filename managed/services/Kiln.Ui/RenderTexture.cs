@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v6's render textures in C# (0.2.0-dev.32.14, native/core/abi/services/kiln_render.h): Render.CreateTexture,
-// RenderTexture and its captures of the game's picture; world captures (0.2.0-dev.33: the picture of the world before the
+// RenderTexture and its captures of the game's picture; world captures (0.2.0-dev.33.3: the picture of the world before the
 // game's HUD, docs/kiln/services/scene-textures-and-surfaces.md). The idea (a picture of the game's frame, shown on a plane in the
 // world) follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 namespace Kiln;

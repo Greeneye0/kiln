@@ -170,7 +170,7 @@ internal static unsafe class RenderNative
     // ---- render textures (v6, 0.2.0-dev.32.14) ----
     public const uint CaptureRepeat = 1, CaptureReadBack = 2, CaptureStop = 4;
     public const uint TexturePending = 1, TextureRepeating = 2, TextureCovered = 4, TexturePixels = 8;
-    // world captures (0.2.0-dev.33): KILN_RENDER_CAPTURE_WORLD, KILN_RENDER_TEXTURE_WORLD_CAPTURE
+    // world captures (0.2.0-dev.33.3): KILN_RENDER_CAPTURE_WORLD, KILN_RENDER_TEXTURE_WORLD_CAPTURE
     public const uint CaptureWorld = 8;
     public const uint TextureWorldCapture = 16;
 
@@ -284,7 +284,7 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<GpuFrames*, int> GetGpuFrames;
     }
 
-    // ---- scene surfaces (0.2.0-dev.33, appended at 312 without a version bump) ----
+    // ---- scene surfaces (0.2.0-dev.33.3, appended at 312 without a version bump) ----
     public const uint SurfaceHidden = 1;
 
     /// <summary>KilnRenderSurface (128 bytes).</summary>

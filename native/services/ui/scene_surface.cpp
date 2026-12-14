@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces (0.2.0-dev.33). The core (scene_surface_core.h) keeps the records and each frame's plan;
+// kiln.render's scene surfaces (0.2.0-dev.33.3). The core (scene_surface_core.h) keeps the records and each frame's plan;
 // this file draws them in the overlay's render pass, first (under world faces and every ImGui draw list): six vertices
 // a surface, no vertex buffer, alpha blended, no depth attachment. The texture is a render texture's picture through
 // the overlay's external texture set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui

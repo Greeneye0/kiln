@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// 0.2.0-dev.33 F: one game entry's own texts by its exact id (SetTexts(RegistryId, ...)): the IR opts in with "gameTexts": true
+// 0.2.0-dev.33.3 F: one game entry's own texts by its exact id (SetTexts(RegistryId, ...)): the IR opts in with "gameTexts": true
 // and an exact "select"; the pattern overload stays as before (no opt-in).
 using System.Linq;
 using System.Text.Json.Nodes;

@@ -305,7 +305,7 @@ template<class T> void tag_output(T set, uint32_t mode) {
 namespace captured_source {
 struct Gpu {
     VkFormat format; VkColorSpaceKHR colorspace; uint64_t ext;
-    bool world = false;  // a world capture's texture (0.2.0-dev.33): it samples the shown slot's external texture
+    bool world = false;  // a world capture's texture (0.2.0-dev.33.3): it samples the shown slot's external texture
     int shown = -1;
     struct Slot { uint64_t ext = 0; } slots[2];
     Gpu* held = nullptr;  // the presented record a world record replaced, shown until its first copy is published

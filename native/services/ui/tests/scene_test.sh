@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.render's scene surfaces (scene_surface_core.h, 0.2.0-dev.33): the request checks, the records and their ends, the
+# kiln.render's scene surfaces (scene_surface_core.h, 0.2.0-dev.33.3): the request checks, the records and their ends, the
 # frame plan and its clip-space corners, what a frame did, the capability rows; and the wiring the overlay's frame
 # depends on (vk.cpp's order, the shared depth test, the table). Host only, no game, GPU or Wine. World captures (Q8)
 # are render_texture_test.sh and faces_depth_gate_test.sh; their sigdb pattern is scene_capture_sigdb_test.py.

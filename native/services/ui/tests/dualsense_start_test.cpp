@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln#271 (0.2.0-dev.33): dualsense.cpp's start and scan loop on the host (extracted by tests/dualsense_test.sh) over the
+// kiln#271 (0.2.0-dev.33.3): dualsense.cpp's start and scan loop on the host (extracted by tests/dualsense_test.sh) over the
 // real Manager and a fake transport. Players without a wired DualSense and Wine/Proton players see no behaviour change:
 // under Wine the Windows HID route is refused before any library, thread or capability probe, and without a wired
 // DualSense the scan never asks XInput for occupancy (so the active controller and reconnect notices stay the game's

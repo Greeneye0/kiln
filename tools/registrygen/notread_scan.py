@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Static no-reader scan for regmap/notread.json (0.2.0-dev.33 J1): reads one game exe, never runs it.
+"""Static no-reader scan for regmap/notread.json (0.2.0-dev.33.3 J1): reads one game exe, never runs it.
 
 For each exe given, prints JSON with, per checked field, the member's offset from the exe's own reflection and the code
 sites that read it, so a row of regmap/notread.json names an exe only when its own scan agrees with the recorded evidence:

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v6 in C# (0.2.0-dev.32.14): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
-// unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells; world captures (0.2.0-dev.33).
+// unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells; world captures (0.2.0-dev.33.3).
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

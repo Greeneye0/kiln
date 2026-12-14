@@ -127,7 +127,7 @@ public sealed unsafe class PadRumbleTests : IDisposable
     {
         Assert.Equal(24, sizeof(UiNative.Rumble));
         Assert.Equal(16, (int)Marshal.OffsetOf<UiNative.Rumble>(nameof(UiNative.Rumble.DurationMs)));
-        Assert.Equal(40, sizeof(UiNative.RumbleState));  // 0.2.0-dev.33 appended backend and slot (kiln#271)
+        Assert.Equal(40, sizeof(UiNative.RumbleState));  // 0.2.0-dev.33.3 appended backend and slot (kiln#271)
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Sets)));
         Assert.Equal((int)UiNative.RumbleStateV1Size, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Backend)));
         Assert.Equal((int)UiNative.InputTouchSize, sizeof(UiNative.InputTable));

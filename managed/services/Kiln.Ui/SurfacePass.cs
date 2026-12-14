@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces in C# (0.2.0-dev.33): how a SceneSurface draws (SurfacePass), always with Kiln's stock
+// kiln.render's scene surfaces in C# (0.2.0-dev.33.3): how a SceneSurface draws (SurfacePass), always with Kiln's stock
 // pass (a mod's own surface program, render.surface_shader, is held: no public API names it yet).
 using System.Numerics;
 

@@ -71,7 +71,7 @@ internal sealed unsafe class UiInputFake : IKitFake
         if (_table == null)
         {
             var t = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));  // process lifetime
-            // the whole table (0.2.0-dev.33): the v1 functions, rumble slots that answer UNAVAILABLE (no motors here) and the
+            // the whole table (0.2.0-dev.33.3): the v1 functions, rumble slots that answer UNAVAILABLE (no motors here) and the
             // touchpad
             t->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
             t->SubscribeOwned = &SubscribeOwned;
@@ -427,7 +427,7 @@ internal sealed unsafe class UiInputFake : IKitFake
         return 0;
     }
 
-    // ---- the touchpad (0.2.0-dev.33): a wired DualSense the test plugged in (native/services/ui/dualsense.h) ----
+    // ---- the touchpad (0.2.0-dev.33.3): a wired DualSense the test plugged in (native/services/ui/dualsense.h) ----
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int TouchStatusOf(uint controller, UiNative.TouchStatus* out_)

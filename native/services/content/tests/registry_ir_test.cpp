@@ -660,7 +660,7 @@ int main() {
         bool game_refused = false;
         for (const Refusal& x : g.refused) game_refused |= x.reason.find("is a game entry") != std::string::npos;
         CHECK(game_refused && g.definitions.at({"items", "a:lance"}).texts.at("name").at("en") == "Frost Lance", "a game entry's texts are refused, whole");
-        // 0.2.0-dev.33 F: "gameTexts" opts a texts edit in to ONE game entry by its exact id: its own texts (Result::game_texts), never
+        // 0.2.0-dev.33.3 F: "gameTexts" opts a texts edit in to ONE game entry by its exact id: its own texts (Result::game_texts), never
         // the shared tag's; a second game entry is untouched; a later mod's text of the same slot and language overrides (a line names
         // both), its other languages add; a mod's own entry takes it as a plain texts edit
         {

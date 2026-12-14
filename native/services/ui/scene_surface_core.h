@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces (0.2.0-dev.33; scene_surface.cpp, kiln_render.h "scene surfaces"): the pure part. The
+// kiln.render's scene surfaces (0.2.0-dev.33.3; scene_surface.cpp, kiln_render.h "scene surfaces"): the pure part. The
 // records (create, replace, release, the owner's and the world's end), the checks of a request, and each overlay frame's
 // plan: which surfaces draw, their corners in clip space (world faces' math: faces_core.h view_of / to_clip), whether
 // they are tested against the scene depth, and why the others are not drawn. No Vulkan call, no game memory.

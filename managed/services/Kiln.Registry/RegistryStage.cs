@@ -312,7 +312,7 @@ public sealed class RegistryStage
         if (!Writable(_target)) return;
         Record(edit);
     }
-    // 0.2.0-dev.33 F: the shown texts of ONE entry by its exact id, opting in to a game entry ("gameTexts": true, ir.cpp)
+    // 0.2.0-dev.33.3 F: the shown texts of ONE entry by its exact id, opting in to a game entry ("gameTexts": true, ir.cpp)
     internal void SetTexts(string registry, RegistryId id, RegistryTexts texts)
     {
         if (id.Value is null) throw new ArgumentException("give an entry's id (RegistryId.Game(\"<name>\") or \"<mod>:<name>\")", nameof(id));

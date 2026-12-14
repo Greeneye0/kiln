@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
         // fuel.burnTime's worldLoad; items.comfort applies now since its reader was traced, 31.x)
         CHECK(map::check_routing(m).empty());
     }
-    // ---- 0.2.0-dev.33 J1: regmap/notread.json, exact rows of exes with evidence, never a pattern
+    // ---- 0.2.0-dev.33.3 J1: regmap/notread.json, exact rows of exes with evidence, never a pattern
     {
         const std::string exe(64, 'a');
         std::vector<std::string> errs;

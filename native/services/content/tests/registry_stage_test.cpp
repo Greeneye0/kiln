@@ -176,7 +176,7 @@ void registry_caps(const std::string& dir) {
     expect(incomplete, "registry.balance", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
     expect(incomplete, "registry.balance.levelCap", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
 
-    // 0.2.0-dev.33 J1: regmap/notread.json's structured per-build evidence makes an unproven field not-applicable; nothing
+    // 0.2.0-dev.33.3 J1: regmap/notread.json's structured per-build evidence makes an unproven field not-applicable; nothing
     // else does. The committed list names this fixture's server exe for items.fuel.burnTime and movement.slide.*.
     check(rm_has_not_read(dir, "server", kExe, "items.fuel.burnTime") && rm_has_not_read(dir, "client", kClientExe, "movement.slide.lateralAcceleration") &&
               !rm_has_not_read(dir, "server", kExe, "perks.damage.healing"),
@@ -249,7 +249,7 @@ void registry_caps(const std::string& dir) {
     expect(run("server", kExe, all_movement(true)), "registry.movement", KILN_CAP_REASON_NOT_APPLICABLE, "never read on this build");
     expect(run("server", kExe, all_movement(false)), "registry.movement", KILN_CAP_REASON_SYMBOL_MISSING, "never read on this build");
 
-    // 0.2.0-dev.33 F: registry.<registry>.game_texts, one row per registry whose entries take texts, as kiln.content answers
+    // 0.2.0-dev.33.3 F: registry.<registry>.game_texts, one row per registry whose entries take texts, as kiln.content answers
     {
         Rows rows;
         stage::Env e;
@@ -4667,7 +4667,7 @@ void plan_cache_round_trip(const std::string& dir) {
     line = !p.result.lines.empty();
     check(element && added && line && !p.old.empty() && !p.places.empty(), "element rows with their spec, entry adds, lines, old rows, places: " +
                                                                               j["plan"].dump().substr(0, 600));
-    // 0.2.0-dev.33 F: a game entry's own texts come back with their writers
+    // 0.2.0-dev.33.3 F: a game entry's own texts come back with their writers
     const auto gt = p.result.game_texts.find({"items", "game:plank"});
     check(gt != p.result.game_texts.end() && gt->second.texts.at("name").at("de") == "Brett" && gt->second.by.at("name").at("en") == "bigmod" &&
               gt->second.mods == std::vector<std::string>({"bigmod"}),

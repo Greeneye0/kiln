@@ -3,7 +3,7 @@
 // (native/core/abi/services/kiln_ui_input.h rumble_play .. game_rumble). Enshrouded on PC never sets the motors itself
 // (docs/re/pad-rumble.md); Kiln drives them through the XInput library the game polls. The player's "Controller rumble"
 // setting (LookSettings.Rumble) turns the game's own vibration sounds into rumble (Kiln.Audio GameRumble). Since
-// 0.2.0-dev.33 (kiln#271) a wired DualSense, which the game reads through DirectInput, is a controller slot of its own:
+// 0.2.0-dev.33.3 (kiln#271) a wired DualSense, which the game reads through DirectInput, is a controller slot of its own:
 // Kiln sets its motors over USB HID (native/services/ui/dualsense.h); PadRumbleState.Backend says which way a slot goes.
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -222,7 +222,7 @@ public static unsafe class PadRumble
         s.Size = (uint)sizeof(UiNative.RumbleState);
         var rc = UiNative.Input->RumbleStateFn((uint)controller, &s);
         if (rc != UiNative.Ok && rc != UiNative.Unavailable) return Unavailable(controller, NoRumbleHere);
-        // UNAVAILABLE still fills it. A Kiln before 0.2.0-dev.33 has XInput only and leaves Backend and Slot 0.
+        // UNAVAILABLE still fills it. A Kiln before 0.2.0-dev.33.3 has XInput only and leaves Backend and Slot 0.
         PadBackend backend;
         string reason;
         if (UiNative.Input->Header.Size < UiNative.InputTouchSize)

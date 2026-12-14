@@ -174,7 +174,7 @@ static void test_resolve() {
     CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.cost_slot == -1 && L.cost_item == -1);
     g_context->fields = ctx_fields;
     CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.cost_slot == 8 + 0x1C);
-    // ask S (0.2.0-dev.33): the ammunition is ActorInput.triggerContext.usedAmmunition, optional as the cost item
+    // ask S (0.2.0-dev.33.3): the ammunition is ActorInput.triggerContext.usedAmmunition, optional as the cost item
     CHECK(L.ammo_slot == 8 + 0x44 && L.ammo_item == 8 + 0x44 + 8);
     g_context->fields.erase(g_context->fields.begin() + 4);
     CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.ammo_slot == -1 && L.ammo_item == -1 &&

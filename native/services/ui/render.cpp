@@ -390,7 +390,7 @@ const KilnRenderApi kTable = {
     &kui::faces::create, &kui::faces::set, &kui::faces::options, &kui::faces::info, &kui::faces::release, &kui::faces::clear,
     &kui::faces::status,
     &kui::gpu_frames::query,  // v8 (0.2.0-dev.32.17): the GPU frame clock (gpu_frames.cpp)
-    // 0.2.0-dev.33, appended without a version bump: scene surfaces (scene_surface.cpp)
+    // 0.2.0-dev.33.3, appended without a version bump: scene surfaces (scene_surface.cpp)
     &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
 };
 static_assert(sizeof(kTable) == 352 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312,

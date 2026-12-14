@@ -235,7 +235,7 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
     };
     doc["added"] = entries(r.added, true);
     doc["removed"] = entries(r.removed, false);
-    // 0.2.0-dev.33 F: game entries' own texts ("gameTexts"), who shows each and every mod that gave one; left out when none
+    // 0.2.0-dev.33.3 F: game entries' own texts ("gameTexts"), who shows each and every mod that gave one; left out when none
     if (!r.game_texts.empty()) {
         json g = json::array();
         for (const auto& [ref, t] : r.game_texts) {

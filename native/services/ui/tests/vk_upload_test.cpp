@@ -77,7 +77,7 @@ void device_gone(VkDevice) {}
 void after_present() {}
 } // namespace kui::rtex
 
-namespace kui::scene {  // scene surfaces (0.2.0-dev.33): none in this harness (draw, hk_present, hk_destroy_device call them)
+namespace kui::scene {  // scene surfaces (0.2.0-dev.33.3): none in this harness (draw, hk_present, hk_destroy_device call them)
 bool due() { return false; }
 bool plan(const kui::faces::Frame&) { return false; }
 bool prepare(const kui::faces::Frame&) { return false; }

@@ -1352,7 +1352,7 @@ void json_file() {
     CHECK(get("z.conflict").reason == KILN_CAP_REASON_CONFLICT && get("z.conflict").state == U &&
               rep(o, "z.conflict2", U, KILN_CAP_REASON_UNKNOWN, "x") == KILN_ERR_INVALID_ARGUMENT,
           "caps: a conflict row is stored with its reason; unknown (10) is still refused");
-    // 0.2.0-dev.33 J1: a field the game provably never reads on this build, appended after conflict (11)
+    // 0.2.0-dev.33.3 J1: a field the game provably never reads on this build, appended after conflict (11)
     CHECK(row("z.unread")["reason"] == "not-applicable" && row("z.unread")["state"] == "unavailable" &&
               row("z.unread")["reasonText"] == "no reader of movement.slide.lateralAcceleration on this build" &&
               KILN_CAP_REASON_NOT_APPLICABLE == 12 && KILN_CAP_REASON_CONFLICT == 11,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kiln#271 (0.2.0-dev.33): the focused host driver of kiln.ui.input's controller backends: the wired DualSense
+# kiln#271 (0.2.0-dev.33.3): the focused host driver of kiln.ui.input's controller backends: the wired DualSense
 # (dualsense.h: devices, reports, slots, the touch feed, the manager over a fake HID transport, kiln_ui_input.h's layout)
 # and the two fixtures it builds on: rumble_mix.h's effects and motors (kiln#251) and pad_slots.h's polls (kiln#123).
 # No Windows, no controller. Usage: bash native/services/ui/tests/dualsense_test.sh

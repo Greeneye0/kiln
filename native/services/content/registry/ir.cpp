@@ -633,7 +633,7 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     if (!reg) return *err = "no registry \"" + out->registry + "\"", false;
     for (const char* k : {"exclusive", "yield", "gameTexts"})
         if (e.contains(k) && !e[k].is_boolean()) return *err = std::string("\"") + k + "\" is true or false", false;
-    // 0.2.0-dev.33 F: "gameTexts" belongs to an alter or final edit of texts alone (checked where that edit is read)
+    // 0.2.0-dev.33.3 F: "gameTexts" belongs to an alter or final edit of texts alone (checked where that edit is read)
     if (e.contains("gameTexts") && !(e.contains("name") || e.contains("description")))
         return *err = "\"gameTexts\" opts a texts edit (\"name\", \"description\") in to one game entry; this edit gives no text", false;
     if (e.contains("gameTexts") && (e.contains("raw") || e.contains("entry")))
@@ -1346,7 +1346,7 @@ json batch_json(const Batch& b) {
             o["select"] = selector_json(e.select);
         } else if (!e.texts.empty()) {  // 32.37 lane G: an entry's shown texts
             o["select"] = selector_json(e.select);
-            if (e.game_texts) o["gameTexts"] = true;  // 0.2.0-dev.33 F
+            if (e.game_texts) o["gameTexts"] = true;  // 0.2.0-dev.33.3 F
             for (const auto& [slot, t] : e.texts) o[slot] = text_set_json(t);
         } else if (e.map_key) {  // dev.32 R2d: a raw map's key, its op as written
             o["select"] = selector_json(e.select);

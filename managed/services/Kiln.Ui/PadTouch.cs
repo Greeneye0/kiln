@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A wired DualSense's touchpad for client mods (0.2.0-dev.33, kiln#271): PadInput.Touchpad reads kiln.ui.input's
+// A wired DualSense's touchpad for client mods (0.2.0-dev.33.3, kiln#271): PadInput.Touchpad reads kiln.ui.input's
 // touch_status, PadInput.OnTouchpad hands its touch_read samples (native/core/abi/services/kiln_ui_input.h,
 // native/services/ui/dualsense.h) to the subscribers in order, once per game UI frame on the game's UI thread. What the
 // controller's report is known to carry is what a sample has: the click and the first contact's X. Y and a second

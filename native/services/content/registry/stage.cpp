@@ -45,7 +45,7 @@ const char* applies_word(Applies a) { return a == Applies::Now ? "now" : a == Ap
 static_assert(std::size(gen::kRegistries) + std::size(gen::kFields) < KILN_CAP_OWNER_MAX);
 
 // In increasing order of registry coverage. A registry is available if any of its fields is verified here.
-// NotRead (0.2.0-dev.33 J1): an unproven field the running exe provably never reads (regmap/notread.json); it stands
+// NotRead (0.2.0-dev.33.3 J1): an unproven field the running exe provably never reads (regmap/notread.json); it stands
 // outside the order: a registry rolls up to it only when every field on this side is one.
 enum class CapCoverage { WrongSide, Unmapped, Unverified, Verified, NotRead };
 
@@ -1535,7 +1535,7 @@ struct Runner::Impl {
                     "GameStart only; " + (available ? std::string("entry backend ready") : reason));
             }
         }
-        // 0.2.0-dev.33 F: one game entry's own name and description ("gameTexts" by exact id), per registry whose entries take texts
+        // 0.2.0-dev.33.3 F: one game entry's own name and description ("gameTexts" by exact id), per registry whose entries take texts
         if (env.game_text_support) for (const auto& [name, spec] : schema.registries) {
             if (spec.texts.empty() || declared::is_declared_name(name)) continue;
             std::string why;
@@ -3306,7 +3306,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 if (!local) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
             } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
-            // 0.2.0-dev.33 F: a shared stock item text joins as items.game_texts (below). A refusal of it here can be this
+            // 0.2.0-dev.33.3 F: a shared stock item text joins as items.game_texts (below). A refusal of it here can be this
             // side's alone (a client's text hooks or language selector, a peer's build proof): the other peer keeps the row.
             else if (!local && x.registry == "items" && x.field == "game_texts")
                 not_compared = "mod " + x.mod + "'s own texts of items " + x.id + " were refused on this game";

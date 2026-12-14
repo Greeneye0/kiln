@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces (0.2.0-dev.33; kiln_render.h "scene surfaces"): scene_surface.cpp (the records' glue, the
+// kiln.render's scene surfaces (0.2.0-dev.33.3; kiln_render.h "scene surfaces"): scene_surface.cpp (the records' glue, the
 // overlay's draw, the GPU objects). The pure parts are scene_surface_core.h.
 #pragma once
 #ifndef VK_NO_PROTOTYPES

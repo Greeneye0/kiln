@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces in C# (0.2.0-dev.33, native/core/abi/services/kiln_render.h "scene surfaces"):
+// kiln.render's scene surfaces in C# (0.2.0-dev.33.3, native/core/abi/services/kiln_render.h "scene surfaces"):
 // Render.DrawSurface, SurfaceDraw, SceneSurface and Render.OverrideSurface. A render texture's picture on a flat surface in
 // the world, drawn by Kiln's overlay and tested against the game's scene depth (the copy world faces read). Overrides are
 // applied here, in registration order, before a pass reaches the native side: no managed code runs in the overlay's frame.

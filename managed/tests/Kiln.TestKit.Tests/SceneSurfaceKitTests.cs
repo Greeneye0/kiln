@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// World captures (RenderTexture.CaptureWorld) and scene surfaces (Render.DrawSurface / OverrideSurface), 0.2.0-dev.33, as
+// World captures (RenderTexture.CaptureWorld) and scene surfaces (Render.DrawSurface / OverrideSurface), 0.2.0-dev.33.3, as
 // a mod sees them under the kit: the kit's kiln.render has no render textures and no scene surfaces, so a capture refuses
 // with the texture's reason and every draw is Unavailable and says why, bad values are still refused up front, and
 // overrides still compose into EffectivePass.

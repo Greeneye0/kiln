@@ -1245,7 +1245,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (reinterpret_cast<HWND>(l) != h) g_capture_buttons = 0;
             break;
         case WM_DEVICECHANGE:
-            dualsense_devices_changed();  // 0.2.0-dev.33: a wired DualSense may have come or gone (the game sees it too)
+            dualsense_devices_changed();  // 0.2.0-dev.33.3: a wired DualSense may have come or gone (the game sees it too)
             break;
         case WM_NCDESTROY:
             release_mouse_capture(h);

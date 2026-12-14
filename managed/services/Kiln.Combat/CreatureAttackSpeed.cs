@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.CreatureAttackSpeed (Kiln 0.2.0-dev.33) controls a creature's arsenal attacks.
+// Kiln.CreatureAttackSpeed (Kiln 0.2.0-dev.33.3) controls a creature's arsenal attacks.
 // The state and native table are CreatureAttackSpeedState.cs and CreatureAttackSpeedNative.cs.
 // See docs/kiln/services/creature-attack-speed.md.
 namespace Kiln;

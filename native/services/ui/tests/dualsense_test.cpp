@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln#271 (0.2.0-dev.33): kiln.ui.input's wired DualSense backend (dualsense.h) on the host with a fake HID transport:
+// kiln#271 (0.2.0-dev.33.3): kiln.ui.input's wired DualSense backend (dualsense.h) on the host with a fake HID transport:
 // which devices are opened (only wired DualSense / DualSense Edge gamepad collections; Bluetooth, other Sony controllers
 // and other vendors never), the rumble report's bytes, the input report's touch bytes (click, first contact's active bit
 // and X; no Y, no second contact), slot assignment (path order, XInput first, sticky, moves, Steam Input), the touch

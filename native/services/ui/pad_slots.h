@@ -43,7 +43,7 @@ inline bool idle(const PadState& s) {
 class PadSlots {
 public:
     /** One poll of `user` (0..3; others are ignored). True when it moved: it changed to something other than idle (the
-     *  player is using it; input.cpp's active controller for rumble, 0.2.0-dev.33). */
+     *  player is using it; input.cpp's active controller for rumble, 0.2.0-dev.33.3). */
     bool update(unsigned user, const PadState& raw) {
         if (user >= 4) return false;
         const PadState s = settle(raw);

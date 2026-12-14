@@ -1,6 +1,6 @@
 # Ranged and caster villagers: the enemy brain's class and distance band, and the bow shot on a villager
 
-Evidence for ask S (0.2.0-dev.33): `VillagerFightRange` (Kiln.Creatures `VillagerRangedStyle.cs`, `VillagerRangedGame.cs`),
+Evidence for ask S (0.2.0-dev.33.3): `VillagerFightRange` (Kiln.Creatures `VillagerRangedStyle.cs`, `VillagerRangedGame.cs`),
 `VillagerAttacks.Choose` (`VillagerAttackChoice.cs`, `VillagerAttackChoices.cs`), `SequenceOptions.UsedItem/Ammunition`
 (Kiln.Abilities `SequenceUsedItems.cs`, kiln.abilities `sequence_play_used`) and `SequenceCostEvent`
 (`SequenceUsageCost.cs`). Builds: server 27235125, client 27234833. Tags: **[static]** read from the binaries, **[data]**

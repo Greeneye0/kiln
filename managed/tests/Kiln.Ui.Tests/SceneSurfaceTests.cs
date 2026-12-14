@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces in C# (0.2.0-dev.33): SurfaceDraw over a fake kiln.render table, the ABI's layouts, the
+// kiln.render's scene surfaces in C# (0.2.0-dev.33.3): SurfaceDraw over a fake kiln.render table, the ABI's layouts, the
 // values refused before the native call, no public API for the held parts, overrides in order (re-submitted with replaces), faulty
 // overrides, re-entrancy, an older kiln.render, each tail degrading on its own, the owner's unload, display names.
 using System.Numerics;
@@ -370,7 +370,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     public void AnOlderKilnRenderGivesAnUnavailableDraw()
     {
         var h = &_table->Base.Base.Base.Base.Base.Base.Base.Header;
-        (h->Size, h->Version) = (312, 9);  // v9 before 0.2.0-dev.33: no scene surfaces
+        (h->Size, h->Version) = (312, 9);  // v9 before 0.2.0-dev.33.3: no scene surfaces
         RenderNative.ResetForTests();
         Assert.False(RenderNative.HasSurfaces);
         using var texture = Render.CreateTexture(8, 8);
@@ -378,7 +378,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         Assert.Equal("probe", d.DisplayName);
         Assert.Equal(SurfaceDrawState.Unavailable, d.State);
         Assert.Equal(SurfaceDrawReason.NoBackend, d.Reason);
-        Assert.Contains("older than 0.2.0-dev.33", d.Detail);
+        Assert.Contains("older than 0.2.0-dev.33.3", d.Detail);
         Assert.Equal(SurfaceDrawReason.NoBackend, d.Update(Wall(texture), SurfacePass.Default));
         Assert.Equal(0, _created);
         Assert.Null(Render.SurfaceStats);

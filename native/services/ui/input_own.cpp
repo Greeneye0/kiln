@@ -355,7 +355,7 @@ uint32_t KILN_CALL t_rumble_stop_owner(KilnOwner o) { return rumble_stop_owner(o
 KilnResult KILN_CALL t_rumble_state(uint32_t controller, KilnUiRumbleState* out) { return rumble_state(controller, out); }
 KilnResult KILN_CALL t_set_game_rumble(uint32_t on, float strength) { return rumble_set_game(on, strength); }
 uint32_t KILN_CALL t_game_rumble(float* strength) { return rumble_game(strength); }
-// kiln#271 (0.2.0-dev.33): the wired DualSense's touchpad (dualsense.cpp)
+// kiln#271 (0.2.0-dev.33.3): the wired DualSense's touchpad (dualsense.cpp)
 KilnResult KILN_CALL t_touch_status(uint32_t controller, KilnUiTouchStatus* out) { return dualsense_touch_status(controller, out); }
 KilnResult KILN_CALL t_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written) {
     return dualsense_touch_read(after, out, item_size, cap, written);

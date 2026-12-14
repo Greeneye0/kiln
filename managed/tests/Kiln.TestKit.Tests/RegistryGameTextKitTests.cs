@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Kiln.TestKit.Tests;
 
-// 0.2.0-dev.33 F through the public TestKit: a mod's OnRegistry gives one game entry its own texts; the recorded IR opts in
+// 0.2.0-dev.33.3 F through the public TestKit: a mod's OnRegistry gives one game entry its own texts; the recorded IR opts in
 // with "gameTexts" and the exact id, and nothing claims the native back-end.
 public sealed class RegistryGameTextKitTests
 {

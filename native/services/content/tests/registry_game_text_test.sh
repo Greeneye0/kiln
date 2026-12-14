@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # kiln.content: a game entry's own texts (registry_game_text_test.cpp: nc_registry_game_texts and the client world's sync over
-# newcontent.cpp's loca hook, a fake item registry, reflection and content store; 0.2.0-dev.33 F), on the host.
+# newcontent.cpp's loca hook, a fake item registry, reflection and content store; 0.2.0-dev.33.3 F), on the host.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"

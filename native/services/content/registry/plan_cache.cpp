@@ -406,7 +406,7 @@ json result_json(const Result& r) {
     }
     json out = {{"fields", fields}, {"lines", lines}, {"refused", refusals_json(r.refused)}, {"added", added}, {"removed", removed},
                 {"definitions", defs}, {"removals", rems}};
-    if (!r.game_texts.empty()) {  // 0.2.0-dev.33 F: game entries' own texts; left out when none (a plan without them is as before)
+    if (!r.game_texts.empty()) {  // 0.2.0-dev.33.3 F: game entries' own texts; left out when none (a plan without them is as before)
         json gt = json::array();
         for (const auto& [ref, t] : r.game_texts) gt.push_back({{"ref", entry_ref_json(ref)}, {"texts", t.texts}, {"by", t.by}, {"mods", t.mods}});
         out["gameTexts"] = std::move(gt);
@@ -463,7 +463,7 @@ Result result_from(const json& j, const Schema& schema) {
         }
         if (!r.definitions.emplace(entry_ref_from(at(d, "ref")), std::move(def)).second) bad("an entry defined twice");
     }
-    if (j.contains("gameTexts")) {  // 0.2.0-dev.33 F
+    if (j.contains("gameTexts")) {  // 0.2.0-dev.33.3 F
         for (const json& g : arr(j, "gameTexts")) {
             GameTexts t;
             const json& texts = at(g, "texts");

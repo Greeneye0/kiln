@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces, the pure core (scene_surface_core.h, 0.2.0-dev.33): the request checks, the records
+// kiln.render's scene surfaces, the pure core (scene_surface_core.h, 0.2.0-dev.33.3): the request checks, the records
 // (create, replace, release, clear, the owner's and the world's end, refusals), each frame's plan (order, hidden, no
 // camera, no depth, out of view, the clip-space corners), what a frame did (why_not, tested, frame), the capability rows.
 // Linux host only: no game, GPU or Wine.

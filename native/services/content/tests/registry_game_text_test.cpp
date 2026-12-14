@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.content: a game entry's own texts (registry "gameTexts", 0.2.0-dev.33 F; newcontent.cpp "game entries' own texts"), on the
+// kiln.content: a game entry's own texts (registry "gameTexts", 0.2.0-dev.33.3 F; newcontent.cpp "game entries' own texts"), on the
 // host: nc_registry_game_texts and the client world's sync over newcontent.cpp's own loca hook (text_test.cpp's fake game
 // lookup and LocaPool), a fake item registry (the engine's HashMap), fake reflection (lateref_test.cpp's layouts) and a fake
 // content store (hosted server flush/reset must never write client tags) and a thread-checking batch writer.

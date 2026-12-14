@@ -292,7 +292,7 @@ internal static unsafe class UiNative
     // kiln_ui_input.h's rumble numbers
     public const uint PadActive = 0xFFFFFFFFu, RumbleFade = 1;
 
-    // kiln_ui_input.h's controller backends and slots (0.2.0-dev.33)
+    // kiln_ui_input.h's controller backends and slots (0.2.0-dev.33.3)
     public const uint PadBackendNone = 0, PadBackendXInput = 1, PadBackendDualSenseUsb = 2;
     public const uint PadSlotAbsent = 0, PadSlotReady = 1, PadSlotOccupied = 2, PadSlotUnsupported = 3, PadSlotBluetooth = 4,
         PadSlotDisconnected = 5;
