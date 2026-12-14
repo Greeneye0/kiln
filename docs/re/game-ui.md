@@ -676,16 +676,24 @@ tooltip) rests on.
 - **The record.** `ui/ViewFill` (`0x2b2ee0`) fills an item's view: its power is `ui/DetailPower(dmgMod xmm0, speedMod xmm1,
   level r8d, balancing r9)` (`0xe98800`, 32-bit result in eax) stored at `view + 0x28` (`ui/view.damage`, u32). The detail's
   caller (`0xc1c330`) hands `ui/ItemDetail` (`0xc1cb80`) a copy of that record made for the call, so a write into it lasts
-  that call only.
+  that call only: it copies the record's 0x198 bytes into its own frame (`rbp - 0x80`) and passes that, and it is
+  `ui/ItemDetail`'s only caller (no other call, jump, `lea` or pointer to it in the image; checked in review).
 - **The stats block** `0xc07f30` draws every number. The full view calls it at `0xc1db5e`, inside the window
   `ui/DetailStatsBlockCall` (`0xc1db49`) .. `ui/DetailAfterStats` (`0xc1db63`); a compact hover popup (compact 2: a chest's or
   another container's slot) calls it at `0xc1d821`, outside that window.
 - **The main number is an upgrade widget.** `ui/StatValueDraw` `0xc3b5f0(label {loca, compare}, value)` draws `value` alone
   when it equals `compare`, and `compare`, an arrow, then `value` when they differ (the upgrade preview). The main damage's
-  compare is the record's damage. Kiln until 0.2.0-dev.33.2 scaled only the drawn value (inside the window above), so the
-  widget drew "base > scaled" (Pawz: "Damage 314.6 > 2291.7"), the breakdown and the perk rows (built from the record and
-  from `ui/DetailPower`, never through that value) stayed the type's, and a chest's popup, drawn outside the window, showed
-  nothing scaled.
+  compare is built from the record's damage: `0xd72c70` stores the per-kind entries of `0xb219a0(record, offset 0)` plus
+  the perk shares (`0xd59350`) at the stats model's `+0x14`; the stats block draws the same sum at the view's upgrade
+  offset (`+0x7d0`), so the two are equal outside an upgrade preview. Kiln until 0.2.0-dev.33.2 scaled only the drawn
+  value (inside the window above), so the widget drew "base > scaled" (Pawz: "Damage 314.6 > 2291.7"), the breakdown and
+  the perk rows (built from the record and from `ui/DetailPower`, never through that value) stayed the type's, and a
+  chest's popup, drawn outside the window, showed nothing scaled.
+- **Each kind's main number.** The stats model's kind (`+9`, set by `0xd72c70`): 1 and 2 (weapons) draw the damage through
+  `ui/StatValueDraw` (`0xc081e2`); 3 (armour, item types 0xd..0x11) draws its armour from `0xb52d30` (the armour adds,
+  no compare widget); 4 (a shield, type 0x12) draws block (`0xe98860`) and parry (`0xe98980`) through
+  `ui/StatValueDraw` (`0xb964a0`). So 0.2.0-dev.33.2's drawn-number scaling multiplied a shield's block and parry (the
+  server's `SetArmor` and `SetPower` scale neither) and never reached armour.
 - **Where the numbers come from.** A static call graph from `ui/ItemDetail` (depth 8) reaches `ui/DetailPower` only through
   `ui/DetailStatsBuild` `0xb24d60` (the stats rows: each row's power at its level, the upgrade preview, and the perk
   descriptions `0xb3f2b0`, which multiply a row's power by the perk's share through `0xeafd80`: the "+24.2 … 10% of base

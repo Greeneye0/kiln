@@ -1763,7 +1763,10 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   breakdown by damage type and the perk rows' shares, as the server scales them; block, parry, crit chance and flat stats
   stay the game's. That is for an item in the player's own inventory or the open container, in the full view and in the
   container's small popup alike: the items whose server entity a detail view proves (GitHub issue 249); another player's
-  gear shows the type's numbers. A piece's armour is rounded once over its base and perks, as the server rounds it. A Kiln client adds that tooltip
+  gear shows the type's numbers. A piece's armour is rounded once over its base and perks, as the server rounds it. The
+  tooltip shows one multiplier per item: a weapon's or ammunition's power multiplier, any other item's armour
+  multiplier, and it scales both the item's power and its armour by it, so the rare armour row of a weapon follows the
+  weapon's power multiplier and the rare damage row of other gear its armour multiplier. A Kiln client adds that tooltip
   provider (an instance provider, `Ui.Tooltip.AddInstanceValues`: it needs the item's entity, which brings in the slot
   capture) at the first screen change after a kept value reached its game, so a player whose server keeps none pays nothing
   for it, and a tooltip mod that reads only the item's type never brings the capture in. The level and the durability bar come from the game's own replicated components: every client should show them;
