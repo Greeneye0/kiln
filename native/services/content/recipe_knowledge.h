@@ -27,7 +27,8 @@
 namespace kiln::recipe_knowledge {
 
 constexpr int kFormat = 1;
-// At most this many ids are read from one mod's file, or written to it (a damaged or hostile file stays bounded).
+// At most this many ids are read from each list of one mod's file, and written to the whole file (recipes and items
+// together: a damaged or hostile file stays bounded).
 constexpr size_t kMaxPerMod = 65536;
 // At most this many bytes are read from one file: kMaxPerMod ids as serialize writes them are about 1.2 MB.
 constexpr size_t kMaxFileBytes = 2u << 20;

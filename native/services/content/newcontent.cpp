@@ -1932,12 +1932,14 @@ void flush_recipe_record() {
             if (!fresh) {
                 ok = true;
             } else {
-                // this process's ids first, then what earlier starts wrote, at most kMaxPerMod (the reader's bound) of each list
+                // this process's ids first, then what earlier starts wrote, at most kMaxPerMod (the reader's bound) in all: the
+                // recipes first, the items in the room left. Two full lists would pass kMaxFileBytes, and no reader (an older
+                // Kiln's neither) would take the file, its recipes included
                 std::set<uint32_t> all, all_items;
                 for (const uint32_t id : ids.recipes) if (all.size() < rk::kMaxPerMod) all.insert(id);
                 for (const uint32_t id : had) if (all.size() < rk::kMaxPerMod) all.insert(id);
-                for (const uint32_t id : ids.items) if (all_items.size() < rk::kMaxPerMod) all_items.insert(id);
-                for (const uint32_t id : had_items) if (all_items.size() < rk::kMaxPerMod) all_items.insert(id);
+                for (const uint32_t id : ids.items) if (all.size() + all_items.size() < rk::kMaxPerMod) all_items.insert(id);
+                for (const uint32_t id : had_items) if (all.size() + all_items.size() < rk::kMaxPerMod) all_items.insert(id);
                 total_recipes = all.size();
                 total_items = all_items.size();
                 std::error_code ec;

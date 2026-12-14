@@ -594,6 +594,21 @@ void item_record() {
     kc::flush_recipe_record();
     recipes.clear(), items.clear();
     check(read(dir / "dmgi.recipes.json", &recipes, &items) && recipes.empty() && items == (std::set<uint32_t>{0x71u}), "a damaged record: written again with this start's");
+    // a record at the bound: the recipes keep their room, the items get what is left, and every reader still takes the file
+    {
+        std::set<uint32_t> full;
+        for (uint32_t i = 1; i < rk::kMaxPerMod; ++i) full.insert(i);
+        { std::ofstream(dir / "fulli.recipes.json") << rk::serialize(full); }
+        for (uint32_t id : {0x7f000001u, 0x7f000002u, 0x7f000003u}) kc::record_item(def("fulli", "mod fulli", id));
+        kc::flush_recipe_record();
+        recipes.clear(), items.clear();
+        check(read(dir / "fulli.recipes.json", &recipes, &items) && recipes == full && items.size() == 1 &&
+                  fs::file_size(dir / "fulli.recipes.json") <= rk::kMaxFileBytes,
+              "at most kMaxPerMod ids in one record, recipes first: the file stays under kMaxFileBytes");
+        std::string text;
+        std::set<uint32_t> older;
+        check(rk::read(dir / "fulli.recipes.json", &text) && rk::parse(text, &older) && older == full, "an older reader still takes it");
+    }
     // from a world's Pre: the writer runs on a thread of its own, for items too
     kc::record_item(def("", "blocks:threadedi", 0x81));
     kc::flush_recipe_record_soon();
