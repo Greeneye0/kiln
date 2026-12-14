@@ -18,6 +18,17 @@ Kiln.TestKit.FakeExplosion.Step.get -> ulong
 Kiln.TestKit.FakeExplosion.Step.init -> void
 Kiln.TestKit.FakeExplosion.Template.get -> string!
 Kiln.TestKit.FakeExplosion.Template.init -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed
+Kiln.TestKit.HarnessCreatureAttackSpeed.Busy.get -> bool
+Kiln.TestKit.HarnessCreatureAttackSpeed.Busy.set -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed.DisplayName.get -> string!
+Kiln.TestKit.HarnessCreatureAttackSpeed.HarnessCreatureAttackSpeed(Kiln.TestKit.KilnHarness! harness) -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed.Place(Kiln.EntityId creature) -> Kiln.EntityRef
+Kiln.TestKit.HarnessCreatureAttackSpeed.Pushes.get -> int
+Kiln.TestKit.HarnessCreatureAttackSpeed.Rate(Kiln.EntityId creature) -> double
+Kiln.TestKit.HarnessCreatureAttackSpeed.Remove(Kiln.EntityId creature) -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed.Respawn(Kiln.EntityId creature) -> Kiln.EntityRef
+Kiln.TestKit.HarnessCreatureAttackSpeed.Rows.get -> int
 Kiln.TestKit.HarnessExplosions
 Kiln.TestKit.HarnessExplosions.Blasts.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeExplosion>!
 Kiln.TestKit.HarnessExplosions.DisplayName.get -> string!
@@ -40,6 +51,7 @@ Kiln.TestKit.HarnessGrapple.Role.get -> Kiln.ClientState
 Kiln.TestKit.HarnessGrapple.Role.set -> void
 Kiln.TestKit.HarnessGrapple.ServerMatches.get -> bool
 Kiln.TestKit.HarnessGrapple.ServerMatches.set -> void
+Kiln.TestKit.KilnHarness.CreatureAttackSpeed.get -> Kiln.TestKit.HarnessCreatureAttackSpeed!
 Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!
 Kiln.TestKit.KilnHarness.Grapple.get -> Kiln.TestKit.HarnessGrapple!
 Kiln.TestKit.KilnHarness.SetCreatureAttachments(Kiln.EntityRef creature, ulong session, params (Kiln.EntityRef Child, string! Point, string! TemplateName)[]! attachments) -> void

@@ -1023,13 +1023,14 @@ struct SeqSeen {
 
 // Sites 01/02: rax -> the step's elapsed ns; rbx = the row accessor; seq_reg = the ActionSequence. `seen` (optional):
 // what was classified, for the sampler.
-inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counters& c, SeqSeen* seen = nullptr) {
+inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counters& c, SeqSeen* seen = nullptr,
+                      uint32_t known_player = 0) {
     if (!env.rates->scaling()) return;
     if (env.mark.program != kProgSim || env.mark.scope == kScopeNone) {
         c.unmarked.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    const uint32_t entity = env.entity_of(r.rbx);
+    const uint32_t entity = known_player ? known_player : env.entity_of(r.rbx);
     if (!run_allows(env.mark.scope, entity, env.local_player)) return;
     const auto* seq = reinterpret_cast<const uint8_t*>(reg_by_index(r, L.seq_reg));
     auto* elapsed = reinterpret_cast<int64_t*>(r.rax);

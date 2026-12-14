@@ -89,6 +89,7 @@ internal static class CombatStartup
         // action speed (since 0.2.0-dev.31.30): its rows, and the kiln:speed channel, so a joined client receives the
         // server's rates even when none of its mods touched Kiln.ActionSpeed
         SpeedCaps.Rows.Ensure();
+        CreatureSpeedCaps.Rows.Ensure();  // CreatureAttackSpeed (0.2.0-dev.33): combat.creature_speed, combat.creature_speed.client
         HostilityCaps.Rows.Ensure();  // player against player (since 0.2.0-dev.31.33): combat.pvp, combat.pvp.masks
         ShelterCaps.Rows.Ensure();    // Combat.Shelter (0.2.0-dev.32.1): combat.shelter, lowered without its table
         DamageCaps.Rows.Ensure();     // Combat.OnDamageCalculated (0.2.0-dev.32.9): combat.damage_calc, lowered without its table

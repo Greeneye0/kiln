@@ -30,6 +30,12 @@
 // Kiln.ActionSpeed.SetItem) times the items registry's attackSpeed factor (kiln.internal.actionspeed v1,
 // actionspeed_internal.h, published here for kiln-content's live back-end). A guest (kiln.client's session REMOTE) leaves
 // its own registry factors out: its mods' layer is the server's effective one, sent by Kiln.ActionSpeed.
+//
+// Creature attack speed (since 0.2.0-dev.33, creature_speed.h; Kiln.CreatureAttackSpeed): the same three links (no other
+// detour) also scale a creature's attack sequences in the server world, by a sparse table of creatures (entity, the body's
+// incarnation from kiln.world's lifetime ledger, rate) and each creature's arsenal attacks (kiln.creatures' arsenal_of and
+// arsenal_info, read here on the tick thread); a game client's client world plays the instances the authority scaled
+// (exact sequence runtime id). Players are handed to the players' bodies unchanged.
 #include <windows.h>
 
 #include <atomic>
@@ -50,6 +56,7 @@
 #include "kiln_api.h"
 #include "sampler_bind.h"
 #include "speed_core.h"
+#include "creature_speed.h"
 #include "combo_core.h"
 #include "reflected_view.h"
 #include "weapon_class.h"
@@ -57,9 +64,11 @@
 #include "services/kiln_action_speed.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_client.h"
+#include "services/kiln_creatures.h"
 #include "services/kiln_items.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "../world/kiln_world_lifetime_internal.h"
 
 namespace kc::speed {
 void boot(const KilnApi* api, KilnOwner owner);
@@ -120,6 +129,49 @@ bool g_seq_on = false, g_graph_on = false, g_bow_on = false;
 
 thread_local Mark t_mark;
 
+// ---- creature attack speed (creature_speed.h; since 0.2.0-dev.33) ----
+namespace cs = kc::speed::creature;
+cs::CreatureTable g_ctable;                // the authority's rows (tick thread writes, hooks read)
+cs::Records g_crec_auth, g_crec_pres;      // per-run records: the server world's, the client world's
+cs::CreatureBindings g_cbindings;
+cs::CCounters g_ccounters;
+cs::CLayout g_clayout;                     // set at on_ready, before any hook
+std::atomic<uint32_t> g_cwraps{0};         // sim and graph marks both active for this world
+std::atomic<uint32_t> g_cparts{0};         // KILN_CREATURE_SPEED_AUTHORITY | _PRESENTATION
+const KilnCreaturesApi* g_creatures = nullptr;
+const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;
+std::mutex g_cmu;                          // the rows as set and the table's last content (tick thread; status reads)
+std::vector<KilnCreatureRate> g_crows;
+std::vector<cs::RowInput> g_cinputs;
+std::string g_cdetail;                     // why a creature part is off
+bool g_clayered = false;                   // a Kiln arsenal may have changed under an existing GUID
+bool g_cworld = false, g_cserver_pre = false, g_cclient_pre = false;  // registrations, immutable after boot
+bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
+
+bool creatures_on() { return g_ctable.any(); }
+
+// kiln.world's ledger, for the clock: 1 this body, 0 another body or none, -1 no answer now
+int ledger_alive(uint32_t entity, uint32_t incarnation) {
+    const auto* l = g_lifetime;
+    if (!l) return -1;
+    uint32_t now = 0;
+    const KilnResult rc = l->current(entity, &now);
+    if (rc == KILN_OK) return now == incarnation ? 1 : 0;
+    return rc == KILN_ERR_NOT_FOUND ? 0 : -1;
+}
+
+cs::CEnv cenv_now() {
+    cs::CEnv e;
+    e.bindings = &g_cbindings;
+    const auto parts = g_cparts.load(std::memory_order_relaxed) & g_cwraps.load(std::memory_order_acquire);
+    e.table = (parts & KILN_CREATURE_SPEED_AUTHORITY) ? &g_ctable : nullptr;
+    e.authority = &g_crec_auth, e.presentation = &g_crec_pres;
+    e.alive = &ledger_alive;
+    e.L = g_clayout;
+    e.presentation_on = (parts & KILN_CREATURE_SPEED_PRESENTATION) != 0;
+    return e;
+}
+
 // ---- the melee sampler's state ----
 namespace ks = kc::sampler;
 ks::State g_sampler;            // per-player records, pending contacts, counters (fixed storage)
@@ -175,16 +227,19 @@ Env env_now() {
 }
 
 void hk_seq(const gf::combat::seqAdvance::tap_seqClock::Event& ev) {
-    if (!g_rates.scaling()) return;
+    const bool players = g_rates.scaling();
+    if (!players && !creatures_on()) return;
     KilnRegisters r{};
     r.rax = reinterpret_cast<uintptr_t>(ev.elapsedNsPtr);
     r.rbx = reinterpret_cast<uintptr_t>(ev.rowAccessor);
     r.rsi = reinterpret_cast<uintptr_t>(ev.actionSequenceServer);
     r.rdi = reinterpret_cast<uintptr_t>(ev.actionSequenceClient);
-    if (!g_sampler_on || !g_rates.melee_fast()) return seq_clock(r, g_layout, env_now(), g_counters);
+    // without creature rows seq_clock_all is seq_clock; a player always goes to seq_clock
+    if (!players || !g_sampler_on || !g_rates.melee_fast())
+        return cs::seq_clock_all(r, g_layout, env_now(), g_counters, cenv_now(), g_ccounters);
     const Env env = env_now();
     SeqSeen seen;
-    seq_clock(r, g_layout, env, g_counters, &seen);
+    cs::seq_clock_all(r, g_layout, env, g_counters, cenv_now(), g_ccounters, &seen);
     if (seen.kind == KILN_ACTION_MELEE) ks::record_step(g_sampler, seen, env.mark);
 }
 // the sampler's links: each returns at once while no melee rate is above 2.0
@@ -230,19 +285,19 @@ void hk_impact(const gf::combat::impactPrepareHelper::tap_impactContacts::Event&
     ks::impact_contacts(r, g_slayout, sampler_env(), g_sampler);
 }
 void hk_bind(const gf::combat::graphWrap::tap_graphBind::Event& ev) {
-    if (!g_rates.scaling()) return;
+    if (!g_rates.scaling() && !creatures_on()) return;
     KilnRegisters r{};
     r.rax = reinterpret_cast<uintptr_t>(ev.graphInstance);
     r.rbp = reinterpret_cast<uintptr_t>(ev.callerFrameBase);
-    graph_bind(r, g_layout, env_now());
+    cs::graph_bind_all(r, g_layout, env_now(), cenv_now());
 }
 void hk_eval(gf::combat::graphEval::tap_entry::ModifyEvent& ev) {
-    if (!g_rates.scaling()) return;
+    if (!g_rates.scaling() && !creatures_on()) return;
     KilnRegisters r{};
     r.rcx = reinterpret_cast<uintptr_t>(ev.instance);
     r.r8 = ev.pass;
     std::memcpy(r.xmm3.bytes, &ev.deltaSeconds, sizeof(float));
-    graph_eval(r, env_now(), g_counters);
+    cs::graph_eval_all(r, env_now(), g_counters, cenv_now(), g_ccounters);
     std::memcpy(&ev.deltaSeconds, r.xmm3.bytes, sizeof(float));
 }
 void hk_bow(const gf::combat::rangedWeaponUpdate::tap_bowTiming::Event& ev) {
@@ -306,6 +361,8 @@ void sampler_off(const char* why) {
     g_detail += std::string("melee sampling: off, ") + why + "; ";
 }
 
+void refuse_creature_wrap(WrapSpec& w);
+
 // Applies what can be applied for the world kinds whose directory is there now (any world thread outside programs).
 void try_wraps() {
     if (!g_active.load() || !wraps_api()) return;
@@ -330,6 +387,9 @@ void try_wraps() {
         }
         if (rc != KILN_OK) {
             w.refused = true;
+            if ((w.prog == kProgSim || w.prog == kProgGraph) && w.world_kind != KILN_WORLD_PREDICTION) {
+                refuse_creature_wrap(w);
+            }
             const char* kind = w.world_kind == KILN_WORLD_SERVER ? "server" : w.world_kind == KILN_WORLD_CLIENT ? "client" : "prediction";
             LOGW("kiln.world refused the %s wrap of %s (%d): %s runs of it are not scaled", kind, w.program, rc,
                  w.world_kind == KILN_WORLD_PREDICTION ? "the local player's predicted" : kind);
@@ -393,6 +453,11 @@ KilnResult activate() {
         if (!g_seq_on) g_detail += "the sequence clock link could not be installed; ";
         if ((g_parts & KILN_SPEED_GRAPH) && !g_graph_on) g_detail += "the graph links could not be installed; ";
         if ((g_parts & KILN_SPEED_BOW) && !g_bow_on) g_detail += "the bow link could not be installed; ";
+        if (!g_seq_on || !g_graph_on) {
+            g_cparts.store(0);
+            std::lock_guard creature_lock(g_cmu);
+            g_cdetail = "the sequence clock or graph links could not be installed";
+        }
         g_active.store(true);
         LOGI("active: sequence clock %s, graph %s, bow timing %s (links owned by kiln-combat; runs marked by kiln.world wraps)",
              g_seq_on ? "on" : "off", g_graph_on ? "on" : "off", g_bow_on ? "on" : "off");
@@ -793,15 +858,219 @@ void refresh_local_player() {
                                                   : "this game's (the mods' and the items registry's)");
 }
 
+// ---- creature attack speed: the table, the attack index, the Pre (tick thread) ----
+
+// The attack sequence ids of every row's arsenal, as kiln.creatures reads it now (tick thread). Returns how many rows
+// have their attacks known. Missing per-actor data must not overwrite a service failure.
+uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<cs::RowInput>* out, bool reuse_stock) {
+    out->clear();
+    uint32_t known = 0;
+    std::unordered_map<std::string, std::vector<uint32_t>> by_arsenal;  // one arsenal_info per arsenal and call
+    // Rate changes and unresolved neighbours do not invalidate known stock records.
+    if (reuse_stock)
+        for (const auto& row : g_cinputs)
+            if (row.attacks_known)
+                by_arsenal.try_emplace(std::string(reinterpret_cast<const char*>(row.arsenal.b), sizeof row.arsenal.b), row.attacks);
+    std::vector<char> buf;
+    for (const KilnCreatureRate& r : rows) {
+        cs::RowInput in;
+        in.entity = r.entity, in.incarnation = r.incarnation, in.rate = r.rate;
+        KilnGuid guid{};
+        uint32_t found = 0;
+        if (g_creatures && g_creatures->arsenal_of(r.entity, &guid, &found) == KILN_OK && found) {
+            in.arsenal = guid;
+            const std::string key(reinterpret_cast<const char*>(guid.b), sizeof guid.b);
+            auto it = by_arsenal.find(key);
+            if (it == by_arsenal.end()) {
+                std::vector<uint32_t> ids;
+                size_t len = 0;
+                if (buf.empty()) buf.resize(16384);
+                KilnResult rc = g_creatures->arsenal_info(&guid, buf.data(), buf.size(), &len);
+                if (rc == KILN_ERR_BUFFER_TOO_SMALL && len > 0 && len < (16u << 20)) {
+                    buf.resize(len + 1);
+                    rc = g_creatures->arsenal_info(&guid, buf.data(), buf.size(), &len);
+                }
+                if (rc != KILN_OK || !cs::attack_sequences(std::string_view(buf.data(), std::min(len, buf.size())), &ids)) {
+                    ids.clear();
+                    it = by_arsenal.emplace(key, std::vector<uint32_t>{0}).first;  // {0}: not known (0 is never an id)
+                } else {
+                    it = by_arsenal.emplace(key, std::move(ids)).first;
+                }
+            }
+            if (!(it->second.size() == 1 && it->second[0] == 0)) {
+                in.attacks = it->second;
+                in.attacks_known = true;
+                ++known;
+            }
+        }
+        out->push_back(std::move(in));
+    }
+    return known;
+}
+
+bool same_inputs(const std::vector<cs::RowInput>& a, const std::vector<cs::RowInput>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].entity != b[i].entity || a[i].incarnation != b[i].incarnation || a[i].rate != b[i].rate ||
+            a[i].attacks != b[i].attacks || a[i].attacks_known != b[i].attacks_known ||
+            std::memcmp(a[i].arsenal.b, b[i].arsenal.b, sizeof a[i].arsenal.b) != 0)
+            return false;
+    return true;
+}
+
+// The input rows and their published table change together, under g_cmu, outside programs.
+void creatures_refresh_locked(bool force) {
+    // Stock records are stable, but a creature may switch records at any Pre. A Kiln layer
+    // may also replace an existing GUID in place. The service exposes a layer count, no revision,
+    // so read each distinct arsenal once per Pre while layered and once after the last removal.
+    KilnRulesStatus rules{};
+    rules.size = sizeof rules;
+    const bool layered = !g_crows.empty() && (g_creatures->rules_status(&rules) != KILN_OK || rules.arsenals != 0);
+    const bool was_layered = g_clayered;
+    g_clayered = layered;
+    if (!force && !layered && !was_layered && std::all_of(g_cinputs.begin(), g_cinputs.end(), [](const auto& row) {
+            KilnGuid guid{};
+            uint32_t known = 0;
+            return row.attacks_known && g_creatures->arsenal_of(row.entity, &guid, &known) == KILN_OK && known &&
+                   std::memcmp(guid.b, row.arsenal.b, sizeof guid.b) == 0;
+        })) return;
+    std::vector<cs::RowInput> next;
+    creature_inputs(g_crows, &next, !layered && !was_layered);
+    if (!force && same_inputs(next, g_cinputs)) return;
+    if (next.empty() && g_ctable.any()) g_crec_auth.clear();
+    g_ctable.replace(next.data(), static_cast<uint32_t>(next.size()));
+    g_cinputs = std::move(next);
+}
+
+// Immediate registration failures and later refusals have the same effect. Do not
+// disturb shared player hooks or a working direction in the other world.
+void refuse_creature_wrap(WrapSpec& w) {
+    // A lone BEFORE would leave the worker marked after its slice. A lone
+    // AFTER could clear another mark. Retire only this broken pair under g_mu.
+    w.refused = true;
+    if (g_world->game_program_unwrap) {
+        for (auto* handle : {&w.before, &w.after}) {
+            if (*handle) g_world->game_program_unwrap(*handle);
+            *handle = 0;
+        }
+    }
+    const auto kind = w.world_kind;
+    const uint32_t part = kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION;
+    std::lock_guard lock(g_cmu);
+    g_cparts.fetch_and(~part);
+    g_cwraps.fetch_and(~part);
+    if (kind == KILN_WORLD_SERVER) {
+        g_crows.clear();
+        g_cinputs.clear();
+        g_ctable.replace(nullptr, 0);
+    }
+    if (!g_cdetail.empty()) g_cdetail += "; ";
+    g_cdetail += std::string("kiln.world refused or disabled the wrap of ") + w.program;
+}
+
+// Wrap registration queues stages. Pending is a valid request, but hooks must stay
+// idle until BOTH pairs are active. Check outside the programs, never on a worker.
+bool creature_wraps(uint32_t kind) {
+    const uint32_t part = kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION;
+    std::lock_guard lock(g_mu);
+    if (!(g_cparts.load() & part)) return false;
+    bool ready = true;
+    for (auto& w : g_wraps) {
+        if (w.world_kind != kind || (w.prog != kProgSim && w.prog != kProgGraph)) continue;
+        for (const auto h : {w.before, w.after}) {
+            if (!h && !w.refused) {
+                // A missing directory can still appear on a later Pre. A published
+                // directory without the required target cannot supply this clock.
+                KilnGameProgramInfo first{};
+                first.size = sizeof first;
+                if (g_world->game_program_info(kind, 0, &first) == KILN_OK &&
+                    g_world->game_program_find(kind, KilnStr{w.program, std::strlen(w.program)}) < 0) {
+                    refuse_creature_wrap(w);
+                    return false;
+                }
+                ready = false;
+                break;
+            }
+            KilnGameWrapInfo info{};
+            info.size = sizeof info;
+            if (w.refused || g_world->game_wrap_info(h, &info) != KILN_OK || info.disabled || info.remove_queued || info.gone ||
+                (info.state != KILN_WRAP_ACTIVE && info.state != KILN_WRAP_PENDING)) {
+                refuse_creature_wrap(w);
+                return false;
+            }
+            ready &= info.state == KILN_WRAP_ACTIVE;
+        }
+    }
+    if (ready) g_cwraps.fetch_or(part);
+    else g_cwraps.fetch_and(~part);
+    return true;
+}
+
+// The first mod callback can precede Combat's first Pre. Never commit a table
+// based only on the presence of the ABI when the live layouts are unavailable.
+bool creature_dependencies() {
+    if (!(g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_AUTHORITY)) return false;
+    std::lock_guard lock(g_cmu);
+    if (!g_cdeps_checked) {
+        KilnCreaturesStatus status{};
+        status.size = sizeof status;
+        KilnRulesStatus rules{};
+        rules.size = sizeof rules;
+        // arsenal_info needs the writer's layout even though Combat only reads its JSON.
+        if (!g_creatures || g_creatures->status(&status) != KILN_OK || !status.arsenals ||
+            g_creatures->rules_status(&rules) != KILN_OK || !rules.writer || !rules.attacks) {
+            g_cparts.fetch_and(~KILN_CREATURE_SPEED_AUTHORITY);
+            g_cdetail = "kiln.creatures cannot read attacks on this build (arsenals, arsenal_writer or attacks)";
+            return false;
+        }
+        g_cdeps_checked = true;
+    }
+    return true;
+}
+
+// A stopped sequence can have no final clock call. Keep only records touched in the previous step.
+void creatures_server_pre(uint64_t) {
+    if (!creature_dependencies()) return;
+    if (g_ctable.any() && creature_wraps(KILN_WORLD_SERVER)) {
+        std::lock_guard lock(g_cmu);
+        g_crec_auth.sweep(0, [](uint32_t e) {
+            cs::Hit h;
+            bool busy = false;
+            return !g_ctable.find(e, 0, &h, &busy) && !busy;
+        });
+        if (!g_api->on_tick_thread || g_api->on_tick_thread()) creatures_refresh_locked(false);
+    }
+}
+
+// STOPPING can run on the destroying thread, where the managed tick setter is unavailable.
+// The server's own boundary is also the fence for the host copy.
+void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
+    if (!event) return;
+    std::lock_guard lock(g_cmu);
+    if (event->kind == KILN_WORLD_SERVER) {
+        g_cwraps.fetch_and(~KILN_CREATURE_SPEED_AUTHORITY);
+        g_crows.clear();
+        g_cinputs.clear();
+        g_ctable.replace(nullptr, 0);
+        g_crec_auth.clear();
+        g_cdeps_checked = false;
+        g_clayered = false;
+    } else if (event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING) {
+        g_cwraps.fetch_and(~KILN_CREATURE_SPEED_PRESENTATION);
+        g_crec_pres.clear();
+    }
+}
+
 // A table that scales now without the links (the registry's factors were set while this was a guest, and now it hosts):
 // install them on the tick, outside the programs.
 void activate_if_scaling() {
-    if (g_rates.scaling() && !g_active.load(std::memory_order_relaxed)) activate();
+    if ((g_rates.scaling() || creatures_on()) && !g_active.load(std::memory_order_relaxed)) activate();
     if (g_rates.melee_fast() && g_active.load() && !g_sampler_tried.load()) activate_sampler();
 }
 
 void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
+    creatures_server_pre(tick->step);
     if ((tick->step & 15) == 7) activate_if_scaling();
     if (!g_local_catalog && (tick->step & 63) == 1) build_items();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 3) try_wraps();
@@ -810,6 +1079,13 @@ void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
 }
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
+    // the client world's creature records: freed when no step touched them through 64 Pres, all at once when nothing is
+    // playable here any more
+    if (g_ctable.any()) {
+        creature_wraps(KILN_WORLD_CLIENT);
+        g_crec_pres.sweep(64, [](uint32_t) { return false; });
+    }
+    else if ((tick->step & 63) == 11 && g_crec_pres.used()) g_crec_pres.clear();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 5) try_wraps();
     log_census(tick->step);
 }
@@ -911,6 +1187,98 @@ KilnResult KILN_CALL t_status(KilnActionSpeedStatus* out) {
     return KILN_OK;
 }
 
+// ---- creature attack speed (since 0.2.0-dev.33) ----
+bool in_program_now() {
+    return g_world && g_world->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(void*) && g_world->in_program &&
+           g_world->in_program();
+}
+
+KilnResult KILN_CALL t_set_creature_rates(const KilnCreatureRate* rows, uint32_t count) {
+    if (in_program_now() || (g_api->on_tick_thread && !g_api->on_tick_thread())) return KILN_ERR_WRONG_THREAD;
+    if ((count && !rows) || count > KILN_CREATURE_SPEED_ROWS_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<KilnCreatureRate> next;
+    next.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const KilnCreatureRate& r = rows[i];
+        if (!r.entity || is_player(r.entity) || !r.incarnation || !cs::usable_rate(r.rate)) return KILN_ERR_INVALID_ARGUMENT;
+        if (r.rate != 1.0f) next.push_back(KilnCreatureRate{r.entity, r.incarnation, cs::saturate(r.rate), 0});
+    }
+    std::sort(next.begin(), next.end(), [](const KilnCreatureRate& a, const KilnCreatureRate& b) { return a.entity < b.entity; });
+    {  // no entity twice (rows at 1 included)
+        std::vector<KilnEntity> all(count);
+        for (uint32_t i = 0; i < count; ++i) all[i] = rows[i].entity;
+        std::sort(all.begin(), all.end());
+        if (std::adjacent_find(all.begin(), all.end()) != all.end()) return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if (!next.empty() && (!g_api->server_world() || !creature_dependencies() ||
+                          (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
+                          !creature_wraps(KILN_WORLD_SERVER)))
+        return KILN_ERR_UNAVAILABLE;
+    {
+        std::lock_guard lock(g_cmu);
+        if (!next.empty() && !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)) return KILN_ERR_UNAVAILABLE;
+        g_crows = std::move(next);
+        creatures_refresh_locked(true);
+    }
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_creature_incarnation(KilnEntity entity, uint32_t* incarnation) {
+    if (!incarnation) return KILN_ERR_INVALID_ARGUMENT;
+    *incarnation = 0;
+    if (!entity || is_player(entity)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_lifetime) return KILN_ERR_UNAVAILABLE;
+    return g_lifetime->current(entity, incarnation);
+}
+
+KilnResult KILN_CALL t_creature_instances(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count) {
+    if (!count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<cs::Instance> got(std::min<uint32_t>(capacity, cs::Records::kSlots));
+    *count = g_crec_auth.instances(got.data(), static_cast<uint32_t>(got.size()),
+                                   [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
+    for (uint32_t i = 0; i < capacity && i < *count && i < got.size(); ++i)
+        out[i] = KilnCreatureInstance{got[i].entity, got[i].sequence, got[i].trigger, got[i].rate, 0};
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance* rows, uint32_t count) {
+    // Keep the v1 slot, but no delayed copy can attest to a live authority record.
+    if (in_program_now()) return KILN_ERR_WRONG_THREAD;
+    if ((count && !rows) || count > KILN_CREATURE_SPEED_INSTANCES_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    return count ? KILN_ERR_UNAVAILABLE : KILN_OK;
+}
+
+KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t), 0, sizeof *out - sizeof(uint32_t));
+    uint32_t parts = g_cparts.load();
+    if (g_api->server_world() && g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK) parts |= KILN_CREATURE_SPEED_LEDGER;
+    out->parts = parts;
+    out->instances = g_crec_auth.instances(nullptr, 0, [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
+    out->authority_scaled = g_ccounters.authority.load();
+    out->presentation_scaled = g_ccounters.presentation.load();
+    out->kept = g_ccounters.kept.load();
+    out->gone = g_ccounters.gone.load();
+    out->busy = g_ccounters.busy.load();
+    out->full = g_ccounters.full.load();
+    out->unmarked = g_ccounters.unmarked.load();
+    std::string detail;
+    {
+        std::lock_guard lock(g_cmu);
+        out->rows = g_ctable.size();
+        out->dropped = g_ctable.dropped();
+        for (const auto& r : g_cinputs) out->attacks += r.attacks_known ? 1u : 0u;
+        detail = g_cdetail;
+    }
+    if (!(parts & KILN_CREATURE_SPEED_LEDGER) && g_lifetime) {
+        char why[160] = "";
+        g_lifetime->ready(why, sizeof why);
+        detail = (detail.empty() ? "" : detail + "; ") + "the lifetime ledger: " + (why[0] ? why : "not covering a server world");
+    }
+    std::snprintf(out->detail, sizeof out->detail, "%s", detail.c_str());
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL t_item_kinds(KilnActionItemKind* out, uint32_t capacity, uint32_t* count) {
     if (!count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_local_catalog) return *count = 0, KILN_ERR_UNAVAILABLE;
@@ -985,6 +1353,7 @@ const KilnActionSpeedInternalApi kInternal = {
 const KilnActionSpeedApi kTable = {
     {sizeof(KilnActionSpeedApi), KILN_ACTION_SPEED_VERSION}, &t_set_rates, &t_status, &t_item_kinds, &t_set_item_kinds,
     &t_set_class_rates, &t_weapon_classes, &t_set_weapon_classes, &t_combo_speed, &t_set_rates_n, &t_set_item_rates, &t_registry_item_rates,
+    &t_set_creature_rates, &t_creature_incarnation, &t_creature_instances, &t_set_remote_creature_instances, &t_creature_status,
 };
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -1047,6 +1416,75 @@ void boot_sampler() {
     g_sampler_parts = true;
 }
 
+// Creature attack speed's parts (on_ready, under g_mu): the authority's (the players' sequence and graph parts and wraps,
+// the ActionSequence's runtime id fields, kiln.creatures' arsenals, kiln.world's lifetime ledger) and the presentation's
+// (the client sites). The parts that are off say why in the creature status.
+void creatures_ready() {
+    std::string why;
+    // Require reflection to agree with the sequence tap on the qualified builds.
+    int64_t sid = -1, ttime = -1, ttype = -1, current = -1;
+    bool fields = field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid) &&
+                        field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.triggerTime", &ttime) &&
+                        field_path("keen::actor::ActionSequence", "triggerContext.triggerType", &ttype) && sid >= 0 && ttime >= 0 &&
+                        ttype >= 0 && field_path("keen::actor::ActionSequence", "playbackContext.currentTime", &current) &&
+                        current == 0x180;
+    if (fields) g_clayout.seq_id = sid, g_clayout.trigger_time = ttime, g_clayout.trigger_type = ttype;
+    int64_t hit = -1, death = -1;
+    if (enum_value("keen::actor::ActionSequenceTrigger", "HitReaction", &hit) && hit >= 0 && hit <= 0xffff)
+        g_clayout.hit_reaction = static_cast<int32_t>(hit);
+    if (enum_value("keen::actor::ActionSequenceTrigger", "Death", &death) && death >= 0 && death <= 0xffff)
+        g_clayout.death = static_cast<int32_t>(death);
+    for (const char* name : {"Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "SpecialAbility",
+                             "ExternalTrigger", "ExternalAbortAndOverride"}) {
+        int64_t value = -1;
+        if (enum_value("keen::actor::ActionSequenceTrigger", name, &value) && value > 0 && value < 64)
+            g_clayout.attack_triggers |= uint64_t{1} << value;
+        else if (std::strcmp(name, "ExternalTrigger") == 0)
+            fields = false;
+    }
+    fields = fields && g_clayout.ok();
+    const bool lifecycle = g_cworld && feat("world.lifecycle");
+    if (!lifecycle) why += "creature world cleanup is unavailable (world.lifecycle); ";
+    if (!g_cserver_pre) why += "no server Pre for creature attacks; ";
+    if (g_api->side() == KILN_SIDE_CLIENT && !g_cclient_pre) why += "no client Pre for creature attacks; ";
+    const bool sites = (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS)) ==
+                       (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS) && g_world->game_program_info &&
+                       g_world->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(void*) &&
+                       g_world->in_program && g_world->game_program_unwrap;
+    if (!sites) why += "the sequence and graph sites or kiln.world's wraps are off (see kiln.combat.speed's status); ";
+    if (!fields) why += "the game's sequence runtime fields or attack and reaction triggers are unavailable (kiln.types); ";
+    g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
+                                                                      KILN_CREATURES_VERSION));
+    if (g_creatures && (g_creatures->header.version != KILN_CREATURES_VERSION ||
+                        g_creatures->header.size < offsetof(KilnCreaturesApi, rules_status) + sizeof(void*) ||
+                        !g_creatures->status || !g_creatures->arsenal_of || !g_creatures->arsenal_info || !g_creatures->rules_status ||
+                        !feat("creatures.arsenals") || !feat("creatures.attacks") || !feat("creatures.arsenal_writer")))
+        g_creatures = nullptr;
+    const auto* l = static_cast<const KilnWorldLifetimeInternalApi*>(g_api->service(
+        KilnStr{KILN_WORLD_LIFETIME_INTERNAL_SERVICE, sizeof(KILN_WORLD_LIFETIME_INTERNAL_SERVICE) - 1},
+        KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+    if (l && l->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION && l->header.size >= sizeof(KilnWorldLifetimeInternalApi) &&
+        l->ready && l->current && l->same)
+        g_lifetime = l;
+    if (!g_creatures) why += "kiln.creatures has no arsenals here (creatures.attacks; update Kiln); ";
+    if (!g_lifetime) why += "kiln.world publishes no entity lifetime ledger (world.entity_incarnation); ";
+    uint32_t parts = 0;
+    if (lifecycle && g_cserver_pre && sites && fields && g_creatures && g_lifetime) parts |= KILN_CREATURE_SPEED_AUTHORITY;
+    if (g_api->side() == KILN_SIDE_CLIENT && lifecycle && g_cclient_pre && fields && sites && (g_parts & KILN_SPEED_PRESENTATION))
+        parts |= KILN_CREATURE_SPEED_PRESENTATION;
+    else if (g_api->side() == KILN_SIDE_CLIENT && fields && sites && !(g_parts & KILN_SPEED_PRESENTATION)) why += "the presentation sites are off on this game client (combat.action_speed.client); ";
+    g_cparts.store(parts);
+    {
+        std::lock_guard lock(g_cmu);
+        g_cdetail = why.empty() ? why : why.substr(0, why.size() - 2);
+    }
+    LOGI("creature attack speed: authority %s, presentation %s (sequence id +0x%llx, trigger time +0x%llx, HitReaction %d, "
+         "Death %d)%s%s",
+         (parts & KILN_CREATURE_SPEED_AUTHORITY) ? "yes" : "NO", (parts & KILN_CREATURE_SPEED_PRESENTATION) ? "yes" : "NO",
+         static_cast<unsigned long long>(sid), static_cast<unsigned long long>(ttime), g_clayout.hit_reaction, g_clayout.death,
+         why.empty() ? "" : ": ", why.c_str());
+}
+
 }  // namespace
 
 namespace kc::speed {
@@ -1091,9 +1529,11 @@ void boot(const KilnApi* api, KilnOwner owner) {
          (g_parts & KILN_SPEED_GRAPH) ? "yes" : "NO", (g_parts & KILN_SPEED_BOW) ? "yes" : "NO",
          client ? ((g_parts & KILN_SPEED_PRESENTATION) ? ", presentation yes" : ", presentation NO") : "");
     KilnHandle h = 0;
-    api->subscribe_tick(owner, KILN_TICK_PRE, &on_server_pre, nullptr, &h);
+    g_cserver_pre = api->subscribe_tick(owner, KILN_TICK_PRE, &on_server_pre, nullptr, &h) == KILN_OK;
+    if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(void*) && api->subscribe_world)
+        g_cworld = api->subscribe_world(owner, &creature_world_event, nullptr, &h) == KILN_OK;
     if (client && api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof(void*) && api->subscribe_world_tick)
-        api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
+        g_cclient_pre = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h) == KILN_OK;
     api->register_service(owner, KilnStr{KILN_ACTION_SPEED_SERVICE, std::strlen(KILN_ACTION_SPEED_SERVICE)}, &kTable);
     // kiln.internal.actionspeed: the items registry's attackSpeed back-end (Kiln-internal; kiln-content resolves it)
     if (api->register_service(owner, KilnStr{KILN_ACTIONSPEED_INTERNAL_SERVICE, std::strlen(KILN_ACTIONSPEED_INTERNAL_SERVICE)},
@@ -1196,6 +1636,7 @@ void on_ready() {
     LOGI("routes: ActionSequence trigger +0x%llx, used item +0x%llx (%s); kiln.items %s, kiln.client %s",
          static_cast<unsigned long long>(trig), static_cast<unsigned long long>(item), refl ? "reflection" : "the reviewed build's offsets",
          g_items_api ? "found" : "MISSING", g_client ? "found" : "MISSING");
+    creatures_ready();
 }
 
 }  // namespace kc::speed

@@ -42,6 +42,7 @@
     <TkMod Include="mods/TkWatch/TkWatch.csproj" />
     <TkMod Include="mods/TkRegistry/TkRegistry.csproj" />
     <TkMod Include="mods/TkSpellRegistry/TkSpellRegistry.csproj" />
+    <TkMod Include="mods/TkCreatureSpeed/TkCreatureSpeed.csproj" />
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
     <ProjectReference Include="@(TkMod)" />
     <!-- Kiln.Hooks beside the kit, as in kiln/host: TkOffline reads it (a service that remembers a missing table). -->
