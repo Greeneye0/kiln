@@ -2286,7 +2286,7 @@ fn repair_never_replaces_an_unreadable_player_edit() {
     let rel = "kiln/kiln-core.dll";
     put(&g, rel, b"player edit");
     let path = g.join(rel);
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     if std::fs::File::open(&path).is_ok() { return; } // a privileged test runner can still back it up
     let status = serde_json::to_value(install::status(&dirs, &client(&g)).unwrap()).unwrap();
     let result = reinstall();
