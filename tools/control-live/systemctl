@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# tools/control-live/systemctl: a stand-in `systemctl --user` for the lab run (lab.sh puts it first on PATH). A lab
+# runner has no user systemd manager, so the two units of a kilnctl instance with the control port run here as their
+# unit files say (runner/systemd):
+# - kiln@<name>: ExecStartPre=kilnctl preflight, ExecStart=kilnctl run with INVOCATION_ID set (as systemd sets it, so
+#   Kiln.Admin offers restarts), Restart=on-failure, RestartPreventExitStatus=1 2 3, SuccessExitStatus=75 and
+#   RestartForceExitStatus=75, RestartSec=15, at most 5 starts;
+# - kiln-control@<name>: ExecStart=kilnctl control serve <name>, Restart=always.
+# `daemon-reload` and `enable` answer ok; `show -p LoadState --value` answers loaded for these two.
+# Needs CPL_UNITS (its state and logs) and CPL_KILNCTL; CPL_LAB_DIR ends the supervisors when the lab is gone.
+set -u
+S=${CPL_UNITS:?}
+K=${CPL_KILNCTL:?}
+LOG=$S/units.log
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+say() { echo "$(stamp) $*" >>"$LOG"; }
+
+supervise() { # <game|control> <name>
+  local what=$1 name=$2 starts=0 rc
+  while :; do
+    [ -f "$S/$what.stop" ] && break
+    [ -n "${CPL_LAB_DIR:-}" ] && [ ! -d "$CPL_LAB_DIR" ] && break
+    starts=$((starts + 1))
+    if [ "$what" = game ]; then
+      if [ $starts -gt 5 ]; then say "kiln@$name: start limit hit (5)"; break; fi
+      if ! "$K" preflight "$name" >>"$LOG" 2>&1; then say "kiln@$name: preflight failed (lines above); the lab starts it anyway"; fi
+      INVOCATION_ID=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') "$K" run "$name" >>"$S/run.log" 2>&1 &
+    else
+      "$K" control serve "$name" >>"$S/control-serve.log" 2>&1 &
+    fi
+    echo $! >"$S/$what.child"
+    say "$what@$name: started pid $!"
+    wait $!
+    rc=$?
+    rm -f "$S/$what.child"
+    if [ "$what" = game ]; then say "kiln@$name: kilnctl run exited $rc"; else say "kiln-control@$name: exited $rc"; fi
+    [ -f "$S/$what.stop" ] && break
+    if [ "$what" = game ]; then
+      case $rc in
+        75) say "kiln@$name: restarting (RestartForceExitStatus=75)"; sleep 1 ;;
+        0 | 1 | 2 | 3) break ;;
+        *) say "kiln@$name: restarting in 15 s (Restart=on-failure)"; sleep 15 ;;
+      esac
+    else
+      sleep 2
+    fi
+  done
+  rm -f "$S/$what.sup" "$S/$what.stop"
+}
+
+alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+unit_of() { # kiln@x.service | kiln-control@x -> "game x" | "control x"
+  local u=${1%.service}
+  case $u in
+    kiln@*) echo "game ${u#kiln@}" ;;
+    kiln-control@*) echo "control ${u#kiln-control@}" ;;
+    *) echo "other ${u}" ;;
+  esac
+}
+
+start() {
+  read -r what name <<<"$(unit_of "$1")"
+  [ "$what" = other ] && return 0
+  alive "$S/$what.sup" && return 0
+  rm -f "$S/$what.stop"
+  setsid "$0" __supervise "$what" "$name" </dev/null >/dev/null 2>&1 &
+  echo $! >"$S/$what.sup"
+  say "start $1 (supervisor $!)"
+  sleep 0.5
+}
+
+stop() {
+  read -r what name <<<"$(unit_of "$1")"
+  [ "$what" = other ] && return 0
+  alive "$S/$what.sup" || return 0
+  touch "$S/$what.stop"
+  say "stop $1"
+  if alive "$S/$what.child"; then
+    # KillSignal=SIGINT for the game (kilnctl run forwards it once and waits for the save); SIGTERM for the daemon
+    if [ "$what" = game ]; then kill -INT "$(cat "$S/$what.child")" 2>/dev/null; else kill -TERM "$(cat "$S/$what.child")" 2>/dev/null; fi
+  fi
+  for _ in $(seq 1 200); do alive "$S/$what.sup" || break; sleep 0.5; done
+  if alive "$S/$what.child"; then say "stop $1: still running after 100 s, SIGKILL"; kill -KILL "$(cat "$S/$what.child")" 2>/dev/null; fi
+  return 0
+}
+
+if [ "${1:-}" = __supervise ]; then
+  supervise "$2" "$3"
+  exit 0
+fi
+[ "${1:-}" = --user ] && shift
+cmd=${1:-}
+shift || true
+units=()
+show=0
+for a in "$@"; do
+  case $a in
+    --now | --value | --no-block | --quiet) ;;
+    -p | LoadState) show=1 ;;
+    *) units+=("$a") ;;
+  esac
+done
+say "systemctl --user $cmd ${units[*]:-}"
+case $cmd in
+  daemon-reload) exit 0 ;;
+  show) [ $show = 1 ] && echo loaded; exit 0 ;;
+  is-active)
+    read -r what _ <<<"$(unit_of "${units[0]}")"
+    if [ "$what" != other ] && alive "$S/$what.sup"; then echo active; exit 0; fi
+    echo inactive; exit 3 ;;
+  start | enable) for u in "${units[@]}"; do start "$u"; done ;;
+  stop | disable) for u in "${units[@]}"; do stop "$u"; done ;;
+  restart) for u in "${units[@]}"; do stop "$u"; start "$u"; done ;;
+  try-restart)
+    for u in "${units[@]}"; do
+      read -r what _ <<<"$(unit_of "$u")"
+      if [ "$what" != other ] && alive "$S/$what.sup"; then stop "$u"; start "$u"; fi
+    done ;;
+  *) say "unsupported: $cmd"; exit 1 ;;
+esac
+exit 0
