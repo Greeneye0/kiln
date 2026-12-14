@@ -127,7 +127,7 @@
         "refs": { "$ref": "#/$defs/refMap" },
         "attribute": { "$ref": "#/$defs/nodeAttribute" },
         "amount": { "type": "number", "description": "The amount of the node's effect (its 0x0a0c87e7 config: +n of the attribute, a passive's share)." },
-        "entry": { "type": "boolean", "description": "A mod section's start. Give it a \"position\". It needs no learned neighbour. Kiln links the nearest game root to the entry unless \"from\" already includes a root. The entry and nodes that hang only on it use shadow storage." }
+        "entry": { "type": "boolean", "description": "A mod section's start. Give it a \"position\". It needs no learned neighbour. Kiln links the nearest game root to the entry unless \"from\" already includes a root. The whole section uses shadow storage: the entry and every Kiln node linked to it through Kiln nodes, links to game nodes or not." }
       },
       "x-kiln-unknownKeys": "warning",
       "x-kiln-unknownKeysMessage": "unknown key in a game-tree node (ignored)"
