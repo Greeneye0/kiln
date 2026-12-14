@@ -1612,7 +1612,7 @@ not covered.
   × the zoom lerp. The colour is the row's `color` (alpha from the fade); the shadow colour comes via `0x8a8dc0`.
 - So a mod's label is one more row whose GUID's FNV-1a id Kiln's loca answers (kiln.content `kc_nc_set_texts`), as
   for crafting tabs. The game's twelve rows (client 27234833) are listed in
-  [skills.md](../kiln/services/skills.md#the-skills-pages-labels-and-node-colours-since-020-dev3334).
+  [skills.md](../kiln/services/skills.md#the-skills-pages-labels-and-node-colours-since-020-dev334).
 
 ### Node colours: `glowColors` and the key colours, picked by class in code
 - A node's page entry holds its id at +0 and its UI record at +0x48. The record (0x44 bytes) holds `classAlignment` at

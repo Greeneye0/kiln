@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.61): part 3 of 4
+# Native ABI rows (mod API 0.2.62): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -366,12 +366,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
 
 ## services/kiln_skills_canvas.h — service `kiln.skills.canvas`
-### KilnSkillsCanvasApi — 40 bytes
+### KilnSkillsCanvasApi — 48 bytes
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.state` @8 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.nodes` @16 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.glide` @24 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.cancel` @32 `0.2.42`
-- kiln_skills_canvas.h `KilnSkillsCanvasApi.labels` `upcoming` — v2 (0.2.0-dev.33.4)
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.labels` @40 `upcoming` — v2 (0.2.0-dev.33.4)
 
 ## services/kiln_skills_client.h — service `kiln.skills.client`
 ### KilnSkillsClientApi — 32 bytes

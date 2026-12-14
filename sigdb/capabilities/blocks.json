@@ -655,7 +655,7 @@
       },
       "evidence": [
         "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:156-170"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:160-174"
       ],
       "confidence": "checked",
       "note": "server windows are Kiln messages on kiln:server-ui to players with Kiln; nothing of the game is read or written by this row beyond kiln.net's transport."
@@ -676,7 +676,7 @@
       },
       "evidence": [
         "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:179-201"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:183-205"
       ],
       "confidence": "checked",
       "note": "the Kiln menu's Server section draws server windows: needs the overlay and kiln.ui.blocks' masked text fields; drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."

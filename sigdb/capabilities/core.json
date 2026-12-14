@@ -887,7 +887,7 @@
         "Kiln.Client.OpenUrl"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:180-205",
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-209",
         "managed/services/Kiln.Client/Client.OpenUrl.cs:29-40"
       ],
       "confidence": "checked",
@@ -907,7 +907,7 @@
         "Kiln.Client.ClipboardAvailable"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:180-209",
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-213",
         "managed/services/Kiln.Client/Client.Clipboard.cs:38-60"
       ],
       "confidence": "checked",

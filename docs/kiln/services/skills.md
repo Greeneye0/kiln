@@ -13,7 +13,7 @@ Two ways for a mod to add talents:
   hides them; [below](#editing-the-games-own-nodes-since-020-dev3237)) and can start **a section of its own** on the same
   SKILLS page ([entry nodes](#a-mod-section-on-the-skills-page-entry-nodes-since-020-dev3237)). Since 0.2.0-dev.33.4
   (kiln#283) it also moves, recolours, retexts and hides the page's spec labels, adds its own, and gives nodes or a
-  whole section their own colour ([below](#the-skills-pages-labels-and-node-colours-since-020-dev3334)).
+  whole section their own colour ([below](#the-skills-pages-labels-and-node-colours-since-020-dev334)).
 - **B. Kiln talent trees.** A whole new tree that doesn't touch the game's: nodes on a grid, links, costs, levels,
   icons, texts and effects (attributes, buffs, game-node effects, programs, abilities, code). Its points are its own
   or a share of the game's. Kiln keeps each character's unlocks in its carried data (they follow the character between

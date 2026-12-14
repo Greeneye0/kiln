@@ -819,6 +819,7 @@ internal static partial class KilnApis
         "M:Kiln.Player.Attribute(Kiln.AttributeId)", // Player.Attribute(AttributeId): via AttributeValues.Read(EntityId, AttributeId)
         "M:Kiln.Player.Attributes", // Player.Attributes(): via PlayerAttributeSheet.ReadNow(EntityId)
         "M:Kiln.Player.HideGear(Kiln.PlayerGearSlots)", // Player.HideGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.Player.ReleaseGear(Kiln.PlayerGearSlots)", // Player.ReleaseGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.ReleaseByPlayer(Player, PlayerGearSlots, string)
         "M:Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // Player.SetGearVisibility(PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots,System.Boolean)", // Player.SetGearVisibility(PlayerGearSlots, bool): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.Player.ShowGear(Kiln.PlayerGearSlots)", // Player.ShowGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
@@ -845,6 +846,8 @@ internal static partial class KilnApis
         "M:Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId)", // PlayerStates.GearVisibilityOf(EntityId): via PlayerGearVisibilityRuntime.Read(EntityId)
         "M:Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession)", // PlayerStates.InputOf(PlayerInputSession): Game.AssertTickThread
         "M:Kiln.PlayerStates.InputSessionOf(Kiln.EntityId)", // PlayerStates.InputSessionOf(EntityId): Game.AssertTickThread
+        "M:Kiln.PlayerStates.ReleaseGear(Kiln.EntityId,Kiln.PlayerGearSlots)", // PlayerStates.ReleaseGear(EntityId, PlayerGearSlots): via PlayerGearVisibilityRuntime.ReleaseByEntity(EntityId, PlayerGearSlots, string)
+        "M:Kiln.PlayerStates.ReleaseGear(Kiln.Player,Kiln.PlayerGearSlots)", // PlayerStates.ReleaseGear(Player, PlayerGearSlots): via PlayerGearVisibilityRuntime.ReleaseByPlayer(Player, PlayerGearSlots, string)
         "M:Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByEntity(EntityId, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId,Kiln.PlayerGearSlots,System.Boolean)", // PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, bool): via PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots)
         "M:Kiln.PlayerStates.SetGearVisibility(Kiln.Player,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(Player, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
