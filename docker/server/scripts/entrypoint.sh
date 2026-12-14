@@ -18,6 +18,13 @@ PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 [[ $PUID =~ ^[0-9]+$ ]] || die "PUID must be a non-negative integer, got: $PUID"
 [[ $PGID =~ ^[0-9]+$ ]] || die "PGID must be a non-negative integer, got: $PGID"
+# Read as decimal (bash takes a leading 0 as octal) and keep to gosu's range: getent cuts a larger number to 32 bits,
+# so PUID=4294967296 would look up root (UID 0) and the account setup below would edit root.
+for id_var in PUID PGID; do
+  [[ ${!id_var} =~ ^0*([0-9]{1,10})$ ]] && (( 10#${BASH_REMATCH[1]} <= 2147483647 )) ||
+    die "$id_var must be at most 2147483647, got: ${!id_var}"
+  printf -v "$id_var" '%d' "$((10#${BASH_REMATCH[1]}))"
+done
 if [[ $PUID -eq 0 || $PGID -eq 0 ]]; then
   die "Refusing to run Wine/Enshrouded as root (PUID=$PUID PGID=$PGID). Set PUID/PGID >= 1."
 fi
@@ -83,7 +90,8 @@ if [[ $(id -u) -eq 0 ]]; then
   fi
 
   if run_account=$(getent passwd "$PUID" 2>/dev/null); then
-    IFS=: read -r run_name _ _ _ _ run_home _ <<<"$run_account"
+    IFS=: read -r run_name _ run_uid _ _ run_home _ <<<"$run_account"
+    [[ $run_uid == "$PUID" ]] || die "Looking up PUID=$PUID found the account '$run_name' with UID $run_uid; not changing it."
     if [[ $run_home != "$HOME" ]]; then
       log "PUID $PUID is the account '$run_name'; setting its home to $HOME (was $run_home) so SteamCMD can write there"
       account_edit usermod -d "$HOME" "$run_name"

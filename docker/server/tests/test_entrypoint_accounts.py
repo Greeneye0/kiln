@@ -60,6 +60,7 @@ def save(db, rs):
 
 
 def find(rs, key):
+    key = str(int(key)) if key.isdigit() else key
     return next((r for r in rs if (r[2] == key if key.isdigit() else r[0] == key)), None)
 
 
@@ -86,7 +87,10 @@ def group_id(key):
 if tool == "id":
     print(os.environ.get("FAKE_UID", "0") if "-u" in args else os.environ.get("FAKE_GID", "0"))
 elif tool == "getent":
-    r = find(rows(args[0]), args[1])
+    key = args[1]
+    if key.isdigit():  # glibc's getent: (uid_t) strtoul(key, 10), so 4294967296 looks up 0 (root)
+        key = str(min(int(key), 2**64 - 1) & 0xFFFFFFFF)
+    r = find(rows(args[0]), key)
     if r is None:
         sys.exit(2)
     print(":".join(r))
@@ -258,6 +262,24 @@ class EntrypointAccountTests(unittest.TestCase):
                 self.assertIn("Refusing to run Wine/Enshrouded as root", proc.stderr)
                 self.assertEqual(self.calls("gosu", *EDITS), [])
         self.assertEqual((self.etc / "passwd").read_text(), IMAGE_PASSWD)
+
+    def test_ids_out_of_range_are_refused_before_any_account_edit(self) -> None:
+        # getent cuts the number to 32 bits: 4294967296 looked up root, and root's home was set to the data folder
+        for puid, pgid in (("4294967296", "60"), ("5", "4294967296"), ("2147483648", "60"), ("18446744073709551616", "60")):
+            with self.subTest(puid=puid, pgid=pgid):
+                proc = self.start(puid, pgid)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("must be at most 2147483647", proc.stderr)
+                self.assertEqual(self.calls("gosu", *EDITS), [])
+        self.assertEqual((self.etc / "passwd").read_text(), IMAGE_PASSWD)
+        self.assertEqual((self.etc / "group").read_text(), IMAGE_GROUP)
+
+    def test_leading_zeros_are_decimal(self) -> None:
+        # bash reads 060 as octal 48 and 08 as an error; gosu, chown and getent read them as decimal
+        self.assertRanAs("5:60", self.start("005", "060"))
+        self.assertEqual(self.account("5")[5], self.home)
+        self.assertRanAs("8:1000", self.start("08", "01000"))
+        self.assertEqual(self.group("1000")[0], "kiln")
 
     def test_unwritable_account_files_stop_with_a_clear_message(self) -> None:
         (self.etc / "readonly").write_text("")
