@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder gameplay (kiln.gameplay.grapple: the Grounding Hook's pull-target predicate input, changed in a register at its call; reads the call's arguments, two ids and the program context)
+// gate: raw-function a checked kiln.hooks mid link at gameplay/GrapplePullSite (a call site inside the selector, not a function entry kiln.gate.functions hooks) and one call of the predicate gameplay/GrapplePullCheck for the game's own answer; sites from sigdb feature gameplay.grapple_pull_check
 // kiln.gameplay.grapple v1 (abi/services/kiln_grapple.h, 33.x): the table and the link. The rules are grapple_core.h's
 // (host-tested); this file gives them the game:
 //  - the sites: sigdb feature gameplay.grapple_pull_check (sigdb/symbols/server.d/grapple.json, both exes;

@@ -32,6 +32,7 @@ native/services/decisions/death.cpp	symbol_lookup 1
 native/services/engine/invoke_win.cpp	fn_cast 1
 native/services/engine/memory_win.cpp	fn_cast 1
 native/services/gameplay/gameplay.cpp	symbol_lookup 3
+native/services/gameplay/grapple.cpp	fn_cast 1, raw_hook 1, symbol_lookup 3
 native/services/items/basestock.cpp	symbol_lookup 6
 native/services/items/client_items.cpp	symbol_lookup 4
 native/services/items/client_stations.cpp	symbol_lookup 2

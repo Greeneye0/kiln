@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localMap (the game's world map as this client draws it: map canvases draw it into a rectangle of the play
+// HUD, client-owned kind localMap, schema/registry/localMap.json; DESIGN 8.1 G15)
 // kiln.map v5 map canvases (dev.33 lane atlas, Q6; abi/services/kiln_map.h "v5"): the game's world map drawn by the
 // game's own map renderer into a rectangle of the play HUD a mod names (a minimap, a region view). A mid on the play
 // HUD path before its visibility scope closes (ui/PlayHudClose, inside PlayStateUi after the HUD screen, the loot log and every HUD widget),

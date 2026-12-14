@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder vfx (model particles: the learned model table, read through kiln.internal.model_ref and kiln.gamedata on a world's post tick; its file is Kiln's own <data>/vfx/cache/model-particles.json)
 // kiln.vfx's model particles (api-appearance D): the learned model table, its file and its post-tick learner. The decisions and the
 // file format are in model_particle_core.h (host-tested); this file holds the state, the paths and the KilnApi calls.
 #include "model_particle.h"

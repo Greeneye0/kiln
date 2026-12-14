@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localMap (the game's world map as this client draws it: pan limits keep the map view inside a mod's bounds,
+// client-owned kind localMap, schema/registry/localMap.json; DESIGN 8.1 G15)
 // kiln.map v5 pan limits (dev.33 lane atlas, Q7; abi/services/kiln_map.h "v5"): the world map keeps what it shows
 // inside the bounds mods set, each limit for the client world it was set in (one set with no world: the next). One mid
 // in the game's map view update (ui/MapViewUpdateMerge: after the game's own clamp and any zoom glide, before the pan

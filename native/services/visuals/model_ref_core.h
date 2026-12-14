@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder visuals (kiln.internal.model_ref's game-free part: a resident RenderModel read with kiln.types' layout, and the descriptor cache)
 // kiln.internal.model_ref's game-free logic (host-tested by tests/model_ref_test.cpp): reading a resident keen::RenderModel
 // resource into a descriptor with a layout kiln.types gave for this build, and the descriptor cache.
 //
