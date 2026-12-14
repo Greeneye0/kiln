@@ -1404,6 +1404,10 @@ mod unix_runner {
         let _ = std::fs::remove_file(super::restart_marker(&inst.dir));  // an earlier run's
         let mut launched = inst.clone();
         launched.env.insert("KILN_RUN_ID".into(), run_id.clone());
+        // (0.2.0-dev.33.3) the control port's TCP port, for Kiln (control-port.md section 9)
+        if let Some(p) = inst.control_port {
+            launched.env.insert("KILN_CONTROL_PORT".into(), p.to_string());
+        }
         if unit {
             launched.env.insert("KILN_RESTART".into(), "kilnctl".into());
             // (0.2.0-dev.31.31) for admin tools: systemd and kilnctl run supervise this run (supervisor-state.json)
@@ -1688,6 +1692,7 @@ mod restart_tests {
             },
             env: Default::default(),
             steamcmd: None,
+            control_port: None,
         };
         let set = root.join("backups/srv-before-mods-off");
         let code = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
@@ -1744,6 +1749,7 @@ mod restart_tests {
             },
             env: Default::default(),
             steamcmd: None,
+            control_port: Some(16001),
         };
         // the server asks for a restart with this run's id, then exits 0 (the Ctrl-C stop)
         let run = |unit: bool, marker: Option<&str>, exit: i32| {
@@ -1764,6 +1770,7 @@ mod restart_tests {
         assert_eq!(code, RESTART_EXIT_CODE);
         assert!(env.iter().any(|(k, v)| k == "KILN_RESTART" && v == "kilnctl"), "{env:?}");
         assert!(env.iter().any(|(k, v)| k == "KILN_RUN_ID" && v.len() == 32), "{env:?}");
+        assert!(env.iter().any(|(k, v)| k == "KILN_CONTROL_PORT" && v == "16001"), "{env:?}");
         assert!(!restart_marker(&dir).exists(), "taken");
         assert!(inst.env.is_empty(), "the instance itself is not changed");
         // no unit: no KILN_RESTART (Kiln.Admin says "unknown"), the marker still decides kilnctl's own exit
