@@ -963,9 +963,19 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 - **Paths:** `$STATE_DIR/manager.sock`, `manager-state.json`, `held.json` and `logs/manager.log`. Uploads are in
   `$STATE_DIR/control/uploads/`.
 - **The game's environment:** `KILN_CONTROL_PORT` while the port is on (Kiln.Admin skips it), and never
-  `KILN_CONTROL_PASSWORD*`.
+  `KILN_CONTROL_PASSWORD*`. No other child of the manager gets the password either (kilnctl's `stop`, `preflight`
+  and `status`, the healthcheck's `kilnctl status`, steamcmd, wine): only the daemon.
 
-**The socket as built.** One JSON line each way. Every answer has `ok`, and a refusal has `error`.
+**The socket as built.** One JSON line each way. Every answer has `ok`, and a refusal has `error` and, when the manager
+knows it, a `why` code:
+- `invalid`: a request that is not one line holding a JSON object, one longer than 64 KiB, an unknown command (its
+  `error` starts `unknown command`, which the daemon reads as an older image), a path the jail rules refuse (`..`,
+  absolute, `\`, ...), a `hold` that is not a boolean, or a `restore` name that is not one of the image's backups;
+- `not-found`: a `restore` archive that is not there;
+- `busy`: 32 connections at once, or a command still waiting after 6 h.
+
+The socket file is 0600 from its creation (the umask is set around the bind), so only the server's account (the
+daemon, `kiln-cmd`, and the game: the account is the boundary, section 8) and root can connect.
 
 | Command | Answer |
 |---|---|
@@ -975,30 +985,42 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 | `restart {by}` | Clears a hold, stops if running, starts |
 | `update {dryRun, by}`, `backup {reason, by}` | As before |
 | `restore {name, by}` | `name`: an archive in `/data/backups` with the image's backup name. A safety backup (`pre-restore`; pruning waits until after), stop, restore, start unless held: `{ok, restored, safety, started, error?}` |
-| `mods_owner {dest}` | `{ok, dest, origin, src, srcRel, writable, why, exists}`. `dest` is relative to the server folder. `src` is absolute in the container and `srcRel` relative to `/data/mods` (`folder` units only). The wire's `changeable` is `writable` |
+| `mods_owner {dest}` | `{ok, dest, origin, src, srcRel, writable, why, exists, disabled}`. `dest` is relative to the server folder. `src` is absolute in the container and `srcRel` relative to `/data/mods` (`folder` units only). A `folder` unit switched off (no copy in the server, its source in `.kiln-disabled`) answers `disabled: true`, and its `srcRel` is relative to `.kiln-disabled` (what `enable` takes). The wire's `changeable` is `writable` |
 | `mods_change {action, src?, dest?, upload?, name?, by}` | `{ok, action, changed, synced, why, ...}` (below) |
 | `config_owner {file}` | `{ok, file, origin, src, srcRel, writable, why, exists}`. `origin` is `config` or `server`, and `file` is relative to the server folder. For `config`, the daemon writes `src` and the server's copy |
 | `settings_locks` | `{ok, mode, locked}` with dotted paths: `name`, `gameSettings.playerHealthFactor`, `userGroups.1.password`, or `userGroups` when `USER_GROUPS` sets all of them |
 
 `mods_change`:
 - **`remove` and `disable`** take `dest` (a `folder` unit; any other origin is refused with that origin as `why`) or
-  `src` (relative to `/data/mods`).
+  `src` (relative to `/data/mods`; the unit the sync made from it must be a `folder` unit too, else the same refusal).
   - They answer `removed: "<stamp>/<srcRel>"` or `disabled: "<srcRel>"`.
   - Disabling over an older switched-off copy moves that copy to `.kiln-removed` (`replaced`).
+  - A unit switched off already: `disable` answers `exists`, `remove` answers `not-found` (switch it on first).
   - If the source is already gone, the answer has `changed: false`, and the sync still runs.
-- **`enable {src}`** takes `src` relative to `.kiln-disabled`. **`put_back {name}`** takes the `removed` value.
-  Both refuse with `exists` while the target is there.
+- **`enable`** takes `src` relative to `.kiln-disabled`, or `dest` (the unit, as `mods_owner` answered it).
+  **`put_back {name}`** takes the `removed` value. Both refuse with `exists` while the target is there.
+- **What comes back must not take another owner's unit.** Before `enable` or `put_back` moves a source back, the
+  manager works out the unit it makes. It refuses with that origin as `why` when the unit is a `modpack`,
+  `kilnwarden` or `kiln` unit, with `server` when the server folder holds that unit and nothing in `/data/mods` made
+  it, and with `exists` when another `/data/mods` source makes it. The sync would otherwise copy over it.
 - **`put {upload, name, dest?}`:**
   - `upload` is the absolute path of the daemon's file in `/data/state/control/uploads/`. The manager copies it, and
     never moves or deletes it.
   - `name` is one `.kiln`, `.zip` or `.dll` file name.
   - The unit it makes must not be a `modpack`, `kilnwarden` or `kiln` unit.
+  - **A `server` unit is refused** with `why: "server"` and the unit as `dest`, when the server folder holds that unit
+    and nothing in `/data/mods` made it. Section 8's table: the daemon replaces it in place with kiln-manage's local
+    server code (into the mod backups). A new unit, which nothing holds yet, is always written to `/data/mods`.
   - Before the new file goes in, these move into one `.kiln-removed/<stamp>/`: a source with the same name, the source
-    of the unit the upload makes, and the source of `dest`.
+    of the unit the upload makes (also a switched-off one in `.kiln-disabled`), and the source of `dest` when that is
+    a `folder` unit.
+  - If something fails half way (a full disk), what moved aside moves back, and the answer says why.
   - The answer has `dest`, `src` and `replaced`.
   - The disk guard is section 6's: twice the upload, plus 2 GiB, plus the save folder.
-- **`why` codes:** `host-folder-read-only`, `modpack`, `kilnwarden`, `kiln`, `invalid`, `not-found`, `exists`,
-  `disk-full` (with `detail: {need, free}`) and `busy`.
+  - A `.kiln-tmp-*` folder older than an hour (a put the manager did not finish) is deleted at the next put.
+- **`why` codes:** `host-folder-read-only`, `modpack`, `kilnwarden`, `kiln`, `server`, `invalid`, `not-found`,
+  `exists`, `disk-full` (with `detail: {need, free}` from the guard; without it when the disk filled during the
+  change), `io-error` (another I/O failure; `error` has the system's words) and `busy`.
 - **A sync that fails after the move** answers `synced: false` with `syncError`, and the next start finishes the job.
 - **`server` units** are lane B's (kiln-manage's local server code). The manager never changes them.
 

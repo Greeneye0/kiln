@@ -260,7 +260,8 @@ The image copies `/data/mods` and `/data/config` into the server at every start,
 | `kiln` | Kiln's own files | Nothing |
 
 - **Read-only folders.** Mount `/data/mods` or `/data/config` read-only (`:ro`) to keep their contents to yourself. The launcher then shows them as locked (`host-folder-read-only`), and changes to them are refused.
-- **Uploads.** An uploaded mod is written into `/data/mods`. A file with the same name, or another file that installs the same mod, moves to `.kiln-removed` first.
+- **Uploads.** An uploaded mod is written into `/data/mods`. A file with the same name, or another file that installs the same mod (also a switched-off one), moves to `.kiln-removed` first. A mod placed straight into the server (origin `server`) is replaced in the server folder instead.
+- **Switching on and putting back** are refused while something else now installs the same mod: the modpack, Kilnwarden, Kiln, another file in `/data/mods`, or a copy placed straight into the server. Remove that one first.
 - **When it applies.** A change takes effect at the next start of the server. If the container stops between moving a file and copying the result into the server, the next start finishes the job. Kiln never empties `.kiln-removed`; delete old entries yourself.
 - **Config files.** Editing a file that comes from `/data/config` writes both `/data/config` and the server's copy.
 - **`enshrouded_server.json`.** In `merge` and `env` mode, settings that come from environment variables (`SERVER_NAME`, `QUERY_PORT`, `SERVER_SLOT_COUNT`, group passwords, `GAME_SETTINGS_*`, ...) win at every start. The launcher shows them as set by the host. In `file` mode, the launcher edits `/data/config/enshrouded_server.json`.
