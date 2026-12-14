@@ -180,6 +180,11 @@ public sealed class TablesTests
         ["P:Kiln.Hud.Available"] = "a client check and the overlay's own state (UiNative.Available, UiEngine.HudReady, no drawing-off reason), no row lookup",
         // impact-pool-116: the members carry impact.pool / impact.end; Available asks the pool itself (a server world running)
         ["P:Kiln.Abilities.Impacts.Available"] = "a native status read (kiln.abilities' impact_pool answers on the tick thread), no row lookup",
+        // 0.2.0-dev.33.3's: each reads its native service's own status (the capability row is made from the same read), not the row
+        ["P:Kiln.CreatureAttackSpeed.Available"] = "a native status read (kiln.combat.speed's creature parts: authority and ledger) and not a joined client, no row lookup",
+        ["P:Kiln.CreatureAttackSpeed.PresentationAvailable"] = "a native status read (kiln.combat.speed's creature parts: authority, ledger and presentation), no row lookup",
+        ["P:Kiln.Map.CanvasesAvailable"] = "kiln.map v5's map canvas status read (its state and reason, MapCanvasRuntime.Available), no row lookup",
+        ["P:Kiln.Map.PanLimitsAvailable"] = "kiln.map v5's pan limit status read (its state and reason, MapPanRuntime.Available), no row lookup",
     };
 
     [Fact]
