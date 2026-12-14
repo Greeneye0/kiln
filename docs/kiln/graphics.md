@@ -275,7 +275,8 @@ the Graphics page, when another tool does the same (the files are looked up in t
 
 The readout stays where Kiln's overlay draws. Kiln's overlay itself steps aside for NVIDIA Streamline and for OptiScaler
 with its own menu or frame generation, unless the player switches on "Draw Kiln's overlay anyway" (kiln.json
-`ui.overlay` "on", since 0.2.0-dev.31.25: [ui.md](ui.md#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1)); the
+`ui.overlay` "on", since 0.2.0-dev.31.25: [ui.md](ui.md#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1); next to
+OptiScaler's frame generation it cannot draw: [ui.md](ui.md#optiscaler-and-frame-generation)); the
 readout then draws, and the frame cap, the DLSS settings and the upscaler still step aside for those tools as in the
 table. Kiln never patches over another tool's hook and never changes another loader's files or mods. The launcher's Graphics card names the same tools from the game folder, and which of Kiln's
 tools step aside for each (`GameStatus.graphicsStepAside`, with `upscaler` for the third column). Example log line:
