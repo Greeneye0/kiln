@@ -44,6 +44,9 @@ public abstract unsafe class KilnMenuEntryFixture : IDisposable
         KilnMenuEntryShim.Menus.Reset();
         PlayerLook.ResetForTests();
         PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");  // a change made in the game is saved here, not to a real kiln.json
+        // the menu key the texts name is read from keybinds.json in the config folder: an empty one of this test's own, so a
+        // binding another test saved (or left loaded) never changes it (Insert, KeyBindings.MenuDefault)
+        KilnPaths.Config = Path.Combine(_dir, "config");
         ConfirmPanel.ResetForTests();
     }
 
@@ -51,6 +54,7 @@ public abstract unsafe class KilnMenuEntryFixture : IDisposable
     {
         PlayerLook.ResetForTests();
         ConfirmPanel.ResetForTests();
+        KilnPaths.Config = null!;
         KilnMenuEntryShim.Menus.Reset();
         Backend.Current = new FakeUiTable.Backend();
         FakeUiTable.Free();
