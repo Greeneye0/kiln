@@ -2756,6 +2756,10 @@ pub fn build(input: &ReportInput) -> Report {
     for g in crate::game::graphics_tools(&game) {
         let _ = writeln!(k, "Graphics tool: {} ({}): Kiln's overlay {}", g.engine.name(), g.file,
             if g.kiln_overlay { "draws next to it (its own menu and frame generation are off in OptiScaler.ini)" }
+            // its frame generation: kiln.ui tries with the switch on, and its drawing turns off at the first frame
+            else if g.frame_gen && crate::game::overlay_anyway(&game) {
+                "cannot draw next to its frame generation (set in OptiScaler.ini), though kiln.json ui.overlay \"on\" tries"
+            }
             else if crate::game::overlay_anyway(&game) { "is drawn anyway (kiln.json ui.overlay \"on\")" } else { "drawing steps aside" });
         cx.find("optiscaler", Level::Info, format!("{} is installed ({}). {}", g.engine.name(), g.file, g.text));
         // its settings (OverlayMenu, frame generation), and the tail of its own log when it writes one ([Log]

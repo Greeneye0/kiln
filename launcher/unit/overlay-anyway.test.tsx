@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SchemaSnapshot } from "../src/api/commands";
-import { OVERLAY_PATH, OverlayAnywaySwitch, overlayAnyway, overlayAsideTools } from "../src/components/OverlayAnyway";
+import { OVERLAY_PATH, OverlayAnywaySwitch, overlayAnyway, overlayAsideTools, overlayFrameGen } from "../src/components/OverlayAnyway";
 import snapshot from "../src/data/kiln-json.snapshot.json";
 
 const schema = snapshot as unknown as SchemaSnapshot;
@@ -56,4 +56,27 @@ test("the switch says what it does and what it risks", () => {
   const stale = renderToStaticMarkup(<OverlayAnywaySwitch on tools={[]} onChange={noop} />);
   expect(stale).toContain("Draw Kiln&#x27;s overlay anyway");
   expect(stale).toContain("Switch this off to let Kiln decide again");
+});
+
+// (0.2.0-dev.33.4, DreamStare, Nexus 301) next to OptiScaler's frame generation the switch cannot draw Kiln's overlay (the
+// game's frames come from OptiScaler's own queue): its hint does not promise the overlay next to OptiScaler, and says what can
+test("next to OptiScaler's frame generation the switch says it cannot draw there", () => {
+  const noop = () => {};
+  const stepsAside = { engine: "optiscaler" as const, file: "dxgi.dll", kilnOverlay: false, text: "" };
+  expect(overlayFrameGen([])).toBe(false);
+  expect(overlayFrameGen([stepsAside])).toBe(false);
+  expect(overlayFrameGen([{ ...stepsAside, frameGen: true }])).toBe(true);
+  expect(overlayFrameGen([{ ...stepsAside, kilnOverlay: true, frameGen: true }])).toBe(false);
+  const alone = renderToStaticMarkup(<OverlayAnywaySwitch on tools={["OptiScaler"]} frameGen onChange={noop} />);
+  expect(alone).not.toContain("show next to OptiScaler");
+  expect(alone).not.toContain("decide again");
+  expect(alone).toContain("Next to OptiScaler&#x27;s frame generation this cannot draw Kiln&#x27;s overlay");
+  expect(alone).toContain("set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto");
+  // Streamline too: the switch still draws next to it, and says both
+  const both = renderToStaticMarkup(<OverlayAnywaySwitch on={false} tools={["NVIDIA Streamline", "OptiScaler"]} frameGen onChange={noop} />);
+  expect(both).toContain("show next to NVIDIA Streamline. If the game then closes at start");
+  expect(both).not.toContain("NVIDIA Streamline, OptiScaler");
+  expect(both).toContain("Next to OptiScaler&#x27;s frame generation this cannot draw");
+  // its menu only: as before
+  expect(renderToStaticMarkup(<OverlayAnywaySwitch on={false} tools={["OptiScaler"]} onChange={noop} />)).toContain("show next to OptiScaler.");
 });

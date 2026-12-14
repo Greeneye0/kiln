@@ -302,6 +302,9 @@ export interface GraphicsToolNote {
   text: string;
   /** Kiln's overlay draws next to it (OptiScaler's own menu is off); false: Kiln's drawing steps aside. */
   kilnOverlay: boolean;
+  /** (0.2.0-dev.33.4) OptiScaler's frame generation is set in OptiScaler.ini: Kiln's overlay cannot draw next to it, and
+   *  "Draw Kiln's overlay anyway" cannot change that (docs/kiln/ui.md, "OptiScaler and frame generation"). */
+  frameGen?: boolean;
 }
 /** (dev.29.18) A tool in the game folder next to which Kiln's graphics tools (kiln.json "graphics") step aside
  *  (kiln_manage::game::GraphicsStepAside). */

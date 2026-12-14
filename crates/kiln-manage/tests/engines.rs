@@ -356,6 +356,7 @@ fn optiscaler_in_the_game_folder_is_found_by_its_contents() {
     let notes = kiln_manage::game::graphics_tools(g);
     assert!(notes[0].kiln_overlay && notes[0].text.contains("draws next to it"), "{}", notes[0].text);
     assert_eq!(serde_json::to_value(&notes[0]).unwrap()["kilnOverlay"], true);
+    assert!(!notes[0].frame_gen && serde_json::to_value(&notes[0]).unwrap()["frameGen"] == false, "no frame generation set");
     // Inbox 80: OptiScaler's real DLL carries ReShade's texts (it can load ReShade) long before its own (0.9.5's
     // OptiScaler.dll: "reshade" at 24.59 MB, "optiscaler.ini" at 24.88 MB in UTF-16 and 24.95 MB in ASCII). Under winmm.dll
     // it is OptiScaler, whatever comes first in the file; 29.17's report named it "ReShade (text reshade)".
@@ -485,6 +486,8 @@ fn the_optiscaler_note_says_when_the_overlay_is_drawn_anyway() {
         && n.text.contains("closes at start, switch"), "{}", n.text);
     assert!(n.text.contains("turns off at the first frame") && n.text.contains("set FGInput and FGOutput to auto") && n.text.contains("the Mods entry shows why"),
         "{}", n.text);
+    // the launcher's switch says so too (GameStatus.graphicsTools frameGen: OverlayAnyway.tsx)
+    assert!(n.frame_gen && serde_json::to_value(&n).unwrap()["frameGen"] == true, "frame generation set: {n:?}");
     // its menu off and no frame generation: Kiln draws next to it either way, the note as before
     put(g, "OptiScaler.ini", b"[Menu]\nOverlayMenu=false\n");
     assert!(note().kiln_overlay && note().text.contains("draws next to it"), "{}", note().text);

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GraphicsStepAside, GraphicsToolNote, SchemaSnapshot } from "../src/api/commands";
 import { UPSCALER_PATHS, graphicsAsideText, graphicsLabels, graphicsSchema, isGraphicsPath } from "../src/components/GraphicsSettings";
-import { overlayAsideFor } from "../src/components/OverlayAnyway";
+import { overlayAsideFor, overlayFrameGen } from "../src/components/OverlayAnyway";
 import snapshot from "../src/data/kiln-json.snapshot.json";
 import { SchemaForm } from "../src/ui/SchemaForm";
 
@@ -78,6 +78,11 @@ test("a step-aside line says the readout goes with the overlay where the overlay
   expect(graphicsAsideText(opti, overlayAsideFor(opti, [menuOn]))).toBe(`OptiScaler is installed (dxgi.dll): ${overlay}`);
   expect(graphicsAsideText(opti, overlayAsideFor(opti, [menuOff]))).toBe(
     "OptiScaler is installed (dxgi.dll): Kiln's frame cap, DLSS settings and upscaler choice step aside; the readout still works.");
+  // (0.2.0-dev.33.4, Nexus 301) its frame generation: the overlay cannot draw there, so the switch does not bring the readout
+  const fg: GraphicsToolNote = { ...menuOn, frameGen: true };
+  expect(graphicsAsideText(opti, overlayAsideFor(opti, [fg]), overlayFrameGen([fg]))).toBe("OptiScaler is installed (dxgi.dll): Kiln's frame cap, DLSS "
+    + "settings and upscaler choice step aside, and so does Kiln's overlay: next to OptiScaler's frame generation it cannot draw, so its readout does not "
+    + "show, with \"Draw Kiln's overlay anyway\" on or off.");
 });
 
 test("the Graphics card's fields have labels in words, not their key names", () => {
