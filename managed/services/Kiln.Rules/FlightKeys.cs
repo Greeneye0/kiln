@@ -19,6 +19,19 @@
 // Turning the key on does not lift the character by itself (no automatic jump): the request asked to walk and sprint on
 // the ground while flight is on, and a jump pressed before the server's FLIGHT_ON reaches this game would be a plain jump
 // (and a second press in the air the glider). Up (or jump) takes off.
+//
+// With a build tool out (the Construction Hammer, a blueprint, a pickaxe: equipment slot BuildTool), flight could not sink or
+// go faster by the game's own keys (0.2.0-dev.33.4, the 12-12 report: with the hammer out Kiln's flight did not answer sneak
+// or sprint, default or rebound; Creative Mode flew on its own keys). Flight reads only the game's Sneak and Sprint bits of the
+// replicated input (flight.cpp mover_pre), and with a build tool out they do not arrive; which layer of the game drops them
+// (its key handling, as the build mode's own use of those keys suggests, or a program on the way) was not traced, so the keys
+// below do not depend on it. They are Kiln's own bindings (keyboard C and LeftShift by default, the keys Creative Mode uses; the
+// Keys page's Controller column takes a button), read by Kiln's key dispatch before the game's. While the rules fly the
+// character, a build tool is held and the character is flying, a held sink key presses the game's Sneak and a held fast key its
+// Sprint at the input sample (kiln.client.game_input), so they reach the server and the prediction in the replicated input like
+// the game's own keys; nothing else changes. The keys never consume the key: the game still sees it, and build mode keeps every
+// use it has for it. Without a build tool the game's own sneak and sprint work as before and Kiln adds nothing. The first press
+// logs the game's own sneak and sprint at that sample (kiln.log), which says on a real client whether the game drops them.
 namespace Kiln;
 
 /// <summary>Kiln's config "character-flight" (client): kiln/config/character-flight-client.json (Settings > Kiln > Character flight).</summary>
@@ -35,18 +48,21 @@ internal sealed class FlightSettings
 internal static class FlightKeys
 {
     public const string ToggleId = "kiln.flight.toggle", KeyboardToggleId = "kiln.flight.toggle.keyboard", UpId = "kiln.flight.up",
-        DownId = "kiln.flight.down";
+        DownId = "kiln.flight.down", SinkId = "kiln.flight.sink", FastId = "kiln.flight.fast";
     // The controller's toggle is Creative Mode's own flight chord (hold RB, press the left stick); the keyboard's is in the
     // function row with Kiln's other keys (F7 the creative menu, F9 ShroudForge), away from the game's play keys.
     public const string ToggleDefault = "Pad:RB+LS", KeyboardToggleDefault = "F6", UpDefault = "Pad:Y", DownDefault = "Pad:B";
+    // The keyboard's sink and fast keys for a flight with a build tool out: Creative Mode's own (C sinks, Left Shift flies fast).
+    public const string SinkDefault = "C", FastDefault = "LeftShift";
     internal const string ConfigName = "character-flight";
 
     private static readonly object Lock = new();
     private static ModConfig<FlightSettings>? _config;
-    private static KeyBinding? _toggle, _keyboardToggle, _upKey, _downKey;
+    private static KeyBinding? _toggle, _keyboardToggle, _upKey, _downKey, _sinkKey, _fastKey;
     private static IDisposable? _sample;
     private static bool _started, _sampleTried;
-    private static volatile bool _on, _up, _down, _steer;
+    private static int _told;  // the first build tool press is logged once
+    private static volatile bool _on, _up, _down, _steer, _sink, _fast, _build;
 
     /// <summary>The player's pick (Jump until the config is read).</summary>
     public static CharacterFlightTakeoff Takeoff => _config?.Value.Takeoff is { } t && Enum.IsDefined(t) ? t : CharacterFlightTakeoff.Jump;
@@ -94,6 +110,16 @@ internal static class FlightKeys
             _downKey.OnPress = () => _down = true;
             _downKey.OnRelease = () => _down = false;
             _upKey.Enabled = _downKey.Enabled = false;  // only while the flight key has flight on: the buttons are the game's otherwise
+            // the keys for a flight with a build tool out: never kept from the game (build mode keeps its own use of them),
+            // and off until the rules carry flight (Follow/Tick)
+            _sinkKey = KeyBindings.Register(SinkId, SinkDefault, null, KilnText.T("flight.key.sink"), category);
+            _fastKey = KeyBindings.Register(FastId, FastDefault, null, KilnText.T("flight.key.fast"), category);
+            _sinkKey.Consume = _fastKey.Consume = false;
+            _sinkKey.OnPress = () => _sink = true;
+            _sinkKey.OnRelease = () => _sink = false;
+            _fastKey.OnPress = () => _fast = true;
+            _fastKey.OnRelease = () => _fast = false;
+            _sinkKey.Enabled = _fastKey.Enabled = false;
             Follow(Takeoff, 0);  // the toggles too: only once the flight key take-off is in effect
             KilnText.Changed += Relabel;
             Client.Tick += Tick;
@@ -118,7 +144,7 @@ internal static class FlightKeys
             foreach (var (b, key) in new[]
                      {
                          (_toggle, "flight.key.toggle"), (_keyboardToggle, "flight.key.toggle_keyboard"), (_upKey, "flight.key.up"),
-                         (_downKey, "flight.key.down"),
+                         (_downKey, "flight.key.down"), (_sinkKey, "flight.key.sink"), (_fastKey, "flight.key.fast"),
                      })
                 if (b is not null)
                 {
@@ -163,6 +189,34 @@ internal static class FlightKeys
     /// <summary>What a sample presses: up is the game's Jump (climb, and a take-off from the ground), down its Sneak (sink,
     /// and the landing), only while the keys steer.</summary>
     internal static (bool Jump, bool Sneak) Presses(bool steers, bool up, bool down) => (steers && up, steers && down);
+
+    /// <summary>The rules this game applies fly the character (character flight or NoClip): Kiln's sink and fast keys are
+    /// on only then.</summary>
+    internal static bool Flies(uint flags) => (flags & (RulesNative.CharacterFlight | RulesNative.NoClip)) != 0;
+
+    /// <summary>The number of keen::EquipmentSlotType.BuildTool (the Construction Hammer, blueprints, pickaxes and water
+    /// containers) in <paramref name="values"/>, the enum's names and numbers from the running build's reflection; null when
+    /// the build has no such name or no reflection. By name, never a number compiled in: a game update renumbers enums.</summary>
+    internal static byte? ResolveBuildToolSlot(IReadOnlyList<(string Name, long Value)>? values)
+    {
+        if (values is null) return null;
+        foreach (var (name, value) in values)
+            if (name == "BuildTool") return value is >= 0 and <= byte.MaxValue ? (byte)value : null;
+        return null;
+    }
+
+    /// <summary>The held item is a build tool (<paramref name="equipSlot"/>: its <c>ItemInfo.EquipSlot</c>; null for none or an
+    /// item the catalog does not know; <paramref name="buildToolSlot"/>: <see cref="ResolveBuildToolSlot"/>'s answer, null
+    /// when the build's reflection cannot say, which reads as no build tool).</summary>
+    internal static bool IsBuildTool(byte? equipSlot, byte? buildToolSlot) => equipSlot is not null && equipSlot == buildToolSlot;
+
+    /// <summary>What a sample presses for a flight with a build tool out: the game's Sneak for a held sink key and its Sprint
+    /// for a held fast key, only while the rules fly the character (<paramref name="flies"/>), a build tool is held and the
+    /// character is flying (<paramref name="flying"/>: the game's locomotion state is BuildingFlying; null when it cannot be
+    /// read, which counts as flying: the rules and the keys have asked for it). Without a build tool the game's own keys work
+    /// and nothing is pressed, and neither on the ground (<c>flying</c> false): a build mode's own use of those keys stays.</summary>
+    internal static (bool Sneak, bool Sprint) BuildToolPresses(bool flies, bool buildTool, bool? flying, bool sink, bool fast) =>
+        flies && buildTool && flying != false ? (sink, fast) : (false, false);
 
     /// <summary>The key's state after the rules changed: when flight leaves the rules (turned off, a building area left,
     /// another server) or the flight key take-off is no longer in effect, the key is off again, so flight never starts by
@@ -212,6 +266,18 @@ internal static class FlightKeys
         }
     }
 
+    // The sink and fast keys follow the rules: they listen only while the rules fly the character, and the input sample is hooked
+    // at the first time they do (a game whose rules never fly the character never hooks game input for them).
+    private static void FollowBuildKeys(bool flies)
+    {
+        if (flies == _build) return;
+        _build = flies;
+        if (_sinkKey is not null) _sinkKey.Enabled = flies;
+        if (_fastKey is not null) _fastKey.Enabled = flies;
+        if (!flies) _sink = _fast = false;  // a held key's release no longer reaches a disabled key
+        if (flies) EnsureSample();
+    }
+
     private static void Steer(bool steers)
     {
         if (steers == _steer) return;
@@ -232,6 +298,7 @@ internal static class FlightKeys
             if (_on && !Keep(_on, pick, flags)) _on = false;
             Follow(pick, flags);
             Steer(Steers(flags) && _on);
+            FollowBuildKeys(Flies(flags));
             // On is sent whatever the pick: a server's rule may ask for the flight key for a player who picked Jump
             RulesNet.SetLocalInput(new(pick, _on));
         }
@@ -241,7 +308,47 @@ internal static class FlightKeys
         }
     }
 
-    // Game input is hooked at its first use: only once someone flies with the flight key.
+    // keen::EquipmentSlotType.BuildTool of this build, by name from kiln.types (read once the reflection is there)
+    private static byte? _buildToolSlot;
+
+    private static byte? BuildToolSlot()
+    {
+        if (_buildToolSlot is { } known) return known;
+        if (!GameTypes.Available) return null;
+        var slot = ResolveBuildToolSlot(GameTypes.Find("keen::EquipmentSlotType")?.EnumValues);
+        _buildToolSlot = slot;
+        return slot;
+    }
+
+    // The sample's held item is a build tool (Kiln.Items' catalog: equipment slot BuildTool).
+    private static bool HoldsBuildTool(in GameInputSample s)
+    {
+        try
+        {
+            return s.HeldItem is { } id && IsBuildTool(Items.Get(id)?.EquipSlot, BuildToolSlot());
+        }
+        catch (Exception)
+        {
+            return false;  // no catalog: nothing is pressed, the game's own keys stay as they are
+        }
+    }
+
+    // Whether the local character is in the flying locomotion state (the game's BuildingFlying, the state Kiln's flight and
+    // NoClip put it in); null when the game cannot say.
+    private static bool? FlyingNow(EntityId player)
+    {
+        try
+        {
+            return PlayerStates.Check(player, PlayerStateId.LocomotionBuildingFlying);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // Game input is hooked at its first use: once someone flies with the flight key, or the rules fly the character (the sink
+    // and fast keys with a build tool out).
     private static void EnsureSample()
     {
         if (_sampleTried) return;
@@ -251,6 +358,16 @@ internal static class FlightKeys
             var (jump, sneak) = Presses(_steer, _up, _down);
             if (jump) s.Press(GameAction.Jump);
             if (sneak) s.Press(GameAction.Sneak);
+            if (_build && (_sink || _fast))  // cheap first: the held item and the state are read only while a key is down
+            {
+                var (sink, fast) = BuildToolPresses(true, HoldsBuildTool(in s), FlyingNow(s.Player), _sink, _fast);
+                if ((sink || fast) && Interlocked.Exchange(ref _told, 1) == 0)
+                    RulesRuntime.Log(LogLevel.Info, $"character flight: a build tool is out ({s.HeldItem}), so the sink and fast keys press the game's " +
+                                                    $"sneak and sprint (the game's own: sneak {(s.IsHeld(GameAction.Sneak) ? "held" : "not held")}, " +
+                                                    $"sprint {(s.IsHeld(GameAction.Sprint) ? "held" : "not held")} at this sample)");
+                if (sink) s.Press(GameAction.Sneak);
+                if (fast) s.Press(GameAction.Sprint);
+            }
         }, out var why);
         RulesRuntime.Log(_sample is null ? LogLevel.Warn : LogLevel.Info, _sample is null
             ? $"character flight: the up and down keys cannot press the game's jump and sneak here ({why}); jump and sneak still climb and sink"

@@ -1094,6 +1094,8 @@ The keys are in **Kiln menu > Keys**, category "Character flight", rebindable to
 | Flight on or off, keyboard | `kiln.flight.toggle.keyboard` | **F6** (the function row, with Kiln's F7 creative menu and F9 ShroudForge) | only while the flight key take-off is in effect |
 | Fly up | `kiln.flight.up` | controller **Y** (`Pad:Y`) | only while the flight key has flight on |
 | Fly down | `kiln.flight.down` | controller **B** (`Pad:B`) | only while the flight key has flight on |
+| Fly down with a build tool out | `kiln.flight.sink` | **C** (keyboard; the Controller column takes a button) | while the rules fly the character, a build tool is held and the character is flying (below) |
+| Fly faster with a build tool out | `kiln.flight.fast` | **Left Shift** (keyboard; the Controller column takes a button) | the same |
 
 What the game still gets:
 
@@ -1119,6 +1121,32 @@ game, a press that does nothing for Kiln says nothing, because it was Creative M
 sprint on the ground while flight is on, so a lift would undo that. A jump pressed by Kiln at that moment would also
 reach the server before the server's `FLIGHT_ON` reaches the player's game: it would be a plain jump, and a second
 press in the air opens the glider. Up (Y) or jump takes off at once, with flight already armed on both sides.
+
+#### Sinking and flying fast with a build tool out (since 0.2.0-dev.33.4)
+With the Construction Hammer or another build tool out (a blueprint, a pickaxe, a water container: any item in the game's
+BuildTool equipment slot), flight did not answer the game's sneak or sprint key, default or rebound, while Creative Mode
+(Nexus 146) flew on its own keys (reported 12-12). Flight reads only the game's **Sneak** and **Sprint** bits from the replicated
+input (`flight.cpp`: a held Sneak sinks, a held Sprint is 2.5 times faster), and with a build tool out they do not arrive.
+Which layer of the game drops them (its key handling, as the build mode's own use of those keys suggests, or a program on the
+way to the server) is not traced, so the fix does not depend on it. Kiln has its own keys for the two, `kiln.flight.sink` (**C**) and
+`kiln.flight.fast` (**Left Shift**), the keys Creative Mode uses. Both are Keys page bindings with a keyboard and a controller
+column, so a controller player adds a button there.
+
+While **the rules fly the character** (`CharacterFlight` or `NoClip` in this game's rules), **a build tool is the held item**
+(Kiln.Items' `EquipSlot` is `keen::EquipmentSlotType.BuildTool`, read by name from the build's reflection) and **the character is flying** (the game's locomotion state is `BuildingFlying`; a state the game
+cannot say counts as flying), a held sink key presses the game's Sneak and a held fast key its Sprint at the input sample
+(`kiln.client.game_input`, `GameAction.Sneak` and, new, `GameAction.Sprint`). They reach the server and the prediction in the
+replicated input like the game's own keys, so the flight needed no change and there is nothing the server has to trust. Nothing
+else changes:
+
+- Without a build tool Kiln presses nothing: the game's own sneak and sprint keys do the job, as before.
+- On the ground (the character is not in the flying state) Kiln presses nothing either, so a build mode's own use of those keys
+  (and sprinting or sneaking on foot with the hammer out) stays the game's.
+- The two keys never keep the key from the game (`Consume` false): build mode still gets C and Left Shift as it uses them.
+- The keys listen only while the rules fly the character, and the input sample is hooked the first time they do (a game whose
+  rules never fly the character never hooks game input for them).
+- The first press logs one line in kiln.log: the held item and whether the game's own sneak and sprint were held at that sample
+  (`character flight: a build tool is out ...`). It is how a real client says whether the game drops them.
 
 Server authority is unchanged: the server's rules decide whether there is a flight at all (`CharacterFlight`, the
 server's `allowCharacterFlight`, `BuildingArea` bounds). The client sends only its take-off pick and whether its key
