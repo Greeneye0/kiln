@@ -18,6 +18,7 @@ import helpers  # noqa: F401
 from helpers import SCRIPTS_DIR
 
 ENTRYPOINT = SCRIPTS_DIR / "entrypoint.sh"
+CLI_ENV = SCRIPTS_DIR / "_cli_env.sh"
 
 IMAGE_PASSWD = """\
 root:x:0:0:root:/root:/bin/bash
@@ -144,6 +145,8 @@ elif tool in ("groupadd", "groupmod"):
     save("group", gr)
 '''
 
+RECORD_HOME = 'printf "%s" "$HOME" > "$FAKE_ETC/home"'
+
 TOOLS = ("id", "getent", "chown", "gosu", "useradd", "usermod", "groupadd", "groupmod")
 EDITS = ("useradd", "usermod", "groupadd", "groupmod")
 
@@ -169,21 +172,28 @@ class EntrypointAccountTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._td.cleanup()
 
-    def start(self, puid: str, pgid: str, uid: str = "0") -> subprocess.CompletedProcess[str]:
+    def launch(self, puid: str, pgid: str, argv: list[str]) -> subprocess.CompletedProcess[str]:
         (self.etc / "calls.log").write_text("")
+        (self.etc / "home").write_text("")
         env = {
             "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
             "FAKE_ETC": str(self.etc),
-            "FAKE_UID": uid,
-            "FAKE_GID": uid,
+            "FAKE_UID": "0",
+            "FAKE_GID": "0",
             "PUID": puid,
             "PGID": pgid,
             "TZ": "",
             "DATA_DIR": str(self.data),
         }
-        (self.etc / "home").write_text("")
-        record_home = 'printf "%s" "$HOME" > "$FAKE_ETC/home"'
-        return subprocess.run(["bash", str(ENTRYPOINT), "sh", "-c", record_home], env=env, capture_output=True, text=True, timeout=60)
+        return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
+
+    def start(self, puid: str, pgid: str) -> subprocess.CompletedProcess[str]:
+        """The container starting as root: the entrypoint with a command that records its HOME."""
+        return self.launch(puid, pgid, ["bash", str(ENTRYPOINT), "sh", "-c", RECORD_HOME])
+
+    def cli(self, puid: str, pgid: str) -> subprocess.CompletedProcess[str]:
+        """A docker exec helper (kiln-cmd, kiln-backup...) as root: _cli_env.sh's exec_as_kiln."""
+        return self.launch(puid, pgid, ["bash", "-c", f'source "$0"; exec_as_kiln sh -c \'{RECORD_HOME}\'', str(CLI_ENV)])
 
     def account(self, uid: str) -> list[str] | None:
         return next((r.split(":") for r in (self.etc / "passwd").read_text().splitlines() if r.split(":")[2] == uid), None)
@@ -280,6 +290,16 @@ class EntrypointAccountTests(unittest.TestCase):
         self.assertEqual(self.account("5")[5], self.home)
         self.assertRanAs("8:1000", self.start("08", "01000"))
         self.assertEqual(self.group("1000")[0], "kiln")
+
+    def test_cli_helpers_get_the_same_account_and_refuse_root(self) -> None:
+        self.assertRanAs("5:60", self.start("5", "60"))
+        self.assertRanAs("5:60", self.cli("5", "60"))
+        for puid, pgid in (("0", "60"), ("5", "00"), ("000", "000")):
+            with self.subTest(puid=puid, pgid=pgid):
+                proc = self.cli(puid, pgid)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("Refusing to run as root", proc.stderr)
+                self.assertEqual(self.calls("gosu"), [])
 
     def test_unwritable_account_files_stop_with_a_clear_message(self) -> None:
         (self.etc / "readonly").write_text("")

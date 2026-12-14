@@ -36,7 +36,7 @@ export PYTHONPATH="/opt/kiln/docker${PYTHONPATH:+:$PYTHONPATH}"
 
 exec_as_kiln() {
   if [[ $(id -u) -eq 0 ]]; then
-    if [[ $PUID == "0" || $PGID == "0" ]]; then
+    if [[ $PUID =~ ^0+$ || $PGID =~ ^0+$ ]]; then
       echo "Refusing to run as root (PUID=$PUID PGID=$PGID)" >&2
       exit 1
     fi
