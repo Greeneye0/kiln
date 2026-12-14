@@ -124,6 +124,7 @@ internal static unsafe class ClientEvents
         var subs = Events.HandlersOf(ev.GetType());
         if (subs.Length == 0) return;
         var outer = ModContext.CurrentMod;
+        var outerFlow = ModAttribution.Outer;  // as Events.Post: inside a mod's entry each handler's workers descend from its own mod
         try
         {
             foreach (var sub in subs)
@@ -133,6 +134,7 @@ internal static unsafe class ClientEvents
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
                 ModContext.CurrentMod = mod;
+                ModAttribution.Within(outerFlow, mod);
                 var start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -152,6 +154,7 @@ internal static unsafe class ClientEvents
         finally
         {
             ModContext.CurrentMod = outer;
+            if (outerFlow is not null) ModAttribution.Restore(outerFlow);
         }
     }
 

@@ -228,6 +228,38 @@ public sealed unsafe class PadRumbleTests : IDisposable
         finally { mod.Retire(); load.Unload(); }
     }
 
+    // 0.2.0-dev.33.4: PlayTail and StopAllTail are only a call of the API, so a tail call in a Release build (no frame of their
+    // own). The mod whose entry started the worker is what names them then (ModAttribution); no attribute on the fixture.
+    [Fact]
+    public void A_worker_started_in_a_mods_entry_plays_and_stops_for_that_mod_whatever_the_jit_did_to_its_frame()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("pad-tail", "Worker", "1.0", "."), 72, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-tail", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(PadWorker).Assembly.Location);
+            ModContext.Remember(code, mod);
+            var type = code.GetType(typeof(PadWorker).FullName!)!;
+            var play = type.GetMethod(nameof(PadWorker.PlayTail))!;
+            var stopAll = type.GetMethod(nameof(PadWorker.StopAllTail))!;
+            var previous = HostAccess.Current;
+            Task<(bool Played, int Stopped)> work;
+            HostAccess.Current = mod;  // the host enters the mod's OnLoad, which starts its worker
+            try { work = Task.Run(() => (((RumbleHandle)play.Invoke(null, null)!).IsValid, (int)stopAll.Invoke(null, null)!)); }
+            finally { HostAccess.Current = previous; }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            var (played, stopped) = work.GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            Assert.True(played);
+            Assert.Equal(3, stopped);
+            mod.Retire();
+            var got = Got();
+            Assert.StartsWith("play owner 72 ", got[0]);
+            Assert.Equal(["stop_owner 72", "stop_owner 72"], got[1..]);  // StopAll's, then the unload's
+        }
+        finally { mod.Retire(); load.Unload(); }
+    }
+
     [Fact]
     public void State_reads_the_motors()
     {
@@ -368,6 +400,10 @@ public sealed unsafe class PadRumbleTests : IDisposable
 
 public static class PadWorker
 {
+    public static RumbleHandle PlayTail() => PadRumble.Play(0, 1f, 1f, TimeSpan.Zero);
+
+    public static int StopAllTail() => PadRumble.StopAll();
+
     public static bool PlayAndStop()
     {
         if (!PadRumble.Play(0, 1f, 1f, TimeSpan.Zero).IsValid) return false;

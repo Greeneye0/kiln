@@ -46,7 +46,7 @@ internal static class TaskExecutionScope
     /// there before: the scope, <see cref="ModContext.CurrentMod"/> and the synchronization context.</summary>
     internal static Frame Enter(TaskRun run, bool onTick, SynchronizationContext context, WorldKind world = WorldKind.Server)
     {
-        var frame = new Frame(t_run, t_onTick, t_world, ModContext.CurrentMod, SynchronizationContext.Current);
+        var frame = new Frame(t_run, t_onTick, t_world, ModContext.CurrentMod, SynchronizationContext.Current, ModAttribution.Enter(run.Mod));
         t_run = run;
         t_onTick = onTick;
         t_world = world;
@@ -55,8 +55,8 @@ internal static class TaskExecutionScope
         return frame;
     }
 
-    internal readonly struct Frame(TaskRun? run, bool onTick, WorldKind world, ModContext? mod, SynchronizationContext? context)
-        : IDisposable
+    internal readonly struct Frame(TaskRun? run, bool onTick, WorldKind world, ModContext? mod, SynchronizationContext? context,
+        ModAttribution.FlowToken? flow) : IDisposable
     {
         public void Dispose()
         {
@@ -64,6 +64,7 @@ internal static class TaskExecutionScope
             t_onTick = onTick;
             t_world = world;
             ModContext.CurrentMod = mod;
+            ModAttribution.Restore(flow);
             SynchronizationContext.SetSynchronizationContext(context);
         }
     }

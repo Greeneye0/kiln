@@ -185,7 +185,7 @@ public static unsafe class PadRumble
             Flags = fade ? UiNative.RumbleFade : 0,
         };
         var handle = 0UL;
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly());
+        var mod = UiModCalls.Caller ?? ModAttribution.Calling("PadRumble.Play", Assembly.GetCallingAssembly());
         if (mod is not null && !Watch(mod)) return default;
         var rc = UiNative.Input->RumblePlay(UiModCalls.OwnerId(mod), &r, &handle);
         if (rc != UiNative.Ok) return default;
@@ -211,7 +211,7 @@ public static unsafe class PadRumble
     public static int StopAll()
     {
         if (!UiNative.InputHasRumble) return 0;
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly());
+        var mod = UiModCalls.Caller ?? ModAttribution.Calling("PadRumble.StopAll", Assembly.GetCallingAssembly());
         return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(mod));
     }
 

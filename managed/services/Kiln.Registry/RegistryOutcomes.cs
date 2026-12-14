@@ -98,7 +98,7 @@ public static partial class Registries
     // review of jace-b1: the mod context is the tick thread's alone (ModContext.CurrentMod); off it, the calling code's own load
     // context names the mod (ModContext.OwnerOfAssembly), so a mod's worker thread reads its outcomes too, as [AnyThread] promises
     private static string OutcomesCaller(Assembly caller) =>
-        (ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(caller) ??
+        (ModContext.CurrentMod ?? ModAttribution.Calling("Registries.Outcomes", caller) ??
          throw new InvalidOperationException("registry outcomes belong to a loaded mod: call it from the mod's own code")).Info.Id;
 
     private static IReadOnlyList<RegistryFieldOutcome> OutcomesFor(IKilnBackend backend, string mod)

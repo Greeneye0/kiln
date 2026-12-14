@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+
+namespace Kiln;
+
+/// <summary>
+/// Which mod an any-thread API call belongs to when no mod's callback is running on the calling thread (a mod's own worker
+/// thread, a timer, a thread-pool task). <see cref="ModContext.CurrentMod"/> names the mod on the tick thread and in every
+/// callback Kiln makes; this is the rest: the code that calls the API, then where that code came from.
+/// </summary>
+/// <remarks>
+/// <para>The first answer is the calling code's own load context (<see cref="Assembly.GetCallingAssembly"/>, taken by the API
+/// method itself, which is <c>NoInlining</c>). It is only as good as the caller's frame: in an optimized build a mod method
+/// whose last call is the API (<c>MapCanvas Make() =&gt; Map.DrawCanvas(view)</c>, a <c>Task.Run(() =&gt; Api())</c>
+/// lambda) is a tail call, and the runtime drops that frame. The caller is then whatever called the method: a framework frame
+/// (a delegate invoker, the thread pool) or another mod's code. The stack alone cannot make that right.</para>
+/// <para>So when the caller is a framework frame, in order: the nearest mod frame above it (code the framework called on
+/// behalf of the mod: <c>Lazy&lt;T&gt;</c>, <c>List.ForEach</c>), then (for a framework frame or any other code outside Kiln's
+/// own load context) the mod whose callback this logical thread descends from. That last answer is a
+/// <see cref="AsyncLocal{T}"/> Kiln writes where it enters a mod (the host's calls into
+/// <c>OnLoad</c>, <c>OnUnload</c>, tick <c>Pre</c> and <c>Post</c>, scheduled work; a Kiln task's segments; a command or
+/// config handler; <c>OnBoot</c>), so a <c>Task.Run</c>, a thread or a timer the mod started there carries it with the
+/// <see cref="ExecutionContext"/>, whatever the JIT did to the mod's frames. It is weak: a long-lived thread of Kiln's own that
+/// was started under a mod never keeps that mod's load context alive. Event and game-hook handlers do not start a flow of their
+/// own (their dispatch is the hottest path in Kiln): a worker started in a handler that runs outside any entry falls back to
+/// the stack. Inside another mod's entry (an event posted or a hook fired during its tick) the dispatch moves the flow to the
+/// handler's mod (<see cref="Within"/>), so that worker never names the mod whose tick it ran in. A service's own callback
+/// into a mod that sets only <see cref="ModContext.CurrentMod"/> does not move it yet: a worker started there inside another
+/// mod's entry, whose frame the JIT dropped, still names that entry's mod (rare; use <see cref="Within"/> there when it
+/// matters). A Kiln handler of its own that runs inside a mod's entry and calls one of these APIs (the game's vibration sounds
+/// as rumble) enters <c>null</c> first, or its call would be the mod's.</para>
+/// <para>A call that cannot be tied to a mod stays unattributed, as before, and is logged once per API.</para>
+/// </remarks>
+internal static class ModAttribution
+{
+    /// <summary>What the flow holds for one mod: a weak handle, so a thread or task that outlives the mod pins nothing.</summary>
+    internal sealed class FlowToken(ModContext mod)
+    {
+        private readonly WeakReference<ModContext> _mod = new(mod);
+        internal ModContext? Mod => _mod.TryGetTarget(out var m) ? m : null;
+    }
+
+    private static readonly ConditionalWeakTable<ModContext, FlowToken> Tokens = new();
+    private static readonly AsyncLocal<FlowToken?> Flowed = new();
+
+    /// <summary>Makes <paramref name="mod"/> the mod this logical thread descends from (null: none: Kiln's own code), for work it
+    /// starts (<c>Task.Run</c>, threads, timers, await continuations). Returns what was there; pass it to <see cref="Restore"/>
+    /// in a <c>finally</c>. Call it where Kiln enters a mod, beside <c>ModContext.CurrentMod = mod</c>.</summary>
+    internal static FlowToken? Enter(ModContext? mod)
+    {
+        var previous = Flowed.Value;
+        var next = mod is null ? null : Tokens.GetValue(mod, static m => new FlowToken(m));
+        if (!ReferenceEquals(previous, next)) Flowed.Value = next;
+        return previous;
+    }
+
+    /// <summary>Puts back what <see cref="Enter"/> returned.</summary>
+    internal static void Restore(FlowToken? previous) => Flowed.Value = previous;
+
+    /// <summary>The entry this logical thread runs in, as <see cref="Enter"/> wrote it (null: none). A dispatcher reads it once
+    /// before its handlers and passes it to <see cref="Within"/>, then to <see cref="Restore"/> when it is not null.</summary>
+    internal static FlowToken? Outer => Flowed.Value;
+
+    /// <summary>A dispatcher (an event, a game hook) runs <paramref name="mod"/>'s handler (null: Kiln's own) while
+    /// <paramref name="outer"/> is the entry the thread runs in: an event posted or a hook fired inside another mod's tick. The
+    /// flow follows the handler, so a worker it starts never names the mod whose tick it happened to run in (that mod's unload
+    /// would retire the worker's registrations, and its <c>PadRumble.StopAll</c> would stop the other's rumble). Writes nothing
+    /// when <paramref name="outer"/> is null (no entry: the usual dispatch, the hottest path; a worker started there falls
+    /// back to the stack) or already names <paramref name="mod"/>.</summary>
+    internal static void Within(FlowToken? outer, ModContext? mod)
+    {
+        if (outer is null) return;
+        Flowed.Value = mod is null ? null : Tokens.GetValue(mod, static m => new FlowToken(m));  // the same token: no write
+    }
+
+    /// <summary>The mod this logical thread descends from, or null (none, or its context is gone). It may be unloading or
+    /// unloaded: the API then refuses as it does for any call of an unloading mod.</summary>
+    internal static ModContext? FlowedMod => Flowed.Value?.Mod;
+
+    /// <summary>The mod a call into an any-thread API belongs to when <see cref="ModContext.CurrentMod"/> is null (and the
+    /// API's own argument, a delegate, did not name one): the mod of the calling code, then (only when that frame is a
+    /// framework frame, so the caller's own is gone) the nearest mod frame above it, then the mod this thread descends
+    /// from (that last one for any caller but a mod's: Kiln's own code in between, such as a task runner, is where a lost mod
+    /// frame leaves it). Null, and not logged, for Kiln's own caller that no entry started (code in Kiln.Api's own load context:
+    /// a call it makes for its own sake names no mod); null and logged once per <paramref name="api"/> for what none of these
+    /// name.</summary>
+    /// <param name="api">The API as the log says it: <c>Map.DrawCanvas</c>.</param>
+    /// <param name="caller">The assembly of the code that called the API: <see cref="Assembly.GetCallingAssembly"/>, taken
+    /// in the API method (<c>[MethodImpl(NoInlining)]</c>), never here.</param>
+    internal static ModContext? Calling(string api, Assembly? caller)
+    {
+        if (caller is not null)
+        {
+            if (ModContext.OwnerOfAssembly(caller) is { } direct) return direct;
+            var kind = KindOf(caller);
+            if (kind == AssemblyKind.Framework && NearestModAboveFramework() is { } above) return above;
+            if (FlowedMod is { } flowed) return flowed;
+            if (kind == AssemblyKind.Kiln) return null;  // Kiln's own call (rumble for a game event, say): nothing to attribute, no failure
+        }
+        LogOnce(api);
+        return null;
+    }
+
+    // ---- the walk ----
+
+    /// <summary>From the API's frame up: leaves Kiln's own frames, then the framework's, and answers the mod of the first frame
+    /// after them, or null when that frame (or the stack's end) is not a mod's. A mod frame lost to a tail call leaves the
+    /// framework's frames that the thread started from or the mod's own caller above it.</summary>
+    private static ModContext? NearestModAboveFramework()
+    {
+        StackFrame[] frames;
+        try { frames = new StackTrace(skipFrames: 1, fNeedFileInfo: false).GetFrames(); }
+        catch { return null; }
+        var passedKiln = false;
+        var limit = Math.Min(frames.Length, 256);
+        for (var i = 0; i < limit; i++)
+        {
+            var assembly = frames[i].GetMethod()?.DeclaringType?.Assembly;
+            if (assembly is null) continue;
+            var framework = KindOf(assembly) == AssemblyKind.Framework;
+            if (!passedKiln)
+            {
+                if (framework) passedKiln = true;  // the API's callers start here
+                continue;
+            }
+            if (framework) continue;
+            return ModContext.OwnerOfAssembly(assembly);
+        }
+        return null;
+    }
+
+    private enum AssemblyKind { Other, Framework, Kiln }
+
+    private static readonly object FrameworkMark = new(), KilnMark = new(), OtherMark = new();
+    private static readonly ConditionalWeakTable<Assembly, object> Kinds = new();
+
+    private static AssemblyKind KindOf(Assembly assembly)
+    {
+        var mark = Kinds.GetValue(assembly, static a => Classify(a) switch
+        {
+            AssemblyKind.Framework => FrameworkMark,
+            AssemblyKind.Kiln => KilnMark,
+            _ => OtherMark,
+        });
+        return ReferenceEquals(mark, FrameworkMark) ? AssemblyKind.Framework : ReferenceEquals(mark, KilnMark) ? AssemblyKind.Kiln : AssemblyKind.Other;
+    }
+
+    private static AssemblyKind Classify(Assembly assembly)
+    {
+        // reflection-emit stubs and compiled expressions stand between a caller and the API like the framework's own frames
+        if (assembly == typeof(object).Assembly || assembly.IsDynamic) return AssemblyKind.Framework;
+        string? name;
+        try { name = assembly.GetName().Name; }
+        catch { return AssemblyKind.Other; }
+        if (name is null) return AssemblyKind.Other;
+        if (name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal) ||
+            name is "System" or "mscorlib" or "netstandard" or "WindowsBase")
+            return AssemblyKind.Framework;
+        // Kiln's own and what hosts it (the tests, the harness) share Kiln.Api's load context; a mod's code never does.
+        return AssemblyLoadContext.GetLoadContext(assembly) == KilnContext ? AssemblyKind.Kiln : AssemblyKind.Other;
+    }
+
+    private static readonly AssemblyLoadContext? KilnContext = AssemblyLoadContext.GetLoadContext(typeof(ModAttribution).Assembly);
+
+    // ---- the log ----
+
+    private static readonly ConcurrentDictionary<string, byte> Logged = new();
+
+    private static void LogOnce(string api)
+    {
+        if (!Logged.TryAdd(api, 0)) return;
+        try
+        {
+            Backend.Current.Log(0, LogLevel.Warn,
+                $"{api}: Kiln could not tell which mod called it (no mod's callback is running on this thread and the calling code is not a " +
+                "loaded mod's), so what it registers belongs to no mod and is not removed when a mod unloads. Call it from the mod's own " +
+                "code or from a Kiln callback (OnLoad, a tick, an event, a task). Logged once.");
+        }
+        catch
+        {
+            // a log line must not fail the call
+        }
+    }
+
+    /// <summary>Forgets what was logged, so a test sees the line again.</summary>
+    internal static void ForgetLogged() => Logged.Clear();
+}

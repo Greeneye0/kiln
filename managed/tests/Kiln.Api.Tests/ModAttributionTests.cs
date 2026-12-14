@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: MIT
+// Which mod an any-thread API names when no mod's callback runs on the calling thread (ModAttribution, 33.4): the calling
+// code's load context; the nearest mod frame above a framework frame (a delegate invoker, Lazy, List.ForEach: the caller's
+// own frame is gone or hidden); the mod whose entry the logical thread descends from, which survives a tail call in an optimized
+// build because it does not read the stack at all (Task.Run, threads, await). What Kiln's own entries write, that the flow
+// is weak, and that a call nothing names stays unattributed and is logged once per API. Nothing here depends on what the JIT
+// did to a frame: the fixtures lose theirs by calling through reflection.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using Xunit;
+
+#pragma warning disable xUnit1031, xUnit1051
+
+namespace Kiln.Api.Tests;
+
+/// <summary>Code loaded again in a test load context, standing in for a mod.</summary>
+public static class AttributionWork
+{
+    /// <summary>An any-thread API as every one of them names its caller's mod.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ModContext? Api() => ModAttribution.Calling("Test.Api", Assembly.GetCallingAssembly());
+
+    /// <summary>The mod's own frame, kept: more follows the call.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+    public static ModContext? Direct()
+    {
+        var mod = Api();
+        return mod;
+    }
+
+    /// <summary>The mod's frame, kept, calling the API through the framework (<c>Lazy&lt;T&gt;</c>): the caller the API sees is
+    /// the framework's, and the mod's frame is further up.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+    public static ModContext? ThroughTheFramework()
+    {
+        var lazy = new Lazy<ModContext?>(Api);
+        return lazy.Value;
+    }
+
+    /// <summary>A method that is only a call of the API: the last call, so a tail call in an optimized build and no frame of its
+    /// own there.</summary>
+    public static ModContext? OnlyTheCall() => Api();
+}
+
+public sealed class ModAttributionTests : IDisposable
+{
+    private readonly IKilnBackend _previousBackend = Backend.Current;
+    private readonly Capture _log = new();
+    private readonly List<AssemblyLoadContext> _loads = [];
+
+    public ModAttributionTests()
+    {
+        Backend.Current = _log;
+        ModAttribution.ForgetLogged();
+        HostAccess.Current = null;  // an earlier test on this thread may have left a host entry; no mod runs here
+    }
+
+    public void Dispose()
+    {
+        Backend.Current = _previousBackend;
+        ModAttribution.ForgetLogged();
+        foreach (var load in _loads) load.Unload();
+    }
+
+    private sealed class Capture : IKilnBackend
+    {
+        public readonly List<(LogLevel Level, string Text)> Lines = [];
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { lock (Lines) Lines.Add((level, text)); }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+    private static ModContext NewMod(string id, ulong owner) => HostAccess.CreateContext(new ModInfo(id, id, "1.0", "."), owner, ".");
+
+    private MethodInfo Load(ModContext mod, string method)
+    {
+        var load = new AssemblyLoadContext("attribution-" + mod.Info.Id, isCollectible: true);
+        _loads.Add(load);
+        var code = load.LoadFromAssemblyPath(typeof(AttributionWork).Assembly.Location);
+        ModContext.Remember(code, mod);
+        return code.GetType(typeof(AttributionWork).FullName!)!.GetMethod(method)!;
+    }
+
+    // The API handed to the framework as a delegate: the thread pool (or a timer) calls it with no frame of the mod's in
+    // between, as it calls a lambda whose only call is the API (a tail call in a Release build).
+    private static readonly Func<ModContext?> ApiFromThePool = AttributionWork.Api;
+
+    private string[] Warnings() { lock (_log.Lines) return _log.Lines.Where(l => l.Level == LogLevel.Warn).Select(l => l.Text).ToArray(); }
+
+    [Fact]
+    public void The_calling_codes_load_context_names_its_mod()
+    {
+        var mod = NewMod("direct", 11);
+        Assert.Same(mod, (ModContext?)Load(mod, nameof(AttributionWork.Direct)).Invoke(null, null));
+        Assert.Empty(Warnings());
+    }
+
+    [Fact]
+    public void The_nearest_mod_frame_above_a_framework_frame_names_the_mod()
+    {
+        // Api's caller is Lazy (a framework frame), no flow anywhere: the mod's own frame is what is left.
+        var mod = NewMod("above", 12);
+        Assert.Same(mod, (ModContext?)Load(mod, nameof(AttributionWork.ThroughTheFramework)).Invoke(null, null));
+        Assert.Empty(Warnings());
+    }
+
+    [Fact]
+    public async Task A_frame_that_is_gone_names_the_mod_the_work_descends_from()
+    {
+        // The worker's own frame is not on the stack and no mod's code is above it: only the flow can say whose it is.
+        var mod = NewMod("flow", 15);
+        Task<ModContext?> work;
+        var entry = HostAccess.Current;
+        HostAccess.Current = mod;  // the host enters the mod's OnLoad, tick handler or scheduled work
+        try { work = Task.Run(ApiFromThePool); }
+        finally { HostAccess.Current = entry; }
+        Assert.Same(mod, await work);
+        Assert.Empty(Warnings());
+        // what starts after the entry left has no mod
+        Assert.Null(await Task.Run(ApiFromThePool));
+    }
+
+    [Fact]
+    public async Task A_thread_and_a_timer_started_in_the_entry_carry_it_too()
+    {
+        var mod = NewMod("flow-thread", 16);
+        var fromThread = new TaskCompletionSource<ModContext?>();
+        var fromTimer = new TaskCompletionSource<ModContext?>();
+        Timer? timer = null;
+        var entry = HostAccess.Current;
+        HostAccess.Current = mod;
+        try
+        {
+            new Thread(() => fromThread.SetResult(AttributionWork.Api())).Start();
+            timer = new Timer(_ => fromTimer.TrySetResult(AttributionWork.Api()), null, 1, Timeout.Infinite);
+        }
+        finally { HostAccess.Current = entry; }
+        using (timer)
+        {
+            Assert.Same(mod, await fromThread.Task);
+            Assert.Same(mod, await fromTimer.Task);
+        }
+    }
+
+    [Fact]
+    public async Task An_await_continuation_started_in_the_entry_carries_it_off_the_tick()
+    {
+        var mod = NewMod("flow-await", 17);
+        Task<ModContext?> work;
+        var entry = HostAccess.Current;
+        HostAccess.Current = mod;
+        try { work = AwaitThenCall(); }
+        finally { HostAccess.Current = entry; }
+        Assert.Same(mod, await work);
+
+        static async Task<ModContext?> AwaitThenCall()
+        {
+            await Task.Delay(1).ConfigureAwait(false);  // resumes on a pool thread, as a mod's own async code does
+            return AttributionWork.Api();
+        }
+    }
+
+    [Fact]
+    public void Kilns_entry_points_that_run_a_mod_write_the_flow_and_put_it_back()
+    {
+        var mod = NewMod("entries", 18);
+        var other = NewMod("entries-other", 19);
+        Assert.Null(ModAttribution.FlowedMod);
+        ModContext? inside = null, nested = null, after = null;
+        Assert.True(ModInvoke.Run(mod, () =>
+        {
+            inside = ModAttribution.FlowedMod;
+            ModInvoke.Run(other, () => nested = ModAttribution.FlowedMod, "nested");
+            after = ModAttribution.FlowedMod;
+        }, "outer"));
+        Assert.Same(mod, inside);
+        Assert.Same(other, nested);
+        Assert.Same(mod, after);
+        Assert.Null(ModAttribution.FlowedMod);
+    }
+
+    [Fact]
+    public void Without_any_of_them_the_call_is_unattributed_and_logged_once_per_api()
+    {
+        Assert.Null(Task.Run(ApiFromThePool).GetAwaiter().GetResult());
+        Assert.Null(Task.Run(ApiFromThePool).GetAwaiter().GetResult());
+        var lines = Warnings();
+        var one = Assert.Single(lines);
+        Assert.StartsWith("Test.Api: Kiln could not tell which mod called it", one);
+        Assert.Contains("not removed when a mod unloads", one);
+        Assert.Null(ModAttribution.Calling("Test.Other", typeof(object).Assembly));  // another API logs its own line
+        Assert.Equal(2, Warnings().Length);
+        ModAttribution.ForgetLogged();
+        Assert.Null(Task.Run(ApiFromThePool).GetAwaiter().GetResult());
+        Assert.Equal(3, Warnings().Length);
+    }
+
+    [Fact]
+    public void Kilns_own_caller_is_not_a_failure_and_is_not_logged()
+    {
+        Assert.Null(AttributionWork.Api());  // this test's own code: Kiln's load context, no entry, nothing to name
+        Assert.Null(ModAttribution.Calling("Test.Kiln", typeof(ModAttribution).Assembly));
+        Assert.Null(ModAttribution.Calling("Test.Kiln", typeof(ModAttributionTests).Assembly));
+        Assert.Empty(Warnings());
+    }
+
+    [Fact]
+    public void The_calling_code_wins_over_the_flow()
+    {
+        // Mod A's entry is on this logical thread, and mod B's own code makes the call: B is the caller.
+        var a = NewMod("wins-a", 20);
+        var b = NewMod("wins-b", 21);
+        var direct = Load(b, nameof(AttributionWork.Direct));
+        var previous = ModAttribution.Enter(a);
+        try { Assert.Same(b, (ModContext?)direct.Invoke(null, null)); }
+        finally { ModAttribution.Restore(previous); }
+    }
+
+    [Fact]
+    public void A_flow_that_names_a_retired_mod_still_names_it()
+    {
+        // A worker that outlives its mod gets the mod's own refusal ("the mod is unloading"), not a registration that stays.
+        var mod = NewMod("retired", 22);
+        var previous = ModAttribution.Enter(mod);
+        try
+        {
+            mod.Retire();
+            var named = AttributionWork.Api();
+            Assert.Same(mod, named);
+            Assert.False(named!.Alive);
+        }
+        finally { ModAttribution.Restore(previous); }
+    }
+
+    [Fact]
+    public void The_flow_holds_its_mod_weakly()
+    {
+        // A thread of Kiln's own that was started under a mod and lives on must not keep the mod's context (and its load context).
+        var (weak, thread, release, result) = StartHeldThread();
+        for (var i = 0; i < 10 && weak.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        try { Assert.False(weak.IsAlive); }
+        finally
+        {
+            release.Set();
+            thread.Join();
+        }
+        Assert.True(result.Value);  // the thread's own read: the mod is gone, the flow names nothing
+    }
+
+    private sealed class Box { public volatile bool Value; }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference Weak, Thread Thread, ManualResetEventSlim Release, Box Result) StartHeldThread()
+    {
+        var mod = NewMod("weak-flow", 23);
+        var started = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        var result = new Box();
+        var previous = ModAttribution.Enter(mod);
+        Thread thread;
+        try
+        {
+            thread = new Thread(() =>
+            {
+                started.Set();
+                release.Wait();
+                result.Value = ModAttribution.FlowedMod is null;
+            });
+            thread.Start();
+        }
+        finally { ModAttribution.Restore(previous); }
+        started.Wait();
+        return (new WeakReference(mod), thread, release, result);
+    }
+}
+
+public sealed class ModAttributionTaskTests : TaskTest
+{
+    [Fact]
+    public void A_task_segment_writes_the_flow_for_the_work_it_starts_and_puts_it_back()
+    {
+        var mod = NewMod("alpha");
+        ModContext? seen = null, inSegment = null;
+        var task = mod.Tasks.Run("starts-work", ctx =>
+        {
+            inSegment = ModAttribution.FlowedMod;
+            seen = Task.Run(() => ModAttribution.FlowedMod).Result;  // raw Task.Run: the scope is gone, the flow is not
+        });
+        Ended(task);
+        Assert.Equal(KilnTaskState.Completed, task.State);
+        Assert.Same(mod, inSegment);
+        Assert.Same(mod, seen);
+        Assert.Null(ModAttribution.FlowedMod);  // the test's own thread never had one
+        // Pool.Leaks (checked at the end) is empty: every dispatch restored its thread
+    }
+}
+
+public sealed class ModAttributionDispatchTests : KilnTest
+{
+    // The API handed to the thread pool as a delegate: no frame of the handler's mod above it, only the flow can name it.
+    private static readonly Func<ModContext?> ApiFromThePool = AttributionWork.Api;
+
+    // Mod A's tick posts an event (or the game function it called fires a hook) that mod B and Kiln handle. A worker B's handler
+    // starts is B's, Kiln's handler's is no mod's: neither is A's, whose unload would otherwise retire what B's worker made.
+    [Fact]
+    public void A_handler_inside_another_mods_entry_hands_its_workers_its_own_mod()
+    {
+        var (fromB, fromKiln, flowAfter) = PostInsideAnEntry(() => Events.Post(new PingEvent()));
+        Assert.Equal("post-b", fromB?.Info.Id);
+        Assert.Null(fromKiln);
+        Assert.Equal("post-a", flowAfter?.Info.Id);  // put back for the rest of A's tick
+    }
+
+    [Fact]
+    public void The_main_threads_dispatch_does_the_same()
+    {
+        var (fromB, fromKiln, flowAfter) = PostInsideAnEntry(() => ClientEvents.Dispatch(new PingEvent()));
+        Assert.Equal("post-b", fromB?.Info.Id);
+        Assert.Null(fromKiln);
+        Assert.Equal("post-a", flowAfter?.Info.Id);
+    }
+
+    [Fact]
+    public void A_dispatch_outside_any_entry_writes_no_flow()
+    {
+        var b = NewMod("post-b");
+        ModContext? inHandler = b;
+        As(b, () => Events.On<PingEvent>(_ => inHandler = ModAttribution.FlowedMod));
+        Assert.Null(ModAttribution.FlowedMod);
+        Events.Post(new PingEvent());
+        Assert.Null(inHandler);  // the hot path stays as it was: no entry, nothing written
+        Assert.Null(ModAttribution.FlowedMod);
+    }
+
+    private (ModContext? FromB, ModContext? FromKiln, ModContext? FlowAfter) PostInsideAnEntry(Action post)
+    {
+        var a = NewMod("post-a");
+        var b = NewMod("post-b");
+        Task<ModContext?>? fromB = null, fromKiln = null;
+        ModContext? flowAfter = null;
+        As(b, () => Events.On<PingEvent>(_ => fromB = Task.Run(ApiFromThePool)));
+        As(null, () => Events.On<PingEvent>(_ => fromKiln = Task.Run(ApiFromThePool)));  // Kiln's own handler
+        As(a, () =>
+        {
+            post();
+            flowAfter = ModAttribution.FlowedMod;
+        });
+        return (fromB!.GetAwaiter().GetResult(), fromKiln!.GetAwaiter().GetResult(), flowAfter);
+    }
+}

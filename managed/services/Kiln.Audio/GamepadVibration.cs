@@ -236,6 +236,8 @@ internal static unsafe class GamepadVibrations
         var prevMod = ModContext.CurrentMod;
         var prevSync = SynchronizationContext.Current;
         ModContext.CurrentMod = mod;  // Kiln's own handler (null) runs as Kiln: its effects are Kiln's
+        // and so is what it starts: not the mod whose tick this sound happened to play in (ModAttribution)
+        var prevFlow = ModAttribution.Enter(mod);
         if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
@@ -252,6 +254,7 @@ internal static unsafe class GamepadVibrations
         finally
         {
             ModContext.CurrentMod = prevMod;
+            ModAttribution.Restore(prevFlow);
             if (mod is not null) SynchronizationContext.SetSynchronizationContext(prevSync);
         }
     }

@@ -43,7 +43,7 @@ public static partial class Map
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable LimitPan(MapWorldBounds bounds) =>
-        MapPanRuntime.Limit(bounds, ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly()));
+        MapPanRuntime.Limit(bounds, ModContext.CurrentMod ?? ModAttribution.Calling("Map.LimitPan", Assembly.GetCallingAssembly()));
 }
 
 /// <summary>One pan limit (Map.LimitPan's answer).</summary>
