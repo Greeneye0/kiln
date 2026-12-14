@@ -17,9 +17,10 @@ namespace Kiln;
 /// handler), only while the event has subscribers; handlers run in <see cref="Events"/>' order (priority, then subscription
 /// order) and each sees the options the previous one left. Not posted for players, nor for a registered ability's cast
 /// sequence: <see cref="AbilityCastEvent"/> settles a cast's cost.</para>
-/// <para>A handler may pay from anywhere it likes (an item it takes from a chest, its own mana pool) and set
-/// <see cref="Options"/> to match: another of the actor's own slots as <see cref="SequenceOptions.Ammunition"/> (an arrow
-/// it moved there), <see cref="SequenceOptions.UsedItemPaysCost"/> off when it paid the item's costs itself. The options
+/// <para>A handler may pay from anywhere it likes (an item it takes from a chest, its own mana pool: in
+/// <see cref="WhenStarted"/>, so only a sequence that started is paid for) and set <see cref="Options"/> to match: another
+/// of the actor's own slots as <see cref="SequenceOptions.Ammunition"/> (an arrow it moved there),
+/// <see cref="SequenceOptions.UsedItemPaysCost"/> off when it pays the item's costs itself. The options
 /// it leaves are checked as a caller's are: refused options play nothing (<see cref="SequencePlayResult.Refused"/>, the
 /// reason in kiln.log). <see cref="CancelableEvent.Cancel"/>: the cost is refused, the sequence does not play and nothing
 /// changed (<see cref="SequencePlayResult.CostRefused"/>; an attack is skipped).</para>
@@ -73,6 +74,48 @@ public sealed class SequenceCostEvent : CancelableEvent, IEntityEvent
         get => _options;
         set => _options = value ?? throw new ArgumentNullException(nameof(value));
     }
+
+    private List<(ModContext? Mod, Action Paid)>? _started;
+
+    /// <summary>Runs <paramref name="paid"/> once the sequence has started (<see cref="SequencePlayResult.Started"/>), and
+    /// never when it does not play: a later handler refuses, the options are refused, or the actor is busy, dead or out of the
+    /// item at the call. Where a handler takes a payment from its own source (an arrow from a chest, its own mana), so nothing
+    /// is paid for a sequence that did not start; check in the handler that it can pay (cancel when it cannot), pay here.
+    /// Runs on the tick thread right after the start, as the mod that called this, in the order added; one that throws is
+    /// logged and the others still run. Since 0.2.0-dev.33.</summary>
+    /// <exception cref="ArgumentNullException">No action.</exception>
+    public void WhenStarted(Action paid)
+    {
+        ArgumentNullException.ThrowIfNull(paid);
+        (_started ??= []).Add((ModContext.CurrentMod, paid));
+    }
+
+    /// <summary>The play's result is in: the <see cref="WhenStarted"/> actions run for <see cref="SequencePlayResult.Started"/>,
+    /// else are dropped. Once.</summary>
+    internal void Settle(SequencePlayResult result)
+    {
+        var list = _started;
+        _started = null;
+        if (list is null || result != SequencePlayResult.Started) return;
+        foreach (var (mod, paid) in list)
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;
+            try
+            {
+                paid();
+            }
+            catch (Exception ex)
+            {
+                if (mod is not null) mod.Log.Error(ex, $"SequenceCostEvent.WhenStarted for {DisplayName} on {Actor} threw");
+                else ModLog.Error($"SequenceCostEvent.WhenStarted for {DisplayName} on {Actor} threw: {ex}");
+            }
+            finally
+            {
+                ModContext.CurrentMod = outer;
+            }
+        }
+    }
 }
 
 public static partial class Abilities
@@ -80,11 +123,23 @@ public static partial class Abilities
     /// <summary>The options after <see cref="SequenceCostEvent"/>'s handlers; null when one refused the cost. The event
     /// only while subscribed and only for an actor that is not a player (<paramref name="isPlayer"/>).</summary>
     internal static SequenceOptions? AfterCost(EntityId actor, Guid sequence, bool consumes, SequenceOptions o,
-        Func<EntityId, bool> isPlayer, Func<Guid, bool> pays)
+        Func<EntityId, bool> isPlayer, Func<Guid, bool> pays) => AfterCost(actor, sequence, consumes, o, isPlayer, pays, out _);
+
+    /// <summary>As the other overload, with the event that was posted (null when none was): the caller settles its
+    /// <see cref="SequenceCostEvent.WhenStarted"/> actions with the play's result.</summary>
+    internal static SequenceOptions? AfterCost(EntityId actor, Guid sequence, bool consumes, SequenceOptions o,
+        Func<EntityId, bool> isPlayer, Func<Guid, bool> pays, out SequenceCostEvent? posted)
     {
+        posted = null;
         if (!Events.HasSubscribers<SequenceCostEvent>() || isPlayer(actor)) return o;
         var ev = Events.Post(new SequenceCostEvent(actor, sequence, consumes, pays(sequence), o));
-        return ev.Canceled ? null : ev.Options;
+        if (ev.Canceled)
+        {
+            ev.Settle(SequencePlayResult.CostRefused);  // nothing plays: nothing of WhenStarted runs
+            return null;
+        }
+        posted = ev;
+        return ev.Options;
     }
 }
 

@@ -100,19 +100,32 @@ public static unsafe partial class Abilities
         Game.AssertTickThread();
         starter.Ready();
         var consuming = SequenceGuard.ConsumingEvent(sequence);
+        SequenceCostEvent? cost = null;
         if (costEvent)
         {
-            if (AfterCost(actor, sequence, consuming is not null, options, SequenceCost.IsPlayer, SequenceCost.Pays) is not { } paid)
+            if (AfterCost(actor, sequence, consuming is not null, options, SequenceCost.IsPlayer, SequenceCost.Pays, out cost) is not { } paid)
                 return SequencePlayResult.CostRefused;  // a SequenceCostEvent handler refused: nothing played, nothing changed
-            if (!ReferenceEquals(paid, options))
-            {
-                if (ItemsMalformed(paid) is { } bad)
-                {
-                    ModLog.Error($"PlaySequence: sequence {sequence} not played: a SequenceCostEvent handler left options that {bad}");
-                    return SequencePlayResult.Refused;
-                }
-                options = paid;
-            }
+            options = paid;
+        }
+        var result = SequencePlayResult.NotPlayed;
+        try
+        {
+            result = Checked(actor, sequence, consuming, options, cost is not null, starter);
+            return result;
+        }
+        finally
+        {
+            cost?.Settle(result);  // its WhenStarted payments only for a sequence that started (a throw: none)
+        }
+    }
+
+    private static SequencePlayResult Checked(EntityId actor, Guid sequence, string? consuming, SequenceOptions options,
+        bool fromHandlers, ISequenceStarter starter)
+    {
+        if (fromHandlers && ItemsMalformed(options) is { } bad)
+        {
+            ModLog.Error($"PlaySequence: sequence {sequence} not played: a SequenceCostEvent handler left options that {bad}");
+            return SequencePlayResult.Refused;
         }
         if (Refusal(sequence, consuming, options, ItemFacts) is { } refused)
         {

@@ -150,6 +150,52 @@ public sealed class SequenceCostTests : IDisposable
         Assert.Single(game.Started);
     }
 
+    private sealed class FailingStarter : ISequenceStarter
+    {
+        public void Ready() { }
+        public SequencePlayResult Start(EntityId actor, Guid sequence, SequenceOptions options) =>
+            throw new InvalidOperationException("kiln.abilities answered an error");
+    }
+
+    [Fact]
+    public void APaymentInWhenStartedIsTakenOnlyForASequenceThatStarted()
+    {
+        // the handler checks it can pay and pays once the shot is out: never for a shot that did not play
+        var paid = 0;
+        using var sub = Events.On<SequenceCostEvent>(e => e.WhenStarted(() => paid++), EventPriority.High);
+        foreach (var r in new[] { SequencePlayResult.Busy, SequencePlayResult.Dead, SequencePlayResult.AmmunitionEmptySlot,
+                     SequencePlayResult.OtherItem, SequencePlayResult.NotPlayed, SequencePlayResult.ServerOnly })
+            Assert.Equal(r, Abilities.TryPlay(Villager, BowShot, Shot, true, new Starter(r)));
+        Assert.Equal(0, paid);
+        Assert.Throws<InvalidOperationException>(() => Abilities.TryPlay(Villager, BowShot, Shot, true, new FailingStarter()));
+        Assert.Equal(0, paid);
+        // a later handler refuses, or leaves options that are refused
+        using (Events.On<SequenceCostEvent>(e => e.Cancel(), EventPriority.Low))
+            Assert.Equal(SequencePlayResult.CostRefused, Abilities.TryPlay(Villager, BowShot, Shot, true, new Starter(SequencePlayResult.Started)));
+        using (Events.On<SequenceCostEvent>(e => e.Options = SequenceOptions.Default with { Ammunition = Arrows }, EventPriority.Low))
+            Assert.Equal(SequencePlayResult.Refused, Abilities.TryPlay(Villager, BowShot, Shot, true, new Starter(SequencePlayResult.Started)));
+        Assert.Equal(0, paid);
+        // started: paid once, after the start
+        var game = new Starter(SequencePlayResult.Started);
+        Assert.Equal(SequencePlayResult.Started, Abilities.TryPlay(Villager, BowShot, Shot, true, game));
+        Assert.Equal(1, paid);
+        Assert.Single(game.Started);
+    }
+
+    [Fact]
+    public void AWhenStartedThatThrowsIsLoggedAndTheOthersStillRun()
+    {
+        var ran = new List<string>();
+        using var a = Events.On<SequenceCostEvent>(e =>
+        {
+            e.WhenStarted(() => throw new InvalidOperationException("the chest is gone"));
+            e.WhenStarted(() => ran.Add("second"));
+        });
+        Assert.Equal(SequencePlayResult.Started, Abilities.TryPlay(Villager, BowShot, Shot, true, new Starter(SequencePlayResult.Started)));
+        Assert.Equal(new[] { "second" }, ran);
+        Assert.Throws<ArgumentNullException>(() => new SequenceCostEvent(Villager, BowShot, true, false, Shot).WhenStarted(null!));
+    }
+
     [Fact]
     public void OptionsAHandlerLeavesAreCheckedAsACallersAre()
     {

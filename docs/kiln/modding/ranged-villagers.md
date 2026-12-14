@@ -79,7 +79,8 @@ A registered ability costs a villager what its `Cost` says, from his attributes;
 Events.On<SequenceCostEvent>(e =>
 {
     if (!_archers.Contains(e.Actor) || !e.Consumes) return;
-    if (!TakeFromCampChest(e.Actor)) e.Cancel();   // your rule: the shot is skipped, nothing changed
+    if (!CampChestHasArrow(e.Actor)) { e.Cancel(); return; }   // your rule: the shot is skipped, nothing changed
+    e.WhenStarted(() => TakeFromCampChest(e.Actor));            // paid only once the shot has started
 });
 ```
 

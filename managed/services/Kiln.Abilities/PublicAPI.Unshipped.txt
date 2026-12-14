@@ -44,4 +44,5 @@ Kiln.SequenceCostEvent.Options.get -> Kiln.SequenceOptions!
 Kiln.SequenceCostEvent.Options.set -> void
 Kiln.SequenceCostEvent.PaysUsageCost.get -> bool
 Kiln.SequenceCostEvent.Sequence.get -> System.Guid
+Kiln.SequenceCostEvent.WhenStarted(System.Action! paid) -> void
 Kiln.SequencePlayResult.CostRefused = 12 -> Kiln.SequencePlayResult
