@@ -330,6 +330,43 @@ _window.TitleNote = null;
 _window.Title = "Perennial Crops 2";    // a new title, the same window, the same place
 ```
 
+### Table columns (since 0.2.0-dev.33.2)
+`ui.BeginTable(id, "Item", "Count")` makes every column the same share of the width with ImGui's own left-aligned header
+row. With column descriptions since 0.2.0-dev.33.2 (GitHub issue 276, thanks Fuzen777: Streamlined Logistics' Categories tab
+has two check box columns, a name and three numbers) each column says how wide it is and where its header sits:
+
+| Member | What it does |
+|---|---|
+| `ui.BeginTable(id, params UiTableColumn[] columns)` | a table of described columns; Kiln draws the header row |
+| `ui.BeginTable(id, UiTableOptions? options, params UiTableColumn[] columns)` | the same with options: `UiTableOptions.HeaderRow = false` leaves out Kiln's header row, for a table whose first row you draw yourself (`NextRow`, `NextColumn`) |
+| `new UiTableColumn(Name, Width = 0, Sizing = UiColumnSizing.Stretch, HeaderAlign = TextAlign.Left, NoResize = false)` | one column. `Fixed`: `Width` UI units wide (times `ui.Scale`; 0 = fits its header and cells). `Stretch`: `Width` is a weight against the other stretching columns (0 = 1). `HeaderAlign`: left, centre or right. `NoResize`: the player cannot drag its edge |
+| `ui.CellAlign(TextAlign align, float width)` | moves the cursor so the next widget, `width` pixels wide, sits at the left, centre or right of its cell |
+
+`BeginTable(id, params string[])` is unchanged. A header that is not left (centre or right) has the header row drawn by
+Kiln as plain cells without ImGui's header background; with every header left it is ImGui's own row, as before.
+```csharp
+if (ui.BeginTable("cats",
+        new UiTableColumn("Shown", 56, UiColumnSizing.Fixed, TextAlign.Center, NoResize: true),
+        new UiTableColumn("Name"),                                   // takes what the others leave
+        new UiTableColumn("Cost", 90, UiColumnSizing.Fixed, TextAlign.Right)))
+{
+    foreach (var c in _cats)
+    {
+        ui.NextRow();
+        ui.NextColumn();
+        ui.CellAlign(TextAlign.Center, ui.Cursor.FontSize + 8);     // a check box, about a line high, in the middle
+        ui.Checkbox("##shown" + c.Id, ref c.Shown);
+        ui.NextColumn();
+        ui.Text(c.Name);
+        ui.NextColumn();
+        var cost = c.Cost.ToString();
+        ui.CellAlign(TextAlign.Right, ui.MeasureText(cost).Width);
+        ui.Text(cost);
+    }
+    ui.EndTable();
+}
+```
+
 ### Docking windows (since 0.2.0-dev.31.16, mod API 0.2.23)
 A window can dock to another window, also one of another mod, and Kiln keeps the two together in every frame, on the
 render thread (GitHub issue 149, thanks Fuzen777: what Grimoire and Better Spells did with messages, frame counting and

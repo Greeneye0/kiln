@@ -161,7 +161,10 @@ public sealed unsafe partial class UiDraw
     public void Progress(float fraction, string? overlay = null, float width = -1, float height = 0) =>
         T->ProgressBar(Math.Clamp(fraction, 0, 1), width, height, Utf8.Of(overlay ?? ""));
 
-    /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true.</summary>
+    /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true. Every column
+    /// stretches by the same share and the header row is ImGui's; for widths, resizing and header alignment per column see
+    /// <see cref="BeginTable(string, UiTableColumn[])"/> (since 0.2.0-dev.33.2).</summary>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]  // BeginTable("t") and BeginTable("t", null) stay this one
     public bool BeginTable(string id, params string[] columns)
     {
         if (columns.Length == 0) return false;

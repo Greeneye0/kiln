@@ -32,6 +32,10 @@ internal static class ImGuiFlags
     public const uint TableResizable = 1u << 0;
     public const uint TableRowBg = 1u << 6;
     public const uint TableBordersInnerH = 1u << 7;
+    // ImGuiTableColumnFlags_ (UiTableColumn: sizing and resizing)
+    public const uint TableColumnWidthStretch = 1u << 3;
+    public const uint TableColumnWidthFixed = 1u << 4;
+    public const uint TableColumnNoResize = 1u << 5;
 
     // ImGuiTreeNodeFlags_
     public const uint TreeDefaultOpen = 1u << 5;

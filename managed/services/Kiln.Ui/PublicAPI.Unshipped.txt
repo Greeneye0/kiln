@@ -1,4 +1,41 @@
 #nullable enable
+Kiln.UiColumnSizing
+Kiln.UiColumnSizing.Fixed = 1 -> Kiln.UiColumnSizing
+Kiln.UiColumnSizing.Stretch = 0 -> Kiln.UiColumnSizing
+Kiln.UiDraw.BeginTable(string! id, Kiln.UiTableOptions? options, params Kiln.UiTableColumn![]! columns) -> bool
+Kiln.UiDraw.BeginTable(string! id, params Kiln.UiTableColumn![]! columns) -> bool
+Kiln.UiDraw.CellAlign(Kiln.TextAlign align, float width) -> void
+Kiln.UiTableColumn
+Kiln.UiTableColumn.<Clone>$() -> Kiln.UiTableColumn!
+Kiln.UiTableColumn.Deconstruct(out string! Name, out float Width, out Kiln.UiColumnSizing Sizing, out Kiln.TextAlign HeaderAlign, out bool NoResize) -> void
+Kiln.UiTableColumn.Equals(Kiln.UiTableColumn? other) -> bool
+override Kiln.UiTableColumn.Equals(object? obj) -> bool
+override Kiln.UiTableColumn.GetHashCode() -> int
+Kiln.UiTableColumn.HeaderAlign.get -> Kiln.TextAlign
+Kiln.UiTableColumn.HeaderAlign.init -> void
+Kiln.UiTableColumn.Name.get -> string!
+Kiln.UiTableColumn.Name.init -> void
+Kiln.UiTableColumn.NoResize.get -> bool
+Kiln.UiTableColumn.NoResize.init -> void
+Kiln.UiTableColumn.Sizing.get -> Kiln.UiColumnSizing
+Kiln.UiTableColumn.Sizing.init -> void
+override Kiln.UiTableColumn.ToString() -> string!
+Kiln.UiTableColumn.UiTableColumn(string! Name, float Width = 0, Kiln.UiColumnSizing Sizing = Kiln.UiColumnSizing.Stretch, Kiln.TextAlign HeaderAlign = Kiln.TextAlign.Left, bool NoResize = false) -> void
+Kiln.UiTableColumn.Width.get -> float
+Kiln.UiTableColumn.Width.init -> void
+static Kiln.UiTableColumn.operator !=(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool
+static Kiln.UiTableColumn.operator ==(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool
+Kiln.UiTableOptions
+Kiln.UiTableOptions.<Clone>$() -> Kiln.UiTableOptions!
+Kiln.UiTableOptions.Equals(Kiln.UiTableOptions? other) -> bool
+override Kiln.UiTableOptions.Equals(object? obj) -> bool
+override Kiln.UiTableOptions.GetHashCode() -> int
+Kiln.UiTableOptions.HeaderRow.get -> bool
+Kiln.UiTableOptions.HeaderRow.init -> void
+override Kiln.UiTableOptions.ToString() -> string!
+Kiln.UiTableOptions.UiTableOptions() -> void
+static Kiln.UiTableOptions.operator !=(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool
+static Kiln.UiTableOptions.operator ==(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool
 Kiln.UiWindow.Title.set -> void
 Kiln.UiWindow.TitleNote.get -> string?
 Kiln.UiWindow.TitleNote.set -> void
