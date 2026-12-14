@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -22424,6 +22424,39 @@
           "notes": "MidHook2 right after FindDialogLine returns NpcDialogOptionResourceBase* in rax; rsi = SelectDialogOptionAction*, r14 = ProgramContext*. Holds dialogue unlock by zeroing rax so game pushes nothing and still consumes input."
         }
       ]
+    },
+    {
+      "id": "quests.npcSummonListGrow",
+      "displayName": "Quests: Npc Summon List Grow",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/NpcSummonListGrow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "quests.npc_summon_room",
+      "doc": "Changes the capacity of one of the summoning menu's lists of villagers (a list of 72-byte entries with room for 16 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/summon_room.cpp), so the game grows the list itself.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8",
+      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/npc-roster.md 'The summoning menu'). The function is named from its six release calls in the menu's frame function (sigdb quests/NpcSummonMenuRelease; the exe holds four byte-identical copies, one per 72-byte BaseDynamicArray<T, 16>); it runs only for the menu's six lists. 0xda0a60 on 27234833; it resolves on all six client builds (docs/re/npc-roster.md has each build's address)."
     },
     {
       "id": "tools.brushQueryFrame",

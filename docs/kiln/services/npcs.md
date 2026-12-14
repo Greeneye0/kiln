@@ -611,6 +611,19 @@ answers `WorldEnded`, never the next world's state; never save or send one. Rows
 `npcs.client_roster_read` (a game client), `npcs.roster_budget`, `npcs.expanded_roster`. C:
 `kiln.knowledge.roster_world`, `roster_budget`, `npc_unlock_at` ([knowledge.md](knowledge.md#c)).
 
+## The summoning menu (since 0.2.0-dev.33.4)
+
+The Summoning Staff's screen lists villagers in lists of 16 that the game builds on its stack with no allocator, so it
+stopped the game ("No allocator set in BaseDynamicArray") when a mod's roster NPCs with a `roster.summonItem` pushed
+more than 16 villagers into one list (31 clones of the game's townsfolk did it; one clone did not). Kiln now lets
+those lists grow: on a game client where your mods add roster NPCs it gives a list that is about to outgrow its 16
+entries an allocator, and the game does the rest. **There is no limit on the count** beyond the roster's own ([the
+roster's size](#the-rosters-size-since-020-dev29)). Nothing is hooked on a dedicated server, nor on a client where no mod adds a
+roster NPC. It resolves on all six supported client builds; it was checked against the game's code, not yet in a running
+game. The cause and the game's code: [docs/re/npc-roster.md](../../re/npc-roster.md#the-summoning-menus-lists-16-entries-no-allocator-b335-all-six-client-builds).
+`kiln.log` says `summon room: installed` once at the start of a client where it is on; a future game build the feature
+does not resolve on logs a warning there instead (more than 16 listed villagers can still stop that build's game).
+
 ## When the whole build fails (since 0.2.0-dev.29)
 
 The boot build serves one shared pack for every mod: the game's knowledge, journal and NPC collection, rebuilt with all

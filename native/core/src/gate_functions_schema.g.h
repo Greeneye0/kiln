@@ -3485,6 +3485,12 @@ inline constexpr TapDesc kTaps_Quests_DialogLineFound[] = {
     {"lineFound", "quests/DialogLineFound", "quests.dialogue", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RAX | KILN_GF_REG_RSI | KILN_GF_REG_R14, KILN_GF_REG_RAX},
 };
 
+inline constexpr KilnSigArg kParams_Quests_NpcSummonListGrow[] = {
+    {{"list", 4}, KILN_SIG_PTR, 8u},
+    {{"newCapacity", 11}, KILN_SIG_U64, 8u},
+    {{"canFail", 7}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr TapDesc kTaps_Tools_BrushQueryFrame[] = {
     {"queryFrame", "tools/BrushQueryFrame", "tools.brush_families", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RSP | KILN_GF_REG_RBP | KILN_GF_REG_RCX | KILN_GF_REG_RDX | KILN_GF_REG_R8 | KILN_GF_REG_R9, KILN_GF_REG_RIP},
 };
@@ -4207,6 +4213,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"players.jumpTypeChooser", "Players: Jump Type Chooser", "players/JumpTypeChooser", "players.jump_type", 0x00360228u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Players_JumpTypeChooser, 1u},
     {"quests.knowledgeInputPush", "Quests: Knowledge Input Push", "quests/KnowledgeInputPush", "quests.client_input", 0x00360229u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Quests_KnowledgeInputPush, 1u},
     {"quests.dialogLineFound", "Quests: Dialog Line Found", "quests/DialogLineFound", "quests.dialogue", 0x0036022au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Quests_DialogLineFound, 1u},
+    {"quests.npcSummonListGrow", "Quests: Npc Summon List Grow", "quests/NpcSummonListGrow", "quests.npc_summon_room", 0x0036025du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"tools.brushQueryFrame", "Tools: Brush Query Frame", "tools/BrushQueryFrame", "tools.brush_families", 0x0036022bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Tools_BrushQueryFrame, 1u},
     {"visuals.resolveSpawnEntity", "Visuals: Resolve Spawn Entity", "visuals/ResolveSpawnEntity", "visuals.glider", 0x0036022cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_ResolveSpawnEntity, 1u},
     {"items.getItemVolume", "Get Item Volume", "items/GetItemVolume", "items.volume", 0x0036022du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_ADVANCED, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -4816,6 +4823,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Quests_NpcSummonListGrow, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Items_GetItemVolume, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

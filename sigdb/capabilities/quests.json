@@ -439,6 +439,46 @@
       "confidence": "checked",
       "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
     },
+    "quests.npc_summon_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 3,
+      "inputs": {},
+      "hooks": [
+        {
+          "symbol": "quests/NpcSummonListGrow",
+          "mode": "steer",
+          "at": "native/services/quests/summon_room.cpp:135"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the allocator word of a summoning-menu list that must leave its inline room of 16 entries and has none: set to Kiln's allocator (object address | 1) so the game's own grow, copy and release run",
+          "via": [
+            "quests/NpcSummonListGrow"
+          ],
+          "constants": [
+            "quests/npcsumlist.cap",
+            "quests/npcsumlist.alloc",
+            "quests/npcsumlist.room",
+            "quests/npcsumlist.room8",
+            "quests/npcsumlist.buf"
+          ],
+          "at": "native/services/quests/summon_room_core.h:173"
+        }
+      ],
+      "evidence": [
+        "native/services/quests/summon_room.cpp:135",
+        "native/services/quests/summon_room_core.h:162-174",
+        "sigdb/symbols/client.d/quests-summon-room.json:1-120",
+        "native/services/quests/tests/summon_room_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "the summoning menu's lists of villagers (b335): the game gives 16 entries and no allocator; the grow function is hooked before it runs. Resolves offline on all six client builds (static; native/services/quests/tests/summon_room_sigdb_test.py); the list header, the allocator word's tag and the allocator's allocate/free slots are sigdb captures of the game's code. Not run in a real game yet"
+    },
     "survivors.assign": {
       "kind": "service-row",
       "sides": [

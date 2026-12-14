@@ -104,6 +104,10 @@ uint32_t roster_max(uint32_t needed, std::string* why);
 // The boot build's roster: the collection's ids before it and the ids it added (both sorted).
 void roster_built(std::vector<uint32_t> boot_ids, std::vector<uint32_t> kiln_ids);
 uint32_t roster_limit();  // 64 or 128
+// The summoning menu's lists (summon_room.cpp; summon_room_core.h; docs/re/npc-roster.md "The summoning menu"): the game's lists
+// of villagers hold 16 and have no allocator; with a mod's roster NPCs a client hooks the one function that grows them.
+void summon_room_main();    // kiln_plugin_main: whether this client's build has the function and the layout
+void summon_room_wanted();  // the boot build added roster NPCs: the hook goes in now (a client only)
 void roster_world_event(const KilnWorldEvent* e);
 // The start stops here, before any world loads (start_stop.cpp; the texts in start_stop.h), for `kind`:
 //  - StartStop::Roster: the boot build could not hold the mods' roster (more than 128 entries, or more than 64 where
