@@ -4629,12 +4629,14 @@
         "unreachable": "The server does not answer. Check that it is on and that its control port is open to this PC.",
         "timeout": "The server took too long to answer. Try again in a moment.",
         "notPort": "Something answers at that address, but it is not a Kiln control port. Check the address and the port.",
-        "wait": "Too many sign-ins from your network (failed, or still under way): the server asks to wait {s} s before the next one.",
+        "wait": "Too many sign-ins from your network: the server asks to wait {s} s before the next one.",
+        "waitLong": "Too many sign-ins from your network: the server asks to wait about {m} min before the next one.",
         "busy": "The server is busy. Try again in a moment.",
         "uploadBroke": "The file did not reach the server whole: the upload was too slow (under 16 KiB a minute) or broke off. Check this PC's connection and try again.",
         "uploadSignedOut": "The server signed this login out while the file was going up (the login was removed, its password changed, or its session ran out). The server kept nothing of it. Try again, and sign in again if asked.",
         "downloadCut": "The download stopped before the end: the connection broke, or the server stopped it (this login was signed out or removed). What arrived is kept: try again to go on from there.",
         "full": "The server is full right now: too many connections to it, or to this login from other places. The launcher waited and tried again. Try again in a minute.",
+        "fullRetrying": "The server is full right now: too many connections to it, or to this login from other places. Trying again…",
         "conflict": "That clashes with what the server has now (a name in use, or a change already under way). Refresh and try again.",
         "signedOut": "The server signed this launcher out. Sign in again."
       }

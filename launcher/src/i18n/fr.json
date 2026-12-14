@@ -3492,12 +3492,14 @@
         "unreachable": "Le serveur ne répond pas. Vérifiez qu'il est allumé et que son port de contrôle est ouvert à ce PC.",
         "timeout": "Le serveur a mis trop de temps à répondre. Réessayez dans un instant.",
         "notPort": "Quelque chose répond à cette adresse, mais ce n'est pas un port de contrôle Kiln. Vérifiez l'adresse et le port.",
-        "wait": "Trop de connexions depuis votre réseau (échouées ou encore en cours) : le serveur demande d'attendre {s} s avant la suivante.",
+        "wait": "Trop de connexions depuis votre réseau : le serveur demande d'attendre {s} s avant la suivante.",
+        "waitLong": "Trop de connexions depuis votre réseau : le serveur demande d'attendre environ {m} min avant la suivante.",
         "busy": "Le serveur est occupé. Réessayez dans un instant.",
         "uploadBroke": "Le fichier n'est pas arrivé entier sur le serveur : l'envoi était trop lent (moins de 16 Kio par minute) ou s'est interrompu. Vérifiez la connexion de ce PC et réessayez.",
         "uploadSignedOut": "Le serveur a déconnecté cet identifiant pendant l'envoi du fichier (l'identifiant a été retiré, son mot de passe a changé ou sa session a expiré). Le serveur n'en a rien gardé. Réessayez, et reconnectez-vous si on vous le demande.",
         "downloadCut": "Le téléchargement s'est arrêté avant la fin : la connexion a coupé, ou le serveur l'a arrêté (cet identifiant a été déconnecté ou retiré). Ce qui est arrivé est gardé : réessayez pour reprendre à partir de là.",
         "full": "Le serveur est plein pour le moment : trop de connexions vers lui, ou vers cet identifiant depuis d'autres endroits. Le launcher a attendu et réessayé. Réessayez dans une minute.",
+        "fullRetrying": "Le serveur est plein pour le moment : trop de connexions vers lui, ou vers cet identifiant depuis d'autres endroits. Nouvel essai en cours…",
         "conflict": "Cela entre en conflit avec l'état actuel du serveur (un nom déjà pris, ou un changement déjà en cours). Actualisez et réessayez.",
         "signedOut": "Le serveur a déconnecté ce launcher. Reconnectez-vous."
       }

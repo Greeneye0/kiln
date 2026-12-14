@@ -3492,12 +3492,14 @@
         "unreachable": "El servidor no responde. Comprueba que esté encendido y que su puerto de control esté abierto para este PC.",
         "timeout": "El servidor tardó demasiado en responder. Vuelve a intentarlo en un momento.",
         "notPort": "Algo responde en esa dirección, pero no es un puerto de control de Kiln. Comprueba la dirección y el puerto.",
-        "wait": "Demasiados inicios de sesión desde tu red (fallidos o aún en curso): el servidor pide esperar {s} s antes del siguiente.",
+        "wait": "Demasiados inicios de sesión desde tu red: el servidor pide esperar {s} s antes del siguiente.",
+        "waitLong": "Demasiados inicios de sesión desde tu red: el servidor pide esperar unos {m} min antes del siguiente.",
         "busy": "El servidor está ocupado. Vuelve a intentarlo en un momento.",
         "uploadBroke": "El archivo no llegó entero al servidor: la subida fue demasiado lenta (menos de 16 KiB por minuto) o se cortó. Revisa la conexión de este PC y vuelve a intentarlo.",
         "uploadSignedOut": "El servidor cerró la sesión de este usuario mientras se subía el archivo (el usuario se quitó, su contraseña cambió o su sesión caducó). El servidor no guardó nada. Vuelve a intentarlo e inicia sesión de nuevo si te lo pide.",
         "downloadCut": "La descarga se detuvo antes del final: la conexión se cortó o el servidor la paró (se cerró la sesión de este usuario o se quitó). Lo que llegó se guarda: vuelve a intentarlo para seguir desde ahí.",
         "full": "El servidor está lleno ahora mismo: demasiadas conexiones a él, o a este usuario desde otros lugares. El launcher esperó y volvió a intentarlo. Inténtalo de nuevo en un minuto.",
+        "fullRetrying": "El servidor está lleno ahora mismo: demasiadas conexiones a él, o a este usuario desde otros lugares. Volviendo a intentarlo…",
         "conflict": "Eso choca con lo que el servidor tiene ahora (un nombre en uso o un cambio ya en curso). Actualiza y vuelve a intentarlo.",
         "signedOut": "El servidor cerró la sesión de este launcher. Vuelve a iniciar sesión."
       }

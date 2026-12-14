@@ -4457,12 +4457,14 @@
         "unreachable": "Il server non risponde. Controlla che sia acceso e che la sua porta di controllo sia aperta per questo PC.",
         "timeout": "Il server ha impiegato troppo a rispondere. Riprova tra un momento.",
         "notPort": "A quell'indirizzo risponde qualcosa, ma non è una porta di controllo di Kiln. Controlla indirizzo e porta.",
-        "wait": "Troppi accessi dalla tua rete (falliti o ancora in corso): il server chiede di attendere {s} s prima del prossimo.",
+        "wait": "Troppi accessi dalla tua rete: il server chiede di attendere {s} s prima del prossimo.",
+        "waitLong": "Troppi accessi dalla tua rete: il server chiede di attendere circa {m} min prima del prossimo.",
         "busy": "Il server è occupato. Riprova tra un momento.",
         "uploadBroke": "Il file non è arrivato intero al server: il caricamento era troppo lento (meno di 16 KiB al minuto) o si è interrotto. Controlla la connessione di questo PC e riprova.",
         "uploadSignedOut": "Il server ha disconnesso questo login mentre il file veniva caricato (il login è stato rimosso, la sua password è cambiata o la sua sessione è scaduta). Il server non ne ha tenuto nulla. Riprova e accedi di nuovo se richiesto.",
         "downloadCut": "Il download si è fermato prima della fine: la connessione si è interrotta, oppure il server l'ha fermato (questo login è stato disconnesso o rimosso). Quello che è arrivato resta: riprova per continuare da lì.",
         "full": "Il server è pieno in questo momento: troppe connessioni verso di esso, o verso questo login da altri posti. Il launcher ha aspettato e riprovato. Riprova tra un minuto.",
+        "fullRetrying": "Il server è pieno in questo momento: troppe connessioni verso di esso, o verso questo login da altri posti. Nuovo tentativo in corso…",
         "conflict": "Questo è in conflitto con lo stato attuale del server (un nome già in uso o una modifica già in corso). Aggiorna e riprova.",
         "signedOut": "Il server ha disconnesso questo launcher. Accedi di nuovo."
       }

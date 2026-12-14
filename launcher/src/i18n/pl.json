@@ -4510,12 +4510,14 @@
         "unreachable": "Serwer nie odpowiada. Sprawdź, czy jest włączony i czy jego port sterowania jest otwarty dla tego komputera.",
         "timeout": "Serwer odpowiadał zbyt długo. Spróbuj ponownie za chwilę.",
         "notPort": "Pod tym adresem coś odpowiada, ale to nie jest port sterowania Kiln. Sprawdź adres i port.",
-        "wait": "Zbyt wiele logowań z Twojej sieci (nieudanych lub jeszcze trwających): serwer prosi, by przed kolejnym odczekać {s} s.",
+        "wait": "Zbyt wiele logowań z Twojej sieci: serwer prosi, by przed kolejnym odczekać {s} s.",
+        "waitLong": "Zbyt wiele logowań z Twojej sieci: serwer prosi, by przed kolejnym odczekać około {m} min.",
         "busy": "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
         "uploadBroke": "Plik nie dotarł do serwera w całości: wysyłanie było zbyt wolne (poniżej 16 KiB na minutę) albo się przerwało. Sprawdź połączenie tego komputera i spróbuj ponownie.",
         "uploadSignedOut": "Serwer wylogował ten login w trakcie wysyłania pliku (login usunięto, zmieniono jego hasło albo jego sesja wygasła). Serwer nic z niego nie zachował. Spróbuj ponownie i zaloguj się znowu, jeśli zostaniesz poproszony.",
         "downloadCut": "Pobieranie zatrzymało się przed końcem: połączenie się zerwało albo serwer je przerwał (ten login wylogowano lub usunięto). To, co dotarło, zostaje: spróbuj ponownie, aby kontynuować od tego miejsca.",
         "full": "Serwer jest teraz pełny: za dużo połączeń z nim albo z tym loginem z innych miejsc. Launcher odczekał i spróbował ponownie. Spróbuj znowu za minutę.",
+        "fullRetrying": "Serwer jest teraz pełny: za dużo połączeń z nim albo z tym loginem z innych miejsc. Ponawiam próbę…",
         "conflict": "To koliduje z obecnym stanem serwera (nazwa jest zajęta albo zmiana już trwa). Odśwież i spróbuj ponownie.",
         "signedOut": "Serwer wylogował ten launcher. Zaloguj się ponownie."
       }

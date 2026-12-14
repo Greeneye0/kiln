@@ -20,10 +20,10 @@ import { SERVER_SECTIONS } from "../../shell/serverNav";
 import { copyText } from "./ServerFolder";
 import { sk, useServer } from "./serverApi";
 import { ControlLinkDialog, PinCard } from "./ControlLink";
-import { AccessCard, BackupsCard, ModsCard, PasswordDialog, SettingsCard, controlFailure, hostTask } from "./ControlCards";
+import { AccessCard, BackupsCard, FullNote, ModsCard, PasswordDialog, SettingsCard, controlFailure, hostTask } from "./ControlCards";
 import {
-  COUNTDOWNS, LOG_LINES, can, ck, controlCall, controlGet, controlProblem, controlSecret, controlTrust, hostStateWord, lastExitText, logFiles, needsSecret,
-  pinChangeOf, type HostLog, type HostLogFile, type HostStatus, type HostTask,
+  COUNTDOWNS, LOG_LINES, can, ck, controlCall, controlGet, controlProblem, controlSecret, controlTrust, fullRetrying, hostStateWord, lastExitText, logFiles,
+  needsSecret, pinChangeOf, whenFull, type HostLog, type HostLogFile, type HostStatus, type HostTask,
 } from "./controlApi";
 
 /** The admin pages a control-port server has (every server page under admin/, in the sections' order). */
@@ -160,7 +160,8 @@ export default function ControlServer({ id }: { id: string }) {
   const srv = useServer(id);
   const info = useQuery({ queryKey: ck.info(id), queryFn: () => controlGet(id) });
   const statusQ = useQuery({
-    queryKey: ck.status(id), queryFn: () => controlCall<HostStatus>(id, "host.status"), retry: false,
+    // a full server (503 `full`) is asked again with longer waits, said in plain words, never an error (whenFull)
+    queryKey: ck.status(id), queryFn: () => controlCall<HostStatus>(id, "host.status"), ...whenFull,
     // every 5 s while it answers; a failure waits for the player (a password, a key to trust, Try again)
     refetchInterval: (q) => (q.state.error ? false : 5000),
   });
@@ -230,7 +231,8 @@ export default function ControlServer({ id }: { id: string }) {
         </div>
       </div>
       <div className="k-server-page k-stack">
-        {statusQ.isLoading && <Skeleton lines={4} />}
+        {statusQ.isLoading && !fullRetrying(statusQ) && <Skeleton lines={4} />}
+        <FullNote q={statusQ} />
         {changed && <PinCard pin={changed.pin} was={changed.was} onTrust={() => void trust()} trustLabel={t("servers.control.pin.trustSignIn")}
           onCancel={pending ? () => setPending(null) : undefined} />}
         {err && !secret && !changed && (

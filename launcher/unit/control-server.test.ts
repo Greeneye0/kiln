@@ -7,9 +7,9 @@
 // port's own rules), and the failures said in plain words.
 import { expect, test } from "bun:test";
 import {
-  COUNTDOWNS, LOG_LINES, MIN_PASSWORD, auditArgsText, auditNewestFirst, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, generatePassword, hostStateWord, isFull, isLocked,
-  controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, retryAfter, settingsChanges, splitAddress, tokenNameOk,
-  userNameOk, whyKey,
+  COUNTDOWNS, FULL_RETRY_S, LOG_LINES, MIN_PASSWORD, auditArgsText, auditNewestFirst, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, fullRetrying, generatePassword,
+  hostStateWord, isFull, isLocked, controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, retryAfter, serverFull, settingsChanges, splitAddress,
+  tokenNameOk, userNameOk, whenFull, whyKey,
   type ControlForm, type HostAudit, type HostMod,
 } from "../src/pages/servers/controlApi";
 
@@ -163,8 +163,12 @@ test("failures in plain words: no answer, too slow, not a control port, the port
   expect(key({ code: "timeout", message: "x" })).toBe("servers.control.problem.timeout");
   expect(key({ code: "network", message: "x", detail: { portCode: "tls" } })).toBe("servers.control.problem.notPort");
   expect(key({ code: "unsupported", message: "x", detail: { portCode: "unsupported" } })).toBe("servers.control.problem.notPort");
-  // 429 with Retry-After (failed logins, or too many pending from one address): the wait, in seconds
+  // 429 with Retry-After (failed logins, too many pending from one address, too many from its network): the wait, in
+  // seconds below 2 minutes, in whole minutes (rounded up) from there
   expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited", retryAfter: 7.6, status: 429 } })).toEqual({ key: "servers.control.problem.wait", vars: { s: 8 } });
+  expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited", retryAfter: 119, status: 429 } })).toEqual({ key: "servers.control.problem.wait", vars: { s: 119 } });
+  expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited", retryAfter: 120, status: 429 } })).toEqual({ key: "servers.control.problem.waitLong", vars: { m: 2 } });
+  expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited", retryAfter: 3601, status: 429 } })).toEqual({ key: "servers.control.problem.waitLong", vars: { m: 61 } });
   expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited" } })?.vars).toEqual({ s: 5 });
   expect(key({ code: "busy", message: "x", detail: { portCode: "busy", status: 503 } })).toBe("servers.control.problem.busy");
   expect(key({ code: "conflict", message: "x", detail: { portCode: "conflict", status: 409 } })).toBe("servers.control.problem.conflict");
@@ -186,14 +190,36 @@ test("failures in plain words: no answer, too slow, not a control port, the port
 
 test("in plain words after the port's round 3: no place left for the login, an upload signed out on the way, a cut download", () => {
   const key = (e: unknown) => controlProblem(e)?.key ?? null;
-  // 503 `busy` that closed (marked `full` by the client once its waits and tries are spent): not this launcher's own limit
-  expect(key({ code: "busy", message: "the server is full; try again", detail: { portCode: "busy", status: 503, full: true } })).toBe("servers.control.problem.full");
+  // 503 `full` (said once the client's waits and tries are spent): not this launcher's own limit, nor `busy`
+  expect(key({ code: "busy", message: "the server is full; try again", detail: { portCode: "full", status: 503 } })).toBe("servers.control.problem.full");
   expect(key({ code: "busy", message: "x", detail: { portCode: "busy", status: 503 } })).toBe("servers.control.problem.busy");
   // 401 "signed out" after the file began: its own words, not the plain "signed out" (nothing is sent again on its own)
   expect(key({ code: "auth_failed", message: "signed out", detail: { portCode: "auth_required", status: 401, upload: "signedOut" } })).toBe("servers.control.problem.uploadSignedOut");
   // a download whose body ended early (the port cuts it within a second of its login going, or the line broke)
   expect(key({ code: "network", message: "the download stopped at 5 of 9 bytes", detail: { download: "cut", at: 5, total: 9 } })).toBe("servers.control.problem.downloadCut");
   expect(key({ code: "io", message: "the download stopped", detail: { download: "cut", portCode: "network" } })).toBe("servers.control.problem.downloadCut");
+});
+
+test("a full server after the port's round 4: only the code says it; a page's reads ask again with longer waits, in plain words", () => {
+  const full = { code: "busy", message: "the server is full; try again", detail: { portCode: "full", status: 503 } };
+  const busy = { code: "busy", message: "this login has 64 requests in flight", detail: { portCode: "busy", status: 503 } };
+  expect(serverFull(full)).toBe(true);
+  // `busy` (ops in flight, uploads waiting, a task under way) is not full, closing or not; nor is the older detail.full
+  expect(serverFull(busy)).toBe(false);
+  expect(serverFull({ code: "busy", message: "x", detail: { portCode: "busy", status: 503, full: true } })).toBe(false);
+  expect(serverFull(null)).toBe(false);
+  // a read asks a full server again as long as the page is open, and nothing else again
+  expect([0, 1, 5, 50].every((n) => whenFull.retry(n, full))).toBe(true);
+  expect(whenFull.retry(0, busy)).toBe(false);
+  expect(whenFull.retry(0, { code: "network", message: "x", detail: { portCode: "network" } })).toBe(false);
+  // after 2 s, 5 s, 10 s, 20 s, then every 30 s (the backend already waited 1 s and 3 s)
+  expect([0, 1, 2, 3, 4, 5, 9].map((n) => whenFull.retryDelay(n))).toEqual([2000, 5000, 10_000, 20_000, 30_000, 30_000, 30_000]);
+  expect(FULL_RETRY_S[0]).toBeGreaterThanOrEqual(2);
+  // the plain words show only while it asks again
+  expect(fullRetrying({ isFetching: true, failureReason: full })).toBe(true);
+  expect(fullRetrying({ isFetching: false, failureReason: full })).toBe(false);
+  expect(fullRetrying({ isFetching: true, failureReason: busy })).toBe(false);
+  expect(fullRetrying({ isFetching: true, failureReason: null })).toBe(false);
 });
 
 test("the audit is newest first by time: a line written late with an older time goes where its time is", () => {

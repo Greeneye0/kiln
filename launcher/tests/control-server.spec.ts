@@ -219,6 +219,11 @@ test("a viewer sees the state and logs, and nothing to change", async ({ page })
   await expect(logs.getByRole("radio", { name: "Manager" })).toHaveCount(0);
   await logs.getByRole("radio", { name: "Kiln" }).click();
   await expect(logs.getByTestId("control-log-text")).toContainText("boot complete");
+  // the port needs the log's name: the page always sends it (Read too, with the game's log picked first)
+  await logs.getByRole("radio", { name: "Game" }).click();
+  await expect(logs.getByTestId("control-log-text")).toContainText("world 'Island B' loaded");
+  const reads = (await mock<Call[]>(page, "calls")).filter((x) => x.op === "host.logs");
+  expect(reads.map((x) => x.args.file)).toEqual(["kiln", "game"]);
 });
 
 test("a password that is not kept is asked; a changed key is shown with the kept one before anything signs in to it", async ({ page }) => {
@@ -293,15 +298,27 @@ test("the audit goes by time, counts a caller's refusals left out, and shows cut
   expect(box!.height).toBeLessThan(24);
 });
 
-test("a server with no place left is said in plain words once the launcher has tried again; Try again reads it when there is room", async ({ page }) => {
+test("a full server: the page says it is trying again (no error) and reads it once there is room; an action says it in plain words", async ({ page }) => {
   await link(page);
+  // the status read asks again by itself (2 s, 5 s, ...): plain words, the last status stays, no error banner
   await mock(page, "full", true);
   await page.getByTestId("control-refresh").click();
-  await expect(page.getByTestId("control-problem-words")).toContainText("The server is full right now");
-  await mock(page, "full", false);
-  await page.getByTestId("control-failed").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("control-full-retrying")).toContainText("The server is full right now");
+  await expect(page.getByTestId("control-full-retrying")).toContainText("Trying again");
   await expect(page.getByTestId("control-status")).toContainText("Running");
   await expect(page.getByTestId("control-failed")).toHaveCount(0);
+  const asked = (await mock<Call[]>(page, "calls")).length;
+  await mock(page, "full", false);
+  await expect(page.getByTestId("control-full-retrying")).toHaveCount(0, { timeout: 15_000 });
+  // the read that went through (a refused one is not counted by the mock)
+  expect((await mock<Call[]>(page, "calls")).slice(asked).map((x) => x.op)).toContain("host.status");
+  await expect(page.getByTestId("control-failed")).toHaveCount(0);
+  // a click the backend already tried again (1 s, 3 s) for: its toast says it in plain words
+  await mock(page, "full", true);
+  await page.getByTestId("control-logs-read").click();
+  await expect(page.locator(".k-toasts").getByText("The server is full right now").first()).toBeVisible();
+  await expect(page.getByTestId("control-failed")).toHaveCount(0);
+  await mock(page, "full", false);
 });
 
 test("an upload stopped because its login was signed out on the way is said in plain words", async ({ page }) => {

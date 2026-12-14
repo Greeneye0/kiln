@@ -16,7 +16,7 @@ import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
 import {
   MIN_PASSWORD, PRESETS, ROLES, auditArgsText, auditNewestFirst, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
-  generatePassword, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whyKey,
+  fullRetrying, generatePassword, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whenFull, whyKey,
   type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostRemoved, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
 } from "./controlApi";
 
@@ -26,6 +26,18 @@ export function controlFailure(e: unknown): unknown {
   const k = toKilnError(e);
   const p = controlProblem(k);
   return p ? { ...k, message: `${tr(p.key, p.vars)} (${k.message})` } : k;
+}
+
+/** A read waiting for room on a full server (503 `full`; it asks again by itself, controlApi's whenFull): the plain
+ *  words, never an error. */
+export function FullNote({ q }: { q: { isFetching: boolean; failureReason: unknown } }) {
+  const t = useT();
+  return fullRetrying(q) ? <div data-testid="control-full-retrying"><Banner tone="warn">{t("servers.control.problem.fullRetrying")}</Banner></div> : null;
+}
+
+/** A card's first read: its skeleton, or the plain words while a full server is asked again. */
+function Loading({ q, lines = 3 }: { q: { isFetching: boolean; failureReason: unknown }; lines?: number }) {
+  return fullRetrying(q) ? <FullNote q={q} /> : <Skeleton lines={lines} />;
 }
 
 /** runTask with the failure said in plain words (controlFailure). */
@@ -93,8 +105,8 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => controlCall<HostMod[]>(id, "host.mods"), retry: false });
-  const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => controlCall<HostRemoved[]>(id, "host.mods_removed"), retry: false, enabled: may.operate });
+  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => controlCall<HostMod[]>(id, "host.mods"), ...whenFull });
+  const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => controlCall<HostRemoved[]>(id, "host.mods_removed"), ...whenFull, enabled: may.operate });
   const [busy, setBusy] = useState<string | null>(null);
   const [removing, setRemoving] = useState<HostMod | null>(null);
   const [library, setLibrary] = useState(false);
@@ -130,7 +142,7 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
         <Button onClick={() => void addFile()} data-testid="control-mods-file">{t("servers.control.mods.addFile")}</Button>
         {!!removed.data?.length && <Button variant="ghost" onClick={() => setPutBack(true)} data-testid="control-mods-putback">{t("servers.control.mods.putBack", { count: removed.data.length })}</Button>}
       </div> : undefined}>
-      {mods.isLoading ? <Skeleton lines={3} /> : mods.error ? <Banner tone="err" title={t("servers.control.mods.readFailed")}>{(mods.error as { message?: string }).message}</Banner> : !list.length ? (
+      {mods.isLoading ? <Loading q={mods} /> : mods.error ? <Banner tone="err" title={t("servers.control.mods.readFailed")}>{(mods.error as { message?: string }).message}</Banner> : !list.length ? (
         <EmptyState title={t("servers.control.mods.none")} />
       ) : (
         <ul className="k-control-list">
@@ -181,7 +193,7 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const q = useQuery({ queryKey: ck.backups(id), queryFn: () => controlCall<HostBackup[]>(id, "host.backups"), retry: false });
+  const q = useQuery({ queryKey: ck.backups(id), queryFn: () => controlCall<HostBackup[]>(id, "host.backups"), ...whenFull });
   const [busy, setBusy] = useState<string | null>(null);
   const [restore, setRestore] = useState<HostBackup | null>(null);
   const [drop, setDrop] = useState<HostBackup | null>(null);
@@ -211,7 +223,7 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
         <Button onClick={() => void importOne()} loading={busy === "import"} disabled={!!busy} data-testid="control-backup-import">{t("servers.control.backups.import")}</Button>
         <Button variant="primary" onClick={() => void create()} loading={busy === "create"} disabled={!!busy} data-testid="control-backup-create">{t("servers.control.backups.create")}</Button>
       </div> : undefined}>
-      {q.isLoading ? <Skeleton lines={3} /> : q.error ? (
+      {q.isLoading ? <Loading q={q} /> : q.error ? (
         <div data-testid="control-backups-failed"><Banner tone="err" title={t("servers.control.backups.readFailed")}>{(q.error as { message?: string }).message}</Banner></div>
       ) : !list.length ? <EmptyState title={t("servers.control.backups.none")} /> : (
         <ul className="k-control-list">
@@ -250,11 +262,11 @@ export function SettingsCard({ id, status }: { id: string; status: HostStatus })
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const q = useQuery({ queryKey: ck.settings(id), queryFn: () => controlCall<HostSettings>(id, "host.settings_get"), retry: false });
+  const q = useQuery({ queryKey: ck.settings(id), queryFn: () => controlCall<HostSettings>(id, "host.settings_get"), ...whenFull });
   const [edit, setEdit] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (q.data) setEdit({ ...q.data.settings }); }, [q.data]);
-  if (!q.data) return <Card title={t("servers.control.settings.title")}>{q.error ? <p className="k-hint">{(q.error as { message?: string }).message}</p> : <Skeleton lines={3} />}</Card>;
+  if (!q.data) return <Card title={t("servers.control.settings.title")}>{q.error ? <p className="k-hint">{(q.error as { message?: string }).message}</p> : <Loading q={q} />}</Card>;
   const { settings, locked } = q.data;
   const changes = settingsChanges(settings, edit, locked);
   const off = (k: string) => !may.operate || isLocked(locked, k) || busy;
@@ -355,11 +367,11 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
   const t = useT();
   const qc = useQueryClient();
   // the daemon serves these itself, wrapped: {users}, {tokens}, {entries}
-  const users = useQuery({ queryKey: ck.users(id), queryFn: async () => (await controlCall<{ users: HostUser[] }>(id, "host.users")).users ?? [], retry: false });
-  const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: async () => (await controlCall<{ tokens: HostToken[] }>(id, "host.tokens")).tokens ?? [], retry: false });
+  const users = useQuery({ queryKey: ck.users(id), queryFn: async () => (await controlCall<{ users: HostUser[] }>(id, "host.users")).users ?? [], ...whenFull });
+  const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: async () => (await controlCall<{ tokens: HostToken[] }>(id, "host.tokens")).tokens ?? [], ...whenFull });
   const [audit, setAudit] = useState(false);
   // newest first by time: a line the port held back is written later with its own, older time
-  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => auditNewestFirst((await controlCall<{ entries: HostAudit[] }>(id, "host.audit", { limit: 50 })).entries ?? []), retry: false, enabled: audit });
+  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => auditNewestFirst((await controlCall<{ entries: HostAudit[] }>(id, "host.audit", { limit: 50 })).entries ?? []), ...whenFull, enabled: audit });
   const [adding, setAdding] = useState<"user" | "token" | null>(null);
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState<ControlRole>("operator");
@@ -404,6 +416,7 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
         <Button onClick={() => open("token")} data-testid="control-token-add">{t("servers.control.access.addToken")}</Button>
         <Button variant="primary" onClick={() => open("user")} data-testid="control-user-add">{t("servers.control.access.addUser")}</Button>
       </div>}>
+      {!users.data && <FullNote q={users} />}
       {(users.error || tokens.error) && <div data-testid="control-access-failed"><Banner tone="err" title={t("servers.control.access.readFailed")}>{((users.error ?? tokens.error) as { message?: string }).message}</Banner></div>}
       <h3>{t("servers.control.access.users")}</h3>
       <ul className="k-control-list" data-testid="control-users">
@@ -432,7 +445,7 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
       )}
       <p className="k-hint">{t("servers.control.access.tokensHint")}</p>
       <Button size="s" variant="ghost" onClick={() => setAudit((a) => !a)} data-testid="control-audit-toggle">{audit ? t("servers.control.access.auditHide") : t("servers.control.access.auditShow")}</Button>
-      {audit && (log.isLoading ? <Skeleton lines={3} /> : (
+      {audit && (log.isLoading ? <Loading q={log} /> : (
         <ul className="k-control-list k-control-audit" data-testid="control-audit">
           {(log.data ?? []).map((a, i) => {
             // one line here; the whole args (the port keeps at most 4 KiB) on hover

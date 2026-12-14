@@ -315,27 +315,55 @@ export function needsSecret(e: unknown): boolean {
   return k?.code === "auth_failed" && !!k.detail?.needSecret;
 }
 
-/** The port's wait after failed logins (429 `Retry-After`), in seconds, if this is one. */
+/** The port's wait before the next sign-in (429 `Retry-After`: failed logins, logins waiting, or too many from this
+ *  network), in seconds, if this is one. */
 export function retryAfter(e: unknown): number | null {
   const k = e as { code?: string; detail?: { retryAfter?: number } } | null;
   return typeof k?.detail?.retryAfter === "number" ? k.detail.retryAfter : null;
 }
 
+/** The port had no place to sign the connection in (503 `full`): this login holds its 16 connections, or the server is
+ *  full. The request did nothing; the backend already waited and tried again (1 s, 3 s) before saying it. */
+export function serverFull(e: unknown): boolean {
+  const k = e as { detail?: { portCode?: string } } | null;
+  return k?.detail?.portCode === "full";
+}
+
+/** How long a page's read waits before it asks a full server again (seconds; the last one repeats): it keeps asking
+ *  while the page is open, and says so in plain words, never as an error. */
+export const FULL_RETRY_S = [2, 5, 10, 20, 30] as const;
+
+/** The query options of a page's read: a full server is asked again after FULL_RETRY_S's waits, anything else is not
+ *  (the page says it, and Try again reads it). */
+export const whenFull = {
+  retry: (_n: number, e: unknown) => serverFull(e),
+  retryDelay: (n: number) => FULL_RETRY_S[Math.min(n, FULL_RETRY_S.length - 1)] * 1000,
+};
+
+/** A read waiting for room on a full server (it asks again by itself): the page shows the plain words, no error. */
+export function fullRetrying(q: { isFetching: boolean; failureReason: unknown }): boolean {
+  return q.isFetching && serverFull(q.failureReason);
+}
+
 /** A failure the page can say in plain words (the i18n key under servers.control.problem and its values), else null
  *  (then the backend's own sentence is the text): an upload the port refused while it was going out (too slow or
  *  broken off) or stopped because its login was signed out, a download cut on the way, no answer, too slow, not a
- *  control port, the port's wait after failed or too many sign-ins (429), a server with no place left for this login
- *  (503 `busy` that closes: the launcher waited and tried again first), busy (503, or this launcher's own calls to the
- *  server at their limit), a clash with the server's state (409), signed out. */
+ *  control port, the port's wait after failed or too many sign-ins (429 with its `Retry-After`, in minutes from 2
+ *  minutes on), a server with no place left for this login (503 `full`: the launcher waited and tried again first),
+ *  busy (503 `busy`, tried again first, or this launcher's own calls to the server at their limit), a clash with the
+ *  server's state (409), signed out. */
 export function controlProblem(e: unknown): { key: string; vars?: Record<string, string | number> } | null {
-  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number; upload?: string; download?: string; full?: boolean } } | null;
+  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number; upload?: string; download?: string } } | null;
   const wait = retryAfter(e);
   const port = k?.detail?.portCode;
   if (k?.detail?.upload === "broke") return { key: "servers.control.problem.uploadBroke" };
   if (k?.detail?.upload === "signedOut") return { key: "servers.control.problem.uploadSignedOut" };
   if (k?.detail?.download === "cut") return { key: "servers.control.problem.downloadCut" };
-  if (k?.detail?.full === true) return { key: "servers.control.problem.full" };
-  if (wait != null || port === "rate_limited") return { key: "servers.control.problem.wait", vars: { s: Math.max(1, Math.round(wait ?? 5)) } };
+  if (serverFull(e)) return { key: "servers.control.problem.full" };
+  if (wait != null || port === "rate_limited") {
+    const s = Math.max(1, Math.round(wait ?? 5));
+    return s >= 120 ? { key: "servers.control.problem.waitLong", vars: { m: Math.ceil(s / 60) } } : { key: "servers.control.problem.wait", vars: { s } };
+  }
   if (k?.code === "timeout") return { key: "servers.control.problem.timeout" };
   if (port === "network" || port === "closed" || (k?.code === "network" && !port)) return { key: "servers.control.problem.unreachable" };
   if (port === "tls" || port === "unsupported" || k?.code === "unsupported") return { key: "servers.control.problem.notPort" };

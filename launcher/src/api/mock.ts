@@ -1736,13 +1736,15 @@ let controlKeyChanged = false;
 /** The keyring refuses every write (tests: `__kilnMock.control.keyringRefuses`): a password asked to be kept there stays in memory. */
 let controlKeyringRefuses = false;
 /** The port has no place for this login (`__kilnMock.control.full`): calls fail as the backend says it after waiting and
- *  trying again (503 `busy` that closed, `detail.full`). */
-let controlFull = false;
+ *  trying again (503 `full`). `true`: until it is turned off; a number: that many calls, then room again. */
+let controlFull: boolean | number = false;
 /** Transfers stop on the way (`__kilnMock.control.cut`): an upload's login is signed out (401 "signed out" after the
  *  file began), a download's connection is cut (`detail.download = "cut"`). */
 let controlCut = false;
 const controlNotFull = () => {
-  if (controlFull) reject("busy", "the server is full; try again", { portCode: "busy", status: 503, full: true });
+  if (!controlFull) return;
+  if (typeof controlFull === "number") controlFull -= 1;
+  reject("busy", "the server is full; try again", { portCode: "full", status: 503 });
 };
 const controlPlace = (remember: unknown) => (remember && !controlKeyringRefuses ? "keyring" : "memory");
 const CONTROL_PIN = "sha256//kLnCtRlM0ckP1nAbCdEfGhIjKlMnOpQrStUvWxYz012=";
@@ -1814,9 +1816,10 @@ const CONTROL_OWNER = new Set(["host.users", "host.user_add", "host.user_remove"
 const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<string, unknown>): unknown => {
   const role = controlRole(S(c.spec.user));
   controlCalls.push({ id, op, args: clone(args) });
-  // host.logs follows the port's logs rule: game and kiln for everyone, run for operators, manager for the owner
-  if (op === "host.logs" && args.file != null && !["game", "kiln", "run", "manager"].includes(S(args.file)))
-    reject("invalid_argument", `No log file ${S(args.file)}.`, { portCode: "invalid_argument", status: 400 });
+  // host.logs follows the port's logs rule: game and kiln for everyone, run for operators, manager for the owner; the
+  // log's name is required (the port reads no default log)
+  if (op === "host.logs" && !["game", "kiln", "run", "manager"].includes(S(args.file)))
+    reject("invalid_argument", "file is game, kiln, manager or run", { portCode: "invalid_argument", status: 400 });
   if ((CONTROL_OPERATOR.has(op) && role === "viewer") || (CONTROL_OWNER.has(op) && role !== "owner")
     || (op === "host.logs" && ((args.file === "manager" && role !== "owner") || (args.file === "run" && role === "viewer"))))
     reject("permission", `The login ${S(c.spec.user)} (${role}) may not use ${op}.`, { portCode: "forbidden", status: 403 });
@@ -1825,7 +1828,7 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
   switch (op) {
     case "host.status": controlShow(id, c); return controlStatusOf(c);
     case "host.logs": {
-      const file = S(args.file || "game");
+      const file = S(args.file);
       const lines = file === "manager"
         ? ["[kiln-docker] control port on 0.0.0.0:15637 (pin " + controlPinNow() + ")", "[kiln-docker] starting the server", "[kiln-docker] mods synced: 2"]
         : file === "kiln" ? ["[kiln] 0.2.0-dev.33.2 boot complete", "[kiln] 3 mods loaded", "[Kiln.Admin] KAP on 127.0.0.1:16637"]
@@ -4224,7 +4227,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     forgetSecret: (id: string) => { const c = controlMock.get(id); if (c) c.secret = null; },
     changeKey: (on = true) => { controlKeyChanged = on; },
     keyringRefuses: (on = true) => { controlKeyringRefuses = on; },
-    full: (on = true) => { controlFull = on; },
+    full: (on: boolean | number = true) => { controlFull = on; },
     cut: (on = true) => { controlCut = on; },
     calls: () => controlCalls.map((c) => ({ ...c })),
     spec: (id: string) => controlMock.get(id)?.spec ?? null,

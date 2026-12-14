@@ -3492,12 +3492,14 @@
         "unreachable": "O servidor não responde. Verifique se ele está ligado e se a porta de controle está aberta para este PC.",
         "timeout": "O servidor demorou demais para responder. Tente de novo daqui a pouco.",
         "notPort": "Algo responde nesse endereço, mas não é uma porta de controle do Kiln. Verifique o endereço e a porta.",
-        "wait": "Muitos logins a partir da sua rede (com falha ou ainda em andamento): o servidor pede para esperar {s} s antes do próximo.",
+        "wait": "Muitos logins a partir da sua rede: o servidor pede para esperar {s} s antes do próximo.",
+        "waitLong": "Muitos logins a partir da sua rede: o servidor pede para esperar cerca de {m} min antes do próximo.",
         "busy": "O servidor está ocupado. Tente de novo daqui a pouco.",
         "uploadBroke": "O arquivo não chegou inteiro ao servidor: o envio foi lento demais (menos de 16 KiB por minuto) ou foi interrompido. Verifique a conexão deste PC e tente de novo.",
         "uploadSignedOut": "O servidor desconectou este login enquanto o arquivo era enviado (o login foi removido, a senha dele mudou ou a sessão expirou). O servidor não guardou nada dele. Tente de novo e entre outra vez se for pedido.",
         "downloadCut": "O download parou antes do fim: a conexão caiu ou o servidor o interrompeu (este login foi desconectado ou removido). O que chegou fica guardado: tente de novo para continuar dali.",
         "full": "O servidor está cheio agora: conexões demais com ele, ou com este login a partir de outros lugares. O launcher esperou e tentou de novo. Tente de novo daqui a um minuto.",
+        "fullRetrying": "O servidor está cheio agora: conexões demais com ele, ou com este login a partir de outros lugares. Tentando de novo…",
         "conflict": "Isso entra em conflito com o estado atual do servidor (um nome em uso ou uma mudança já em andamento). Atualize e tente de novo.",
         "signedOut": "O servidor desconectou este launcher. Entre de novo."
       }
