@@ -225,13 +225,13 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
 | `host.update` | either | operator+ | `dryRun?` → task. Docker: the manager's coordinated update (backup, SteamCMD, Kiln, build packs, preflight, start), under the image's hold rule for unverified builds. kilnctl: `kilnctl update`. |
 | `host.logs` | either | viewer+ (`run`: operator+, `manager`: owner; the `logs` area's rule) | `file` (`game`, `kiln`, `manager`, `run`; missing or anything else: 400), `lines?` (200; at most 5000) → `{file, lines, size}` |
 | `host.mods` | either | viewer+ | `[{unit, id, name, version, kind, enabled, origin, changeable, why?, sha256, bytes}]`. `origin` is one of `folder`, `server`, `modpack`, `kilnwarden`, `kiln` (section 8). |
-| `host.mods_add` | either | operator+ | `upload`, `name?` → task. Takes effect at the next start. |
+| `host.mods_add` | either | operator+ | `upload`, `name` (the file's name, with its extension) → task. Takes effect at the next start. |
 | `host.mods_remove` | either | operator+ | `unit` |
 | `host.mods_set_enabled` | either | operator+ | `unit`, `on` |
-| `host.mods_removed` | either | operator+ | Lists what can be put back |
-| `host.mods_put_back` | either | operator+ | Puts one back |
+| `host.mods_removed` | either | operator+ | Lists what can be put back: `[{name, at, mods, from}]` |
+| `host.mods_put_back` | either | operator+ | `name` (from `host.mods_removed`) |
 | `host.settings_get` | either | viewer+ | `enshrouded_server.json` with `locked: [paths]`: keys the host's environment sets, which win at every start |
-| `host.settings_set` | either | operator+ | `path`, `value`; refused on a locked path |
+| `host.settings_set` | down (Docker `file` mode: either) | operator+ | `values` (an object of top-level keys) or `path` (`key` or `key.sub`) and `value`; refused on a locked path |
 | `host.config_files` | either | operator+ | `kiln/config` files, each with `origin` and `changeable` |
 | `host.config_get` | either | operator+ | `file` |
 | `host.config_put` | either | operator+ | `file`, `text` \| `upload` |
@@ -259,6 +259,27 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
 - A Kiln.Admin op sent while the game is down answers `res{ok: false, code: "game_down"}`. That is a new KAP error
   code; clients that don't know it treat it as `op_failed` (admin-protocol.md section 4).
 
+**As built (lane B).**
+- `host.mods_add`, `host.mods_remove` and `host.mods_set_enabled` take the launcher's consent flags `byHand`,
+  `skillCosts` and `changesCharacters` (booleans). A change that needs one answers 409 `refused` with
+  `detail.consent` naming it, as the launcher's own dialogs do; the client asks the person and sends it again.
+- `host.settings_set` uses the launcher's settings validator (`server::settings::apply_edit`). It keeps the file's
+  bytes outside the changed keys, and accepts the keys the launcher's settings page edits: `name`, `slotCount`,
+  `queryPort`, `enableVoiceChat`, `enableTextChat`, `voiceChatMode`, `gameSettingsPreset`, `gameSettings`,
+  `userGroups`, `bannedAccounts`. `saveDirectory`, `logDirectory` and `ip` are not editable from the port.
+- While the server runs, `host.settings_set` is refused (the game writes the file on exit), except in the image's
+  `file` mode, where the write goes to `/data/config` and applies at the next start.
+- A lock on `userGroups.N.<key>` refuses any edit of `userGroups`. The validator takes the whole list, so a partial
+  write could not keep the locked value.
+- `host.settings_get` shows a viewer `"<secret>"` in place of each group's password.
+- `host.backup_import` (Docker) takes `.tar.gz` and `.tar.zst` (by their magic bytes). The listing must hold only
+  plain files and folders with relative paths and no `..`. kilnctl hosts take `.tar.gz`. A bad archive answers
+  400 `invalid_argument`.
+- `host.backup_delete` on a kilnctl host deletes only the savegame tars of `kilnctl backup`; Kiln's own backups
+  (before mods are turned off, and the like) answer `refused`, as Kiln keeps and rotates them.
+- The game log (`host.logs file: game`) is the server's `logDirectory` only when it lies inside the server folder,
+  else `<server>/logs`.
+
 ### 2.3 KAP over the WebSocket
 
 The daemon is the "host" of admin-protocol.md section 12. The socket is already signed in (the session). The page side
@@ -280,14 +301,23 @@ allows 4, and the launcher's local hub or Kilnwarden may hold others).
 - It finds Kiln.Admin from `endpoint.json` and `admin-token` of the data root the server booted with
   (`admin::datadir`, the same root for status and KAP; trap 5 of the SSH lane).
 - Its client name is `kiln-control/<version>`.
-- It remaps request ids and keeps 64 in flight upstream, queueing up to 256 more, then answers `busy`.
+- It remaps request ids and keeps 64 in flight upstream, queueing up to 256 more, then answers `busy`. The queue is
+  never smaller than lane A's op slots (`ops_others` + `ops_per_login`), so a request the daemon admitted is not
+  refused again upstream.
 - It reference-counts subscriptions per topic and fans pushes out. A slow client loses pushes past 4 MiB queued, as in
-  KAP.
+  KAP. A new subscriber gets the last push again for `state` and `metrics` only; the other topics are events.
+- `everyMs` of a client's `sub` is not passed upstream: one upstream subscription serves every client.
+- It checks the caller's role against the op again, and never relays a `host.` name.
+- Errors: these KAP codes pass through: `refused`, `op_failed`, `unknown_op`, `unknown_topic`, `busy`, `timeout`,
+  `shutting_down`, `too_large`, `invalid_argument`, `not_found` and `conflict`. Any other code answers `op_failed`
+  with `detail.kapCode`, so a new Kiln.Admin code cannot become a status the client does not know.
 
 **Attribution.** The daemon fills in who asked, whatever the client sent:
 - `by` = `<user> (control port)` on the ops that take it (`server_restart`, `server_restart_cancel`,
   `supervisor_set`, the update ops);
-- `source` = `control:<user>` on `command_run`, `command_complete` and `commands_describe`, with `level` capped by role.
+- `source` = `control:<user>` on `command_run`, `command_complete` and `commands_describe`, with `level` capped by role
+  (owner `console`, operator `admin`, viewer `everyone`). A level above the cap is lowered to it; a level Kiln.Admin
+  does not know answers `invalid_argument`.
 
 kiln.log and the audit log then name the person.
 
@@ -742,10 +772,28 @@ stays the only writer of its manifest.
 
 | Change | `folder` (writable) | `server` | `modpack`, `kilnwarden`, `kiln` |
 |---|---|---|---|
-| add or replace | written to `/data/mods/<name>` (temp name, rename; a replaced source moves to `.kiln-removed/` first), then the sync copies it | A new unit always goes to `/data/mods`. A `server` unit with the same destination is replaced in place (kiln-manage's local server code). | refused, with why |
+| add or replace | written to `/data/mods/<name>` (temp name, rename; a replaced source moves to `.kiln-removed/` first), then the sync copies it | A new unit always goes to `/data/mods`. As built, an add is always the manager's `put`; the in-place replace of a `server` unit is not done yet. | refused, with why |
 | remove | source → `/data/mods/.kiln-removed/<stamp>/<name>`, then the sync removes the copy | kiln-manage's remove (into the server's mod backups, as the launcher does locally) | refused |
 | off / on | source ↔ `/data/mods/.kiln-disabled/<kind path>/<name>`, then sync | Kiln's own `kiln/disabled/` | refused |
 | put back | `.kiln-removed/` → `/data/mods`, then sync | from the mod backups | — |
+
+As built (lane B):
+- A switched-off `folder` unit is listed as `.kiln-disabled/<srcRel>`. Turning it on sends that path to the manager.
+- `host.mods_removed` lists the manager's `.kiln-removed/<stamp>/<srcRel>` entries next to the `server` units' mod
+  backups. A name with a `/` goes back through the manager, any other through kiln-manage's undo.
+- The mod backups of `server` units live in `/data/state/kiln-data` (kiln-manage's data root for the daemon), not in
+  the server folder.
+- Uploads are the daemon's. `put` gets the staged file's absolute path, and the staged file is deleted when the op
+  ends (answered, refused, failed or cancelled). The daemon removes leftovers when it starts.
+- The manager's refusal codes map to the wire's:
+  - `invalid` → `invalid_argument`;
+  - `not-found` → `not_found`;
+  - `exists` → `conflict`;
+  - `disk-full` → `disk_full` (with `need`, `free`);
+  - `busy` → `busy`;
+  - any other `why` → `refused`, with the `why`.
+
+  A manager without the new commands answers `op_failed` with `detail.why: "manager-too-old"`.
 
 The rules behind the table:
 - **Why the dot folders work.** The sync skips names that start with a dot (existing behaviour). The host sees the
@@ -784,6 +832,12 @@ sync overwrites when `/data/config` has that file. The PLAN lists it as a follow
   - backups: kilnctl's backup;
   - mods: kiln-manage's local Mods code on the server folder. There is no `/data/mods` layer here.
 - The instance file gains `control_port`, which `kilnctl run` passes to the game as `KILN_CONTROL_PORT`.
+- As built:
+  - `kilnctl control enable` writes the unit from kilnctl itself, with `ExecStart` on the kilnctl that ran it.
+  - The hold is `held.json` in the state folder. `host.stop` writes it first and `host.start` clears it.
+  - `host.mods` marks units in Kiln's receipt `origin: kiln`, and all others `server`.
+  - The daemon's other subcommands are `disable`, `password`, `users`, `tokens` and `status` (kilnctl.md, Control
+    port).
 
 **Windows dedicated servers** (later). `kilnctl supervise <dir> --control` runs the daemon inside the supervisor, which
 already starts the server, stops it with its save and starts it again on Kiln.Admin's marker. The Windows firewall rule
@@ -924,3 +978,30 @@ containers in front of the daemon (`-- --ignored`).
 
 Test vector: `schema/fixtures/control/scram.json`, made by an independent implementation (Python `cryptography`).
 
+## 17. Code (lane B)
+
+`crates/kiln-manage/src/control/server/`, feature `control-server` (which now pulls in `admin`, `server` and
+`tokio/signal`):
+
+| Module | What |
+|---|---|
+| `relay` | `KapRelay::spawn(RelayConfig, locate)`: the one KAP/1 upstream (handshake, remap, queue, refcounted subscriptions, replay of `state`/`metrics`, `shutting_down`/`game_down`), `attribute` (by, source, level cap), `RelayConfig::check_room(&LimitsConfig)` |
+| `tasks` | `Tasks`: long host ops (`start(kind, by, exclusive, f)`, one exclusive task at a time, else 503 `busy`), `TaskHandle::stage`, the `host.tasks` topic; the running tasks and the newest 100 finished ones are kept |
+| `logs` | `tail` (the last lines, at most 5000), `Followers`: `host.log.<file>` pushes, following a log across restarts (a truncated or replaced file is read from its start) |
+| `host` | `Backend` (one trait per host kind), `Host<B>`: `HostOps` for lane A, the poll loop behind `host.state`, every `host.*` op, the stop countdown over KAP `broadcast`, restart through `server_restart` |
+| `host::docker` | `Docker`: the image's folders (`DockerPaths::from_env`), the manager socket (`state`, `start`, `stop`, `restore`, `update`, `mods_owner`, `mods_change`, `config_owner`, `settings_locks`), the refusal map, backups (list, import with the archive checks, delete) |
+| `host::kilnctl` | `Kilnctl`: systemd user units or `kilnctl start/stop/update`, `held.json`, kilnctl backups, mods through `host::local` |
+| `host::local` | kiln-manage's server mod code (`manage::remove/switch/undo/backups`, `add::add_with`) behind the backends, `Consent` |
+| `ops` | the settings and config ops shared by both backends (`settings_get` with redaction, `settings_set`, `config_files`, `config_get`, `config_put`) |
+| `daemon` | `Env` (the `KILN_CONTROL_*` variables; a bad value is a start error), `serve`, `serve_docker`, `serve_kilnctl`, `kilnctl_state` |
+
+`runner/kilnctl/src/control.rs` is `kilnctl control …`, and `runner/systemd/kiln-control@.service` is the unit.
+`server::instance` holds `control_port` (`set_control_port`), and `server::run` passes it as `KILN_CONTROL_PORT`.
+
+Tests:
+- `cargo test -p kiln-manage -p kilnctl --features kiln-manage/control-server --lib --bins -- control:: server::instance:: server::run::`.
+- `control::server::tests::relay` runs a mock Kiln.Admin over TCP behind the real relay and the real port. It covers
+  out-of-order answers, a stop mid-request, attribution, shared subscriptions, and the op slots against the relay's
+  queue.
+- `control::server::tests::hosts` drives a Docker backend with a fake manager socket through the port.
+- `host::docker::tests` and `host::kilnctl::tests` cover the backends with fake programs.

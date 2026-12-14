@@ -53,6 +53,7 @@ required.
 | `[kiln] policy` | `"ask"` | Written to `kiln/kiln.json` on deploy. Servers warn and continue under `"ask"`. Use `"verified-only"` with `policy_explicit = true` to stay idle on an unverified build, or `"any"` for labs. New instances created with `--policy verified-only` set the marker, and deploy writes `server.policy` in `kiln.json`. Older unmarked defaults use `"ask"`. Keep the marker when editing an instance's policy to explicitly replace its existing override. |
 | `[kiln] samples` | `false` | Also deploy the sample mod and native plugin |
 | `steamcmd` | none | (0.2.0-dev.31.31) The SteamCMD for `install`, `update` and the update before a restart: an absolute path (or `~/...`) to steamcmd.sh / steamcmd, or the folder that holds it; checked (never run) when kilnctl reads the file; none: `steamcmd` on PATH. Put it above `[kiln]` and `[env]` |
+| `control_port` | none | (0.2.0-dev.33.3) The control port's TCP port (1024-65535), written by `kilnctl control enable` and removed by `disable`. `kilnctl run` passes it to the game as `KILN_CONTROL_PORT`. Put it above `[kiln]` and `[env]` |
 | `[env]` | empty | Extra variables for every Wine call (`WINEDEBUG`, `KILN_DISABLE = "1"`, ...) |
 
 Refused at load time: relative paths, `dir == prefix`, a `dir`/`prefix` inside a Steam client library
@@ -263,6 +264,53 @@ stop at logout, and so does a server started detached with `kilnctl start` from 
 A failing preflight fails the start (`ExecStart` never runs); `Restart=on-failure` retries it every 15 s until the
 start limit.
 
+## Control port
+(0.2.0-dev.33.3) The control port lets the launcher run this server from another machine: start, stop, restart,
+update, mods, settings, backups and logs, plus Kiln.Admin's ops while the game runs. It uses a password and a pinned
+certificate, with no SSH. The design is [launcher/control-port.md](launcher/control-port.md); Linux only.
+
+```sh
+kilnctl control enable myserver [--port 15637] [--bind 0.0.0.0] [--no-start]
+```
+- Prints the owner login's password and the certificate pin **once**. Write them down, or change the password from the
+  launcher.
+- Sets `control_port` in the instance file (default: the instance's `control_port`, else its query port; the game's
+  query port is UDP, the control port TCP, so the same number is fine).
+- Installs `~/.config/systemd/user/kiln-control@.service` and runs `systemctl --user enable --now
+  kiln-control@myserver`.
+- The game gets `KILN_CONTROL_PORT` at its next start (`kilnctl stop`/`start`).
+- Open the TCP port in the firewall for other machines. Run it again to change the port or the bind (the daemon is
+  restarted); the logins stay.
+
+The other subcommands:
+
+| Command | What |
+|---|---|
+| `kilnctl control serve <name>` | The daemon in the foreground (what the unit runs); `--host docker [--state DIR]` is the Docker image's (`/data`, its manager socket) |
+| `kilnctl control disable <name>` | Stops and disables the unit and removes `control_port`; the logins and the TLS key stay |
+| `kilnctl control password <name>` | A new owner password, printed once. It stops the unit, writes, and starts it again; every owner session ends |
+| `kilnctl control users [<name>] [--state DIR]` | The logins: name, role, last change |
+| `kilnctl control tokens [<name>] [--state DIR]` | The script tokens: id, name, role, last use (never the token) |
+| `kilnctl control status <name>` | The port and bind, the unit's state, the number of logins and tokens; exit 3 when the unit is not active |
+
+The unit `kiln-control@.service`:
+- `ExecStart=%h/.local/bin/kilnctl control serve %i`. `enable` writes the path of the kilnctl that ran it instead; a
+  path with spaces or quotes is refused.
+- `Restart=always`, `RestartSec=5`, `KillSignal=SIGTERM`, `TimeoutStopSec=20`, `UMask=0077`.
+- It is separate from `kiln@<name>`, so the port keeps answering while the game is stopped or updating.
+
+How the daemon runs the server:
+- start and stop: `systemctl --user start|stop kiln@<name>` when that unit is loaded, else `kilnctl start|stop`.
+- A Stop from the port holds the server: `held.json` in the state folder, until a Start.
+- Restart while up: Kiln.Admin's `server_restart` (exit 75; the unit starts it again).
+- Update: `kilnctl update`.
+- Backups: kilnctl's.
+- Mods: the launcher's server mod code on the server folder.
+
+The environment can override the port and the rest (`KILN_CONTROL_PORT`, `KILN_CONTROL_BIND`,
+`KILN_CONTROL_PASSWORD`/`_FILE`, `KILN_CONTROL_TLS_CERT`/`_KEY`, `KILN_CONTROL_PROXY_FROM`; set them in a drop-in for
+the unit). A value that does not parse stops the daemon at start. A password from the environment is never printed.
+
 ## Updates and Kiln
 `kilnctl update` caches the exe of a verified build (`~/.local/state/kiln/exe-cache/`) before SteamCMD runs; on a new
 unverified build it ports Kiln's symbols (`tools/sigport/port.py`), boots the lab gate and marks the build verified on
@@ -302,6 +350,8 @@ previous build where the side has none yet; `--accept <registry.field>` takes a 
 | `<backup_dir>/<name>-savegame-*.tar.gz` | `backup`, `update` (never pruned) |
 | `<backup_dir>/<name>-before-mods-off/<UTC stamp>/` (+ `backup.json`, `starts.json`) | `run`, before a start without Kiln's mods (0.2.0-dev.32.9): the savegame folder (`savegame/`) and Kiln's world records (`kiln-worlds/`, `kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`), `backup.json` `withoutMods` `unverified`, `safe-idle` or `vanilla`; 10 kept, among them the first one since the last start with mods (`starts.json` `lastWithMods`), never deleted; a world unchanged since the newest one is not copied again |
 | `~/.local/state/kiln/<name>.run.log`, `<name>.sigdb.json` | `start` (detached runner output), `update` |
+| `~/.local/state/kiln/control/<name>/`: `auth.json` (0600: logins' verifiers, tokens' hashes), `tls-key.pem` (0600), `tls-cert.pem`, `audit.jsonl`, `uploads/`, `serve.json` (the bind), `held.json` | `control enable`, `control password`, the control port's daemon |
+| `~/.config/systemd/user/kiln-control@.service` | `control enable` |
 | `~/.local/state/kiln/regproof/<name>/<sha12>-<time>/` | `regproof`, `update`, `port`: the proof's report, `NEXT.txt`, step reports, values changelog, the record candidate (`--out` instead) |
 | `~/.local/state/kiln/regmap-ids/<side>/ids-*.json`, `values-*.json`, `harvested/ids-*.json` (`$KILN_REGMAP_IDS`) | `regproof`, `update`, `port`: a verified proof's id table and values export per game build (never overwritten), tables harvested from data folders (game names: outside any repository) |
 | `<dir>/kiln/regmap/server/<sha>.json`, `<dir>/kiln/data/content/registry/ids-server-<sha>.json` | `regproof --mark` / `update` (a verified record), the new build's id table when the instance runs it |
