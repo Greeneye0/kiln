@@ -4,7 +4,7 @@
 // already animates. While each plays, every tick, his ServerAnimationGraphInput is read: the state id the game asks his graph for
 // (animationStateId) and the WantsToMove bool the pickaxe's MineOre pose selects on. Each id seen is checked against the served
 // villager graph (PlayerAnimStates.VillagerEnters, internal, by reflection), with his actor state bits Grounded, Mining and
-// InRangeCombat (Actor.currentState; the chop requires Grounded, MineOre needs Mining and not InRangeCombat). Then two diagnostics:
+// InRangeCombat (Actor.currentState; the chop requires Grounded, MineOre needs Mining and not InRangeCombat). Then three diagnostics:
 // Mine_Chop_Tree_Interaction3 (no trigger requirement, the same states as the chop), the chop with Grounded written on him, and
 // the pickaxe swing with Mining written on him (does the game's Mining -> MineOre run for a villager).
 // Twice: as a plain villager with the combat body, then on Hold. Lines "harvest-probe: ..."; ends "harvest-probe: done".
@@ -18,9 +18,9 @@ public sealed class VillagerHarvestProbeMod : Mod
     private const string Villager = "game:base_npc_townfolk";
     // keen::ecs::ServerAnimationGraphInput, the game's reflection on 27235125 (1104 B): BaseAnimationGraphInput.animationInputs at 0x10,
     // whose boolInputs (StaticArray<AnimationGraphBoolInput, 17>, 8 B each: the input hash, then the value at +4) are at +0xc0;
-    // animationStateId at 0x22c, retriggerCount at 0x230.
+    // animationStateId at 0x22c (retriggerCount at 0x230, not read).
     private const string Input = "ServerAnimationGraphInput";
-    private const int InputSize = 1104, StateIdAt = 0x22c, RetriggerAt = 0x230, BoolsAt = 0x10 + 0xc0, BoolCount = 17;
+    private const int InputSize = 1104, StateIdAt = 0x22c, BoolsAt = 0x10 + 0xc0, BoolCount = 17;
     private const uint WantsToMove = 0x0D5E0B74;  // locomotion_animation: DynamicLocomotion.flags WantsToMove
     // the harvest swing's states: Mine_Wood_Loop and Mine_Wood_End (the chop's SetAnimationEvents), MineOre (locomotion_animation while Mining)
     private static readonly (uint Id, string Name)[] Watched = [(0xE62F5023, "Mine_Wood_Loop"), (0x2003695A, "Mine_Wood_End"), (0x6390DE69, "MineOre"),
@@ -66,7 +66,7 @@ public sealed class VillagerHarvestProbeMod : Mod
         return m is null ? "?" : (bool)m.Invoke(null, [id])! ? "enters" : "NOT entered";
     }
 
-    private readonly record struct Sample(uint State, uint Retrigger, int Moving, uint Sequence, string Flags);
+    private readonly record struct Sample(uint State, int Moving, uint Sequence, string Flags);
 
     // keen::ecs::Actor.currentState (u64, bit = keen::actor::StateFlag), from the game's reflection
     private static (int At, int Grounded, int Mining, int RangeCombat)? _actor;
@@ -101,12 +101,11 @@ public sealed class VillagerHarvestProbeMod : Mod
         var b = World.ReadBytes(v, Input);
         if (b is null || b.Length != InputSize) return null;
         var state = BitConverter.ToUInt32(b, StateIdAt);
-        var retrigger = BitConverter.ToUInt32(b, RetriggerAt);
         var moving = -1;
         for (var i = 0; i < BoolCount; i++)
             if (BitConverter.ToUInt32(b, BoolsAt + i * 8) == WantsToMove) moving = b[BoolsAt + i * 8 + 4];
         var seq = Abilities.SequenceOf(v) is { } s ? s.Sequence : 0u;
-        return new Sample(state, retrigger, moving, seq, Flags(v));
+        return new Sample(state, moving, seq, Flags(v));
     }
 
     private static string Name(uint id) => Watched.FirstOrDefault(w => w.Id == id).Name ?? "";

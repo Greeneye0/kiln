@@ -7,5 +7,5 @@
   "side": "server",
   "clients": "none",
   "boot": true,
-  "description": "INFO lines: Abilities.HarvestSequenceOf for T1/T7 axes and pickaxes, PlaySequence of each on a combat villager, and his ServerAnimationGraphInput (state id, WantsToMove bool) sampled every tick while it plays. Server only, no player."
+  "description": "INFO lines: Abilities.HarvestSequenceOf for T1/T7 axes and pickaxes, PlaySequence of each on a combat villager, and his ServerAnimationGraphInput (state id, WantsToMove bool) sampled every tick while it plays. Writes the lab readiness switch (kiln/data/kiln.creatures/force-ready) and, for its diagnostics, the villager's Grounded and Mining actor state bits. Lab servers only, no player."
 }
