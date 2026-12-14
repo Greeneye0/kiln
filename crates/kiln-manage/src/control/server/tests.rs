@@ -1140,6 +1140,9 @@ async fn unknown_user_takes_the_same_time_as_a_wrong_password() {
         c.limits.login_starts_per_s = 1_000_000;
         c.limits.pending_max = 100_000;
         c.limits.pending_per_ip = 100_000;
+        c.limits.pending_per_site = 100_000;
+        c.limits.site_starts_per_s = 1_000_000;
+        c.limits.site_starts_burst = 1_000_000;
         c.limits.free_failures = u32::MAX;
     })
     .await;

@@ -347,6 +347,7 @@ pub struct Core {
     pub(crate) pending: session::PendingLogins,
     pub(crate) backoff: limits::Backoff,
     pub(crate) starts: limits::Rate,
+    pub(crate) site_starts: limits::SiteRate,
     pub(crate) conns: Arc<limits::Conns>,
     pub(crate) audit: audit::Audit,
     pub(crate) uploads: files::Uploads,
@@ -419,6 +420,7 @@ impl Server {
             pending: session::PendingLogins::new(cfg.limits.clone()),
             backoff: limits::Backoff::new(cfg.limits.clone()),
             starts: limits::Rate::new(cfg.limits.login_starts_per_s),
+            site_starts: limits::SiteRate::new(cfg.limits.site_starts_per_s, cfg.limits.site_starts_burst),
             conns: limits::Conns::new(cfg.limits.clone()),
             audit: audit::Audit::new(&cfg.state_dir.join(AUDIT_FILE)),
             auth: std::sync::Mutex::new(store),
@@ -454,6 +456,7 @@ impl Server {
                     core.sessions.sweep(now);
                     core.pending.sweep(now);
                     core.backoff.sweep(now);
+                    core.site_starts.sweep(now);
                     core.uploads.sweep();
                 }
             }

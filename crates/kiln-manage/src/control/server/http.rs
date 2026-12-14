@@ -1,10 +1,10 @@
-//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: the connection limits, the TLS handshake and
-//! the first request within 10 s (hyper's header timeout also closes a connection idle that long between requests),
-//! a JSON body within 60 s, sign-in within 60 s or the connection closes, the channel binding (`tls-exporter`,
+//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: the connection limits, the TLS handshake and the first request within 10 s (hyper's header timeout also closes a
+//! connection idle that long between requests), a JSON body within 60 s, sign-in within 60 s or the connection closes
+//! (sooner when a newcomer takes its place, [`super::limits::Conns::admit`]), the channel binding (`tls-exporter`,
 //! computed once per connection), then the routes. Errors are `{ok: false, code, error}` with the code's HTTP status;
 //! 429 carries `Retry-After`.
 
-use super::limits::ConnGuard;
+use super::limits::{ConnGuard, SignInRefused};
 use super::session::{Pending, PendingFull};
 use super::{Caller, Core, Cred, OpError, files, ws};
 use crate::control::auth_store;
@@ -98,17 +98,20 @@ pub fn json_response(status: u16, v: &Value) -> Response<Body> {
     r
 }
 
-/// Accepts one TCP connection: limits, TLS, the exporter, then HTTP/1.1 with upgrades (the WebSocket). A connection
-/// that has not signed in within [`super::limits::LimitsConfig::unauthed_lifetime`] is closed, so health requests
-/// every few seconds cannot keep a place before sign-in forever.
+/// Accepts one TCP connection: limits, TLS, the exporter, then HTTP/1.1 with upgrades (the WebSocket). A connection that has not signed in within [`super::limits::LimitsConfig::unauthed_lifetime`] is
+/// closed, so health requests every few seconds cannot keep a place before sign-in forever; an unsigned one also
+/// closes when a newcomer from a less busy site takes its place.
 pub(crate) async fn serve_conn(core: Arc<Core>, tcp: tokio::net::TcpStream, peer: SocketAddr) {
-    let Some(guard) = core.conns.admit(peer.ip()) else { return };
-    let acceptor = tokio_rustls::TlsAcceptor::from(core.tls.config.clone());
     let first = core.cfg.limits.first_request;
     let lifetime = core.cfg.limits.unauthed_lifetime;
-    let tls = match tokio::time::timeout(first, acceptor.accept(tcp)).await {
-        Ok(Ok(s)) => s,
-        _ => return,
+    let Some(guard) = core.conns.admit(peer.ip()) else { return };
+    let acceptor = tokio_rustls::TlsAcceptor::from(core.tls.config.clone());
+    let tls = tokio::select! {
+        _ = guard.evicted() => return,
+        r = tokio::time::timeout(first, acceptor.accept(tcp)) => match r {
+            Ok(Ok(s)) => s,
+            _ => return,
+        },
     };
     let mut cb = [0u8; 32];
     if tls.get_ref().1.export_keying_material(&mut cb, proto::EXPORTER_LABEL, Some(&[])).is_err() {
@@ -125,8 +128,11 @@ pub(crate) async fn serve_conn(core: Arc<Core>, tcp: tokio::net::TcpStream, peer
     b.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(first).max_buf_size(64 * 1024).keep_alive(true);
     let serving = b.serve_connection(hyper_util::rt::TokioIo::new(tls), svc).with_upgrades();
     tokio::pin!(serving);
+    let evicted = conn.guard.evicted();
+    tokio::pin!(evicted);
     tokio::select! {
         _ = &mut serving => return,
+        _ = &mut evicted => return,
         _ = tokio::time::sleep(lifetime) => {}
     }
     if conn.guard.is_signed_in() {
@@ -270,8 +276,21 @@ pub(crate) fn authenticate(core: &Core, conn: &ConnInfo, headers: &HeaderMap) ->
     } else {
         return Err(HttpError::new(code::AUTH_REQUIRED, "sign in first (Authorization: Bearer)"));
     };
-    conn.guard.signed_in();
+    sign_in(core, conn, &caller.principal())?;
     Ok(caller)
+}
+
+/// Signs the connection in for `principal` (its first signed request does): one login or token holds at most
+/// [`super::limits::LimitsConfig::connections_per_login`] connections.
+fn sign_in(core: &Core, conn: &ConnInfo, principal: &str) -> Result<(), HttpError> {
+    match conn.guard.signed_in(principal) {
+        Ok(()) => Ok(()),
+        Err(SignInRefused::LoginFull) => {
+            let n = core.cfg.limits.connections_per_login;
+            Err(HttpError::new(code::BUSY, format!("this login has {n} connections open already; close one")).closing())
+        }
+        Err(SignInRefused::Evicted) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
+    }
 }
 
 /// The login's refusals: the address's wait first, then the global start rate.
@@ -300,9 +319,13 @@ pub(crate) fn login_start(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) -
     if !proto::valid_user_name(&start.user) {
         return Err(HttpError::new(code::BAD_REQUEST, "a login name is 1 to 64 of A-Z a-z 0-9 . _ - (not starting with . or -)"));
     }
-    // one address may not hold the logins in flight, nor spend the global rate on logins it never finishes
+    // one address (or one IPv6 /48) may not hold the logins in flight, nor spend the global rate on logins it never
+    // finishes, nor on logins of its own in a loop
     if let Some(wait) = core.pending.address_full(conn.peer.ip(), now) {
         return Err(HttpError::new(code::RATE_LIMITED, "too many logins waiting from this address; finish them or wait").retry_after(wait));
+    }
+    if let Err(wait) = core.site_starts.take(conn.peer.ip(), now) {
+        return Err(HttpError::new(code::RATE_LIMITED, "too many logins from this address; wait").retry_after(wait));
     }
     if !core.starts.take(now) {
         return Err(HttpError::new(code::RATE_LIMITED, "too many logins right now; try again").retry_after(Duration::from_secs(1)));
@@ -374,7 +397,9 @@ pub(crate) fn login_finish(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) 
     };
     core.backoff.success(ip, &p.user);
     let (bearer, _, s) = core.sessions.create(&p.user, role, now).map_err(|e| HttpError::new(code::INTERNAL, e.message))?;
-    conn.guard.signed_in();
+    // the session is good either way; a login at its connection cap leaves this connection unsigned (its next request
+    // with the session gets 503 `busy`)
+    let _ = conn.guard.signed_in(&p.user);
     core.audit.login(ip, &p.user, Some(role), true, None);
     let sig = scram::server_signature(&p.server_key, &am);
     let ok = LoginOk { session: bearer, server_signature: proto::hex(&sig), role, user: p.user, expires_at: crate::util::rfc3339(s.expires_unix) };
