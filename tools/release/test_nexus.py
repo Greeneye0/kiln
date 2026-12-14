@@ -372,6 +372,7 @@ class NexusTests(unittest.TestCase):
                 "runtime/kiln@.service": b"[Service]\n",
                 "runtime/kiln-backup@.service": b"[Service]\n",
                 "runtime/kiln-backup@.timer": b"[Timer]\n",
+                "runtime/kiln-control@.service": b"[Service]\n",
             })
         for rel, data in files.items():
             p = os.path.join(d, rel)
@@ -549,7 +550,7 @@ class NexusTests(unittest.TestCase):
         with open(os.path.join(rel, "runtime", "kiln-server-0.2.0-dev.9.zip"), "rb") as f:
             self.assertEqual(server["data"], f.read())  # the pack itself, not a zip around it
         runtime = self.zip_of("kiln-runtime-standalone")
-        for unit in ("kiln@.service", "kiln-backup@.service", "kiln-backup@.timer"):
+        for unit in ("kiln@.service", "kiln-backup@.service", "kiln-backup@.timer", "kiln-control@.service"):
             self.assertIn(unit, runtime)
         # a folder without the pack: skipped, unless asked for by name
         code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--only", "server")
@@ -590,7 +591,7 @@ class NexusTests(unittest.TestCase):
             # kilnctl, kilnctl.exe, the install text and the systemd units stay at the top
             top = sorted(n for n in names if not n.startswith(folder))
             self.assertEqual(top, sorted(["INSTALL-RUNTIME.txt", "kilnctl", "kilnctl.exe", "kiln@.service",
-                                          "kiln-backup@.service", "kiln-backup@.timer"]))
+                                          "kiln-backup@.service", "kiln-backup@.timer", "kiln-control@.service"]))
             self.assertEqual((out.getinfo("kilnctl").external_attr >> 16) & 0o777, 0o755)
             text = out.read("INSTALL-RUNTIME.txt").decode()
         # the Nexus install text: its commands take the folder; the GitHub and frostdev.io text keeps the zip

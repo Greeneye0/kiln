@@ -57,7 +57,8 @@
 #   windows/  the NSIS setup (+ .sig)
 #   runtime/  kiln-runtime-VERSION.zip, kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-VERSION.zip (the server
 #             pack: the server components as a flat zip to unzip into a server folder, lib/serverpack.py), and the
-#             systemd units for kilnctl (kiln@.service, kiln-backup@.service, kiln-backup@.timer)
+#             systemd units for kilnctl (kiln@.service, kiln-backup@.service, kiln-backup@.timer,
+#             kiln-control@.service)
 #   sdk/      Kiln.Sdk, Kiln.Api, Kiln.Templates nupkgs, kiln, kiln.exe (the CLI), the VS Code extension .vsix;
 #             kiln-mcp-data-VERSION.zip (the data of `kiln mcp`, the Kiln MCP server: docs/kiln/modding/mcp.md);
 #             tools/debug-inspect/ (kiln debug's Windows helper + manifest, next to kiln) and kiln-debug-inspect-VERSION.zip;

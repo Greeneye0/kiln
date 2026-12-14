@@ -41,7 +41,8 @@ Dedicated server
   emf, eml, shroudforge, enshwick, sfi, greeneye (EMF, EML, ShroudForge, Enshwick and Greeneye mods). Add samples for the hello sample
   (--components with the full list). A folder inside a Steam library also needs --real.
   To keep a kilnctl server running and start it at boot: the systemd user units next to kilnctl (kiln@.service,
-  kiln-backup@.service, kiln-backup@.timer; see docs/kiln/kilnctl.md, "systemd").
+  kiln-backup@.service, kiln-backup@.timer; see docs/kiln/kilnctl.md, "systemd"). kiln-control@.service is the
+  control port's (kilnctl control enable installs it too).
 
 
 By hand, without kilnctl
