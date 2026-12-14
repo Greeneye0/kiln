@@ -19,7 +19,7 @@ const mock = <T,>(page: Page, f: string, ...args: unknown[]) =>
 
 type Call = { id: string; op: string; args: Record<string, unknown> };
 
-/** Connects (the pin shows), signs in as `user` and links; ends on the server's page. */
+/** Connects (the pin shows), signs in as `user` and links; ends on the server's page with its state read. */
 async function link(page: Page, user = "owner", password = "s3cret-pass-word") {
   await open(page, "/servers");
   await page.getByTestId("control-open").click();
@@ -37,6 +37,8 @@ async function link(page: Page, user = "owner", password = "s3cret-pass-word") {
   await expect(d.getByTestId("control-probe-state")).toContainText("srv1.example.com:15637 answered: Running.");
   await d.getByTestId("control-link").click();
   await expect(page.getByTestId("control-server")).toBeVisible();
+  // its first state read has answered: a knob a test sets next (forgetSecret, changeKey) must not reach that read
+  await expect(page.getByTestId("control-status")).toBeVisible();
   return d;
 }
 
