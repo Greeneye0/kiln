@@ -36,6 +36,8 @@ struct Layout {
     int64_t alloc = 0;   // quests/npcsumlist.alloc
     int64_t room = 0;    // quests/npcsumlist.room: entries held inline; a capacity past it is heap storage
     bool valid() const noexcept {
+        // kiln-game-value: sigdb quests/npcsumlist.cap, quests/npcsumlist.alloc (Kiln's expectation, checked here: the grow callback sits
+        // 8 after the capacity and the allocator 8 after it, the layout the allocator word's use was written for)
         return cap == 0x10 && alloc == cap + 0x10 && room >= 1 && room <= 4096;
     }
 };
