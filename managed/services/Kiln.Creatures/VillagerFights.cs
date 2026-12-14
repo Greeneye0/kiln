@@ -309,9 +309,12 @@ internal sealed class VillagerFights
             var why = $"the game refused a part of the order ({ex.Message})";
             return fresh ? Undo(f, why) : Dropped(f, from, why, StoodUpRecovery(f, from));
         }
+        var (mode, generation) = (f.Mode, f.OrderGeneration);
         if (from == VillagerCombatMode.Downed)  // his mod ordered him up
             _game.Post(new VillagerRecoveredEvent(f.V, VillagerDownedOutcome.StayDown, _game.Health(v.Entity)?.Current ?? 0, f.Mod?.Info));
-        Changed(f, from, VillagerCombatChange.Order);
+        // a handler of that Recovered that stood him down or ordered him again posted its own change: ours would be stale
+        if (from != VillagerCombatMode.Downed || Current(f, mode, generation))
+            Changed(f, from, VillagerCombatChange.Order);
         return Ok();
     }
 
@@ -508,6 +511,11 @@ internal sealed class VillagerFights
     private bool Current(Entry f, VillagerCombatMode mode) =>
         _all.TryGetValue(f.V.Entity, out var cur) && ReferenceEquals(cur, f) && f.Mode == mode;
 
+    // ... and under the order it had then: a Fight or Order from the handler reissues the order on the same entry (a new
+    // OrderGeneration) and posts its own change, so a change of the call that posted the event is stale as well
+    private bool Current(Entry f, VillagerCombatMode mode, object generation) =>
+        Current(f, mode) && ReferenceEquals(f.OrderGeneration, generation);
+
     // Fight's GetUp ran for a villager who was down (it leaves him out of the Downed mode; a GetUp that threw does not)
     private (VillagerDownedOutcome Outcome, int Health)? StoodUpRecovery(Entry f, VillagerCombatMode from) =>
         from == VillagerCombatMode.Downed && f.Mode != VillagerCombatMode.Downed
@@ -527,9 +535,10 @@ internal sealed class VillagerFights
         }
         _game.Warn($"villager {f.V.Entity}: {why}; he stays a civilian and keeps watching");
         Civilian(f);
+        var generation = f.OrderGeneration;
         if (recovered is { } up)
             _game.Post(new VillagerRecoveredEvent(f.V, up.Outcome, up.Health, f.Mod?.Info));
-        if (recovered is null || Current(f, VillagerCombatMode.Civilian))
+        if (recovered is null || Current(f, VillagerCombatMode.Civilian, generation))  // else a handler's call posted its own
             _game.Post(new VillagerCombatChangedEvent(f.V, from, VillagerCombatMode.Civilian, f.Order, VillagerCombatChange.Refused,
                 f.Mod?.Info, VillagerCombatRefusal.Unavailable, why));
     }
@@ -542,7 +551,9 @@ internal sealed class VillagerFights
         Forget(f);
         if (from == VillagerCombatMode.Downed)  // his mod stood him up
             _game.Post(new VillagerRecoveredEvent(f.V, VillagerDownedOutcome.StayDown, _game.Health(f.V.Entity)?.Current ?? 0, f.Mod?.Info));
-        _game.Post(new VillagerCombatChangedEvent(f.V, from, VillagerCombatMode.Civilian, null, reason, f.Mod?.Info));
+        // a handler of that Recovered that ordered him again (his entry is a new one) posted its own change
+        if (from != VillagerCombatMode.Downed || !_all.ContainsKey(f.V.Entity))
+            _game.Post(new VillagerCombatChangedEvent(f.V, from, VillagerCombatMode.Civilian, null, reason, f.Mod?.Info));
     }
 
     private void Forget(Entry f)
@@ -635,7 +646,11 @@ internal sealed class VillagerFights
         f.DownedIdle = false;
         _game.DownedPose(e, VillagerDownedPose.Fall);
         var ev = new VillagerDowningEvent(f.V, attacker, f.Options.Downed, f.Mod?.Info);
+        var generation = f.OrderGeneration;
         _game.Post(ev);
+        // a handler that stood him down or ordered him again posted its own change and got him up: he is not downed, and the
+        // outcome it chose (or the downed change below) would be for an entry that is gone or no longer down
+        if (!Current(f, VillagerCombatMode.Downed, generation)) return;
         if (ev.Then != f.Options.Downed.Then)
         {
             // the mod chose another outcome for him: the driver lets go, Kiln's own timer carries it out
@@ -665,8 +680,9 @@ internal sealed class VillagerFights
                 Refused(f, VillagerCombatMode.Downed, why, (outcome, health));
                 return;
             }
+            var generation = f.OrderGeneration;
             _game.Post(new VillagerRecoveredEvent(f.V, outcome, health, f.Mod?.Info));
-            if (Current(f, VillagerCombatMode.Fighting))  // a handler's Stand or new order posted its own change
+            if (Current(f, VillagerCombatMode.Fighting, generation))  // a handler's Stand or new order posted its own change
                 Changed(f, VillagerCombatMode.Downed, VillagerCombatChange.Recovered);
         }
         else
