@@ -293,6 +293,11 @@ Posted on the tick thread after the change:
   out, as the call posts its own, so the last change a mod hears says where he is. Since 0.2.0-dev.33.4 that holds for
   every case above: before it a `Fight` or `Stand` that got him up from `StayDown`, or a new order after `Recover`, was
   followed by a stale change.
+- When a handler's call posts its own change, that change starts from the mode he has in the handler: `Downed` in a
+  `VillagerDowningEvent` handler (the change into `Downed` is not posted), `Fighting` or `Civilian` in a
+  `VillagerRecoveredEvent` handler, as the recovery set it (the change out of `Downed` is not posted). A mod that follows
+  the changes' `From` and `To` takes the event itself as that step. Without such a call the order is as before: the
+  event, then its change.
 
 - `VillagerTargetChangedEvent` (since 0.2.0-dev.33.2): his combat target changed. `Villager`, `Previous` and `Target`
   (`EntityId.None` for none: `Acquired` when he had none before, `Lost` when he has none now) and `Owner`. Kiln looks at his
