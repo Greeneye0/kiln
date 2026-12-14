@@ -453,7 +453,7 @@ pub const VIEWER_ADMIN_TOPICS: &[&str] = &["state", "metrics", "log"];
 /// owns Kiln and mod files: `host.mods_*`, `host.update`).
 pub const OPERATOR_DENIED_ADMIN_OPS: &[&str] = &[
     "admin_token_rotate", "login_mint", "login_redeem", "supervisor_set", "command", "update_stage", "update_remove",
-    "update_rollback", "update_cancel",
+    "update_rollback", "update_cancel", "backup_delete",
 ];
 
 pub fn host_op(name: &str) -> Option<&'static HostOp> {
@@ -761,6 +761,9 @@ mod tests {
         assert!(may_call(Role::Operator, "host.stop"));
         assert!(may_call(Role::Operator, "server_restart"));
         assert!(may_call(Role::Operator, "some_future_op"));
+        // Kiln.Admin's backups follow the host's: an operator restores, only the owner deletes
+        assert!(may_call(Role::Operator, "backup_restore"));
+        assert!(!may_call(Role::Operator, "backup_delete"));
         for denied in OPERATOR_DENIED_ADMIN_OPS {
             assert!(!may_call(Role::Operator, denied), "{denied}");
             assert!(may_call(Role::Owner, denied), "{denied}");
