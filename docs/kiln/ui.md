@@ -638,7 +638,7 @@ Ui.Tooltip.AddInstanceLines((in UiValueContext c, in UiItemView v) =>
 | Member | What it does | Row (guided check) |
 |---|---|---|
 | `AddLines(item, provider, place)`, `AddLines(provider, place)` | lines after the last vanilla line (`TooltipPlace.End`) or between the stats and the description (`AfterStats`), wrapped at the panel's width as the game wraps its description, in a `TooltipColor` (the game's rarity colours, `Positive`, `Negative`, `Muted`), optionally in the smaller detail size; also listed in Kiln's Item details window | needs `ui.values.tooltip_lines`; drawn in the game's view while `ui.tooltip.lines` is on (`equip.c5` to `equip.c8`) |
-| `AddValues(item, provider)`, `AddValues(provider)` | the stats block's numbers (the main damage, armour or block number and its other values) multiplied by the providers' factors (finite, 0 to 1000 in all) | `ui.tooltip.values` (`equip.c9`) |
+| `AddValues(item, provider)`, `AddValues(provider)` | the item's power and armour, where the detail view computes them (the main damage or armour number, its breakdown by damage type, the damage and armour shares of the perk rows), multiplied by the providers' factors (finite, 0 to 1000 in all) | `ui.tooltip.values` (`equip.c9`) |
 | `AddInstanceLines(item, provider, place)`, `AddInstanceLines(provider, place)` | `AddLines`, for a provider that reads the exact item: it is given `UiItemView.ServerEntity` (see Identity above) and brings in the slot capture | the rows of `AddLines`, and `ui.slots.inspect` for the entity |
 | `AddInstanceValues(item, provider)`, `AddInstanceValues(provider)` | `AddValues`, for a provider that reads the exact item (Kiln's own gear tooltip is one) | `ui.tooltip.values` (`equip.c9`), and `ui.slots.inspect` for the entity |
 | `InGame` | true while lines are drawn into the game's view | – |
@@ -656,7 +656,13 @@ How it behaves:
   rarity colour. `Positive` is the Uncommon colour and `Negative` the text's own colour until `equip.c7` confirms a
   better match; a later Kiln can change what they map to without an API change.
 - **Values.** A picture on this client only: the server's numbers do not change and vanilla clients show the game's
-  numbers. The enhancement rows of the stats block are not scaled in this version.
+  numbers. Kiln scales the item's power and armour where the client computes them for the view, so every number built
+  from them follows: the main number (one number in the game's own style, not "base > scaled"), its breakdown by damage
+  type, the damage and armour shares of the perk and enhancement rows, in the full view and in the small popup of a
+  chest or other container. Block, parry, critical chance and flat stat numbers stay the game's. One factor scales both
+  the power and the armour; armour is scaled per row, so a row can differ by 1 from the server's whole-piece rounding.
+  Other items' compare views and anything drawn outside the detail view keep the game's numbers. Details:
+  [game-ui.md, Tooltip values](../re/game-ui.md#tooltip-values).
 - **Budgets and threads** are `Ui.Values`' (above): 16 lines per detail view for all line providers together, text
   kept for the process, providers on the client's main thread inside the game's UI frame, five faults in a row remove
   a provider. A `Ui.Values.TooltipLines` provider stays in Kiln's window only (and is never given `ServerEntity`).

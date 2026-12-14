@@ -1734,7 +1734,9 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   `items.gear.power`, `items.gear.armor`). Scale 0.01 to 100; 1 removes it. **Power:** the game computes a used item's power
   when an impact of it starts (a swing, a shot, a cast; `items/ItemPower`) and multiplies the impact's damage distribution by
   the weapon's power plus its ammunition's; Kiln multiplies that one item's power, so armour, block, crit and the attacker's
-  attributes still act after, as for the game's numbers. An arrow's or a spell's own power is that item's. **Armour:** the
+  attributes still act after, as for the game's numbers. The weapon's unlocked damage perks ("+N … % of base damage") are
+  shares added to that distribution, so they scale with it; crit chance and flat stats are not shares and stay
+  (docs/re/items.md section 20). An arrow's or a spell's own power is that item's. **Armour:** the
   game sums each worn piece's armour (its type's armour at its level plus each unlocked enhancement's) into the wearer's
   armour values; Kiln multiplies what that one piece adds. Both act on the server world only; the first scale of a kind
   installs its hooks (a server that never uses them hooks nothing). `Status` `Done`, `Stale`, `Full` (8,192 items with a
@@ -1755,10 +1757,13 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   pass starts only once a value was kept on this install (`<kiln>/data/kiln-gear/used`), so a server that never uses this
   does not start item data for it. `Kept` false: item data is off, and the value lasts until the server world closes.
 - **What players see.** Every value acts on the server for everyone. The game's tooltip computes damage and armour from the
-  item type on each player's own game, so a vanilla client shows the type's numbers; on Kiln clients with the tooltip values
-  on (`ui.tooltip.values`, [ui.md](ui.md)) Kiln shows the item's main number times its multiplier (the value synced to
-  players near the item) for an item in the player's own inventory or the open container, the items whose server entity a
-  detail view proves (GitHub issue 249); another player's gear shows the type's number. A Kiln client adds that tooltip
+  item type on each player's own game, so a vanilla client shows the type's numbers. On Kiln clients with the tooltip values
+  on (`ui.tooltip.values`, [ui.md](ui.md)) Kiln scales the item's power or armour by its multiplier (the value synced to
+  players near the item) where the detail view computes them: the main number (one number, not "base > scaled"), its
+  breakdown by damage type and the perk rows' shares, as the server scales them; block, parry, crit chance and flat stats
+  stay the game's. That is for an item in the player's own inventory or the open container, in the full view and in the
+  container's small popup alike: the items whose server entity a detail view proves (GitHub issue 249); another player's
+  gear shows the type's numbers. Armour rows are scaled one by one, so a row can differ by 1 from the server's rounding. A Kiln client adds that tooltip
   provider (an instance provider, `Ui.Tooltip.AddInstanceValues`: it needs the item's entity, which brings in the slot
   capture) at the first screen change after a kept value reached its game, so a player whose server keeps none pays nothing
   for it, and a tooltip mod that reads only the item's type never brings the capture in. The level and the durability bar come from the game's own replicated components: every client should show them;
@@ -1769,9 +1774,13 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
 - Lab (server 26430253, a copy of a real world, no player; docs/re/items.md section 20): the writes, the hooks installing at
   the first scale with the server running on, and after a save and restart every value back within about three seconds;
   with the keeper's pass off the same load showed the game's level clamp and its own max durability.
-- Not confirmed in a real game (guided checks `equip-p7.power`, `equip-p7.armor`, `equip-p7.tooltip`, `equip-p7.reload`): the damage a player deals with a multiplied
-  weapon, the damage a player takes in multiplied armour, a Kiln client's scaled tooltip number and a vanilla client's
-  unchanged one, the level and durability bar after a load on both.
+- Native unit tests (`native/core/tests/ui_values_tooltip_test.inc`, `tooltip_values_*`): the scaled main number, power
+  formula and armour adds inside the item's own detail only (not on another thread, not outside it, not in a nested view of
+  another item), the same numbers in a container's compact popup, the record put back afterwards, kiln.items' rounding.
+- Not confirmed in a real game (guided checks `equip-p7.power`, `equip-p7.armor`, `equip-p7.tooltip`, `equip-p7.reload`): the
+  damage a player deals with a multiplied weapon (perk shares included), the damage a player takes in multiplied armour,
+  a Kiln client's scaled tooltip numbers (full view and a chest's popup) and a vanilla client's unchanged ones, the level
+  and durability bar after a load on both.
 
 ## Tool wear per debit (since 0.2.0-dev.28)
 `Items.SetToolWearPerDebit(tool, n)` (or `ToolBlock.WearPerDebit` in a block) sets what one of the game's wear debits
