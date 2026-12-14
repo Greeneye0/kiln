@@ -809,8 +809,13 @@ server: the page's parallel calls and the hub wait for it and share its session 
 and the port keeps at most 32 sessions per login). Calls that waited for a sign-in that failed get its error instead of
 each trying again (with a wrong kept password every try would count toward the port's wait). A sign-in the player asked
 for (a typed password, a trusted key, an edited connection) always runs, under the same gate. A call that fails drops
-only its own client. One client keeps at most 8 connections to its server open at once (the port allows a login 16);
-a call past that waits for a place, at most 30 s. Every connection does a full
+only its own client. The launcher keeps at most 8 connections to one server open at once, shared by every client of
+that server and the list's look (the port allows a login 16); a call past that waits for a place, at most 30 s. At most
+4 of them are not signed in yet (connecting, or waiting for their first answer; the port takes 16 such from one address,
+so a page load, the list's look and the hub stay well under it, and so do two or three launchers behind one NAT). A
+request the port refused with 503 `busy` and `Connection: close` (no place to sign it in: the server is full for logins
+that are not owners, or this login holds its 16 elsewhere) did nothing and is tried again after 1 s and 3 s, then the
+page says the server is full. Every connection does a full
 TLS 1.3 handshake (no session resumption) whose certificate must have the record's pin, and the handshake's signature
 is checked against that key; each address the name resolves to is tried in turn. The login is the SCRAM-Argon2id of control-port.md section 3 on one connection: start, the
 client's floor (channel binding, KDF at least m 64 MiB, t 3, a salt of at least 16 bytes) before any Argon2id, the
@@ -831,10 +836,15 @@ went out. Errors the page reads:
 
 The page says these in plain words, with the backend's sentence under them (`controlProblem`): no answer, too slow,
 not a control port, the port's wait (429 with `Retry-After`: failed sign-ins, too many under way or started from one
-address or network; the page does not retry by itself), busy (503), a clash with the server's state (409), the 256
-logins or tokens a server keeps (409 `refused`), an upload the port stopped while it went out (under 16 KiB a minute,
-or broken off) and signed out (`auth_required`). The audit list shows a login line's `suppressed` count (failed
-sign-ins the port did not write one by one). Ops share one kept-alive
+address or network; the page does not retry by itself), the server full (after the launcher waited and tried again),
+busy (503), a clash with the server's state (409), the 256 logins or tokens a server keeps (409 `refused`), an upload
+the port stopped while it went out (under 16 KiB a minute, or broken off), an upload whose login was signed out on the
+way (its login removed, its password changed, its session ended: the server kept nothing and the launcher does not
+send it again by itself), a download cut on the way (the part file stays; trying again resumes it) and signed out
+(`auth_required`). The audit list is newest first by time (the port can write a held-back line after newer ones); next
+to a line it says the failed sign-ins the port did not write one by one (`suppressed`) and that caller's own refused
+calls and sign-ins left out (`unlisted`), and shows the args on one line as the port cut them (whole on hover). Ops
+share one kept-alive
 connection, not reused once it has been idle 8 s (the daemon closes one idle 10 s); one the server let go anyway is
 opened again once.
 

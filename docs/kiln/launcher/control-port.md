@@ -787,9 +787,22 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
   count one failure per call toward the port's wait). A sign-in the player asked for (a typed password, a trusted key,
   an edited connection) always runs, under the same gate. A login name that breaks the port's rule is refused before
   connecting. An op answered `{ok: false}` with 200 is a refusal.
-- One client keeps at most 8 connections to its server open at once (the kept one, calls that overlap it, uploads,
-  downloads, the WebSocket). The port allows a login 16 and refuses the 17th with 503 `busy`; 8 leaves room for the
-  same login on another PC. A call past the 8 waits for a place (at most 30 s, then `busy`).
+- The launcher keeps at most 8 connections to one server open at once (the kept one, calls that overlap it, uploads,
+  downloads, the WebSocket, the list's health look, first contact), shared by every client of that server (a sign-in
+  again makes a new client while the old one's WebSocket may still run). The port allows a login 16 and refuses the
+  17th with 503 `busy`; 8 leaves room for the same login on another PC. A call past the 8 waits for a place (at most
+  30 s, then `busy`).
+- Of those, at most 4 are not signed in yet at once: from the TCP connect to the first answer that signed the
+  connection in (a request with the session that is not 401, a login's `finish`, a download's 200 or 206, the
+  WebSocket's 101; the health look and first contact never sign in). The port takes 16 unsigned connections from one
+  address (section 3). A page that opens 8 calls at once, the list's look, a first contact and the hub's reconnect stay
+  at 4 between them, so a reload while the last load is still going, or two or three launchers behind one NAT, still
+  fit; a client test (`a_page_load_and_the_lists_look_stay_well_under_the_ports_unsigned_connections`) checks it
+  against the port's own count.
+- 503 `busy` with `Connection: close` is the port having no place to sign the connection in (non-owners hold their 48
+  places, or this login holds its 16 from elsewhere). The request did nothing, so the client tries it again after 1 s
+  and 3 s (ops, downloads, an upload before any byte of its file, the WebSocket), then marks the error
+  `detail.full = true`. A host op's own `busy` (it keeps the connection) is not tried again.
 - A connection the server closed before it answered is tried again after 0.5 s, then 1.5 s (under load the port lets
   connections go that have not signed in yet: section 3). That covers the login (it starts over with `login/start`),
   the probe, the list's health look, ops, downloads, and an upload before any byte of its file went out. A login with
@@ -805,11 +818,21 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
 - A keyring that refuses keeps the password in memory for this run (said as such wherever a password is kept: link,
   edit, password prompt, trusting a changed key with a typed password, one's own new password), not a failed link.
 - The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait; the page
-  does not retry by itself), 503 `busy`, 409 `conflict` (a token name in use is said as such), 409 `refused` from
-  `host.user_add` and `host.token_add` (256 logins or 256 tokens), a 400 while an upload's file was going out (under
-  16 KiB a minute, or broken off: the client marks it `detail.upload = "broke"`) and `auth_required` (signed out). An
-  audit login line's `suppressed: n` (failed sign-ins the port did not write one by one) shows next to it. The run log is offered
-  to operators and the owner only (the `logs` area rule). Made passwords use the alphabet of section 3.
+  does not retry by itself), a server with no place left (`detail.full`: the launcher already waited and tried again),
+  503 `busy`, 409 `conflict` (a token name in use is said as such), 409 `refused` from `host.user_add` and
+  `host.token_add` (256 logins or 256 tokens), a 400 while an upload's file was going out (under 16 KiB a minute, or
+  broken off, or the connection broke with no answer: the client marks it `detail.upload = "broke"`), a 401 "signed
+  out" while it was going out (its login removed, its password changed, its session ended: `detail.upload =
+  "signedOut"`; the port kept nothing, and the launcher does not send the file again on its own), a download whose body
+  ended early (the port cuts one within a second of its login going, or the line broke: `detail.download = "cut"`
+  with `at` and `total`; the part file stays and the next try resumes it; nothing tries again on its own) and
+  `auth_required` (signed out).
+- The audit list is newest first by `at` (a line the port held back is written later with its own, older time). Next
+  to a line: `suppressed: n` (failed sign-ins of anyone the port did not write one by one) and `unlisted: n` (that
+  caller's own refused calls and sign-ins left out before it), in their own words. Its args show on one line as the port
+  cut them (strings ending in `…`, arrays with a `"… n more"` item, objects with a `"…": n` key, `{"bytes": n}` for
+  args over 4 KiB), cut to 160 characters on the page and whole on hover. The run log is offered to operators and the
+  owner only (the `logs` area rule). Made passwords use the alphabet of section 3.
 - Uploads send `Expect: 100-continue` and wait up to 3 s for the go-ahead, so a refusal (no room, too large, not
   allowed, signed out) arrives before any byte of the file; a server that says nothing gets the file anyway.
 - Long ops are followed with `host.task_get` once a second (not the `host.tasks` topic).
@@ -847,7 +870,7 @@ are what the host backends answer:
 | `host.tokens` (core) | | `{tokens: [{id, name, role, created, lastUsed?}]}` |
 | `host.token_add` (core) | `{name, role}` | `{token, id, name, role, created}` (`token` shown once) |
 | `host.token_remove` (core) | `{id}` | `{removed}` |
-| `host.audit` (core) | `{limit: 50}` | `{entries: [{at, user, role, ip, op, args, ok, code?, ms, suppressed?}]}`, oldest first |
+| `host.audit` (core) | `{limit: 50}` | `{entries: [{at, user, role, ip, op, args, ok, code?, ms, suppressed?, unlisted?}]}`, oldest first in the file (not strictly by `at`) |
 
 Downloads: `GET /v1/download/backups/<name>` (`Range: bytes=<n>-` to resume a `.part`; 416, or a 206 from another
 offset, starts over).
