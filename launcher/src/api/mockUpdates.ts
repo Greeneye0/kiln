@@ -10,7 +10,9 @@
 // version of a mod with no source of its own; off by default, so no other test sees one; its install is refused with
 // `conflict` until acceptAuthors as crucible::mod_updates refuses it: `otherAuthors` (reason authors), `noAuthors`
 // (unknown), else a pack not installed (`pack.installed`, false by default: not-installed)), `.crucibleInstalls()`
-// (the install requests so far).
+// (the install requests so far), `.source(kind, id, repo, published?, answeredMsAgo?)` (0.2.0-dev.33.2: a GitHub source for
+// a Library mod, as its manifest names one, with the version published there and when a check last asked it; a mod a
+// server's Mods page shows, so the server's update marks read the same result as the main list's).
 import type { KilnError, LibraryEntry } from "./commands";
 import type { InstalledCatalogMod } from "./nexus";
 import { NEXUS_MOCK_ENABLED } from "./mockNexus";
@@ -139,6 +141,11 @@ export function updatesMockHandlers(handlers: Record<string, Handler>, emit: Emi
       publish: (repo: string, version: string) => { published.set(repo.toLowerCase(), version); },
       crucible: (id: string, offer: MockCrucibleOffer | null) => { if (offer) offers.set(`kiln/${id}`, offer); else offers.delete(`kiln/${id}`); },
       crucibleInstalls: () => JSON.parse(JSON.stringify(crucibleInstalls)),
+      source: (kind: string, id: string, repo: string, version?: string, answeredMsAgo: number | null = 3_600_000) => {
+        sources.set(`${kind}/${id}`, { spec: { provider: "github", repository: repo }, origin: "manifest" });
+        if (version) published.set(repo.toLowerCase(), version);
+        if (answeredMsAgo === null) lastAnswer.delete(`${kind}/${id}`); else lastAnswer.set(`${kind}/${id}`, Date.now() - answeredMsAgo);
+      },
     };
   }
 
