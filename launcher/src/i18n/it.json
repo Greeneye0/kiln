@@ -4447,7 +4447,7 @@
         "unreachable": "Il server non risponde. Controlla che sia acceso e che la sua porta di controllo sia aperta per questo PC.",
         "timeout": "Il server ha impiegato troppo a rispondere. Riprova tra un momento.",
         "notPort": "A quell'indirizzo risponde qualcosa, ma non è una porta di controllo di Kiln. Controlla indirizzo e porta.",
-        "wait": "Troppi accessi falliti da questo PC: il server chiede di attendere {s} s prima del prossimo.",
+        "wait": "Troppi accessi da questo PC (falliti o ancora in corso): il server chiede di attendere {s} s prima del prossimo.",
         "busy": "Il server è occupato. Riprova tra un momento.",
         "conflict": "Questo è in conflitto con lo stato attuale del server (un nome già in uso o una modifica già in corso). Aggiorna e riprova.",
         "signedOut": "Il server ha disconnesso questo launcher. Accedi di nuovo."

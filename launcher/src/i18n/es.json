@@ -3482,7 +3482,7 @@
         "unreachable": "El servidor no responde. Comprueba que esté encendido y que su puerto de control esté abierto para este PC.",
         "timeout": "El servidor tardó demasiado en responder. Vuelve a intentarlo en un momento.",
         "notPort": "Algo responde en esa dirección, pero no es un puerto de control de Kiln. Comprueba la dirección y el puerto.",
-        "wait": "Demasiados inicios de sesión fallidos desde este PC: el servidor pide esperar {s} s antes del siguiente.",
+        "wait": "Demasiados inicios de sesión desde este PC (fallidos o aún en curso): el servidor pide esperar {s} s antes del siguiente.",
         "busy": "El servidor está ocupado. Vuelve a intentarlo en un momento.",
         "conflict": "Eso choca con lo que el servidor tiene ahora (un nombre en uso o un cambio ya en curso). Actualiza y vuelve a intentarlo.",
         "signedOut": "El servidor cerró la sesión de este launcher. Vuelve a iniciar sesión."

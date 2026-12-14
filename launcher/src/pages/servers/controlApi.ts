@@ -345,10 +345,11 @@ export function can(role: ControlRole | null | undefined) {
   };
 }
 
-/** The log files a host has, for the role: the manager's (Docker) is the owner's; kilnctl hosts have kilnctl's run log. */
+/** The log files a host has, for the role (the port's `logs` area rule): game and kiln for everyone; kilnctl's run log
+ *  (kilnctl hosts) for operators and the owner; the manager's (Docker) for the owner. */
 export function logFiles(kind: HostStatus["kind"] | undefined, role: ControlRole | null | undefined): HostLogFile[] {
   const out: HostLogFile[] = ["game", "kiln"];
-  if (kind === "kilnctl") out.push("run");
+  if (kind === "kilnctl" && (role === "operator" || role === "owner")) out.push("run");
   if (kind === "docker" && role === "owner") out.push("manager");
   return out;
 }

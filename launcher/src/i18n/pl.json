@@ -4496,7 +4496,7 @@
         "unreachable": "Serwer nie odpowiada. Sprawdź, czy jest włączony i czy jego port sterowania jest otwarty dla tego komputera.",
         "timeout": "Serwer odpowiadał zbyt długo. Spróbuj ponownie za chwilę.",
         "notPort": "Pod tym adresem coś odpowiada, ale to nie jest port sterowania Kiln. Sprawdź adres i port.",
-        "wait": "Zbyt wiele nieudanych logowań z tego komputera: serwer prosi, by przed kolejnym odczekać {s} s.",
+        "wait": "Zbyt wiele logowań z tego komputera (nieudanych lub jeszcze trwających): serwer prosi, by przed kolejnym odczekać {s} s.",
         "busy": "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
         "conflict": "To koliduje z obecnym stanem serwera (nazwa jest zajęta albo zmiana już trwa). Odśwież i spróbuj ponownie.",
         "signedOut": "Serwer wylogował ten launcher. Zaloguj się ponownie."

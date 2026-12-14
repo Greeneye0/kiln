@@ -3482,7 +3482,7 @@
         "unreachable": "Der Server antwortet nicht. Prüfe, ob er läuft und ob sein Steuerport für diesen PC offen ist.",
         "timeout": "Der Server hat zu lange für die Antwort gebraucht. Versuche es gleich noch einmal.",
         "notPort": "Unter dieser Adresse antwortet etwas, aber kein Kiln-Steuerport. Prüfe Adresse und Port.",
-        "wait": "Zu viele fehlgeschlagene Anmeldungen von diesem PC: Der Server bittet, {s} s bis zur nächsten zu warten.",
+        "wait": "Zu viele Anmeldungen von diesem PC (fehlgeschlagen oder noch offen): Der Server bittet, {s} s bis zur nächsten zu warten.",
         "busy": "Der Server ist ausgelastet. Versuche es gleich noch einmal.",
         "conflict": "Das passt nicht zum aktuellen Stand des Servers (ein Name ist schon vergeben oder eine Änderung läuft bereits). Aktualisiere und versuche es erneut.",
         "signedOut": "Der Server hat diesen Launcher abgemeldet. Melde dich erneut an."

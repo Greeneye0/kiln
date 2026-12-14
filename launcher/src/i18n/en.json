@@ -4619,7 +4619,7 @@
         "unreachable": "The server does not answer. Check that it is on and that its control port is open to this PC.",
         "timeout": "The server took too long to answer. Try again in a moment.",
         "notPort": "Something answers at that address, but it is not a Kiln control port. Check the address and the port.",
-        "wait": "Too many failed sign-ins from this PC: the server asks to wait {s} s before the next one.",
+        "wait": "Too many sign-ins from this PC (failed, or still under way): the server asks to wait {s} s before the next one.",
         "busy": "The server is busy. Try again in a moment.",
         "conflict": "That clashes with what the server has now (a name in use, or a change already under way). Refresh and try again.",
         "signedOut": "The server signed this launcher out. Sign in again."

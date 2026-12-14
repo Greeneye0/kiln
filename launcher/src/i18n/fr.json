@@ -3482,7 +3482,7 @@
         "unreachable": "Le serveur ne répond pas. Vérifiez qu'il est allumé et que son port de contrôle est ouvert à ce PC.",
         "timeout": "Le serveur a mis trop de temps à répondre. Réessayez dans un instant.",
         "notPort": "Quelque chose répond à cette adresse, mais ce n'est pas un port de contrôle Kiln. Vérifiez l'adresse et le port.",
-        "wait": "Trop de connexions échouées depuis ce PC : le serveur demande d'attendre {s} s avant la suivante.",
+        "wait": "Trop de connexions depuis ce PC (échouées ou encore en cours) : le serveur demande d'attendre {s} s avant la suivante.",
         "busy": "Le serveur est occupé. Réessayez dans un instant.",
         "conflict": "Cela entre en conflit avec l'état actuel du serveur (un nom déjà pris, ou un changement déjà en cours). Actualisez et réessayez.",
         "signedOut": "Le serveur a déconnecté ce launcher. Reconnectez-vous."

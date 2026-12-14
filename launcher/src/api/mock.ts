@@ -1793,8 +1793,12 @@ const CONTROL_OWNER = new Set(["host.users", "host.user_add", "host.user_remove"
 const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<string, unknown>): unknown => {
   const role = controlRole(S(c.spec.user));
   controlCalls.push({ id, op, args: clone(args) });
-  if ((CONTROL_OPERATOR.has(op) && role === "viewer") || (CONTROL_OWNER.has(op) && role !== "owner") || (op === "host.logs" && args.file === "manager" && role !== "owner"))
-    reject("permission", `The login ${S(c.spec.user)} (${role}) may not use ${op}.`, { portCode: "forbidden" });
+  // host.logs follows the port's logs rule: game and kiln for everyone, run for operators, manager for the owner
+  if (op === "host.logs" && args.file != null && !["game", "kiln", "run", "manager"].includes(S(args.file)))
+    reject("invalid_argument", `No log file ${S(args.file)}.`, { portCode: "invalid_argument", status: 400 });
+  if ((CONTROL_OPERATOR.has(op) && role === "viewer") || (CONTROL_OWNER.has(op) && role !== "owner")
+    || (op === "host.logs" && ((args.file === "manager" && role !== "owner") || (args.file === "run" && role === "viewer"))))
+    reject("permission", `The login ${S(c.spec.user)} (${role}) may not use ${op}.`, { portCode: "forbidden", status: 403 });
   const unit = S(args.unit);
   const mod = () => c.mods.find((m) => m.unit === unit) ?? reject("not_found", `No mod ${unit} on the server.`);
   switch (op) {
@@ -1839,6 +1843,7 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
       c.users = c.users.filter((u) => u.name !== args.name); return { ok: true };
     case "host.tokens": return { tokens: c.tokens.map((x) => ({ ...x })) };
     case "host.token_add": {
+      if (c.tokens.some((x) => x.name === S(args.name))) reject("conflict", `A token named ${S(args.name)} exists already.`, { portCode: "conflict", status: 409 });
       const t = { id: hex(S(args.name) + c.tokens.length).slice(0, 6), name: S(args.name), role: S(args.role), created: now(), lastUsed: null };
       c.tokens.push(t);
       return { ...t, token: `kct_${t.id}_${hex(t.id + "secret").slice(0, 43)}` };

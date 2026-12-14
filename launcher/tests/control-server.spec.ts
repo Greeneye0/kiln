@@ -157,6 +157,14 @@ test("the owner adds a login with a picked role and a made password, and a token
   await t.getByTestId("control-add-save").click();
   await expect(t.getByTestId("control-token-value")).toHaveText(/^kct_[0-9a-f]+_[0-9a-f]+$/);
   await expect(t.getByText("The server shows it only once")).toBeVisible();
+  await t.getByRole("button", { name: "Close", exact: true }).click();
+  // a token's name is its own: the port answers 409 for one in use, said as such
+  await a.getByTestId("control-token-add").click();
+  const again = page.getByRole("dialog", { name: "Add a token" });
+  await again.getByTestId("control-add-name").fill("uptime-check");
+  await again.getByTestId("control-add-save").click();
+  await expect(page.getByText("A token with this name exists already")).toBeVisible();
+  await expect(again.getByTestId("control-token-value")).toHaveCount(0);
 });
 
 test("a viewer sees the state and logs, and nothing to change", async ({ page }) => {

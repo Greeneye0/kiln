@@ -92,7 +92,10 @@ test("roles: a viewer only looks; an operator runs the server; the owner also ma
   expect(can(undefined).operate).toBe(false);
   expect(logFiles("docker", "owner")).toEqual(["game", "kiln", "manager"]);
   expect(logFiles("docker", "operator")).toEqual(["game", "kiln"]);
-  expect(logFiles("kilnctl", "viewer")).toEqual(["game", "kiln", "run"]);
+  // the run log is the operators' (the port answers a viewer's 403)
+  expect(logFiles("kilnctl", "viewer")).toEqual(["game", "kiln"]);
+  expect(logFiles("kilnctl", "operator")).toEqual(["game", "kiln", "run"]);
+  expect(logFiles("kilnctl", "owner")).toEqual(["game", "kiln", "run"]);
 });
 
 test("picks, not typed numbers: countdowns and log lines", () => {
