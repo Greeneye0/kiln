@@ -167,7 +167,7 @@ public sealed unsafe partial class UiDraw
     /// <see cref="BeginTableWith(string, UiTableColumn[])"/> (since 0.2.0-dev.33.2).</summary>
     public bool BeginTable(string id, params string[] columns)
     {
-        if (columns is null || columns.Length == 0) return false;
+        if (columns.Length == 0) return false;
         // resizable columns, row backgrounds, lines between rows (as since the table came)
         if (T->BeginTable(Utf8.Of(id), columns.Length, ImGuiFlags.TableResizable | ImGuiFlags.TableRowBg | ImGuiFlags.TableBordersInnerH) == 0) return false;
         foreach (var c in columns) T->TableSetupColumn(Utf8.Of(c), 0, 0);
@@ -187,12 +187,12 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>Starts a new table row (after <see cref="BeginTable(string, string[])"/> or
-    /// <see cref="BeginTable(string, bool, UiTableColumn[])"/>).</summary>
+    /// <see cref="BeginTableWith(string, UiTableOptions, UiTableColumn[])"/>).</summary>
     public void NextRow() => T->TableNextRow();
     /// <summary>Moves to the next cell of the row; false when that column is not visible.</summary>
     public bool NextColumn() => T->TableNextColumn() != 0;
-    /// <summary>Ends a table that <see cref="BeginTable(string, string[])"/> or <see cref="BeginTable(string, bool, UiTableColumn[])"/>
-    /// returned true for.</summary>
+    /// <summary>Ends a table that <see cref="BeginTable(string, string[])"/> or
+    /// <see cref="BeginTableWith(string, UiTableOptions, UiTableColumn[])"/> returned true for.</summary>
     public void EndTable() => T->EndTable();
 
     /// <summary>Starts a tab bar; true when it is shown (then add tabs with <see cref="BeginTab"/> and end it with <see cref="EndTabBar"/>).</summary>
