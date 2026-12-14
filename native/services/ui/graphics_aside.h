@@ -65,6 +65,8 @@ struct KnownUpscalerFile {
     const char* sha256;  // 64 lower-case hex digits
 };
 inline constexpr KnownUpscalerFile kKnownUpscalerFiles[] = {
+    // kiln-game-value: kept: the game's own libxess.dll, the file of vendor_pins.h's intel-xess pin; an unknown copy alone
+    // still counts as the game's, so a game update of XeSS needs no change here (b-xess review, train-331 review)
     {"libxess.dll", 77795704u, "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7"},  // Intel XeSS SDK 3.0.2
 };
 // The name the game ships itself. A copy Kiln does not know (the game updated XeSS, or a player swapped in a newer one)
