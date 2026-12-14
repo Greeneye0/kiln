@@ -1,4 +1,1 @@
 #nullable enable
-Kiln.Player.ReleaseGear(Kiln.PlayerGearSlots slots) -> bool
-static Kiln.PlayerStates.ReleaseGear(Kiln.EntityId player, Kiln.PlayerGearSlots slots) -> bool
-static Kiln.PlayerStates.ReleaseGear(Kiln.Player! player, Kiln.PlayerGearSlots slots) -> bool
