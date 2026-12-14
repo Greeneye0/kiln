@@ -5,6 +5,7 @@ use crate::*;
 pub type KilnPlayerGearWriteFn = Option<unsafe extern "C" fn(*const KilnPlayerGearWriteResult, *mut core::ffi::c_void)>;
 pub const KILN_GEAR_FLAG_BITS_KNOWN: i32 = 1;
 pub const KILN_GEAR_FLAG_CHECKED: i32 = 8;
+pub const KILN_GEAR_FLAG_HELD: i32 = 64;
 pub const KILN_GEAR_FLAG_KEPT: i32 = 16;
 pub const KILN_GEAR_FLAG_READ: i32 = 32;
 pub const KILN_GEAR_FLAG_REPLICATED: i32 = 4;
@@ -322,4 +323,5 @@ pub struct KilnPlayerStateApi {
     pub read_input: Option<unsafe extern "C" fn(*const KilnPlayerInputSession, *mut KilnPlayerInputSample) -> KilnResult>,
     pub gear_visibility: Option<unsafe extern "C" fn(KilnEntity, *mut KilnPlayerGearVisibility) -> KilnResult>,
     pub set_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32, u32, KilnPlayerGearWriteFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub release_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
 }

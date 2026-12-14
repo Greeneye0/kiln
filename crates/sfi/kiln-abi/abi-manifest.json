@@ -9043,6 +9043,7 @@
             "lab_use_item": 96,
             "local_player": 104,
             "read_input": 208,
+            "release_gear_visibility": 232,
             "scan": 32,
             "sequence_name": 80,
             "set_gear_visibility": 224,
@@ -9050,7 +9051,7 @@
             "source_info": 16,
             "status": 8
           },
-          "size": 232
+          "size": 240
         },
         "KilnPlayerStateStatus": {
           "align": 8,
@@ -9072,7 +9073,7 @@
           "size": 200
         }
       },
-      "sha256": "11e5d33ed182eba1ad4a008d1cc366d104ebd431bab2fa880195e28ec0ebcbc5"
+      "sha256": "3a338eff118bf6397b0e4419c8bde922f12825866753d82fbfd7949a1be59583"
     },
     "native/core/abi/services/kiln_preview.h": {
       "function_macros": [],
@@ -16201,7 +16202,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "a43583a302a1da63fb94c8e296f95027c04cc182411ae3620c4149867b2f6c86",
+    "src/layout.rs": "4741c4c6d2131525d1b7458685b5637e7cf76c7943d86784a814b6e9c57af48c",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16282,7 +16283,7 @@
     "src/services/kiln_player_action_holds.rs": "c13bafde98125d49d1a49ee83a7d555d5eb62e868262dffb2959bb3224f9a4c3",
     "src/services/kiln_playeranim.rs": "2300166bd6797295d8d4a6abbaf9942112f253cd5c4c5ac31a49cffa60105525",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
-    "src/services/kiln_playerstate.rs": "b160e1d8226405a3ce7c1a084040d83cae6e6ff3ac14015370c78e98ded8ac7f",
+    "src/services/kiln_playerstate.rs": "2003ceb1cb8aa4af8c61e21c49be2f6dd9b1429e65270b04b923a617cfe78d2a",
     "src/services/kiln_preview.rs": "72c79f82fdae9fc042581a85ac182479769dc634a83865a9c12dc2d43d777fd6",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",

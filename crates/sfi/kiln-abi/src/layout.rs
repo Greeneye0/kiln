@@ -6342,7 +6342,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateStatus, entities_read) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateStatus, reserved2) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateStatus, detail) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_playerstate::KilnPlayerStateApi>() == 232);
+    assert!(core::mem::size_of::<crate::services::kiln_playerstate::KilnPlayerStateApi>() == 240);
     assert!(core::mem::align_of::<crate::services::kiln_playerstate::KilnPlayerStateApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, status) == 8);
@@ -6373,6 +6373,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, read_input) == 208);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, gear_visibility) == 216);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, set_gear_visibility) == 224);
+    assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, release_gear_visibility) == 232);
     assert!(core::mem::size_of::<crate::services::kiln_preview::KilnPreviewInfo>() == 168);
     assert!(core::mem::align_of::<crate::services::kiln_preview::KilnPreviewInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_preview::KilnPreviewInfo, size) == 0);

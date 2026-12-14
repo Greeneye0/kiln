@@ -165,7 +165,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1498-1514",
+        "native/services/players/playerstate.cpp:1513-1529",
         "native/services/players/playerstate.cpp:1157"
       ],
       "confidence": "checked"
@@ -227,7 +227,7 @@
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1502",
+        "native/services/players/playerstate.cpp:1517",
         "native/services/players/playerstate.cpp:540",
         "native/services/players/playerstate.cpp:1138"
       ],
@@ -422,7 +422,8 @@
           "kiln.world",
           "kiln.types",
           "kiln.internal.owners",
-          "world.tracked_writes"
+          "world.tracked_writes",
+          "players.client_action_hold"
         ],
         "features": [
           "players.records"
@@ -433,13 +434,29 @@
           "keen::ecs::PlayerFlags.HideUpperbodyArmour",
           "keen::ecs::PlayerFlags.HideLowerbodyArmour",
           "keen::ecs::PlayerFlags.HideFeetArmour",
-          "keen::ecs::PlayerFlags.HideGloves"
+          "keen::ecs::PlayerFlags.HideGloves",
+          "keen::ecs::PlayerInput.fromClientSettings",
+          "keen::ecs::ClientPlayerSettings.flags"
+        ],
+        "enums": [
+          "keen::ecs::PlayerSettingFlags.HideHelmet",
+          "keen::ecs::PlayerSettingFlags.HideUpperbodyArmour",
+          "keen::ecs::PlayerSettingFlags.HideLowerbodyArmour",
+          "keen::ecs::PlayerSettingFlags.HideFeetArmour",
+          "keen::ecs::PlayerSettingFlags.HideGloves"
         ]
       },
       "writes": [
         {
           "what": "the five Hide* bits of keen::ecs::PlayerState.playerStateMask via kiln.world's tracked write under kiln.players' declared name (preserving all unrelated PlayerFlags bits and verifying live server session identity)",
-          "at": "native/services/players/gear_visibility.cpp:601"
+          "at": "native/services/players/gear_visibility.cpp:662"
+        },
+        {
+          "what": "the requested Hide* bits of the server's copy of the player's own client settings (keen::ecs::PlayerInput.fromClientSettings.flags) every step after the game's input copy, so the game's own copy into PlayerState keeps what was asked",
+          "via": [
+            "gameplay/DeliverEvents"
+          ],
+          "at": "native/services/players/gear_visibility.cpp:753"
         }
       ],
       "api": [
@@ -451,19 +468,19 @@
         "Player.ShowGear"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_playerstate.h:382-387",
-        "native/services/players/gear_visibility.cpp:119-195",
-        "native/services/players/gear_visibility.cpp:363-386",
-        "native/services/players/gear_visibility.cpp:431-466",
-        "native/services/players/gear_visibility.cpp:487-488",
-        "native/services/players/gear_visibility.cpp:545",
+        "native/core/abi/services/kiln_playerstate.h:386-391",
+        "native/services/players/gear_visibility.cpp:156-232",
+        "native/services/players/gear_visibility.cpp:403-426",
+        "native/services/players/gear_visibility.cpp:481-516",
+        "native/services/players/gear_visibility.cpp:538-539",
+        "native/services/players/gear_visibility.cpp:596",
         "native/services/players/players.cpp:961",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs:142-143",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs:815-887",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs:889-963"
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:145-146",
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:967-1039",
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:1042-1116"
       ],
       "confidence": "checked",
-      "note": "Reads five Hide* flags and submits tracked server writes through kiln.world. Confirmation requires a later read of the selected bits in the same session. PlayerState usage 0x10|0x1 is static evidence of replication eligibility. Client rendering and synchronization remain unverified. Kiln.Saves stages confirmed slots in a world-scoped sidecar keyed by account and character. Restart recovery requires the generation containing that record to commit."
+      "note": "Reads five Hide* flags and submits tracked server writes through kiln.world. Confirmation requires a later read of the selected bits in the same session. PlayerState usage 0x10|0x1 is static evidence of replication eligibility. Since 0.2.0-dev.33.4 the requested slots are also held in the server's copy of the player's own Hide settings, because the game copies those into PlayerState every step (player_control_not_predicted; static evidence only). Client rendering and synchronization remain unverified. Kiln.Saves stages confirmed slots in a world-scoped sidecar keyed by account and character. Restart recovery requires the generation containing that record to commit."
     },
     "players.invisible": {
       "kind": "managed-row",
@@ -921,7 +938,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1482-1497"
+        "native/services/players/playerstate.cpp:1497-1512"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -938,7 +955,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1503",
+        "native/services/players/playerstate.cpp:1518",
         "native/services/players/playerstate.cpp:1057"
       ],
       "confidence": "checked",

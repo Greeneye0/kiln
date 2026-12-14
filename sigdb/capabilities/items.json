@@ -3994,7 +3994,7 @@
         {
           "symbol": "gameplay/DeliverEvents",
           "mode": "steer",
-          "at": "native/services/players/playerstate.cpp:1506"
+          "at": "native/services/players/playerstate.cpp:1521"
         }
       ],
       "writes": [
@@ -4004,14 +4004,14 @@
             "gameplay/DeliverEvents",
             "players/InputApply"
           ],
-          "at": "native/services/players/playerstate.cpp:1504-1509"
+          "at": "native/services/players/playerstate.cpp:1519-1524"
         }
       ],
       "api": [
         "PlayerStates.HoldClientActions"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1504-1509"
+        "native/services/players/playerstate.cpp:1519-1524"
       ],
       "confidence": "checked"
     },

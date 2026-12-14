@@ -70,7 +70,10 @@ How it works and what was checked: `docs/re/player-state.md` "Invisible players"
 
 Read `player.GearVisibility` on the world's thread. With `players.gear_visibility`, server mods can request
 `player.HideGear`, `player.ShowGear` and mixed slot changes. Check the [result and save scope](player-state.md#per-slot-gear-visibility)
-before relying on a change. Server readback cannot confirm client rendering.
+before relying on a change. Server readback cannot confirm client rendering. A real player's own Hide
+settings no longer put a change back (since 0.2.0-dev.33.4): Kiln holds the slots you wrote in the server's
+copy of those settings ([a player with a game client](player-state.md#a-player-with-a-game-client-since-020-dev334)).
+`player.ReleaseGear(slots)` hands slots back to the player's own settings and stops restoring them on join.
 
 ## What you get
 

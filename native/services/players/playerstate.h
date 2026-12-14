@@ -20,4 +20,9 @@ bool gameplay_known(std::string* why);
 // Guarded read of keen::ecs::PlayerState.playerStateMask on the calling world's thread (server Pre/Post or client main).
 KilnResult read_player_state_mask(KilnEntity entity, uint32_t component_size, uint64_t mask_offset, uint32_t* out_mask, uint32_t* out_world);
 
+// The server world's PlayerInput component of `entity` in `world`, writable, with its size; null when there is none. Valid
+// only inside the DeliverEvents hook (the game's input copy has run, no program has), on the server world's thread: the
+// hold on the player's Hide settings (gear_visibility.cpp) writes through it.
+uint8_t* player_input_bytes(uintptr_t world, KilnEntity entity, uint64_t* size);
+
 }  // namespace kiln::playerstate
