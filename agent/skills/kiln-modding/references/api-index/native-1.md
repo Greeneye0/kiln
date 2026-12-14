@@ -233,7 +233,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.33`
 - kiln_build.h `KilnBuildApi.zone_query` @224 `0.2.45` — since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own...
 - kiln_build.h `KilnBuildApi.write_blocks` @232 `0.2.46` — since 0.2.0-dev.32.18 at offset 232 (check header.size; capability build.patches): prepared whole blocks...
-- kiln_build.h `KilnBuildApi.kept_chunks` @240 `upcoming` — since 0.2.0-dev.33.2 at offset 240 (check header.size): the 16 m chunks Kiln keeps in its save regions...
+- kiln_build.h `KilnBuildApi.kept_chunks` @240 `0.2.60` — since 0.2.0-dev.33.2 at offset 240 (check header.size): the 16 m chunks Kiln keeps in its save regions...
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes
@@ -546,7 +546,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.anim_state_get` @400 `0.2.54` — Tick thread.
 - kiln_creatures.h `KilnCreaturesApi.anim_state_status` @408 `0.2.54` — Any thread.
 - kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `0.2.58` — Tick thread (since 0.2.0-dev.33).
-- kiln_creatures.h `KilnCreaturesApi.target_forget` @424 `upcoming` — Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget).
+- kiln_creatures.h `KilnCreaturesApi.target_forget` @424 `0.2.60` — Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget).
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes

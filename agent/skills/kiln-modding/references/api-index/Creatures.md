@@ -311,7 +311,7 @@ enum: None, Enemy, Wildlife, Animal, Villager
 - `Exists { get; } -> bool` — The entity exists now.
 - `Faction { get; set; } -> Faction` — Faction: who it fights.
 - `Features { get; } -> CreatureRef.FeatureAccess` — Enemy AI feature switches (per entity, on top of the template's).
-- `ForgetTarget(EntityId target) -> void` `upcoming` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
+- `ForgetTarget(EntityId target) -> void` `0.2.60` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
 - `Home { get; set; } -> WorldPosition` — Where it roams around and returns to (the AI's home zone centre).
 - `Inspect() -> CreatureInfo?` — A full snapshot, or null when the entity does not exist.
 - `Level { get; set; } -> int` — Level (1..its level max).
@@ -628,7 +628,7 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 ## VillagerCombat `0.2.30` — Villager combat: a mod's orders to the game's villagers who can fight in this start (their template got a combat body from a `VillagerCombatBlock`).
 - `static Available { get; } -> bool` — Capability `villagers.combat`: the death guard (kiln.combat), the villager brain gate (kiln.creatures) and the...
 - `static CanFight(Villager villager) -> bool` — His template got a combat body in this start: he can fight.
-- `static ClearTarget(Villager villager) -> VillagerCombatResult` `upcoming` — He forgets the target he has now (`VillagerCombatSnapshot.Target`): the game's threat memory of it and his pick go...
+- `static ClearTarget(Villager villager) -> VillagerCombatResult` `0.2.60` — He forgets the target he has now (`VillagerCombatSnapshot.Target`): the game's threat memory of it and his pick go...
 - `static Fight(Villager villager, VillagerFightOrder order, VillagerFightOptions? options = null) -> VillagerCombatResult` — He fights: `order` says how, `options` with what.
 - `static Fighting { get; } -> IReadOnlyList<VillagerCombatSnapshot>` — Every villager with a fight order now: fighting, downed, or watching a post as a civilian.
 - `static Get(Villager villager) -> VillagerCombatSnapshot?` — His fight now; null when no mod ordered him.
@@ -794,7 +794,7 @@ enum: Invalid, Start, FindBed, Idle, DecideTask, FindTarget, GoToTarget, Roam, S
 - `NpcId { get; } -> uint` — The villager's roster id: FNV-1a-32 of its template GUID (`Villager.NpcId`).
 - `To { get; } -> VillagerState` — The state it entered.
 
-## VillagerTargetChangedEvent `upcoming` — A fighting villager's combat target changed: he picked one, dropped it, or changed to another.
+## VillagerTargetChangedEvent `0.2.60` — A fighting villager's combat target changed: he picked one, dropped it, or changed to another.
 - `Acquired { get; } -> bool` — He had no target and has one now.
 - `Lost { get; } -> bool` — He has no target now.
 - `Owner { get; } -> ModInfo?` — The mod whose order he fights for.

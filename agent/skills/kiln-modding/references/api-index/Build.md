@@ -116,7 +116,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static JobSettings { get; } -> BuildJobSettings` `0.2.44` — The shared server job budget.
 - `static JournalOwner(BuildOptions? options = null) -> string` — The owner of edits with these options.
 - `static Keep(CellBox box) -> void` — Adds a box to Kiln's save regions: the game then saves every terrain change there, players' digging included (as...
-- `static KeptChunks() -> IReadOnlyList<KeptChunk>` `upcoming` — A snapshot of the 16 m chunks Kiln keeps in its save regions: the chunks its own edits touched (unless...
+- `static KeptChunks() -> IReadOnlyList<KeptChunk>` `0.2.60` — A snapshot of the 16 m chunks Kiln keeps in its save regions: the chunks its own edits touched (unless...
 - `static Load(CellBox box, TimeSpan? timeout = null) -> Task<bool>` — Waits (on the tick thread) until the tiles under the box are loaded.
 - `static MaterialOf(uint itemId) -> byte` — The voxel material a building-material item places ("Stone Block" ...), 0 when none.
 - `static Paint(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Gives every non-air cell inside `material`, keeping its fill.
@@ -436,7 +436,7 @@ enum: None, PlayerTerrain, Terrain
 - `PropsPlaced { get; init; } -> int` — Placed props.
 - `PropsRemoved { get; init; } -> int` — Removed props.
 
-## KeptChunk `upcoming` — One 16 m chunk of the terrain Kiln keeps in its save regions (`Build.KeptChunks`): the chunk's place, and whether the game's own bases save it.
+## KeptChunk `0.2.60` — One 16 m chunk of the terrain Kiln keeps in its save regions (`Build.KeptChunks`): the chunk's place, and whether the game's own bases save it.
 - `KeptChunk()`
 - `KeptChunk(int X, int Y, int Z, bool? SavedByBase)`
 - `Bounds { get; } -> CellBox` — The chunk's cells: low corner `(X, Y, Z) *`, `KeptChunk.Cells` on each side.

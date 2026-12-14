@@ -232,7 +232,7 @@ enum: None, Border, Padding, AutoHeight, FrameStyle, NavFlattened
 ## UiColorSlot — A colour of the current look (`UiDraw.PushColor`).
 enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, FrameBgActive, Button, ButtonHovered, ButtonActive, Header, HeaderHovered, HeaderActive, Separator, ScrollbarBg, ScrollbarGrab, NavCursor, CheckMark, SliderGrab, TitleBg `0.2.8`, TitleBgActive `0.2.8`, PopupBg `0.2.8`, Tab `0.2.8`, TabHovered `0.2.8`, TabSelected `0.2.8`, TableHeaderBg `0.2.8`, TextSelectedBg `0.2.8`
 
-## UiColumnSizing `upcoming` — How a `UiTableColumn` takes its width.
+## UiColumnSizing `0.2.60` — How a `UiTableColumn` takes its width.
 enum: Stretch, Fixed
 
 ## UiCursor — Where the next widget goes (`UiDraw.Cursor`).
@@ -266,12 +266,12 @@ enum: Stretch, Fixed
 - `BeginTab(string label) -> bool` — A tab of the tab bar; true while it is the selected one (then draw its contents and call `UiDraw.EndTab`).
 - `BeginTabBar(string id) -> bool` — Starts a tab bar; true when it is shown (then add tabs with `UiDraw.BeginTab` and end it with `UiDraw.EndTabBar`).
 - `BeginTable(string id, params string[] columns) -> bool` — A table; returns false when hidden (then skip the rows).
-- `BeginTableWith(string id, UiTableOptions? options, params UiTableColumn[] columns) -> bool` `upcoming` — `UiDraw.BeginTableWith` with `options` (null: the defaults), for a table without Kiln's header row...
-- `BeginTableWith(string id, params UiTableColumn[] columns) -> bool` `upcoming` — A table with described columns; returns false when hidden (then skip the rows).
+- `BeginTableWith(string id, UiTableOptions? options, params UiTableColumn[] columns) -> bool` `0.2.60` — `UiDraw.BeginTableWith` with `options` (null: the defaults), for a table without Kiln's header row...
+- `BeginTableWith(string id, params UiTableColumn[] columns) -> bool` `0.2.60` — A table with described columns; returns false when hidden (then skip the rows).
 - `Button(string label, float width = 0, float height = 0) -> bool` — A button; true on the frame it is clicked.
 - `ButtonHeld(UiMouseButton button = UiMouseButton.Left) -> bool` `0.2.13` — `button` is held down now (pressed in an earlier frame or this one, not yet released), wherever the pointer is.
 - `Capturing { get; } -> bool` — Kiln captures mouse and keyboard right now.
-- `CellAlign(TextAlign align, float width) -> void` `upcoming` — Moves the cursor so the next widget, `width` pixels wide, sits at the left, centre or right of the space left on the...
+- `CellAlign(TextAlign align, float width) -> void` `0.2.60` — Moves the cursor so the next widget, `width` pixels wide, sits at the left, centre or right of the space left on the...
 - `CharacterPreview(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `0.2.35` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
 - `Checkbox(string label, ref bool value) -> bool` — A check box; true on the frame `value` was toggled.
 - `CloseScreen() -> void` — Closes the `UiScreen` being drawn (inside its draw callback).
