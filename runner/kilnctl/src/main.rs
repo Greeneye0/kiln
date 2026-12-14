@@ -1023,4 +1023,21 @@ mod data_use_tests {
             Cmd::Gate { cmd: Some(GateCmd::Conflicts { raw: true, events: true, instance: false, .. }), .. }));
         assert!(parse(&["gate", "status", "s", "--baseline"]).is_err(), "the lab gate's flags are not the report's");
     }
+
+    /// The Docker image's manager starts `control serve --host docker --state …` and probes `--help` (exit 0).
+    #[cfg(unix)]
+    #[test]
+    fn control_serve_as_the_image_starts_it() {
+        let parse = |args: &[&str]| Cli::try_parse_from(std::iter::once("kilnctl").chain(args.iter().copied()));
+        match parse(&["control", "serve", "--host", "docker", "--state", "/data/state/control"]).unwrap().cmd {
+            Cmd::Control { cmd: control::ControlCmd::Serve { name: None, host, state: Some(st) } } => {
+                assert_eq!(host, "docker");
+                assert_eq!(st, std::path::PathBuf::from("/data/state/control"));
+            }
+            _ => panic!("control serve --host docker"),
+        }
+        let help = parse(&["control", "serve", "--help"]).unwrap_err();
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert_eq!(help.exit_code(), 0);
+    }
 }
