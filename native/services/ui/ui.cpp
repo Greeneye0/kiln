@@ -30,6 +30,7 @@
 #include "game_functions/ui.g.h"
 #include "image_budget.h"
 #include "ui.h"
+#include "overlay_text.h"
 #include "hud_panels.h"
 #include "character_preview.h"
 #include "render_texture.h"
@@ -265,7 +266,7 @@ const std::string& overlay_off_reason() {
     return overlay_failed() ? g_off_reason : none;
 }
 
-void overlay_turned_off(int level, const char* reason, const char* detail) {
+void overlay_turned_off(int level, const char* reason, const char* detail, const char* next) {
     if (g_off_said.exchange(true)) return;
     try {
         g_off_reason = std::string("the overlay's drawing is off: ") + (reason && *reason ? reason : "a Vulkan error");
@@ -273,9 +274,9 @@ void overlay_turned_off(int level, const char* reason, const char* detail) {
         release_input_after_turn_off();
         input_cursor_release();
         logf(level, "ui: Kiln's overlay drawing is off for the rest of this game session: %s%s%s. The game's frames go on "
-             "as the game made them (Kiln hands each present on untouched); key bindings and the Mods menu still work, Kiln's "
-             "windows and HUDs do not show. The next start tries the overlay again", reason && *reason ? reason : "a Vulkan error",
-             detail && *detail ? "; " : "", detail ? detail : "");
+             "as the game made them (Kiln hands each present on untouched); %s. %s", reason && *reason ? reason : "a Vulkan error",
+             detail && *detail ? "; " : "", detail ? detail : "", std::string(overlay_guard::drawing_off_effect).c_str(),
+             next && *next ? next : "The next start tries the overlay again");
         {
             std::lock_guard<std::mutex> lk(g_err_mu);
             std::snprintf(g_error, sizeof g_error, "%s", g_off_reason.c_str());

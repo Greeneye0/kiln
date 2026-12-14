@@ -140,8 +140,9 @@ inline bool menu_open_in_overlay() {
 // vk.cpp, once, on the present call after the overlay's drawing turned off, outside the overlay's locks: the one log
 // line (at `level`: an error for a failure, a warning for a present Kiln cannot draw in), kiln.ui's status, the Mods
 // caption, the capability rows and the crash guard (ui.cpp). `reason` is short (the Mods caption and Ui.Status.Error
-// carry it), `detail` goes into kiln.log only.
-void overlay_turned_off(int level, const char* reason, const char* detail);
+// carry it), `detail` goes into kiln.log only. `next`: what the next start does, when it is not "tries the overlay again"
+// (frame generation's queue: the same while frame generation is on); null or "" = the usual.
+void overlay_turned_off(int level, const char* reason, const char* detail, const char* next = nullptr);
 const std::string& overlay_off_reason();  // the reason (after overlay_failed() said true), else ""
 // overlay_turned_off, with g_overlay_failed set: what the last drawn frame left set lets go of the game's input. ImGui's
 // text field flag is not built again (key bindings would take every press for typing: KilnUiKey.text_input), and

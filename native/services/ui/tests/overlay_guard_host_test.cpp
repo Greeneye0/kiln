@@ -92,6 +92,9 @@ void start(const char* name, Body body) {
         close(pipe_fds[0]);
         g_checks = g_failures = 0;
         body();
+        // b334-optiscaler: with the overlay's drawing off the Mods entry opens no menu (it shows the reason as its caption):
+        // no line of any start says the Mods menu works (the lines said so until 0.2.0-dev.33.3)
+        expect(!logged("the Mods menu still work") && !logged("Mods menu works"), std::string(name) + ": no line says the Mods menu works");
         const unsigned counts[2] = {g_checks, g_failures};
         if (write(pipe_fds[1], counts, sizeof counts) != sizeof counts) _exit(2);
         std::fflush(stdout);
@@ -670,15 +673,51 @@ int main() {
         expect(kui::overlay_guard_start(), "the overlay's drawing steps aside for OptiScaler's frame generation");
         expect(logged("Kiln's overlay drawing steps aside for OptiScaler (version.dll, its frame generation on)"), "named");
         expect(!kui::overlay_menu_ask(), "the game's own Mods rows");
+        // b334-optiscaler (Nexus 301, DreamStare): "Draw Kiln's overlay anyway" cannot draw next to frame generation, so
+        // neither the Mods entry's reason nor kiln.log offers it as a way to draw
+        expect(kui::g_overlay_reason == "the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini for Kiln's overlay)",
+               "the reason says what to do, got " + kui::g_overlay_reason);
+        expect(kui::g_overlay_reason.find("anyway") == std::string::npos, "and does not say the switch draws it anyway");
+        expect(logged("\"Mods: the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini for Kiln's overlay)\" once chosen"),
+               "the line names the Mods entry's caption");
+        expect(logged("cannot draw next to frame generation: for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto") &&
+               !logged("tries drawing at your own risk"), "the step-aside line says the switch cannot draw, not 'at your own risk'");
+        expect(logged("ui: OptiScaler is installed (version.dll) with OverlayMenu=false, frame generation set (FGInput=upscaler, FGOutput=fsrfg) in OptiScaler.ini: "
+                      "with frame generation the game's frames are presented from OptiScaler's own queue and swapchain, where Kiln cannot draw"),
+               "the OptiScaler line names the queue");
+        expect(logged("cannot draw next to frame generation") && logged("(" + std::string(kui::overlay_guard::drawing_off_effect) + ")"),
+               "and says what stays");
     });
+    // its menu on too: frame generation is the reason (it is the one the switch cannot change), and kiln.log names both
+    std::ofstream(g_root / "game/OptiScaler.ini", std::ios::binary) << "[Menu]\nOverlayMenu=auto\n[FrameGen]\nFGInput=upscaler\nFGOutput=fsrfg\n";
+    start("OptiScaler with its menu and its frame generation", [&] {
+        expect(kui::overlay_guard_start(), "steps aside");
+        expect(kui::g_overlay_reason == "the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini for Kiln's overlay)",
+               "frame generation first, got " + kui::g_overlay_reason);
+        expect(logged("Kiln's overlay drawing steps aside for OptiScaler (version.dll, its frame generation on)"), "named by its frame generation");
+        expect(logged("and OverlayMenu=false under [Menu]"), "the line names its menu too");
+    });
+    // the player's switch next to frame generation: Kiln tries (the first present decides), and kiln.log says what to expect
+    std::ofstream(g_root / "game/kiln/kiln.json", std::ios::binary) << R"({"ui": {"overlay": "on"}})";
+    start("kiln.json \"on\" next to OptiScaler's frame generation", [&] {
+        expect(!kui::overlay_guard_start(), "the setting tries the drawing");
+        expect(logged("kiln.json ui.overlay \"on\" decides for Kiln's overlay: with frame generation set, the game's frames are presented from "
+                      "OptiScaler's own queue, where Kiln cannot draw: the overlay's drawing turns off at the first frame whatever this switch says"),
+               "kiln.log says what the switch does next to frame generation");
+        expect(logged("ui: kiln.json ui.overlay \"on\": trying overlay drawing despite OptiScaler's frame generation"), "and that it tries");
+    });
+    std::filesystem::remove(g_root / "game/kiln/kiln.json");
+    std::ofstream(g_root / "game/OptiScaler.ini", std::ios::binary) << "[Menu]\nOverlayMenu=false\n[FrameGen]\nFGInput=upscaler\nFGOutput=fsrfg\n";
     std::filesystem::remove(g_root / "game/version.dll");
     std::filesystem::remove(g_root / "game/OptiScaler.ini");
     reset();
     start("KILN_UI_OVERLAY=0", [&] {
         setenv("KILN_UI_OVERLAY", "0", 1);  // this start's process only
         expect(kui::overlay_guard_start(), "off by the player's switch");
-        expect(logged("ui: the overlay's drawing is off: KILN_UI_OVERLAY=0; key bindings and the Mods menu still work") &&
+        expect(logged("ui: the overlay's drawing is off: KILN_UI_OVERLAY=0; " + std::string(kui::overlay_guard::drawing_off_effect)) &&
                !logged("steps aside"), "the switch's own line, no layer named");
+        expect(logged("mods' own rows in the game's menus still work") && logged("the Mods entry shows why instead of opening a menu"),
+               "it says what is true: keys and mods' rows work, the Mods entry only shows the reason");
         expect(!kui::overlay_menu_ask(), "the game's own Mods rows");
     });
 
@@ -765,7 +804,7 @@ int main() {
     start("KILN_UI_OVERLAY=0 over kiln.json \"on\"", [&] {
         setenv("KILN_UI_OVERLAY", "0", 1);
         expect(kui::overlay_guard_start(), "the variable turns the drawing off");
-        expect(logged("ui: the overlay's drawing is off: KILN_UI_OVERLAY=0; key bindings and the Mods menu still work"), "its own line");
+        expect(logged("ui: the overlay's drawing is off: KILN_UI_OVERLAY=0; " + std::string(kui::overlay_guard::drawing_off_effect)), "its own line");
     });
     set_json(R"({"ui": {"overlay": "auto"}})");
     start("kiln.json \"auto\" next to Streamline", [&] {

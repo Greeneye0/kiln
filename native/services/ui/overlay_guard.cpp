@@ -13,6 +13,7 @@
 #include "overlay_wrappers.h"
 #include "overlay_optiscaler.h"
 #include "overlay_setting.h"
+#include "overlay_text.h"
 namespace kui {
 std::atomic<bool> g_menu_fell_back{false};  // ui.h
 namespace {
@@ -445,31 +446,36 @@ bool overlay_guard_start() noexcept {
                     : environment == -1 && setting == 0 ? "turned off in Kiln's settings (kiln.json ui.overlay)"
                     : guarded ? "an earlier overlay start was interrupted"
                     : sl ? "NVIDIA Streamline is installed" + anyway
-                    : optiscaler.ini.overlay_menu != 0 ? "OptiScaler's own overlay menu is on" + anyway
-                                                       : "OptiScaler's frame generation is on" + anyway;
+                    // frame generation first: "on" cannot draw next to it (its frames come from OptiScaler's own queue,
+                    // overlay_text.h), so its reason does not offer "draw it anyway" whatever its menu does
+                    : optiscaler.ini.frame_gen() ? std::string(overlay_guard::frame_generation_reason(overlay_guard::FrameGenTool::optiscaler))
+                                                 : "OptiScaler's own overlay menu is on" + anyway;
             }
         };
         apply_mode(false);
         if (optiscaler.found()) {
             const std::string file = utf8(optiscaler.file.filename());
             if (chosen != -1)  // the player's switch decides, with or without OptiScaler's menu (its own lines below)
-                logf(KILN_LOG_INFO, "ui: OptiScaler is installed (%s) with %s; %s decides for Kiln's overlay",
-                     file.c_str(), optiscaler_settings(optiscaler).c_str(), switch_name);
+                logf(KILN_LOG_INFO, "ui: OptiScaler is installed (%s) with %s; %s decides for Kiln's overlay%s%s",
+                     file.c_str(), optiscaler_settings(optiscaler).c_str(), switch_name,
+                     chosen == 1 && optiscaler.ini.frame_gen() ? ": " : "",
+                     chosen == 1 && optiscaler.ini.frame_gen() ? std::string(overlay_guard::frame_generation_switch_note).c_str() : "");
             else if (optiscaler.coexists())  // the crash guard may still keep drawing off for this start (its own line)
                 logf(KILN_LOG_INFO, "ui: OptiScaler is installed (%s) with %s: it leaves the game's presents alone, so it does not turn Kiln's overlay drawing off",
                      file.c_str(), optiscaler_settings(optiscaler).c_str());
-            else if (optiscaler.ini.overlay_menu != 0)
+            else if (optiscaler.ini.frame_gen())  // frame generation set, with its menu on or off: its nightly builds since October 2026
+                logf(KILN_LOG_INFO, "ui: OptiScaler is installed (%s) with %s: with frame generation the game's frames are presented from OptiScaler's "
+                     "own queue and swapchain, where Kiln cannot draw, so Kiln's overlay drawing steps aside (%s). "
+                     "For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling "
+                     "stays)%s. kiln.json ui.overlay \"on\" (or KILN_UI_OVERLAY=1) cannot draw next to frame generation",
+                     file.c_str(), optiscaler_settings(optiscaler).c_str(), std::string(overlay_guard::drawing_off_effect).c_str(),
+                     optiscaler.ini.overlay_menu != 0 ? ", and OverlayMenu=false under [Menu] (its own menu draws in the game's presents too)" : "");
+            else  // its own menu on, no frame generation
                 logf(KILN_LOG_INFO, "ui: OptiScaler is installed (%s) with %s: it draws its own overlay in the game's presents and opens its menu with Insert, "
-                     "so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set OverlayMenu=false under [Menu] "
+                     "so Kiln's overlay drawing steps aside (%s). For Kiln's overlay, set OverlayMenu=false under [Menu] "
                      "in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto (OptiScaler's menu and frame generation off, its "
                      "upscaling on), or kiln.json ui.overlay \"on\" (or KILN_UI_OVERLAY=1) to try both at your own risk",
-                     file.c_str(), optiscaler_settings(optiscaler).c_str());
-            else  // its menu off, its frame generation on: its nightly builds since October 2026 run it without the menu
-                logf(KILN_LOG_INFO, "ui: OptiScaler is installed (%s) with %s: with frame generation the game's frames are presented from OptiScaler's "
-                     "own queue and swapchain, where Kiln cannot draw, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). "
-                     "For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling "
-                     "stays), or kiln.json ui.overlay \"on\" (or KILN_UI_OVERLAY=1) to try at your own risk",
-                     file.c_str(), optiscaler_settings(optiscaler).c_str());
+                     file.c_str(), optiscaler_settings(optiscaler).c_str(), std::string(overlay_guard::drawing_off_effect).c_str());
         } else if (optiscaler.ini_only) {
             logf(KILN_LOG_INFO, "ui: OptiScaler.ini is in the game folder, but no OptiScaler DLL next to it; Kiln's overlay is not changed by it");
         }
@@ -484,16 +490,20 @@ bool overlay_guard_start() noexcept {
         auto say_off = [&](bool guarded) {
             if (overlay_drawing_on() || guarded) return;
             if (chosen == 0) {
-                logf(KILN_LOG_INFO, "ui: %s; key bindings and the Mods menu still work; kiln.json ui.overlay \"on\" or KILN_UI_OVERLAY=1 tries drawing at your own risk",
-                     g_overlay_reason.c_str());
+                logf(KILN_LOG_INFO, "ui: %s; %s; kiln.json ui.overlay \"on\" or KILN_UI_OVERLAY=1 tries drawing at your own risk",
+                     g_overlay_reason.c_str(), std::string(overlay_guard::drawing_off_effect).c_str());
                 return;
             }
             const std::string layer = sl ? std::string("NVIDIA Streamline (sl.interposer.dll, a frame generation mod)")
                 : "OptiScaler (" + utf8(optiscaler.file.filename()) +
-                      (optiscaler.ini.overlay_menu != 0 ? ", its own overlay menu on)" : ", its frame generation on)");
+                      (optiscaler.ini.frame_gen() ? ", its frame generation on)" : ", its own overlay menu on)");
+            // next to OptiScaler's frame generation the switch cannot draw (overlay_text.h): say so, not "at your own risk"
+            const bool frame_generation = !sl && optiscaler.found() && optiscaler.ini.frame_gen();
             logf(KILN_LOG_INFO, "ui: Kiln's overlay drawing steps aside for %s: it hooks the game's Vulkan presents too. Key bindings "
-                 "still work, and the Mods entry shows the game's own Mods rows (\"Mods: %s\" once chosen); kiln.json ui.overlay \"on\" "
-                 "(the launcher: Draw Kiln's overlay anyway) or KILN_UI_OVERLAY=1 tries drawing at your own risk", layer.c_str(), g_overlay_reason.c_str());
+                 "still work, and the Mods entry shows the game's own Mods rows (\"Mods: %s\" once chosen); %s", layer.c_str(), g_overlay_reason.c_str(),
+                 frame_generation ? "kiln.json ui.overlay \"on\" (the launcher: Draw Kiln's overlay anyway) cannot draw next to frame generation: "
+                                    "for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto"
+                                  : "kiln.json ui.overlay \"on\" (the launcher: Draw Kiln's overlay anyway) or KILN_UI_OVERLAY=1 tries drawing at your own risk");
         };
         auto dir = api_path(KILN_PATH_STATE);
         if (dir.empty()) {
@@ -577,7 +587,8 @@ bool overlay_guard_start() noexcept {
             why += next_tries ? "); the overlay's drawing stays off for this start, and the next start tries it again"
                               : "); the overlay's drawing stays off for this start";
             if (before_draw) why += "; a start that ends so never turns the overlay off for good";
-            why += "; key bindings and the Mods menu still work";
+            why += "; ";
+            why += overlay_guard::drawing_off_effect;
             if (record.phase == overlay_guard::Phase::locked) why += "; it failed twice at this stage; delete kiln/state/overlay-start.guard to try again";
             if (sl) why += "; NVIDIA Streamline (a frame generation mod) is installed; it wraps the same graphics calls";
             if (optiscaler.found()) why += "; OptiScaler is installed; it patches the same graphics calls";
@@ -589,7 +600,8 @@ bool overlay_guard_start() noexcept {
             say_off(start.off);
         else if (chosen == 1 && (sl || optiscaler_off || start.off))
             logf(KILN_LOG_WARN, "ui: %s: trying overlay drawing despite %s; the crash guard records this attempt",
-                 switch_name, start.off ? "an interrupted start" : sl ? "Streamline" : "OptiScaler's own overlay");
+                 switch_name, start.off ? "an interrupted start" : sl ? "Streamline"
+                     : optiscaler.ini.frame_gen() ? "OptiScaler's frame generation" : "OptiScaler's own overlay");
         if (overlay_drawing_on() && optiscaler.found() && optiscaler.ini.overlay_menu != 0 &&
             optiscaler.ini.shortcut_is_insert() && kiln_menu_key_insert()) {
             logf(KILN_LOG_WARN,
