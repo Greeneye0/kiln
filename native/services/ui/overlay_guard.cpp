@@ -499,11 +499,15 @@ bool overlay_guard_start() noexcept {
                       (optiscaler.ini.frame_gen() ? ", its frame generation on)" : ", its own overlay menu on)");
             // next to OptiScaler's frame generation the switch cannot draw (overlay_text.h): say so, not "at your own risk"
             const bool frame_generation = !sl && optiscaler.found() && optiscaler.ini.frame_gen();
+            // its menu on too: frame generation off alone still leaves Kiln stepping aside for the menu, so name both
+            const std::string what = !frame_generation
+                ? std::string("kiln.json ui.overlay \"on\" (the launcher: Draw Kiln's overlay anyway) or KILN_UI_OVERLAY=1 tries drawing at your own risk")
+                : std::string("kiln.json ui.overlay \"on\" (the launcher: Draw Kiln's overlay anyway) cannot draw next to frame generation: "
+                              "for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto") +
+                      (optiscaler.ini.overlay_menu != 0 ? ", and OverlayMenu=false under [Menu]" : "");
             logf(KILN_LOG_INFO, "ui: Kiln's overlay drawing steps aside for %s: it hooks the game's Vulkan presents too. Key bindings "
                  "still work, and the Mods entry shows the game's own Mods rows (\"Mods: %s\" once chosen); %s", layer.c_str(), g_overlay_reason.c_str(),
-                 frame_generation ? "kiln.json ui.overlay \"on\" (the launcher: Draw Kiln's overlay anyway) cannot draw next to frame generation: "
-                                    "for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto"
-                                  : "kiln.json ui.overlay \"on\" (the launcher: Draw Kiln's overlay anyway) or KILN_UI_OVERLAY=1 tries drawing at your own risk");
+                 what.c_str());
         };
         auto dir = api_path(KILN_PATH_STATE);
         if (dir.empty()) {

@@ -682,6 +682,7 @@ int main() {
                "the line names the Mods entry's caption");
         expect(logged("cannot draw next to frame generation: for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto") &&
                !logged("tries drawing at your own risk"), "the step-aside line says the switch cannot draw, not 'at your own risk'");
+        expect(!logged("OverlayMenu=false under [Menu]"), "its menu already off: no line asks for it");
         expect(logged("ui: OptiScaler is installed (version.dll) with OverlayMenu=false, frame generation set (FGInput=upscaler, FGOutput=fsrfg) in OptiScaler.ini: "
                       "with frame generation the game's frames are presented from OptiScaler's own queue and swapchain, where Kiln cannot draw"),
                "the OptiScaler line names the queue");
@@ -696,6 +697,8 @@ int main() {
                "frame generation first, got " + kui::g_overlay_reason);
         expect(logged("Kiln's overlay drawing steps aside for OptiScaler (version.dll, its frame generation on)"), "named by its frame generation");
         expect(logged("and OverlayMenu=false under [Menu]"), "the line names its menu too");
+        expect(logged("cannot draw next to frame generation: for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto, "
+                      "and OverlayMenu=false under [Menu]"), "the step-aside line names its menu too: frame generation off alone keeps Kiln aside");
     });
     // the player's switch next to frame generation: Kiln tries (the first present decides), and kiln.log says what to expect
     std::ofstream(g_root / "game/kiln/kiln.json", std::ios::binary) << R"({"ui": {"overlay": "on"}})";
@@ -707,7 +710,6 @@ int main() {
         expect(logged("ui: kiln.json ui.overlay \"on\": trying overlay drawing despite OptiScaler's frame generation"), "and that it tries");
     });
     std::filesystem::remove(g_root / "game/kiln/kiln.json");
-    std::ofstream(g_root / "game/OptiScaler.ini", std::ios::binary) << "[Menu]\nOverlayMenu=false\n[FrameGen]\nFGInput=upscaler\nFGOutput=fsrfg\n";
     std::filesystem::remove(g_root / "game/version.dll");
     std::filesystem::remove(g_root / "game/OptiScaler.ini");
     reset();
