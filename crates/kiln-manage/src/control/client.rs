@@ -169,6 +169,8 @@ impl Places {
         Ok(ConnPlace(self.clone()))
     }
 
+    /// The connections open now (tests).
+    #[cfg(test)]
     fn open(&self) -> usize {
         *self.open.lock().unwrap_or_else(|e| e.into_inner())
     }
