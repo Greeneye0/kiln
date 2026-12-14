@@ -427,7 +427,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   **The rule** (0.2.0-dev.33): a placeholder stays as long as the world's record has the clone. Items, characters and
   the world may still name its id, and a player who is offline carries their character with them, so the server cannot
   prove a clone is no longer used; dropping it would turn those references into unknown ids. What a placeholder costs:
-  a perk placeholder takes no room from mods (the perk list grows), a buff placeholder holds a record of the buff room.
+  a perk placeholder takes no room from mods where Kiln can grow the perk list (capability row `gamedata.perk_room`; on a
+  build where it cannot, it holds a slot of the game's own room), a buff placeholder holds a record of the buff room.
   kiln.log at world load says how many are kept and why: "67 perk / buff clone(s) of mods that are not loaded are kept
   as placeholders (67 perk(s), 0 buff(s)): items, characters and the world may still name them …".
 - **Clients**: the content sync sends the definitions as the sections' `"add"` lists (texts included) and Kiln clients

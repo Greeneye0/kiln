@@ -1308,13 +1308,15 @@ internal static unsafe class GameDataMissing
             {
                 // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
                 // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
-                // A perk placeholder takes no mod's room (the game's perk list grows, gamedata.perk_room); a buff placeholder
-                // holds a record of Kiln's buff room until its mod takes it back.
+                // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
+                // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
+                // its mod takes it back.
                 var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
                 Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
                                    $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
                                    "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
-                                   "perk placeholders take no room from mods (the game's perk list grows), a buff placeholder keeps " +
+                                   "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
+                                   "a buff placeholder keeps " +
                                    $"its record of the buff room: {string.Join(", ", _placed)}");
             }
             else if (rec.Clones.Count > 0)
