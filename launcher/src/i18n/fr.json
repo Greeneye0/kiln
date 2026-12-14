@@ -117,6 +117,13 @@
       "sub": "Générateurs : {n} · créatures en vie : {alive}",
       "footHint": "Les générateurs et les raids font apparaître ensemble au plus 16 créatures par seconde. Ces créatures ne sont pas sauvegardées et disparaissent au déchargement de Kiln.Admin."
     },
+    "raids": {
+      "groupsCount": {
+        "one": "{count} groupe d'ennemis pour les raids",
+        "other": "{count} groupes d'ennemis pour les raids"
+      },
+      "everyHintMin": "{min} minutes ou plus"
+    },
     "players": {
       "title": "Joueurs",
       "sub": "En direct depuis le serveur, chaque seconde. Les actions s'appliquent tout de suite.",
@@ -1026,6 +1033,7 @@
     "spawn": {
       "removed": "{n} retiré(s)",
       "countRange": "De 1 à {max} à la fois.",
+      "countMin": "Au moins 1 à la fois.",
       "notGuid": "Ce n'est pas un GUID de modèle de créature.",
       "strengthIgnored": "Le Kiln de ce serveur est trop ancien pour fixer le niveau, la santé ou les dégâts à l'apparition : elles sont donc apparues sans. Mettez à jour Kiln sur le serveur.",
       "spawned": "{spawned} × {label} apparu(s)",
@@ -1388,6 +1396,12 @@
       "checkMore": "Vérifier…",
       "noNodes": "Aucun nœud enregistré"
     },
+    "teams": {
+      "subCount": {
+        "one": "{count} équipe. Les équipes possèdent des bases et des verrous, et décident qui peut frapper qui quand le PvP est activé.",
+        "other": "{count} équipes. Les équipes possèdent des bases et des verrous, et décident qui peut frapper qui quand le PvP est activé."
+      }
+    },
     "bases": {
       "altarsCount": {
         "one": "{count} autel",
@@ -1397,7 +1411,11 @@
       "altarN": "Autel de la Flamme {n}/{of}",
       "altarLevel": "Niveau {level}",
       "altarsNoList": "Les positions et les niveaux viennent avec la liste des Autels de la Flamme : il faut Kiln {version} ou plus récent sur le serveur et un rôle qui peut la lire.",
-      "sortByName": "Trier par nom"
+      "sortByName": "Trier par nom",
+      "locksCount": {
+        "one": "{count} objet verrouillé. Retrouvés après un redémarrage d'après ce qu'ils sont et où ils se trouvent.",
+        "other": "{count} objets verrouillés. Retrouvés après un redémarrage d'après ce qu'ils sont et où ils se trouvent."
+      }
     }
   },
   "deck": {

@@ -116,6 +116,12 @@
       "sub": "スポナー：{n} · 生存中のクリーチャー：{alive}",
       "footHint": "スポナーと襲撃を合わせて、1秒に最大16体のクリーチャーが出現します。これらのクリーチャーはセーブされず、Kiln.Admin の終了時に消えます。"
     },
+    "raids": {
+      "groupsCount": {
+        "other": "襲撃用の敵グループ {count} 件"
+      },
+      "everyHintMin": "{min} 分以上"
+    },
     "players": {
       "title": "プレイヤー",
       "sub": "サーバーから毎秒ライブで取得。操作はすぐに実行されます。",
@@ -1022,6 +1028,7 @@
     "spawn": {
       "removed": "{n} 体を削除しました",
       "countRange": "一度に 1～{max} 体スポーンできます。",
+      "countMin": "一度に 1 体以上スポーンできます。",
       "notGuid": "それはクリーチャーのテンプレート GUID ではありません。",
       "strengthIgnored": "このサーバーの Kiln は古いため、スポーン時にレベル・体力・ダメージを設定できません。そのため設定なしでスポーンしました。サーバーの Kiln を更新してください。",
       "spawned": "{label} を {spawned} 体スポーンしました",
@@ -1381,6 +1388,11 @@
       "checkMore": "確認…",
       "noNodes": "登録済みのノードはありません"
     },
+    "teams": {
+      "subCount": {
+        "other": "{count} チーム。チームは拠点とロックを所有し、PvP がオンのときに誰が誰を攻撃できるかを決めます。"
+      }
+    },
     "bases": {
       "altarsCount": {
         "other": "祭壇 {count} 基"
@@ -1389,7 +1401,10 @@
       "altarN": "炎の祭壇 {n}/{of}",
       "altarLevel": "レベル {level}",
       "altarsNoList": "位置とレベルは炎の祭壇の一覧から取得します。サーバーに Kiln {version} 以降と、一覧を読める役割が必要です。",
-      "sortByName": "名前で並べ替え"
+      "sortByName": "名前で並べ替え",
+      "locksCount": {
+        "other": "ロックされたオブジェクト {count} 個。再起動後も、種類と位置から再び見つけられます。"
+      }
     }
   },
   "deck": {

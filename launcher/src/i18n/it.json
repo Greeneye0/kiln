@@ -1255,6 +1255,7 @@
     "spawn": {
       "removed": "Rimossi {n}",
       "countRange": "Da 1 a {max} alla volta.",
+      "countMin": "Almeno 1 alla volta.",
       "notGuid": "Non è un GUID di template di creatura.",
       "strengthIgnored": "Il Kiln di questo server è troppo vecchio per impostare livello, salute o danni durante la generazione, quindi sono state generate senza. Aggiorna Kiln sul server.",
       "spawned": "Generati {spawned} × {label}",
@@ -1519,6 +1520,7 @@
       "scheduled": "Pianificata",
       "every": "Ogni",
       "everyHint": "Da {min} a {max} minuti",
+      "everyHintMin": "{min} minuti o più",
       "onlyOccupied": "Solo mentre c'è un giocatore",
       "onlyOccupiedHint": "Quando è prevista e dentro non c'è nessuno, aspetta il prossimo giocatore.",
       "warn": "Avviso",
@@ -1527,6 +1529,10 @@
       "saved": "Incursione {name} salvata",
       "groupsTitle": "Gruppi",
       "groupsSub": "{n} su {max} · gruppi di nemici per le incursioni",
+      "groupsCount": {
+        "one": "{count} gruppo di nemici per le incursioni",
+        "other": "{count} gruppi di nemici per le incursioni"
+      },
       "addGroup": "Aggiungi gruppo",
       "launchAt": "Lancia un gruppo verso:",
       "launchNow": "Lancia ora",
@@ -1767,6 +1773,10 @@
     "teams": {
       "title": "Squadre e PvP",
       "sub": "{n} squadre su {max}. Le squadre possiedono basi e lucchetti, e decidono chi può colpire chi quando il PvP è attivo.",
+      "subCount": {
+        "one": "{count} squadra. Le squadre possiedono basi e lucchetti, e decidono chi può colpire chi quando il PvP è attivo.",
+        "other": "{count} squadre. Le squadre possiedono basi e lucchetti, e decidono chi può colpire chi quando il PvP è attivo."
+      },
       "nameRule": "Nome della squadra: da 1 a {max} caratteri, senza caratteri di controllo.",
       "colorRule": "Il colore è nel formato #rrggbb.",
       "membersMax": "Al massimo {max} membri.",
@@ -1924,6 +1934,10 @@
       "offHint": "Non protetta: chiunque può costruire e usare le cose qui, come nel gioco.",
       "locksTitle": "Oggetti chiusi a chiave",
       "locksSub": "{n} su {max}. Ritrovati dopo un riavvio in base a cosa sono e a dove si trovano.",
+      "locksCount": {
+        "one": "{count} oggetto chiuso a chiave. Ritrovati dopo un riavvio in base a cosa sono e a dove si trovano.",
+        "other": "{count} oggetti chiusi a chiave. Ritrovati dopo un riavvio in base a cosa sono e a dove si trovano."
+      },
       "lockNew": "Chiudi a chiave un oggetto",
       "noLocks": "Niente chiuso a chiave",
       "noLocksHint": "Chiudi a chiave una cassa, una porta o qualsiasi oggetto tramite il suo id entità.",

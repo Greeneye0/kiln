@@ -11,6 +11,7 @@ import { OfflineNote } from "../ConnectionBar";
 import { Stepper } from "../pick/controls";
 import { CreaturePicker, useCreatureLabel, type CreatureStrength } from "../pick/CreaturePicker";
 import { Name } from "../pick/names";
+import { isRealLimit } from "../limits";
 import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
 import {
   LIMITS, nameProblem, spawnerProblem, useAdminTopic, withLive,
@@ -20,7 +21,8 @@ import {
 /** A check's message in the current language. */
 export function problemText(p: Problem): string | null {
   if (!p) return null;
-  if (p.min != null && p.max != null) return tr("admin.spawners.outOfRange", { field: fieldLabel(p.field), min: p.min, max: p.max });
+  // a count with no Kiln-side limit (its max the Int32 or Float64 ceiling) reads "Count: 1 or more", not "1 to 2147483647"
+  if (p.min != null && isRealLimit(p.max)) return tr("admin.spawners.outOfRange", { field: fieldLabel(p.field), min: p.min, max: p.max });
   if (p.field === "name" || p.field === "place" || p.field === "group") return tr("admin.spawners.nameRule", { field: fieldLabel(p.field), max: p.max ?? LIMITS.nameMax });
   if (p.above != null) return tr("admin.spawners.above", { field: fieldLabel(p.field), min: p.above });
   if (p.min != null) return tr("admin.spawners.atLeast", { field: fieldLabel(p.field), min: p.min });

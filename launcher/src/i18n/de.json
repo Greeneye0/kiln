@@ -117,6 +117,13 @@
       "sub": "Spawner: {n} · lebende Kreaturen: {alive}",
       "footHint": "Spawner und Raids erzeugen zusammen höchstens 16 neue Kreaturen pro Sekunde. Diese Kreaturen werden nicht gespeichert und verschwinden, wenn Kiln.Admin entladen wird."
     },
+    "raids": {
+      "groupsCount": {
+        "one": "{count} Gegnergruppe für Überfälle",
+        "other": "{count} Gegnergruppen für Überfälle"
+      },
+      "everyHintMin": "{min} Minuten oder mehr"
+    },
     "players": {
       "title": "Spieler",
       "sub": "Live vom Server, jede Sekunde. Aktionen wirken sofort.",
@@ -1026,6 +1033,7 @@
     "spawn": {
       "removed": "{n} entfernt",
       "countRange": "Spawne 1 bis {max} auf einmal.",
+      "countMin": "Spawne 1 oder mehr auf einmal.",
       "notGuid": "Das ist keine GUID einer Kreaturvorlage.",
       "strengthIgnored": "Das Kiln dieses Servers ist zu alt, um beim Spawnen Level, Gesundheit oder Schaden festzulegen, daher wurden sie ohne gespawnt. Aktualisiere Kiln auf dem Server.",
       "spawned": "{spawned} × {label} gespawnt",
@@ -1388,6 +1396,12 @@
       "checkMore": "Prüfen…",
       "noNodes": "Keine Knoten angemeldet"
     },
+    "teams": {
+      "subCount": {
+        "one": "{count} Team. Teams besitzen Basen und Schlösser und entscheiden, wer wen treffen kann, wenn PvP an ist.",
+        "other": "{count} Teams. Teams besitzen Basen und Schlösser und entscheiden, wer wen treffen kann, wenn PvP an ist."
+      }
+    },
     "bases": {
       "altarsCount": {
         "one": "{count} Altar",
@@ -1397,7 +1411,11 @@
       "altarN": "Flammenaltar {n}/{of}",
       "altarLevel": "Stufe {level}",
       "altarsNoList": "Positionen und Stufen kommen mit der Liste der Flammenaltäre: Sie braucht Kiln {version} oder neuer auf dem Server und eine Rolle, die sie lesen darf.",
-      "sortByName": "Nach Name sortieren"
+      "sortByName": "Nach Name sortieren",
+      "locksCount": {
+        "one": "{count} gesperrtes Objekt. Nach einem Neustart wiedergefunden an dem, was sie sind und wo sie stehen.",
+        "other": "{count} gesperrte Objekte. Nach einem Neustart wiedergefunden an dem, was sie sind und wo sie stehen."
+      }
     }
   },
   "deck": {

@@ -19,6 +19,7 @@ import { Tile } from "../pick/icons";
 import { Name, prettyDebugName } from "../pick/names";
 import { PlayerHere, TeamPicker } from "../pick/OptionPicker";
 import { SteamIdPicker } from "../pick/PlayerPicker";
+import { limitWords } from "../limits";
 import { pickSpot, useSpotPick } from "../pick/spot";
 import {
   BASE_DEFAULT_KINDS, BASE_KINDS, LIMITS, OBJECT_DEFAULT_DENY, OBJECT_DENY, nameOf, objectProblem, parseSlots, slotsText,
@@ -259,7 +260,7 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
   const canUnlock = useHostOp("objects_remove");
   const remove = useAdminCall<LockedObject[]>("objects_remove", { invalidates: ["objects_list"], onSuccess: () => toastOk(t("admin.bases.unlocked")), onError: (e) => toastError(e) });
   return (
-    <Card title={t("admin.bases.locksTitle")} sub={t("admin.bases.locksSub", { n: objects.length, max: LIMITS.objects })} actions={canLock ? <Button size="s" disabled={objects.length >= LIMITS.objects} onClick={() => onEdit("new")}>{t("admin.bases.lockNew")}</Button> : null}>
+    <Card title={t("admin.bases.locksTitle")} sub={limitWords(LIMITS.objects, (max) => t("admin.bases.locksSub", { n: objects.length, max }), () => t("admin.bases.locksCount", { count: objects.length }))} actions={canLock ? <Button size="s" disabled={objects.length >= LIMITS.objects} onClick={() => onEdit("new")}>{t("admin.bases.lockNew")}</Button> : null}>
       <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420}
         empty={<EmptyState title={t("admin.bases.noLocks")} hint={t("admin.bases.noLocksHint")} />}
         columns={[

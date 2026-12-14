@@ -1233,6 +1233,7 @@
     "spawn": {
       "removed": "Removed {n}",
       "countRange": "Spawn 1 to {max} at a time.",
+      "countMin": "Spawn 1 or more at a time.",
       "notGuid": "That isn't a creature template GUID.",
       "strengthIgnored": "This server's Kiln is too old to set a level, health or damage when spawning, so they were spawned without. Update Kiln on the server.",
       "spawned": "Spawned {spawned} × {label}",
@@ -1497,6 +1498,7 @@
       "scheduled": "On a schedule",
       "every": "Every",
       "everyHint": "{min} to {max} minutes",
+      "everyHintMin": "{min} or more minutes",
       "onlyOccupied": "Only while a player is there",
       "onlyOccupiedHint": "When it is due and nobody is inside, it waits for the next player.",
       "warn": "Warning",
@@ -1505,6 +1507,10 @@
       "saved": "Raid {name} saved",
       "groupsTitle": "Groups",
       "groupsSub": "{n} of {max} · enemy groups for raids",
+      "groupsCount": {
+        "one": "{count} enemy group for raids",
+        "other": "{count} enemy groups for raids"
+      },
       "addGroup": "Add group",
       "launchAt": "Launch a group at:",
       "launchNow": "Launch now",
@@ -1808,6 +1814,10 @@
     "teams": {
       "title": "Teams & PvP",
       "sub": "{n} of {max} teams. Teams own bases and locks, and decide who can hit whom when PvP is on.",
+      "subCount": {
+        "one": "{count} team. Teams own bases and locks, and decide who can hit whom when PvP is on.",
+        "other": "{count} teams. Teams own bases and locks, and decide who can hit whom when PvP is on."
+      },
       "nameRule": "Team name: 1 to {max} characters, no control characters.",
       "colorRule": "The colour is #rrggbb.",
       "membersMax": "At most {max} members.",
@@ -1965,6 +1975,10 @@
       "offHint": "Not protected: anyone may build and use things here, as in the game.",
       "locksTitle": "Locked objects",
       "locksSub": "{n} of {max}. Found again after a restart by what they are and where they stand.",
+      "locksCount": {
+        "one": "{count} locked object. Found again after a restart by what they are and where they stand.",
+        "other": "{count} locked objects. Found again after a restart by what they are and where they stand."
+      },
       "lockNew": "Lock an object",
       "noLocks": "Nothing locked",
       "noLocksHint": "Lock a chest, a door or any prop by its entity id.",
