@@ -218,6 +218,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
     public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"{v}: escort {player}");
     public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"{v}: post {post}");
     public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"{v}: return to post {post}");
+    public string? Walker(EntityId v) => null;
 
     public void Attack(EntityId v, EntityId target)
     {
@@ -261,4 +262,5 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
     }
 
     public void Warn(string text) => Calls.Add("warn: " + text);
+    public void Note(string text) => Calls.Add("note: " + text);
 }

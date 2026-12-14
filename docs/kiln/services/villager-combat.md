@@ -79,6 +79,10 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
   `ReturnHome` -> `Idle` on each try (a report with a target 16-20 m away). Where there is no grid yet (no player near),
   the walk may instead wait for the grid's query in `ReturnHome` (not seen in a game). At the post he stands in his
   brain's `Idle`.
+- **kiln.log says when a walk gets him nowhere** (since 0.2.0-dev.33.2): `villagers.combat: villager <id>: the walk to
+  his post (x, y, z) got him 0.3 m nearer in 3 s, 17.8 m from it (path walker TargetNotReachable, last path result
+  NoPathFound); next walk in 6 s`, the path walker's state and the grid's last answer by the game's own names. The 1st,
+  2nd, 4th, 8th... such walk of one order in a row, so a post he never reaches costs a few lines.
 - **Fights first.** With a target he fights where the fight takes him; a hostile that comes near while he walks there
   turns the walk into a fight (the game's `ReturnHome` to `Combat`). When the fight ends, the game's own `ReturnHome`
   walks him back.

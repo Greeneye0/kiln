@@ -84,6 +84,10 @@ public sealed class VillagerFightTests
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"escort {player} {distance} {catchUp}");
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"post {post} {radius} {leash}");
         public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"return to post {post}");
+        public string? WalkerWord = "path walker TargetNotReachable, last path result NoPathFound";
+        public string? Walker(EntityId v) => WalkerWord;
+        public readonly List<string> Notes = [];
+        public void Note(string text) => Notes.Add(text);
         public void Attack(EntityId v, EntityId target) => Calls.Add($"attack {target}");
         public void StopOrders(EntityId v) => Calls.Add("stop orders");
         public void DownedPose(EntityId v, VillagerDownedPose pose) => Calls.Add($"downed pose {pose}");
@@ -532,6 +536,8 @@ public sealed class VillagerFightTests
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => inner.Escort(v, player, distance, catchUp);
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => inner.Post(v, post, radius, leash);
         public void ReturnToPost(EntityId v, WorldPosition post) => inner.ReturnToPost(v, post);
+        public string? Walker(EntityId v) => inner.Walker(v);
+        public void Note(string text) => inner.Note(text);
         public void Attack(EntityId v, EntityId target) => inner.Attack(v, target);
         public void StopOrders(EntityId v) => inner.StopOrders(v);
         public void DownedPose(EntityId v, VillagerDownedPose pose) => inner.DownedPose(v, pose);
@@ -833,6 +839,48 @@ public sealed class VillagerFightTests
         Assert.Equal(408, (int)System.Runtime.InteropServices.Marshal.OffsetOf<VillagerAnimStateNative.Table>(nameof(VillagerAnimStateNative.Table.AnimStateStatus)));
         Assert.Equal(424, sizeof(VillagerPostNative.Table));
         Assert.Equal(416, (int)System.Runtime.InteropServices.Marshal.OffsetOf<VillagerPostNative.Table>(nameof(VillagerPostNative.Table.VillagerReturnToPost)));
+    }
+
+    [Fact]
+    public void AWalkToThePostThatGetsNowhereIsInKilnLogWithThePathWalkersWord()
+    {
+        // The report (dev.33.1): Hold with a target 16-20 m away, his brain Idle -> ReturnHome -> Idle a few times and he
+        // never moved, and kiln.log said nothing of it. Now it says, with his path walker's state and last path result.
+        var (g, f, mod) = Setup();
+        var post = Home with { X = Home.X + 18 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), new VillagerFightOptions(), mod).Ok);
+        Assert.Empty(g.Notes);  // the first walk: nothing to say yet
+
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();  // he stood still: the 1st such walk
+        var line = Assert.Single(g.Notes);
+        Assert.StartsWith($"villagers.combat: villager {Gunther}: the walk to his post {post} got him 0.0 m nearer in 3 s, 18.0 m from it", line);
+        Assert.Contains("(path walker TargetNotReachable, last path result NoPathFound)", line);
+        Assert.EndsWith("next walk in 6 s", line);
+
+        // the 2nd, 4th and 8th in a row say it again, the others not (a post he never reaches costs a few lines)
+        for (var i = 2; i <= 9; i++)
+        {
+            g.Now += VillagerFights.PostReturnMaxRetryMs;
+            f.Pump();
+        }
+        Assert.Equal(4, g.Notes.Count);
+        Assert.EndsWith("next walk in 12 s (2 such walks in a row)", g.Notes[1]);
+        Assert.EndsWith("next walk in 24 s (8 such walks in a row)", g.Notes[3]);
+
+        // a walk that gets him somewhere starts the count again; a build that does not name the walker's state says so
+        g.Positions[Gunther] = Home with { X = Home.X + 8 };
+        g.Now += VillagerFights.PostReturnMaxRetryMs;
+        f.Pump();
+        Assert.Equal(4, g.Notes.Count);
+        g.WalkerWord = null;
+        g.Positions[Gunther] = Home with { X = Home.X + 7.5 };  // half a metre farther from the post
+        g.Now += VillagerFights.PostReturnMaxRetryMs;
+        f.Pump();
+        Assert.Equal(5, g.Notes.Count);
+        Assert.Contains("left him 0.5 m farther", g.Notes[4]);
+        Assert.Contains("(his path walker's state is not readable on this build)", g.Notes[4]);
+        Assert.DoesNotContain("in a row", g.Notes[4]);
     }
 
     [Fact]
