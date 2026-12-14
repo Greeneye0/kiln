@@ -462,8 +462,12 @@ and other `*IoRing*` names from the game. The game then uses its `ReadFile` and 
   and kiln.surfaces' blobs, made for mods, count under the service's name). In a start that keeps the ring the null
   item shows its base item's icon.
 - `assets status` shows `"ioRing": "hidden"`, `"game"` or `"undecided"` in its hooks object. kiln.log says the
-  decision once (`Kiln serves files for ...`, `new or updated mod(s) this start ...`, `nothing for Kiln to serve this
-  start`, `a server: ...`, the no-ring reason, or the `"off"`/`"on"` line).
+  decision once, in a line that starts `assets: I/O ring decision:` (`Kiln serves files for ...`, `new or updated mod(s)
+  this start ...`, `nothing for Kiln to serve this start`, `a server: ...`, the no-ring reason, or the `"off"`/`"on"`
+  line). That line is the one to read. The line at startup, `content reader hooked; I/O ring lookup hook installed,
+  decision pending`, only says the hook is in the game's `GetProcAddress` import: nothing is decided yet, and before
+  0.2.0-dev.33.4 it said the game was kept off the ring even when the start then kept the ring. If the hook could not be
+  installed it says so (`I/O ring lookup hook NOT installed`).
 
 ### Overrides that keep the game's layout (`KILN_ASSET_PUT_GAME_LAYOUT`, since 0.2.0-dev.32.14)
 An override swaps the bytes behind the game's handle: the game's systems read Kiln's copy from then on. The game's own copy

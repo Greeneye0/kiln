@@ -13,11 +13,12 @@
 // and uses its fallback queue (ReadFile + IOCP), as it does with --disable-ioring, on Windows 10 and under Wine: the
 // queue Kiln serves.
 //
-// That fallback queue is not free on Windows 11: a player's base drew built blocks and terrain with wrong, stretched
-// textures with Kiln and no mods, and with the game alone under --disable-ioring, never with the game's own I/O ring
-// (mel-1211b). So on a Windows 11 client the ring is hidden only when Kiln will serve files: decide_ioring below, once per
-// start, when the game makes its async IO (after Kiln's boot: every mod's boot-time files are registered by then; a mod's
-// later files are learned at its first start, which serves them as Kiln always did, and remembered in
+// That fallback queue was suspected on Windows 11: a player's base drew built blocks and terrain with wrong, stretched
+// textures with Kiln and no mods, and with the game alone under --disable-ioring (mel-1211b). The ring does not prevent
+// it: a later run kept the game's own I/O ring and still drew them wrong (dev33 mel-textures diagnosis; cause open). The
+// game's default is its ring, so on a Windows 11 client the ring is hidden only when Kiln will serve files: decide_ioring
+// below, once per start, when the game makes its async IO (after Kiln's boot: every mod's boot-time files are registered
+// by then; a mod's later files are learned at its first start, which serves them as Kiln always did, and remembered in
 // kiln/state/ioring-mods.json). A server, Windows 10, Wine/Proton and --disable-ioring have no ring to keep: there Kiln's
 // container always joins the game's queue, as before.
 //
@@ -47,6 +48,19 @@ namespace ka {
 inline bool ioring_api_name(const char* name) noexcept {
     if (reinterpret_cast<uintptr_t>(name) <= 0xFFFF) return false;
     return std::strstr(name, "IoRing") != nullptr;
+}
+
+// kiln.log's two I/O ring lines. The one at startup (assets.cpp kiln_plugin_main) can say only what is true then: whether the
+// lookup hook is in the game's GetProcAddress import slot. Whether the game is kept off the ring is decided later, once, when
+// the game makes its async IO (ioring_decide_now), and that line starts with KA_IORING_DECISION: it is the one that says what
+// this start does (0.2.0-dev.33.4; before, the startup line claimed the game was "kept off" the ring before anything was decided).
+#define KA_IORING_DECISION "assets: I/O ring decision: "
+inline std::string ioring_gate_install_line(bool installed) {
+    if (installed)
+        return "I/O ring lookup hook installed, decision pending (made when the game makes its async IO, after Kiln's boot, and logged "
+               "then as \"I/O ring decision\")";
+    return "I/O ring lookup hook NOT installed (the game's GetProcAddress import was not found): where the game has a Windows 11 I/O "
+           "ring, blobs Kiln serves read as an empty file (the game's --disable-ioring launch option avoids it)";
 }
 
 // kiln.json "assets": {"ioRing": ...}, or KILN_IORING (which wins where it is set). The value says what the game's I/O ring
