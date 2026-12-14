@@ -28,7 +28,18 @@ not a port of Worst Map's features, and every game address and offset is a sigdb
 
 `Map.IsOpen` and `Map.View` (any thread): the M screen or the in-game menu's map tab, as the last UI frame drew it. A mod
 that draws the game's map canvas elsewhere, such as a minimap on the HUD, does not make the map open (since
-0.2.0-dev.33.3, kiln#282). A view is a value in the game window's client pixels:
+0.2.0-dev.33.3, kiln#282): Kiln counts only the canvas the game draws between the in-game menu reading its map tab and
+its close decision (`map.tabs`, `map.close`). `Map.State`, `Map.Open`, `Map.Close`, `Map.CenterOn`, the marker under the
+cursor and map layers follow the same rule. Its limits:
+
+- A mod that draws the canvas from inside the map tab's own draw still counts as the map.
+- Without `map.close` (or after a fault in it) the span runs to the end of the UI frame, so a minimap drawn later in a
+  frame that showed the map counts too. `Map.View` keeps the map's own numbers, because the map draws first.
+- Without `map.tabs` (a build where it is not qualified, or after a fault in it) any game screen but the HUD counts. A
+  minimap drawing over the inventory then makes the map look open there.
+
+kiln.log says once which rule the build uses ("the map shows when the game's map canvas draws ..."). A view is a value in
+the game window's client pixels:
 
 - `WorldRect`: the whole world on the screen (x east from its left edge, z north from its bottom edge); `Visible`: where
   the map shows (the game's `MapCenteringFrame`; `HasVisibleFrame` false where the build gave none).
@@ -559,8 +570,8 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
 | `map.actions` | Kiln.Map | map actions (needs `kiln.net`); a server's offers travel with it (`kiln:map.offers`), and a player's game shows them with `map.menu` |
-| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864; static only) |
-| `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds) |
+| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864, 27234833; static only); it also ends the span in which the map canvas counts as the map (kiln#282) |
+| `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds); its tab read also starts the span in which the map canvas counts as the map (kiln#282) |
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
 | `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |
 | `map.zoom` | sigdb | `Map.CenterOn`'s zoom step, `Map.State.ZoomStep` and `Map.SetZoomSteps`: the map's zoom fields (the same builds) |

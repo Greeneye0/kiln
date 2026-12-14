@@ -2322,7 +2322,7 @@
         "native/core/src/services/ui_values_service.cpp:841-846"
       ],
       "confidence": "checked",
-      "note": "installed by kiln.map (ui.values). Raw links that call the next link with the same arguments and only copy values (the scope node rect, the view's zoom, size, cursor, the UI system's viewport) into Kiln's collector; nothing is written to the game. ui/UiNodeRect and map/view.pan are capture-only"
+      "note": "installed by kiln.map (ui.values). Raw links that call the next link with the same arguments and only copy values (the scope node rect, the view's zoom, size, cursor, the UI system's viewport) into Kiln's collector; nothing is written to the game. ui/UiNodeRect and map/view.pan are capture-only. Since 0.2.0-dev.33.3 (kiln#282) only the map screen's own MapCanvasDraw call makes the map open: between the HUD menu's map-tab read (map.tabs) and its close decision (map.close); without map.tabs, any HUD screen but InGame (read live). Another caller's draw, such as a mod's HUD minimap, is not open."
     },
     "map.view.clip": {
       "kind": "sigdb-feature",
@@ -4674,7 +4674,7 @@
         "native/core/tests/map_control_sigdb_test.py:1-38"
       ],
       "confidence": "checked",
-      "note": "kiln.map v2 (GitHub issue 178). Qualified for clients 26430625, 27054636, 27063612, 27093864 (sigdb::qualified); waits for the mouse buttons to be up; static analysis only."
+      "note": "kiln.map v2 (GitHub issue 178). Qualified for clients 26430625, 27054636, 27063612, 27093864, 27234833 (sigdb::qualified); waits for the mouse buttons to be up; static analysis only. Since 0.2.0-dev.33.3 (kiln#282) the close decision also ends the span in which a MapCanvasDraw call counts as the map screen's (map.view); without it the span runs to the frame's end. A fault in the mid turns map.close off for the session."
     },
     "map.tabs": {
       "kind": "sigdb-feature",
@@ -4734,7 +4734,7 @@
         "native/core/src/services/ui_map.cpp:1235-1298"
       ],
       "confidence": "checked",
-      "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured tab numbers."
+      "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Since 0.2.0-dev.33.3 (kiln#282) a tab read of the map's tab starts the span in which a MapCanvasDraw call counts as the map screen's (map.view); without this mid (not qualified, or after a fault in it) any HUD screen but InGame counts. Qualified for clients 26430625, 27054636, 27063612, 27093864, 27234833 with their measured tab numbers."
     },
     "map.open": {
       "kind": "sigdb-feature",
@@ -4785,7 +4785,7 @@
         "native/core/src/services/ui_values_service.cpp:905-911"
       ],
       "confidence": "checked",
-      "note": "kiln.map v2 (GitHub issue 178): only from the game's InGame HUD; while the in-game menu is up it switches the tab (map.tabs). Qualified for clients 26430625, 27054636, 27063612, 27093864."
+      "note": "kiln.map v2 (GitHub issue 178): only from the game's InGame HUD; while the in-game menu is up it switches the tab (map.tabs). Since 0.2.0-dev.33.3 (kiln#282) a mod's HUD minimap drawing the map canvas does not make it answer that the map shows already. Qualified for clients 26430625, 27054636, 27063612, 27093864, 27234833."
     },
     "map.center": {
       "kind": "sigdb-feature",
