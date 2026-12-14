@@ -92,6 +92,33 @@ public sealed class EntryTests
     }
 }
 
+public sealed class RowTests
+{
+    private static HudEntry Hidden(string id) => Make.Entry(id, new UiRect(0, 0, 10, 10), layout: Make.Home with { OffsetX = 5, Hidden = true });
+
+    [Fact]
+    public void TheRowsHaveNoIconSlot()
+    {
+        Assert.True(PageHud.RowOf(Make.Entry("a", new UiRect(0, 0, 10, 10))).SmallIcon);
+        var unseen = PageHud.RowOf(HudEntries.Unseen(GameHudPart.Boss, false));
+        Assert.True(unseen.SmallIcon);
+        Assert.Equal("The game has not shown it yet", unseen.Trailing);
+    }
+
+    [Fact]
+    public void ThePageRowKeepsHiddenAsABadgeAndThePanelRowPutsItInTheSubtitle()
+    {
+        var e = Hidden("a");
+        var page = PageHud.RowOf(e);
+        Assert.Equal("Hidden", page.Badge);
+        Assert.Equal("Moved", page.Trailing);
+        var panel = PageHud.RowOf(e, badge: false);
+        Assert.Null(panel.Badge);  // no badge takes the title's room
+        Assert.EndsWith("Moved, Hidden", panel.Title);
+        Assert.StartsWith("a · ", panel.Title);
+    }
+}
+
 public sealed class ListTests
 {
     [Fact]

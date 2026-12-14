@@ -459,6 +459,16 @@ public sealed class ConfirmPanelTests : IDisposable
     }
 
     [Fact]
+    public void EnterTakesTheChoiceWithTheRingWhenNoNavigationKeyWasUsedAndNotOnTheFirstFrame()
+    {
+        // after a mouse drag (the arrange mode) Dear ImGui's own highlight is off and would ignore Enter
+        Assert.True(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: true));
+        Assert.False(ConfirmPanel.EnterTakes(fresh: true, ringShown: true, enterPressed: true));    // the press that asked the question
+        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: false, enterPressed: true));  // ImGui's outline: ImGui takes it
+        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: false));
+    }
+
+    [Fact]
     public void TheCrestShowsThePatternAtItsOwnAspect()
     {
         // a 512 x 512 pattern drawn 660 wide behind a 559 x 64 crest: centred across, 57 % down

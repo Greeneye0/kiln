@@ -3340,15 +3340,17 @@ unload ends it, and closing its screen, `Cancel` or the game stopping drops the 
 Seen in a real game (client 27234833, a local world at 2560x1440, mouse and keyboard): Insert in play shows HUD after Keys with
 the game's 12 parts and their state; "Arrange on screen" closes the menu and opens the arrange mode over the live HUD with outlines
 and labels; dragging the hotbar and the buffs (an inner part, picked by click) moves them live; H marks the selection hidden (a
-dashed outline, a Hidden badge); the wheel scaled the hotbar; Enter applied, closed the mode and wrote `_hud-layout.json` with
-difference offsets, and the HUD showed the new layout. The camera turned while the mode was open and the pointer moved: Kiln.Ui's
-capture is the same as for any screen (the overlay keeps raw mouse records, mouse messages and key presses from the game while a
-screen is open), so the cause is not settled.
+dashed outline, a Hidden badge); the wheel scales (a three-notch event gives x1.15); `+` and Tab work; the Nudge hint shows arrow
+caps; Enter applies, closes the mode and writes `_hud-layout.json` with difference offsets, and the HUD shows the new layout; Esc
+with unsaved changes asks, Esc there returns to arranging, and Discard (clicked) restores every part; under the pause menu the page
+shows its note and has "Arrange on screen" off; "Arrange the HUD" is on the Keys page under Kiln, and bound to F8 it opens the mode
+in play. With the mode open, moving the pointer, dragging, the wheel and keys did not turn the camera (the game's picture was
+identical, and the capture's log line counted no raw mouse record reaching the game).
 
-Not seen in a real game yet: the Esc discard question, the key binding `kiln.hud` in play, the page in the pause menu, a mod's
-editor holding the lease, a controller (the sticks and triggers are read with `PadInput`, and Dear ImGui's own navigation may also
-react to a button the mode uses), `+` and `-`, Alt, and Kiln's confirmation over the mode. The pause menu cannot be left by Kiln (no
-call closes it), so from there the page only says how to start from play.
+Not seen in a real game yet: Alt (no snap), a controller (the sticks and triggers are read with `PadInput`, and Dear ImGui's own
+navigation may also react to a button the mode uses), Enter in Kiln's confirmation after a mouse drag (fixed since: Enter takes the
+choice with the ring when no navigation key was used), and a mod's editor holding the lease. The pause menu cannot be left by
+Kiln (no call closes it), so from there the page only says how to start from play.
 
 ### Draw a panel
 

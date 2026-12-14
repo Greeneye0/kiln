@@ -520,11 +520,15 @@ internal static class ConfirmPanel
         // the choices, right-aligned (the safe one first, focused when the question appears)
         _ringOff = RingOff(fresh, !fresh && NavInput(ui), _ringOff);
         var bx = x1 - PadX * s - (stacked ? innerW : rowW);
+        // Enter takes the choice that has the ring while no navigation key has been used since the question appeared: Dear
+        // ImGui activates a focused item with Enter only once its own highlight is on, which a mouse (the arrange mode's drag)
+        // switches off. Not on the question's first frame: that Enter may be the press that asked it.
+        var enter = EnterTakes(fresh, !_ringOff, ui.KeyPressed(UiKey.Enter));
         for (var i = 0; i < buttons.Length; i++)
         {
             var (label, kind, act, focus) = buttons[i];
             var width = stacked ? innerW : bw[i];
-            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s, !_ringOff))
+            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s, !_ringOff, enter))
             {
                 Choose(act);
                 return;
@@ -656,14 +660,15 @@ internal static class ConfirmPanel
     // the panel draws the focus outline on it while it has the focus (Dear ImGui shows its own only after a navigation key,
     // and the safe choice must show it from the question's first frame, as the plate and DESIGN.md "Buttons" say).
     private static bool Button(UiDraw ui, string id, string label, UiButtonKind kind, bool focus, float x, float y, float w, float h, float s,
-        bool ring)
+        bool ring, bool enter)
     {
         if (UiWidgets.Available)
         {
             ui.PlaceNextWidget(x, y, x + w, y + h);
             var result = ButtonResult(id, label, kind, new UiWidgetOptions { DefaultFocus = focus, Width = w / s });
-            if (ring && (result & WidgetsNative.Focused) != 0 && (result & WidgetsNative.Clicked) == 0) ui.FocusRing(x, y, x + w, y + h);
-            return (result & WidgetsNative.Clicked) != 0;
+            var took = (result & WidgetsNative.Clicked) != 0 || (ring && enter && (result & WidgetsNative.Focused) != 0);
+            if (ring && (result & WidgetsNative.Focused) != 0 && !took) ui.FocusRing(x, y, x + w, y + h);
+            return took;
         }
         // an older kiln.ui without the widget set: Dear ImGui's button
         var c = ui.Cursor;
@@ -685,6 +690,10 @@ internal static class ConfirmPanel
         if (w == null) return 0;
         return w->Button(Utf8.Of(id), Utf8.Of(label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
     }
+
+    /// <summary>Enter takes the choice with the ring this frame: it was pressed, the ring still shows (no navigation key was used since
+    /// the question appeared) and this is not the question's first frame (pure: tests).</summary>
+    internal static bool EnterTakes(bool fresh, bool ringShown, bool enterPressed) => !fresh && ringShown && enterPressed;
 
     private static bool _ringOff;  // render thread: a navigation key since the question appeared (Dear ImGui draws the outline)
 

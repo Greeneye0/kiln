@@ -267,21 +267,27 @@ internal sealed class PageHud : IKilnPage
 
     /// <summary>A list row: the entry's name, its state in words (moved, scaled, hidden) or why it has no rectangle, a badge for
     /// hidden.</summary>
-    internal static UiRowContent RowOf(HudEntry e)
+    internal static UiRowContent RowOf(HudEntry e, bool badge = true, UiKit? kit = null, float width = 0)
     {
+        // No icon slot (an empty grey square): a row with no picture is one line (SmallIcon). The page puts the state in the row's
+        // right text and hidden in a badge; the panel's narrow list (a kit and a width) has neither room, so the state follows
+        // the name in the title, ending in "…" where the row runs out.
+        string Cut(string text) => kit is not null && width > 0 ? kit.Fit(text, GameTextStyle.UiListName, 24, width) : text;
         var name = HudNames.Of(e);
-        if (!e.HasRect && e.Why != HudNoRect.NotMeasured && !HudEntries.Edited(e))
-            return new UiRowContent { Title = name, Subtitle = HudNames.Why(e.Why) };
-        var badges = HudEntries.Badges(e).Where(b => b != HudBadgeKind.Hidden).ToList();  // hidden is the row's badge
-        var sub = badges.Count == 0 ? KilnText.T("hudpage.state.default") : string.Join(", ", badges.Select(b => HudNames.Badge(b, e)));
-        var hidden = e.Layout.Hidden;
-        return new UiRowContent
+        string? state;
+        if (!e.HasRect && e.Why != HudNoRect.NotMeasured && !HudEntries.Edited(e)) state = HudNames.Why(e.Why);
+        else
         {
-            Title = name,
-            Subtitle = e.HasRect || e.Why != HudNoRect.NotMeasured ? sub : HudNames.Why(e.Why),
-            Badge = hidden ? HudNames.Badge(HudBadgeKind.Hidden, e) : null,
-            Tone = UiTone.Warn,
-        };
+            var kinds = HudEntries.Badges(e).Where(b => !badge || b != HudBadgeKind.Hidden).Select(b => HudNames.Badge(b, e)).ToList();
+            state = !e.HasRect && e.Why == HudNoRect.NotMeasured ? HudNames.Why(e.Why) : kinds.Count > 0 ? string.Join(", ", kinds) : null;
+        }
+        if (badge)
+            return new UiRowContent
+            {
+                Title = name, Trailing = state, SmallIcon = true,
+                Badge = e.Layout.Hidden && (e.HasRect || e.Editable) ? HudNames.Badge(HudBadgeKind.Hidden, e) : null, Tone = UiTone.Warn,
+            };
+        return new UiRowContent { Title = Cut(state is null ? name : name + " · " + state), SmallIcon = true };
     }
 
     // ---- the inspector ----

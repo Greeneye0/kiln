@@ -507,7 +507,7 @@ internal static class HudArrange
             var details = row1 - k.U(14);
 
             // the list of entries, above the numbers
-            var detailH = k.U(280);
+            var detailH = k.U(320);
             var listBottom = details - detailH;
             DrawList(ui, k, x0, y, x1, listBottom);
             DrawDetails(ui, k, x0, listBottom + k.U(8), x1, details);
@@ -567,7 +567,7 @@ internal static class HudArrange
                         continue;
                     }
                     var e = entry!;
-                    var content = PageHud.RowOf(e) with { Height = 60 };
+                    var content = PageHud.RowOf(e, badge: false, k, x1 - x0 - k.U(70)) with { Height = 60 };
                     var disabled = !e.HasRect;
                     if (ui.ListRow("##kiln.hudarrange.r" + e.Key, content, new UiWidgetOptions { Selected = e.Key == c.Selected, Disabled = disabled, Compact = true }) && !disabled && !_asking)
                         c.Select(e.Key);
@@ -624,7 +624,7 @@ internal static class HudArrange
             y += k.U(44);
             // a word on an inner part (its own wrapped lines), then the unsaved count under it
             if (c.SelectedIsInner && sel?.Part is { } part && GameHudPartsPlan.ParentOf(part) is { } outer)
-                y += k.Paragraph(x0, y, x1 - x0, KilnText.T("hudpage.inner", ("outer", HudNames.Part(outer))), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 3, lineGap: 1.2f) + k.U(6);
+                y += k.Paragraph(x0, y, x1 - x0, KilnText.T("hudarrange.inner", ("outer", HudNames.Part(outer))), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 3, lineGap: 1.2f) + k.U(6);
             if (c.ChangedCount > 0)
                 k.Text(x0, y, KilnText.Plural("hudarrange.unsaved", c.ChangedCount), GameTextStyle.UiSecondary, 17, UiToken.Warn);
         }
@@ -646,6 +646,7 @@ internal static class HudArrange
         // the hint bar for the device used last, in two rows: what moves the selection, then what resets or ends the work
         private void DrawFoot(UiDraw ui, UiKit k, UiRect foot)
         {
+            if (_asking) return;  // Kiln's question has its own hint bar at the bottom: two bars over each other cannot be read
             var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
             if (_hints is null || pad != _hintsPad || _hintsGeneration != KilnText.Generation)
             {

@@ -1252,9 +1252,6 @@
       "scaled": "Scaled x{scale}",
       "hidden": "Hidden"
     },
-    "state": {
-      "default": "Where the game puts it"
-    },
     "norect": {
       "notseen": "The game has not shown it yet",
       "notmeasured": "Not drawn yet",
@@ -1334,6 +1331,7 @@
       "one": "{count} change not applied",
       "other": "{count} changes not applied"
     },
+    "inner": "Inside {outer}: it moves and resizes with it.",
     "lost": "The HUD editor was closed: another editor took the arrangement.",
     "apply_failed": "The HUD layout could not be applied.",
     "refused": {
