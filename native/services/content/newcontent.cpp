@@ -1858,22 +1858,42 @@ uintptr_t build_recipe(Def& d, WorldState& ws, std::string* why) {
 }
 
 // ============================================================================================= sync ============
-// ---- the recipes a mod registered, for the game's knowledge table (since 0.2.0-dev.32.3; recipe_knowledge.h) ----
-// The game's crafting menus mark a recipe "new" until the player's knowledge has flag 0 on its id; the server keeps that
-// only for ids in the knowledge table it built at start (docs/re/quests.md "The crafting menu's new mark"). Every recipe a
-// mod registers in a world is written down here; kiln.knowledge's boot build gives it the game's recipe object from the
-// next start. The file only grows (what an earlier start wrote stays).
+// ---- the recipes and items a mod registered, for the game's knowledge table (recipes since 0.2.0-dev.32.3, items since 0.2.0-dev.33.4;
+// recipe_knowledge.h) ----
+// The game's crafting menus mark a recipe "new" until the player's knowledge has flag 0 on its id, and the backpack marks an item
+// "new" until the player's knowledge has flag 2 on its id and the client's item knowledge has a row for it; the server keeps those
+// flags only for ids in the knowledge table it built at start (docs/re/quests.md "The crafting menu's new mark", docs/re/content.md
+// 8.4b). Every recipe and item a mod registers in a world is written down here; kiln.knowledge's boot build gives each the game's
+// object (and an item its row) from the next start. The file only grows (what an earlier start wrote stays).
 bool valid_name(const std::string& s);  // below
 std::mutex g_recipe_record_mu;
-std::map<std::string, std::set<uint32_t>> g_recipe_record;  // mod -> ids registered in this process
-std::set<std::string> g_recipe_record_dirty;                 // mods with an id the file may not have yet
+std::map<std::string, std::set<uint32_t>> g_recipe_record;  // mod -> recipe ids registered in this process
+std::map<std::string, std::set<uint32_t>> g_item_record;    // mod -> item ids registered in this process
+std::set<std::string> g_recipe_record_dirty;                 // mods with an id (recipe or item) the file may not have yet
+
+// The mod a definition's record belongs to: empty for a placeholder (a missing mod's), an orphan, Kiln's own null item and a
+// server's sync (no mod), or one whose name is no file name.
+std::string record_mod(const Def& d) {
+    if (d.placeholder || d.orphan || d.internal || !d.id) return {};
+    const std::string mod = def_mod(d);
+    return !mod.empty() && valid_name(mod) ? mod : std::string();
+}
 
 void record_recipe(const Def& d) {
-    if (d.kind != KILN_CONTENT_RECIPES || d.placeholder || d.orphan || d.internal || !d.id) return;
-    const std::string mod = def_mod(d);
-    if (mod.empty() || !valid_name(mod)) return;
+    if (d.kind != KILN_CONTENT_RECIPES) return;
+    const std::string mod = record_mod(d);
+    if (mod.empty()) return;
     std::lock_guard lock(g_recipe_record_mu);
     if (g_recipe_record[mod].insert(d.id).second) g_recipe_record_dirty.insert(mod);
+}
+
+// An item a mod registered: the same record, its "items" list (the backpack's "new" mark: a player object and an ItemKnowledge row).
+void record_item(const Def& d) {
+    if (d.kind != KILN_CONTENT_ITEMS) return;
+    const std::string mod = record_mod(d);
+    if (mod.empty()) return;
+    std::lock_guard lock(g_recipe_record_mu);
+    if (g_item_record[mod].insert(d.id).second) g_recipe_record_dirty.insert(mod);
 }
 
 std::map<std::string, int> g_recipe_record_failures;         // mod -> writes that failed in a row (under g_recipe_record_mu)
@@ -1886,11 +1906,12 @@ std::atomic<bool> g_recipe_record_writing{false};             // a writer thread
 void flush_recipe_record() {
     namespace fs = std::filesystem;
     namespace rk = ::kiln::recipe_knowledge;
-    std::map<std::string, std::set<uint32_t>> todo;
+    struct Ids { std::set<uint32_t> recipes, items; };
+    std::map<std::string, Ids> todo;
     {
         std::lock_guard lock(g_recipe_record_mu);
         if (g_recipe_record_dirty.empty()) return;
-        for (const std::string& mod : g_recipe_record_dirty) todo[mod] = g_recipe_record[mod];
+        for (const std::string& mod : g_recipe_record_dirty) todo[mod] = Ids{g_recipe_record[mod], g_item_record[mod]};
         g_recipe_record_dirty.clear();
     }
     std::string root;
@@ -1898,29 +1919,35 @@ void flush_recipe_record() {
     if (root.empty()) return;
     for (auto& [mod, ids] : todo) {
         bool ok = false, wrote = false;
-        size_t total = 0, fresh = 0;
+        size_t total_recipes = 0, total_items = 0, fresh = 0;
         try {
             const auto u8 = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
             const fs::path dir = u8(root) / "kiln-quests" / "native";
             const fs::path file = dir / u8(rk::file_name(mod));
-            std::set<uint32_t> had;  // a missing, damaged or oversized file: none (this write repairs it)
+            std::set<uint32_t> had, had_items;  // a missing, damaged or oversized file: none (this write repairs it)
             std::string text;
-            if (rk::read(file, &text)) rk::parse(text, &had);
-            for (const uint32_t id : ids) fresh += !had.count(id);
+            if (rk::read(file, &text) && !rk::parse(text, &had, &had_items)) had.clear(), had_items.clear();
+            for (const uint32_t id : ids.recipes) fresh += !had.count(id);
+            for (const uint32_t id : ids.items) fresh += !had_items.count(id);
             if (!fresh) {
                 ok = true;
             } else {
-                // this process's ids first, then what earlier starts wrote, at most kMaxPerMod (the reader's bound)
-                std::set<uint32_t> all;
-                for (const uint32_t id : ids) if (all.size() < rk::kMaxPerMod) all.insert(id);
+                // this process's ids first, then what earlier starts wrote, at most kMaxPerMod (the reader's bound) in all: the
+                // recipes first, the items in the room left. Two full lists would pass kMaxFileBytes, and no reader (an older
+                // Kiln's neither) would take the file, its recipes included
+                std::set<uint32_t> all, all_items;
+                for (const uint32_t id : ids.recipes) if (all.size() < rk::kMaxPerMod) all.insert(id);
                 for (const uint32_t id : had) if (all.size() < rk::kMaxPerMod) all.insert(id);
-                total = all.size();
+                for (const uint32_t id : ids.items) if (all.size() + all_items.size() < rk::kMaxPerMod) all_items.insert(id);
+                for (const uint32_t id : had_items) if (all.size() + all_items.size() < rk::kMaxPerMod) all_items.insert(id);
+                total_recipes = all.size();
+                total_items = all_items.size();
                 std::error_code ec;
                 fs::create_directories(dir, ec);
                 const fs::path tmp = fs::path(file).concat(".tmp");
                 {
                     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-                    const std::string body = rk::serialize(all);
+                    const std::string body = rk::serialize(all, all_items);
                     out.write(body.data(), static_cast<std::streamsize>(body.size()));
                     out.close();  // the bytes are on disk (or failed) before the rename
                     ok = !out.fail();
@@ -1946,13 +1973,14 @@ void flush_recipe_record() {
             }
         }
         if (!ok && (failures == 1 || failures == kRecipeRecordTries))
-            LOGW("new content: the recipes of %s cannot be written down for the game's knowledge table (kiln-quests/native/%s)%s",
+            LOGW("new content: the recipes and items of %s cannot be written down for the game's knowledge table (kiln-quests/native/%s)%s",
                  mod.c_str(), rk::file_name(mod).c_str(),
                  failures < kRecipeRecordTries ? ": tried again in a few seconds"
-                                               : ": given up until the next start; its new recipes keep the crafting menu's \"new\" mark");
+                                               : ": given up until the next start; its new recipes and items keep their \"new\" marks");
         if (wrote)
-            LOGI("new content: %zu recipe(s) of %s written down for the game's knowledge table (%zu new): from the next start the crafting menu's \"new\" mark "
-                 "clears on them as on the game's own (kiln-quests/native/%s)", total, mod.c_str(), fresh, rk::file_name(mod).c_str());
+            LOGI("new content: %zu recipe(s) and %zu item(s) of %s written down for the game's knowledge table (%zu new): from the next start the crafting "
+                 "menu's and the backpack's \"new\" marks clear on them as on the game's own (kiln-quests/native/%s)", total_recipes, total_items,
+                 mod.c_str(), fresh, rk::file_name(mod).c_str());
     }
 }
 
@@ -2285,6 +2313,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
             }
         }
         if (active && !d.internal) add_kc_entry(KILN_CONTENT_ITEMS, d, clone);
+        record_item(d);  // for the game's knowledge table, from the next start (the backpack's "new" mark)
         ++added_items;
         LOGI("new content: item %s (0x%08x, %s) %s the %s world's registry (clone of %s at %p)", d.name.c_str(), d.id,
              d.guid_s.c_str(), rc == 4 ? "replaced in" : "added to", wname(kind), d.base.c_str(), reinterpret_cast<void*>(clone));
