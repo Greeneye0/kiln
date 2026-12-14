@@ -111,7 +111,9 @@ test("every change is a plan first: add a drop, switch off, remove and put back,
   await page.getByTestId("rented-kiln").click();
   await expect(plan.getByText(".exe file(s) of the runtime are left out", { exact: false })).toBeVisible();
   await expect(page.getByTestId("rented-write")).toBeDisabled();
-  await plan.getByRole("switch", { name: "The server is stopped in my host's panel" }).click({ force: true });
+  // the yes is the switch's label, as a player clicks it (the hidden input itself can sit outside the view)
+  await plan.getByText("The server is stopped in my host's panel", { exact: true }).click();
+  await expect(plan.getByRole("switch", { name: "The server is stopped in my host's panel" })).toBeChecked();
   await page.getByTestId("rented-write").click();
   await expect(page.getByText(/^Kiln 0\.2\.0/)).toBeVisible();
 });

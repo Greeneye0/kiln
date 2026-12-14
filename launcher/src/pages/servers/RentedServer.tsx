@@ -18,10 +18,16 @@ import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, fmtBytes, pickPaths, runTask, toast, type MenuItem } from "../../ui";
-import { AskHost, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, VersionDialog, askFirst, useModDrag, type DragLoad, type PaneName } from "./ServerModsPanes";
 import {
-  addAsk, askEmpty, askOf, entryKey, entryOf, isAdmin, joinAsk, libraryRows, modKey, modName, modPath, refOf, removalAsk, targetOf, updateChoices, type LibraryRow,
+  AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
+  type DragLoad, type PaneName,
+} from "./ServerModsPanes";
+import {
+  addAsk, askEmpty, askOf, entryKey, entryOf, isAdmin, joinAsk, libraryRows, modKey, modName, modPath, refOf, removalAsk, targetOf, updateChoices, useModsActing, withReplaced,
+  type LibraryRow,
 } from "./serverModsModel";
+import { actOn } from "./serverModsFlows";
+import { checkTargets, serverModUpdate } from "./serverModUpdates";
 import { copyText } from "./ServerFolder";
 import { useT } from "../../i18n";
 import { PICK, PackSection, useServerDrop } from "./ServerModsDrop";
@@ -128,7 +134,13 @@ function SecretPrompt({ id, onDone, onCancel, keyring }: { id: string; onDone: (
   );
 }
 
+/** (0.2.0-dev.33.2) One page per rented server: opening another one builds a new page, so a change under way on one
+ *  (its asks, its plan) never shows on another's or writes there. */
 export default function RentedServer({ id }: { id: string }) {
+  return <RentedServerPage key={id} id={id} />;
+}
+
+function RentedServerPage({ id }: { id: string }) {
   const t = useT();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -248,14 +260,31 @@ export default function RentedServer({ id }: { id: string }) {
   const library = lib.data ?? [];
   const libAll = useMemo(() => libraryRows(library, mods), [library, mods]);
   const libShown = useMemo(() => (lq ? libraryRows(library, mods, lq) : libAll), [library, mods, lq, libAll]);
-  const canWrite = phase === "ready" && !busy && !plan;
+  // (0.2.0-dev.33.2) an Update or Add under way on this server (its check, its asks, its plan), from this page or one
+  // built before it: one at a time per server (serverModsModel.ts useModsActing)
+  const acting = useModsActing((s) => !!s.ids[id]);
+  const canWrite = phase === "ready" && !busy && !plan && !acting;
+  // (0.2.0-dev.33.2) update marks from the shared check (read offline until "Check for updates"); Update is one plan
+  const checked = useMemo(() => checkTargets(mods, library), [mods, library]);
+  const updates = useServerUpdates(checked.entries);
+  /** A server mod's mark and the Library entry it is the same mod as (serverModUpdates.ts libraryMatch). None for
+   *  Kiln.Admin, nor for a .kiln that a folder of the same id beats (it doesn't load: the folder has the mark). */
+  const markOf = (m: ServerMod) => {
+    const entry = checked.targets.find((x) => x.mod === m)?.entry ?? null;
+    const mark = entry && !isAdmin(m) && !m.folderConflict ? serverModUpdate(m, entry, updates.data) : null;
+    return mark && entry ? { mark, entry } : null;
+  };
   const remotePath = (m: ServerMod) => `${(spec?.dir ?? "").replace(/\/+$/, "")}/${modPath(m)}`;
-  /** Library rows onto the server: the check (what each does), the asks, then one plan. */
-  const addRows = async (list: LibraryRow[]) => {
+  /** Library rows onto the server: the check (what each does), the asks, then one plan. One at a time per server: a
+   *  second Update or Add meanwhile says to wait (serverModsFlows.ts actOn; the marks and buttons are off meanwhile). */
+  const addRows = (list: LibraryRow[]) => actOn(id, () => addRowsNow(list));
+  const addRowsNow = async (list: LibraryRow[]) => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
     if (!refs.length) return;
     let items: ServerAddItem[];
-    try { items = await api.serverModsCheck(id, refs); } catch (e) { toast.error(e, t("servers.rented.planFailed")); return; }
+    // (0.2.0-dev.33.2) an update of a copy that changes characters asks as an add of such a mod does
+    setBusy(true);
+    try { items = withReplaced(await api.serverModsCheck(id, refs), mods); } catch (e) { toast.error(e, t("servers.rented.planFailed")); return; } finally { setBusy(false); }
     const refused = items.filter((i) => i.action === "refused");
     let go = items.filter((i) => i.action === "new" || i.action === "update");
     if (refused.length) toast.info(t("servers.mods.cantGo", { server: name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
@@ -383,6 +412,7 @@ export default function RentedServer({ id }: { id: string }) {
             </Card>
             <Card title={t("servers.rented.mods.title")} sub={t("servers.rented.mods.sub", { count: status.mods.length })}
               actions={<div className="k-row" style={{ gap: 8 }}>
+                <CheckUpdatesButton />
                 <Button onClick={() => setMatching(true)} disabled={!canWrite} data-testid="match-profile">{t("servers.mods.match.button")}</Button>
                 <Button onClick={async () => { const p = await pickPaths(PICK); if (p?.length) void onPaths(p); }} disabled={busy} data-testid="rented-add">{t("servers.rented.mods.add")}</Button>
               </div>}>
@@ -402,6 +432,7 @@ export default function RentedServer({ id }: { id: string }) {
                         {status.mods.map((m) => {
                           const k = modKey(m);
                           const admin = isAdmin(m);
+                          const up = markOf(m);
                           return (
                             <li key={k} data-folder={m.folder} className={picked.has(k) ? "picked" : undefined} {...drag.source(() => loadOf(m), !canWrite || admin)}>
                               {!admin ? <input type="checkbox" className="k-check" checked={picked.has(k)} aria-label={t("servers.mods.pickNamed", { name: modName(m) })}
@@ -409,7 +440,10 @@ export default function RentedServer({ id }: { id: string }) {
                               {!admin && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
                               <Toggle checked={m.enabled} disabled={busy || (admin && m.enabled)} aria-label={t("servers.rented.mods.switch", { name: m.id })}
                                 onChange={(on) => void switchOne(m, on)} />
-                              <span><strong>{m.id}</strong> {m.version ?? ""} <span className="k-hint">{m.source ? t("servers.rented.mods.synced") : t("servers.rented.mods.byHand")}</span>{" "}
+                              <span><strong>{m.id}</strong> {m.version ?? ""}{" "}
+                                {up && <ServerUpdateMark mark={up.mark} name={modName(m)} server={name} block={null} disabled={!canWrite}
+                                  onUpdate={(v) => void addRows([{ entry: up.entry, version: v, onServer: [m], state: "newer" }])} />}{" "}
+                                <span className="k-hint">{m.source ? t("servers.rented.mods.synced") : t("servers.rented.mods.byHand")}</span>{" "}
                                 <EffectBadges skillCosts={m.effects?.skillCosts} changesCharacters={m.effects?.changesCharacters} changesCharactersIn={m.effects?.changesCharactersIn} world={m.effects?.changesWorldOnly} /></span>
                               <span className="k-spacer" />
                               <Button size="s" variant="ghost" onClick={() => setRemoveMod(m.folder)} disabled={busy || admin} data-testid={`rented-remove-${m.folder}`}>{t("common.remove")}</Button>
@@ -456,7 +490,7 @@ export default function RentedServer({ id }: { id: string }) {
         void ask({ kind: "add", entries });
       }} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
-      {matching && <MatchDialog id={id} server={name} onClose={() => setMatching(false)} onApply={async (_, c) => ask({
+      {matching && <MatchDialog id={id} server={name} onServer={mods} onClose={() => setMatching(false)} onApply={async (_, c) => ask({
         kind: "change", add: c.add, remove: c.remove, replaceByHand: c.addItems.some((i) => i.byHand), changesCharacters: c.addItems.some((i) => !!i.effects?.changesCharacters),
         removeOptions: { byHand: c.removals.some((m) => m.byHand), skillCosts: c.removals.some((m) => !!m.effects?.skillCosts?.length) },
       })} />}

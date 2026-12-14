@@ -226,6 +226,9 @@ read the same result (`CheckReport`, also sent as the event `kiln://mod-updates`
   against, Kiln asks before it checks there ("Its update source changed", Use the new source). Setting a source by
   hand to another place asks the same way ("Change where this mod is checked?"). A source you set is where Kiln
   looks; it does not claim that your copy came from there.
+- **On a server's Mods page** (0.2.0-dev.33.2): the same result marks the server's mods, through their Library
+  entries, with the same words and the same Check for updates; a newer version already in the Library can be put on
+  the server from the mark ([servers.md](servers.md), "Update marks").
 - **Not in the Deck UI yet:** the notices and the dialog are in the desktop UI only.
 
 Files: `<data>/updates/receipts.json` and `cache.json` ([contracts.md](contracts.md), section 3).

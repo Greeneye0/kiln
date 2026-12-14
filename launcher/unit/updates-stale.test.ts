@@ -29,6 +29,10 @@ describe("versions", () => {
     expect(compareVersions("1.0.0-alpha.1", "1.0.0-alpha")).toBe(1);
     expect(compareVersions("99999999999999999999.0.0", "99999999999999999998.0.0")).toBe(1);
     expect(compareVersions("Main file v2", "0.2.12")).toBeNull();
+    // a numeric pre-release part with a leading zero is no semantic version to kiln_manage::semver either
+    expect(compareVersions("1.0.0-beta.01", "1.0.0-beta.1")).toBeNull();
+    expect(compareVersions("1.0.0-beta.0", "1.0.0-beta.1")).toBe(-1);
+    expect(compareVersions("1.0.0-0a", "1.0.0-0b")).toBe(-1);
     expect(compareVersions("", "1.0.0")).toBeNull();
   });
 });

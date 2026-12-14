@@ -7,6 +7,8 @@ import { currentLanguage, lookupOrder, type TFunction } from "../../i18n";
 import { normalizeTag } from "../../i18n/format";
 import { folderOffer, type FolderOffer } from "../mods/openFolder";
 import { countSides, defaultVersion, presentSides, sideMatches, versionSide, type RowSide, type SideChoice } from "../../shell/mods";
+import { create } from "zustand";
+import { isNewer, libraryMatch, serverVersion, servingCopy } from "./serverModUpdates";
 
 /** Kiln's own admin mod: it comes and goes with Kiln (the backend refuses to remove or switch it off). */
 export const ADMIN_ID = "kiln-admin";
@@ -73,7 +75,11 @@ export type LibraryState =
   | "add"
   /** there at this version */
   | "same"
-  /** there at another version */
+  /** there at an older version than the row's: Update puts the row's on (0.2.0-dev.33.2: a real newer-than, as the update
+   *  check decides an update, serverModUpdates.ts isNewer; and the copy there is this mod, serverModUpdates.ts libraryMatch) */
+  | "newer"
+  /** there at another version the row's is not newer than (a newer one, one that can't be ordered, or a copy put there by
+   *  hand that can't be told to be this mod) */
   | "other"
   /** made for the game client only (its side, or its kind) */
   | "notNeeded";
@@ -100,7 +106,9 @@ export function libraryRows(library: LibraryEntry[], server: ServerMod[], q = ""
     const onServer = server.filter((m) => (m.kind ?? "kiln") === entry.kind && m.id === entry.id);
     const clientOnly = !takes || (!!version && version.side === "client");
     const there = onServer.find((m) => m.source?.hash === version?.hash || m.version === version?.version);
-    const state: LibraryState = clientOnly ? "notNeeded" : !onServer.length ? "add" : there ? "same" : "other";
+    const from = servingCopy(onServer);
+    const newer = !!version && !!from && libraryMatch([entry], from).entry === entry && isNewer(version.version, serverVersion(from, entry));
+    const state: LibraryState = clientOnly ? "notNeeded" : !onServer.length ? "add" : there ? "same" : newer ? "newer" : "other";
     rows.push({ entry, version, onServer, state });
   }
   const rank = (r: LibraryRow) => (r.state === "notNeeded" ? 1 : 0);
@@ -203,6 +211,36 @@ export function addAsk(items: ServerAddItem[]): ModsAsk {
     skillCosts: [],
     changesCharacters: go.filter((i) => i.effects?.changesCharacters).map((i) => joinAsk(i.entry.id, i.name, i.effects!)),
   };
+}
+
+/** (0.2.0-dev.33.2) An update replacing a server copy that changes characters or the world when players join asks as an
+ *  add of such a mod does, also when the new version no longer says so: the item takes the copy's words (owner rule: ask
+ *  before adding or changing a join-time mod on a live server). `onServer`: the server's mods. */
+export function withReplaced(items: ServerAddItem[], onServer: Pick<ServerMod, "id" | "kind" | "effects">[] | null | undefined): ServerAddItem[] {
+  if (!onServer?.length) return items;
+  return items.map((i) => {
+    if (i.action !== "update" || i.effects?.changesCharacters) return i;
+    const fx = onServer.find((m) => (m.kind ?? "kiln") === i.entry.kind && m.id === i.entry.id && m.effects?.changesCharacters)?.effects;
+    return fx ? { ...i, effects: { ...i.effects, changesCharacters: fx.changesCharacters, changesCharactersIn: fx.changesCharactersIn, changesWorldOnly: fx.changesWorldOnly } } : i;
+  });
+}
+
+/** (0.2.0-dev.33.2) The servers with a Mods page change under way: an Update or Add (its check, its asks, the copy, or the
+ *  stop, change and start flow, or a rented server's plan), a removal, a switch, a match. Kept here, not in the page: the
+ *  page is built again when the server starts or stops on the way, or when the player opens another server and comes
+ *  back, and another server's page is not held up. */
+export const useModsActing = create<{ ids: Record<string, true> }>(() => ({ ids: {} }));
+
+/** Runs `f` as server `id`'s one Mods change, and gives its answer. With one under way already nothing runs, `busy` is
+ *  called (the page says so) and the answer is undefined. The lock goes on every way out: done, failed or cancelled. */
+export async function oneAtATime<T>(id: string, f: () => Promise<T>, busy: () => void): Promise<T | undefined> {
+  if (useModsActing.getState().ids[id]) { busy(); return undefined; }
+  useModsActing.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
+  try {
+    return await f();
+  } finally {
+    useModsActing.setState((s) => { const ids = { ...s.ids }; delete ids[id]; return { ids }; });
+  }
 }
 
 export const askEmpty = (a: ModsAsk | null) => !a || (!a.byHand.length && !a.skillCosts.length && !a.changesCharacters.length);

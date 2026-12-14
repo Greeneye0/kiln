@@ -2734,6 +2734,16 @@
       "pickNamed": "Choisir {name}",
       "pickColumn": "Choix",
       "update": "Mettre à jour",
+      "updates": {
+        "label": "Mises à jour",
+        "libraryTip": "Ta bibliothèque a la {version} : clique pour la mettre sur {server}.",
+        "libraryAria": "Mettre à jour {name} sur {server} vers la {version}",
+        "inLibrary": "Ta bibliothèque a la {version}.",
+        "getFirst": "Mets d'abord la {version} dans ta bibliothèque, puis mets à jour le serveur depuis ici.",
+        "notChecked": "Mises à jour non vérifiées : ce mod n'est pas dans ta bibliothèque.",
+        "byHand": "Mises à jour non vérifiées : cette copie a été mise là à la main, donc Kiln ne peut pas savoir si c'est le même mod que celui de ta bibliothèque.",
+        "remote": "Les fichiers de ce serveur sont sur un autre ordinateur : copie la {version} dans son dossier de mods là-bas."
+      },
       "add": "Ajouter",
       "moreFor": "Plus pour {name}",
       "actions": "Actions",

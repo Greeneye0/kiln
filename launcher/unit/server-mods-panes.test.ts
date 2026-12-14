@@ -25,9 +25,11 @@ const item = (id: string, extra: Partial<ServerAddItem> = {}): ServerAddItem => 
 });
 const removal = (id: string, extra: Partial<MatchRemoval> = {}): MatchRemoval => ({ kind: "kiln", folder: id, id, byHand: false, serverOnly: false, offInProfile: false, ...extra });
 
-test("each Library entry says what it is to the server: to add, there, there at another version, or not needed", () => {
+test("each Library entry says what it is to the server: to add, there, there at an older or another version, or not needed", () => {
   const lib = [
     entry("weather", "Weather", [ver("2.0.0"), ver("1.0.0")]),
+    entry("sail", "Old Sail", [ver("1.0.0")]),
+    entry("rune", "Rune", [ver("1.0.0-beta.2")]),
     entry("stacks", "Big Stacks", [ver("1.0.0", "server")]),
     entry("hotbars", "Hotbars", [ver("1.0.0", "client")]),
     entry("lamp", "Lamp", [ver("1.0.0")], "native"),
@@ -35,11 +37,14 @@ test("each Library entry says what it is to the server: to add, there, there at 
     entry("emfmod", "EMF mod", [ver("1.0.0")], "emf"),
     entry("ml", "Loader pkg", [ver("1.0.0")], "dllmod"),
   ];
-  const server = [mod("weather"), mod("stacks"), mod("lamp", { kind: "native", source: null, version: "0.9.0" })];
+  const server = [mod("weather"), mod("stacks"), mod("lamp", { kind: "native", source: null, version: "0.9.0" }),
+    mod("sail", { version: "1.5.0", source: { kind: "kiln", id: "sail", version: "1.5.0", hash: "kdh1:other" } }), mod("rune", { source: null })];
   const rows = P.libraryRows(lib, server);
   const state = Object.fromEntries(rows.map((r) => [r.entry.id, r.state]));
-  // Weather 1.0.0 is there, the Library's newest is 2.0.0; Big Stacks is there; the native Lamp at another version
-  expect(state).toEqual({ weather: "other", stacks: "same", lamp: "other", hotbars: "notNeeded", ml: "notNeeded" });
+  // Weather 1.0.0 is there, the Library's newest is 2.0.0: newer, Update; Big Stacks is there; the native Lamp 0.9.0 is
+  // behind the Library's 1.0.0 (0.2.0-dev.33.2: a real newer-than, not "different"). Old Sail 1.5.0 on the server is
+  // ahead of the Library's 1.0.0 and Rune 1.0.0 ahead of its pre-release: another version, no Update
+  expect(state).toEqual({ weather: "newer", stacks: "same", lamp: "newer", sail: "other", rune: "other", hotbars: "notNeeded", ml: "notNeeded" });
   // a plugin and an EMF mod are no server's (the backend says why when one is dropped): not in the pane
   expect(rows.map((r) => r.entry.id)).not.toContain("plug");
   // the ones a server never needs go last
@@ -47,6 +52,38 @@ test("each Library entry says what it is to the server: to add, there, there at 
   // the search matches the name or the id
   expect(P.libraryRows(lib, server, "big").map((r) => r.entry.id)).toEqual(["stacks"]);
   expect(P.libraryRows(lib, server, "LAMP").map((r) => r.entry.id)).toEqual(["lamp"]);
+  // 0.2.10 comes after 0.2.9 (by value, as the update check orders versions), not before it as text would put it
+  expect(P.libraryRows([entry("t", "T", [ver("0.2.10")])], [mod("t", { version: "0.2.9", source: null })])[0].state).toBe("newer");
+  expect(P.libraryRows([entry("t", "T", [ver("0.2.9")])], [mod("t", { version: "0.2.10", source: null })])[0].state).toBe("other");
+  // a server copy with no version of its own is read as the Library version it came from (by hash)
+  const fromLib = mod("u", { version: null, source: { kind: "kiln", id: "u", version: "", hash: "kdh1:1.0.0" } });
+  expect(P.libraryRows([entry("u", "U", [ver("1.1.0"), ver("1.0.0")])], [fromLib])[0].state).toBe("newer");
+  // the copy that loads counts: a .kiln a folder of the same id beats is not compared
+  const pkg = mod("w", { folder: "w.kiln", version: "3.0.0", folderConflict: true, source: null });
+  expect(P.libraryRows([entry("w", "W", [ver("2.0.0")])], [pkg, mod("w", { version: "1.0.0", source: null })])[0].state).toBe("newer");
+  // (review) versions the update check can't order, and build metadata (which it does not compare): no Update either way
+  expect(P.libraryRows([entry("o", "O", [ver("2.0 beta")])], [mod("o", { version: "10.0 beta", source: null })])[0].state).toBe("other");
+  expect(P.libraryRows([entry("o", "O", [ver("10.0 beta")])], [mod("o", { version: "2.0 beta", source: null })])[0].state).toBe("other");
+  expect(P.libraryRows([entry("o", "O", [ver("1.0.0+beef")])], [mod("o", { version: "1.0.0+abcd", source: null })])[0].state).toBe("other");
+  // (review) an engine mod put there by hand has an id made from its name: another mod of that name is not offered as its update
+  const hoard = entry("hoarders-helper", "Hoarders Helper", [ver("1.2.0")], "eml");
+  expect(P.libraryRows([hoard], [mod("hoarders-helper", { kind: "eml", version: "1.0.0", source: null })])[0].state).toBe("other");
+  expect(P.libraryRows([hoard], [mod("hoarders-helper", { kind: "eml", version: "1.0.0", source: { kind: "eml", id: "hoarders-helper", version: "1.0.0", hash: "h" } })])[0].state).toBe("newer");
+});
+
+test("an update of a server copy that changes characters when players join asks, also when the new version no longer says so", () => {
+  const kf = { changesCharacters: "It merges progression into every character that joins.", changesCharactersIn: { de: "Es führt Fortschritt zusammen." }, changesWorldOnly: false };
+  const onServer = [mod("kf", { effects: kf }), mod("plain")];
+  const items = [item("kf", { action: "update" }), item("plain", { action: "update" }), item("kf2", { action: "new" }), item("kf3", { action: "update", effects: { changesCharacters: "Own words." } })];
+  const out = P.withReplaced(items, [...onServer, mod("kf3", { effects: kf })]);
+  expect(out[0].effects).toEqual(kf);
+  expect(out[1].effects).toBeUndefined();
+  expect(out[2]).toBe(items[2]);
+  // the new version's own words stand
+  expect(out[3].effects?.changesCharacters).toBe("Own words.");
+  // so the add's ask names it, and "Match a profile"-style defaults leave it unticked
+  expect(P.addAsk(out).changesCharacters.map((c) => c.id)).toEqual(["kf", "kf3"]);
+  expect(P.withReplaced(items, null)).toBe(items);
 });
 
 test("where a server mod is: the backend's path, else from its kind and folder; joined as the server folder writes paths", () => {
@@ -210,4 +247,25 @@ test("the Library pane reads the side of the copy it would add: the server's cop
   const [row] = P.libraryRows(lib, []);
   expect(row.version?.hash).toBe("kdh1:s");
   expect(P.librarySide(row)).toBe("server");
+});
+
+test("(0.2.0-dev.33.2) one Mods change at a time per server: a second one meanwhile is told to wait; the lock goes on every way out", async () => {
+  P.useModsActing.setState({ ids: {} });
+  let release!: () => void;
+  const first = P.oneAtATime("lab", () => new Promise<string>((r) => { release = () => r("done"); }), () => { throw new Error("not busy"); });
+  expect(P.useModsActing.getState().ids).toEqual({ lab: true });
+  // the same server: nothing runs, the page says to wait
+  let waited = 0, ran = false;
+  expect(await P.oneAtATime("lab", async () => { ran = true; }, () => { waited++; })).toBeUndefined();
+  expect([waited, ran]).toEqual([1, false]);
+  // another server is not held up
+  expect(await P.oneAtATime("gtx", async () => 7, () => { waited++; })).toBe(7);
+  expect(waited).toBe(1);
+  release();
+  expect(await first).toBe("done");
+  expect(P.useModsActing.getState().ids).toEqual({});
+  // a change that fails lets go too
+  await expect(P.oneAtATime("lab", async () => { throw new Error("refused"); }, () => {})).rejects.toThrow("refused");
+  expect(P.useModsActing.getState().ids).toEqual({});
+  expect(await P.oneAtATime("lab", async () => false, () => {})).toBe(false);
 });

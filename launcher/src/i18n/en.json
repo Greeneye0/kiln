@@ -3701,6 +3701,16 @@
       "pickNamed": "Pick {name}",
       "pickColumn": "Pick",
       "update": "Update",
+      "updates": {
+        "label": "Updates",
+        "libraryTip": "Your Library has {version}: click to put it on {server}.",
+        "libraryAria": "Update {name} on {server} to {version}",
+        "inLibrary": "Your Library has {version}.",
+        "getFirst": "Get {version} into your Library first, then update the server from here.",
+        "notChecked": "Not checked for updates: this mod isn't in your Library.",
+        "byHand": "Not checked for updates: this copy was put there by hand, so Kiln can't tell if it's the same mod as the one in your Library.",
+        "remote": "This server's files are on another computer: copy {version} into its mods folder there."
+      },
       "add": "Add",
       "moreFor": "More for {name}",
       "actions": "Actions",
