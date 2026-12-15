@@ -525,6 +525,7 @@ fn an_added_shroudforge_folder_stays_the_players_own_at_every_activation() {
 /// what happened and the two ways out, nothing about ShroudForge's files.
 #[test]
 fn a_hand_copied_eml_mod_shroudforge_keeps_off_says_so_in_the_promised_words() {
+    let _sf_env = crate::own_loaders::test_shroudforge_env(None);
     let t = tmp("eml-in-sf");
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0, true);

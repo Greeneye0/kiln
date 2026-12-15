@@ -168,11 +168,77 @@ pub fn find(game_dir: &Path, profile: Option<&ProfileView>) -> Vec<OwnLoader> {
     find_routed(game_dir, profile, &crate::sfi_routing::route_of(game_dir))
 }
 
+/// How `KILN_SHROUDFORGE` overrides hosted ShroudForge on legacy routes (matching `native/plugins/shroudforge/src/plugin.cpp`
+/// `wanted()`): only the exact values `"0"` and `"1"` count; anything else is as if unset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShroudForgeEnv {
+    Default,
+    ForceOn,
+    ForceOff,
+}
+
+impl ShroudForgeEnv {
+    fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("0") => Self::ForceOff,
+            Some("1") => Self::ForceOn,
+            _ => Self::Default,
+        }
+    }
+
+    fn from_process() -> Self {
+        Self::parse(std::env::var("KILN_SHROUDFORGE").ok().as_deref())
+    }
+
+    fn current() -> Self {
+        #[cfg(test)]
+        if let Some(overridden) = TEST_SHROUDFORGE_ENV.with(|cell| cell.borrow().clone()) {
+            return Self::parse(overridden.as_deref());
+        }
+        Self::from_process()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Per-thread `KILN_SHROUDFORGE` override for unit tests (`None` = read process env, `Some(v)` = simulate `v`).
+    static TEST_SHROUDFORGE_ENV: std::cell::RefCell<Option<Option<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Restores the previous thread-local `KILN_SHROUDFORGE` test override when dropped (panic-safe).
+#[cfg(test)]
+#[must_use = "hold the guard for the duration of the test"]
+pub(crate) struct ShroudForgeEnvGuard {
+    prev: Option<Option<String>>,
+}
+
+#[cfg(test)]
+impl Drop for ShroudForgeEnvGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        TEST_SHROUDFORGE_ENV.with(|cell| *cell.borrow_mut() = prev);
+    }
+}
+
+/// Isolate the current test thread from an ambient `KILN_SHROUDFORGE` variable in the runner or parent shell.
+/// Pass `None` to simulate `KILN_SHROUDFORGE` being unset, or `Some("0")` / `Some("1")` to exercise overrides without
+/// mutating the process-wide environment across parallel test threads.
+#[cfg(test)]
+pub(crate) fn test_shroudforge_env(value: Option<&str>) -> ShroudForgeEnvGuard {
+    let next = Some(value.map(str::to_owned));
+    let prev = TEST_SHROUDFORGE_ENV.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), next));
+    ShroudForgeEnvGuard { prev }
+}
+
 /// [`find`] on the route of the game's ShroudForge-format mods ([`crate::sfi_routing`]), decided once by the caller.
 /// Main's list, except under Kiln's interpreter: the interpreter takes the place of Kiln's hosted ShroudForge
 /// ([`Via::Interpreter`], while it runs and the profile makes it run the EML mods), and nothing below
 /// `<game>/shroudforge` is read. (That route is decided only when ShroudForge's own loader is not in the game.)
 pub fn find_routed(game_dir: &Path, profile: Option<&ProfileView>, route: &crate::sfi_routing::Route) -> Vec<OwnLoader> {
+    find_routed_with_env(game_dir, profile, route, ShroudForgeEnv::current())
+}
+
+fn find_routed_with_env(game_dir: &Path, profile: Option<&ProfileView>, route: &crate::sfi_routing::Route, env: ShroudForgeEnv) -> Vec<OwnLoader> {
     let mut out: Vec<OwnLoader> = Vec::new();
     let mut add = |class: ProxyKind, file: String, via: Via| {
         let Some(engine) = Engine::of_proxy(class) else { return };
@@ -254,10 +320,13 @@ pub fn find_routed(game_dir: &Path, profile: Option<&ProfileView>, route: &crate
     // says so: a switched-on ShroudForge package in its mods folder, or a startup patch of an earlier start in its state
     // file (ShroudForge then puts the game data back). The launcher must reach the same answer: it places the profile's
     // EML mods for the loader that runs them (`sf_paths::adapter_hosts_dropins`).
-    let hosts = std::env::var("KILN_SHROUDFORGE").as_deref() == Ok("1") || profile.is_some_and(|p| p.enabled(ModKind::ShroudForge).next().is_some() || !p.eml_runtime.is_empty() || (p.dropins_shroudforge && crate::sf_paths::adapter_hosts_dropins(game_dir)));
-    if hosts && runtime && game_dir.join(plugin).is_file() && !shroudforge_env_off() {
-        out.push(OwnLoader { kind: ModKind::Eml, engine: Engine::ShroudForge, file: plugin.into(), via: Via::HostedShroudForge, folder: sf_folder(game_dir),
-            delivery: Delivery::Placed });
+    if env != ShroudForgeEnv::ForceOff && runtime && game_dir.join(plugin).is_file() {
+        let hosts = env == ShroudForgeEnv::ForceOn
+            || profile.is_some_and(|p| p.enabled(ModKind::ShroudForge).next().is_some() || !p.eml_runtime.is_empty() || (p.dropins_shroudforge && crate::sf_paths::adapter_hosts_dropins(game_dir)));
+        if hosts {
+            out.push(OwnLoader { kind: ModKind::Eml, engine: Engine::ShroudForge, file: plugin.into(), via: Via::HostedShroudForge, folder: sf_folder(game_dir),
+                delivery: Delivery::Placed });
+        }
     }
     out
 }
@@ -317,7 +386,7 @@ pub fn shroudforge_runs_eml(loaders: &[OwnLoader]) -> bool {
 /// `KILN_SHROUDFORGE=0` in the environment switches Kiln's ShroudForge off (only the exact value 0, as kiln-shroudforge
 /// reads it; 1 makes Kiln host it, anything else is as if unset).
 pub(crate) fn shroudforge_env_off() -> bool {
-    std::env::var("KILN_SHROUDFORGE").as_deref() == Ok("0")
+    ShroudForgeEnv::current() == ShroudForgeEnv::ForceOff
 }
 
 /// What an EML mod that needs ShroudForge's runtime says while that variable switches ShroudForge off. Players set it
@@ -817,6 +886,7 @@ mod tests {
 
     #[test]
     fn sf_self_hosting_detection_and_state_are_separate() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("sf-self-state");
         let row = || crate::engine_mods::status(&g).into_iter().find(|s| s.kind == ModKind::ShroudForge).unwrap();
         assert!(row().own_loader.is_none());
@@ -842,6 +912,7 @@ mod tests {
 
     #[test]
     fn finds_proxies_chain_lines_and_emf_lists() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("find");
         assert!(find(&g, None).is_empty());
         std::fs::write(g.join("dbghelp.dll"), dll(b"EML_LOG_FILE_PATH")).unwrap();
@@ -873,6 +944,7 @@ mod tests {
 
     #[test]
     fn shroudforge_carries_eml_and_hosting_counts_with_a_profile() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("sf");
         std::fs::write(g.join("dbghelp.dll"), dll(b"EML_LOG_FILE_PATH shroudforge/config/modloader-config.json")).unwrap();
         let l = find(&g, None);
@@ -913,6 +985,7 @@ mod tests {
     /// Kiln's EML copies ShroudForge's switch, or ShroudForge, which runs them that start, keeps them off.
     #[test]
     fn dropins_host_shroudforge_after_an_earlier_startup_patch_as_the_adapter_does() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("sf-patched");
         std::fs::create_dir_all(g.join("kiln/plugins/shroudforge")).unwrap();
         std::fs::write(g.join("kiln/plugins/kiln-shroudforge.dll"), b"x").unwrap();
@@ -944,6 +1017,7 @@ mod tests {
     /// it on, because Kiln never writes into a folder it did not place.
     #[test]
     fn a_players_own_eml_folder_is_named_and_one_shroudforge_has_off_says_where_to_switch_it_on() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("own-eml");
         std::fs::create_dir_all(g.join("kiln/plugins/shroudforge")).unwrap();
         std::fs::write(g.join("kiln/plugins/kiln-shroudforge.dll"), b"x").unwrap();
@@ -1026,6 +1100,7 @@ mod tests {
     /// ShroudForge ran them.
     #[test]
     fn dropins_read_large_linked_and_dotted_state_files_as_the_adapter_does() {
+        let _env = test_shroudforge_env(None);
         let (g, view) = sf_game("sf-read");
         // a 3 MiB state file (over the 2 MiB of the launcher's report reader)
         let mut big = br#"{"assets":{"status":"applied"},"pad":""#.to_vec();
@@ -1066,6 +1141,7 @@ mod tests {
     /// The state path resolves on the native drive on Windows and on the mapped drive under Proton.
     #[test]
     fn dropins_find_the_state_folder_with_windows_path_rules() {
+        let _env = test_shroudforge_env(None);
         #[cfg(unix)]
         let (t, g) = proton_game("sf-winpath", "Enshrouded", &[crate::game::CLIENT_EXE], &[crate::CLIENT_APP_ID]);
         #[cfg(windows)]
@@ -1120,6 +1196,7 @@ mod tests {
     /// folder's old record. And a ShroudForge package switched off does not count for the adapter.
     #[test]
     fn dropins_read_a_linked_config_and_count_only_packages_the_adapter_counts() {
+        let _env = test_shroudforge_env(None);
         let (g, view) = sf_game("sf-config");
         std::fs::write(g.join("shroudforge/state.json"), APPLIED).unwrap();  // an old record in the default folder
         std::fs::create_dir_all(g.join("now")).unwrap();
@@ -1169,6 +1246,7 @@ mod tests {
     /// the Library id (an id over 64 letters is cut to 64 there).
     #[test]
     fn a_players_folder_is_found_by_the_library_entrys_manifest_id() {
+        let _env = test_shroudforge_env(None);
         let long = "a".repeat(65);
         let cut = "a".repeat(64);
         let (g, mut view) = sf_hosted_with("own-long", &[&cut]);
@@ -1187,6 +1265,7 @@ mod tests {
     /// refuses, keeps that reason.
     #[test]
     fn a_players_folder_for_the_other_side_or_refused_says_so() {
+        let _env = test_shroudforge_env(None);
         let (g, view) = sf_hosted_with("own-side", &["srv", "bad"]);
         eml_folder(&g.join("mods/srv"), r#"{"id":"srv","name":"S","version":"1.0.0"}"#, Some(r#"{"schemaVersion":1,"enabled":true,"targets":["server"],"launcher":"EML"}"#));
         eml_folder(&g.join("mods/bad"), r#"{"id":"bad","name":"B","version":"1.0.0"}"#, Some(r#"{"schemaVersion":1,"enabled":"yes","launcher":"EML"}"#));
@@ -1203,6 +1282,7 @@ mod tests {
     /// mod.json without a name and a version; the profile has no ShroudForge mods here.
     #[test]
     fn a_players_folder_eml_refuses_is_said_and_not_counted_as_serving() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("own-invalid");
         std::fs::write(g.join("dbghelp.dll"), dll(b"EML_LOG_FILE_PATH")).unwrap();
         let mut view = ProfileView::default();
@@ -1248,6 +1328,7 @@ mod tests {
     /// `paths.mods` = `C:\sfmods` under Proton is in the prefix's drive_c; the old resolver fell back to `<game>/mods`.
     #[test]
     fn placement_and_hosting_resolve_shroudforge_s_mods_folder_alike() {
+        let _env = test_shroudforge_env(None);
         #[cfg(unix)]
         let (t, g) = proton_game("r2-mods", "Enshrouded", &[crate::game::CLIENT_EXE], &[crate::CLIENT_APP_ID]);
         #[cfg(unix)]
@@ -1279,6 +1360,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_server_folder_takes_the_server_app_s_prefix() {
+        let _env = test_shroudforge_env(None);
         let apps = [crate::CLIENT_APP_ID, crate::SERVER_APP_ID];
         let (t, g) = proton_game("r2-server", "EnshroudedServer", &[crate::game::SERVER_EXE], &apps);
         let server_c = t.join("lib/steamapps/compatdata/2278520/pfx/drive_c");
@@ -1301,6 +1383,7 @@ mod tests {
     /// Rerun 2, finding 3: Windows finds the config, `state.json` and `extended.mod.json` whatever their case.
     #[test]
     fn shroudforge_s_files_are_found_without_regard_to_case() {
+        let _env = test_shroudforge_env(None);
         let (g, view) = sf_game("r2-case");
         std::fs::write(g.join("shroudforge/STATE.JSON"), APPLIED).unwrap();
         assert!(hosted(&g, &view), "STATE.JSON in the default folder");
@@ -1321,6 +1404,7 @@ mod tests {
     /// and only the wanted members are kept while it is parsed.
     #[test]
     fn a_state_file_over_the_old_limit_gets_the_adapter_s_answer() {
+        let _env = test_shroudforge_env(None);
         let (g, view) = sf_game("r2-big");
         let mut f = std::io::BufWriter::new(std::fs::File::create(g.join("shroudforge/state.json")).unwrap());
         use std::io::Write;
@@ -1336,6 +1420,7 @@ mod tests {
     /// Rerun 2, finding 9: `enabled: false` ends the adapter's check of a package before `launcher` is read.
     #[test]
     fn a_package_switched_off_is_off_whatever_its_launcher() {
+        let _env = test_shroudforge_env(None);
         let (g, view) = sf_game("r2-short");
         std::fs::create_dir_all(g.join("mods/pack")).unwrap();
         std::fs::write(g.join("mods/pack/extended.mod.json"), br#"{"enabled":false,"launcher":7}"#).unwrap();
@@ -1351,6 +1436,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dot_dot_stops_at_the_game_drive_s_root() {
+        let _env = test_shroudforge_env(None);
         let (t, g) = proton_game("r2-dotdot", "Enshrouded", &[crate::game::CLIENT_EXE], &[crate::CLIENT_APP_ID]);
         // S: is the game folder itself
         std::os::unix::fs::symlink(&g, t.join("lib/steamapps/compatdata/1203620/pfx/dosdevices/s:")).unwrap();
@@ -1397,6 +1483,7 @@ mod tests {
 
     #[test]
     fn notes_say_what_runs() {
+        let _env = test_shroudforge_env(None);
         let g = tmp("notes");
         std::fs::write(g.join("dbghelp.dll"), dll(b"EML_LOG_FILE_PATH")).unwrap();
         let l = find(&g, None);
@@ -1421,6 +1508,153 @@ mod tests {
         crate::util::write_json_atomic(&g.join("mods/c").join(crate::engine_mods::MARKER), &m).unwrap();
         let n = notes(&g, &l, Some(&view));
         assert!(n[0].text.contains("Kiln copied this profile's 3 EML mod(s) into mods/ for it"), "{}", n[0].text);
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    /// `KILN_SHROUDFORGE=1` forces hosted ShroudForge on legacy routes (when plugin + runtime exist and the route is
+    /// not Kiln's interpreter or EML-R); `KILN_SHROUDFORGE=0` switches it off even when the profile or drop-in state
+    /// wants it; any other value is as if unset. Guarded nesting restores cleanly across panics.
+    #[test]
+    fn shroudforge_env_overrides_follow_the_adapter_and_respect_routes() {
+        let _base = test_shroudforge_env(None);
+        let (g, drop_view) = sf_game("sf-env-rules");
+        let empty = ProfileView::default();
+        let mut enabled_sf = ProfileView::default();
+        enabled_sf.mods.push((ModKind::ShroudForge, "sfmod".into(), true));
+        let eml_rt = ProfileView { eml_runtime: vec!["quiver".into()], ..ProfileView::default() };
+        std::fs::write(g.join("shroudforge/state.json"), APPLIED).unwrap();
+
+        assert!(!hosted(&g, &empty), "unset env leaves empty profile unhosted");
+        assert!(hosted(&g, &enabled_sf));
+        assert!(hosted(&g, &eml_rt));
+        assert!(hosted(&g, &drop_view));
+        assert!(!shroudforge_env_off());
+
+        // Exact "1" forces hosting on legacy routes when plugin + runtime exist, but never under interpreter or EML-R.
+        {
+            let _on = test_shroudforge_env(Some("1"));
+            assert!(!shroudforge_env_off());
+            assert!(hosted(&g, &empty), "KILN_SHROUDFORGE=1 hosts even for an empty profile");
+            assert!(find(&g, None).iter().any(|l| l.via == Via::HostedShroudForge), "KILN_SHROUDFORGE=1 hosts without a profile");
+            let interp = crate::sfi_routing::Route::Interpreter(crate::sfi_routing::Runner::Ready);
+            assert!(find_routed(&g, Some(&empty), &interp).is_empty(), "KILN_SHROUDFORGE=1 cannot override Kiln's interpreter");
+            let emlr = crate::sfi_routing::Route::Legacy(crate::sfi_routing::Legacy::EmlR("dbghelp.dll".into()));
+            assert!(find_routed(&g, Some(&empty), &emlr).is_empty(), "KILN_SHROUDFORGE=1 cannot override EML-R");
+
+            // Missing runtime or plugin still prevents hosting; installed runtime satisfies the runtime check too.
+            let rt_path = g.join("kiln/plugins/shroudforge/shroudforge-runtime.dll");
+            std::fs::remove_file(&rt_path).unwrap();
+            assert!(!hosted(&g, &empty), "missing runtime stays unhosted even under KILN_SHROUDFORGE=1");
+            let installed_rt = g.join(crate::shroudforge::RUNTIME_DLL);
+            std::fs::write(&installed_rt, b"x").unwrap();
+            assert!(hosted(&g, &empty), "installed runtime satisfies KILN_SHROUDFORGE=1");
+            std::fs::remove_file(&installed_rt).unwrap();
+            std::fs::write(&rt_path, b"x").unwrap();
+            let plugin_path = g.join("kiln/plugins/kiln-shroudforge.dll");
+            std::fs::remove_file(&plugin_path).unwrap();
+            assert!(!hosted(&g, &empty), "missing plugin stays unhosted even under KILN_SHROUDFORGE=1");
+            std::fs::write(&plugin_path, b"x").unwrap();
+        }
+        assert!(!hosted(&g, &empty), "dropping KILN_SHROUDFORGE=1 guard restores unset state");
+
+        // Exact "0" switches hosted ShroudForge off regardless of profile mods, runtime EML, or drop-in state.
+        {
+            let _off = test_shroudforge_env(Some("0"));
+            assert!(shroudforge_env_off());
+            assert!(!hosted(&g, &empty));
+            assert!(!hosted(&g, &enabled_sf));
+            assert!(!hosted(&g, &eml_rt));
+            assert!(!hosted(&g, &drop_view));
+
+            // Nested guard unwinds cleanly on panic and restores the enclosing "0" override.
+            let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _inner = test_shroudforge_env(Some("1"));
+                assert!(hosted(&g, &empty));
+                panic!("unwind check");
+            }));
+            assert!(panicked.is_err());
+            assert!(shroudforge_env_off() && !hosted(&g, &enabled_sf));
+        }
+        assert!(!shroudforge_env_off() && hosted(&g, &enabled_sf));
+
+        // Only exact "0" and "1" count; any other value behaves as unset (plugin.cpp `n == 1 && env[0] == L'0'/'1'`).
+        for other in ["", "true", "false", "2", "01", " 1", "0 "] {
+            let _other = test_shroudforge_env(Some(other));
+            assert!(!shroudforge_env_off(), "{other:?}");
+            assert!(!hosted(&g, &empty), "{other:?}");
+            assert!(hosted(&g, &enabled_sf), "{other:?}");
+        }
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    /// Real process `KILN_SHROUDFORGE` is still honored in production code (no test guard), while
+    /// `test_shroudforge_env(None)` isolates unit tests even when the runner exports `KILN_SHROUDFORGE=1` or `0`.
+    #[test]
+    fn shroudforge_env_process_var_works_and_test_guard_isolates_ambient_env() {
+        const CHILD: &str = "KILN_TEST_OWN_LOADERS_ENV_CHILD";
+        const CASE: &str = "KILN_TEST_OWN_LOADERS_ENV_CASE";
+        if std::env::var_os(CHILD).is_none() {
+            for case in ["unset", "1", "0", "other"] {
+                let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+                cmd.args([
+                    "own_loaders::tests::shroudforge_env_process_var_works_and_test_guard_isolates_ambient_env",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(CHILD, "1")
+                .env(CASE, case);
+                if case == "unset" {
+                    cmd.env_remove("KILN_SHROUDFORGE");
+                } else {
+                    cmd.env("KILN_SHROUDFORGE", case);
+                }
+                let out = cmd.output().unwrap();
+                assert!(
+                    out.status.success(),
+                    "case={case:?}: {}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            return;
+        }
+
+        let case = std::env::var(CASE).unwrap();
+        let (g, drop_view) = sf_game(&format!("sf-env-child-{case}"));
+        let empty = ProfileView::default();
+        let mut enabled_sf = ProfileView::default();
+        enabled_sf.mods.push((ModKind::ShroudForge, "sfmod".into(), true));
+        std::fs::create_dir_all(g.join("mods/pack")).unwrap();
+        std::fs::write(g.join("mods/pack/extended.mod.json"), br#"{"enabled":false,"launcher":7}"#).unwrap();
+
+        // Without a test guard, production env resolution honors the real process KILN_SHROUDFORGE variable.
+        match case.as_str() {
+            "1" => {
+                assert!(!shroudforge_env_off());
+                assert!(hosted(&g, &empty), "process KILN_SHROUDFORGE=1 forces hosting");
+                assert!(hosted(&g, &drop_view), "process KILN_SHROUDFORGE=1 short-circuits dropins");
+            }
+            "0" => {
+                assert!(shroudforge_env_off());
+                assert!(!hosted(&g, &enabled_sf), "process KILN_SHROUDFORGE=0 disables hosting");
+            }
+            _ => {
+                assert!(!shroudforge_env_off());
+                assert!(!hosted(&g, &empty));
+                assert!(!hosted(&g, &drop_view));
+                assert!(hosted(&g, &enabled_sf));
+            }
+        }
+
+        // With test_shroudforge_env(None), ambient KILN_SHROUDFORGE=1 or 0 cannot pollute isolated test assertions.
+        {
+            let _isolated = test_shroudforge_env(None);
+            assert!(!shroudforge_env_off(), "case={case:?}");
+            assert!(!hosted(&g, &empty), "case={case:?}");
+            assert!(!hosted(&g, &drop_view), "case={case:?}: adapter_hosts_dropins must evaluate");
+            assert!(hosted(&g, &enabled_sf), "case={case:?}");
+        }
         std::fs::remove_dir_all(g).unwrap();
     }
 }
