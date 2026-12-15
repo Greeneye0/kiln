@@ -12,6 +12,8 @@
 #include "transform_fixture.h"
 #include "ecs_harness.h"
 
+#include <barrier>
+
 namespace {
 using namespace kw::ecs;
 using namespace fakeworld;
@@ -329,11 +331,16 @@ void concurrent(const Profile& p, World& w, Reader& reader, bool byte_stores) {
     std::memset(reinterpret_cast<void*>(row6), 1, 48);
     std::atomic<bool> stop{false};
     std::atomic<int> whole{0}, refused{0}, torn{0};
+    // Each stable snapshot copies and verifies the bytes twice. It can legitimately take
+    // longer than the 2 ms between writes on a busy runner. Hold the writer after the
+    // first move until both readers have checked that specific row, then stress as usual.
+    std::barrier pause(3);
+    std::atomic<int> stable{0};
     std::thread writer([&] {
         unsigned n = 0;
         uint8_t value[2][48];
-        std::memset(value[0], 1, 48);
-        std::memset(value[1], 2, 48);
+        std::memset(value[0], 2, 48);
+        std::memset(value[1], 1, 48);
         while (!stop.load(std::memory_order_relaxed)) {
             const uint8_t* v = value[n & 1];
             if (byte_stores) {
@@ -353,13 +360,25 @@ void concurrent(const Profile& p, World& w, Reader& reader, bool byte_stores) {
                 put<uint32_t>(rec + E.entity_generation, 3);
             }
             ++n;
-            if (!byte_stores) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (!byte_stores && n == 1) {
+                pause.arrive_and_wait();
+                pause.arrive_and_wait();
+            } else if (!byte_stores) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
         }
     });
     std::vector<std::thread> readers;
     for (int t = 0; t < 2; ++t)
         readers.emplace_back([&] {
             std::vector<uint8_t> buf(48);
+            if (!byte_stores) {
+                pause.arrive_and_wait();
+                uint32_t req = 0;
+                if (ecs_snapshot(b, kOwner, &chest, H(w, "Inventory"), buf.data(), 48, &req) == KILN_OK &&
+                    req == 48 && all_eq(buf, 2)) ++stable;
+                pause.arrive_and_wait();
+            }
             for (int i = 0; i < 400; ++i) {
                 uint32_t req = 0;
                 const KilnResult rc = ecs_snapshot(b, kOwner, &chest, H(w, "Inventory"), buf.data(), 48, &req);
@@ -377,7 +396,8 @@ void concurrent(const Profile& p, World& w, Reader& reader, bool byte_stores) {
         std::printf("  [%s] adversarial byte-store writer: %s (a read that takes no engine lock)\n", p.id, counts.c_str());
     } else {
         check(torn.load() == 0, "concurrent: never a mixed value (" + counts + ")");
-        check(whole.load() > 0, "concurrent: whole values get through between the writes (" + counts + ")");
+        check(stable.load() == 2, "concurrent: both readers get the new value between writes");
+        check(whole.load() + refused.load() == 800, "concurrent: every attempt accounted for (" + counts + ")");
     }
     std::memset(reinterpret_cast<void*>(row0), 1, 48);
     put<uint32_t>(rec + E.entity_row, 0);
@@ -685,12 +705,12 @@ void availability() {
     own.map_keys = 0x28; own.entity_id = 0x10; own.entity_layout = 0x18; own.entity_chunk = 0x20; own.entity_row = 0x30;
     own.layout_offsets = 0x84; own.layout_strides = 0xA84;
     // world.storage of the builds where it moved: the world's program table grew by 0x1c00 in game svn 1313305, server
-    // 27054986 and client 27054636, and client updates 27063612, 27093864 and 27234833 and server updates 27094742 and
-    // 27235125 kept it (sigdb_check.py on those exes: world.storage 0xe195c0)
+    // 27054986 and client 27054636. The later builds listed below retain that value (world.storage in each build record).
     const std::pair<const char*, int64_t> moved[] = {{"enshrouded-server-27054986", 0xE195C0}, {"enshrouded-client-27054636", 0xE195C0},
                                                      {"enshrouded-client-27063612", 0xE195C0}, {"enshrouded-server-27094742", 0xE195C0},
                                                      {"enshrouded-client-27093864", 0xE195C0}, {"enshrouded-server-27235125", 0xE195C0},
-                                                     {"enshrouded-client-27234833", 0xE195C0}};
+                                                     {"enshrouded-client-27234833", 0xE195C0}, {"enshrouded-server-27410843", 0xE195C0},
+                                                     {"enshrouded-client-27410447", 0xE195C0}};
     for (const auto& p : generated::kProfiles) {
         OwnResolution mine = own;
         bool differs = false;
