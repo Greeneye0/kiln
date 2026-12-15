@@ -549,7 +549,16 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 copy[^1] = JsonValue.Create(swap);
                 return copy;
             }
-            case "list": case "inventoryWalk":
+            case "inventoryWalk":
+            {
+                // The full list is read back, but SampleEdits submits only the changed stack leaf.
+                if (v is not JsonArray { Count: > 0 } a || a[0] is not JsonObject first ||
+                    Leaf(first, "count.max") is not JsonValue limit || !limit.TryGetValue<long>(out var max)) return null;
+                var copy = (JsonArray)a.DeepClone();
+                SetLeaf(copy[0]!.AsObject(), "count.max", JsonValue.Create(max + 1));
+                return copy;
+            }
+            case "list":
             {
                 if (v is not JsonArray a || a.Count == 0) return null;
                 var copy = (JsonArray)a.DeepClone();
@@ -856,6 +865,23 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         return o;
     }
 
+    // Live drop tables keep their stacks. Even a replacement with the same items in the same order is refused.
+    // Use the public indexed field for both the list round trip and each leaf, including a lower chance retry.
+    private static JsonArray SampleEdits(string registry, string id, string field, JsonNode whole, JsonNode probe)
+    {
+        if (registry == "drops")
+        {
+            if (field == "entries")
+                return new JsonArray(Edit(registry, id, "entries[0].count.max", Leaf(probe[0]!.AsObject(), "count.max")!));
+            return new JsonArray(Edit(registry, id, field.Replace("[]", "[0]"), probe));
+        }
+        var index = field.IndexOf("[].", StringComparison.Ordinal);
+        if (index < 0) return new JsonArray(Edit(registry, id, field, probe));
+        var copy = (JsonArray)whole.DeepClone();
+        SetLeaf(copy[0]!.AsObject(), field[(index + 3)..], probe);
+        return new JsonArray(Edit(registry, id, field[..index], copy));
+    }
+
     /// <summary>One sample of a field: the first entry that reads (and, for a writable field, takes a probe).</summary>
     private JsonObject? SampleOf(string registry, string field, JsonObject row, List<string> paths, string backend,
                                  List<(Probed E, string Id)> entries, JsonObject rows, JsonObject idTables, string mode = "",
@@ -952,26 +978,12 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; } // another entry may take one
             // a fractional kind's round trip and a whole kind's refusal need a fraction (review of R3c: a whole probe is no evidence)
             if ((mode is "float" or "scaledFloat" || mode.EndsWith("-refusal", StringComparison.Ordinal)) && IsWhole(probe)) { Skip("a whole probe (no fractional evidence)"); continue; }
-            JsonNode op = probe;
-            if (element)
-            {
-                var copy = (JsonArray)whole!.DeepClone();
-                SetLeaf((JsonObject)copy[0]!, leafName, probe);
-                op = copy;
-            }
-            var (ok, refusal, exactRefusal) = Change(registry, id, element ? list : field, op, out var handle);
+            var (ok, refusal, exactRefusal) = Change(SampleEdits(registry, id, field, whole!, probe), out var handle);
             // a float at the top of its range (a chance of 1.0): the parse refuses 1.25 x, sometimes without a reason text
             if (!ok && mode.Length == 0 && !IsDisagreement(refusal) && LowerProbe(read, row) is { } lower && !JsonNode.DeepEquals(lower, read))
             {
                 probe = lower;  // the same entry with 0.75 x
-                op = probe;
-                if (element)
-                {
-                    var copy = (JsonArray)whole!.DeepClone();
-                    SetLeaf((JsonObject)copy[0]!, leafName, probe);
-                    op = copy;
-                }
-                (ok, refusal, exactRefusal) = Change(registry, id, element ? list : field, op, out handle);
+                (ok, refusal, exactRefusal) = Change(SampleEdits(registry, id, field, whole!, probe), out handle);
             }
             // registry-followups 4: a save check refused the probe (a levels.min raised narrows the item's level range): the other
             // way on the same entry; an entry that cannot go that way is skipped without counting as a failed try (it says
@@ -981,14 +993,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 if (SaveCheckProbe(read, row, refusal) is { } other && !JsonNode.DeepEquals(other, read))
                 {
                     probe = other;
-                    op = probe;
-                    if (element)
-                    {
-                        var copy = (JsonArray)whole!.DeepClone();
-                        SetLeaf((JsonObject)copy[0]!, leafName, probe);
-                        op = copy;
-                    }
-                    (ok, refusal, exactRefusal) = Change(registry, id, element ? list : field, op, out handle);
+                    (ok, refusal, exactRefusal) = Change(SampleEdits(registry, id, field, whole!, probe), out handle);
                 }
                 if (!ok && IsSaveCheck(refusal)) { Skip("a save check refused the probe"); continue; }
             }
