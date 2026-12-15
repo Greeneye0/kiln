@@ -118,7 +118,7 @@ internal static partial class HudPanels
         int running;
         lock (Gate)
         {
-            closed = _editor?.Owner == owner;
+            closed = _editor is { Owner: not null } e && e.Owner == owner;
             if (closed) Close();
             running = RunningPreviews.GetValueOrDefault(owner);
         }
@@ -131,7 +131,7 @@ internal static partial class HudPanels
         lock (Gate)
         {
             foreach (var panel in Entries.Values.Where(p => p.Owner == owner).ToArray()) RemoveLocked(panel);
-            if (_editor?.Owner == owner) Close();
+            if (_editor is { Owner: not null } e && e.Owner == owner) Close();
         }
     }
 
@@ -154,13 +154,36 @@ internal static partial class HudPanels
         return lease;
     }
 
-    internal static bool Active(HudArrangement lease)
+    /// <summary>Kiln's own HUD editor's lease (the HUD page and the arrange mode): the same exclusive lease as
+    /// <see cref="Begin"/> gives a mod, held by Kiln itself (no mod, so nothing unloads it; the editor's screen ends it).
+    /// Null while another editor has it or the HUD cannot be arranged here. Render or window thread.</summary>
+    internal static HudArrangement? BeginForKiln()
     {
-        lock (Gate) return lease == _editor && lease.Owner is { Alive: true, Unloading: false };
+        if (!Available) return null;
+        HudArrangement lease;
+        lock (Gate)
+        {
+            if (_editor != null) return null;
+            lease = _editor = new(null);
+        }
+        UiEngine.Recount();
+        GameHudParts.Want();
+        return lease;
     }
 
+    /// <summary>The lease is Kiln's own (not a mod's): the HUD page and the arrange mode may start only without one.</summary>
+    internal static bool ArrangingByKiln { get { lock (Gate) return _editor is { Owner: null }; } }
+
+    internal static bool Active(HudArrangement lease)
+    {
+        lock (Gate) return lease == _editor && Live(lease);
+    }
+
+    // a mod's lease lives while its mod does; Kiln's own has no mod to end it
+    private static bool Live(HudArrangement lease) => lease.Owner is null || lease.Owner is { Alive: true, Unloading: false };
+
     private static bool CanEdit(HudArrangement lease) =>
-        lease == _editor && lease.Owner == UiModCalls.Caller && lease.Owner is { Alive: true, Unloading: false };
+        lease == _editor && (lease.Owner is null || (lease.Owner == UiModCalls.Caller && Live(lease)));
 
     private static HudPanelLayout? Override(HudPanel panel) =>
         Changes.TryGetValue(panel, out var value) ? value : panel.Saved;
@@ -298,7 +321,7 @@ internal static partial class HudPanels
             var owner = p.Owner!;
             lock (Gate)
             {
-                if (!p.Live || p.PreviewFor == null || p.PreviewFor != _editor || !_editor.Owner.Alive || _editor.Owner.Unloading) continue;
+                if (!p.Live || p.PreviewFor == null || p.PreviewFor != _editor || !Live(_editor)) continue;
                 RunningPreviews[owner] = RunningPreviews.GetValueOrDefault(owner) + 1;
             }
             var depth = ui.LookDepth;

@@ -48,7 +48,7 @@ public sealed class SectionTests
         Assert.Equal(ShellSection.Conflicts, n.Section);
         // a mod's section goes after Conflicts; Commands keeps its place and its listing
         n.SetModSections([(ShellSection)ShellNav.Count], []);
-        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Hud, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
             (ShellSection)ShellNav.Count, ShellSection.Tools], n.Order);
         Assert.True(n.IsListed(ShellSection.Commands));
         n.SetModSections([], [(ShellSection)ShellNav.Count]);

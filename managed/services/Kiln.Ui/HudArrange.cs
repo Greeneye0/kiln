@@ -1,0 +1,682 @@
+// SPDX-License-Identifier: MIT
+// The arrange mode of Kiln's own HUD editor: a Kiln screen over the play view with no dimming and the pointer, holding the
+// exclusive HudArrangement lease for its whole life (HudPanels.BeginForKiln). It draws an outline and a small label over every
+// entry that has a rectangle (the game's HUD parts, mods' panels, the shared line boxes), the selected one in gold, hidden ones
+// dashed and dimmed; a panel at the side lists every entry (those without a rectangle greyed with the reason), shows the
+// selection's numbers with steppers, the hide and snap switches and Apply, Cancel, Reset. Mouse: click picks the smallest
+// rectangle under the pointer, a drag moves with the grab offset (snapping to the display's edges and centre lines and to other
+// entries, Alt bypasses), the wheel over the selection scales by 0.05. Keyboard: arrows nudge 1 (Shift 10), + and - scale, H hide,
+// R reset, Tab cycles, Enter applies, Esc closes (asking first with unsaved changes). Controller: D-pad or LB / RB pick, the left
+// stick moves, the triggers scale, A applies, B backs out, X hides, Y resets the selection, View resets all, Menu toggles snap.
+// Nothing is saved until Apply; Cancel, closing and the game unloading drop the draft (the lease does). While it is open Kiln has
+// the mouse and keyboard, so the player cannot act in the world with them. The model (selection, hit test, drag, snap, nudge,
+// scale, dirty) is HudEditorModel.cs and HudArrangeController.cs; this file reads the devices and draws. Render thread, apart
+// from Open (any thread) and the wheel and key listener (the window thread).
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+namespace Kiln;
+
+/// <summary>What <see cref="HudArrange.Open"/> did.</summary>
+internal enum HudOpenResult
+{
+    /// <summary>The arrange mode is open (the lease is Kiln's).</summary>
+    Opened = 0,
+    /// <summary>It was open already.</summary>
+    AlreadyOpen = 1,
+    /// <summary>The HUD cannot be arranged here (a server, no overlay).</summary>
+    Unavailable = 2,
+    /// <summary>A mod's HUD editor holds the lease.</summary>
+    Busy = 3,
+    /// <summary>The game is not at the play view (the pause menu, the inventory ...): there is no HUD to arrange over.</summary>
+    NotInPlay = 4,
+    /// <summary>No world is played.</summary>
+    NoWorld = 5,
+}
+
+/// <summary>The arrange mode.</summary>
+internal static class HudArrange
+{
+    /// <summary>The key binding that opens it during play ("Arrange the HUD", unbound until the player gives it a key).</summary>
+    internal const string KeyId = "kiln.hud";
+
+    private static UiScreen? _screen;
+    private static Session? _session;
+    private static readonly object Lock = new();
+
+    /// <summary>Tests and the UI preview: what the game's screen is, whether a world is played, and the lease to hold.</summary>
+    internal static Func<ScreenKind> ScreenNow = static () => Ui.Screens.Current.Kind;
+    internal static Func<bool> InWorld = static () => Client.InGame;
+    internal static Func<IHudLease?> BeginLease = static () => KilnLease.Begin();
+    internal static Func<HudPageData> ReadNow = static () => PageHud.Read();
+    internal static Func<bool> HudAvailable = static () => Hud.Available;
+
+    /// <summary>The UI preview: draws a stand-in for the game's HUD under the outlines (the preview has no game).</summary>
+    internal static Action<UiDraw>? Underlay;
+
+    /// <summary>The arrange mode is open.</summary>
+    internal static bool IsOpen => _session is not null;
+
+    /// <summary>The key's name as the Keys page shows it, or empty when it has none.</summary>
+    internal static string KeyName() => KeyBindings.Find(KeyId) is { } b && !b.Key.IsNone ? b.Key.ToString() : "";
+
+    /// <summary>Registers the key binding "Arrange the HUD" as Kiln's own (Kiln.Ui starting; unbound by default, like Kiln's
+    /// other actions but the menu's own key).</summary>
+    internal static void RegisterKey() =>
+        KeyBindings.Register(KeyId, "None", OpenFromKey, KilnText.T("hudarrange.key"));
+
+    /// <summary>The key's press: opens the arrange mode, or says in a notice why not. A press while it is open asks to leave it as
+    /// Esc does.</summary>
+    internal static void OpenFromKey()
+    {
+        if (_session is { } s)
+        {
+            s.RequestBack();
+            return;
+        }
+        var r = Open();
+        if (r != HudOpenResult.Opened) UiEngine.AddToast(Words(r), ToastKind.Warning, 5);
+    }
+
+    /// <summary>What a refusal says, in the player's language.</summary>
+    internal static string Words(HudOpenResult r) => r switch
+    {
+        HudOpenResult.Busy => KilnText.T("hudarrange.refused.busy"),
+        HudOpenResult.NotInPlay => KilnText.T("hudarrange.refused.not_in_play"),
+        HudOpenResult.NoWorld => KilnText.T("hudarrange.refused.no_world"),
+        HudOpenResult.AlreadyOpen => KilnText.T("hudarrange.refused.open"),
+        _ => KilnText.T("hudarrange.refused.unavailable"),
+    };
+
+    /// <summary>Opens the arrange mode over the play view when the game shows it: takes Kiln's lease, then opens the screen. The
+    /// refusals say why (another editor holds the lease, the game shows a menu, no world, no overlay). Any thread.</summary>
+    internal static HudOpenResult Open()
+    {
+        lock (Lock)
+        {
+            if (_session is not null) return HudOpenResult.AlreadyOpen;
+            if (!HudAvailable()) return HudOpenResult.Unavailable;
+            if (!InWorld()) return HudOpenResult.NoWorld;
+            if (ScreenNow() != ScreenKind.InGame) return HudOpenResult.NotInPlay;
+            var lease = BeginLease();
+            if (lease is null) return Hud.IsArranging ? HudOpenResult.Busy : HudOpenResult.Unavailable;
+            var session = new Session(lease);
+            _session = session;
+            EnsureScreen();
+            _screen!.Open();
+            if (!_screen.IsOpen)  // the overlay does not draw
+            {
+                session.End();
+                _session = null;
+                return HudOpenResult.Unavailable;
+            }
+            return HudOpenResult.Opened;
+        }
+    }
+
+    // The screen is made once and reused: its words and look do not change. Kiln's own, so not the mod whose tick or key
+    // happened to start it.
+    private static void EnsureScreen()
+    {
+        if (_screen is not null) return;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            _screen = Ui.Screen(KilnText.T("hudarrange.title") + "###kiln.hudarrange", Draw, new UiScreenOptions
+            {
+                Width = Session.PanelWidth,
+                Height = Session.PanelHeight,
+                DimBackground = false,
+                CloseOnEscape = false,
+                CloseButton = false,
+                RememberPlacement = true,
+                PlacementId = "kiln-hud-arrange-2",  // the first panel was larger: its remembered place is not this one's
+                Position = (0.89f, 0.7f),  // right edge, low: clear of the quest tracker's usual place
+            });
+            _screen.HostsConfirm = true;
+            _screen.Closed += OnClosed;
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    private static void OnClosed()
+    {
+        Session? s;
+        lock (Lock)
+        {
+            s = _session;
+            _session = null;
+        }
+        s?.End();
+    }
+
+    private static void Draw(UiDraw ui)
+    {
+        var s = _session;
+        if (s is null)
+        {
+            ui.CloseScreen();
+            return;
+        }
+        try
+        {
+            s.Frame(ui);
+        }
+        catch (Exception e)
+        {
+            UiEngine.Log(LogLevel.Error, "the HUD arrange mode failed and closed (its draft is dropped): " + e);
+            ui.CloseScreen();
+        }
+    }
+
+    /// <summary>Tests: closes it as the screen's own close does.</summary>
+    internal static void CloseForTests()
+    {
+        _screen?.Close();
+        lock (Lock) _session = null;
+    }
+
+    /// <summary>The controller's brain of the open arrange mode (tests and the preview read it), or null.</summary>
+    internal static HudArrangeController? Controller => _session?.Controller;
+
+    // ---- one opening ----
+
+    private sealed class Session
+    {
+        internal const float PanelWidth = 420, PanelHeight = 900;
+
+        private readonly IHudLease _lease;
+        private readonly UiKit _kit = new();
+        private readonly UiScrollList _list = new();
+        private readonly KeyListener? _listener;
+        private int _wheel, _scaleKeys;  // the window thread's notches and + / - presses, taken each frame
+        private UiRect _panel;  // the panel's rectangle as of the last frame: a press inside it is the panel's
+        private bool _heldPrev, _firstFrame = true, _backAsked, _asking, _inline, _ended;
+        private PadButtons _padPrev;
+        private readonly HudAccumulator _ax = new(), _ay = new(), _scale = new();
+        private string? _dockedFor;
+        private UiHint[][]? _hints;
+        private bool _hintsPad;
+        private int _hintsGeneration = -1;
+
+        public Session(IHudLease lease)
+        {
+            _lease = lease;
+            Controller = new HudArrangeController(lease);
+            // the wheel and + / - come as presses on the window thread (the wheel's notches are 0x100 up, 0x101 down)
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;
+            try { _listener = KeyInput.Listen(OnKey, KeyListenFlags.Mouse); }
+            finally { ModContext.CurrentMod = outer; }
+        }
+
+        public HudArrangeController Controller { get; }
+
+        private bool OnKey(KeyPress p)
+        {
+            if (!p.Down || !p.Captured || p.TextInput) return false;
+            switch (p.VirtualKey)
+            {
+                case 0x100: Interlocked.Increment(ref _wheel); break;
+                case 0x101: Interlocked.Decrement(ref _wheel); break;
+                case 0xBB or 0x6B: Interlocked.Increment(ref _scaleKeys); break;  // + and the numpad's
+                case 0xBD or 0x6D: Interlocked.Decrement(ref _scaleKeys); break;  // - and the numpad's
+            }
+            return false;
+        }
+
+        /// <summary>The key pressed again, or Esc: leave, asking first when something is unsaved.</summary>
+        public void RequestBack() => Volatile.Write(ref _backAsked, true);
+
+        /// <summary>The screen closed (Apply, Cancel, discard, the game unloading): the draft goes unless it was applied, and the
+        /// lease is let go.</summary>
+        public void End()
+        {
+            if (_ended) return;
+            _ended = true;
+            if (Controller.Active) Controller.Cancel();
+            _listener?.Dispose();
+        }
+
+        // ---- a frame ----
+
+        public void Frame(UiDraw ui)
+        {
+            var k = _kit.Begin(ui);
+            if (!InWorld())  // the world went (a disconnect, the host stopped): nothing to arrange, the draft goes
+            {
+                ui.CloseScreen();
+                return;
+            }
+            var data = ReadNow();
+            if (_lease is KilnLease own) own.Use(Hud.Panels);
+            var screen = new UiRect(0, 0, ui.Width, ui.Height);
+            Controller.Refresh(data.Entries, screen);
+            if (!Controller.Active)
+            {
+                UiEngine.AddToast(KilnText.T("hudarrange.lost"), ToastKind.Warning, 5);
+                ui.CloseScreen();
+                return;
+            }
+            var pad = PadInput.Available ? PadInput.Read() : default;
+            var dt = Math.Clamp(ui.DeltaSeconds, 0f, 0.1f);
+            if (_firstFrame)
+            {
+                _firstFrame = false;
+                _heldPrev = ui.ButtonHeld(UiMouseButton.Left);  // the press that opened this is not ours
+                _padPrev = pad.Buttons;
+                Interlocked.Exchange(ref _wheel, 0);
+                Interlocked.Exchange(ref _scaleKeys, 0);
+            }
+            else if (!_asking) Input(ui, k, pad, dt);
+            else
+            {
+                Interlocked.Exchange(ref _wheel, 0);
+                Interlocked.Exchange(ref _scaleKeys, 0);
+            }
+            _padPrev = pad.Buttons;
+            DrawOverlay(ui, k);
+            DrawPanel(ui, k, data.Inputs);
+            var (rx, ry, rw, rh) = ui.WindowRect;
+            _panel = new UiRect(rx, ry, rw, rh);
+            Dock(ui);
+        }
+
+        // ---- input ----
+
+        private void Input(UiDraw ui, UiKit k, PadState pad, float dt)
+        {
+            var c = Controller;
+            var mods = ui.HeldMods;
+            var shift = (mods & KeyMods.Shift) != 0;
+            var alt = (mods & KeyMods.Alt) != 0;
+            var heldPad = pad.Buttons;
+            var pressed = heldPad & ~_padPrev;
+
+            // the pointer: a press outside the panel picks and starts a drag; the drag follows the pointer; a release ends it
+            var held = ui.ButtonHeld(UiMouseButton.Left);
+            var pointer = ui.Pointer;
+            var inPanel = pointer is { } pp && Inside(_panel, pp.X, pp.Y);
+            if (held && !_heldPrev && pointer is { } down && !inPanel) c.PointerDown(down.X, down.Y);
+            if (c.Dragging)
+            {
+                if (held && pointer is { } now) c.PointerMove(now.X, now.Y, alt);
+                else c.PointerUp();
+            }
+            _heldPrev = held;
+
+            // the wheel over the selection, a + or - key, the triggers
+            var wheel = Interlocked.Exchange(ref _wheel, 0);
+            if (wheel != 0 && pointer is { } wp && !inPanel && c.SelectedEntry is { HasRect: true } sel && Inside(sel.Rect, wp.X, wp.Y)) Steps(c, wheel);
+            var keys = Interlocked.Exchange(ref _scaleKeys, 0);
+            if (keys != 0) Steps(c, keys);
+            if (pad.Connected)
+            {
+                var whole = _scale.Add(HudPadMotion.Triggers(pad.LeftTrigger, pad.RightTrigger, dt));
+                if (whole != 0) Steps(c, whole);
+            }
+
+            // keys: arrows nudge (the panel's own widgets never see them), Tab picks, H hides, R resets, Enter applies, Esc leaves
+            int sx = 0, sy = 0;
+            if (ui.KeyPressed(UiKey.Left, repeat: true, claim: true)) sx--;
+            if (ui.KeyPressed(UiKey.Right, repeat: true, claim: true)) sx++;
+            if (ui.KeyPressed(UiKey.Up, repeat: true, claim: true)) sy--;
+            if (ui.KeyPressed(UiKey.Down, repeat: true, claim: true)) sy++;
+            if (sx != 0 || sy != 0) c.Nudge(sx, sy, shift);
+            if (ui.KeyPressed(UiKey.Tab, repeat: true, claim: true)) c.Cycle(shift ? -1 : 1);
+            if (ui.KeyPressed(UiKey.H, claim: true)) c.ToggleHidden();
+            if (ui.KeyPressed(UiKey.R, claim: true)) c.ResetSelected();
+            var enter = ui.KeyPressed(UiKey.Enter, claim: true);
+            var back = ui.KeyPressed(UiKey.Escape) | Volatile.Read(ref _backAsked);
+            Volatile.Write(ref _backAsked, false);
+
+            // the controller: D-pad or shoulder buttons pick, the left stick moves, face buttons act
+            if (pad.Connected)
+            {
+                // claimed, so Kiln's own navigation of the panel does not also move its focus
+                ui.KeyPressed(UiKey.GamepadDpadUp, claim: true);
+                ui.KeyPressed(UiKey.GamepadDpadDown, claim: true);
+                ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true);
+                ui.KeyPressed(UiKey.GamepadDpadRight, claim: true);
+                if ((pressed & (PadButtons.Up | PadButtons.Left | PadButtons.LB)) != 0) c.Cycle(-1);
+                if ((pressed & (PadButtons.Down | PadButtons.Right | PadButtons.RB)) != 0) c.Cycle(1);
+                if ((pressed & PadButtons.X) != 0) c.ToggleHidden();
+                if ((pressed & PadButtons.Y) != 0) c.ResetSelected();
+                if ((pressed & PadButtons.Back) != 0) c.ResetAll();
+                if ((pressed & PadButtons.Start) != 0) c.Snap = !c.Snap;
+                enter |= (pressed & PadButtons.A) != 0;
+                back |= (pressed & PadButtons.B) != 0;
+                var (mx, my) = HudPadMotion.Stick(pad.LeftStick.X, pad.LeftStick.Y, dt, ui.Height);
+                int px = _ax.Add(mx), py = _ay.Add(my);
+                if ((px != 0 || py != 0) && c.SelectedEntry is { HasRect: true } e) c.MoveSelectionTo(e.Rect.X + px, e.Rect.Y + py);
+            }
+            if (enter) Apply(ui);
+            else if (back) Leave(ui);
+        }
+
+        // all the notches at once: the entry is as this frame shows it, so one step n times would ask the same scale n times
+        private static void Steps(HudArrangeController c, int steps) => c.ScaleSteps(steps);
+
+        private static bool Inside(UiRect r, float x, float y) => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height;
+
+        // Enter, A, Apply: saved, and the mode ends
+        private void Apply(UiDraw ui)
+        {
+            if (Controller.Apply())
+            {
+                UiGameLook.PlaySound(UiSound.Open);
+                ui.CloseScreen();
+            }
+            else
+            {
+                UiEngine.AddToast(KilnText.T("hudarrange.apply_failed"), ToastKind.Warning, 5);
+                ui.CloseScreen();
+            }
+        }
+
+        // Esc, B, Cancel: nothing unsaved closes at once, else Kiln's confirmation asks (or, where it cannot, the panel does)
+        private void Leave(UiDraw ui)
+        {
+            if (Controller.Back() == HudExit.Close)
+            {
+                UiGameLook.PlaySound(UiSound.Back);
+                ui.CloseScreen();
+                return;
+            }
+            var req = ConfirmPanel.Ask(Question(), discard =>
+            {
+                _asking = false;
+                if (discard) _discard = true;
+            });
+            if (req is not null) _asking = true;
+            else _inline = true;  // no surface to ask in: the panel's own question
+        }
+
+        private bool _discard;
+
+        private static ConfirmQuestion Question() => new(KilnText.T("hudarrange.discard.title"), KilnText.T("hudarrange.discard.body"),
+            KilnText.T("hudarrange.discard.keep"), KilnText.T("hudarrange.discard.act"), ConfirmTone.Destructive);
+
+        // ---- drawing over the HUD ----
+
+        private void DrawOverlay(UiDraw ui, UiKit k)
+        {
+            var c = Controller;
+            if (_discard)
+            {
+                _discard = false;
+                ui.CloseScreen();
+                return;
+            }
+            Underlay?.Invoke(ui);
+            var pointer = ui.Pointer;
+            var under = pointer is { } p && !Inside(_panel, p.X, p.Y) ? HudGeometry.Pick(c.Entries, p.X, p.Y) : null;
+            var s = Math.Max(1f, ui.Height / 1080f);
+            foreach (var e in c.Entries)
+            {
+                if (!e.HasRect) continue;
+                var selected = e.Key == c.Selected;
+                var hidden = e.Layout.Hidden;
+                var changed = c.Draft.IsChanged(e);
+                var token = selected ? UiToken.Gold : under is not null && under.Key == e.Key ? UiToken.CaptionGold : hidden ? UiToken.Muted : UiToken.Ink;
+                var alpha = selected ? 1f : hidden ? 0.75f : under is not null && under.Key == e.Key ? 0.95f : 0.6f;
+                var col = k.TokenColor(token, alpha);
+                var r = e.Rect;
+                if (selected) ui.DrawRect(UiLayer.Background, r.X, r.Y, r.X + r.Width, r.Y + r.Height, k.TokenColor(UiToken.Gold, 0.12f));
+                var thick = (selected ? 3f : 1.5f) * s;
+                if (hidden) Dashed(ui, r, col, thick, 8 * s);
+                else ui.DrawRect(UiLayer.Background, r.X, r.Y, r.X + r.Width, r.Y + r.Height, col, 0, thick);
+                Label(ui, k, e, selected, changed, hidden, s);
+            }
+            if (c.Guides is { } g)
+            {
+                var gold = k.TokenColor(UiToken.Ember, 0.95f);
+                if (g.GuideX is { } gx) ui.DrawRect(UiLayer.Background, gx - 0.5f * s, 0, gx + 0.5f * s, ui.Height, gold);
+                if (g.GuideY is { } gy) ui.DrawRect(UiLayer.Background, 0, gy - 0.5f * s, ui.Width, gy + 0.5f * s, gold);
+            }
+        }
+
+        // an outline made of dashes (a hidden entry: it is not drawn in play)
+        private static void Dashed(UiDraw ui, UiRect r, Color col, float thick, float dash)
+        {
+            float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height;
+            for (var x = x0; x < x1; x += dash * 2)
+            {
+                var e = Math.Min(x + dash, x1);
+                ui.DrawRect(UiLayer.Background, x, y0, e, y0 + thick, col);
+                ui.DrawRect(UiLayer.Background, x, y1 - thick, e, y1, col);
+            }
+            for (var y = y0; y < y1; y += dash * 2)
+            {
+                var e = Math.Min(y + dash, y1);
+                ui.DrawRect(UiLayer.Background, x0, y, x0 + thick, e, col);
+                ui.DrawRect(UiLayer.Background, x1 - thick, y, x1, e, col);
+            }
+        }
+
+        // the small label on an outline: the name and, for the selection or a changed entry, a mark; on a plate so it reads on any
+        // HUD; above the rectangle, or inside it at the top of the screen
+        private static void Label(UiDraw ui, UiKit k, HudEntry e, bool selected, bool changed, bool hidden, float s)
+        {
+            var text = HudNames.Label(e) + (changed ? " *" : "") + (hidden ? " " + KilnText.T("hudarrange.label_hidden") : "");
+            var size = (selected ? 17f : 15f) * s;
+            var (tw, th) = ui.MeasureText(text, size);
+            var padX = 5 * s;
+            var padY = 2 * s;
+            var x = e.Rect.X;
+            var y = e.Rect.Y - th - 2 * padY;
+            if (y < 0) y = e.Rect.Y + 1;
+            x = Math.Clamp(x, 0, Math.Max(0, ui.Width - tw - 2 * padX));
+            ui.DrawRect(UiLayer.Background, x, y, x + tw + 2 * padX, y + th + 2 * padY, k.TokenColor(UiToken.Panel, 0.9f));
+            ui.DrawRect(UiLayer.Background, x, y, x + tw + 2 * padX, y + th + 2 * padY, k.TokenColor(selected ? UiToken.Gold : UiToken.Edge, selected ? 1f : 0.8f), 0, Math.Max(1, s));
+            ui.DrawText(UiLayer.Background, x + padX, y + padY, text, k.TokenColor(selected ? UiToken.Gold : hidden ? UiToken.Sub : UiToken.Ink), size);
+        }
+
+        // The panel never covers the selection: when it does after the selection changed or a drag ended, it steps to the other side.
+        private void Dock(UiDraw ui)
+        {
+            var c = Controller;
+            if (c.Dragging) return;
+            var key = c.Selected + (c.SelectedEntry is { } e ? $"@{e.Rect.X:0}" : "");
+            if (key == _dockedFor || _screen is null) return;
+            _dockedFor = key;
+            if (c.SelectedEntry is not { HasRect: true } sel) return;
+            if (HudDock.Avoid(_panel, sel.Rect, c.Screen) is { } to)
+                _screen.MoveTo(to.X / Math.Max(1, ui.Width), to.Y / Math.Max(1, ui.Height), 0, 0);
+        }
+
+        // ---- the panel ----
+
+        private void DrawPanel(UiDraw ui, UiKit k, HudInputs inputs)
+        {
+            var c = Controller;
+            var area = k.ContentArea;
+            float x0 = area.X, x1 = area.X + area.Width;
+            var hintH = k.U(144);
+            var y = area.Y;
+            var bottom = area.Y + area.Height - hintH;
+
+            // the buttons: Apply and Cancel, then Reset selected and Reset all
+            var big = k.ButtonHeight();
+            var small = k.ButtonHeight(compact: true);
+            var row2 = bottom - small;
+            var row1 = row2 - k.U(10) - big;
+            var details = row1 - k.U(14);
+
+            // the list of entries, above the numbers
+            var detailH = k.U(320);
+            var listBottom = details - detailH;
+            DrawList(ui, k, x0, y, x1, listBottom);
+            DrawDetails(ui, k, x0, listBottom + k.U(8), x1, details);
+
+            var enabled = !_inline;
+            var apply = KilnText.T("hudarrange.apply");
+            var cancel = KilnText.T("hudarrange.cancel");
+            var (aw, _) = k.ButtonSize(apply);
+            if (k.ButtonAt(x0, row1, apply + "##kiln.hudarrange.apply", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !enabled || _asking }) && !_asking) Apply(ui);
+            if (k.ButtonAt(x0 + aw + k.U(12), row1, cancel + "##kiln.hudarrange.cancel", UiButtonKind.Secondary, new UiWidgetOptions { Disabled = !enabled || _asking }) && !_asking)
+                Leave(ui);
+            var resetSel = KilnText.T("hudarrange.reset_selected");
+            var resetAll = KilnText.T("hudarrange.reset_all");
+            var (rsw, _) = k.ButtonSize(resetSel, compact: true);
+            if (k.ButtonAt(x0, row2, resetSel + "##kiln.hudarrange.resetsel", UiButtonKind.Secondary,
+                    new UiWidgetOptions { Compact = true, Disabled = c.SelectedEntry is not { Editable: true } || _inline || _asking }))
+                c.ResetSelected();
+            if (k.ButtonAt(x0 + rsw + k.U(12), row2, resetAll + "##kiln.hudarrange.resetall", UiButtonKind.Secondary,
+                    new UiWidgetOptions { Compact = true, Disabled = _inline || _asking }))
+                c.ResetAll();
+
+            DrawFoot(ui, k, new UiRect(x0, bottom + k.U(2), x1 - x0, hintH - k.U(2)));
+            if (_inline) DrawInline(ui, k, new UiRect(x0, details - detailH, x1 - x0, detailH + k.U(14) + big + small));
+        }
+
+        // The list: a caption for each group, each entry with its state or the reason it has no rectangle (greyed).
+        private void DrawList(UiDraw ui, UiKit k, float x0, float y, float x1, float bottom)
+        {
+            var c = Controller;
+            var groups = HudList.Groups(c.Entries);
+            var rows = new List<(HudGroup? Group, HudEntry? Entry)>();
+            var captions = new List<int>();
+            foreach (var g in groups)
+            {
+                captions.Add(rows.Count);
+                rows.Add((g, null));
+                foreach (var e in g.Entries) rows.Add((null, e));
+            }
+            _list.SetCaptions(captions);
+            _list.Selected = rows.FindIndex(r => r.Entry is { } e && e.Key == c.Selected);
+            k.At(x0, y);
+            if (!ui.BeginChild("##kiln.hudarrange.rows", x1 - x0, Math.Max(k.U(60), bottom - y), UiChildFlags.NavFlattened,
+                    UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
+            {
+                ui.EndChild();
+                return;
+            }
+            if (rows.Count > 0 && _list.Begin(ui, "kiln.hudarrange.list", rows.Count, 66))
+            {
+                foreach (var i in _list.Visible)
+                {
+                    if ((uint)i >= (uint)rows.Count) break;
+                    var (group, entry) = rows[i];
+                    if (group is not null)
+                    {
+                        ui.ListCaption(HudNames.Of(group), group.Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+                        continue;
+                    }
+                    var e = entry!;
+                    var content = PageHud.RowOf(e, badge: false, k, x1 - x0 - k.U(70)) with { Height = 60 };
+                    var disabled = !e.HasRect;
+                    if (ui.ListRow("##kiln.hudarrange.r" + e.Key, content, new UiWidgetOptions { Selected = e.Key == c.Selected, Disabled = disabled, Compact = true }) && !disabled && !_asking)
+                        c.Select(e.Key);
+                }
+                _list.End();
+            }
+            ui.EndChild();
+        }
+
+        // The selection's numbers: its place and scale with steppers, the hide and snap switches, a word for an inner part.
+        private void DrawDetails(UiDraw ui, UiKit k, float x0, float y, float x1, float bottom)
+        {
+            var c = Controller;
+            var sel = c.SelectedEntry;
+            var name = sel is null ? KilnText.T("hudarrange.nothing") : HudNames.Of(sel);
+            k.Text(x0, y, k.Fit(name, GameTextStyle.UiListName, 24, x1 - x0), GameTextStyle.UiListName, 24);
+            y += k.LineHeight(GameTextStyle.UiListName, 24) + k.U(6);
+            var can = sel is { HasRect: true } && !_asking && !_inline;
+            var label = k.U(120);
+            // position
+            var px = sel is { HasRect: true } ? (long)MathF.Round(sel.Rect.X) : 0;
+            var py = sel is { HasRect: true } ? (long)MathF.Round(sel.Rect.Y) : 0;
+            var maxX = sel is { HasRect: true } ? Math.Max(0, (long)MathF.Floor(c.Screen.Width - sel.Rect.Width)) : 0;
+            var maxY = sel is { HasRect: true } ? Math.Max(0, (long)MathF.Floor(c.Screen.Height - sel.Rect.Height)) : 0;
+            k.Text(x0, y + k.U(8), KilnText.T("hudarrange.x"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
+            if (k.Stepper("hudarrange.x", x0 + label, y, ref px, 0, maxX, new UiStepperOptions { Step = 1, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
+                c.MoveSelectionTo(px, sel.Rect.Y);
+            y += k.U(44);
+            k.Text(x0, y + k.U(8), KilnText.T("hudarrange.y"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
+            if (k.Stepper("hudarrange.y", x0 + label, y, ref py, 0, maxY, new UiStepperOptions { Step = 1, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
+                c.MoveSelectionTo(sel.Rect.X, py);
+            y += k.U(46);
+            // scale, in hundredths
+            var canScale = sel is { Resizable: true, HasRect: true } && !_asking && !_inline;
+            var pct = sel is null ? 100 : (long)MathF.Round(sel.Layout.Scale * 100);
+            k.Text(x0, y + k.U(8), KilnText.T("hudarrange.scale"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
+            var text = sel is { Resizable: true } ? "x" + HudEntries.ScaleText(pct / 100f) : KilnText.T("hudpage.val.fixed");
+            var lo = sel is null ? 50 : (long)MathF.Round(sel.MinScale * 100);
+            var hi = sel is null ? 200 : (long)MathF.Round(sel.MaxScale * 100);
+            if (k.Stepper("hudarrange.scale", x0 + label, y, ref pct, lo, hi, new UiStepperOptions { Step = 5, Compact = true, Disabled = !canScale, Text = text, PlateWidth = 96 }))
+                c.SetScale(pct / 100f);
+            y += k.U(50);
+            // the switches
+            var hid = sel is { Layout.Hidden: true };
+            k.At(x0, y);
+            using (ui.PushVar(UiStyleVar.ItemSpacing, k.U(12), k.U(4)))
+            {
+                if (ui.Toggle(KilnText.T("hudarrange.hidden") + "##kiln.hudarrange.hidden", ref hid, new UiWidgetOptions { Disabled = sel is not { Editable: true } || _asking || _inline, Compact = true }))
+                    c.ToggleHidden();
+                ui.SameLine();
+                var snap = c.Snap;
+                if (ui.Toggle(KilnText.T("hudarrange.snap") + "##kiln.hudarrange.snap", ref snap, new UiWidgetOptions { Compact = true, Disabled = _asking || _inline })) c.Snap = snap;
+            }
+            y += k.U(44);
+            // a word on an inner part (its own wrapped lines), then the unsaved count under it
+            if (c.SelectedIsInner && sel?.Part is { } part && GameHudPartsPlan.ParentOf(part) is { } outer)
+                y += k.Paragraph(x0, y, x1 - x0, KilnText.T("hudarrange.inner", ("outer", HudNames.Part(outer))), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 3, lineGap: 1.2f) + k.U(6);
+            if (c.ChangedCount > 0)
+                k.Text(x0, y, KilnText.Plural("hudarrange.unsaved", c.ChangedCount), GameTextStyle.UiSecondary, 17, UiToken.Warn);
+        }
+
+        // the question the panel asks itself where Kiln's confirmation has no surface (never seen: HostsConfirm gives it one)
+        private void DrawInline(UiDraw ui, UiKit k, UiRect r)
+        {
+            k.Rect(r.X, r.Y, r.X + r.Width, r.Y + r.Height, k.TokenColor(UiToken.Panel));
+            var y = r.Y + k.U(10);
+            k.Text(r.X + k.U(10), y, KilnText.T("hudarrange.discard.title"), GameTextStyle.UiListName, 24);
+            y += k.LineHeight(GameTextStyle.UiListName, 24) + k.U(8);
+            y += k.Paragraph(r.X + k.U(10), y, r.Width - k.U(20), KilnText.T("hudarrange.discard.body"), GameTextStyle.UiBody, 20, UiToken.Sub, maxLines: 4, lineGap: 1.3f) + k.U(12);
+            var keep = KilnText.T("hudarrange.discard.keep");
+            var (kw, _) = k.ButtonSize(keep);
+            if (k.ButtonAt(r.X + k.U(10), y, keep + "##kiln.hudarrange.keep", UiButtonKind.Secondary, new UiWidgetOptions { DefaultFocus = true })) _inline = false;
+            if (k.ButtonAt(r.X + k.U(22) + kw, y, KilnText.T("hudarrange.discard.act") + "##kiln.hudarrange.discard", UiButtonKind.Destructive)) _discard = true;
+        }
+
+        // the hint bar for the device used last, in two rows: what moves the selection, then what resets or ends the work
+        private void DrawFoot(UiDraw ui, UiKit k, UiRect foot)
+        {
+            if (_asking) return;  // Kiln's question has its own hint bar at the bottom: two bars over each other cannot be read
+            var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+            if (_hints is null || pad != _hintsPad || _hintsGeneration != KilnText.Generation)
+            {
+                (_hintsPad, _hintsGeneration) = (pad, KilnText.Generation);
+                _hints = Hints(pad);
+            }
+            var row = foot.Height / 4;
+            for (var i = 0; i < _hints.Length; i++)
+            {
+                ui.PlaceNextWidget(foot.X, foot.Y + i * row, foot.X + foot.Width, foot.Y + (i + 1) * row);
+                ui.HintBar(_hints[i]);
+            }
+        }
+
+        // short rows of two or three hints, so the narrow panel shows every one: move and pick, resize and hide, reset and no snap, end. Arrow keys are
+        // caps joined with "+" (the hint bar draws U+2190 to U+2193 as arrow caps only so)
+        private static UiHint[][] Hints(bool pad) => pad
+            ?
+            [
+                [new(UiHintAction.Move, KilnText.T("hudarrange.hint.move")), new(UiHintAction.Previous, ""), new(UiHintAction.Next, KilnText.T("hudarrange.hint.pick"))],
+                [new(UiHintAction.LeftTrigger, ""), new(UiHintAction.RightTrigger, KilnText.T("hudarrange.hint.scale"))],
+                [new(UiHintAction.Alt, KilnText.T("hudarrange.hint.hide")), new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset"))],
+                [new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply")), new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel"))],
+            ]
+            :
+            [
+                [new(UiHintAction.Move, KilnText.T("hudarrange.hint.nudge"), "←+↑+→+↓"), new(UiHintAction.View, KilnText.T("hudarrange.hint.pick"), "Tab")],
+                [new(UiHintAction.Scroll, KilnText.T("hudarrange.hint.scale"), "+ -"), new(UiHintAction.Alt, KilnText.T("hudarrange.hint.hide"), "H")],
+                [new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset"), "R"), new(UiHintAction.Alt, KilnText.T("hudarrange.hint.nosnap"), "Alt")],
+                [new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply"), "Enter"), new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel"), "Esc")],
+            ];
+    }
+}
