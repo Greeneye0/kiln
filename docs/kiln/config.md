@@ -146,6 +146,55 @@ public sealed class LookSettings
   change.
 - A mod built with it needs mod API 0.2.56: an older Kiln refuses the mod at load.
 
+## Setting previews (`[PreviewImage]`)
+Settings and enum choices can declare an optional local PNG (or animated PNG sprite sheet) shown under the description in
+Kiln's Settings inspector (**Setting details**). Previews are display only: they are never written into the JSONC config
+file, its comments or the offline schema snapshot.
+
+```csharp
+public enum BorderStyle
+{
+    [PreviewImage("previews/border-solid.png")] Solid,
+    [PreviewImage("previews/border-dotted.png")] Dotted,
+    None,                                               // inherits the setting's preview, or shows none
+}
+
+public sealed class MapPreviewSettings
+{
+    [Comment("Show region names on the world map.")]
+    [PreviewImage("previews/region-names.png")]
+    public bool RegionNames { get; set; } = true;       // static PNG
+
+    [Comment("Animate stacked map pins expanding.")]
+    [PreviewImage("previews/stacked-pins.png", 480, 270, 24, 12)]
+    public bool StackedPins { get; set; } = true;       // 2880x1080 sheet: 6x4 grid of 480x270 frames, 24 frames @ 12 fps
+
+    [Comment("How region borders are drawn on the map.")]
+    [PreviewImage("previews/border-default.png")]       // fallback when an option has no [PreviewImage]
+    public BorderStyle BorderStyle { get; set; } = BorderStyle.Solid;
+}
+```
+
+- **Paths and limits.** Paths are relative to the declaring mod's content folder (works for folder mods and `.kiln`
+  packages), use `/`, end in `.png`, and reject leading separators, drive prefixes and `..` traversal. Images may be up
+  to `4096×4096` px and `32 MiB`.
+- **Choice browsing and fallback.** Opening a choice drop-down and hovering or moving keyboard/controller focus across
+  choices updates the preview immediately without saving or changing the value; cancelling returns to the current value.
+  Swatch and item-slot pickers do the same while hovering or focusing a tile. An option without `[PreviewImage]` falls
+  back to the setting's own `[PreviewImage]` when present, or shows no preview (never the previously hovered option).
+- **Sprite-sheet rules.** Frames are indexed row-major (left-to-right, top-to-bottom) starting at `(0, 0)`. Frame width
+  and height are in pixels (`1..4096`), `frameCount` is positive, and `framesPerSecond` is finite and positive. The image
+  must provide enough cells (`floor(imageWidth / frameWidth) * floor(imageHeight / frameHeight) >= frameCount`); unused
+  trailing cells after `frameCount` on an incomplete final row are skipped when looping back to frame `0`.
+- **Motion and visibility.** Animations advance only while the preview is visible in the inspector and pause when scrolled
+  out of view or closed. With **Reduced motion** on, animated previews immediately hold on frame `0`.
+- **Diagnostics and safety.** Files are read off the render thread, cached in a small LRU per session, and released when
+  Settings closes, switches mods, or the mod unloads/reloads. Invalid metadata, missing/corrupt/oversized files, or
+  mismatched sheet bounds log one warning in the mod's log and leave the normal inspector layout unchanged.
+- **API.** Code inspecting config metadata reads `ConfigEntry.Preview` (`ConfigPreview?`) and
+  `ConfigEntry.PreviewFor(option)`. `[PreviewImage]`, `ConfigPreview`, `ConfigEntry.Preview` and `ConfigEntry.PreviewFor`
+  are `[Experimental("KILNX033")]` ([analyzers.md](modding/analyzers.md#kilnx033)).
+
 ## The file
 Commented JSONC, written from the schema: each entry has its comment and a meta line (`Default`, `Range`, options,
 "Requires a restart", "Synced to clients"). On every load Kiln keeps the user's values, clamps out-of-range numbers

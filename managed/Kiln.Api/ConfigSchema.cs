@@ -59,6 +59,13 @@ internal sealed class ConfigNode
     /// <summary>Per option of <see cref="Options"/>: its [ItemIcon] item text (null: none or not valid); empty when no option
     /// has one.</summary>
     public string?[] OptionItems { get; init; } = [];
+#pragma warning disable KILNX033 // setting preview metadata (KILNX033)
+    /// <summary>[PreviewImage] on this entry, when valid (<see cref="ConfigSchema.PreviewOf"/>); else null.</summary>
+    public ConfigPreview? Preview { get; init; }
+    /// <summary>Per option of <see cref="Options"/>: its [PreviewImage] metadata (null: none or not valid); empty when no
+    /// option has one.</summary>
+    public ConfigPreview?[] OptionPreviews { get; init; } = [];
+#pragma warning restore KILNX033
     public List<ConfigNode> Children { get; } = new();
     public required Func<object, object?> Get { get; init; }
     public required Action<object, object?> Set { get; init; }
@@ -162,11 +169,18 @@ internal static class ConfigSchema
                 : kind == ConfigValueKind.List && elementKind == ConfigValueKind.Enum ? elementType! : null;
             var options = enumType is null ? [] : Enum.GetNames(enumType);
             var (colors, items) = enumType is null ? ([], []) : OptionTags(enumType, options, path, tagWarnings);
+#pragma warning disable KILNX033 // setting preview metadata (KILNX033)
+            var preview = PreviewOf(m, path, tagWarnings);
+            var optionPreviews = enumType is null ? [] : OptionPreviews(enumType, options, path, tagWarnings);
+#pragma warning restore KILNX033
             var value = new ConfigNode
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
                 Comment = comment, Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
                 OptionColors = colors, OptionItems = items,
+#pragma warning disable KILNX033
+                Preview = preview, OptionPreviews = optionPreviews,
+#pragma warning restore KILNX033
                 Unit = kind is ConfigValueKind.Int or ConfigValueKind.Float ? UnitOf(m.GetCustomAttributes(), path, tagWarnings) : null,
                 Step = SliderStep(KindName(kind), min, max, StepOf(m.GetCustomAttributes())),
                 SoftMin = softMin && min is not null, SoftMax = softMax && max is not null,
@@ -298,6 +312,96 @@ internal static class ConfigSchema
         if (items is not null && noItem is { Count: > 0 })
             warnings?.Add($"entry '{path}': option{(noItem.Count > 1 ? "s" : "")} {string.Join(", ", noItem)} {(noItem.Count > 1 ? "have" : "has")} no [ItemIcon]; the setting shows a list instead of item slots");
         return (colors ?? [], items ?? []);
+    }
+
+    /// <summary>The longest <see cref="PreviewImageAttribute.Path"/> kept.</summary>
+    internal const int PreviewMaxPathLength = 260;
+
+    /// <summary>The largest sprite-sheet frame width or height accepted (matching the overlay's 4096 px texture cap).</summary>
+    internal const int PreviewMaxDimension = 4096;
+
+    /// <summary>A normalized mod-relative <c>.png</c> path for <see cref="PreviewImageAttribute"/>, or null when blank,
+    /// too long, rooted, containing traversal/control/non-portable characters, or not ending in <c>.png</c>.</summary>
+    internal static string? PreviewPath(string? text)
+    {
+        if (text is null) return null;
+        var s = text.Trim();
+        if (s.Length is 0 or > PreviewMaxPathLength || s.Any(char.IsControl)) return null;
+        s = s.Replace('\\', '/');
+        if (!s.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
+        var slash = s.LastIndexOf('/');
+        if (s.Length - (slash + 1) <= 4) return null;
+        return s.Split('/').All(ModFiles.PortablePart) ? s : null;
+    }
+
+    internal static ConfigPreview? PreviewFrom(PreviewImageAttribute tag, string label, List<string>? warnings)
+    {
+        var path = PreviewPath(tag.Path);
+        if (path is null)
+        {
+            warnings?.Add($"{label}: [PreviewImage(\"{Short(tag.Path ?? "")}\")] must be a mod-relative .png path without traversal; preview ignored");
+            return null;
+        }
+        if (!tag.HasSheet) return new ConfigPreview(path);
+        if (tag.FrameWidth is <= 0 or > PreviewMaxDimension ||
+            tag.FrameHeight is <= 0 or > PreviewMaxDimension ||
+            tag.FrameCount <= 0 ||
+            !double.IsFinite(tag.FramesPerSecond) || tag.FramesPerSecond <= 0)
+        {
+            warnings?.Add($"{label}: [PreviewImage(\"{Short(path)}\")] has invalid sprite-sheet settings (frame size 1..{PreviewMaxDimension}, frame count > 0, fps > 0); preview ignored");
+            return null;
+        }
+        return new ConfigPreview(path)
+        {
+            FrameWidth = tag.FrameWidth,
+            FrameHeight = tag.FrameHeight,
+            FrameCount = tag.FrameCount,
+            FramesPerSecond = tag.FramesPerSecond,
+        };
+    }
+
+    internal static ConfigPreview? PreviewOf(MemberInfo member, string path, List<string>? warnings)
+    {
+        PreviewImageAttribute? tag;
+        try
+        {
+            tag = member.GetCustomAttribute<PreviewImageAttribute>();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warnings?.Add($"entry '{path}': [PreviewImage] could not be read ({e.GetType().Name}: {Short(e.Message)}); preview ignored");
+            return null;
+        }
+        return tag is null ? null : PreviewFrom(tag, $"entry '{path}'", warnings);
+    }
+
+    /// <summary>The [PreviewImage] tags of an enum's options, in <paramref name="options"/>' order: empty when no option
+    /// declares one, else one per option (null for an option without one or with an invalid one). Partial coverage is
+    /// valid and emits no warning: untagged options inherit the setting's preview when present.</summary>
+    internal static ConfigPreview?[] OptionPreviews(Type enumType, string[] options, string path, List<string>? warnings)
+    {
+        ConfigPreview?[]? previews = null;
+        for (var i = 0; i < options.Length; i++)
+        {
+            var field = enumType.GetField(options[i], BindingFlags.Public | BindingFlags.Static);
+            PreviewImageAttribute? tag;
+            try
+            {
+                tag = field?.GetCustomAttribute<PreviewImageAttribute>();
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                warnings?.Add($"entry '{path}', option {options[i]}: [PreviewImage] could not be read ({e.GetType().Name}: {Short(e.Message)}); preview ignored");
+                continue;
+            }
+            if (tag is null) continue;
+            if (PreviewFrom(tag, $"entry '{path}', option {options[i]}", warnings) is { } preview)
+            {
+                previews ??= new ConfigPreview?[options.Length];
+                previews[i] = preview;
+            }
+        }
+        return previews ?? [];
     }
 #pragma warning restore KILNX033
 

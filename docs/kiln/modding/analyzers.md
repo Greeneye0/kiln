@@ -970,8 +970,9 @@ sections in the Kiln menu's rail (`Ui.AddMenuSection`, `Ui.OpenMenuSection`, `Ui
 `UiMenuSectionHandle`; since 0.2.0-dev.32.3: [game-look-ui.md](game-look-ui.md#your-own-menu-section-since-020-dev323)), the
 mod UI kit (`UiKit`, `UiDraw.MeasureHintBar`, `ModIcons.Image` and `UiGameArt.Image`; since 0.2.0-dev.32.9:
 [ui-kit.md](ui-kit.md)) and the
-typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`:
-[config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)). They are
+typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`, `[PreviewImage]`,
+`ConfigPreview`, `ConfigEntry.Preview`, `ConfigEntry.PreviewFor`:
+[config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)) and `UiWidgetState.HighlightedChoice`. They are
 `[Experimental("KILNX033")]` while the rebuild settles: names, token sets and widget options can still change. What every
 mod gets without opting in (its windows' new frame, the new toasts) is not
 behind the id.

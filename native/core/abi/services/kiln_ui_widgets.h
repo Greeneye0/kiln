@@ -415,6 +415,13 @@ typedef struct KilnUiWidgetsApi {
      *   arrow press), until the pointer moves: for a window that takes the focus on a key or button press of its own (a
      *   panel beside the game's crafting screen). Frame callbacks only; nothing in a window without navigation. */
     void(KILN_CALL* show_focus)(void);
+
+    /* ---- added for dropdown preview browsing: check header.size first ---- */
+
+    /* dropdown_highlight: the 0-based choice currently highlighted inside an open dropdown's pop-up this frame (hovered
+     *   with the pointer or focused with keyboard / controller navigation), else -1 (closed, committed, cancelled, another
+     *   widget or outside a frame callback). Read-only transient browse state: never changes the dropdown's index. */
+    int32_t(KILN_CALL* dropdown_highlight)(uint32_t widget_id);
 } KilnUiWidgetsApi;
 
 #ifdef __cplusplus

@@ -19,6 +19,7 @@
 // KilnSettingsPage.cs. Render thread.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 using System.Globalization;
+using System.Numerics;
 
 namespace Kiln;
 
@@ -83,6 +84,13 @@ internal sealed partial class PageSettings : IKilnPage
     private (long Changes, long Saves) _formSeen = (-1, -1);
     private string _route = "";
     private string? _inspected, _lastFocus, _lastHover;
+    // transient highlighted choice while browsing an open drop-down or swatch/item tile row (read-only preview state)
+    private string? _popupField, _popupChoice;
+    private string? _tileField, _tileChoice;
+    private (string? Field, int Index) _frameTileFocus, _frameTileHover;
+    private string? _frameTileClicked;
+    private readonly SettingPreviewTileBrowse _tileBrowse = new();
+    private Vector2? _lastTilePointer;
     // the open form's search term (kept while its form is the route, also across a closed menu; cleared when the form is left),
     // and the term a directory search hands the form it opens (CarriesTerm; null: none)
     private string _formTerm = "";
@@ -157,6 +165,24 @@ internal sealed partial class PageSettings : IKilnPage
     /// <summary>The side panel (tests: its focus).</summary>
     internal SettingsInspector Inspector => _inspector;
 
+    /// <summary>Tests: transient choice value currently highlighted for the inspected setting, or null.</summary>
+    internal string? HighlightedChoice => _inspected is { } k ? HighlightedChoiceFor(k) : null;
+
+    private string? HighlightedChoiceFor(string fieldKey) =>
+        string.Equals(_popupField, fieldKey, StringComparison.Ordinal) ? _popupChoice
+        : string.Equals(_tileField, fieldKey, StringComparison.Ordinal) ? _tileChoice
+        : null;
+
+    private void ClearTransientChoice()
+    {
+        _popupField = _popupChoice = null;
+        _tileField = _tileChoice = null;
+        _frameTileFocus = _frameTileHover = default;
+        _frameTileClicked = null;
+        _tileBrowse.Reset();
+        _lastTilePointer = null;
+    }
+
     public ShellSection Section => ShellSection.Settings;
 
     public int Badge => 0;
@@ -191,6 +217,7 @@ internal sealed partial class PageSettings : IKilnPage
         _inspected = null;
         _inspectedExplicit = false;
         _lastFocus = _lastHover = null;
+        ClearTransientChoice();
         _route = "";
         _confirmReset = null;
         _query = "";
@@ -273,6 +300,7 @@ internal sealed partial class PageSettings : IKilnPage
     // the term gone the form is where it was before the search, or at the match the player went to.
     private void TermChanged(string ownerId, string term)
     {
+        ClearTransientChoice();
         if (_shownTerm.Length == 0) _beforeTerm = _inspected;
         _shownTerm = term;
         if (term.Length > 0)
@@ -335,6 +363,8 @@ internal sealed partial class PageSettings : IKilnPage
             _route = ctx.Route;
             _confirmReset = null;
             _lastFocus = _lastHover = null;
+            ClearTransientChoice();
+            _inspector.ReleasePreviews();
             _failed = null;  // another selection: a form that threw is read again
             _pendingScroll = null;
             if (OwnerOf(_route) is { } next)
@@ -358,6 +388,7 @@ internal sealed partial class PageSettings : IKilnPage
             if (OwnerOf(ctx.Route) is { } reopened)
             {
                 _lastFocus = _lastHover = null;
+                ClearTransientChoice();
                 EnterOwner(reopened);
             }
         }
@@ -407,6 +438,7 @@ internal sealed partial class PageSettings : IKilnPage
         _pendingScroll = null;
         _enteringForm = false;
         _confirmReset = null;
+        ClearTransientChoice();
         _form = null;
         _owners = null;
         Retry();  // the menu closed or the section changed: a form that threw is read again on the next visit
@@ -777,11 +809,12 @@ internal sealed partial class PageSettings : IKilnPage
             }
         }
         var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
+        var highlighted = field is not null ? HighlightedChoiceFor(field.Key) : null;
         SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
         _inspector.Draw(ui, ctx, t, owner, field, field is null ? null : _editor.Shown(owner.Id, field), (key, value) =>
         {
             if (owner.Fields.FirstOrDefault(f => f.Key == key) is { } f) _editor.Change(_target, owner.Id, f, value, false, ctx.NowMs);
-        }, src.Typed, (c.Width - formW - gutter) / s, c.Height / s);
+        }, src.Typed, (c.Width - formW - gutter) / s, c.Height / s, highlighted);
     }
 
     private void FormPanel(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src, UiCursor p)
@@ -921,6 +954,13 @@ internal sealed partial class PageSettings : IKilnPage
         float clipY0 = b.WindowY, clipY1 = b.WindowY + b.WindowHeight;
         var pointer = ui.Pointer;
         var pointerIn = pointer is { } pp && pp.X >= b.WindowX && pp.X < b.WindowX + b.WindowWidth && pp.Y >= clipY0 && pp.Y < clipY1;
+        var pointerMoved = pointer is { } curPtr && _lastTilePointer is { } prevPtr && (curPtr.X != prevPtr.X || curPtr.Y != prevPtr.Y);
+        if (!pointerMoved && UiWidgets.Input is { Live: true, PointerMoved: true }) pointerMoved = true;
+        if (ctx.Nav.IsOpen) _lastTilePointer = pointer;
+        _popupField = _popupChoice = null;
+        _tileField = _tileChoice = null;
+        _frameTileFocus = _frameTileHover = default;
+        _frameTileClicked = null;
         string? section = null;
         var first = true;
         string? focusedNow = null, hoveredNow = null;
@@ -996,13 +1036,52 @@ internal sealed partial class PageSettings : IKilnPage
         // closing-fade frames never mutate selection or hover/focus tracking
         if (ctx.Nav.IsOpen)
         {
-            if (!_enteringForm && focusedNow is not null && focusedNow != _lastFocus)
+            if (_popupField is not null)
             {
-                _inspected = focusedNow;
-                if (searching && focusedNow != _askedFocus) _picked = focusedNow;
+                // Keep the inspector pinned to the open drop-down while browsing its pop-up so rows behind the pop-up
+                // never steal selection when moving the pointer over choices.
+                _inspected = _popupField;
+                _tileField = _tileChoice = null;
+                _tileBrowse.Reset();
             }
-            else if (!_enteringForm && pending is null && hoveredNow is not null && hoveredNow != _lastHover)
-                _inspected = hoveredNow;
+            else
+            {
+                if (!_enteringForm && focusedNow is not null && focusedNow != _lastFocus)
+                {
+                    _inspected = focusedNow;
+                    if (searching && focusedNow != _askedFocus) _picked = focusedNow;
+                }
+                else if (!_enteringForm && pending is null && hoveredNow is not null && hoveredNow != _lastHover)
+                    _inspected = hoveredNow;
+
+                if (_inspected is { } inspKey &&
+                    shown.FirstOrDefault(x => x.Key == inspKey) is { Kind: SettingControl.Choice, Editable: true } inspField &&
+                    !string.Equals(_frameTileClicked, inspKey, StringComparison.Ordinal))
+                {
+                    var fIdx = string.Equals(_frameTileFocus.Field, inspKey, StringComparison.Ordinal) ? _frameTileFocus.Index : -1;
+                    var hIdx = string.Equals(_frameTileHover.Field, inspKey, StringComparison.Ordinal) ? _frameTileHover.Index : -1;
+                    if (fIdx >= 0 || hIdx >= 0)
+                    {
+                        var hi = _tileBrowse.Step(inspKey, hIdx, fIdx, pointerMoved, inspField.Choices.Count);
+                        if (hi >= 0 && hi < inspField.Choices.Count)
+                        {
+                            _tileField = inspKey;
+                            _tileChoice = inspField.Choices[hi].Value;
+                        }
+                        else _tileField = _tileChoice = null;
+                    }
+                    else
+                    {
+                        _tileField = _tileChoice = null;
+                        _tileBrowse.Reset();
+                    }
+                }
+                else
+                {
+                    _tileField = _tileChoice = null;
+                    _tileBrowse.Reset();
+                }
+            }
             _lastFocus = focusedNow;
             _lastHover = hoveredNow;
             _enteringForm = false;
@@ -1255,6 +1334,11 @@ internal sealed partial class PageSettings : IKilnPage
                 if (ui.Dropdown(id, ref i, SettingsDraw.Labels(f)) && i >= 0 && i < f.Choices.Count)
                     _editor.Change(_target, owner.Id, f, f.Choices[i].Value, false, ctx.NowMs);
                 st = ui.LastWidget;
+                if (ctx.Nav.IsOpen && st.Active && !st.Changed && !st.Cancelled)
+                {
+                    _popupField = f.Key;
+                    _popupChoice = st.HighlightedChoice is { } hi && hi >= 0 && hi < f.Choices.Count ? f.Choices[hi].Value : null;
+                }
                 break;
             }
             default:
@@ -1286,7 +1370,8 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         var bx = x1 - layout.Width * s;
         var chosen = f.ChoiceIndex(shown);
-        bool focused = false, hovered = false;
+        bool focused = false, hovered = false, anyClicked = false;
+        int focusedTile = -1, hoveredTile = -1;
         if (!f.Editable)
         {
             // read, never changed here; still focusable so the inspector can say why
@@ -1314,9 +1399,19 @@ internal sealed partial class PageSettings : IKilnPage
             }
             if (!f.Editable) continue;
             ui.Tooltip(c.Label);  // the option's name, never its id
-            focused |= st.Focused;
-            hovered |= st.Hovered;
-            if (clicked && i != chosen) _editor.Change(_target, owner.Id, f, c.Value, false, ctx.NowMs);
+            if (st.Focused) { focused = true; focusedTile = i; }
+            if (st.Hovered) { hovered = true; hoveredTile = i; }
+            if (clicked)
+            {
+                anyClicked = true;
+                if (i != chosen) _editor.Change(_target, owner.Id, f, c.Value, false, ctx.NowMs);
+            }
+        }
+        if (ctx.Nav.IsOpen && f.Editable)
+        {
+            if (anyClicked) _frameTileClicked = f.Key;
+            if (focusedTile >= 0) _frameTileFocus = (f.Key, focusedTile);
+            if (hoveredTile >= 0) _frameTileHover = (f.Key, hoveredTile);
         }
         return (focused, hovered);
     }

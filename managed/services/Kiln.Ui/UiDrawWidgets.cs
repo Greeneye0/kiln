@@ -95,7 +95,21 @@ public sealed unsafe partial class UiDraw
             if (w == null) return default;
             var s = new WidgetsNative.State { Size = (uint)sizeof(WidgetsNative.State) };
             if (w->GetState(&s) != 0) return default;
-            return new UiWidgetState((UiWidgetResult)s.Result, s.X0, s.Y0, s.X1, s.Y1, s.Id) { Committed = CommittedNow(s.Id) };
+            int? highlighted = null;
+            if (s.Id != 0 && Has(s.Result, WidgetsNative.Active))
+            {
+                var t4 = WidgetsNative.T4;
+                if (t4 != null && t4->DropdownHighlight != null)
+                {
+                    var idx = t4->DropdownHighlight(s.Id);
+                    if (idx >= 0) highlighted = idx;
+                }
+            }
+            return new UiWidgetState((UiWidgetResult)s.Result, s.X0, s.Y0, s.X1, s.Y1, s.Id)
+            {
+                Committed = CommittedNow(s.Id),
+                HighlightedChoice = highlighted,
+            };
         }
     }
 

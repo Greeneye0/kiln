@@ -1,4 +1,6 @@
 #nullable enable
+[KILNX033]Kiln.UiWidgetState.HighlightedChoice.get -> int?
+[KILNX033]Kiln.UiWidgetState.HighlightedChoice.init -> void
 Kiln.KeyBinding.Help.get -> Kiln.UiText?
 Kiln.KeyBinding.Help.set -> void
 Kiln.UiCharacterPreview.Subject.get -> Kiln.EntityId?

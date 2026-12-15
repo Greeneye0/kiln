@@ -109,6 +109,110 @@ public sealed class ItemIconAttribute(string item) : Attribute
     public string Item { get; } = item;
 }
 
+/// <summary>Kiln's Settings inspector shows a local PNG image (or an animated frame from a PNG sprite sheet) under this
+/// setting's description in Setting details. Place on a config property or field for the setting's own preview, or on an
+/// enum option for a per-choice preview (an option without one inherits the setting's preview when present). Display only:
+/// never written into the config file, its comments or the schema snapshot. Paths are relative to the declaring mod's content
+/// folder (using <c>/</c>, ending in <c>.png</c>, no leading separator or <c>..</c>). Sprite-sheet frames are ordered
+/// left-to-right, top-to-bottom (row-major) starting at <c>(0, 0)</c> with frame size in pixels and playback rate in frames
+/// per second; unused cells after <see cref="FrameCount"/> on an incomplete final row are skipped. Reduced motion always
+/// shows frame 0. Invalid metadata or files are ignored with a warning in the mod's log and leave the normal layout.</summary>
+/// <example><code>
+/// [PreviewImage("previews/region-names.png")]
+/// public bool RegionNames { get; set; } = true;
+///
+/// [PreviewImage("previews/stacked-pins.png", 480, 270, 24, 12)]
+/// public bool StackedPins { get; set; } = true;
+///
+/// public enum BorderStyle
+/// {
+///     [PreviewImage("previews/border-solid.png")] Solid,
+///     [PreviewImage("previews/border-dotted.png")] Dotted,
+///     None,
+/// }
+/// </code></example>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public sealed class PreviewImageAttribute : Attribute
+{
+    private int _frameWidth, _frameHeight, _frameCount;
+    private double _framesPerSecond;
+
+    /// <summary>A static PNG preview image, relative to the declaring mod's folder.</summary>
+    /// <param name="path">Mod-relative path to a <c>.png</c> file (for example <c>"previews/region-names.png"</c>).</param>
+    public PreviewImageAttribute(string path) => Path = path;
+
+    /// <summary>An animated PNG sprite-sheet preview, relative to the declaring mod's folder. Frames are read row-major
+    /// (left-to-right, top-to-bottom) starting at <c>(0, 0)</c>.</summary>
+    /// <param name="path">Mod-relative path to a <c>.png</c> sprite sheet (up to 4096×4096 px).</param>
+    /// <param name="frameWidth">Width of one frame in pixels (positive).</param>
+    /// <param name="frameHeight">Height of one frame in pixels (positive).</param>
+    /// <param name="frameCount">Number of frames to play (positive, at most <c>columns * rows</c> available in the sheet).</param>
+    /// <param name="framesPerSecond">Playback rate in frames per second (finite and positive).</param>
+    public PreviewImageAttribute(string path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) : this(path)
+    {
+        _frameWidth = frameWidth;
+        _frameHeight = frameHeight;
+        _frameCount = frameCount;
+        _framesPerSecond = framesPerSecond;
+        HasSheet = true;
+    }
+
+    /// <summary>The mod-relative PNG path as given.</summary>
+    public string Path { get; }
+
+    /// <summary>Width of one sprite-sheet frame in pixels; 0 for a static image.</summary>
+    public int FrameWidth { get => _frameWidth; set { _frameWidth = value; HasSheet = true; } }
+
+    /// <summary>Height of one sprite-sheet frame in pixels; 0 for a static image.</summary>
+    public int FrameHeight { get => _frameHeight; set { _frameHeight = value; HasSheet = true; } }
+
+    /// <summary>Total frames in the sprite sheet; 0 for a static image.</summary>
+    public int FrameCount { get => _frameCount; set { _frameCount = value; HasSheet = true; } }
+
+    /// <summary>Playback rate in frames per second; 0 for a static image.</summary>
+    public double FramesPerSecond { get => _framesPerSecond; set { _framesPerSecond = value; HasSheet = true; } }
+
+    /// <summary>True when sprite-sheet arguments or properties were supplied.</summary>
+    internal bool HasSheet { get; private set; }
+}
+
+/// <summary>Validated display metadata for a setting or choice preview image in Kiln's Settings inspector
+/// (<see cref="PreviewImageAttribute"/>): a normalized mod-relative PNG path and, for sprite sheets, positive frame
+/// dimensions in pixels, frame count and finite positive rate in frames per second. Display only; never persisted.</summary>
+/// <param name="Path">Normalized mod-relative path to the PNG asset using <c>/</c> separators.</param>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public sealed record ConfigPreview(string Path)
+{
+    /// <summary>Width of one sprite-sheet frame in pixels; 0 for a static image.</summary>
+    public int FrameWidth { get; init; }
+
+    /// <summary>Height of one sprite-sheet frame in pixels; 0 for a static image.</summary>
+    public int FrameHeight { get; init; }
+
+    /// <summary>Number of frames in the sprite sheet (row-major, left-to-right, top-to-bottom); 0 for a static image.</summary>
+    public int FrameCount { get; init; }
+
+    /// <summary>Playback rate in frames per second; 0 for a static image.</summary>
+    public double FramesPerSecond { get; init; }
+
+    /// <summary>True when this preview describes a sprite sheet rather than a static image.</summary>
+    public bool IsSpriteSheet => FrameWidth > 0 && FrameHeight > 0 && FrameCount > 0 && double.IsFinite(FramesPerSecond) && FramesPerSecond > 0;
+
+    /// <summary>A never-null human-readable description of this preview asset, suitable for diagnostics.</summary>
+    public string DisplayName
+    {
+        get
+        {
+            var file = string.IsNullOrEmpty(Path) ? "" : System.IO.Path.GetFileName(Path);
+            var label = file.Length > 0 ? file : Path is { Length: > 0 } p ? p : "Preview image";
+            return IsSpriteSheet
+                ? $"{label} ({FrameWidth}x{FrameHeight}, {FrameCount} frames @ {FramesPerSecond.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} fps)"
+                : label;
+        }
+    }
+}
+
 /// <summary>A change of this entry only applies after the mod reloads (or the server restarts): a live edit is
 /// written to the file and reported as pending, and the running value stays.</summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
