@@ -116,7 +116,7 @@
       "writes": [
         {
           "what": "a plan's products are lowered and their registrations committed (items, recipes, gamedata clones, assets, abilities) through kiln.content, kiln.gamedata and kiln.assets; a refused plan is revoked whole",
-          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs:276-313"
+          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331"
         }
       ],
       "api": [
@@ -125,7 +125,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:28-62",
-        "managed/services/Kiln.Blocks/Kinds/KindApply.cs:276-313",
+        "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331",
         "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47",
         "managed/services/Kiln.Blocks/ProgramBuilder.cs:120",
         "managed/services/Kiln.Blocks/ProgramBuilder.cs:150"
@@ -150,7 +150,7 @@
       "writes": [
         {
           "what": "a plan's products are lowered and their registrations committed (items, recipes, gamedata clones, assets, abilities) through kiln.content, kiln.gamedata and kiln.assets; a refused plan is revoked whole",
-          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs:276-313"
+          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331"
         }
       ],
       "api": [
