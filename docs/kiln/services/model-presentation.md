@@ -9,7 +9,7 @@ The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-atta
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
-| `ui.character_preview.entity` | kiln.ui and kiln.preview | client with the preview backend, equipped model inputs and ECS reads (since 0.2.0-dev.33.7) |
+| `ui.character_preview.entity` | kiln.ui and kiln.preview | client with the preview backend, equipment renderer, entity lifetime hooks, ECS and model reads (since 0.2.0-dev.33.7) |
 
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
 A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
@@ -130,16 +130,29 @@ Since 0.2.0-dev.33.7, `Ui.CreateEntityPreview(EntityId subject, int width, int h
 live client entity. Check `Ui.CharacterPreviewEntityCapability` before creating it. `Subject` retains the requested id.
 `Ui.CreateCharacterPreview(int width, int height)` stays a single-overload method for the local character and returns null for `Subject`. Both expose a nonempty `DisplayName`.
 
-The optional `kiln.preview` v2 tail appends `create_entity` at byte 64. Check the table size through that slot.
-The original v2 rotation slot and v1 prefix stay in place. `info.player` continues to name the local player.
-The handle ends on a change of local binding or a stale entity generation, layout or world session.
-The client join count and the ECS world session are separate counters.
+The optional `kiln.preview` v2 tail appends `create_entity` at byte 64. Check for version 2 or newer, a table
+size of at least 72 bytes and a non-null slot. The 56-byte v1 prefix and the rotation slot at byte 56 stay
+in place. `info.player` continues to name the local player. A host uses the client replica too.
 
-The equipment renderer supplies the character setup, selection array and masks. Kiln builds a private appearance
-prefix on the resolving thread and passes only copied values to the recording stage. It revalidates the reference before
-drawing. An unreadable entity waits. A model missing for three consecutive recording stages loses its published picture
-and waits for the renderer to see the character again. An entity with a fixed body model and no equipment program can
-remain waiting. The local character never substitutes for a missing subject.
+Kiln checks the client entity for `RenderEquipment`, `CharacterSetup` and `SlotSelection` before allocating an
+image. A missing id returns `KILN_ERR_NOT_FOUND`. A fixed body without these components returns
+`KILN_ERR_UNAVAILABLE`. Both give managed callers `UiCharacterPreviewState.Unavailable` with a diagnostic
+in `Detail`. A character with a fixed model **and** equipment components can still supply a preview.
+
+Kiln tracks the client binding, ECS world session, generation and template identity when present. It observes
+retirement and insertion in client storage so even a replacement with the same id, parent and template ends
+the old handle. As in the world service, a map insertion attempt for an existing id counts as a new
+binding. A change of layout alone keeps the preview if the identity and required components still
+match. The observers leave the actor and the hosted server's lifetime ledger untouched.
+
+The equipment renderer supplies the setup, selections, colours and masks after visual overrides. Only copied
+values reach the recording stage. Kiln checks the entity again and compares each visible skinned model's
+hierarchy with the preview animation's using `kiln.types` and `kiln.assets`. A mismatch gives `Failed` with
+a skeleton diagnostic. An unreadable entity, a missing model resource or an explicitly empty result hides
+the picture and returns to `Waiting`. Two skipped equipment updates are tolerated. On the third recording
+stage without fresh equipment, Kiln hides the image and queues its meshes and targets for release after
+their last use. The same character can resume with the requested size and rotation. It never shows the
+local player as a fallback.
 
 ## Local silhouette (not built)
 

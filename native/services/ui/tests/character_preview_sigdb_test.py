@@ -29,6 +29,8 @@ from capstone.x86_const import X86_OP_IMM, X86_OP_MEM  # noqa: E402
 from defs import Tree  # noqa: E402
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
+sys.path.insert(0, str(ROOT / "native/services/world/tests"))
+import entity_lifetime_sigdb_test as lifetime  # noqa: E402
 
 FEATURE = "ui.character_preview_backend"
 # Layout offsets client 27054636 moved (fields of G38UiPlayData +8, the client +0x3610, the UI bundle +0x5a0, the
@@ -1750,22 +1752,101 @@ def cases(client, server):
             doc = json.loads((ROOT / "sigdb/symbols/client.d/character-preview-subject.json").read_text())
             feature = doc["features"]["ui.character_preview_subject_inputs"]
             builds = {row["exe_sha256"]: row for row in feature["qualification"]["builds"]}
+            self.assertEqual(len(builds), len(feature["qualification"]["builds"]))
+            self.assertEqual(set(builds), set(BUILDS) - {CLIENT_26430625})
             self.assertNotIn("ui.character_preview_subject_inputs", Tree(ROOT / "sigdb/symbols/server.json").doc["features"])
+            srv_symbols, _, _ = Resolver(self.server, doc).run()
+            self.assertFalse({name: res for name, res in srv_symbols.items() if res.get("ok")})
             if self.sha not in builds:
                 self.assertEqual(BUILDS[self.sha]["steam"], 26430625)
                 return
-            symbols, constants, _ = Resolver(self.client, doc).run()
+            self.assertEqual(builds[self.sha]["steam_build"], BUILDS[self.sha]["steam"])
+            # Exercise the real composed client definitions. The lifetime observers share the typed
+            # world sites, but have their own client-only qualification, independent of hosted worlds.
+            _, (symbols, constants, features) = lifetime.resolve(self.client, "client")
+            self.assertTrue(features["ui.character_preview_subject_inputs"])
+            self.assertTrue(features["world.entity_incarnation"])
+            self.assertTrue({lifetime.RETIRE, lifetime.EMPLACE} <= set(feature["symbols"]))
+            retire, insert = (symbols[key]["rva"] for key in (lifetime.RETIRE, lifetime.EMPLACE))
+            self.assertEqual(self.client.img[insert + 38], 0xe8)
+            claim = insert + 43 + struct.unpack_from("<i", self.client.img, insert + 39)[0]
+            for target, count in ((retire, 5), (insert, 2), (claim, 3)):
+                self.assertEqual(len(lifetime.calls_to(self.client, target)), count)
+                self.assertEqual(lifetime.jumps_to(self.client, target), [])
+            for key in ("storage.kind", "spawn/storage.entity_map", "spawn/record.id"):
+                self.assertEqual(builds[self.sha]["constants"][key], lifetime.PINS[key])
+            self.assertTrue(symbols["preview/SubjectResolveReturn"].get("ok"), symbols)
+            spec = doc["symbols"]["preview/SubjectResolveReturn"]["find"][0]
+            pat, _, pat_size = parse(spec["pattern"])
+            lo, hi = self.client.text_va, self.client.text_va + len(self.client.text)
+            hits = Resolver(self.client, {}).scan(pat, lo, hi)
+            self.assertEqual(len(hits), 1)
+            # Negative mutation checks: missing pattern and ambiguous duplicate both fail SubjectResolveReturn.
+            mut_miss, _, _ = Resolver(changed(self.client, hits[0], bytes([self.client.img[hits[0]] ^ 1])), doc).run()
+            self.assertFalse(mut_miss["preview/SubjectResolveReturn"].get("ok"))
+            dup_at = hi - pat_size if hits[0] + pat_size <= hi - pat_size else lo
+            mut_dup, _, _ = Resolver(changed(self.client, dup_at, self.client.img[hits[0]:hits[0] + pat_size]), doc).run()
+            self.assertFalse(mut_dup["preview/SubjectResolveReturn"].get("ok"))
             at = symbols["preview/SubjectResolveReturn"]["rva"]
             call = next(self.decoder.disasm(self.client.img[at-5:at], self.client.base + at - 5))
             self.assertEqual(call.mnemonic, "call")
             self.assertEqual(call.operands[0].imm - self.client.base, self.F["captured"]["SelectionTarget"])
             layout = {key: constants[key]["value"] for key in feature["constants"]}
             self.assertEqual(layout, builds[self.sha]["constants"])
+            self.assertEqual(layout["preview/prefix.base"] + layout["preview/prefix.flag_disp"], 0x54)
             self.assertEqual([layout["preview/subject." + name] - layout["preview/subject.params"]
                               for name in ("setup", "items", "presets")], [32, 64, 80])
             self.assertEqual(self.client.img[at-9:at-5], (24).to_bytes(4, "little"))
+            self.assertEqual(self.constants["preview/selection.count"]["value"], 24)
+            self.assertEqual(self.constants["preview/prefix.stride"]["value"], 0x58)
             self.assertEqual(self.constants["preview/play.hair_color"]["value"] - self.constants["preview/play.setup"]["value"], 20)
             self.assertEqual(self.constants["preview/play.beard_color"]["value"] - self.constants["preview/play.setup"]["value"], 24)
+            # Update's default prefix writes 0x3f800000 (1.0f) at record +0x44 while leaving the 16-byte GUID at +0 zero,
+            # proving why subject::snapshot must check primary model GUID bytes (prefix_has_model) rather than any byte.
+            update = self.decode("Update")
+            self.assertTrue(any(ins.mnemonic == "mov" and ins.op_str == "dword ptr [rax + 8], 0x3f800000"
+                                for off, ins in update.items() if off < 0x100))
+            prefix = self.decode("AppearancePrefix")
+            self.assertEqual(prefix[0x38].op_str, "xmmword ptr [rsp + 0x4c], xmm0")
+            self.assertEqual(prefix[0x5d].op_str, "xmmword ptr [rsp + 0x84], xmm0")
+            load = prefix[0x53]
+            data = load.address + load.size + load.operands[1].mem.disp - self.client.base
+            self.assertEqual(struct.unpack_from("<f", self.client.img, data + 12)[0], 1.0)
+            # Destroy supplies valid=0 to Update. Hidden slots take the zero-GUID branch and changed
+            # GUIDs release both mesh references before advancing to the next of 24 records.
+            self.assertEqual(self.decode("Destroy")[0x1d].op_str, "ebx, ebx")
+            self.assertEqual(update[0xc2a].mnemonic, "bt")
+            self.assertEqual(update[0xc2d].operands[0].imm, update[0xc3b].address)
+            self.assertEqual(update[0xc2f].op_str, "xmm0, xmmword ptr [r15 - 0x54]")
+            self.assertEqual(update[0xc34].op_str, "xmm6, xmmword ptr [r15 - 0x44]")
+            self.assertEqual((update[0xc3b].mnemonic, update[0xc3b].op_str), ("xorps", "xmm0, xmm0"))
+            self.assertEqual(update[0xc3e].op_str, "xmm6, xmm6")
+            self.assertEqual([update[off].mnemonic for off in (0xca6, 0xce4)], ["call", "call"])
+            self.assertEqual(update[0xca6].operands[0].imm, update[0xce4].operands[0].imm)
+            self.assertEqual([update[off].mnemonic for off in (0xd2f, 0xd9e)], ["call", "call"])
+            self.assertEqual(update[0xd2f].operands[0].imm, update[0xd9e].operands[0].imm)
+            self.assertEqual(update[0x1078].op_str, "r15, 0x58")
+            self.assertEqual(update[0x1080].op_str, "r12, 0x18")
+            self.assertEqual(update[0x1084].operands[0].imm, update[0xc20].address)
+
+        def test_equipped_model_rig_fields(self):
+            if self.sha == CLIENT_26430625:
+                return  # local preview only
+            sys.path.insert(0, str(ROOT / "tools/kfc"))
+            from kfc.refl import TypeDb
+            types = TypeDb.from_exe(client, cache=False)
+            # Mirror the recording thread's kiln.types lookup, including the width and owner extent.
+            for name in ("keen::RenderModel", "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"):
+                ty = types.get(name)
+                fields = [f for f in ty["fields"] if f["name"] == "hierarchy"]
+                self.assertEqual(len(fields), 1, name)
+                field = fields[0]
+                self.assertEqual(types.resolve(types.get(field["type"]))["size"], 16)
+                self.assertLessEqual(field["offset"] + 16, ty["size"])
+            setup = types.get("keen::ecs::CharacterSetup")
+            self.assertEqual(setup["size"], 44)
+            members = {f["name"]: f["offset"] for f in types.all_fields(setup)}
+            self.assertEqual([members[key] for key in ("gender", "hairColorId", "beardColorId")], [0, 20, 24])
 
         def test_measured_build_qualification(self):
             # kiln.preview installs only where KilnApi.feature("qualified/ui.character_preview_backend") is true: the

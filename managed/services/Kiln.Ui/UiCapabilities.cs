@@ -229,7 +229,7 @@ internal static unsafe class UiCaps
         }
         Report(Ui.CharacterPreviewCapability);
         if (status is not null && !PreviewNative.HasEntity(PreviewNative.T))
-            Capabilities.Report(Ui.CharacterPreviewEntityCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+            Capabilities.Report(Ui.CharacterPreviewEntityCapability, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
                 "kiln.preview has no equipped character preview slot");
         else Report(Ui.CharacterPreviewEntityCapability);
     }

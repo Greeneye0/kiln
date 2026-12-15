@@ -64,4 +64,19 @@ inline bool copy_inputs(const void* play, size_t readable, const InputLayout& l,
     *out = fresh;
     return true;
 }
+
+// AppearancePrefix initializes all records via PrefixInit (writing 1.0f at +0x44 of every record) before resolving
+// slot models, so non-zero bytes exist in the buffer even when all slots are empty. A record is populated iff its
+// 16-byte primary model GUID at record offset 0 is non-zero (docs/re/building.md 3.2.2).
+inline bool prefix_has_model(const std::array<uint8_t, kPrefixBytes>& prefix, uint32_t count, uint32_t stride,
+                             uint32_t hidden = 0) {
+    if (!count || count > 32 || stride < 16 || uint64_t{count} * stride > prefix.size()) return false;
+    for (uint32_t i = 0; i != count; ++i) {
+        if (hidden & (uint32_t{1} << i)) continue; // Update substitutes a zero GUID for a hidden slot
+        const size_t base = static_cast<size_t>(i) * stride;
+        for (size_t b = 0; b != 16; ++b)
+            if (prefix[base + b]) return true;
+    }
+    return false;
+}
 } // namespace kpreview
