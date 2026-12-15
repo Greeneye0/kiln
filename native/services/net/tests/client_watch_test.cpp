@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.net's client watch without the game (client_watch.h): when a silence of the game's receive step counts as a closed
 // server connection, and that a game thread held by this game's own work (KR-36MA: a joined world's first step took 4 s)
-// is no such silence. Run under ASan/UBSan and TSan by test-net-host.sh.
+// is no such silence, with an upper bound for a server that is gone while every step comes late. Run under ASan/UBSan and TSan
+// by test-net-host.sh.
 #include "../client_watch.h"
 
 #include <cstdio>
@@ -118,6 +119,54 @@ void test_next_world() {
     check(!closed && held == 310000 - 300016, "a Pre 10 s after the one before says how long the thread was held");
 }
 
+void test_held_in_the_worlds_first_step() {
+    // the hold may sit in the client world's very first step (its registries ready at once): no Pre came before it, so the
+    // receive steps of the loading screen are what the thread was last seen doing
+    ClientWatch w;
+    for (uint64_t t = 1000; t <= 10000; t += 16) w.receive(t);  // loading: receive steps, no world yet
+    uint64_t held = 0;
+    const bool closed = w.pre(14000, true, &held);
+    check(!closed && held == 14000 - 9992, "a hold in the world's first step (4 s after the last receive step) closes nothing (held " +
+                                               std::to_string(held) + " ms)");
+    bool down = false;
+    for (uint64_t t = 14016; t < 44000; t += 16) down |= frame(w, t);
+    check(!down, "and the frames after it keep the connection");
+}
+
+void test_upper_bound_every_step_late() {
+    // the server is gone and every step comes more than kStallMs after the one before (the game stalls over and over): each Pre
+    // counts as held, so the 3 s silence never builds up; the upper bound still closes the connection
+    ClientWatch w;
+    for (uint64_t t = 1000; t <= 10000; t += 16) frame(w, t);
+    const uint64_t last = 9993;
+    uint64_t at = 0;
+    for (uint64_t t = 10000 + 1500; t < 200000 && !at; t += 1500)
+        if (w.pre(t, true)) at = t;
+    check(at > last + ClientWatch::kMaxSilentMs && at <= last + ClientWatch::kMaxSilentMs + 1500,
+          "steps 1.5 s apart and no receive step: closed once 30 s passed without one (at " + std::to_string(at - last) + " ms)");
+}
+
+void test_slow_frames_live_server() {
+    // a game at under one frame a second whose receive step still runs every frame: every Pre is a held one, nothing closes
+    ClientWatch w;
+    bool down = false;
+    for (uint64_t t = 1000; t < 600000; t += 1500) down |= frame(w, t);
+    check(!down, "frames 1.5 s apart, each with its receive step: the connection stays for 10 minutes");
+}
+
+void test_one_hold_past_the_bound() {
+    // a single hold longer than the upper bound: no receive step for that long, held thread or not, closes the connection
+    ClientWatch w;
+    for (uint64_t t = 1000; t <= 10000; t += 16) frame(w, t);
+    uint64_t held = 0;
+    const uint64_t end = 9993 + ClientWatch::kMaxSilentMs + 7;
+    check(w.pre(end, true, &held) && held > ClientWatch::kMaxSilentMs, "a hold past 30 s closes the connection at its Pre");
+    check(w.silence(end) == ClientWatch::kMaxSilentMs + 7 && w.silence(9000) == 0, "silence() counts from the receive step itself");
+    ClientWatch v;
+    for (uint64_t t = 1000; t <= 10000; t += 16) frame(v, t);
+    check(!v.pre(9993 + ClientWatch::kMaxSilentMs, true), "a hold of exactly 30 s does not");
+}
+
 void test_concurrent() {
     // the receive step on one thread, the Pre on another (TSan). Only the receive thread moves the clock, so however the
     // threads are scheduled the Pre never sees more than 1 ms of silence: no torn or lost update may close the connection.
@@ -145,6 +194,10 @@ int main() {
     test_boundaries();
     test_receive_newer_than_the_held_pre_is_kept();
     test_next_world();
+    test_held_in_the_worlds_first_step();
+    test_upper_bound_every_step_late();
+    test_slow_frames_live_server();
+    test_one_hold_past_the_bound();
     test_concurrent();
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;

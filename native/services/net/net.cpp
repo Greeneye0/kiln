@@ -1555,20 +1555,20 @@ void on_client_receive_before(gf::net::clientReceive::BeforeEvent& ev) {
 
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (g_client_faulted.load()) return;
-    // a silence of the game's receive step while the world steps is a closed connection; a Pre that comes long after the one
-    // before (this game's thread was held: a joined world's first step, KR-36MA) is none (client_watch.h)
-    uint64_t held = 0;
-    const bool silent = g_client_watch.pre(now_ms(), g_client_up, &held);
+    // a silence of the game's receive step while the world steps is a closed connection; a Pre long after this thread was last
+    // seen (held: a joined world's first step, KR-36MA) starts it over, up to kMaxSilentMs in all (client_watch.h)
+    uint64_t held = 0, now = now_ms();
+    const bool silent = g_client_watch.pre(now, g_client_up, &held);
     if (!g_server_role) log_drops();  // a joined game's (a hosting one logs from its server role)
-    if (held > knet::ClientWatch::kSilentMs && g_client_up) {
+    if (held > knet::ClientWatch::kSilentMs && g_client_up && !silent) {
         static std::atomic<int> said{0};
         if (said.fetch_add(1, std::memory_order_relaxed) < 5)
             logf(KILN_LOG_INFO, "net: this game's thread was held %llu ms before its world's step (no receive step could run): not counted as "
                  "the server's silence, the connection stays", static_cast<unsigned long long>(held));
     }
     if (silent) {
-        logf(KILN_LOG_INFO, "net: no receive step toward the server for over %llu s while this game's world stepped",
-             static_cast<unsigned long long>(knet::ClientWatch::kSilentMs / 1000));
+        logf(KILN_LOG_INFO, "net: no receive step toward the server for %llu ms while this game's world stepped: connection taken as closed",
+             static_cast<unsigned long long>(g_client_watch.silence(now)));
         client_set_up(false, 0);
     }
     client_deliver();
