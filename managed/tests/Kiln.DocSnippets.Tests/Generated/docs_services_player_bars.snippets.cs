@@ -120,7 +120,7 @@ namespace DocSnippets.docs_services_player_bars_7
         public void Run()
         {
 #pragma warning disable KILN121
-#line 288 "docs/kiln/services/player-bars.md"
+#line 297 "docs/kiln/services/player-bars.md"
 using var h = new KilnHarness();
 h.Step();
 h.Run(() => Ui.PlayerBars.SetTickSpacing(PlayerBar.Focus, 25));

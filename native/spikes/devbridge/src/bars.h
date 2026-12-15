@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 // The pure half of the bars_state and bars_edit commands (docs/kiln/devbridge.md): the bar names, reading an edit request, calling
-// kiln.ui.playerbars' table (any table, so the tests give a fake one) and writing the answers as JSON. Provisional like the table's
-// set_bar_edits (abi/services/kiln_ui_playerbars.h, since 0.2.0-dev.33.5).
+// kiln.ui.playerbars' table (any table, so the tests give a fake one) and writing the answers as JSON (abi/services/kiln_ui_playerbars.h).
 #include <cstdint>
 #include <optional>
 #include <string>

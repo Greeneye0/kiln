@@ -53,6 +53,10 @@ bool has_member(const KilnUiPlayerBarsApi* api, size_t end) { return api && api-
 bool has_edits(const KilnUiPlayerBarsApi* api) {
     return has_member(api, offsetof(KilnUiPlayerBarsApi, set_bar_edits) + sizeof(api->set_bar_edits)) && api->set_bar_edits;
 }
+std::string bounded_reason(const char (&buf)[KILN_UI_PLAYERBARS_REASON_MAX]) {
+    const void* end = std::memchr(buf, '\0', sizeof buf);
+    return std::string(buf, end ? static_cast<size_t>(static_cast<const char*>(end) - buf) : sizeof buf);
+}
 
 }  // namespace
 
@@ -193,7 +197,7 @@ HudAnswer bars_state_answer(const KilnUiPlayerBarsApi* api) {
     KilnUiPlayerBarsStatus st{};
     st.size = sizeof st;
     const KilnResult r = api->prepare(&st);
-    if (r != KILN_OK) return fail("unavailable", "kiln.ui.playerbars prepare answered " + hud_result_name(r) + ": " + std::string(st.reason));
+    if (r != KILN_OK) return fail("unavailable", "kiln.ui.playerbars prepare answered " + hud_result_name(r) + ": " + bounded_reason(st.reason));
     KilnUiPlayerBarSnapshot rows[KILN_UI_PLAYERBAR_COUNT]{};
     uint32_t n = 0;
     uint64_t frame = 0;
@@ -242,7 +246,7 @@ HudAnswer bars_edit_answer(const KilnUiPlayerBarsApi* api, KilnOwner owner, cons
     JsonObj o;
     o.str("result", hud_result_name(r)).num("count", static_cast<double>(request.edits.size())).boolean("layout", request.has_layout);
     o.num("edits", st.edits & 0xffu).num("owners", (st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK)
-        .str("reason", st.reason).boolean("bars", (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) != 0).boolean("panel", (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL) != 0);
+        .str("reason", bounded_reason(st.reason)).boolean("bars", (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) != 0).boolean("panel", (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL) != 0);
     HudAnswer a;
     a.ok = true;
     a.members = o.members();

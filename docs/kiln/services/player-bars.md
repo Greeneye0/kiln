@@ -189,7 +189,7 @@ layout)` (88 bytes, was 80; callers check `header.size`):
   with `STATUS_UP` it grows upward, without it it stays the game's (`STATUS_UP` alone is `INVALID_ARGUMENT`).
 - **Owners.** Every owner has its own set: a call replaces that owner's set, `count` 0 with a NULL layout (or a set that says
   nothing) drops it, and it goes when the owner unloads (as for `set_tick_spacing`). A dead owner gets `REVOKED`; at most 32
-  owners have a set (`MAX_EDIT_OWNERS`), then `BUFFER_TOO_SMALL`. A refused call leaves the owner's earlier set as it was.
+  mod owners have a set (`MAX_EDIT_OWNERS`), then `BUFFER_TOO_SMALL` (owner 0 always has room). A refused call leaves the owner's earlier set as it was.
 - **The merge**, per field (each bar's placement, each bar's five colours, the order, the panel's colour, the status list's
   direction): owner 0 (Kiln itself) wins where it has the field set, else the most recently set mod owner that has it, else the
   game's own. Owner 0 is the player's saved layout and the HUD editor while it holds the arrangement lease (the lease lives in
@@ -252,15 +252,28 @@ the three bars.
 - **sigdb.** `ui-player-bar-edits.json`: the call site `ui/VitalPanelCall` (in the HUD status pass, `ui/HudStatus`), with its
   site contract, and `ui/UiLayerOpen` captured from its call; everything else is the player bars' and the HUD parts' constants.
   `ui.player_bar_edits` needs the HUD parts' scope and transform constants and functions; `ui.player_bar_panel` needs the call
-  site and works without the transform functions. Each feature can be off with the other on. Only client 27234833 has them
-  (the older builds' records are made separately). Both HUD parts rows (`ui.game_hud_parts`, `ui.game_hud_scale`) must be on too:
-  the gate functions the taps use (`ui.uiScopeClose`, `ui.uiPushTransform`) are held by those rows.
+  site and works without the transform functions. Each feature can be off with the other on. All seven client builds
+  (26404966, 26430625, 27054636, 27063612, 27093864, 27234833 and Hotfix 9 27410447) resolve both features and pass the
+  site contract offline (`sigdb_check.py --fptool`, `ui_player_bar_edits_sigdb_test.py`). Both HUD parts rows
+  (`ui.game_hud_parts`, `ui.game_hud_scale`) must be on too: the gate functions the taps use (`ui.uiScopeClose`,
+  `ui.uiPushTransform`, `ui.uiPopTransform`) are held by those rows; if `ui.game_hud_scale` is off, `ui.player_bar_edits`
+  refuses cleanly while `ui.player_bar_panel` can still run on its own.
 
 ```c
 /* the C table, as a native mod or the debug bridge uses it (the managed side does not have it yet) */
-KilnUiPlayerBarEdit health = { .bar = KILN_UI_PLAYERBAR_HEALTH, .flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET, .dx = 0, .dy = 40, .fill = 0x2040a000 };
-KilnUiPlayerBarsLayout layout = { .order = {1, 0, 2}, .flags = KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, .panel = 0x20406080 };
-api->set_bar_edits(&health, 1, &layout);
+KilnUiPlayerBarEdit health = {
+    .bar = KILN_UI_PLAYERBAR_HEALTH,
+    .flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_FILL_SET,
+    .dx = 0,
+    .dy = 40,
+    .fill = 0x2040a000,
+};
+KilnUiPlayerBarsLayout layout = {
+    .order = {1, 0, 2},
+    .flags = KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET,
+    .panel = 0x20406080,
+};
+api->set_bar_edits(owner, &health, 1, &layout);
 ```
 
 ## Only a client can prove
@@ -269,18 +282,14 @@ Static analysis and host tests prove the sites, the bar each style is, the tick 
 every measured build, and the logic around them. Shields: only a running client shows the segment's look on the HUD and
 over-head bars.
 
-**The bar edits have not been seen in a running game.** Everything above for them is read from EMF's findings (its HUD editor
-ran on EMF's builds 1287369 and 1317040, not on Kiln), from the game's code on client 27234833 by static analysis, and from host
-tests with a fake game (the rules, and the whole path through the Gate's function table: `ui_playerbar_edits_test.cpp`,
-`test_playerbars_edits_gf`). Not known until someone runs it: that the translation moves the bar, its fill and its end mark and
-leaves nothing behind; that the panel's piece follows a bar that moved; that the hidden bar leaves nothing visible; that the
-panel's call is the one tapped in every HUD state (a hidden mana bar, a full stamina bar); that the tint argument is exactly
-health's frame colour in the frames the game blinks or fades the bar; that the status list's nesting inside `buffRow`, and the
-food column being drawn before the list, are as EMF's notes say; that the shield's rising colour and a colour edit look right
-together; that a HUD part (vitals scaled or moved) and the bars' edits compose as described; and the older client builds
-(not resolved there: no records yet). The call site's contract holds on the exe by `sigdb_check.py --fptool`. Only a running game client shows that the rectangles match the bars
-on screen at every resolution, UI scale and HUD layout, that the ticks look right on the focus bar, and that the cue
-plays the sound.
+**Bar edits in a running game.** On client 27234833, moving, reordering, hiding, the five bar colours, panel tinting and
+two-owner merging were seen in a game. Still unproven in a running game (static analysis and fake-game host tests only):
+the status list growing upward (`STATUS_UP`), stamina drawn inside the vital-bars block, Hotfix 9 (client 27410447) and
+the older client builds in-game, the shield's rising colour combined with a colour edit, a HUD part (`vitals` or `buffs`
+scaled or moved) composing with bar edits, and the panel's tint argument in frames where the game blinks or fades health.
+The call site's contract holds on all seven client exes by `sigdb_check.py --fptool`. Only a running game client shows that
+the rectangles match the bars on screen at every resolution, UI scale and HUD layout, that the ticks look right on the
+focus bar, and that the cue plays the sound.
 
 ## Offline unit tests (`Kiln.TestKit`)
 

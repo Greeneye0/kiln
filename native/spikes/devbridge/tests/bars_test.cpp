@@ -4,6 +4,7 @@
 #include <doctest.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -26,13 +27,15 @@ struct Fake {
     KilnUiPlayerBarsLayout layout{};
     int edit_calls = 0;
     KilnOwner owner = 99;
+    bool fill_reason_no_nul = false;
 };
 Fake g;
 
 KilnResult KILN_CALL f_prepare(KilnUiPlayerBarsStatus* st) {
     st->ready = g.ready;
     st->edits = g.edits_bits | (3u << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT);
-    std::snprintf(st->reason, sizeof st->reason, "ready");
+    if (g.fill_reason_no_nul) std::memset(st->reason, 'x', sizeof st->reason);
+    else std::snprintf(st->reason, sizeof st->reason, "ready");
     return g.prepare_result;
 }
 KilnResult KILN_CALL f_copy(KilnUiPlayerBarSnapshot* out, uint32_t cap, uint32_t* count, uint64_t* frame) {
@@ -262,6 +265,26 @@ TEST_CASE("bars_edit: sets exactly the request, nothing clears, a refusal is nam
     a = bars_edit_answer(&t, 0, r);
     CHECK(a.code == "unavailable");
     CHECK(a.error.find("UNAVAILABLE") != std::string::npos);
+    g.edit_result = KILN_ERR_BUFFER_TOO_SMALL;
+    a = bars_edit_answer(&t, 0, r);
+    CHECK_FALSE(a.ok);
+    CHECK(a.code == "refused");
+    CHECK(a.error.find("BUFFER_TOO_SMALL") != std::string::npos);
+    g.edit_result = KILN_ERR_REVOKED;
+    a = bars_edit_answer(&t, 0, r);
+    CHECK_FALSE(a.ok);
+    CHECK(a.code == "unavailable");
+    CHECK(a.error.find("REVOKED") != std::string::npos);
+    // a non-NUL-terminated status->reason buffer stays bounded to KILN_UI_PLAYERBARS_REASON_MAX
+    g.edit_result = KILN_OK;
+    g.fill_reason_no_nul = true;
+    a = bars_edit_answer(&t, 0, r);
+    REQUIRE(a.ok);
+    CHECK(reply_of("{" + a.members + "}").get("reason")->s.size() == KILN_UI_PLAYERBARS_REASON_MAX);
+    g.prepare_result = KILN_ERR_UNAVAILABLE;
+    a = bars_state_answer(&t);
+    CHECK_FALSE(a.ok);
+    CHECK(a.error.find(std::string(KILN_UI_PLAYERBARS_REASON_MAX, 'x')) != std::string::npos);
 }
 
 TEST_CASE("bars_edit: no table, or an older core's table, answers a clear error and calls nothing") {
