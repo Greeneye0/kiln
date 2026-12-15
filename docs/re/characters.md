@@ -187,8 +187,11 @@ receive span on return. The normal caller then processes the result and releases
 The upload byte and the parser result at `+8` differ by build. On 26404334, 26430253,
 27054986 and 27094742, the parser returns `isNewCharacter` and the caller inverts it for
 `R+0x14c` (`hasEntity`). On 27235125 the parser itself does the inversion at `0x71b1a9` through
-`0x71b1b6` and the caller copies the result at `0x71a90b` through `0x71a919`. Kiln tests both reads
-using the measured meaning for that executable and preserves the game's return byte.
+`0x71b1b6` and the caller copies the result at `0x71a90b` through `0x71a919`. 27410843 keeps that code
+0x60 bytes later (`0x71b209` through `0x71b216`, the copy at `0x71a96b` through `0x71a979`). Kiln tests both reads
+using the measured meaning for that executable and preserves the game's return byte. `upload_result` in
+`server_wire.h` names each qualified executable's meaning; a qualified build missing there refuses every join
+("Unknown character parser result format on this server build."), and the sigdb test fails on it.
 
 The creator-only case has a distinct first byte after decompression, set to 1, and only 38 bytes of
 appearance choices. It has no saved entity to return. A snapshot after creation would already describe a
@@ -257,7 +260,7 @@ The final flag at `+0xf9` is separate. A matching acknowledgement in state 4 adv
 state 5 at `0x714471`. No client code or local file is patched.
 
 **Evidence limits.** `native/services/characters/tests/server_characters_sigdb_test.py` checks the dedicated
-executables 26404334, 26430253, 27054986, 27094742 and 27235125. The host test exercises the actual
+executables 26404334, 26430253, 27054986, 27094742, 27235125 and 27410843. The host test exercises the actual
 handlers against simulated game callbacks. Both checks stop at the network boundary. Client storage
 re-encodes the received data. Only before/after hashes on a real client can establish byte equality of
 `player_character` and `player_knowledge`. Report `fogofwar` and `voiceover` separately, as neither

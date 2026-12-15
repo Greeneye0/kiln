@@ -53,7 +53,7 @@ internal static partial class Compiler
     }
 
     /// <summary>What every placed thing says, on its item and its template.</summary>
-    private static void PlacedParts(Placed p, PropBlock b, bool starterIsLook)
+    private static void PlacedParts(Placed p, PropBlock b, bool starterIsLook, StationKind? stationKind = null)
     {
         if (b.Visual != null && p.Item.Ctx.Part(b.Visual, "visual").Animated != null)
             throw new BlockError(p.Item.Ctx.Block, "visual.animated", $"{b.Name}: an animated model is for what is held (a weapon, a wand, a tool); a placed thing shows its model as it stands");
@@ -80,12 +80,30 @@ internal static partial class Compiler
         if (lookVfx != null && b.Light != null) throw new BlockError(p.Item.Ctx.Block, "visual.vfx", "it has a light already: one VFX on what stands there, say it in light or in visual.vfx");
         if ((b.Light ?? lookVfx) is { } light)
         {
-            // a station has these, a prop mostly doesn't. Added ones start zeroed, so the rotation is said.
-            p.Add.Add("VfxComponent");
-            p.Add.Add("VfxComponentResource");
-            p.Fields["VfxComponent.attachmentOffset.orientationOffset.w"] = 1;
-            foreach (var (k, v) in VfxData.Component(p.Item.Ctx, VfxData.Lower(p.Item.Ctx, light, b.Light != null ? "light" : "visual.vfx"), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+            var field = b.Light != null ? "light" : "visual.vfx";
+            // a station has these (except manual benches and Loom), a prop mostly doesn't. Added ones start zeroed, so the rotation is said.
+            EnsureVfxComponents(p);
+            foreach (var (k, v) in VfxData.Component(p.Item.Ctx, VfxData.Lower(p.Item.Ctx, light, field), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+            if (stationKind is { Timed: true })
+            {
+                var (mod, block, kindKey) = (p.Item.Ctx.Mod, p.Item.Ctx.Block, stationKind.Key);
+                var text = $"block {block}, {field}: {kindKey} works on its own and its crafting toggle drives its single VFX slot, so {field} is not guaranteed to stay steadily lit. Use processing.running.vfx for a running effect, or a manual station (workbench, carpenter, kitchen) or separate prop for a steady light";
+                p.Item.Low.AfterCommit(() =>
+                {
+                    lock (mod.Warnings)
+                        if (!mod.Warnings.Contains(text)) mod.Warnings.Add(text);
+                    mod.ReportDirty = true;
+                    BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+                });
+            }
         }
+    }
+
+    private static void EnsureVfxComponents(Placed p)
+    {
+        if (!p.Add.Contains("VfxComponent")) p.Add.Add("VfxComponent");
+        if (!p.Add.Contains("VfxComponentResource")) p.Add.Add("VfxComponentResource");
+        p.Fields["VfxComponent.attachmentOffset.orientationOffset.w"] = 1;
     }
 
     private static void CommitPlaced(BlockContext ctx, Lowered low, Placed p, PropBlock b, string name, string key)
@@ -180,7 +198,12 @@ internal static partial class Compiler
                 if (station) d.Refs["equipment.cursorSkinnedModel"] = "none";
                 d.Low.Json["model"] = new JsonObject { ["file"] = model, ["guid"] = guid };
             }
-            else if (model.StartsWith("item:", StringComparison.Ordinal)) from = model[5..];
+            else if (model.StartsWith("item:", StringComparison.Ordinal))
+            {
+                from = model[5..];
+                if (string.IsNullOrWhiteSpace(from))
+                    throw new BlockError(ctx.Block, "visual.model", "\"item:\" needs an item's name");
+            }
             else if (Guid.TryParse(model, out _))
             {
                 ctx.Need(ClientsLevel.Mod, "visual.model", "a model of the mod's own has to be on every player's game: nothing can send it (an item's look, \"item:<name>\", asks no more than kiln)");
@@ -491,8 +514,21 @@ internal static partial class Compiler
         var p = new Placed(d, $"{mod}.{name}.station", BlockIds.Derive(mod, "template", $"{key}.station"), kind.Template);
         if (own) p.Fields["Crafting.workshopId"] = workshop;
         if (own || shown.Workshop != kind.Workshop) p.Fields["CraftingInteraction.workshopId"] = own ? workshop : Convert.ToUInt32(shown.Workshop, 16);
+        if (processing?.Running?.Vfx != null)
+        {
+            var lookVfx = s.Visual != null ? ctx.Part(s.Visual, "visual").Vfx : null;
+            if (s.Light != null && lookVfx != null)
+                throw new BlockError(ctx.Block, "visual.vfx",
+                    "it already has light and processing.running.vfx: a station carries one VFX component; keep processing.running.vfx alone for a timed station's running effect");
+            if (s.Light != null)
+                throw new BlockError(ctx.Block, "light",
+                    "it has processing.running.vfx already: a station carries one VFX component, so light would overwrite processing.running.vfx (and a timed station's crafting toggle drives that slot). Keep processing.running.vfx alone, or remove it if you only want one effect");
+            if (lookVfx != null)
+                throw new BlockError(ctx.Block, "visual.vfx",
+                    "it has processing.running.vfx already: a station carries one VFX component, so visual.vfx would overwrite processing.running.vfx (and a timed station's crafting toggle drives that slot). Keep processing.running.vfx alone, or remove it if you only want one effect");
+        }
         if (processing != null) ApplyProcessing(p, processing);
-        PlacedParts(p, s, starterIsLook: false);
+        PlacedParts(p, s, starterIsLook: false, stationKind: kind);
         CommitPlaced(ctx, low, p, s, name, key);
 
         var made = new HashSet<string>();
@@ -537,7 +573,12 @@ internal static partial class Compiler
         if (b.GoesOutInRain == false) p.Fields["Extinguish.extinguishAboveRainAmount"] = NeverOut;
         if (b.Running is not { } running) return;
         if (running.Vfx is { } vfx)
+        {
+            // Most timed starters carry VfxComponent + VfxComponentResource (with IgnoreToggle), while Loom
+            // (T4_Loom_Factory) has neither. addComponents is idempotent and leaves existing starter components intact.
+            EnsureVfxComponents(p);
             foreach (var (k, v) in VfxData.Component(ctx, VfxData.Lower(ctx, vfx, "processing.running.vfx"), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+        }
         if (running.Sound is { } sound) p.Fields["FactoryStationClient.soundLoopRunning"] = RunningSound(ctx, sound).ToString();
     }
 

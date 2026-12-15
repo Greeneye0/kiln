@@ -704,6 +704,178 @@ class VfxCatalog(Fixture):
         self.assertIn("missing VFX", lines)
 
 
+class ProductionAllowlists(unittest.TestCase):
+    SHA_A = "a" * 64
+    SHA_B = "b" * 64
+    SHA_C = "c" * 64
+
+    def test_server_character_upload_result_catches_stale_and_unclosed_allowlists(self):
+        with tempfile.TemporaryDirectory() as d:
+            wire = Path(d) / "server_wire.h"
+            defs = Path(d) / "server-characters.json"
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs))
+            wire.write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    if (sha == "{self.SHA_A}")\n'
+                f'        return UploadResult::HasEntity;\n'
+                f'    if (sha == "{self.SHA_B}")\n'
+                f'        return UploadResult::IsNew;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            defs.write_text(json.dumps({
+                "features": {"characters.server": {"qualification": {"builds": [
+                    {"steam_build": 100, "exe_sha256": self.SHA_A},
+                    {"steam_build": 99, "exe_sha256": self.SHA_B},
+                ]}}}
+            }), encoding="utf-8")
+            self.assertIsNone(br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs))
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_C, 101, wire, defs))
+            # Qualified in sigdb but missing from server_wire.h (the 27410843 dev.33.6 failure mode).
+            defs.write_text(json.dumps({
+                "features": {"characters.server": {"qualification": {"builds": [
+                    {"steam_build": 100, "exe_sha256": self.SHA_A},
+                    {"steam_build": 101, "exe_sha256": self.SHA_C},
+                ]}}}
+            }), encoding="utf-8")
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs))
+            # Missing Unknown refusal fails closed.
+            wire.write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    return UploadResult::HasEntity;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire))
+            # Duplicate SHA across branches is refused.
+            wire.write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::IsNew;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire))
+
+    def test_placement_origins_catches_stale_and_non_exact_allowlists(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "placement_origins.cpp"
+            self.assertTrue(br.placement_origins_profile_problem("server", 100, src))
+            src.write_text(
+                'bool profile_has_origins() {\n'
+                '    return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0 ||\n'
+                '         std::strncmp(image.profile_id, "enshrouded-client-200", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertIsNone(br.placement_origins_profile_problem("server", 100, src))
+            self.assertIsNone(br.placement_origins_profile_problem("client", 200, src))
+            self.assertTrue(br.placement_origins_profile_problem("server", 101, src))
+            self.assertTrue(br.placement_origins_profile_problem("client", 201, src))
+            self.assertTrue(br.placement_origins_profile_problem("client", 100, src))
+            # Dropping KILN_ENGINE_EXACT is refused.
+            src.write_text(
+                'bool profile_has_origins() {\n'
+                '    return engine->identity(&image) == KILN_OK &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.placement_origins_profile_problem("server", 100, src))
+
+    def test_owned_entity_profiles_catches_stale_and_prefix_allowlists(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "OwnedEntityRuntime.cs"
+            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            src.write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
+                '            ? OwnedSpawnQualification.Transient | (incarnations ? OwnedSpawnQualification.Incarnation : OwnedSpawnQualification.None)\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            self.assertIsNone(br.owned_entity_profile_problem(100, src))
+            self.assertTrue(br.owned_entity_profile_problem(101, src))
+            # Missing NUL terminator or None fallback is refused.
+            src.write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.owned_entity_profile_problem(100, src))
+
+    def test_production_allowlist_problems_coordinates_record_and_holds(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "native/services/characters").mkdir(parents=True)
+            (root / "native/services/world").mkdir(parents=True)
+            (root / "managed/services/Kiln.Saves").mkdir(parents=True)
+            (root / "sigdb/engine/server").mkdir(parents=True)
+            (root / "sigdb/engine/client").mkdir(parents=True)
+            (root / "sigdb/symbols/server.d").mkdir(parents=True)
+            (root / "sigdb/engine/server/100.json").write_text("{}", encoding="utf-8")
+            (root / "sigdb/engine/client/200.json").write_text("{}", encoding="utf-8")
+            (root / "sigdb/symbols/server.d/server-characters.json").write_text(json.dumps({
+                "features": {"characters.server": {"qualification": {"builds": [
+                    {"steam_build": 100, "exe_sha256": self.SHA_A},
+                ]}}}
+            }), encoding="utf-8")
+            (root / "sigdb/symbols/server.d/entity-lifetime.json").write_text(json.dumps({
+                "features": {"world.entity_incarnation": {"qualification": {"builds": [
+                    {"steam_build": 100, "exe_sha256": self.SHA_A},
+                ]}}}
+            }), encoding="utf-8")
+            (root / "native/services/characters/server_wire.h").write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            (root / "native/services/world/placement_origins.cpp").write_text(
+                'bool profile_has_origins() {\n'
+                '    return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0 ||\n'
+                '         std::strncmp(image.profile_id, "enshrouded-client-200", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            (root / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs").write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            srv = {"verified": True, "steam_build": 100, "sha256": self.SHA_A, "features": {"characters.server": True}}
+            cli = {"verified": True, "steam_build": 200, "sha256": self.SHA_B, "qualified": {"world.entity_incarnation": {"level": "static"}}}
+            self.assertEqual([], br.production_allowlist_problems("server", srv, root / "sigdb/symbols", root))
+            # Client checks placement_origins only, not OwnedEntityRuntime (hosted lacks save-exclusion proof).
+            self.assertEqual([], br.production_allowlist_problems("client", cli, root / "sigdb/symbols", root))
+            # A future build with engine profile + lifetime qualification but stale allowlists fails all three on server.
+            (root / "sigdb/engine/server/101.json").write_text("{}", encoding="utf-8")
+            (root / "sigdb/symbols/server.d/entity-lifetime.json").write_text(json.dumps({
+                "features": {"world.entity_incarnation": {"qualification": {"builds": [
+                    {"steam_build": 101, "exe_sha256": self.SHA_C},
+                ]}}}
+            }), encoding="utf-8")
+            srv_new = {"verified": True, "steam_build": 101, "sha256": self.SHA_C, "features": {"characters.server": True}}
+            probs = br.production_allowlist_problems("server", srv_new, root / "sigdb/symbols", root)
+            self.assertEqual(3, len(probs), probs)
+            # Holding characters.server and world.entity_incarnation suppresses requirements for that held build.
+            srv_held = {**srv_new, "holds": [
+                {"feature": "characters.server", "reason": "pending"},
+                {"feature": "world.entity_incarnation", "reason": "pending"},
+            ]}
+            self.assertEqual([], br.production_allowlist_problems("server", srv_held, root / "sigdb/symbols", root))
+
+
 class RepositoryRecords(unittest.TestCase):
     def test_newest_records_list_every_declared_name(self):
         """sigdb gained a name and the record did not: run build_record.py <side> <exe> --refresh."""

@@ -3,6 +3,7 @@
 // placed vs non-placed mod block resolution, and shipped/live donor validation.
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using AffixBlockFace;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -298,6 +299,481 @@ public sealed class StationVisualTests : IDisposable
         var refs = lowered["items"]![0]!["refs"]!;
         Assert.Equal("item:Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier", refs["equipment.cursorModel"]!.GetValue<string>());
         Assert.Equal("item:Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier", refs["equipment.cursorSkinnedModel"]!.GetValue<string>());
+    }
+
+    // ---- station VFX conflicts and timed crafting-state toggle ----------------------------------------------------
+
+    private static readonly Guid LanternVfx = Guid.Parse("0043def4-4a46-4df3-9c35-ded487281eb6");
+    private static readonly Guid ForgeVfx = Guid.Parse("a35cea0b-a516-471e-9cc2-12237b987c39");
+    private static readonly Guid RunningSoundGuid = Guid.Parse("633cc47d-51a7-446c-b980-63333e58231c");
+
+    [Fact]
+    public void Station_refuses_processing_running_vfx_combined_with_light_or_visual_vfx_including_parts_and_game_templates()
+    {
+        var mod = TheBlocks.ModFor($"vfx-conflict-{Guid.NewGuid():N}", () => 7);
+        (mod.ManifestClients, mod.OwnedByMod) = ("mod", true);
+        var (procPart, _) = Lower(mod, "hot-proc", new ProcessingBlock
+        {
+            Slots = 12,
+            Running = new RunningBlock { Vfx = VfxRef.Game("T1_Forge_Factory") },
+        });
+        var (lookPart, _) = Lower(mod, "glow-look", new VisualBlock
+        {
+            Like = "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier",
+            Vfx = VfxRef.Game("Prop_Torch01_Wall_On_Craftable"),
+        });
+        var (ownVfx, _) = Lower(mod, "ember-glow", new VfxBlock { Light = new LightBlock { Color = "#ff8040", Radius = 6f, Brightness = 3f } });
+        mod.Handles["hot-proc"] = procPart;
+        mod.Handles["glow-look"] = lookPart;
+        mod.Handles["ember-glow"] = ownVfx;
+
+        // Valid single templated Processing part (no Light / Visual.Vfx) still lowers cleanly.
+        var (_, validPartLow, _) = Compiler.Lower(mod, "ok-proc", new StationBlock
+        {
+            Name = "OK Proc",
+            Processing = (BlockHandle<ProcessingBlock>)procPart,
+        });
+        validPartLow.RunAfterCommitForTests();
+        Assert.Equal("none", validPartLow.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        Assert.Single(validPartLow.VfxLates);
+        Assert.Empty(mod.Warnings);
+
+        // Inline GUID Running.Vfx + Light
+        var err1 = Assert.Throws<BlockError>(() => Lower(mod, "s1", new StationBlock
+        {
+            Name = "S1", Kind = StationKind.Forge,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Vfx = ForgeVfx.ToString() } },
+            Light = LanternVfx.ToString(),
+        }));
+        Assert.Equal("light", err1.Field);
+        Assert.Contains("processing.running.vfx", err1.Problem, StringComparison.OrdinalIgnoreCase);
+
+        // Inline Running.Vfx + Visual.Vfx
+        var err2 = Assert.Throws<BlockError>(() => Lower(mod, "s2", new StationBlock
+        {
+            Name = "S2", Kind = StationKind.DryingRack,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Vfx = (BlockHandle<VfxBlock>)ownVfx } },
+            Visual = new VisualBlock { Vfx = LanternVfx.ToString() },
+        }));
+        Assert.Equal("visual.vfx", err2.Field);
+        Assert.Contains("processing.running.vfx", err2.Problem, StringComparison.OrdinalIgnoreCase);
+
+        // Part-referenced Processing (with game:<template> VFX) + Light (game:<template> VFX)
+        var err3 = Assert.Throws<BlockError>(() => Lower(mod, "s3", new StationBlock
+        {
+            Name = "S3", Kind = StationKind.Forge,
+            Processing = "hot-proc",
+            Light = VfxRef.Game("Prop_Torch01_Wall_On_Craftable"),
+        }));
+        Assert.Equal("light", err3.Field);
+        Assert.Contains("processing.running.vfx", err3.Problem, StringComparison.OrdinalIgnoreCase);
+
+        // Part-referenced Processing + Part-referenced Visual (both game:<template> VFX), default kind (DryingRack)
+        var err4 = Assert.Throws<BlockError>(() => Lower(mod, "s4", new StationBlock
+        {
+            Name = "S4",
+            Processing = (BlockHandle<ProcessingBlock>)procPart,
+            Visual = (BlockHandle<VisualBlock>)lookPart,
+        }));
+        Assert.Equal("visual.vfx", err4.Field);
+        Assert.Contains("processing.running.vfx", err4.Problem, StringComparison.OrdinalIgnoreCase);
+
+        // JSON form with templated/referenced parts also refuses before registration
+        var jsonBlock = BlockJson.Parse<StationBlock>("""
+            { "name": "S5", "kind": "drying-rack", "processing": "hot-proc", "light": "game:Prop_Torch01_Wall_On_Craftable" }
+            """);
+        var err5 = Assert.Throws<BlockError>(() => Lower(mod, "s5", jsonBlock));
+        Assert.Equal("light", err5.Field);
+
+        // All three set (Processing.Running.Vfx + Light + Visual.Vfx)
+        var err6 = Assert.Throws<BlockError>(() => Lower(mod, "s6", new StationBlock
+        {
+            Name = "S6", Kind = StationKind.Forge,
+            Processing = "hot-proc",
+            Light = LanternVfx.ToString(),
+            Visual = "glow-look",
+        }));
+        Assert.Equal("visual.vfx", err6.Field);
+
+        Assert.Empty(mod.Warnings);
+    }
+
+    [Fact]
+    public void Timed_station_single_light_or_visual_vfx_keeps_working_with_actionable_warning_and_manual_benches_stay_clean()
+    {
+        var mod = Ledger("vfx-warn");
+        var (glowLook, _) = Lower(mod, "glow-look", new VisualBlock { Vfx = LanternVfx.ToString() });
+        mod.Handles["glow-look"] = glowLook;
+
+        // Manual stations (Workbench, Carpenter, Kitchen, and default Kind=null without Processing) stay clean (steady light, no warning).
+        foreach (var (name, kind) in new (string, StationKind?)[]
+        {
+            ("bench-default", null),
+            ("bench-wb", StationKind.Workbench),
+            ("bench-carp", StationKind.Carpenter),
+            ("bench-kitchen", StationKind.Kitchen),
+        })
+        {
+            var (_, lowLight, _) = Compiler.Lower(mod, name + "-light", new StationBlock { Name = name, Kind = kind, Light = LanternVfx.ToString() });
+            lowLight.RunAfterCommitForTests();
+            Assert.Equal(LanternVfx.ToString(), lowLight.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+            Assert.Contains("VfxComponent", lowLight.Json["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.Contains("VfxComponentResource", lowLight.Json["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.Equal(1, lowLight.Json["templates"]![0]!["fields"]!["VfxComponent.attachmentOffset.orientationOffset.w"]!.GetValue<int>());
+
+            var (_, lowLook, _) = Compiler.Lower(mod, name + "-vfx", new StationBlock { Name = name, Kind = kind, Visual = "glow-look" });
+            lowLook.RunAfterCommitForTests();
+            Assert.Equal(LanternVfx.ToString(), lowLook.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        }
+        Assert.Empty(mod.Warnings);
+
+        // Plain prop with Light stays clean (no station toggle warning).
+        var (_, propLow, _) = Compiler.Lower(mod, "lamp-prop", new PropBlock
+        {
+            Name = "Lamp", Visual = new VisualBlock { Like = "Prop_Decoration_T2_Vase_Clay_01" }, Light = LanternVfx.ToString()
+        });
+        propLow.RunAfterCommitForTests();
+        Assert.Empty(mod.Warnings);
+
+        // Timed station (DryingRack, including Nova's kind with slots=12) with Light alone STILL lowers cleanly AND warns.
+        var (_, timedLight, _) = Compiler.Lower(mod, "essence-forge", new StationBlock
+        {
+            Name = "Essence Forge", Kind = StationKind.DryingRack,
+            Processing = new ProcessingBlock { Slots = 12 },
+            Light = VfxRef.Game("Prop_Torch01_Wall_On_Craftable"),
+        });
+        Assert.Equal("none", timedLight.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        Assert.Single(timedLight.VfxLates);
+        Assert.Empty(mod.Warnings); // not emitted until commit
+        timedLight.RunAfterCommitForTests();
+        var wLight = Assert.Single(mod.Warnings);
+        Assert.Contains("station essence-forge", wLight, StringComparison.Ordinal);
+        Assert.Contains("light", wLight, StringComparison.Ordinal);
+        Assert.Contains("drying-rack", wLight, StringComparison.Ordinal);
+        Assert.Contains("processing.running.vfx", wLight, StringComparison.Ordinal);
+
+        // Deduplicated on repeat commit.
+        timedLight.RunAfterCommitForTests();
+        Assert.Single(mod.Warnings);
+
+        // Timed station with Visual.Vfx alone (via reusable VisualBlock part) STILL lowers cleanly AND warns.
+        var (_, timedVisual, _) = Compiler.Lower(mod, "glowing-forge", new StationBlock
+        {
+            Name = "Glowing Forge", Kind = StationKind.Forge,
+            Visual = "glow-look",
+        });
+        timedVisual.RunAfterCommitForTests();
+        Assert.Equal(2, mod.Warnings.Count);
+        Assert.Contains("station glowing-forge", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.Contains("visual.vfx", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.Contains("forge", mod.Warnings[1], StringComparison.Ordinal);
+
+        // Default Kind=null with Processing (defaults to DryingRack) + Running.Sound alone + Light: no error, keeps sound + light, warns once.
+        var (_, soundAndLight, _) = Compiler.Lower(mod, "humming-rack", new StationBlock
+        {
+            Name = "Humming Rack",
+            Processing = new ProcessingBlock { Running = new RunningBlock { Sound = RunningSoundGuid } },
+            Light = LanternVfx.ToString(),
+        });
+        Assert.Equal(RunningSoundGuid.ToString(), soundAndLight.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Equal(LanternVfx.ToString(), soundAndLight.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        soundAndLight.RunAfterCommitForTests();
+        Assert.Equal(3, mod.Warnings.Count);
+
+        // Refused timed station (invalid recipe) leaves NO warning behind.
+        var before = mod.Warnings.Count;
+        Assert.Equal("recipes[0].seconds", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad-timed", new StationBlock
+        {
+            Name = "Bad", Kind = StationKind.Forge, Light = LanternVfx.ToString(),
+            Recipes = [new RecipeBlock { Output = "Material_T1_Metal_Sheets", Needs = { ["Material_T1_Metal_Scraps"] = 1 }, Seconds = -1 }],
+        })).Field);
+        Assert.Equal(before, mod.Warnings.Count);
+    }
+
+    [Fact]
+    public void Timed_station_running_vfx_and_running_sound_alone_lower_cleanly_including_loom_vfx_components()
+    {
+        var mod = Ledger("running-clean");
+
+        // Running.Sound alone: no VFX components added, no warnings.
+        var (_, soundOnly, _) = Compiler.Lower(mod, "quiet-forge", new StationBlock
+        {
+            Name = "Quiet Forge", Kind = StationKind.Forge,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Sound = RunningSoundGuid } },
+        });
+        soundOnly.RunAfterCommitForTests();
+        Assert.Equal(RunningSoundGuid.ToString(), soundOnly.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Null(soundOnly.Json["templates"]![0]!["addComponents"]);
+        Assert.Null(soundOnly.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]);
+
+        // Running.Vfx alone across timed kinds including Loom (T4_Loom_Factory lacks starter VfxComponent/VfxComponentResource).
+        foreach (var kind in new[] { StationKind.Forge, StationKind.DryingRack, StationKind.Loom })
+        {
+            var (_, runningVfx, _) = Compiler.Lower(mod, $"run-{kind.Key}", new StationBlock
+            {
+                Name = $"Run {kind.Key}", Kind = kind,
+                Processing = new ProcessingBlock { Slots = 12, Running = new RunningBlock { Vfx = ForgeVfx.ToString() } },
+            });
+            runningVfx.RunAfterCommitForTests();
+            var tmpl = runningVfx.Json["templates"]![0]!;
+            var added = tmpl["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+            Assert.Contains("VfxComponent", added);
+            Assert.Contains("VfxComponentResource", added);
+            Assert.Equal(1, tmpl["fields"]!["VfxComponent.attachmentOffset.orientationOffset.w"]!.GetValue<int>());
+            Assert.Equal(ForgeVfx.ToString(), tmpl["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        }
+
+        // Running.Vfx + Running.Sound together, with game:<template> VFX: clean, zero warnings.
+        var (_, both, _) = Compiler.Lower(mod, "run-both", new StationBlock
+        {
+            Name = "Run Both", Kind = StationKind.DryingRack,
+            Processing = new ProcessingBlock
+            {
+                GoesOutInRain = false,
+                Running = new RunningBlock { Sound = RunningSoundGuid, Vfx = VfxRef.Game("T1_Forge_Factory") },
+            },
+        });
+        both.RunAfterCommitForTests();
+        Assert.Equal(RunningSoundGuid.ToString(), both.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Equal("none", both.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        Assert.Single(both.VfxLates);
+        Assert.Empty(mod.Warnings);
+    }
+
+    [Fact]
+    public void Blank_item_prefix_in_visual_model_is_refused()
+    {
+        foreach (var bad in new[] { "item:", "item:   " })
+        {
+            var err = Assert.Throws<BlockError>(() => Lower(Ledger("blank-item"), "f", new StationBlock
+            {
+                Name = "F", Kind = StationKind.Forge, Visual = new VisualBlock { Model = bad }
+            }));
+            Assert.Equal("visual.model", err.Field);
+        }
+    }
+
+    [Theory]
+    [InlineData("forge")]
+    [InlineData("grinder")]
+    [InlineData("tannery")]
+    [InlineData("table-saw")]
+    [InlineData("loom")]
+    public void Animated_starters_with_brazier_item_model_or_like_preserve_collision_and_gameplay(string kindKey)
+    {
+        const string brazier = "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier";
+        var kind = StationKind.All.Single(k => k.Key == kindKey);
+        var baseBlock = new StationBlock
+        {
+            Name = "Custom " + kindKey,
+            Kind = kind,
+            Processing = new ProcessingBlock { Slots = 14, GoesOutInRain = false },
+            Comfort = new ComfortBlock { Amount = 2, Category = ComfortCategory.Hearth },
+            Recipes = [new RecipeBlock { Seconds = 5, Burns = { ["Material_T1_Charcoal"] = 1 }, Needs = { ["Material_T1_Metal_Scraps"] = 2 }, Output = "Material_T1_Metal_Sheets" }],
+        };
+        var plain = Lower(Ledger("pres"), "s", baseBlock).Json;
+        var byLike = Lower(Ledger("pres"), "s", baseBlock with { Visual = new VisualBlock { Like = brazier } }).Json;
+        var byItemModel = Lower(Ledger("pres"), "s", baseBlock with { Visual = new VisualBlock { Model = "item:" + brazier } }).Json;
+
+        foreach (var variant in new[] { byLike, byItemModel })
+        {
+            var tmpl = variant["templates"]![0]!.AsObject();
+            Assert.Equal(kind.Template, tmpl["base"]!.GetValue<string>());
+            Assert.Equal(kind.Item, variant["items"]![0]!["base"]!.GetValue<string>());
+            Assert.True(JsonNode.DeepEquals(plain["templates"]![0]!["fields"], tmpl["fields"]));
+            Assert.True(JsonNode.DeepEquals(plain["workshop"], variant["workshop"]));
+            Assert.True(JsonNode.DeepEquals(plain["recipes"], variant["recipes"]));
+            Assert.Equal(ExpectedRemovedAnimation, Removed(variant));
+            // Starter collision and placement colliders stay untouched.
+            Assert.DoesNotContain(tmpl["fields"]!.AsObject().Select(kv => kv.Key), k => k.StartsWith("ColliderResourceComponent", StringComparison.Ordinal));
+            Assert.DoesNotContain(variant["items"]![0]!["fields"]!.AsObject().Select(kv => kv.Key), k => k.StartsWith("equipment.placement", StringComparison.Ordinal));
+        }
+
+        // Visual.Like copies ONLY ModelResource (not Brazier's VfxComponent/ClientToggleState/Collider) and copies both cursor refs.
+        var likeCopy = byLike["templates"]![0]!["copyComponents"]!.AsObject();
+        Assert.Equal(["ModelResource"], likeCopy.Select(kv => kv.Key).ToArray());
+        Assert.Equal("item:" + brazier, likeCopy["ModelResource"]!.GetValue<string>());
+        Assert.Equal("item:" + brazier, byLike["items"]![0]!["refs"]!["equipment.cursorModel"]!.GetValue<string>());
+        Assert.Equal("item:" + brazier, byLike["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+
+        // Visual.Model = "item:..." uses templateRules iconModel without borrowing the placed template.
+        Assert.Null(byItemModel["templates"]![0]!["copyComponents"]);
+        Assert.Equal($"item:{brazier}.iconModel", byItemModel["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+        Assert.Equal($"item:{brazier}.iconModel", byItemModel["items"]![0]!["refs"]!["iconModel"]!.GetValue<string>());
+        Assert.Equal($"item:{brazier}.iconModel", byItemModel["items"]![0]!["refs"]!["equipment.cursorModel"]!.GetValue<string>());
+        Assert.Equal("none", byItemModel["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+
+        // Station still refuses custom Collider / Colliders to protect starter collision.
+        Assert.Equal("collider", Assert.Throws<BlockError>(() => Lower(Ledger("pres"), "bad-col", baseBlock with
+        {
+            Visual = new VisualBlock { Like = brazier },
+            Collider = new BoxCollider { Size = new(1, 1, 1) },
+        })).Field);
+    }
+
+    [Fact]
+    public void Rigid_drying_rack_with_forge_menu_and_brazier_look_or_item_model_preserves_collision_menu_and_gameplay()
+    {
+        const string brazier = "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier";
+        var baseRack = new StationBlock
+        {
+            Name = "Essence Forge",
+            Kind = StationKind.DryingRack,
+            Menu = new MenuBlock { Like = StationKind.Forge },
+            Processing = new ProcessingBlock { Slots = 12 },
+            Recipes = [new RecipeBlock { Seconds = 10, Needs = { ["Material_T1_Metal_Scraps"] = 1 }, Output = "Material_T1_Metal_Sheets" }],
+        };
+        var plain = Lower(Ledger("rack"), "essence", baseRack).Json;
+        var byLike = Lower(Ledger("rack"), "essence", baseRack with { Visual = new VisualBlock { Like = brazier } }).Json;
+        var byModel = Lower(Ledger("rack"), "essence", baseRack with { Visual = new VisualBlock { Model = "item:" + brazier } }).Json;
+
+        Assert.Empty(Removed(plain));
+        foreach (var variant in new[] { plain, byLike, byModel })
+        {
+            Assert.Equal("T1_Drying_Rack_Factory", variant["templates"]![0]!["base"]!.GetValue<string>());
+            Assert.Equal("Prop_Production_T1_Drying_Rack", variant["items"]![0]!["base"]!.GetValue<string>());
+            Assert.Equal(StationKind.Forge.Workshop, variant["workshop"]!["menu"]!.GetValue<string>());
+            Assert.True(variant["workshop"]!["own"]!.GetValue<bool>());
+            Assert.Equal(StationKind.Forge.Workshop, variant["recipes"]![0]!["menu"]!.GetValue<string>());
+            Assert.Equal(10.0, variant["recipes"]![0]!["seconds"]!.GetValue<double>());
+            var fields = variant["templates"]![0]!["fields"]!.AsObject();
+            Assert.Equal(12, fields["InventorySetup.genericSlotCount"]!.GetValue<int>());
+            Assert.Equal(12, fields["InventorySetup.availableSlotCount"]!.GetValue<int>());
+            Assert.Equal(fields["Crafting.workshopId"]!.GetValue<uint>(), fields["CraftingInteraction.workshopId"]!.GetValue<uint>());
+            Assert.True(JsonNode.DeepEquals(plain["templates"]![0]!["fields"], fields));
+        }
+
+        Assert.Equal("item:" + brazier, byLike["templates"]![0]!["copyComponents"]!["ModelResource"]!.GetValue<string>());
+        Assert.Equal("item:" + brazier, byLike["items"]![0]!["refs"]!["equipment.cursorModel"]!.GetValue<string>());
+        Assert.Equal("item:" + brazier, byLike["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+
+        Assert.Null(byModel["templates"]![0]!["copyComponents"]);
+        Assert.Equal($"item:{brazier}.iconModel", byModel["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+        Assert.Equal($"item:{brazier}.iconModel", byModel["items"]![0]!["refs"]!["equipment.cursorModel"]!.GetValue<string>());
+        Assert.Equal("none", byModel["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+
+        // Shared workshop (OwnWorkshop = false) with Menu.Like = Forge keeps DryingRack's Crafting workshop and opens Forge's menu.
+        var shared = Lower(Ledger("rack"), "shared", new StationBlock
+        {
+            Name = "Shared Rack",
+            Kind = StationKind.DryingRack,
+            OwnWorkshop = false,
+            Menu = new MenuBlock { Like = StationKind.Forge },
+            Visual = new VisualBlock { Like = brazier },
+        }).Json;
+        var sharedFields = shared["templates"]![0]!["fields"]!.AsObject();
+        Assert.Null(sharedFields["Crafting.workshopId"]);
+        Assert.Equal(Convert.ToUInt32(StationKind.Forge.Workshop, 16), sharedFields["CraftingInteraction.workshopId"]!.GetValue<uint>());
+        Assert.Equal(StationKind.DryingRack.Workshop, shared["workshop"]!["station"]!.GetValue<string>());
+        Assert.Equal(StationKind.Forge.Workshop, shared["workshop"]!["menu"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Docs_workbench_light_and_timed_ember_rack_examples_lower_cleanly_in_csharp_and_json()
+    {
+        var mod = Ledger("docs-examples");
+        var litBenchCs = new StationBlock
+        {
+            Name = "Lit Workbench", Kind = StationKind.Workbench,
+            Light = VfxRef.Game("Prop_Torch01_Wall_On_Craftable"),
+        };
+        var emberRackCs = new StationBlock
+        {
+            Name = "Ember Rack", Kind = StationKind.DryingRack,
+            Visual = new VisualBlock { Like = "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier" },
+            Menu = new MenuBlock { Like = StationKind.Forge },
+            Processing = new ProcessingBlock { Slots = 12, Running = new RunningBlock { Vfx = VfxRef.Game("T1_Forge_Factory") } },
+            Recipes = [new RecipeBlock { Seconds = 10, Needs = { ["Material_T1_Metal_Scraps"] = 1 }, Output = "Material_T1_Metal_Sheets" }],
+        };
+        var litBenchJson = BlockJson.Parse<StationBlock>("""
+            { "name": "Lit Workbench", "kind": "workbench", "light": "game:Prop_Torch01_Wall_On_Craftable" }
+            """);
+        var emberRackJson = BlockJson.Parse<StationBlock>("""
+            { "name": "Ember Rack", "kind": "drying-rack",
+              "visual": { "like": "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier" },
+              "menu": { "like": "forge" },
+              "processing": { "slots": 12, "running": { "vfx": "game:T1_Forge_Factory" } },
+              "recipes": [ { "seconds": 10, "needs": { "Material_T1_Metal_Scraps": 1 }, "output": "Material_T1_Metal_Sheets" } ] }
+            """);
+
+        var (_, benchA, _) = Compiler.Lower(mod, "lit-bench", litBenchCs);
+        var (_, benchB, _) = Compiler.Lower(mod, "lit-bench", litBenchJson);
+        benchA.RunAfterCommitForTests();
+        benchB.RunAfterCommitForTests();
+        Assert.True(JsonNode.DeepEquals(benchA.Json, benchB.Json));
+        Assert.Equal("Craftingstation_Workbench", benchA.Json["templates"]![0]!["base"]!.GetValue<string>());
+        Assert.Single(benchA.VfxLates);
+
+        var (_, rackA, _) = Compiler.Lower(mod, "ember-rack", emberRackCs);
+        var (_, rackB, _) = Compiler.Lower(mod, "ember-rack", emberRackJson);
+        rackA.RunAfterCommitForTests();
+        rackB.RunAfterCommitForTests();
+        Assert.True(JsonNode.DeepEquals(rackA.Json, rackB.Json));
+        Assert.Equal("T1_Drying_Rack_Factory", rackA.Json["templates"]![0]!["base"]!.GetValue<string>());
+        Assert.Equal(StationKind.Forge.Workshop, rackA.Json["workshop"]!["menu"]!.GetValue<string>());
+        Assert.Equal("item:Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier", rackA.Json["templates"]![0]!["copyComponents"]!["ModelResource"]!.GetValue<string>());
+        Assert.Single(rackA.VfxLates);
+
+        Assert.Empty(mod.Warnings);
+    }
+
+    [Fact]
+    public void Every_timed_station_kind_warns_on_light_and_every_manual_kind_stays_clean()
+    {
+        var mod = Ledger("all-kinds-light");
+        var timedCount = 0;
+        foreach (var kind in StationKind.All)
+        {
+            var (_, low, _) = Compiler.Lower(mod, "s-" + kind.Key, new StationBlock { Name = kind.Key, Kind = kind, Light = LanternVfx.ToString() });
+            low.RunAfterCommitForTests();
+            if (kind.Timed) timedCount++;
+        }
+        Assert.Equal(12, timedCount);
+        Assert.Equal(timedCount, mod.Warnings.Count);
+        Assert.All(StationKind.All.Where(k => !k.Timed),
+            manual => Assert.DoesNotContain(mod.Warnings, w => w.Contains($"station s-{manual.Key}", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Animated_starters_keep_animation_on_own_starter_like_and_strip_on_part_visual_or_item_model_override()
+    {
+        const string brazier = "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier";
+        var mod = Ledger("anim-parts");
+        var (likePart, _) = Lower(mod, "brazier-like", new VisualBlock { Like = brazier });
+        var (modelPart, _) = Lower(mod, "brazier-model", new VisualBlock { Model = "item:" + brazier });
+        mod.Handles["brazier-like"] = likePart;
+        mod.Handles["brazier-model"] = modelPart;
+
+        foreach (var kindKey in new[] { "forge", "grinder", "tannery", "table-saw", "loom" })
+        {
+            var kind = StationKind.All.Single(k => k.Key == kindKey);
+            var ownStarter = Lower(mod, "own-" + kindKey, new StationBlock
+            {
+                Name = "Own " + kindKey, Kind = kind,
+                Visual = new VisualBlock { Like = kind.Item.ToLowerInvariant() },
+            }).Json;
+            Assert.Empty(Removed(ownStarter));
+
+            var viaLikePart = Lower(mod, "lp-" + kindKey, new StationBlock { Name = "LP", Kind = kind, Visual = "brazier-like" }).Json;
+            Assert.Equal(ExpectedRemovedAnimation, Removed(viaLikePart));
+            Assert.Equal("item:" + brazier, viaLikePart["templates"]![0]!["copyComponents"]!["ModelResource"]!.GetValue<string>());
+
+            var viaModelPart = Lower(mod, "mp-" + kindKey, new StationBlock { Name = "MP", Kind = kind, Visual = "brazier-model" }).Json;
+            Assert.Equal(ExpectedRemovedAnimation, Removed(viaModelPart));
+            Assert.Equal($"item:{brazier}.iconModel", viaModelPart["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+            Assert.Equal("none", viaModelPart["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+
+            // Explicit Visual.Model takes priority over Visual.Like on animated starters.
+            var both = Lower(mod, "both-" + kindKey, new StationBlock
+            {
+                Name = "Both", Kind = kind,
+                Visual = new VisualBlock { Like = "Material_T1_Wood_Logs", Model = "item:" + brazier },
+            }).Json;
+            Assert.Equal(ExpectedRemovedAnimation, Removed(both));
+            Assert.Null(both["templates"]![0]!["copyComponents"]);
+            Assert.Equal($"item:{brazier}.iconModel", both["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+            Assert.Equal("none", both["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+        }
     }
 
     private static string SelfPath([CallerFilePath] string self = "") => self;
