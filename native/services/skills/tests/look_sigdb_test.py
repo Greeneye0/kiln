@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Static proofs of skills.labels and skills.node_colors (sigdb/symbols/client.d/skills-look.json, kiln#283) on explicit
+"""Static proofs of skills.labels, skills.node_colors and skills.link_colors (client.d/skills-look.json, kiln#283) on explicit
 read-only client exes; nothing is run and no file is changed.
 
     python3 -I native/services/skills/tests/look_sigdb_test.py [client.exe ...]
@@ -8,7 +8,7 @@ read-only client exes; nothing is run and no file is changed.
 Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
 (26430625, 27054636, 27063612, 27093864, 27234833, 27410447) when present; missing exes are skipped. Per exe:
   1. every pattern in skills-look.json matches exactly once in its scope;
-  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves both features; on 26430625 they stay
+  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves all three features; on 26430625 they stay
      off and are not qualified;
   3. the captured layout is the one the RE notes read (docs/re/game-ui.md, "The SKILLS page's spec labels and node
      colours"): classHints is a BlobArray (offset, count) at bundle+0xf080, its rows 36 bytes with direction, colour,
@@ -46,10 +46,11 @@ KNOWN = {
     '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
     '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447,
 }
-FEATURES = ('skills.labels', 'skills.node_colors')
+FEATURES = ('skills.labels', 'skills.node_colors', 'skills.link_colors')
 QUALIFIED = (27054636, 27063612, 27093864, 27234833, 27410447)
 MEASURED = 27093864  # the build the hooked functions were read on (docs/re/game-ui.md, kiln#283)
-HOOKED = ('skills/ClassHints', 'skills/TreePageDrawNodeVisual', 'skills/TreePageDrawTooltip', 'skills/HintTagId')
+HOOKED = ('skills/ClassHints', 'skills/TreePageDrawNodeVisual', 'skills/TreePageDrawTooltip', 'skills/HintTagId',
+          'skills/TreePageDrawLink', 'skills/DrawLinkStyle')
 SEEN = {}
 checks = 0
 
@@ -104,6 +105,19 @@ def one(exe, parts, doc):
 
     def c(n):
         return consts[n]['value']
+    # TreePageInit builds each pair as (from, to). DrawLink's RSI points to the second inline entry,
+    # including the scratch entry used by page_overflow. RDX already holds exactly one style here.
+    link = found['skills/TreePageDrawLink']['rva']
+    site = found['skills/TreePageLinkStyle']['rva']
+    style = found['skills/DrawLinkStyle']['rva']
+    check(link < site < link + 0x400 and image.img[site:site + 6] == bytes.fromhex('F30F105810E8')
+          and site + 10 + struct.unpack_from('<i', image.img, site + 6)[0] == style,
+          f'{build}: style tap is the whole movss before DrawLinkStyle')
+    check((c('skills/page.entries'), c('skills/page.entry_size'), c('skills/page.entry_id'),
+           c('skills/page.node_cap'), c('skills/page.link_from'), c('skills/page.link_to')) == (128, 80, 0, 256, 4, 8),
+          f'{build}: destination is the second entry in the page pair')
+    check((c('skills/ui.link_configs'), c('skills/ui.link_size'), c('skills/ui.link_core'), c('skills/ui.link_glow'))
+          == (0xf248, 80, 24, 64), f'{build}: three 80-byte styles with core and glow tints')
     for name, d in own['constants'].items():
         if 'value' in d:
             check(c(name) == d['value'], f'{build}: {name} = {d["value"]:#x} (fixed)')

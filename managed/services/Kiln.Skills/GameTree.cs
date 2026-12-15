@@ -274,6 +274,10 @@ public sealed class GameNodeDefinition
     /// idle glow is half see-through); another alpha replaces it. Look only: the node's class, and every rule, stay. Since
     /// 0.2.0-dev.33.4.</summary>
     public Color? Color { get; init; }
+    /// <summary>Tint the SKILLS page links leading to this node (<see cref="From"/>). On a section entry this
+    /// supplies a default for its section. The page keeps the link state and intensity, and its alpha when
+    /// this colour has alpha 255. See <see cref="SkillTreeCanvas.LinkColorsCapability"/>.</summary>
+    public Color? LinkColor { get; init; }
 
     /// <summary>This node's id in the game (FNV-1a of the GUID's bytes).</summary>
     public uint Id => Fnv(Guid.ToByteArray());
@@ -305,6 +309,7 @@ public sealed class GameNodeDefinition
         if (Amount is { } am) j["amount"] = am;
         if (Entry) j["entry"] = true;
         if (Color is { } col) j["color"] = ColorJson(col);
+        if (LinkColor is { } link) j["linkColor"] = ColorJson(link);
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
         if (Texts is { Count: > 0 }) j["texts"] = TextsJson(Texts);

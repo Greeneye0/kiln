@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.27, experimental (KILNX035)
+- Version: 0.1.28, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -442,6 +442,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `skills.reset` | Skills: Reset | both | any | service | observe, before, after | `skills.shadow` | `skills/Reset` | - |
 | `skills.treeUi` | Skills: Tree Ui | client | clientMain | service | observe, before, after | `-` | `skills/TreeUi` | - |
 | `skills.treePage` | Skills: Tree Page | client | clientMain | service | observe, before, after | `skills.canvas` | `skills/TreePage` | - |
+| `skills.treePageDrawLink` | Skill Tree Link Style | client | clientMain | internal | taps only | `skills.link_colors` | `skills/TreePageDrawLink` | linkStyle |
 | `skills.uiLayerBegin` | Skills: Ui Layer Begin | client | clientMain | service | call | `skills.canvas` | `skills/UiLayerBegin` | - |
 | `skills.uiLayerEnd` | Skills: Ui Layer End | client | clientMain | service | call | `skills.canvas` | `skills/UiLayerEnd` | - |
 | `steamguard.reportAchievements` | Steamguard: Report Achievements | client | any | service | observe, before, after, cancel, override | `steam.achievement_guard` | `steamguard/ReportAchievements` | - |
@@ -5048,6 +5049,20 @@ Client-only UI page function; hooked to snapshot skill-tree canvas widget layout
 - Stability: service; capability: `skills.canvas`
 - Parameters: arg1: u64 (rcx), arg2: u64 (rdx)
 - Returns: `u64`
+
+### `skills.treePageDrawLink`
+
+Draws one link on the SKILLS page after both endpoints have been placed in the inline entries.
+
+- Stable id: `0x0036025f`
+- Symbol: `skills/TreePageDrawLink` (client, clientMain, win64)
+- Stability: internal; capability: `skills.link_colors`
+- Parameters: frame: opaquePtr (rcx), page: opaquePtr (rdx), pair: opaquePtr (r8)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `linkStyle` | `skills/TreePageLinkStyle` | modify | yes | `skills.link_colors` | page:opaquePtr (rdi), destination:opaquePtr (rsi), style:opaquePtr (rdx) | style:opaquePtr (rdx) |
 
 ### `skills.uiLayerBegin`
 

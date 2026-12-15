@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -15503,6 +15503,41 @@
       "returns": "u64",
       "capability": "skills.canvas",
       "doc": "Client-only UI page function; hooked to snapshot skill-tree canvas widget layout and execute glide pan."
+    },
+    {
+      "id": "skills.treePageDrawLink",
+      "displayName": "Skill Tree Link Style",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "skills/TreePageDrawLink",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "skills.link_colors",
+      "doc": "Draws one link on the SKILLS page after both endpoints have been placed in the inline entries.",
+      "params": [
+        { "name": "frame", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "page", "type": "opaquePtr", "reg": "rdx" },
+        { "name": "pair", "type": "opaquePtr", "reg": "r8" }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "linkStyle",
+          "symbol": "skills/TreePageLinkStyle",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "page", "reg": "rdi", "type": "opaquePtr" },
+            { "name": "destination", "reg": "rsi", "type": "opaquePtr" },
+            { "name": "style", "reg": "rdx", "type": "opaquePtr" }
+          ],
+          "writes": [
+            { "name": "style", "reg": "rdx", "type": "opaquePtr" }
+          ],
+          "notes": "After the game selects its link state, pass a tinted copy of that style to the synchronous draw. The SKILLS page and UI bundle remain unchanged."
+        }
+      ]
     },
     {
       "id": "skills.uiLayerBegin",

@@ -350,6 +350,10 @@ public static unsafe class SkillTreeCanvas
     /// kiln#283). Since 0.2.0-dev.33.4.</summary>
     public const string NodeColorsCapability = "skills.node_colors";
 
+    /// <summary>The client can tint incoming links with <see cref="GameNodeDefinition.LinkColor"/>
+    /// or <see cref="GameNodeEdit.LinkColor"/>. The game still chooses the link state.</summary>
+    public const string LinkColorsCapability = "skills.link_colors";
+
     internal static readonly ServiceCapRows Rows = new(SkillTreeCanvasNative.Service, LowerWithoutService);
 
     static SkillTreeCanvas() => Rows.Ensure();
@@ -357,7 +361,7 @@ public static unsafe class SkillTreeCanvas
     private static void LowerWithoutService()
     {
         if (SkillTreeCanvasNative.T == null)
-            ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, Capability, LabelsCapability, NodeColorsCapability);
+            ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, Capability, LabelsCapability, NodeColorsCapability, LinkColorsCapability);
         else if (SkillTreeCanvasNative.T2 == null) ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, LabelsCapability);
     }
 

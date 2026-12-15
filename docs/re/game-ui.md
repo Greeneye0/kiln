@@ -1631,6 +1631,12 @@ not covered.
   inactive; `FbUiLinkConfig` is 80 bytes: `coreThickness` +0, `coreTexture` +8, `coreTint` UiColor +0x18,
   `coreAlphaScale` +0x20, `glowThickness` +0x28, `glowTexture` +0x30, `glowTint` UiColor +0x40, `glowAlphaScale` +0x48)
   by the link's state. The game never colours a link by class.
+- On 27234833, `TreePageInit` reads link_from and link_to at `0xd6e312` and stores their indices in that order
+  at `0xd6e396`. At `TreePageDrawLink` (`0xd22cf0`) RDI holds the page, RSI points to the destination entry
+  (`page + 0x80 + pair[1] * 80`, id at +0). By `0xd22ff4` RDX holds one of the three styles above. The five-byte
+  `movss xmm3,[rax+0x10]` immediately before `call 0xd205f0` leaves all three registers intact.
+  The callee consumes glow (`0xd20688`) and core (`0xd2076a`) by value in this draw. Its image helper
+  (`0xa52800`) takes a GUID by value from the texture field when it needs one.
 
 ### What Kiln does with it (`native/services/skills/look.cpp`)
 - Labels: from the `ClassHints` hook, when the mods' labels changed, Kiln writes a copy of the rows into near memory
@@ -1638,6 +1644,9 @@ not covered.
   it restores the game's header. The header stays redirected between frames because `ClassHints` is its only reader.
 - Colours: around `DrawNodeVisual` and `DrawTooltip` for a coloured node, Kiln swaps the class's 16-byte glow pair or
   8-byte key colour and restores it after the call.
+- Links use the checked `skills/TreePageLinkStyle` tap at that `movss`, inside the original draw even when the
+  overflow hook uses stand-in entries. For a tinted destination it redirects RDX to a thread-local copy for this
+  call alone. Only the two packed RGBA words change. The shared styles remain read-only.
 - If the pages holding these bytes are plain `PAGE_READONLY` private memory, Kiln makes them `PAGE_READWRITE` once per
   bundle (only the pages holding its bytes, logged). Any other protection (a guard page, a mapped or image page, no
   access) turns the row off. How the game protects the bundle on a real client is not yet seen.

@@ -115,6 +115,23 @@ public sealed unsafe class GameTreeEditTests
     }
 
     [Fact]
+    public void Link_colour_can_be_replaced_or_cleared_and_unknown_nodes_keep_the_refusal()
+    {
+        WithFake(() =>
+        {
+            var color = new Color(12, 34, 56);
+            var result = GameTree.Edit(0x81d8b64f, e => e.LinkColor = color);
+            Assert.Equal("defined", result.State);
+            Assert.Equal("#0c2238", (string?)LastEdit()["linkColor"]);
+            GameTree.Edit(0x81d8b64f, e => e.LinkColor = null);
+            Assert.False(LastEdit().ContainsKey("linkColor"));
+            var bad = GameTree.Edit(0xdeadbeef, e => e.LinkColor = color);
+            Assert.Equal("error", bad.State);
+            Assert.Contains("not a node", bad.Error);
+        });
+    }
+
+    [Fact]
     public void Hide_and_a_refused_edit_read_back_with_their_reason()
     {
         WithFake(() =>

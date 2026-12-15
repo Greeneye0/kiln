@@ -1,1 +1,6 @@
 #nullable enable
+Kiln.GameNodeDefinition.LinkColor.get -> Kiln.Color?
+Kiln.GameNodeDefinition.LinkColor.init -> void
+Kiln.GameNodeEdit.LinkColor.get -> Kiln.Color?
+Kiln.GameNodeEdit.LinkColor.set -> void
+const Kiln.SkillTreeCanvas.LinkColorsCapability = "skills.link_colors" -> string!

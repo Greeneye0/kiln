@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.27",
+      "version": "0.1.28",
       "since": "0.1.0",
       "history": [
         {
@@ -8945,6 +8945,9 @@
         },
         {
           "version": "0.1.27"
+        },
+        {
+          "version": "0.1.28"
         }
       ],
       "fields": {
@@ -25176,6 +25179,42 @@
               ],
               "writes": [
                 "npcId:u32@rax"
+              ]
+            }
+          ]
+        },
+        "skills.treePageDrawLink": {
+          "id": 607,
+          "since": "0.1.28",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "skills/TreePageDrawLink",
+          "modes": [],
+          "taps": [
+            "linkStyle"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "page:opaquePtr@rdx",
+            "pair:opaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "linkStyle",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "page:opaquePtr@rdi",
+                "destination:opaquePtr@rsi",
+                "style:opaquePtr@rdx"
+              ],
+              "writes": [
+                "style:opaquePtr@rdx"
               ]
             }
           ]

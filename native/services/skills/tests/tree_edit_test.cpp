@@ -204,6 +204,17 @@ int main() {
               "an entry node needs no link");
     }
 
+    std::puts("== incoming link colour is presentation only");
+    {
+        EditDef tint = edit(R"({"node":"0x20","linkColor":"#ff9900"})", "alpha");
+        EditDef missing = edit(R"({"node":"0xdeadbeef","linkColor":"#ff3300"})", "beta");
+        std::vector<EditDef*> eds{&tint, &missing};
+        Built b = build(v.data(), v.size(), none, false, true, false, nullptr, &eds);
+        check(tint.state == kInTree && b.bytes == v && b.edited.empty() && !b.repair,
+              "an incoming tint changes no tree byte and requests no repair");
+        check(missing.state == kError && missing.error.find("not a node") != std::string::npos,
+              "a link colour on a missing game node is refused");
+    }
     std::puts("== in-place edits");
     {
         EditDef pos = edit(R"({"node": "0x40", "position": [3047, 4256], "cost": 2, "class": "Mage", "displayName": "Spellblade Edge"})", "alpha");

@@ -7,7 +7,7 @@
 // sigdb/symbols/client.d/skills-look.json)
 //
 // kiln.skills look (kiln#283), the game side: the hooks, game memory under SEH, near memory for the labels' copy and the
-// two caps rows. What it does to the labels and colours is look_logic.h.
+// capability rows. The checked link-style tap supplies a temporary copy to the SKILLS renderer.
 //
 //   skills.labels       The page's only reader of classHints (skills/ClassHints, once a frame while the page is open)
 //                       is linked: before it runs, when the mods' labels or the game's rows changed, Kiln writes the
@@ -18,6 +18,8 @@
 //                       hover card) pick colours by the class of the node's page record. Around a call for a node with a
 //                       colour, the class's glow pair (16 bytes) or key colour (8 bytes) in the bundle holds the node's
 //                       colour, and the game's comes back right after (the UI thread: nothing else reads them meanwhile).
+//   skills.link_colors  At the call to DrawLinkStyle, redirect the selected style to a thread-local copy with the
+//                       destination node's link colour. No bundle write, including when only this row is enabled.
 // The bundle's few bytes Kiln writes (one page) are made writable once if the game loaded them plain read-only (private
 // PAGE_READONLY); any other protection turns the row off.
 #include "look.h"
@@ -38,6 +40,7 @@
 #include "../content/nearmem.h"
 #include "../content/nearwin.h"
 #include "kiln_hook.hpp"
+#include "game_functions/skills.g.h"
 #include "services/kiln_caps.h"
 
 namespace kiln::skills::look {
@@ -45,6 +48,8 @@ namespace {
 
 constexpr const char* kLabels = "skills.labels";
 constexpr const char* kColors = "skills.node_colors";
+constexpr const char* kLinks = "skills.link_colors";
+using LinkTap = kiln::gate::functions::skills::treePageDrawLink::tap_linkStyle;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -60,6 +65,7 @@ struct Layout {
     int64_t glow_size = -1, color_size = -1;   // skills/ui.glow_size, skills/ui.color_size
     int64_t entry_record = -1, entry_id = -1;  // skills/page.entry_record, skills/page.entry_id
     int64_t rec_class = -1;                    // skills/page.rec_class
+    LinkLayout link;
 } L;
 uintptr_t g_ui_context = 0, g_canvas_w = 0, g_canvas_h = 0, g_canvas_half = 0;
 
@@ -68,6 +74,7 @@ kiln::RawHook g_hk_visual;
 kiln::RawHook g_hk_tooltip;
 std::atomic<bool> g_labels_hooked{false}, g_colors_hooked{false};
 std::atomic<bool> g_labels_on{false}, g_colors_on{false};
+std::atomic<bool> g_links_hooked{false}, g_links_on{false};
 
 KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -326,6 +333,22 @@ void hk_hints(void* state) {
 
 std::shared_ptr<const std::unordered_map<uint32_t, NodeColor>> g_colors;
 std::atomic<size_t> g_color_count{0};
+LinkColors g_links;
+std::atomic<bool> g_has_links{false};
+
+// The game has already selected both the destination and the style. This is inside the original DrawLink, so
+// page_overflow has already placed the actual endpoints in its scratch entries. Nothing is written to the bundle.
+void on_link(LinkTap::ModifyEvent& ev) {
+    if (!g_links_on.load(std::memory_order_relaxed) || !g_has_links.load(std::memory_order_relaxed)) return;
+    const uintptr_t bundle = current_bundle();
+    if (!bundle) return;
+    thread_local LinkStyle scratch;
+    {
+        std::lock_guard lock(g_mu);
+        if (tint_link(ev, L.link, bundle, g_links, scratch, rdn)) return;
+    }
+    turn_off(kLinks, g_links_on, KILN_CAP_REASON_FAULTED, "a link's destination or style could not be read");
+}
 
 struct Swap {
     uintptr_t at = 0;
@@ -431,17 +454,32 @@ struct Fn {
 
 bool in(int64_t v, int64_t lo, int64_t hi) { return v >= lo && v <= hi; }
 
-// The shared part (both features): the bundle and its key colours.
+// Link colours need the bundle but do not depend on the page's class colours.
 const char* load_common() {
+    if (!cst("preview/ui.bundle", &L.bundle) || !in(L.bundle, 0, 1 << 12)) return "the UI bundle's place is missing";
+    if (!sym("preview/UiContext", &g_ui_context)) return "preview/UiContext is missing";
+    return nullptr;
+}
+
+const char* load_keys() {
     const char* names[4] = {"skills/ui.key_warrior", "skills/ui.key_mage", "skills/ui.key_ranger", "skills/ui.key_neutral"};
-    if (!cst("preview/ui.bundle", &L.bundle) || !cst("skills/ui.color_size", &L.color_size)) return "a constant of the UI bundle is missing";
+    if (!cst("skills/ui.color_size", &L.color_size)) return "a constant of the UI bundle is missing";
     for (int c = 0; c < 4; ++c)
         if (!cst(names[c], &L.key[c])) return "a key colour's place is missing";
     const int64_t kField = 1 << 20;  // kiln-game-value: not a game value: Kiln's sanity bound on an offset
-    bool ok = in(L.bundle, 0, 1 << 12) && in(L.color_size, 8, 8);  // kiln-game-value: sigdb skills/ui.color_size (a UiColor: two words)
+    bool ok = in(L.color_size, 8, 8);  // kiln-game-value: sigdb skills/ui.color_size (a UiColor: two words)
     for (int c = 0; c < 4; ++c) ok &= in(L.key[c], 0, kField);
     if (!ok) return "the UI bundle's layout does not check out";
-    if (!sym("preview/UiContext", &g_ui_context)) return "preview/UiContext is missing";
+    return nullptr;
+}
+
+const char* load_links() {
+    LinkLayout& l = L.link;
+    if (!cst("skills/page.entries", &l.entries) || !cst("skills/page.entry_size", &l.stride) ||
+        !cst("skills/page.entry_id", &l.id) || !cst("skills/page.node_cap", &l.capacity) ||
+        !cst("skills/ui.link_configs", &l.configs) || !cst("skills/ui.link_size", &l.size) ||
+        !cst("skills/ui.link_core", &l.core) || !cst("skills/ui.link_glow", &l.glow) || !l.ok())
+        return "the SKILLS link layout is missing or invalid";
     return nullptr;
 }
 
@@ -497,9 +535,32 @@ void init(const KilnApi* api, KilnOwner owner) {
     if (!api || api->side() != KILN_SIDE_CLIENT) return;  // a dedicated server draws no SKILLS page
     const bool want_labels = usable(kLabels, "the SKILLS page's labels");
     const bool want_colors = usable(kColors, "the SKILLS page's node colours");
-    if (!want_labels && !want_colors) return;
+    const bool want_links = usable(kLinks, "the SKILLS page's link colours");
+    if (!want_labels && !want_colors && !want_links) return;
     Fn fn;
     if (const char* why = load_common()) {
+        logf(KILN_LOG_WARN, "skills: the SKILLS page's labels and colours stay the game's: %s", why);
+        if (want_labels) lower(kLabels, KILN_CAP_REASON_SYMBOL_MISSING, why);
+        if (want_colors) lower(kColors, KILN_CAP_REASON_SYMBOL_MISSING, why);
+        if (want_links) lower(kLinks, KILN_CAP_REASON_SYMBOL_MISSING, why);
+        return;
+    }
+    if (want_links) {
+        if (const char* why = load_links()) {
+            lower(kLinks, KILN_CAP_REASON_SYMBOL_MISSING, why);
+        } else {
+            auto sub = LinkTap::modify(owner, &on_link, 0, KILN_GF_SUB_CHECKED, "skills/TreePageLinkStyle", [](KilnHandle) {
+                g_links_hooked = false;
+                turn_off(kLinks, g_links_on, KILN_CAP_REASON_FAULTED, "the checked link style tap was disabled");
+            });
+            if (sub.ok()) {
+                (void)sub.detach();
+                g_links_hooked = true;
+            } else lower(kLinks, KILN_CAP_REASON_FAULTED, "the checked link style tap did not install");
+        }
+    }
+    if (!want_labels && !want_colors) return;
+    if (const char* why = load_keys()) {
         logf(KILN_LOG_WARN, "skills: the SKILLS page's labels and node colours stay the game's: %s", why);
         if (want_labels) lower(kLabels, KILN_CAP_REASON_SYMBOL_MISSING, why);
         if (want_colors) lower(kColors, KILN_CAP_REASON_SYMBOL_MISSING, why);
@@ -537,6 +598,8 @@ void ready() {
         logf(KILN_LOG_INFO, "skills: mods can move, recolour, retext and hide the SKILLS page's labels and add their own (skills.labels)");
     if (g_colors_hooked && !g_colors_on.exchange(true))
         logf(KILN_LOG_INFO, "skills: mods can give the SKILLS page's nodes their own colours (skills.node_colors)");
+    if (g_links_hooked && !g_links_on.exchange(true))
+        logf(KILN_LOG_INFO, "skills: mods can tint incoming links on the SKILLS page (skills.link_colors)");
 }
 
 bool labels_on() { return g_labels_on.load(); }
@@ -550,10 +613,12 @@ void set_labels(std::vector<LabelDef> defs) {
     g_labels_active = any || g_ls.redirected;
 }
 
-void set_colors(std::unordered_map<uint32_t, NodeColor> colors) {
+void set_colors(std::unordered_map<uint32_t, NodeColor> colors, LinkColors links) {
     std::lock_guard lock(g_mu);
     g_color_count = colors.size();
     g_colors = std::make_shared<const std::unordered_map<uint32_t, NodeColor>>(std::move(colors));
+    g_links = std::move(links);
+    g_has_links = !g_links.empty();
 }
 
 KilnResult labels(std::vector<KilnSkillsCanvasLabel>* out) {

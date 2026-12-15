@@ -227,6 +227,14 @@ bool attribute_shorthand(const json& j, bool has_like_or_program, std::vector<st
     return true;
 }
 
+bool link_color(const json& j, json* out, std::string* why) {
+    if (!j.contains("linkColor")) return true;
+    look::Paint tint;
+    if (!look::parse_paint(j["linkColor"], &tint)) return *why = "\"linkColor\" must be \"#rrggbb\" or \"#rrggbbaa\"", false;
+    *out = j["linkColor"];
+    return true;
+}
+
 bool pair_of(const json& v, float* a, float* b) {
     if (v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number()) {
         *a = v[0].get<float>();
@@ -317,6 +325,7 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         if (!look::parse_node_color(j["color"], &c, why)) return false;
         d->color = j["color"];
     }
+    if (!link_color(j, &d->link_color, why)) return false;
     if (d->from.empty() && d->to.empty() && !d->entry)
         return *why = "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a section's start)", false;
     if (d->entry && !d->has_pos && d->near_ref.empty() && d->from.empty() && d->to.empty())
@@ -331,7 +340,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         return *why = "\"node\" must be the game node's \"0x<id>\" (a Kiln node changes through its own definition)", false;
     static const char* const kKnown[] = {"node", "position", "move", "cost", "maxLevel", "type", "class", "like", "program", "configs",
                                          "scales", "refs", "attribute", "amount", "texts", "displayName", "description", "perLevel",
-                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "comment"};
+                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "linkColor", "comment"};
     for (auto& [k, _] : j.items()) {
         bool known = false;
         for (const char* n : kKnown) known |= k == n;
@@ -410,7 +419,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         if (!look::parse_node_color(j["color"], &c, why)) return false;
         d->color = j["color"];
     }
-    return true;
+    return link_color(j, &d->link_color, why);
 }
 
 namespace {

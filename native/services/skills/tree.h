@@ -77,6 +77,7 @@ struct NodeDef {
     // kiln#283: "color": the node's glow and hover-card colour on the SKILLS page (look_logic.h NodeColor; client look only,
     // never in the resource). An entry node's colour is its section's.
     json color;
+    json link_color;  // incoming links only, on the SKILLS page
 };
 
 enum DefState { kDefined = 0, kInTree = 1, kError = 2, kOrphaned = 3, kPending = 4 };
@@ -132,6 +133,7 @@ struct EditDef {
     std::vector<std::string> links, add_links, remove_links;
     int hidden = -1;  // -1 unchanged, 1 hidden (left out of the tree), 0 shown again (a later mod's edit)
     json color;       // kiln#283: the node's colour on the SKILLS page (look only: an edit with nothing else edits nothing)
+    json link_color;  // same, independently for links leading to the node
     // the service's
     KilnOwner owner = 0;
     std::string owner_id;

@@ -277,6 +277,25 @@ public sealed class SkillTreeCanvasTests : IDisposable
     }
 
     [Fact]
+    public void IncomingLinkColourIsIndependentOfTheNodeGlow()
+    {
+        var d = new GameNodeDefinition
+        {
+            Guid = Guid.NewGuid(), Name = "purple", From = ["0x0000a000"],
+            Color = new Color(0xff, 0x80, 0), LinkColor = new Color(0x80, 0, 0xff),
+        };
+        Assert.Equal("#ff8000", (string?)d.ToJson()["color"]);
+        Assert.Equal("#8000ff", (string?)d.ToJson()["linkColor"]);
+        var edit = new GameNodeEdit(0xa002) { LinkColor = new Color(0x22, 0x44, 0x66, 0x88) };
+        Assert.Equal("#22446688", (string?)edit.ToJson()["linkColor"]);
+        Assert.Null(edit.ToJson()["color"]);
+        edit.LinkColor = null;
+        Assert.False(edit.ToJson().ContainsKey("linkColor"));
+        Assert.Throws<ArgumentException>(() => GameTree.Edit(new GameNodeEdit(0) { LinkColor = d.LinkColor }));
+        Assert.Equal("skills.link_colors", SkillTreeCanvas.LinkColorsCapability);
+    }
+
+    [Fact]
     public void ANodesColourGoesToKilnSkillsAsTheJsonRoute()
     {
         var d = new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "x", Entry = true, Position = (1, 2), Color = new Color(0xff, 0x80, 0x00) };

@@ -11,6 +11,7 @@
 
 #include "look_logic.h"
 #include "tree.h"
+#include "game_functions/skills.g.h"
 
 using namespace kiln::skills;
 using namespace kiln::skills::look;
@@ -142,6 +143,64 @@ void sections() {
     check(none.count(K2), "an entry is any node listed as one (the service lists defined entries)");
     auto plain = node_colors({}, {E}, kiln, links);
     check(plain.empty(), "an entry without a colour colours nothing");
+    const auto incoming = node_colors<Paint>({{E, blue.key}, {K2, green.idle}, {K2, red.idle}}, {E, F}, kiln, links);
+    check(incoming.at(K1).abgr == blue.key.abgr && incoming.at(K2).abgr == red.idle.abgr && !incoming.count(G),
+          "link tints inherit independently, the last edit wins, and a game node does not inherit");
+}
+
+void link_draw() {
+    using Tap = kiln::gate::functions::skills::treePageDrawLink::tap_linkStyle;
+    const LinkLayout l{128, 80, 0, 256, 0xf248, 80, 24, 64};
+    std::vector<uint8_t> page(128 + 256 * 80), bundle(0xf248 + 3 * 80, 0x55);
+    const uintptr_t p = reinterpret_cast<uintptr_t>(page.data()), b = reinterpret_cast<uintptr_t>(bundle.data());
+    auto slot = [&](int index) { return p + 128 + index * 80; };
+    const uint32_t src = 0xabc, dest = 0x123;
+    for (int i : {0, 253}) std::memcpy(reinterpret_cast<void*>(slot(i)), &src, 4);
+    for (int i : {1, 254}) std::memcpy(reinterpret_cast<void*>(slot(i)), &dest, 4);
+    const auto before = page;
+    Paint purple, yellow;
+    check(parse_paint("#aabbcc", &purple) && parse_paint("#ff990010", &yellow), "parse RGB and RGBA tints");
+    LinkColors colors{{src, yellow}, {dest, purple}};
+    LinkStyle scratch{};
+    auto read = [](uintptr_t a, void* out, size_t n) { std::memcpy(out, reinterpret_cast<void*>(a), n); return true; };
+    auto draw = [&](uintptr_t entry, uintptr_t style, const LinkColors& tints) {
+        KilnRegisters regs{};
+        regs.rdi = p, regs.rsi = entry, regs.rdx = style, regs.rcx = 1234;
+        auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+        check(tint_link(ev, l, b, tints, scratch, read), "the selected style and entry can be read");
+        ev.flush_(&regs);
+        check(regs.rdi == p && regs.rsi == entry && regs.rcx == 1234, "only the call's style argument can change");
+        return static_cast<uintptr_t>(regs.rdx);
+    };
+    auto style = b + l.configs;
+    for (int i = 0; i < 3; ++i) {
+        auto* row = bundle.data() + l.configs + i * l.size;
+        row[27] = static_cast<uint8_t>(0x70 + i);
+        row[67] = static_cast<uint8_t>(0x40 + i);
+        const auto orig = bundle;
+        for (int to : {1, 254}) {
+            check(draw(slot(to), style + i * 80, colors) == reinterpret_cast<uintptr_t>(scratch.bytes),
+                  "the real tap selects an incoming tint on normal and overflow destinations");
+            std::vector<uint8_t> wanted(row, row + 80);
+            for (size_t off : {24, 64}) std::memcpy(wanted.data() + off, "\xaa\xbb\xcc", 3);
+            check(!std::memcmp(wanted.data(), scratch.bytes, 80), "only core and glow RGB change, preserving state alpha and intensity");
+        }
+        check(bundle == orig && page == before, "no bundle or page write");
+    }
+    check(draw(slot(0), style, colors) == reinterpret_cast<uintptr_t>(scratch.bytes) && scratch.bytes[27] == 0x10 &&
+          scratch.bytes[67] == 0x10 && scratch.bytes[24] == 0xff, "reversing the link selects the other endpoint and explicit alpha");
+    check(draw(slot(1), style, {}) == style && draw(slot(2), style, colors) == style, "cleared and unknown destinations keep the game style");
+    check(draw(slot(1), style + 1, colors) == style + 1 && draw(slot(1), style + 240, colors) == style + 240,
+          "foreign and misaligned style pointers are left alone");
+    check(draw(slot(256), style, colors) == style && draw(slot(1) + 1, style, colors) == style, "no read outside or between entries");
+    KilnRegisters regs{};
+    regs.rdi = p, regs.rsi = slot(1), regs.rdx = style;
+    auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+    check(!tint_link(ev, l, b, colors, scratch, [](uintptr_t, void*, size_t) { return false; }) &&
+          reinterpret_cast<uintptr_t>(ev.style) == style, "a failed read is reported without redirecting the call");
+    auto broken = l;
+    broken.core = broken.size;
+    check(!broken.ok(), "out-of-range tint refused");
 }
 
 void definitions() {
@@ -291,6 +350,12 @@ void tree_fields() {
     check(parse_edit(J("{\"node\": \"0x5c030681\", \"color\": \"#ff8000\"}"), &e, &why) && e.color == json("#ff8000"),
           "an edit takes \"color\"");
     EditDef bad;
+    EditDef incoming;
+    check(parse_edit(J(R"({"node":"0x5c030681","linkColor":"#389afc80"})"), &incoming, &why),
+          "a game edit accepts a tint for incoming links");
+    check(incoming.link_color == "#389afc80" && incoming.color.is_null(), "link and node colours remain separate");
+    check(!parse_edit(J(R"({"node":"0x5c030681","linkColor":false})"), &bad, &why) && why.find("linkColor") != std::string::npos,
+          "an invalid incoming tint is refused by name");
     check(!parse_edit(J("{\"node\": \"0x5c030681\", \"color\": \"orange\"}"), &bad, &why), "an edit's bad colour is refused (" + why + ")");
     NodeDef n;
     check(parse_node(J("{\"guid\": \"1c2d3e4f-0000-4000-8000-000000000001\", \"name\": \"Entry\", \"entry\": true, \"position\": [1, 2], "
@@ -299,6 +364,12 @@ void tree_fields() {
               n.color.is_object(),
           "a node definition takes \"color\"");
     NodeDef bad_node;
+    NodeDef linked;
+    check(parse_node(J(R"({"guid":"1c2d3e4f-0000-4000-8000-000000000003","name":"N","from":"0x20","linkColor":"#ff9900"})"),
+                     &linked, &why) && linked.link_color == "#ff9900", "a new node can tint its incoming links");
+    check(!parse_node(J(R"({"guid":"1c2d3e4f-0000-4000-8000-000000000002","name":"N","from":"0x20","linkColor":"purple"})"),
+                      &bad_node, &why) && why.find("linkColor") != std::string::npos,
+          "an invalid node link tint is refused by name");
     check(!parse_node(J("{\"guid\": \"1c2d3e4f-0000-4000-8000-000000000002\", \"name\": \"N\", \"from\": \"0x5c030681\", \"color\": 7}"),
                       &bad_node, &why),
           "a node's bad colour is refused");
@@ -309,6 +380,7 @@ int main(int argc, char** argv) {
     vanilla = argc > 1 && std::string(argv[1]) == "--vanilla";
     colors();
     sections();
+    link_draw();
     definitions();
     geometry();
     rows();

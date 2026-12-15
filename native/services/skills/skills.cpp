@@ -445,6 +445,7 @@ void push_labels_locked() {
 // section entry's for its section. From the tree just built (`b`; caller holds g_mu).
 void push_colors_locked(const Built& b) {
     std::vector<std::pair<uint32_t, look::NodeColor>> own;
+    std::vector<std::pair<uint32_t, look::Paint>> incoming;
     std::vector<uint32_t> entries;
     std::set<uint32_t> kiln_ids;
     std::string why;
@@ -454,17 +455,21 @@ void push_colors_locked(const Built& b) {
         look::NodeColor c;
         const bool has = !d->node.color.is_null() && look::parse_node_color(d->node.color, &c, &why);
         if (has) own.emplace_back(d->node.id, c);
-        if (has && d->node.entry) entries.push_back(d->node.id);
+        look::Paint link;
+        if (look::parse_paint(d->node.link_color, &link)) incoming.emplace_back(d->node.id, link);
+        if (d->node.entry && (has || link.set)) entries.push_back(d->node.id);
     }
     std::vector<const EditDef*> es;
     for (auto& e : g_edits)
-        if (e->state == kInTree && !e->color.is_null()) es.push_back(e.get());
+        if (e->state == kInTree && (!e->color.is_null() || !e->link_color.is_null())) es.push_back(e.get());
     std::stable_sort(es.begin(), es.end(), [](const EditDef* a, const EditDef* b) {
         return a->owner_id != b->owner_id ? a->owner_id < b->owner_id : a->seq < b->seq;
     });
     for (const EditDef* e : es) {
         look::NodeColor c;
-        if (look::parse_node_color(e->color, &c, &why)) own.emplace_back(e->node, c);
+        if (!e->color.is_null() && look::parse_node_color(e->color, &c, &why)) own.emplace_back(e->node, c);
+        look::Paint link;
+        if (look::parse_paint(e->link_color, &link)) incoming.emplace_back(e->node, link);
     }
     std::unordered_map<uint32_t, std::vector<uint32_t>> links;
     if (!entries.empty()) {
@@ -473,7 +478,7 @@ void push_colors_locked(const Built& b) {
     }
     auto colors = look::node_colors(own, entries, kiln_ids, links);
     if (!colors.empty()) SI("%zu node(s) of the SKILLS page have a colour of their own or their section's", colors.size());
-    look::set_colors(std::move(colors));
+    look::set_colors(std::move(colors), look::node_colors(incoming, entries, kiln_ids, links));
 }
 
 // `boot`: a boot generation's prepare. A required participant (kiln_boot_collector.hpp, entry_error) is refused for a file that
@@ -1444,6 +1449,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (!d->node.from.empty()) e["from"] = d->node.from;
             if (!d->node.to.empty()) e["to"] = d->node.to;
             if (d->node.entry) e["entry"] = true;
+            if (!d->node.link_color.is_null()) e["linkColor"] = d->node.link_color;
             a.push_back(e);
         }
         // kiln#236: the edits of game nodes, as {"edit": "0x<node>", ...}
@@ -1453,6 +1459,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (!x->notes.empty()) e["notes"] = x->notes;
             if (x->hidden == 1) e["hidden"] = true;
             if (!x->color.is_null()) e["color"] = x->color;
+            if (!x->link_color.is_null()) e["linkColor"] = x->link_color;
             a.push_back(e);
         }
         // kiln#283: the SKILLS page's labels, as {"label": "0x<game tag>" | "<name>", ...}
