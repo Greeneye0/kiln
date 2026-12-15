@@ -466,10 +466,46 @@ public sealed class ConfirmPanelTests : IDisposable
     public void EnterTakesTheChoiceWithTheRingWhenNoNavigationKeyWasUsedAndNotOnTheFirstFrame()
     {
         // after a mouse drag (the arrange mode) Dear ImGui's own highlight is off and would ignore Enter
-        Assert.True(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: true));
-        Assert.False(ConfirmPanel.EnterTakes(fresh: true, ringShown: true, enterPressed: true));    // the press that asked the question
-        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: false, enterPressed: true));  // ImGui's outline: ImGui takes it
-        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: false));
+        Assert.True(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: true, defaultFocus: true));
+        Assert.False(ConfirmPanel.EnterTakes(fresh: true, ringShown: true, enterPressed: true, defaultFocus: true));    // the press that asked the question
+        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: false, enterPressed: true, defaultFocus: true));  // ImGui's outline: ImGui takes it
+        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: false, defaultFocus: true));
+        // never confirms the action/destructive choice (an aborted mouse press on it can move NavId without a navigation key)
+        Assert.False(ConfirmPanel.EnterTakes(fresh: false, ringShown: true, enterPressed: true, defaultFocus: false));
+    }
+
+    [Fact]
+    public void ScreenBackIgnoresGamepadBOnAQuestionsFirstFrame()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Screens);
+        ConfirmPanel.TryPresent(Req().Request);
+        Assert.NotNull(ConfirmPanel.Current);
+        // the B press that asked the question (e.g. leaving the dirty HUD arrange mode) must not also dismiss it that frame
+        Assert.False(ConfirmPanel.ScreenBack(padB: true, fresh: true));
+        Assert.True(ConfirmPanel.ScreenBack(padB: true, fresh: false));
+    }
+
+    [Fact]
+    public void EveryKilnConfirmQuestionFocusesTheSafeChoiceByDefault()
+    {
+        ConfirmQuestion[] all =
+        [
+            ConfirmQuestion.ResetSettings("Flame Altars"),
+            ConfirmQuestion.DisableMod("Busy Hands"),
+            ConfirmQuestion.RemoveMod("Busy Hands"),
+            ConfirmQuestion.HideKiln("Insert"),
+            ConfirmQuestion.FromMod("Delete?", "Gone forever.", "Delete", "Keep", "Test Mod"),
+            new("Discard your HUD changes?", "Body", "Keep arranging", "Discard", ConfirmTone.Destructive),
+        ];
+        foreach (var q in all)
+        {
+            var buttons = ConfirmPanel.Buttons(q);
+            Assert.Equal(2, buttons.Length);
+            Assert.False(buttons[0].Act);
+            Assert.True(buttons[0].DefaultFocus);
+            Assert.True(buttons[1].Act);
+            Assert.False(buttons[1].DefaultFocus);
+        }
     }
 
     [Fact]

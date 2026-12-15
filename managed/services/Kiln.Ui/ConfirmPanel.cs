@@ -304,9 +304,10 @@ internal static class ConfirmPanel
         return b != 0 && b == Volatile.Read(ref _shown) && _current is not null;
     }
 
-    /// <summary>Back over a full-screen screen this frame: an Escape <see cref="KeyBack"/> took, or the pad's B unless the
-    /// shell is open (then the shell's Back has B and gives it to <see cref="ShellLayer.Back"/>: one press, one answer).</summary>
-    internal static bool ScreenBack(bool padB) => TakeBack() | (padB && !_shellOpen);
+    /// <summary>Back over a full-screen screen this frame: an Escape <see cref="KeyBack"/> took, or the pad's B / Mouse4 unless
+    /// the shell is open (then the shell's Back has B and gives it to <see cref="ShellLayer.Back"/>: one press, one answer) or
+    /// this is the question's first frame (that press may be the one that asked it, e.g. Gamepad B in the HUD arrange mode).</summary>
+    internal static bool ScreenBack(bool padB, bool fresh = false) => TakeBack() | (!fresh && padB && !_shellOpen);
 
     /// <summary>The buttons of a question, left to right: the safe choice first, focused when it appears; the action in its
     /// tone's stone.</summary>
@@ -367,7 +368,7 @@ internal static class ConfirmPanel
             {
                 using var pad = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
                 using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);
-                if (ScreenBack(ui.KeyPressed(UiKey.GamepadB) || ui.MouseBackPressed()))
+                if (ScreenBack(ui.KeyPressed(UiKey.GamepadB) || ui.MouseBackPressed(), _fresh))
                 {
                     UiGameLook.PlaySound(UiSound.Back);
                     Choose(false);
@@ -520,15 +521,19 @@ internal static class ConfirmPanel
         // the choices, right-aligned (the safe one first, focused when the question appears)
         _ringOff = RingOff(fresh, !fresh && NavInput(ui), _ringOff);
         var bx = x1 - PadX * s - (stacked ? innerW : rowW);
-        // Enter takes the choice that has the ring while no navigation key has been used since the question appeared: Dear
+        // Enter takes the default-focused safe choice while no navigation key has been used since the question appeared: Dear
         // ImGui activates a focused item with Enter only once its own highlight is on, which a mouse (the arrange mode's drag)
-        // switches off. Not on the question's first frame: that Enter may be the press that asked it.
-        var enter = EnterTakes(fresh, !_ringOff, ui.KeyPressed(UiKey.Enter));
+        // switches off. Never on the question's first frame (that Enter may be the press that asked it), and never on the
+        // action choice (an aborted mouse press on the destructive button moves NavId without a nav key: confirming it still
+        // requires an explicit click or keyboard navigation).
+        var enterPressed = ui.KeyPressed(UiKey.Enter);
         for (var i = 0; i < buttons.Length; i++)
         {
             var (label, kind, act, focus) = buttons[i];
             var width = stacked ? innerW : bw[i];
-            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s, !_ringOff, enter))
+            var ring = !_ringOff && focus;
+            var enter = EnterTakes(fresh, !_ringOff, enterPressed, focus);
+            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s, ring, enter))
             {
                 Choose(act);
                 return;
@@ -666,8 +671,12 @@ internal static class ConfirmPanel
         {
             ui.PlaceNextWidget(x, y, x + w, y + h);
             var result = ButtonResult(id, label, kind, new UiWidgetOptions { DefaultFocus = focus, Width = w / s });
-            var took = (result & WidgetsNative.Clicked) != 0 || (ring && enter && (result & WidgetsNative.Focused) != 0);
-            if (ring && (result & WidgetsNative.Focused) != 0 && !took) ui.FocusRing(x, y, x + w, y + h);
+            var pressed = (result & WidgetsNative.Clicked) != 0;
+            var focused = (result & WidgetsNative.Focused) != 0;
+            var tookByEnter = !pressed && enter && focused;
+            if (tookByEnter) UiGameLook.PlaySound(UiSound.Click);
+            var took = pressed || tookByEnter;
+            if (ring && focused && !took) ui.FocusRing(x, y, x + w, y + h);
             return took;
         }
         // an older kiln.ui without the widget set: Dear ImGui's button
@@ -691,9 +700,11 @@ internal static class ConfirmPanel
         return w->Button(Utf8.Of(id), Utf8.Of(label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
     }
 
-    /// <summary>Enter takes the choice with the ring this frame: it was pressed, the ring still shows (no navigation key was used since
-    /// the question appeared) and this is not the question's first frame (pure: tests).</summary>
-    internal static bool EnterTakes(bool fresh, bool ringShown, bool enterPressed) => !fresh && ringShown && enterPressed;
+    /// <summary>Enter takes the default-focused safe choice this frame: it was pressed, the ring still shows (no navigation key
+    /// was used since the question appeared), this is not the question's first frame, and this is the safe default-focused
+    /// button (never the action/destructive choice after an aborted mouse press) (pure: tests).</summary>
+    internal static bool EnterTakes(bool fresh, bool ringShown, bool enterPressed, bool defaultFocus = true) =>
+        !fresh && ringShown && enterPressed && defaultFocus;
 
     private static bool _ringOff;  // render thread: a navigation key since the question appeared (Dear ImGui draws the outline)
 
