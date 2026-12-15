@@ -6,6 +6,34 @@ uint32_t sum_action(void*, Site::Input input) {
     return input.item + input.amount;
 }
 
+#if defined(KILN_BENCH_CALLERS)
+void caller_width(bool first) {
+    constexpr unsigned n = 64000;
+    Site::Lease lease{nullptr, [](void*) noexcept { return true; }, [](void*) noexcept {}, nullptr};
+    for (auto count : {1u, 8u, 64u, 256u}) {
+        Site site(nullptr, sum_action, nullptr, KILN_GF_MODE_CALL);
+        KilnHandle key = 0;
+        const auto chosen = first ? 1u : count;
+        for (unsigned owner = 1; owner <= count; ++owner) {
+            auto ticket = site.stage_call(owner, lease);
+            require_measure(ticket != 0, "stage bound callers");
+            if (owner == chosen) key = ticket;
+        }
+        require_measure(site.publish() && site.ready(chosen, key), "stage complete");
+        auto work = [&](unsigned i) {
+            auto value = site.call(chosen, key, {i, 7});
+            require_measure(value.status == Site::Status::Ok && value.value == i + 7, "exact caller result");
+            return value.value;
+        };
+        time_calls(1024, work);
+        auto cost = time_calls(n, work);
+        require_measure(!cost.locks && visits.original == n && visits.notified == 0 &&
+                        visits.sum == uint64_t(n) * (n + 1) / 2, "caller reach and mutex count");
+        write_cost("caller", "tick", 1, 0, count, 0, n, cost);
+    }
+}
+#endif
+
 void view_costs() {
     constexpr unsigned n = 128;
     std::array<std::unique_ptr<Site>, n> installed;

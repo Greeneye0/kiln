@@ -127,6 +127,11 @@ def check_matrix(mode, schema):
                     for threads in (1, 2, 4, 8, 16):
                         if (case, sites, str(threads), str(links), str(owners)) not in rows:
                             raise ValueError(f"incomplete native matrix {arm}, {case}")
+    elif mode == "callers":
+        required = {("caller", "tick", "1", "0", str(n), "64000") for n in (1, 8, 64, 256)}
+        for arm in ARMS:
+            if required != schema[arm]:
+                raise ValueError(f"incomplete caller matrix {arm}")
     elif mode == "actions":
         names = {"bound-call": 0, "call-before": 1, "call-after": 1, "call-pair": 2,
                  "call-edit": 1, "call-cancel": 1, "call-original": 1, "tap-observe": 1, "tap-edit": 1}
@@ -220,7 +225,7 @@ if __name__ == "__main__":
         with (root / "machine.txt").open("a") as info:
             print(platform.platform(), sys.version, file=info)
             print("Allowed CPUs", sorted(os.sched_getaffinity(0)), file=info)
-        if mode in ("native", "actions"):
+        if mode in ("native", "actions", "callers"):
             commands = {arm: [baseline if arm == "baseline" else candidate, "--measure"] for arm in ARMS}
         elif mode == "managed":
             commands = {arm: ["dotnet", baseline if arm == "baseline" else candidate,

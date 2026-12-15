@@ -208,6 +208,10 @@ int measure_libraries() {
     const auto* arm = std::getenv("KILN_MEASURE_ARM");
     if (!path || !arm || !(records = std::fopen(path, "wx"))) return 2;
     const bool dynamic = std::string_view(arm) == "dynamic";
+#if defined(KILN_BENCH_CALLERS)
+    caller_width(dynamic);
+    return std::fclose(records) == 0 ? 0 : 3;
+#endif
 #if defined(KILN_BENCH_ACTION_CONTROLS)
     if (std::getenv("KILN_MEASURE_ACTIONS")) {
 #if defined(KILN_BENCH_CANDIDATE)

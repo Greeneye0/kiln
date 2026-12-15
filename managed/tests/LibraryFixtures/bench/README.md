@@ -31,3 +31,9 @@ Run `native.sh <fresh output> --actions` through the same exec runner. Append `-
 The isolated native site accepts an optional host account lookup at construction. It requests the same owner and target labels as the v1 dispatcher during registration. The host must keep any counter it returns alive until all captured views drain. Handlers share the existing hook timing implementation. This fixture uses steady-clock nanoseconds and pauses a replacement's timer during its call to the original. Keep these counters separate from live hook counters, which use a different clock.
 
 The sanitizer tests enable accounting and check faulted, skipped, retired and shared subscriptions, including tap vs entry costs and both read paths. The matched microbenchmarks and allocation rows use the default setup with no subscriber accounts on either arm. They do not qualify an instrumented runtime.
+
+## Cost of many direct callers
+
+`native.sh <fresh output> --callers` measures one site with 1, 8, 64 or 256 distinct live owners and no handlers. Every arm uses a bound two-argument call, checks every sum, verifies one original per call and rejects a normal-path mutex acquisition. Use the existing 1,024 warmups, 64,000 iterations and 24/72-pair analysis.
+
+This supplemental study has separate arms because the released baseline has no direct community tickets. The baseline exercises the last caller in the private implementation at `543e0c886`. The candidate exercises the last caller in the new implementation. The third arm, labelled `dynamic` in the common output, exercises the first caller in that same new implementation. Comparing the last and first callers isolates sensitivity to position. The ordinary native and action studies still compare against the post-hotfix baseline and their original matrices.
