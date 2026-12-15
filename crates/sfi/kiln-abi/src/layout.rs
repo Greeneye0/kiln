@@ -10718,7 +10718,11 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsAttachmentHide, attachment) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsAttachmentHide, remaining_ms) == 232);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsAttachmentHide, reserved) == 236);
-    assert!(core::mem::size_of::<crate::services::kiln_visuals::KilnVisualsApi>() == 120);
+    assert!(core::mem::size_of::<crate::services::kiln_visuals::KilnVisualsModelBox>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_visuals::KilnVisualsModelBox>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsModelBox, local_min) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsModelBox, local_max) == 12);
+    assert!(core::mem::size_of::<crate::services::kiln_visuals::KilnVisualsApi>() == 128);
     assert!(core::mem::align_of::<crate::services::kiln_visuals::KilnVisualsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, set) == 8);
@@ -10735,6 +10739,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, creature_drawables) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, attachment_current) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, hide_attachments) == 112);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, model_bounds) == 120);
     assert!(core::mem::size_of::<crate::services::kiln_window_clock::KilnWindowStateV1>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_window_clock::KilnWindowStateV1>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_window_clock::KilnWindowStateV1, size) == 0);

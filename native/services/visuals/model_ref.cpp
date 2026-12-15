@@ -410,6 +410,37 @@ const KilnModelRefApi kTable = {{sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION
 
 }  // namespace
 
+// Public read-only projection of the private resolver. The client can measure a
+// proposed placement without spawning the entity or exposing renderer handles.
+KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnVisualsModelBox* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    KilnModelRef ref{};
+    ref.size = sizeof ref;
+    if (item_id) {
+        if (template_name.len) return KILN_ERR_INVALID_ARGUMENT;
+        ref.kind = KILN_MODEL_REF_ITEM;
+        ref.item_id = item_id;
+    } else {
+        if (!template_name.ptr || !template_name.len || template_name.len >= sizeof ref.key ||
+            std::memchr(template_name.ptr, 0, template_name.len)) return KILN_ERR_INVALID_ARGUMENT;
+        ref.kind = KILN_MODEL_REF_PROP;
+        std::memcpy(ref.key, template_name.ptr, template_name.len);
+    }
+    KilnModelDescriptor model{};
+    model.size = sizeof model;
+    const auto rc = t_resolve(&ref, &model);
+    if (rc != KILN_OK) return rc;
+    if (model.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE | KILN_MODEL_EMPTY))
+        return KILN_ERR_NOT_FOUND;
+    constexpr uint32_t required = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY;
+    if (model.reason || model.source != KILN_MODEL_SOURCE_RESOURCE || (model.flags & required) != required)
+        return KILN_ERR_UNAVAILABLE;
+    std::memcpy(out->local_min, model.local_min, sizeof out->local_min);
+    std::memcpy(out->local_max, model.local_max, sizeof out->local_max);
+    return KILN_OK;
+}
+
 KilnResult model_ref_register(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;

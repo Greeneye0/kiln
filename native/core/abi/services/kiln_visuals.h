@@ -6,6 +6,7 @@
  * Since 0.2.0-dev.33.3 (version still 2; check header.size): creature_attachments lists a creature's rigid
  * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
  * At 120 bytes v2 also exposes timed client visibility for independent creature models.
+ * At 128 bytes v2 adds local model bounds for portable prop and item previews.
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -154,6 +155,12 @@ typedef struct KilnVisualsAttachmentHide {
     uint32_t reserved;     /* zero */
 } KilnVisualsAttachmentHide;
 
+/* A copy of the authored box in metres, relative to the model pivot (+Y up). */
+typedef struct KilnVisualsModelBox {
+    float local_min[3];
+    float local_max[3];
+} KilnVisualsModelBox;
+
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
     KilnResult (KILN_CALL* set)(KilnOwner owner, const KilnVisualOverride* entry);
@@ -197,6 +204,11 @@ typedef struct KilnVisualsApi {
      * No component, combat, item or save writes. KILN_ERR_NOT_FOUND without the expected active client world. */
     KilnResult (KILN_CALL* hide_attachments)(KilnOwner owner, uint32_t client_session,
                                             const KilnVisualsAttachmentHide* rows, uint32_t count);
+    /* Tick thread. Query one exact template name (item_id = 0) or item icon (empty name).
+     * Since 0.2.0-dev.33.7. No entity required. Excludes child models and collision shapes.
+     * KILN_ERR_NOT_FOUND for missing or empty models, KILN_ERR_UNAVAILABLE without resident
+     * render data (including dedicated servers). Only KILN_OK yields a usable box. */
+    KilnResult (KILN_CALL* model_bounds)(uint32_t item_id, KilnStr template_name, KilnVisualsModelBox* out);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -207,7 +219,9 @@ static_assert(offsetof(KilnVisualsApi, status) == 56, "KilnVisualsApi v1 tail (s
 static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex after the v1 table");
 static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 0.2.0-dev.33.3 tail after the v2 table");
 static_assert(offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, attachment_current) == 104 &&
-              offsetof(KilnVisualsApi, hide_attachments) == 112 && sizeof(KilnVisualsApi) == 120, "KilnVisualsApi size mismatch");
+              offsetof(KilnVisualsApi, hide_attachments) == 112 && offsetof(KilnVisualsApi, model_bounds) == 120 &&
+              sizeof(KilnVisualsApi) == 128, "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsModelBox) == 24 && offsetof(KilnVisualsModelBox, local_max) == 12, "model box layout");
 static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "KilnVisualsAttachmentHide layout");
 static_assert(sizeof(KilnVisualsAttachment) == 232 && offsetof(KilnVisualsAttachment, session) == 32 &&
                   offsetof(KilnVisualsAttachment, point) == 72 && offsetof(KilnVisualsAttachment, template_name) == 104,

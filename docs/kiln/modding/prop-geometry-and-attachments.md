@@ -73,4 +73,12 @@ public static class HeldModels
 
 Keep the handle until you want to release it. Disposing it immediately cancels the request. Expiry, unload and replacement of either entity also release it. Hiding changes only the appearance on supported Kiln clients. Your mod controls any combat changes separately. Models baked into the body have no separate attachment to hide.
 
+## Preview a prop before placing it
+
+On the client tick, pass the exact template name to `Visuals.TryGetModelBounds(GameModelRef.Prop(templateName), out var min, out var max)`. Only draw the box if the call succeeds. An unavailable box can fall back to a pivot marker. A dedicated server normally has no render models.
+
+For an oriented box, the local centre is `(min + max) * 0.5f` and the half-size is `(max - min) * 0.5f`. Scale and rotate the centre offset before adding the planned position. Give the box the same rotation and scale the half-size by the absolute scale. Centring every box on the pivot can put a standing prop halfway underground.
+
+This preview covers the selected model. Use `Build.PropBounds` for all loaded parts after placement. Keep permission and placement checks on the server.
+
 See [Prop geometry and creature attachments](../services/prop-geometry-and-attachments.md) for capability names, multiplayer timing and the limits of each result.

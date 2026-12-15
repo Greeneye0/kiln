@@ -3,3 +3,4 @@ Kiln.CreatureAttachment.Hide(System.TimeSpan duration) -> System.IDisposable!
 Kiln.CreatureAttachment.TemplateName.get -> string!
 const Kiln.CreatureAttachments.VisibilityCapability = "visuals.attachment_visibility" -> string!
 static Kiln.CreatureAttachments.ListForHiding(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
+static Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef model, out System.Numerics.Vector3 min, out System.Numerics.Vector3 max) -> bool

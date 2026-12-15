@@ -877,6 +877,7 @@ const KilnVisualsApi kVisualsTable = {
     &kav::creature_drawables,
     &kav::attachment_current,
     &api_hide_attachments,
+    &kmr::model_bounds,
 };
 
 void KILN_CALL on_unload(void*) {

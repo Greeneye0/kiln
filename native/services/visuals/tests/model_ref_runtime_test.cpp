@@ -3,6 +3,7 @@
 #include <cassert>
 #include <string_view>
 #include "../model_ref.cpp"
+#include "model_fixture.h"
 
 bool kvis::seh::copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
@@ -16,6 +17,8 @@ KilnGamedataApi gd{};
 KilnWorldLifetimeInternalApi life{};
 KilnSpawnApi spawn{};
 KilnContentApi content{};
+KilnAssetsApi assets{};
+Model render_model;
 bool tick = true;
 uint64_t session = 7, content_generation = 1;
 uint32_t incarnation = 9;
@@ -27,6 +30,7 @@ const void* service(KilnStr key, uint32_t) {
     std::string_view name(key.ptr, key.len);
     if (name == KILN_WORLD_SERVICE) return &world;
     if (name == KILN_CONTENT_SERVICE) return &content;
+    if (name == KILN_ASSETS_SERVICE && assets.resource_data) return &assets;
     if (name == KILN_GAMEDATA_SERVICE) return &gd;
     if (name == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return &life;
     if (name == KILN_SPAWN_SERVICE) return &spawn;
@@ -143,5 +147,54 @@ int main() {
     api.side = [] { return uint32_t{KILN_SIDE_SERVER}; };
     kmr::model_ref_report(&caps);
     assert(row_state == KILN_CAP_AVAILABLE && row_text.find("dedicated server") != std::string::npos);
+    // The public model box is available before a prop exists. Resolve only the exact
+    // name, preserve an off-centre pivot, and never expose stale data on refusal.
+    KilnVisualsModelBox box{};
+    constexpr KilnStr lamp{"Prop_Lamp", 9};
+    gd.find = [](uint32_t, KilnStr, KilnGdEntry* out) -> KilnResult {
+        out->guid[0] = 2;
+        out->name = {"Prop_Lamp", 9};
+        return KILN_OK;
+    };
+    gd.get = [](uint32_t, uint32_t, KilnStr, KilnContentValue* out, KilnContentValue*) -> KilnResult {
+        if (!tick) return KILN_ERR_WRONG_THREAD;
+        out->type = KILN_CV_GUID;
+        out->guid[0] = 8;
+        return KILN_OK;
+    };
+    tick = true;
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_UNAVAILABLE); // dedicated, no RenderModel
+    api.side = [] { return uint32_t{KILN_SIDE_CLIENT}; };
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_UNAVAILABLE); // no assets yet
+    assets.header = {sizeof assets, KILN_ASSETS_VERSION};
+    assets.resource_data = [](const KilnAssetKey* key, const void** p, size_t* n) -> KilnResult {
+        if (key->guid[0] != 8) return KILN_ERR_NOT_FOUND;
+        *p = render_model.b.data();
+        *n = render_model.b.size();
+        return KILN_OK;
+    };
+    kmr::g_layout = layout();
+    kmr::g_layout_state.store(1);
+    float lo[3] = {-3.5f, 2, -1}, hi[3] = {5, 15, 2};
+    render_model = make({3}, {{0, 1}}, false, lo, hi);
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_OK);
+    assert(!std::memcmp(box.local_min, lo, sizeof lo) && !std::memcmp(box.local_max, hi, sizeof hi));
+    assert(kmr::model_bounds(5, {}, &box) == KILN_OK);
+    assert(kmr::model_bounds(0, {"prop_lamp", 9}, &box) == KILN_ERR_NOT_FOUND);
+    assert(!box.local_min[0] && !box.local_max[1]);
+    assert(kmr::model_bounds(0, {}, &box) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kmr::model_bounds(5, lamp, &box) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kmr::model_bounds(0, lamp, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kmr::model_bounds(0, {nullptr, 1}, &box) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kmr::model_bounds(0, {"Prop_Lamp\0X", 11}, &box) == KILN_ERR_INVALID_ARGUMENT);
+    char oversized[128]{};
+    assert(kmr::model_bounds(0, {oversized, sizeof oversized}, &box) == KILN_ERR_INVALID_ARGUMENT);
+    tick = false;
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_WRONG_THREAD);
+    tick = true;
+    render_model = make({0}, {{0, 1}}, false, lo, hi);
+    assert(kmr::model_bounds(0, lamp, &box) != KILN_OK); // empty mesh
+    render_model.b.resize(8);
+    assert(kmr::model_bounds(5, {}, &box) != KILN_OK);
     std::puts("model-ref runtime: PASS");
 }

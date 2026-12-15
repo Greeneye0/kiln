@@ -23,14 +23,14 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp:671"
+          "at": "native/services/visuals/visuals.cpp:675"
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1184",
-        "native/core/abi/services/kiln_visuals.h:30",
-        "native/services/visuals/visuals.cpp:1165",
-        "managed/services/Kiln.Visuals/VisualsNative.cs:10"
+        "native/services/visuals/visuals.cpp:1238",
+        "native/core/abi/services/kiln_visuals.h:31",
+        "native/services/visuals/visuals.cpp:1219",
+        "managed/services/Kiln.Visuals/VisualsNative.cs:11"
       ],
       "confidence": "checked",
       "note": "kiln.visuals v1 C ABI table (equipment and glider transmog overrides)"
@@ -52,7 +52,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:671"
+          "at": "native/services/visuals/visuals.cpp:675"
         }
       ],
       "writes": [
@@ -90,12 +90,12 @@
         "Visuals.ClearAllLocalPreview"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:610",
+        "native/services/visuals/visuals.cpp:614",
         "native/services/visuals/visuals_core.cpp:777",
-        "native/services/visuals/visuals.cpp:515",
+        "native/services/visuals/visuals.cpp:519",
         "native/services/visuals/visuals_core.cpp:777",
         "native/services/visuals/visuals_core.cpp:964",
-        "managed/services/Kiln.Visuals/Visuals.cs:38"
+        "managed/services/Kiln.Visuals/Visuals.cs:55"
       ],
       "confidence": "checked",
       "note": "Detour on ResolveEquipmentVisuals saving original masks, applying overrides/dyes, setting hide bits 22/23 without clearing itemInfo on weapon/shield hide, and recomputing masks across all 24 slots; plus server-only kiln_visuals_entities program spawning/destroying DoNotSave visualEntity attachments (DespawnLink + PlayerInRange) for villagers/NPCs lacking Equipment + PlayerState"
@@ -117,7 +117,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:698"
+          "at": "native/services/visuals/visuals.cpp:702"
         }
       ],
       "writes": [
@@ -134,10 +134,10 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:635",
+        "native/services/visuals/visuals.cpp:639",
         "native/services/visuals/visuals_core.cpp:838",
         "native/services/visuals/visuals_core.cpp:838",
-        "managed/services/Kiln.Visuals/Visuals.cs:41"
+        "managed/services/Kiln.Visuals/Visuals.cs:58"
       ],
       "confidence": "checked",
       "note": "Mid-hook inside ResolveSpawnEntityRequest substituting override glider ItemInfo* when usedItem is EquipmentSlotType::Glider and override placedEntity GUID is non-zero"
@@ -193,7 +193,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:659"
+          "at": "native/services/visuals/visuals.cpp:663"
         }
       ],
       "writes": [
@@ -229,8 +229,8 @@
         "Visuals.SetItemColors"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:224",
-        "native/services/visuals/visuals.cpp:622",
+        "native/services/visuals/visuals.cpp:228",
+        "native/services/visuals/visuals.cpp:626",
         "native/services/visuals/visuals_core.cpp:150",
         "native/services/visuals/visuals_core.cpp:792"
       ],
@@ -258,7 +258,7 @@
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:127",
         "native/services/visuals/model_ref.cpp:409",
-        "native/services/visuals/visuals.cpp:1188"
+        "native/services/visuals/visuals.cpp:1242"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -303,7 +303,9 @@
       },
       "api": [
         "GameModelRef",
-        "KilnModelRefApi.resolve"
+        "KilnModelRefApi.resolve",
+        "Visuals.TryGetModelBounds",
+        "KilnVisualsApi.model_bounds"
       ],
       "evidence": [
         "native/services/visuals/model_ref.cpp:84",
@@ -312,10 +314,10 @@
         "native/services/visuals/model_ref.cpp:342",
         "native/services/visuals/model_ref.cpp:209",
         "native/services/visuals/model_ref.cpp:255",
-        "native/services/visuals/model_ref.cpp:421",
+        "native/services/visuals/model_ref.cpp:452",
         "native/services/visuals/model_ref_core.h:69",
         "native/services/visuals/model_ref_core.h:140",
-        "native/services/visuals/visuals.cpp:873"
+        "native/services/visuals/visuals.cpp:916"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
@@ -351,13 +353,13 @@
         "KilnVisualsApi.creature_attachments"
       ],
       "evidence": [
-        "native/services/visuals/creature_attachments.cpp:399",
-        "native/services/visuals/creature_attachments.cpp:80",
-        "native/services/visuals/creature_attachments.cpp:195",
-        "native/services/visuals/creature_attachments.cpp:248",
-        "native/services/visuals/creature_attachments.cpp:499",
+        "native/services/visuals/creature_attachments.cpp:402",
+        "native/services/visuals/creature_attachments.cpp:83",
+        "native/services/visuals/creature_attachments.cpp:198",
+        "native/services/visuals/creature_attachments.cpp:251",
+        "native/services/visuals/creature_attachments.cpp:511",
         "native/services/visuals/creature_attachments_core.h:43",
-        "native/services/visuals/visuals.cpp:839",
+        "native/services/visuals/visuals.cpp:876",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
@@ -395,10 +397,10 @@
         "KilnVisualsApi.attachment_current"
       ],
       "evidence": [
-        "native/services/visuals/creature_attachments.cpp:404",
-        "native/services/visuals/creature_attachments.cpp:411",
-        "native/services/visuals/creature_attachments.cpp:510",
-        "managed/services/Kiln.Visuals/AttachmentVisibility.cs:91"
+        "native/services/visuals/creature_attachments.cpp:407",
+        "native/services/visuals/creature_attachments.cpp:414",
+        "native/services/visuals/creature_attachments.cpp:545",
+        "managed/services/Kiln.Visuals/AttachmentVisibility.cs:119"
       ],
       "confidence": "checked",
       "note": "The server checks session, both incarnations, template, parent, slot and visual inputs for each request. Dedicated servers resolve the model reference without geometry. Rendering is separate and needs visuals.attachment_draw on the viewing client."
@@ -427,7 +429,7 @@
         {
           "symbol": "visuals/AttachmentHideCall",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:750"
+          "at": "native/services/visuals/visuals.cpp:784"
         }
       ],
       "writes": [
@@ -449,8 +451,8 @@
         "KilnVisualsApi.hide_attachments"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:878",
-        "native/services/visuals/creature_attachments.cpp:469",
+        "native/services/visuals/visuals.cpp:924",
+        "native/services/visuals/creature_attachments.cpp:481",
         "native/services/visuals/attachment_visibility.h:97",
         "sigdb/symbols/client.d/visual-attachments.json:14"
       ],

@@ -5,6 +5,7 @@ The [modding example](../modding/prop-geometry-and-attachments.md) shows how to 
 | API | Required context | Availability |
 |---|---|---|
 | `GameModelRef.Item`, `Prop`, `Key`, `TryParse` | Any thread | Values need no service. Kiln resolves models through `visuals.model_ref`. |
+| `Visuals.TryGetModelBounds(model, out min, out max)` | Tick thread, render data in this process | `visuals.model_ref` can identify a model even when its box is missing. Check the return value. |
 | `Build.PropBounds(entity)` | Server tick and `kiln.build` | `build.prop_model_bounds` covers model boxes. Individual models may be missing. |
 | `Build.PropColliderBounds(entity)` | Server tick and `kiln.build` | `build.prop_collider_bounds` reads template shapes on hosts and dedicated servers. |
 | `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` for models or `build.props_overlap_collider` for colliders. Both need `queries.collider_residency` to check coverage. |
@@ -68,6 +69,10 @@ The original native table through `creature_attachments` is 96 bytes. Check for 
 ## Model references
 
 `GameModelRef.Item(itemId)` selects an item's icon model. A held or dropped item may look different. `GameModelRef.Prop(propKey)` takes the exact case-sensitive template name, up to 127 UTF-8 bytes. Creation validates the key. Consumers resolve the resource when needed.
+
+Since 0.2.0-dev.33.7, `Visuals.TryGetModelBounds` measures a portable reference before placement. It returns two local corners in metres relative to the model pivot, with Y up. It reads the current model resource and excludes child models, animation and colliders. Ask when the selection changes. Rotation or movement alone can reuse the local box. Refresh the measurement if a mod replaces the model.
+
+Both outputs are zero on failure. This includes empty, missing or unreadable geometry, live references, older services and a dedicated server without render data. A hosting or joined client with the resource can draw a preview. The server still checks placement using its own rules.
 
 Portable references round-trip through `Key` and `TryParse` as `item:0x1234abcd` or `prop:Prop_Lantern_01`. The default is `None`. A live reference is bound to one child incarnation in one server world session. It expires on replacement or world change. Never serialize or send it. `TryParse("live")` fails.
 

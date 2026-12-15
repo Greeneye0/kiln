@@ -109,6 +109,13 @@ pub struct KilnVisualsAttachmentHide {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsModelBox {
+    pub local_min: [f32; 3],
+    pub local_max: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsApi {
     pub header: KilnServiceHeader,
     pub set: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualOverride) -> KilnResult>,
@@ -125,4 +132,5 @@ pub struct KilnVisualsApi {
     pub creature_drawables: Option<unsafe extern "C" fn(KilnEntity, *mut KilnVisualsAttachment, u32, *mut KilnVisualsAttachmentList) -> KilnResult>,
     pub attachment_current: Option<unsafe extern "C" fn(*const KilnVisualsAttachment) -> KilnResult>,
     pub hide_attachments: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnVisualsAttachmentHide, u32) -> KilnResult>,
+    pub model_bounds: Option<unsafe extern "C" fn(u32, KilnStr, *mut KilnVisualsModelBox) -> KilnResult>,
 }

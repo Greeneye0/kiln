@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Exercise the public read API against a native table with a controllable tail.
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -76,7 +77,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
 
     public VisualAttachmentTests()
     {
-        _table = (VisualsNative.TableAttach*)NativeMemory.AllocZeroed((nuint)sizeof(VisualsNative.TableVisibility));
+        _table = (VisualsNative.TableAttach*)NativeMemory.AllocZeroed((nuint)sizeof(VisualsNative.TableModels));
         _table->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(VisualsNative.TableAttach), Version = 2 };
         _table->CreatureAttachments = &FakeList;
         Backend.Current = new VisualsBackend(_previous, (nint)_table);
@@ -110,6 +111,57 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
 
     private static readonly EntityRef Wolf = new(new EntityId(5000), 0);
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadBox(uint itemId, NativeStr key, VisualsNative.ModelBox* box)
+    {
+        _calls++;
+        if (itemId == 0 && key.ToString() == "Lanterne_été")
+        {
+            box->Min = new(-4, 2, -1);
+            box->Max = new(5, 12, 4);
+            return VisualsNative.Ok;
+        }
+        if (itemId == 8 && key.Len == 0)
+        {
+            box->Max = Vector3.One;
+            return VisualsNative.Ok;
+        }
+        // Even a table that returns success may supply a malformed box.
+        box->Min = new(0, itemId == 1 ? float.NaN : 2, 0);
+        box->Max = Vector3.One;
+        return itemId != 0 ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+    }
+
+    [Fact]
+    public void ModelBounds_use_portable_keys_and_reject_stale_or_missing_data()
+    {
+        var t = (VisualsNative.TableModels*)_table;
+        t->ModelBounds = &ReadBox;
+        var prop = GameModelRef.Prop("Lanterne_été");
+        _table->V2.V1.Header.Size = (uint)sizeof(VisualsNative.TableModels) - 1;
+        Assert.False(Visuals.TryGetModelBounds(prop, out _, out _));
+        Assert.Equal(0u, _calls);
+        _table->V2.V1.Header.Size++;
+        Assert.False(Visuals.TryGetModelBounds(default, out _, out _));
+        Assert.Equal(0u, _calls);
+        Assert.True(Visuals.TryGetModelBounds(prop, out var lo, out var hi));
+        Assert.Equal(new Vector3(-4, 2, -1), lo);
+        Assert.Equal(new Vector3(5, 12, 4), hi);
+        Assert.True(Visuals.TryGetModelBounds(GameModelRef.Item(new ItemId(8)), out lo, out hi));
+        Assert.Equal(Vector3.Zero, lo);
+        Assert.Equal(Vector3.One, hi);
+        foreach (var unavailable in new[] { GameModelRef.Prop("missing"), GameModelRef.Item(new ItemId(1)),
+                                            GameModelRef.Item(new ItemId(2)) })
+        {
+            Assert.False(Visuals.TryGetModelBounds(unavailable, out lo, out hi));
+            Assert.Equal(Vector3.Zero, lo);
+            Assert.Equal(Vector3.Zero, hi);
+        }
+        t->ModelBounds = null;
+        Assert.False(Visuals.TryGetModelBounds(prop, out _, out _));
+        Assert.Equal(5u, _calls);
+    }
+
     // ---- ABI ----
 
     [Fact]
@@ -118,7 +170,11 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         var repo = typeof(VisualAttachmentTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
         var header = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_visuals.h"));
         Assert.Contains("offsetof(KilnVisualsApi, creature_attachments) == 88", header);
-        Assert.Contains("sizeof(KilnVisualsApi) == 120", header);
+        Assert.Contains("sizeof(KilnVisualsApi) == 128", header);
+        Assert.Equal(128, sizeof(VisualsNative.TableModels));
+        Assert.Equal(120, (int)Marshal.OffsetOf<VisualsNative.TableModels>(nameof(VisualsNative.TableModels.ModelBounds)));
+        Assert.Equal(24, sizeof(VisualsNative.ModelBox));
+        Assert.Equal(12, (int)Marshal.OffsetOf<VisualsNative.ModelBox>(nameof(VisualsNative.ModelBox.Max)));
         Assert.Equal(120, sizeof(VisualsNative.TableVisibility));
         Assert.Equal(240, sizeof(VisualsNative.AttachmentHide));
         Assert.Equal(112, (int)Marshal.OffsetOf<VisualsNative.TableVisibility>(nameof(VisualsNative.TableVisibility.HideAttachments)));

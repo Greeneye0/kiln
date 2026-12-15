@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Public static entry point for Kiln.Visuals: entity equipment and glider visual overrides, tint colours (per slot and per
 // item), local client try-on preview, and automatic server-to-client synchronization over kiln:visuals / kiln:visuals2.
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -33,6 +34,22 @@ namespace Kiln;
 /// </remarks>
 public static class Visuals
 {
+    /// <summary>Reads the local bounding box of a prop template's model or an item's icon model before placement.
+    /// Since 0.2.0-dev.33.7.</summary>
+    /// <param name="model">A portable <see cref="GameModelRef"/> identifying the prop or item.</param>
+    /// <param name="min">Minimum corner in metres relative to the model pivot, or zero on failure.</param>
+    /// <param name="max">Maximum corner in metres relative to the model pivot, or zero on failure.</param>
+    /// <returns>True if a nonempty model has readable bounds. Returns false for live handles, missing models,
+    /// older runtimes and processes without render data, including dedicated servers.</returns>
+    /// <remarks>Call on the tick thread. Scale and rotate the local corners before adding the preview's
+    /// position. The centre can be offset from the pivot. This box excludes child models and collision shapes.</remarks>
+    [TickThreadOnly, RequiresCapability("visuals.model_ref")]
+    public static bool TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max)
+    {
+        Services.RequireTickThread(nameof(TryGetModelBounds));
+        return VisualsNative.TryGetModelBounds(model, out min, out max);
+    }
+
     /// <summary>Capability row for equipment visual overrides (<see cref="VisualSlot.Head"/> through
     /// <see cref="VisualSlot.MainHand"/>).</summary>
     public const string EquipmentCapability = "visuals.equipment";

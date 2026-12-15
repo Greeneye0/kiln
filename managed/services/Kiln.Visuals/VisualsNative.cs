@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// ABI mirror of native/core/abi/services/kiln_visuals.h (v1 table, v2 tail: colours, 33.x tail: creature attachments) and
+// ABI mirror of native/core/abi/services/kiln_visuals.h (v1 table, v2 tail: colours, 33.x tail: attachments and bounds) and
 // conversion helpers between managed and native overrides.
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -183,6 +184,47 @@ internal static unsafe class VisualsNative
         public delegate* unmanaged[Cdecl]<uint, AttachmentData*, uint, AttachmentList*, int> CreatureDrawables;
         public delegate* unmanaged[Cdecl]<AttachmentData*, int> AttachmentCurrent;
         public delegate* unmanaged[Cdecl]<ulong, uint, AttachmentHide*, uint, int> HideAttachments;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ModelBox
+    {
+        public Vector3 Min;
+        public Vector3 Max;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableModels
+    {
+        public TableVisibility Visibility;
+        public delegate* unmanaged[Cdecl]<uint, NativeStr, ModelBox*, int> ModelBounds;
+    }
+
+    public static bool TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max)
+    {
+        min = max = default;
+        if (!model.IsPortable) return false;
+        var t = T;
+        if (t == null || t->Header.Version < 2 || t->Header.Size < sizeof(TableModels)) return false;
+        var read = ((TableModels*)t)->ModelBounds;
+        if (read == null) return false;
+
+        NativeStr key = default;
+        byte* bytes = stackalloc byte[GameModelRef.MaxPropKeyBytes];
+        if (model.PropKey is { } name)
+        {
+            int n = Encoding.UTF8.GetBytes(name, new Span<byte>(bytes, GameModelRef.MaxPropKeyBytes));
+            key = new NativeStr { Ptr = bytes, Len = (nuint)n };
+        }
+        ModelBox box = default;
+        if (read(model.ItemId.Value, key, &box) != Ok ||
+            !Ordered(box.Min.X, box.Max.X) || !Ordered(box.Min.Y, box.Max.Y) || !Ordered(box.Min.Z, box.Max.Z))
+            return false;
+        min = box.Min;
+        max = box.Max;
+        return true;
+
+        static bool Ordered(float lo, float hi) => float.IsFinite(lo) && float.IsFinite(hi) && lo <= hi;
     }
 
     public static TableVisibility* TVisibility
