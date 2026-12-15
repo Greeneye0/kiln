@@ -221,9 +221,11 @@ internal sealed partial class LibraryRuntime
                             next = providers.GetValueOrDefault(cause);
                         }
                     }
-                    var withdrawn = problem == "Unbound" && provider != null &&
-                        owner?.Withdrawn?.GetValueOrDefault(declared.Id) == provider.Generation;
+                    var removal = owner?.LastRemoval?.GetValueOrDefault(declared.Id);
+                    var removed = problem == "Unbound" && provider != null && removal?.Generation == provider.Generation;
+                    var withdrawn = removed && removal is { Failed: false };
                     var advice = withdrawn ? "The consumer removed its listener. No action is needed." :
+                        removed ? "The removed listener failed. Correct the handler and reload its owner." :
                         Remedy(problem, cycle, field, chain[^1]);
                     var partialFailure = mixed && problem is ("Ready" or "Pending");
                     if (partialFailure)
@@ -242,7 +244,7 @@ internal sealed partial class LibraryRuntime
                         $"{declared.Role}/world {problem}{expected}{path}{order}. {advice}".TrimEnd();
                     var stage = declared.Definition.TryGetProperty("stage", out var phase) ? phase.GetString()! :
                         declared.Kind == "notice" ? "final" : declared.Kind == "call" ? "invoke" : "compose";
-                    var executor = withdrawn || actor is Link or Observation ? manifest.Id : declared.Owner;
+                    var executor = removed || actor is Link or Observation ? manifest.Id : declared.Owner;
                     facts.Add(new(declared.Id, declared.Kind, direction, stage, declared.Role, "world", declared.Owner,
                         actualVersion, packageRange, range, contractVersion, declared.Optional,
                         chain, provider?.Generation ?? 0, problem, field,

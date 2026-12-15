@@ -110,6 +110,8 @@ internal sealed partial class LibraryRuntime
             User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial, product);
     }
 
+    internal readonly record struct ListenerRemoval(long Generation, long Serial, bool Failed);
+
     internal sealed class Link(Participant user, Member target, Delegate handler, PointOrder order, long serial)
         : Right(user, target), ILibraryRegistration
     {
@@ -129,11 +131,24 @@ internal sealed partial class LibraryRuntime
             lock (User.Runtime._gate)
             {
                 if (Removed) return;
-                var voluntary = Handler != null;
+                var failed = Handler == null;
                 Detach();
-                if (voluntary && !Target.Links.Any(link => link.User == User))
-                    (User.Withdrawn ??= new(StringComparer.Ordinal))[Target.Declaration.Id] = Target.Provider.Generation;
+                if (!Target.Links.Any(link => link.User == User))
+                    (User.LastRemoval ??= new(StringComparer.Ordinal))[Target.Declaration.Id] =
+                        new(Target.Provider.Generation, Serial, failed);
             }
+        }
+
+        internal void Disable(LibraryStatus failed)
+        {
+            // A failed voter stays in the chain with its declared failure policy.
+            Handler = null;
+            Failure = failed;
+            // An admitted listener can finish after Dispose. Its fault must not
+            // overwrite the state of a replacement, even in the same generation.
+            var id = Target.Declaration.Id;
+            if (Removed && User.LastRemoval is { } rows && rows.TryGetValue(id, out var prior) && prior.Serial == Serial)
+                rows[id] = prior with { Failed = true };
         }
 
         internal override void Detach()
@@ -356,8 +371,7 @@ internal sealed partial class LibraryRuntime
                 catch (Exception) { failed = LibraryStatus.ProviderFault; }
                 lock (_gate)
                 {
-                    link.Handler = null; // a voter remains in place with its declared failure result until removed
-                    link.Failure = failed;
+                    link.Disable(failed);
                     CancelCaptures(link);
                     Changed();
                 }

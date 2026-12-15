@@ -132,9 +132,8 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         private readonly bool _needsPeer = mod.Manifest.Libraries?.Peers.Count > 0;
         internal readonly Dictionary<string, Member> Members = new(StringComparer.Ordinal);
         internal readonly HashSet<Right> Rights = [];
-        // Report deliberate listener removal separately from missing setup. At most one
-        // generation per declared import, with no reference to a provider or delegate.
-        internal Dictionary<string, long>? Withdrawn;
+        // At most one removal per declared import. No retained provider or delegate.
+        internal Dictionary<string, ListenerRemoval>? LastRemoval;
         internal readonly Queue<Deferred> Pending = new();
         internal IPeerPump? PeerPump;
         internal LibraryRuntime Runtime => runtime;
@@ -285,7 +284,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     return new(new Observation(this, member, grant, host.Driver, receive, requested.Priority, ++runtime._serial));
                 }
                 var row = new Link(this, member, handler, requested, ++runtime._serial);
-                Withdrawn?.Remove(member.Declaration.Id);
+                LastRemoval?.Remove(member.Declaration.Id);
                 member.Links.Add(row);
                 member.Reorder();
                 return new(row);

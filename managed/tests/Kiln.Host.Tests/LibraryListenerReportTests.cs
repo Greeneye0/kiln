@@ -87,6 +87,55 @@ public sealed class LibraryListenerReportTests : LibraryHarness
     }
 
     [Fact]
+    public void RemovingOneselfAndThenThrowingStillReportsTheFailure()
+    {
+        Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
+        var key = Notice("station:api.arrived");
+        LibraryNoticeSource<int> send = default;
+        LibrarySubscription? ticket = null;
+        Stage("station", api => send = api.Define(key));
+        Stage("board", api => ticket = api.Subscribe(key, _ =>
+        {
+            ticket!.Dispose();
+            throw new InvalidOperationException("after removal");
+        }));
+        Publish();
+        Step("station", api => Assert.Equal(LibraryStatus.Success, send.Publish(api.World, 1)));
+        Step("station", api => Assert.Equal(LibraryStatus.Success, send.Publish(api.World, 2)));
+        Assert.Equal("board", Assert.Single(Faults).Owner);
+        Assert.Equal(LibraryStatus.StaleGeneration, ticket!.Status);
+        Assert.Empty(Read("station").Order);
+        var use = Read();
+        Assert.True(use.Warn);
+        Assert.False(use.Withdrawn);
+        Assert.DoesNotContain("No action", use.Remedy);
+        Assert.Contains("removed listener failed", use.Remedy);
+        Assert.DoesNotContain("after removal", use.Summary);
+    }
+
+    [Fact]
+    public void AFailureCannotOverwriteANewerRemovalFromTheSameOwner()
+    {
+        Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
+        var key = Notice("station:api.arrived");
+        LibraryNoticeSource<int> send = default;
+        LibrarySubscription? first = null;
+        LibraryStatus? replacement = null;
+        Stage("station", api => send = api.Define(key));
+        Stage("board", api => first = api.Subscribe(key, _ =>
+        {
+            first!.Dispose();
+            using (var next = api.Subscribe(key, _ => { })) replacement = next.Status;
+            throw new InvalidOperationException();
+        }));
+        Publish();
+        Step("station", api => send.Publish(api.World, 1));
+        Assert.Equal(LibraryStatus.Success, replacement);
+        Assert.Equal("board", Assert.Single(Faults).Owner);
+        Assert.True(Read() is { Withdrawn: true, Warn: false });
+    }
+
+    [Fact]
     public void AnInvalidListenerDoesNotTurnIntoAVoluntaryWithdrawal()
     {
         Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
@@ -99,7 +148,9 @@ public sealed class LibraryListenerReportTests : LibraryHarness
         Step("station", api => Assert.Equal(LibraryStatus.Success, send.Publish(api.World, 1)));
         Assert.True(Read() is { Status: "Disabled", Warn: true, Withdrawn: false });
         ticket!.Dispose();
-        Assert.True(Read() is { Status: "Unbound", Warn: true, Withdrawn: false });
+        var removed = Read();
+        Assert.True(removed is { Status: "Unbound", Warn: true, Withdrawn: false });
+        Assert.Contains("removed listener failed", removed.Remedy);
         Assert.Equal("board", Assert.Single(Faults).Owner);
     }
 }
