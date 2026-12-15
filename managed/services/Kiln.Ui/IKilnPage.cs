@@ -93,6 +93,15 @@ internal interface IKilnPage
     /// as losing the focus would, and hurries its saves: nothing waits for the page's next visit, which may never come (the
     /// game may quit first).</summary>
     void Hidden() { }
+
+    /// <summary>Whether a remembered route and optional detail key are still valid in this session (e.g. the settings owner
+    /// or mod is still loaded). False causes session history to skip the entry and reopen to fall back to the nearest valid
+    /// parent.</summary>
+    bool IsValidLocation(string route, string? detail) => true;
+
+    /// <summary>Restores a remembered page-level detail selection (e.g. a mod in Mods) when session history or reopen lands
+    /// on this page. Called on the render thread before the next <see cref="Draw"/>.</summary>
+    void RestoreDetail(string? detail, ShellPageContext ctx) { }
 }
 
 /// <summary>A layer of the shell drawn over the page that takes Back first and traps input (the redesign's confirmation,
@@ -196,6 +205,17 @@ internal sealed class ShellPageContext
 
     /// <summary>Back to the page's root route (Settings: the directory).</summary>
     public void PopToRoot() => Nav.PopToRoot();
+
+    /// <summary>Passively stamps the page's initial detail key onto the current route and history entry when none was recorded
+    /// yet (no new history entry, never discards Forward).</summary>
+    public void SyncDetail(string? detail) => Nav.SyncDetail(detail);
+
+    /// <summary>Updates the current route and history entry's detail key in place before navigating away, so Back returns to
+    /// the currently shown detail (no new history entry, never discards Forward).</summary>
+    public void AnchorDetail(string? detail) => Nav.AnchorDetail(detail);
+
+    /// <summary>Records an explicit detail selection (e.g. clicking a mod in Mods) as a history visit (duplicates ignored).</summary>
+    public void VisitDetail(string? detail) => Nav.VisitDetail(detail);
 
     /// <summary>Shows another section, optionally with a target for its page (Mods' detail -> "Settings": Go(Settings,
     /// "owner:flame-altars")). Done after this page's draw.</summary>

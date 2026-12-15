@@ -284,7 +284,7 @@ public enum UiKey : uint
     /// <summary>The letter Z, as <see cref="A"/>. Experimental (KILNX033).</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     Z = 48,
-    // 49 is Kiln's own Mouse4 slot (KeyMouseBack), not a mod's key.
+    // 49 is Kiln's own Mouse4 slot (KeyMouseBack) and 54 is Mouse5 (KeyMouseForward), not mods' keys.
     /// <summary>The gamepad's D-pad up. Since the next release; a kiln-ui.dll older than that answers false. Claim it (<c>claim: true</c>) to keep it from moving the focus. Experimental (KILNX033).</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     GamepadDpadUp = 50,
@@ -527,6 +527,7 @@ public sealed unsafe partial class UiDraw
     }
 
     internal const UiKey KeyMouseBack = (UiKey)49;
+    internal const UiKey KeyMouseForward = (UiKey)54;
 
     /// <summary>True when plain Mouse4 (<c>XBUTTON1</c>, no Ctrl, Shift or Alt modifiers held) went down this frame, no
     /// text field is active, and no open <see cref="UiLetterBoard"/> holds Back. Paired with native <c>kKeyMouseBack</c>
@@ -539,6 +540,19 @@ public sealed unsafe partial class UiDraw
         if (UiWidgets.Input.TextActive) return false;
         if (UiLetterBoard.HoldsBack(FrameNumber)) return false;
         return t->KeyPressed((uint)KeyMouseBack, 0u) != 0;
+    }
+
+    /// <summary>True when plain Mouse5 (<c>XBUTTON2</c>, no Ctrl, Shift or Alt modifiers held) went down this frame, no
+    /// text field is active, and no open <see cref="UiLetterBoard"/> holds input. Paired with native
+    /// <c>kKeyMouseForward</c> (54); an older kiln-ui.dll answers false.</summary>
+    internal bool MouseForwardPressed()
+    {
+        if (HeldMods != KeyMods.None) return false;
+        var t = T3;
+        if (t == null) return false;
+        if (UiWidgets.Input.TextActive) return false;
+        if (UiLetterBoard.HoldsBack(FrameNumber)) return false;
+        return t->KeyPressed((uint)KeyMouseForward, 0u) != 0;
     }
 
     internal bool BoardMouseBackPressed()

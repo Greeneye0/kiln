@@ -15,6 +15,8 @@
 //  - What a mod's manifest says beyond the catalog (authors, description), read on a worker (ModAboutCache).
 // Nothing here draws or touches ImGui; ModAboutCache reads files on a worker only.
 using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -64,6 +66,39 @@ internal sealed record ModAbout(string Authors, string Description)
     public static readonly ModAbout None = new("", "");
 }
 
+/// <summary>Why a mod's manifest metadata could not be read or refreshed.</summary>
+internal enum ModAboutFailureKind
+{
+    InvalidJson = 0,
+    NotObject = 1,
+    TooLarge = 2,
+    ChangedWhileReading = 3,
+    Missing = 4,
+    InvalidArchive = 5,
+    Unreadable = 6,
+}
+
+/// <summary>The last failed read of a mod's manifest metadata (localized on demand so live language switches update it).</summary>
+internal sealed record ModAboutFailure(ModAboutFailureKind Kind, string FileName, bool HasPrevious)
+{
+    public string Message()
+    {
+        var reason = Kind switch
+        {
+            ModAboutFailureKind.InvalidJson => KilnText.T("modspage.detail.metadata_reason_invalid"),
+            ModAboutFailureKind.NotObject => KilnText.T("modspage.detail.metadata_reason_not_object"),
+            ModAboutFailureKind.TooLarge => KilnText.T("modspage.detail.metadata_reason_too_large"),
+            ModAboutFailureKind.ChangedWhileReading => KilnText.T("modspage.detail.metadata_reason_changing"),
+            ModAboutFailureKind.Missing => KilnText.T("modspage.detail.metadata_reason_missing"),
+            ModAboutFailureKind.InvalidArchive => KilnText.T("modspage.detail.metadata_reason_archive"),
+            _ => KilnText.T("modspage.detail.metadata_reason_unreadable"),
+        };
+        return HasPrevious
+            ? KilnText.T("modspage.detail.metadata_failed_kept", ("file", FileName), ("reason", reason))
+            : KilnText.T("modspage.detail.metadata_failed", ("file", FileName), ("reason", reason));
+    }
+}
+
 /// <summary>The answers the library asks for each mod beyond the catalog (the page's live sources; tests give fakes).</summary>
 internal interface IModsFacts
 {
@@ -75,6 +110,9 @@ internal interface IModsFacts
 
     /// <summary>The mod's authors and description; null while not read yet.</summary>
     ModAbout? About(CatalogMod m);
+
+    /// <summary>The last manifest metadata read failure for this mod, or null when healthy.</summary>
+    ModAboutFailure? AboutFailure(CatalogMod m) => null;
 
     /// <summary>kiln-sfi's do-not-save warning for the package this start, or null.</summary>
     SfiWarning? DoNotSave(CatalogMod m);
@@ -452,8 +490,9 @@ internal enum ModPrimaryAction
 /// switch here (not read yet, a Library copy, unreadable, or another engine).</param>
 /// <param name="RawShown">The ids and paths are shown (the installation action's state).</param>
 /// <param name="ChangelogMuted">The player asked not to see this mod's updates in the main menu again (the seen file's mute).</param>
+/// <param name="AboutFailure">The last manifest metadata read failure, or null when healthy.</param>
 internal readonly record struct ModDetailFacts(string Process, CatalogSnapshot Snapshot, IReadOnlyList<GameMenuRow> Entries,
-    bool HasSettings, bool? SwitchOn, bool RawShown, bool ChangelogMuted = false);
+    bool HasSettings, bool? SwitchOn, bool RawShown, bool ChangelogMuted = false, ModAboutFailure? AboutFailure = null);
 
 /// <summary>What the detail pane says about a mod (pure: tests check it per kind of mod).</summary>
 internal sealed record ModDetail
@@ -470,6 +509,8 @@ internal sealed record ModDetail
     public string? Problem { get; init; }
     public string? Help { get; init; }
     public UiTone ProblemTone { get; init; }
+    /// <summary>A warning shown when refreshing the mod's manifest metadata failed (last good text stays shown); null when healthy.</summary>
+    public string? MetadataError { get; init; }
     /// <summary>The installation pairs: Runs on, Load order / Missing requirement.</summary>
     public IReadOnlyList<(string Key, string Value)> Pairs { get; init; } = [];
     public ModPrimaryAction Primary { get; init; }
@@ -607,6 +648,7 @@ internal sealed record ModDetail
             Problem = problem,
             Help = help,
             ProblemTone = problemTone,
+            MetadataError = f.AboutFailure?.Message(),
             Pairs = pairs,
             Primary = primary,
             PrimaryLabel = primaryLabel,
@@ -627,9 +669,11 @@ internal sealed record ModDetail
     }
 }
 
-/// <summary>The authors and descriptions of the mods, read from their manifests on a worker (kiln.mod.json for Kiln mods,
-/// mod.json for ShroudForge, EML, XHL, EMF and Shroudtopia mods). The render thread asks <see cref="Get"/> (never a file
-/// read) and <see cref="Want"/> (starts one read of the mods not known yet).</summary>
+/// <summary>The authors and descriptions of the mods, read from their manifests on a worker (kiln.mod.json or .kiln
+/// archive for Kiln mods, native.json for native mods, mod.json for ShroudForge, EML, XHL, EMF, Shroudtopia and
+/// Greeneye mods). The render thread asks <see cref="Get"/> / <see cref="Failure"/> (never a file read) and
+/// <see cref="Want"/> (drops removed mods and schedules a coalescing worker pass that refreshes changed or invalidated
+/// manifests by content digest, even when the folder, file size and coarse timestamp stay the same).</summary>
 internal sealed class ModAboutCache
 {
     /// <summary>The largest manifest read, in bytes.</summary>
@@ -637,97 +681,597 @@ internal sealed class ModAboutCache
     /// <summary>The most of an authors line and a description kept.</summary>
     internal const int MaxAuthors = 160, MaxDescription = 1200;
 
-    private readonly ConcurrentDictionary<(string Engine, string Folder), ModAbout> _known = new();
-    private readonly Func<string, string, ModAbout> _read;
-    private Task? _running;
+    private const string AbsentDigest = "<absent>";
+
+    internal enum ProbeStatus
+    {
+        Ok = 0,
+        Absent = 1,
+        Failed = 2,
+    }
+
+    internal readonly record struct ProbeResult(
+        ProbeStatus Status,
+        string ContentDir,
+        string FileName,
+        byte[]? Bytes,
+        string? Digest,
+        ModAboutFailureKind? FailureKind,
+        string? LogDetail);
+
+    private readonly record struct ReadOutcome(
+        bool Ok,
+        bool Absent,
+        ModAbout About,
+        ModAboutFailureKind? FailureKind,
+        string ContentDir,
+        string FileName,
+        string? CheckedDigest,
+        bool EverHadManifest,
+        string? LogDetail);
+
+    private sealed record Entry(
+        ModAbout About,
+        bool HasGood,
+        bool EverHadManifest,
+        ModAboutFailure? Failure,
+        string ContentDir,
+        string? CheckedDigest,
+        long CommitGen);
+
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<(string Engine, string Folder), Entry> _entries = new();
+    private readonly Func<string, string, ModAbout>? _customRead;
+    private readonly Func<string, string, ProbeResult> _probe;
+    private HashSet<(string Engine, string Folder)> _activeKeys = new();
+    private readonly Dictionary<(string Engine, string Folder), long> _invalidatedKeyGen = new();
+    private readonly Dictionary<string, long> _invalidatedModIdGen = new(StringComparer.OrdinalIgnoreCase);
+    private List<(string Engine, string Folder, string ModId)>? _latestRequested;
+    private long _globalInvalidateGen;
+    private long _requestGen;
+    private long _invalidationStamp;
+    private Task? _worker;
     private long _stamp;
+    private int _failSaid;
 
-    public ModAboutCache(Func<string, string, ModAbout>? read = null) => _read = read ?? Read;
+    public ModAboutCache(Func<string, string, ModAbout>? read = null)
+        : this(read, ProbeDisk) { }
 
-    /// <summary>Bumped when a read finished (the library rebuilds its rows: authors are searchable).</summary>
+    internal ModAboutCache(Func<string, string, ModAbout>? read, Func<string, string, ProbeResult> probe)
+    {
+        _customRead = read;
+        _probe = probe;
+    }
+
+    internal static ModAboutCache WithProbe(Func<string, string, ProbeResult> probe) => new(null, probe);
+
+    /// <summary>Bumped when a read changed known metadata or failures, or when a removed mod was dropped.</summary>
     public long Stamp => Interlocked.Read(ref _stamp);
 
-    /// <summary>The engines whose mods have a manifest Kiln reads here.</summary>
-    public static bool HasManifest(string engine) => engine is "kiln" or "shroudforge" or "eml" or "xhl" or "emf" or "shroudtopia";
+    /// <summary>Bumped whenever <see cref="InvalidateAll"/>, <see cref="InvalidateModIds"/> or <see cref="Invalidate"/> runs.</summary>
+    internal long InvalidationStamp => Interlocked.Read(ref _invalidationStamp);
 
-    /// <summary>What is known of a mod: its manifest's words, <see cref="ModAbout.None"/> for a mod without a manifest
-    /// here, null while it is not read yet.</summary>
+    /// <summary>Number of cached entries (tests).</summary>
+    internal int Count => _entries.Count;
+
+    /// <summary>The engines whose mods have a manifest Kiln reads here.</summary>
+    public static bool HasManifest(string engine) =>
+        engine is "kiln" or "native" or "shroudforge" or "eml" or "xhl" or "emf" or "shroudtopia" or "greeneye";
+
+    internal static string ManifestFileName(string engine) => engine switch
+    {
+        "kiln" => "kiln.mod.json",
+        "native" => "native.json",
+        _ => "mod.json",
+    };
+
+    /// <summary>What is known of a mod: its manifest's words (preserving the last good result across transient failures),
+    /// <see cref="ModAbout.None"/> for a mod without a manifest here, null while it is not read yet. Render thread: never touches disk.</summary>
     public ModAbout? Get(CatalogMod m)
     {
         if (m.Folder is not { Length: > 0 } folder || !HasManifest(m.Engine)) return ModAbout.None;
-        if (m.Engine == "kiln") folder = ModFiles.ContentDirectory(folder);
-        return _known.TryGetValue((m.Engine, folder), out var a) ? a : null;
+        return _entries.TryGetValue((m.Engine, folder), out var e) ? e.About : null;
     }
 
-    /// <summary>Starts a read of the mods of <paramref name="mods"/> not known yet (one read at a time; render thread).</summary>
+    /// <summary>The last failed metadata read for <paramref name="m"/>, or null when healthy or not read yet. Render thread: never touches disk.</summary>
+    public ModAboutFailure? Failure(CatalogMod m)
+    {
+        if (m.Folder is not { Length: > 0 } folder || !HasManifest(m.Engine)) return null;
+        return _entries.TryGetValue((m.Engine, folder), out var e) ? e.Failure : null;
+    }
+
+    /// <summary>Updates the active mod set, drops entries for removed mods immediately, and schedules a coalescing worker
+    /// pass (render thread: no file I/O).</summary>
     public void Want(IReadOnlyList<CatalogMod> mods)
     {
-        if (_running is { IsCompleted: false }) return;
-        List<(string, string)>? missing = null;
+        var requested = new List<(string Engine, string Folder, string ModId)>();
+        var active = new HashSet<(string Engine, string Folder)>();
         foreach (var m in mods)
-            if (m.Folder is { Length: > 0 } f && HasManifest(m.Engine))
-            {
-                if (m.Engine == "kiln") f = ModFiles.ContentDirectory(f);
-                if (!_known.ContainsKey((m.Engine, f))) (missing ??= []).Add((m.Engine, f));
-            }
-        if (missing is null) return;
-        _running = Task.Run(() =>
         {
-            foreach (var key in missing.Distinct())
+            if (m.Folder is not { Length: > 0 } folder || !HasManifest(m.Engine)) continue;
+            var key = (m.Engine, folder);
+            if (active.Add(key)) requested.Add((m.Engine, folder, m.Id));
+        }
+
+        var removedAny = false;
+        lock (_gate)
+        {
+            _activeKeys = active;
+            foreach (var existingKey in _entries.Keys)
             {
-                ModAbout about;
-                try { about = _read(key.Item1, key.Item2); }
-                catch (Exception e)
+                if (!active.Contains(existingKey))
                 {
-                    about = ModAbout.None;  // nothing to show for it this session; the page goes on
-                    if (Interlocked.Exchange(ref _failSaid, 1) == 0)
-                        UiEngine.Log(LogLevel.Warn, $"Mods page: a mod's authors and description could not be read ({e.GetType().Name}: {e.Message}; said once)");
+                    if (_entries.TryRemove(existingKey, out _)) removedAny = true;
+                    _invalidatedKeyGen.Remove(existingKey);
                 }
-                _known[key] = about;
             }
-            Interlocked.Increment(ref _stamp);
-        });
+            _latestRequested = requested;
+            _requestGen++;
+            if (requested.Count > 0 && _worker is null)
+                _worker = Task.Run(RunWorker);
+        }
+        if (removedAny) Interlocked.Increment(ref _stamp);
     }
 
-    private int _failSaid;
-
-    /// <summary>Waits for a running read (tests, the preview).</summary>
-    internal void WaitForReads() => _running?.Wait();
-
-    /// <summary>Reads one mod's manifest (a worker): <see cref="ModAbout.None"/> when there is none or it cannot be read.</summary>
-    public static ModAbout Read(string engine, string folder)
+    /// <summary>Marks every cached entry stale so the next worker pass re-reads manifests even if nothing on disk appears changed.</summary>
+    public void InvalidateAll()
     {
-        if (engine == "kiln") folder = ModFiles.ContentDirectory(folder);
-        var file = engine == "kiln" ? "kiln.mod.json" : "mod.json";
+        lock (_gate)
+        {
+            var gen = ++_requestGen;
+            _globalInvalidateGen = gen;
+            Interlocked.Increment(ref _invalidationStamp);
+            if (_latestRequested is { Count: > 0 } && _worker is null)
+                _worker = Task.Run(RunWorker);
+        }
+    }
+
+    /// <summary>Marks one (engine, folder) entry stale.</summary>
+    public void Invalidate(string engine, string folder)
+    {
+        if (string.IsNullOrEmpty(folder) || !HasManifest(engine)) return;
+        lock (_gate)
+        {
+            var gen = ++_requestGen;
+            _invalidatedKeyGen[(engine, folder)] = gen;
+            Interlocked.Increment(ref _invalidationStamp);
+            if (_latestRequested is { Count: > 0 } && _worker is null)
+                _worker = Task.Run(RunWorker);
+        }
+    }
+
+    /// <summary>Marks entries belonging to <paramref name="modIds"/> stale (e.g. on <see cref="ModReloadedEvent"/>).</summary>
+    public void InvalidateModIds(IEnumerable<string> modIds)
+    {
+        lock (_gate)
+        {
+            var gen = _requestGen + 1;
+            var any = false;
+            foreach (var id in modIds)
+            {
+                if (string.IsNullOrEmpty(id)) continue;
+                _invalidatedModIdGen[id] = gen;
+                any = true;
+            }
+            if (!any) return;
+            _requestGen = gen;
+            if (_invalidatedModIdGen.Count > 4096) _invalidatedModIdGen.Clear();
+            Interlocked.Increment(ref _invalidationStamp);
+            if (_latestRequested is { Count: > 0 } && _worker is null)
+                _worker = Task.Run(RunWorker);
+        }
+    }
+
+    /// <summary>Waits for all running and coalesced reads to finish (tests, the preview).</summary>
+    internal void WaitForReads()
+    {
+        while (true)
+        {
+            Task? t;
+            lock (_gate) t = _worker;
+            if (t is null) return;
+            t.Wait();
+        }
+    }
+
+    /// <summary>Clears all cached state (tests).</summary>
+    internal void ResetForTests()
+    {
+        lock (_gate)
+        {
+            _activeKeys = new();
+            _latestRequested = null;
+            _entries.Clear();
+            _invalidatedKeyGen.Clear();
+            _invalidatedModIdGen.Clear();
+            _requestGen++;
+        }
+        WaitForReads();
+        lock (_gate)
+        {
+            _entries.Clear();
+            _invalidatedKeyGen.Clear();
+            _invalidatedModIdGen.Clear();
+            _globalInvalidateGen = 0;
+        }
+        Interlocked.Exchange(ref _failSaid, 0);
+    }
+
+    private long RequiredGenLocked((string Engine, string Folder) key, string modId)
+    {
+        var req = _globalInvalidateGen;
+        if (_invalidatedKeyGen.TryGetValue(key, out var kg) && kg > req) req = kg;
+        if (!string.IsNullOrEmpty(modId) && _invalidatedModIdGen.TryGetValue(modId, out var mg) && mg > req) req = mg;
+        return req;
+    }
+
+    private void RunWorker()
+    {
         try
         {
-            var path = Path.Combine(folder, file);
-            if (!File.Exists(path)) return ModAbout.None;
-            // shared with a launcher writing it; never more than MaxBytes read, however large the file is or grows meanwhile
+            while (true)
+            {
+                long passGen;
+                List<(string Engine, string Folder, string ModId)> items;
+                lock (_gate)
+                {
+                    if (_latestRequested is not { Count: > 0 } req)
+                    {
+                        _worker = null;
+                        return;
+                    }
+                    passGen = _requestGen;
+                    items = req;
+                }
+
+                var changedAny = false;
+                var superseded = false;
+                foreach (var (engine, folder, modId) in items)
+                {
+                    var key = (engine, folder);
+                    long requiredGen;
+                    Entry? existing;
+                    lock (_gate)
+                    {
+                        if (_requestGen != passGen) { superseded = true; break; }
+                        if (!_activeKeys.Contains(key)) continue;
+                        requiredGen = RequiredGenLocked(key, modId);
+                        if (passGen < requiredGen) { superseded = true; break; }
+                        _entries.TryGetValue(key, out existing);
+                    }
+
+                    var forceReread = existing is null || existing.CommitGen < requiredGen;
+                    var outcome = ReadOne(engine, folder, existing, forceReread);
+                    if (outcome is null)
+                    {
+                        // Still mark fulfilled invalidations only when this pass wasn't superseded.
+                        lock (_gate)
+                        {
+                            if (_requestGen != passGen) { superseded = true; break; }
+                            if (_entries.TryGetValue(key, out var cur) && cur.CommitGen < passGen)
+                                _entries[key] = cur with { CommitGen = passGen };
+                            ClearFulfilledLocked(key, modId, passGen);
+                        }
+                        continue;
+                    }
+
+                    lock (_gate)
+                    {
+                        if (!_activeKeys.Contains(key)) continue;
+                        // Discard stale async reads if a newer request or invalidation superseded this pass.
+                        if (_requestGen != passGen || passGen < RequiredGenLocked(key, modId))
+                        {
+                            superseded = true;
+                            break;
+                        }
+                        if (_entries.TryGetValue(key, out var current) && current.CommitGen > passGen) continue;
+
+                        var next = CommitEntry(current, outcome.Value, passGen);
+                        _entries[key] = next;
+                        if (current is null || !Equals(current.About, next.About) || !Equals(current.Failure, next.Failure))
+                            changedAny = true;
+                        if (next.Failure is not null && (current is null || !Equals(current.Failure, next.Failure)))
+                            LogFailure(engine, folder, next.Failure, outcome.Value.LogDetail);
+                        ClearFulfilledLocked(key, modId, passGen);
+                    }
+                }
+
+                if (changedAny) Interlocked.Increment(ref _stamp);
+
+                lock (_gate)
+                {
+                    if (!superseded && _requestGen == passGen)
+                    {
+                        _worker = null;
+                        return;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            lock (_gate) _worker = null;
+            throw;
+        }
+    }
+
+    private void ClearFulfilledLocked((string Engine, string Folder) key, string modId, long passGen)
+    {
+        if (_invalidatedKeyGen.TryGetValue(key, out var kg) && passGen >= kg) _invalidatedKeyGen.Remove(key);
+        if (!string.IsNullOrEmpty(modId) && _invalidatedModIdGen.TryGetValue(modId, out var mg) && passGen >= mg) _invalidatedModIdGen.Remove(modId);
+    }
+
+    private static Entry CommitEntry(Entry? current, in ReadOutcome o, long passGen)
+    {
+        if (o.Ok)
+        {
+            return new Entry(
+                About: o.About,
+                HasGood: !o.Absent && (o.About.Authors.Length > 0 || o.About.Description.Length > 0),
+                EverHadManifest: o.EverHadManifest,
+                Failure: null,
+                ContentDir: o.ContentDir,
+                CheckedDigest: o.CheckedDigest,
+                CommitGen: passGen);
+        }
+        var keptAbout = current?.About ?? ModAbout.None;
+        var hasGood = current?.HasGood ?? false;
+        var everHad = (current?.EverHadManifest ?? false) || o.EverHadManifest;
+        return new Entry(
+            About: keptAbout,
+            HasGood: hasGood,
+            EverHadManifest: everHad,
+            Failure: new ModAboutFailure(o.FailureKind ?? ModAboutFailureKind.Unreadable, o.FileName, HasPrevious: hasGood),
+            ContentDir: o.ContentDir,
+            CheckedDigest: o.CheckedDigest,
+            CommitGen: passGen);
+    }
+
+    private void LogFailure(string engine, string folder, ModAboutFailure failure, string? detail)
+    {
+        if (Interlocked.Exchange(ref _failSaid, 1) == 0 || failure.Kind != ModAboutFailureKind.Unreadable)
+            UiEngine.Log(LogLevel.Warn, $"Mods page: could not read {engine} manifest {failure.FileName} in {folder} ({failure.Kind}{(string.IsNullOrEmpty(detail) ? "" : ": " + detail)})");
+    }
+
+    private ReadOutcome? ReadOne(string engine, string folder, Entry? existing, bool forceReread)
+    {
+        ProbeResult probe;
+        try { probe = _probe(engine, folder); }
+        catch (Exception e)
+        {
+            return new ReadOutcome(false, false, ModAbout.None, ModAboutFailureKind.Unreadable, folder, ManifestFileName(engine), null, false, $"{e.GetType().Name}: {e.Message}");
+        }
+
+        if (_customRead is not null)
+        {
+            var probeDigest = probe.Status == ProbeStatus.Ok ? probe.Digest : probe.Status == ProbeStatus.Absent ? AbsentDigest : null;
+            if (!forceReread && existing is not null && existing.ContentDir == probe.ContentDir &&
+                probeDigest is not null && existing.CheckedDigest == probeDigest)
+                return null;
+            try
+            {
+                var about = _customRead(engine, probe.ContentDir);
+                return new ReadOutcome(true, probe.Status == ProbeStatus.Absent, about, null, probe.ContentDir, probe.FileName,
+                    probeDigest, probe.Status == ProbeStatus.Ok, null);
+            }
+            catch (Exception e)
+            {
+                return new ReadOutcome(false, false, ModAbout.None, ModAboutFailureKind.Unreadable, probe.ContentDir, probe.FileName,
+                    probeDigest, probe.Status == ProbeStatus.Ok, $"{e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        switch (probe.Status)
+        {
+            case ProbeStatus.Ok:
+                if (!forceReread && existing is not null && existing.ContentDir == probe.ContentDir &&
+                    existing.CheckedDigest == probe.Digest)
+                    return null;
+                if (TryParse(probe.Bytes, out var parsed, out var parseFailure, out var parseDetail))
+                    return new ReadOutcome(true, false, parsed, null, probe.ContentDir, probe.FileName, probe.Digest, true, null);
+                return new ReadOutcome(false, false, ModAbout.None, parseFailure ?? ModAboutFailureKind.InvalidJson,
+                    probe.ContentDir, probe.FileName, probe.Digest, true, parseDetail);
+
+            case ProbeStatus.Absent:
+                if (existing is { EverHadManifest: true })
+                    return new ReadOutcome(false, false, ModAbout.None, ModAboutFailureKind.Missing,
+                        probe.ContentDir, probe.FileName, null, true, "manifest disappeared");
+                if (!forceReread && existing is not null && existing.ContentDir == probe.ContentDir &&
+                    existing.CheckedDigest == AbsentDigest && existing.Failure is null)
+                    return null;
+                return new ReadOutcome(true, true, ModAbout.None, null, probe.ContentDir, probe.FileName, AbsentDigest, false, null);
+
+            default:
+                return new ReadOutcome(false, false, ModAbout.None, probe.FailureKind ?? ModAboutFailureKind.Unreadable,
+                    probe.ContentDir, probe.FileName, null, true, probe.LogDetail);
+        }
+    }
+
+    internal static ProbeResult ProbeDisk(string engine, string rawFolder)
+    {
+        var file = ManifestFileName(engine);
+        var contentDir = rawFolder;
+        var followLinks = true;
+        if (engine == "kiln") contentDir = ModFiles.ContentDirectory(rawFolder, out followLinks);
+
+        try
+        {
+            // Unregistered .kiln archive file on disk (not materialized via ModFiles.Views).
+            if (engine == "kiln" && followLinks && contentDir.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(contentDir))
+                return ProbeKilnArchive(contentDir, file);
+
+            if (!followLinks)
+            {
+                using var parent = ModFileDirectory.OpenPackage(contentDir, "");
+                if (parent is null) return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
+                using var stream = parent.Read(file);
+                if (stream is null) return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
+                return ReadBoundedStream(stream, contentDir, file);
+            }
+
+            if (!Directory.Exists(contentDir))
+                return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
+
+            var path = Path.Combine(contentDir, file);
+            if (engine == "shroudtopia" && !File.Exists(path))
+            {
+                var alt = Path.Combine(contentDir, "shroudtopia.json");
+                if (File.Exists(alt)) { path = alt; file = "shroudtopia.json"; }
+            }
+
+            // Shared with a launcher or editor writing it; never more than MaxBytes read, however large the file is or grows meanwhile.
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (fs.Length > MaxBytes) return ModAbout.None;
-            var buffer = new byte[(int)fs.Length + 1];  // one more: a file that grew since is being written (nothing shown)
-            int read = 0, n;
-            while (read < buffer.Length && (n = fs.Read(buffer, read, buffer.Length - read)) > 0) read += n;
-            return read == buffer.Length ? ModAbout.None : Parse(buffer.AsSpan(0, read));
+            return ReadBoundedStream(fs, contentDir, file);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return ModAbout.None;
+            return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.Unreadable, e.Message);
         }
+    }
+
+    private static ProbeResult ReadBoundedStream(Stream stream, string contentDir, string file)
+    {
+        if (stream.CanSeek)
+        {
+            var expected = stream.Length;
+            if (expected > MaxBytes)
+                return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.TooLarge, $"{expected} bytes");
+            var buffer = new byte[(int)expected + 1];  // one more: detects concurrent growth while reading
+            int read = 0, n;
+            while (read < buffer.Length && (n = stream.Read(buffer, read, buffer.Length - read)) > 0) read += n;
+            if (read != expected)
+                return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.ChangedWhileReading, $"expected {expected}, read {read}");
+            var bytes = read == 0 ? Array.Empty<byte>() : buffer.AsSpan(0, read).ToArray();
+            return new ProbeResult(ProbeStatus.Ok, contentDir, file, bytes, DigestOf(bytes), null, null);
+        }
+        var chunks = new MemoryStream();
+        var scratch = new byte[8192];
+        int total = 0, count;
+        while ((count = stream.Read(scratch, 0, scratch.Length)) > 0)
+        {
+            total += count;
+            if (total > MaxBytes)
+                return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.TooLarge, $">{MaxBytes} bytes");
+            chunks.Write(scratch, 0, count);
+        }
+        var result = chunks.ToArray();
+        return new ProbeResult(ProbeStatus.Ok, contentDir, file, result, DigestOf(result), null, null);
+    }
+
+    private static ProbeResult ProbeKilnArchive(string archivePath, string file)
+    {
+        try
+        {
+            using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+            ZipArchiveEntry? match = null;
+            var matches = 0;
+            foreach (var entry in zip.Entries)
+            {
+                var name = entry.FullName.Replace('\\', '/');
+                if (name.Equals(file, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches++;
+                    if (name == file) match = entry;
+                }
+            }
+            if (matches > 1)
+                return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.InvalidArchive, "duplicate manifest entry");
+            if (match is null)
+                return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.Missing, "missing root manifest in package");
+            if (match.Length > MaxBytes)
+                return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.TooLarge, $"{match.Length} bytes");
+            using var entryStream = match.Open();
+            var ms = new MemoryStream((int)Math.Min(Math.Max(match.Length, 0), MaxBytes));
+            var scratch = new byte[8192];
+            int total = 0, n;
+            while ((n = entryStream.Read(scratch, 0, scratch.Length)) > 0)
+            {
+                total += n;
+                if (total > MaxBytes)
+                    return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.TooLarge, $">{MaxBytes} bytes");
+                ms.Write(scratch, 0, n);
+            }
+            var bytes = ms.ToArray();
+            return new ProbeResult(ProbeStatus.Ok, archivePath, file, bytes, DigestOf(bytes), null, null);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new ProbeResult(ProbeStatus.Absent, archivePath, file, null, null, null, null);
+        }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+        {
+            return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.InvalidArchive, e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.Unreadable, e.Message);
+        }
+    }
+
+    internal static string DigestOf(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    /// <summary>Reads one mod's manifest (a worker): <see cref="ModAbout.None"/> when there is none or it cannot be read.</summary>
+    public static ModAbout Read(string engine, string folder) =>
+        TryRead(engine, folder, out var about, out _) ? about : ModAbout.None;
+
+    /// <summary>Reads one mod's manifest (a worker). Returns true on a valid manifest (or an absent manifest with
+    /// <paramref name="failure"/> null); false when the manifest exists or archive is present and failed to read or parse.</summary>
+    internal static bool TryRead(string engine, string folder, out ModAbout about, out ModAboutFailure? failure)
+    {
+        about = ModAbout.None;
+        failure = null;
+        var probe = ProbeDisk(engine, folder);
+        if (probe.Status == ProbeStatus.Absent) return true;
+        if (probe.Status == ProbeStatus.Failed)
+        {
+            failure = new ModAboutFailure(probe.FailureKind ?? ModAboutFailureKind.Unreadable, probe.FileName, false);
+            return false;
+        }
+        if (TryParse(probe.Bytes, out about, out var kind, out _)) return true;
+        failure = new ModAboutFailure(kind ?? ModAboutFailureKind.InvalidJson, probe.FileName, false);
+        return false;
     }
 
     /// <summary>A manifest's authors ("authors": a string or a list; else "author") and description, as one plain line each
     /// (control characters out, runs of spaces as one; a description keeps its line breaks). None for anything else.</summary>
-    public static ModAbout Parse(ReadOnlySpan<byte> json)
+    public static ModAbout Parse(ReadOnlySpan<byte> json) =>
+        TryParse(json, out var about, out _, out _) ? about : ModAbout.None;
+
+    /// <summary>Parses a manifest's authors and description; false when the bytes are not a valid JSON object.</summary>
+    internal static bool TryParse(ReadOnlySpan<byte> json, out ModAbout about, out ModAboutFailureKind? failure, out string? detail)
     {
+        about = ModAbout.None;
+        failure = null;
+        detail = null;
         if (json.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) json = json[3..];
+        if (json.Length == 0)
+        {
+            failure = ModAboutFailureKind.InvalidJson;
+            detail = "empty manifest";
+            return false;
+        }
         try
         {
             var reader = new Utf8JsonReader(json, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             using var doc = JsonDocument.ParseValue(ref reader);
+            if (reader.Read())
+            {
+                failure = ModAboutFailureKind.InvalidJson;
+                detail = "trailing content after JSON object";
+                return false;
+            }
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return ModAbout.None;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                failure = ModAboutFailureKind.NotObject;
+                detail = $"root is {root.ValueKind}";
+                return false;
+            }
             var authors = new List<string>();
             if (root.TryGetProperty("authors", out var list))
             {
@@ -741,11 +1285,14 @@ internal sealed class ModAboutCache
             var line = Clean(string.Join(", ", authors.Select(a => Clean(a, false, MaxAuthors)).Where(a => a.Length > 0)), false, MaxAuthors);
             var description = root.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
                 ? Clean(d.GetString() ?? "", true, MaxDescription) : "";
-            return line.Length == 0 && description.Length == 0 ? ModAbout.None : new ModAbout(line, description);
+            about = line.Length == 0 && description.Length == 0 ? ModAbout.None : new ModAbout(line, description);
+            return true;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
         {
-            return ModAbout.None;  // a lone surrogate escape, a broken file: nothing to show
+            failure = ModAboutFailureKind.InvalidJson;
+            detail = e.Message;
+            return false;  // a lone surrogate escape, a broken file
         }
     }
 

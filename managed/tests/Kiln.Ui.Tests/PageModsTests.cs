@@ -834,6 +834,20 @@ public sealed class ShroudForgeKeyTests : IDisposable
     }
 
     [Fact]
+    public void Shell_reset_forgets_the_previous_widget_page_before_the_first_legacy_F9_frame()
+    {
+        _page.Library.Want("eml", null);
+        Assert.False(PageMods.Shows("shroudforge"));
+        KilnShell.ResetForTests();
+        ShroudForgeMenu.Toggle();
+        Assert.True(FakeUiTable.MenuOpen);
+        ModManagerHost.Page.TakeRequest();
+        ShroudForgeMenu.Toggle();
+        Assert.False(FakeUiTable.MenuOpen);
+        Assert.Null(PageMods.Shows("shroudforge"));
+    }
+
+    [Fact]
     public void Without_the_widgets_todays_page_answers()
     {
         _page.DrewForTests(false);

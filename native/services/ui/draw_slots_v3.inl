@@ -237,8 +237,10 @@ void KILN_CALL t_pop_var(uint32_t n) {
     var_depth() -= k;
 }
 
-// Internal Kiln key slot for Mouse4 (XBUTTON1) Back, paired with UiDraw.KeyMouseBack (after KILN_UI_KEY_Z = 48).
+// Internal Kiln key slots for Mouse4 (XBUTTON1) Back and Mouse5 (XBUTTON2) Forward, paired with UiDraw.KeyMouseBack (49)
+// and UiDraw.KeyMouseForward (54). Not part of the public mod UiKey enum.
 inline constexpr uint32_t kKeyMouseBack = 49u;
+inline constexpr uint32_t kKeyMouseForward = 54u;
 
 inline ImGuiKey key_of(uint32_t k) {
     switch (k) {
@@ -271,6 +273,7 @@ inline ImGuiKey key_of(uint32_t k) {
         case KILN_UI_KEY_GAMEPAD_DPAD_LEFT: return ImGuiKey_GamepadDpadLeft;
         case KILN_UI_KEY_GAMEPAD_DPAD_RIGHT: return ImGuiKey_GamepadDpadRight;
         case kKeyMouseBack: return ImGuiKey_MouseX1;
+        case kKeyMouseForward: return ImGuiKey_MouseX2;
         default:  // the letters (0.2.0-dev.32.24): ImGuiKey_A..Z are contiguous
             if (k >= KILN_UI_KEY_A && k <= KILN_UI_KEY_Z) return static_cast<ImGuiKey>(ImGuiKey_A + (k - KILN_UI_KEY_A));
             return ImGuiKey_None;
@@ -281,10 +284,11 @@ bool KILN_CALL t_key_pressed(uint32_t key, uint32_t flags) {
     IN_FRAME(false);
     const ImGuiKey k = key_of(key);
     if (k == ImGuiKey_None) return false;
-    if (k == ImGuiKey_MouseX1) {
+    if (k == ImGuiKey_MouseX1 || k == ImGuiKey_MouseX2) {
         const ImGuiIO& io = ImGui::GetIO();
         if (io.KeyCtrl || io.KeyShift || io.KeyAlt) return false;
     }
+    if (k == ImGuiKey_MouseX2 && (kui::back::popups_open() > 0 || kui::back::locked(ImGuiKey_MouseX2))) return false;
     const ImGuiInputFlags repeat = (flags & KILN_UI_KEYQ_REPEAT) ? ImGuiInputFlags_Repeat : ImGuiInputFlags_None;
     if (flags & KILN_UI_KEYQ_CLAIM) {
         // an Esc / B that closed one of ImGui's pop-ups this frame is no claimant's either (popup_back.h); the claim's

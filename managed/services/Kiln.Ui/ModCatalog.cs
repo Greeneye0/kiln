@@ -9,6 +9,8 @@
 // thread; that never touches a file: it answers with the last snapshot and starts a refresh on a worker when it is old.
 // While nobody asks (the menu closed) nothing runs.
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -484,35 +486,215 @@ internal static class ModCatalog
         return i >= 0 ? t[(i + 1)..] : t;
     }
 
-    // A mod folder's display name from its manifest (cached per folder for the session: names do not change while it runs).
-    private static readonly Dictionary<string, (string? Name, string? Version)> ManifestCache = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record CachedManifest(string? FileName, string? Digest, (string? Name, string? Version) Value, bool HasGood);
+
+    // A mod folder's display name and version from its manifest, validated by content digest so same-folder, same-size
+    // or coarse-timestamp edits refresh while transient invalid reads keep the last good value.
+    private static readonly Dictionary<string, CachedManifest> ManifestCache = new(StringComparer.OrdinalIgnoreCase);
 
     internal static (string? Name, string? Version) Manifest(string? folder)
     {
         if (string.IsNullOrEmpty(folder)) return (null, null);
-        folder = ModFiles.ContentDirectory(folder);
-        lock (ManifestCache)
-            if (ManifestCache.TryGetValue(folder, out var hit)) return hit;
-        (string?, string?) found = (null, null);
-        foreach (var f in new[] { "kiln.mod.json", "native.json", "mod.json", "extended.mod.json", "flame.json", "shroudtopia.json" })
+        var contentDir = ModFiles.ContentDirectory(folder, out var followLinks);
+        CachedManifest? cached;
+        lock (ManifestCache) ManifestCache.TryGetValue(contentDir, out cached);
+
+        const int maxManifestBytes = 256 << 10;
+        var sawFile = false;
+        var sawError = false;
+        string? matchedFile = null;
+        string? matchedDigest = null;
+        (string? Name, string? Version) found = (null, null);
+
+        if (followLinks && contentDir.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(contentDir))
         {
-            string path;
+            if (TryReadKilnArchiveManifest(contentDir, maxManifestBytes, out var archiveBytes, out var archiveDigest, out var archiveExists))
+            {
+                sawFile = true;
+                if (cached is { FileName: "kiln.mod.json" } && cached.Digest == archiveDigest) return cached.Value;
+                if (TryParseManifestNameVersion(archiveBytes, out var name, out var version))
+                {
+                    matchedFile = "kiln.mod.json";
+                    matchedDigest = archiveDigest;
+                    found = (name, version);
+                }
+                else sawError = true;
+            }
+            else if (archiveExists) sawError = true;
+        }
+        else
+        {
+            foreach (var f in new[] { "kiln.mod.json", "native.json", "mod.json", "extended.mod.json", "flame.json", "shroudtopia.json" })
+            {
+                var status = TryReadManifestBytes(contentDir, f, followLinks, maxManifestBytes, out var bytes, out var digest);
+                if (status == 0) continue; // absent
+                sawFile = true;
+                if (status < 0) { sawError = true; continue; }
+                if (cached is not null && cached.FileName == f && cached.Digest == digest) return cached.Value;
+                if (!TryParseManifestNameVersion(bytes, out var name, out var version))
+                {
+                    sawError = true;
+                    continue;
+                }
+                if (name is null && version is null) continue;
+                matchedFile = f;
+                matchedDigest = digest;
+                found = (name, version);
+                break;
+            }
+        }
+
+        // Preserve the last good name/version on a transient invalid or unreadable manifest.
+        if (matchedFile is null && (sawError || !sawFile) && cached is { HasGood: true })
+            return cached.Value;
+
+        var entry = new CachedManifest(matchedFile, matchedDigest, found, matchedFile is not null);
+        lock (ManifestCache)
+        {
+            if (ManifestCache.Count >= 4096 && !ManifestCache.ContainsKey(contentDir)) ManifestCache.Clear();
+            ManifestCache[contentDir] = entry;
+        }
+        return found;
+    }
+
+    // 1 = ok, 0 = absent, -1 = failed / transient unreadable
+    private static int TryReadManifestBytes(string contentDir, string file, bool followLinks, int maxBytes, out byte[] bytes, out string? digest)
+    {
+        bytes = [];
+        digest = null;
+        try
+        {
+            Stream? stream;
+            ModFileDirectory? parent = null;
             try
             {
-                path = Path.Combine(folder, f);
-                if (!File.Exists(path) || new FileInfo(path).Length > 256 << 10) continue;
+                if (!followLinks)
+                {
+                    parent = ModFileDirectory.OpenPackage(contentDir, "");
+                    stream = parent?.Read(file);
+                    if (stream is null) return 0;
+                }
+                else
+                {
+                    if (!Directory.Exists(contentDir)) return 0;
+                    var path = Path.Combine(contentDir, file);
+                    stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                }
+                using (stream)
+                {
+                    if (stream.CanSeek)
+                    {
+                        var expected = stream.Length;
+                        if (expected > maxBytes) return -1;
+                        var buf = new byte[(int)expected + 1];
+                        int read = 0, n;
+                        while (read < buf.Length && (n = stream.Read(buf, read, buf.Length - read)) > 0) read += n;
+                        if (read != expected) return -1;
+                        bytes = read == 0 ? [] : buf.AsSpan(0, read).ToArray();
+                    }
+                    else
+                    {
+                        using var ms = new MemoryStream();
+                        var scratch = new byte[4096];
+                        int total = 0, n;
+                        while ((n = stream.Read(scratch, 0, scratch.Length)) > 0)
+                        {
+                            total += n;
+                            if (total > maxBytes) return -1;
+                            ms.Write(scratch, 0, n);
+                        }
+                        bytes = ms.ToArray();
+                    }
+                }
             }
-            catch (Exception) { continue; }
-            if (ReadJson(path, out _) is not { ValueKind: JsonValueKind.Object } d) continue;
-            var name = Str(d, "name") ?? Str(d, "displayName") ?? Str(d, "title");
-            var version = Str(d, "version");
-            if (name is null && version is null) continue;
-            found = (name, version);
-            break;
+            finally { parent?.Dispose(); }
+            digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            return 1;
         }
-        lock (ManifestCache)
-            if (ManifestCache.Count < 4096) ManifestCache[folder] = found;
-        return found;
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return -1;
+        }
+    }
+
+    private static bool TryReadKilnArchiveManifest(string archivePath, int maxBytes, out byte[] bytes, out string? digest, out bool exists)
+    {
+        bytes = [];
+        digest = null;
+        exists = false;
+        try
+        {
+            using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            exists = true;
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+            ZipArchiveEntry? match = null;
+            var matches = 0;
+            foreach (var entry in zip.Entries)
+            {
+                var name = entry.FullName.Replace('\\', '/');
+                if (name.Equals("kiln.mod.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    matches++;
+                    if (name == "kiln.mod.json") match = entry;
+                }
+            }
+            if (matches != 1 || match is null || match.Length > maxBytes) return false;
+            using var es = match.Open();
+            using var ms = new MemoryStream();
+            var scratch = new byte[4096];
+            int total = 0, n;
+            while ((n = es.Read(scratch, 0, scratch.Length)) > 0)
+            {
+                total += n;
+                if (total > maxBytes) return false;
+                ms.Write(scratch, 0, n);
+            }
+            bytes = ms.ToArray();
+            digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            exists = false;
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryParseManifestNameVersion(ReadOnlySpan<byte> json, out string? name, out string? version)
+    {
+        name = version = null;
+        if (json.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) json = json[3..];
+        if (json.Length == 0) return false;
+        try
+        {
+            var reader = new Utf8JsonReader(json, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, MaxDepth = 64 });
+            using var doc = JsonDocument.ParseValue(ref reader);
+            if (reader.Read()) return false;
+            var d = doc.RootElement;
+            if (d.ValueKind != JsonValueKind.Object) return false;
+            foreach (var prop in d.EnumerateObject())
+                if (prop.Value.ValueKind == JsonValueKind.String) _ = prop.Value.GetString();
+            name = Str(d, "name") ?? Str(d, "displayName") ?? Str(d, "title");
+            version = Str(d, "version");
+            return true;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    internal static void ClearManifestCacheForTests()
+    {
+        lock (ManifestCache) ManifestCache.Clear();
     }
 
     // ------------------------------------------------------------------------------------------------ building ----
@@ -2095,6 +2277,8 @@ internal static class ModCatalog
     // ------------------------------------------------------------------------------------- the render thread ----
 
     private static volatile CatalogSnapshot? _cache;
+    private static long _cacheGeneration;
+    private static long _invalidatedGeneration;
     private static volatile Task? _refresh;
     private static readonly object RefreshLock = new();
     private static Func<CatalogSources>? _sources;
@@ -2107,8 +2291,13 @@ internal static class ModCatalog
         {
             _sources = value;
             _cache = null;
+            Interlocked.Exchange(ref _cacheGeneration, 0);
         }
     }
+
+    /// <summary>Marks the cached catalog snapshot stale (e.g. after <see cref="ModReloadedEvent"/>) so the next
+    /// <see cref="Snapshot"/> starts a fresh worker read immediately without flashing the empty loading state.</summary>
+    internal static void Invalidate() => Interlocked.Increment(ref _invalidatedGeneration);
 
     private static DateTime _processStart = DateTime.MinValue;
 
@@ -2135,22 +2324,47 @@ internal static class ModCatalog
     public static CatalogSnapshot Snapshot(TimeSpan maxAge)
     {
         var c = _cache;
-        // another language: read again (the sentences are made in the language of the read); the old list shows meanwhile
-        if (c is not null && Environment.TickCount64 - c.ReadAtMs < maxAge.TotalMilliseconds && (c.Generation is not { } g || g == KilnText.Generation)) return c;
-        var r = _refresh;
-        if (r is null || r.IsCompleted)
+        var wantedGen = Volatile.Read(ref _invalidatedGeneration);
+        // another language or a reload invalidation: read again; the old list shows meanwhile
+        if (c is not null && Volatile.Read(ref _cacheGeneration) >= wantedGen &&
+            Environment.TickCount64 - c.ReadAtMs < maxAge.TotalMilliseconds &&
+            (c.Generation is not { } g || g == KilnText.Generation))
+            return c;
+        lock (RefreshLock)
         {
-            lock (RefreshLock)
+            if (_refresh is null)
             {
-                if (_refresh is null || _refresh.IsCompleted)
+                _refresh = Task.Run(() =>
                 {
-                    var sources = Sources;
-                    _refresh = Task.Run(() =>
+                    try
                     {
-                        try { _cache = Read(sources()); }
-                        catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, "ui: the mod list could not be read: " + e.Message); }
-                    });
-                }
+                        while (true)
+                        {
+                            var gen = Volatile.Read(ref _invalidatedGeneration);
+                            var sources = Sources;
+                            try
+                            {
+                                var next = Read(sources());
+                                _cache = next;
+                                Interlocked.Exchange(ref _cacheGeneration, gen);
+                            }
+                            catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, "ui: the mod list could not be read: " + e.Message); }
+                            lock (RefreshLock)
+                            {
+                                if (Volatile.Read(ref _invalidatedGeneration) == gen)
+                                {
+                                    _refresh = null;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        lock (RefreshLock) _refresh = null;
+                        throw;
+                    }
+                });
             }
         }
         return c ?? CatalogSnapshot.Empty;
@@ -2163,13 +2377,23 @@ internal static class ModCatalog
     /// <see cref="Sources"/> drops it). A second read after one that already landed would be a read nobody asked for.</summary>
     internal static CatalogSnapshot WaitForSnapshot()
     {
-        if (_cache is null) Snapshot(TimeSpan.Zero);
-        _refresh?.Wait();
+        if (_cache is null || Volatile.Read(ref _cacheGeneration) < Volatile.Read(ref _invalidatedGeneration)) Snapshot(TimeSpan.Zero);
+        while (true)
+        {
+            Task? t;
+            lock (RefreshLock) t = _refresh;
+            if (t is null) break;
+            t.Wait();
+        }
         return _cache ?? CatalogSnapshot.Empty;
     }
 
     /// <summary>Sets the snapshot directly (the preview's scenes, tests).</summary>
-    internal static void SetForTests(CatalogSnapshot? s) => _cache = s;
+    internal static void SetForTests(CatalogSnapshot? s)
+    {
+        _cache = s;
+        Interlocked.Exchange(ref _cacheGeneration, Volatile.Read(ref _invalidatedGeneration));
+    }
 
     /// <summary>The catalog as text, one line per mod (a server console, a log, a test): <c>[EMF] Beastmaster 0.3.3: loaded</c>.</summary>
     public static string Summary(CatalogSnapshot s)

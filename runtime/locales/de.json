@@ -198,7 +198,16 @@
       "whatsnew": "Was ist neu",
       "whatsnew_all": "Alle Versionen anzeigen ({count})",
       "whatsnew_less": "Nur die neueste anzeigen",
-      "whatsnew_after": "Nach Updates anzeigen"
+      "whatsnew_after": "Nach Updates anzeigen",
+      "metadata_failed": "{file} konnte nicht gelesen werden ({reason}).",
+      "metadata_failed_kept": "{file} konnte nicht aktualisiert werden ({reason}). Die zuletzt lesbaren Angaben bleiben sichtbar.",
+      "metadata_reason_invalid": "ungültiges JSON",
+      "metadata_reason_not_object": "Manifest ist kein JSON-Objekt",
+      "metadata_reason_too_large": "Datei ist zu groß",
+      "metadata_reason_changing": "Datei wurde gerade geschrieben",
+      "metadata_reason_missing": "Datei fehlt",
+      "metadata_reason_archive": "Paketarchiv ist ungültig",
+      "metadata_reason_unreadable": "Datei konnte nicht gelesen werden"
     }
   },
   "catalog": {

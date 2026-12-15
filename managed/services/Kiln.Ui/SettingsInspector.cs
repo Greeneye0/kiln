@@ -73,6 +73,13 @@ internal sealed class SettingsInspector
         _exactError = null;
     }
 
+    /// <summary>Clears inspector session state (exact-value draft and raw-ID toggle) on profile change or restart.</summary>
+    internal void Reset()
+    {
+        Forget();
+        _raw = false;
+    }
+
     /// <summary>Draws the panel at the cursor, <paramref name="widthUnits"/> x <paramref name="heightUnits"/>, about
     /// <paramref name="f"/> (null: the owner has no fields; the panel says so). <paramref name="apply"/> applies a value
     /// typed in the exact-value field; <paramref name="typed"/> reads such a text (null: not a value the field takes).</summary>

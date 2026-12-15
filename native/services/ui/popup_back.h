@@ -48,6 +48,7 @@ inline bool keep_popup_press(int before) {
     ImGui::SetKeyOwner(ImGuiKey_Escape, lock_owner(), ImGuiInputFlags_LockThisFrame);
     ImGui::SetKeyOwner(ImGuiKey_GamepadFaceRight, lock_owner(), ImGuiInputFlags_LockThisFrame);
     ImGui::SetKeyOwner(ImGuiKey_MouseX1, lock_owner(), ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_MouseX2, lock_owner(), ImGuiInputFlags_LockThisFrame);
     return true;
 }
 
@@ -55,7 +56,9 @@ inline bool keep_popup_press(int before) {
  *  sets the key's owner, which would lift ImGui's lock). The lock ends with the frame (ImGui's UpdateKeyboardInputs). */
 inline bool locked(ImGuiKey key) {
     ImGuiContext* g = ImGui::GetCurrentContext();
-    if (!g || (key != ImGuiKey_Escape && key != ImGuiKey_GamepadFaceRight && key != ImGuiKey_MouseX1)) return false;
+    if (!g || (key != ImGuiKey_Escape && key != ImGuiKey_GamepadFaceRight && key != ImGuiKey_MouseX1 &&
+               key != ImGuiKey_MouseX2))
+        return false;
     const ImGuiKeyOwnerData* d = ImGui::GetKeyOwnerData(g, key);
     return d->LockThisFrame && d->OwnerCurr == lock_owner();
 }

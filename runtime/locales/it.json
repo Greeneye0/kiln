@@ -447,7 +447,16 @@
       "raw_folder": "Cartella",
       "needs": "Richiede",
       "status": "Stato",
-      "entries": "Nel menu del gioco"
+      "entries": "Nel menu del gioco",
+      "metadata_failed": "Impossibile leggere {file} ({reason}).",
+      "metadata_failed_kept": "Impossibile aggiornare {file} ({reason}). Vengono mostrati gli ultimi dettagli leggibili.",
+      "metadata_reason_invalid": "JSON non valido",
+      "metadata_reason_not_object": "il manifest non è un oggetto JSON",
+      "metadata_reason_too_large": "il file è troppo grande",
+      "metadata_reason_changing": "il file era in corso di scrittura",
+      "metadata_reason_missing": "il file manca",
+      "metadata_reason_archive": "l'archivio del pacchetto non è valido",
+      "metadata_reason_unreadable": "impossibile leggere il file"
     },
     "safety": {
       "do_not_save": "Non salvare",

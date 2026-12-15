@@ -195,7 +195,16 @@
       "whatsnew": "新着情報",
       "whatsnew_all": "すべてのバージョンを表示 ({count})",
       "whatsnew_less": "最新のみ表示",
-      "whatsnew_after": "更新後に表示"
+      "whatsnew_after": "更新後に表示",
+      "metadata_failed": "{file} を読み込めませんでした ({reason})。",
+      "metadata_failed_kept": "{file} を更新できませんでした ({reason})。最後に読み込めた詳細を表示しています。",
+      "metadata_reason_invalid": "無効なJSON",
+      "metadata_reason_not_object": "マニフェストがJSONオブジェクトではありません",
+      "metadata_reason_too_large": "ファイルが大きすぎます",
+      "metadata_reason_changing": "ファイルの書き込み中でした",
+      "metadata_reason_missing": "ファイルが見つかりません",
+      "metadata_reason_archive": "パッケージアーカイブが無効です",
+      "metadata_reason_unreadable": "ファイルを読み込めませんでした"
     }
   },
   "catalog": {
