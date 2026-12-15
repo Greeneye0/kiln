@@ -7,10 +7,7 @@
     "native/core/src/api.cpp:185-188": "return reg::post(owner",
     "native/core/src/boot.cpp:1050-1054": "if (!tick::install())",
     "native/core/src/log.cpp:220-225": "bool install_game_listener",
-    "native/core/src/tick.cpp:630-647": {
-      "text": "// A window service begun",
-      "offset": 1
-    },
+    "native/core/src/tick.cpp:630-647": {"text": "// A window service begun", "offset": 1},
     "native/core/src/tick.cpp:635-637": "if (!g_post.empty() ||",
     "native/core/src/tick.cpp:847-862": "// The engine's own wait",
     "native/core/src/tick.cpp:853-859": "if (waits_before_stop(kind) &&",
@@ -24,10 +21,7 @@
     "native/plugins/emf/src/plugin.cpp:429": "api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE",
     "native/plugins/emf/src/plugin.cpp:438": "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE",
     "native/plugins/emf/src/settings.cpp:843": "return g_api->session",
-    "native/services/abilities/abilities.cpp:4145-4149": {
-      "text": "if (feat(\"abilities.attributes",
-      "offset": 1
-    },
+    "native/services/abilities/abilities.cpp:4145-4149": {"text": "if (feat(\"abilities.attributes", "offset": 1},
     "native/services/creatures/creatures.cpp:127-133": "if (feat(\"creatures.commands",
     "native/services/decisions/component_changes.cpp:170": "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED",
     "native/services/decisions/component_changes.cpp:391-424": "lower(\"events.component_net\", reason",
@@ -41,7 +35,7 @@
     "native/services/world/world.cpp:80": "F.entities = feature",
     "sigdb/symbols/client.d/emf-net.json:56": "\"emf.net_client\": {",
     "sigdb/symbols/client.json:243": "\"log.write\": {",
-    "sigdb/symbols/server.json:231": "\"log.write\": {",
-    "sigdb/symbols/server.json:38-47": "\"WaitWorldJobs\": {"
+    "sigdb/symbols/server.json:38-47": "\"WaitWorldJobs\": {",
+    "sigdb/symbols/server.json:231": "\"log.write\": {"
   }
 }
