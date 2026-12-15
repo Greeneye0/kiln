@@ -64,9 +64,18 @@ public sealed class ConfigTests
             kiln.Load<TkConfigMod>(new ModManifest("tk-config"));
             kiln.Step();
             var file = Path.Combine(kiln.ConfigDirectory, "tk-config.json");
-            File.WriteAllText(file, Regex.Replace(File.ReadAllText(file), @"(""count""\s*:\s*)3", "${1}5"));
+            // A fast rewrite can leave the same stamp. Only this harness's watcher can distinguish it.
+            var stamp = File.GetLastWriteTimeUtc(file);
+            var length = new FileInfo(file).Length;
+            var text = File.ReadAllText(file);
+            var edited = Regex.Replace(text, @"(""count""\s*:\s*)3", "${1}5");
+            Assert.NotEqual(text, edited);
+            File.WriteAllText(file, edited);
+            File.SetLastWriteTimeUtc(file, stamp);
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(file));
+            Assert.Equal(length, new FileInfo(file).Length);
             kiln.StepUntil(() => kiln.Lines("tk-config", "changed:").Count > 0, maxSteps: 2000, pace: Pace);
-            Assert.Contains("count 5", Assert.Single(kiln.Lines("tk-config", "changed:")));
+            Assert.Equal("changed: count count 5 source File", Assert.Single(kiln.Lines("tk-config", "changed:")));
         }
     }
 }

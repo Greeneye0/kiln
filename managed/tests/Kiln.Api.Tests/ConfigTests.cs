@@ -117,6 +117,64 @@ public sealed class ConfigTests : KilnTest
     }
 
     [Fact]
+    public void An_unrelated_file_and_a_save_superseding_a_queued_edit_do_not_cause_a_tick_read()
+    {
+        var quiet = Register(NewMod("untouched"));
+        var cfg = Register(NewMod("selfwrite"));
+        System.IO.File.WriteAllText(cfg.FilePath, """{ "maxHomes": 12 }""");
+        Config.Look(); // the edit would load on the next tick
+        System.IO.File.WriteAllText(File("unregistered"), "{}");
+        cfg.Set("port", 9090); // this save wins before the tick
+        var events = new List<ConfigChangedEvent>();
+        cfg.Changed += events.Add;
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref cfg.SignalledPath) == cfg.FilePath, TimeSpan.FromSeconds(10)));
+        Assert.Null(Volatile.Read(ref quiet.SignalledPath));
+
+        var tickThread = Environment.CurrentManagedThreadId;
+        var real = ConfigFile.StampOf;
+        int onTick = 0, offTick = 0;
+        try
+        {
+            ConfigFile.StampOf = path =>
+            {
+                if (Environment.CurrentManagedThreadId == tickThread) Interlocked.Increment(ref onTick);
+                else Interlocked.Increment(ref offTick);
+                return real(path);
+            };
+            OffTickPoller.InlineForTests = false;
+            var look = new Thread(Config.Look);
+            look.Start();
+            look.Join();
+            Step(600);
+            Assert.True(offTick > 0);
+            Assert.Equal(0, onTick);
+            Assert.Empty(events);
+            Assert.Equal(3, cfg.Value.MaxHomes);
+            Assert.Equal(["port"], cfg.PendingRestart);
+        }
+        finally
+        {
+            ConfigFile.StampOf = real;
+        }
+    }
+
+    [Fact]
+    public void A_locked_file_gets_only_one_more_check_per_watcher_signal()
+    {
+        var cfg = Register(NewMod("held"));
+        var seen = cfg.Seen;
+        using var held = new FileStream(cfg.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        cfg.SignalledPath = cfg.FilePath; // one signal while the editor still owns the file
+        Config.Poll();
+        Assert.Equal(cfg.FilePath, cfg.RecheckPath);
+        Config.Poll();
+        Assert.Null(cfg.SignalledPath);
+        Assert.Null(cfg.RecheckPath);
+        Assert.Same(seen, cfg.Seen);
+        Assert.False(Backend.Logged("cannot read"));
+    }
+
+    [Fact]
     public void The_pool_timer_finds_a_changed_config_and_the_tick_loads_it()
     {
         OffTickPoller.InlineForTests = false;
@@ -209,6 +267,35 @@ public sealed class ConfigTests : KilnTest
         Config.Poll();
         Assert.Equal(9, cfg.Value.MaxHomes);
         Assert.Null(cfg.LastError);
+    }
+
+    [Fact]
+    public void The_timer_compares_a_same_stamp_repair_with_the_refused_text()
+    {
+        var cfg = Register(NewMod("repair"));
+        var good = System.IO.File.ReadAllText(cfg.FilePath);
+        var bad = good.Replace("\"maxHomes\": 3", "\"maxHomes\": x");
+        System.IO.File.WriteAllText(cfg.FilePath, bad);
+        System.IO.File.SetLastWriteTimeUtc(cfg.FilePath, DateTime.UtcNow.AddSeconds(5));
+        Config.Poll();
+        Assert.NotNull(cfg.LastError);
+        var events = new List<ConfigChangedEvent>();
+        cfg.Changed += events.Add;
+
+        // Restore the original atomically so even a look during the replacement cannot see a different stamp.
+        var tmp = cfg.FilePath + ".tmp";
+        System.IO.File.WriteAllText(tmp, good);
+        System.IO.File.SetLastWriteTimeUtc(tmp, System.IO.File.GetLastWriteTimeUtc(cfg.FilePath));
+        OffTickPoller.InlineForTests = false;
+        System.IO.File.Move(tmp, cfg.FilePath, overwrite: true);
+        Assert.Equal(cfg.Stamp, ConfigFile.DiskStamp(cfg.FilePath));
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Step();
+            return cfg.LastError is null;
+        }, TimeSpan.FromSeconds(10)));
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Empty(events);
     }
 
     [Fact]

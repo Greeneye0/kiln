@@ -144,14 +144,12 @@ public abstract class ConfigFile
     private volatile string[] _serverPaths = [];
     private string? _lastText;
     private string? _lastBadText;
-    // The file's stamp when Kiln last read or wrote it. Boxed, so that Config's off-tick look reads it whole (a pair of longs
-    // could tear between the tick's write and that read).
-    private volatile object? _stamp;
-    internal (long Ticks, long Length) Stamp
-    {
-        get => _stamp is ValueTuple<long, long> s ? s : default;
-        set => _stamp = value;
-    }
+    // Publish the stamp and the actual text together for the off-tick look, including text we refused.
+    // After a bad edit the last good text would be the wrong thing to compare a repair against.
+    internal sealed record DiskVersion((long Ticks, long Length) Stamp, string Text);
+    internal volatile DiskVersion? Seen;
+    internal (long Ticks, long Length) Stamp => Seen?.Stamp ?? default;
+    internal string? SignalledPath, RecheckPath;
     internal readonly ModContext? Owner;
 
     private protected ConfigFile(ModContext? owner, string id, ConfigKind kind, Type type, object value, bool perWorld = false)
@@ -664,7 +662,7 @@ public abstract class ConfigFile
         {
             _readStamp = null;
             Log(LogLevel.Warn, $"config {Id}: cannot read {FilePath}: {e.Message} (retrying)");
-            Stamp = default;
+            Seen = null;
             unreadable = true;
             return null;
         }
@@ -697,7 +695,7 @@ public abstract class ConfigFile
 
     private void Apply(string text, bool initial, bool write)
     {
-        Stamp = _readStamp ?? ReadStamp();
+        Seen = new(_readStamp ?? ReadStamp(), text);
         _readStamp = null;
         if (text == _lastBadText) return;
         if (text == _lastText)
@@ -840,7 +838,7 @@ public abstract class ConfigFile
             File.Move(tmp, FilePath, overwrite: true);
             _lastText = text;
             ClearReadError();
-            UpdateStamp();
+            Seen = new(ReadStamp(), text);
             LastWriteError = null;
             _unsaved = false;  // the file holds every value now
             return true;
@@ -878,8 +876,6 @@ public abstract class ConfigFile
             return (0, -2);
         }
     }
-
-    private void UpdateStamp() => Stamp = ReadStamp();
 
     private void Raise(IReadOnlyList<string> changed, IReadOnlyList<string> pending, ConfigChangeSource source)
     {
@@ -922,7 +918,7 @@ public abstract class ConfigFile
         if (leaving) ResetToDefaults();
         FilePath = worldDirectory is null ? "" : System.IO.Path.Combine(worldDirectory, "config", Id + ".json");
         _lastText = null;
-        Stamp = default;
+        Seen = null;
         ClearReadError();
         LastWriteError = null;  // the other world's file
         _unsaved = false;
@@ -1117,8 +1113,9 @@ public static partial class Config
     private static IDisposable? _tick;
     private static FileSystemWatcher? _watcher;
     private static OffTickPoller? _poller;
-    // Files whose stamp the look found changed, with the path it looked at; the tick loads them (Lock).
-    private static readonly Dictionary<ConfigFile, string> Due = new(ReferenceEqualityComparer.Instance);
+    // A load already superseded by a read, a save or a world switch must not touch the disk on the tick.
+    private readonly record struct PendingLoad(string Path, ConfigFile.DiskVersion? Version);
+    private static readonly Dictionary<ConfigFile, PendingLoad> Due = new(ReferenceEqualityComparer.Instance);
     // The look stats every registered file, off the tick thread (OffTickPoller): by the clock, not the step count; with a
     // working file watcher it is only a safety net, so it runs less often. A watcher signal brings the next look forward.
     private const int PollEveryMs = 1000, WatchedPollEveryMs = 5000, SignalLookMs = 50;  // editors write in pieces: look a moment later
@@ -1293,13 +1290,18 @@ public static partial class Config
 
     internal static void Unregister(ConfigFile file)
     {
-        lock (Lock) Files.Remove(file);
+        lock (Lock)
+        {
+            Files.Remove(file);
+            Due.Remove(file);
+        }
         RegistryChanged?.Invoke();
     }
 
     /// <summary>Test hook: forget every config and stop watching.</summary>
     internal static void Reset()
     {
+        FileSystemWatcher? watcher;
         lock (Lock)
         {
             Files.Clear();
@@ -1308,11 +1310,12 @@ public static partial class Config
             Due.Clear();
             _tick?.Dispose();
             _tick = null;
-            _watcher?.Dispose();
+            watcher = _watcher;
             _watcher = null;
             _poller?.Dispose();
             _poller = null;
         }
+        watcher?.Dispose(); // a callback may be waiting for Lock
         WorldConfigs.Reset();
         ConfigLocks.Reset();
     }
@@ -1325,37 +1328,63 @@ public static partial class Config
         LoadDue();
     }
 
-    /// <summary>The look (off the tick thread in a game): every registered file's stamp, against the one its last read or write
-    /// left. A changed file is marked for the tick to load; nothing else is touched here (a config's values belong to the tick).</summary>
+    /// <summary>Poll stamps off the tick. Only a watcher signal for this file warrants checking its text when
+    /// the stamp matches: a fast edit or replacement may have preserved both the length and the write time.</summary>
     internal static void Look()
     {
         foreach (var f in All)
         {
             if (f.Owner is { Alive: false }) continue;
+            var signalled = Interlocked.Exchange(ref f.SignalledPath, null);
+            var recheck = Interlocked.Exchange(ref f.RecheckPath, null);
             var path = f.FilePath;
             if (path.Length == 0) continue;
-            if (ConfigFile.StampOf(path) == f.Stamp) continue;
+            var seen = f.Seen;
+            if (ConfigFile.StampOf(path) == (seen?.Stamp ?? default))
+            {
+                if (seen is null || (signalled != path && recheck != path)) continue;
+                try
+                {
+                    // Don't hold up a concurrent save or replacement on Windows.
+                    using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+                    if (reader.ReadToEnd() == seen.Text) continue;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // An editor may still have it locked. Allow one normal poll to retry, never another wakeup.
+                    if (signalled == path) Interlocked.CompareExchange(ref f.RecheckPath, path, null);
+                    continue;
+                }
+            }
             lock (Lock)
-                if (Files.Contains(f)) Due[f] = path;
+                if (Files.Contains(f)) Due[f] = new(path, seen);
         }
     }
 
     /// <summary>The tick: loads the files the look found changed (a read after a change, not a look at every file).</summary>
     private static void LoadDue()
     {
-        KeyValuePair<ConfigFile, string>[] due;
+        KeyValuePair<ConfigFile, PendingLoad>[] due;
         lock (Lock)
         {
             if (Due.Count == 0) return;
             due = [.. Due];
             Due.Clear();
         }
-        foreach (var (f, path) in due)
+        foreach (var (f, (path, seen)) in due)
         {
             if (f.Owner is { Alive: false }) continue;
             lock (Lock)
                 if (!Files.Contains(f)) continue;  // unregistered meanwhile
             if (!string.Equals(f.FilePath, path, StringComparison.Ordinal)) continue;  // another world's file now: loaded by the switch
+            if (!ReferenceEquals(f.Seen, seen))
+            {
+                // A look can overlap the previous load. Verify against its newer text on the next poll
+                // in case the signal was for a second edit that landed during that load.
+                Interlocked.CompareExchange(ref f.RecheckPath, path, null);
+                continue;
+            }
             try
             {
                 f.Load(initial: false);
@@ -1385,24 +1414,41 @@ public static partial class Config
                     NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
                     IncludeSubdirectories = false,
                 };
-                w.Changed += (_, _) => WatcherSignal();
-                w.Created += (_, _) => WatcherSignal();
-                w.Renamed += (_, _) => WatcherSignal();
+                w.Changed += WatcherSignal;
+                w.Created += WatcherSignal;
+                w.Renamed += WatcherSignal;
                 w.Error += (_, e) => Backend.Current.Log(0, LogLevel.Warn, $"config: file watcher error ({e.GetException().Message}); polling continues");
-                w.EnableRaisingEvents = true;
                 _watcher = w;
+                w.EnableRaisingEvents = true;
                 Backend.Current.Log(0, LogLevel.Info, $"config: watching {KilnPaths.Config} (file watcher, polling every {WatchedPollEveryMs / 1000} s as fallback)");
             }
             catch (Exception e)
             {
+                _watcher?.Dispose();
+                _watcher = null;
                 Backend.Current.Log(0, LogLevel.Info, $"config: no file watcher ({e.Message}); polling {KilnPaths.Config} every {PollEveryMs / 1000} s");
             }
             _poller = new OffTickPoller("config", _watcher is null ? PollEveryMs : WatchedPollEveryMs, Look);
         }
     }
 
-    // The watcher's thread: the next look comes soon (the poller is made right after the watcher, under Lock)
-    private static void WatcherSignal() => Volatile.Read(ref _poller)?.Soon(SignalLookMs);
+    // Coalesce signals per registration. Ignore late callbacks from a disposed watcher and unrelated JSON files.
+    internal static void WatcherSignal(object sender, FileSystemEventArgs change)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        lock (Lock)
+        {
+            if (sender != _watcher && !WorldConfigs.IsWatcher(sender)) return;
+            foreach (var f in Files)
+            {
+                var path = f.FilePath;
+                if (!string.Equals(path, change.FullPath, comparison)) continue;
+                Volatile.Write(ref f.SignalledPath, path);
+                _poller?.Soon(SignalLookMs);
+                break;
+            }
+        }
+    }
 
     /// <summary>The service tick: loads what the look found changed. In a game no file is looked at here (0.2.0-dev.32, HTR
     /// 2026-12-10: Kiln's file polls in the server's Pre held the hosted world for seconds on a slow disk); with

@@ -153,6 +153,36 @@ public sealed class WorldConfigTests : KilnTest
     }
 
     [Fact]
+    public void Switching_worlds_discards_a_queued_load_and_watches_a_same_stamp_replacement_in_the_new_world()
+    {
+        var cfg = Register(NewMod("wcrename"));
+        var events = new List<ConfigChangedEvent>();
+        cfg.Changed += events.Add;
+        Open(WorldDir("aaaa"));
+        var old = cfg.FilePath;
+        File.WriteAllText(old, """{ "maxHomes": 12 }""");
+        Config.Look(); // due, before the service tick
+        Open(WorldDir("bbbb"));
+        Step();
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Empty(events);
+
+        var path = cfg.FilePath;
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, File.ReadAllText(path).Replace("\"maxHomes\": 3", "\"maxHomes\": 5"));
+        File.SetLastWriteTimeUtc(tmp, File.GetLastWriteTimeUtc(path));
+        File.Move(tmp, path, overwrite: true);
+        Assert.Equal(cfg.Stamp, ConfigFile.DiskStamp(path));
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Step();
+            return cfg.Value.MaxHomes == 5;
+        }, TimeSpan.FromSeconds(10)));
+        Assert.Equal(ConfigChangeSource.File, Assert.Single(events).Source);
+        Assert.Equal("""{ "maxHomes": 12 }""", File.ReadAllText(old));
+    }
+
+    [Fact]
     public void Keys_the_mod_does_not_know_belong_to_their_world()
     {
         var cfg = Register(NewMod("wcunknown"));
