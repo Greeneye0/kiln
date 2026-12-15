@@ -202,7 +202,7 @@ internal static unsafe class AbilitiesDispatch
         }
     }
 
-    private static void Deliver(AbilitiesNative.Event* evs, int n)
+    internal static void Deliver(AbilitiesNative.Event* evs, int n)
     {
         for (var i = 0; i < n; i++)
         {
@@ -232,18 +232,18 @@ internal static unsafe class AbilitiesDispatch
                     var wantNative = Events.HasSubscribers<ImpactNativeEvent>();
                     var wantGem = Events.HasSubscribers<GemTriggeredEvent>();  // gem wave G1: the same call, as the gem's
                     var wantAttrib = GemDamageTracker.NeedImpactEvents;
-                    var wantCause = HitCauseTracker.IsActive && ev.NativeHash == 0x91f30b26;
+                    var wantCause = HitCauseTracker.IsActive && ev.NativeHash == BuffImmunities.ApplyBuffHash;
                     if (!wantNative && !wantGem && !wantAttrib && !wantCause) break;
                     var snap = Snapshot(ref ev, impact);
                     ImpactNativeEvent native = ev.NativeHash switch
                     {
                         0xb04d0e7a => new ImpactDamageEvent(snap),
-                        0x91f30b26 => new ImpactBuffEvent(snap),
+                        BuffImmunities.ApplyBuffHash => new ImpactBuffEvent(snap),
                         0x61b11b03 => new ImpactSpawnEvent(snap),
                         _ => new ImpactNativeEvent(snap),
                     };
                     if (wantCause && native is ImpactBuffEvent buffEv)
-                        HitCauseTracker.RecordBuffApplied(impact.Self, impact.ImpactId, impact.ProgramId, buffEv.Target);
+                        HitCauseTracker.RecordBuffApplied(buffEv);
                     if (wantNative) Events.Post(native);
                     if (wantGem) GemTriggers.Deliver(native, ev.Step);
                     if (wantAttrib) GemDamageTracker.OnImpactNative(native, ev.Step);

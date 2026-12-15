@@ -183,6 +183,154 @@ public sealed class HitCauseTests : IDisposable
         Assert.Equal("Gem of Thunder", gemCause.DisplayName);
     }
 
+    // The Poisoned status used by the shelter lab. Its later six-point hits name the buff as source.
+    private const uint Poisoned = 0xc1c49a48;
+
+    private static unsafe void ApplyStatus(ImpactRef caster, EntityId target, byte result = 1, byte error = 0)
+    {
+        var ev = new AbilitiesNative.Event
+        {
+            Kind = AbilitiesNative.EvNative, NativeHash = AbilitiesNative.Fnv("ApplyBuff"), Argc = 5,
+            Step = 20, Self = caster.Self.Value, Root = caster.Root.Value, ImpactId = caster.ImpactId,
+            ProgramId = caster.ProgramId, Result = result, Error = error,
+        };
+        ev.Args[0] = 0xFFFF0000;
+        ev.ArgSizes[0] = 16;
+        Abilities.BuffRefOf(Poisoned).TryWriteBytes(new Span<byte>(ev.Value, 16));
+        ev.Args[1] = 0xFFFF0001;
+        ev.ArgValues[1] = target.Value;
+        AbilitiesDispatch.Deliver(&ev, 1);
+    }
+
+    private static (HitCause Hurt, HitCause Damaged) Hit(ImpactRef source, EntityId target, ulong step)
+    {
+        var e = new CombatNative.Event
+        {
+            Kind = CombatNative.Hurt, Source = source.Self.Value, Attacker = source.Root.Value,
+            Target = target.Value, Part = target.Value, ImpactId = source.ImpactId, ProgramId = source.ProgramId,
+            Step = step, Amount = 6, HealthBefore = 100, HealthAfter = 94, HealthMax = 100,
+        };
+        var hurt = Abilities.CauseOf(new EntityHurtEvent(e, default));
+        e.Kind = CombatNative.Damaged;
+        return (hurt, Abilities.CauseOf(new EntityDamagedEvent(e, default)));
+    }
+
+    [Theory]
+    [InlineData("Base_Impact_Equipment", 1, 0)]
+    [InlineData("Projectile_Fireball_III", 1, 0)]
+    [InlineData("Projectile_Fireball_III", 0, 0)]
+    [InlineData("Base_Impact_Equipment", 0, 24)]
+    public void Applying_a_status_does_not_turn_the_hit_or_its_next_shot_into_a_tick(string template, byte result, byte error)
+    {
+        var player = new EntityId(5);
+        var target = new EntityId(9001);
+        var caster = new ImpactRef(600, 0xAAAA, new EntityId(2050), player);
+        var item = new ItemId(10001);
+        Abilities.EnableOwnerResolution();
+        HitCauseTracker.TestItemDisplayNameResolver = _ => template;
+        Spawn.EmitOwnerEventForTest(new EntitySpawnedByOwnerEvent(player, player, caster.Self, Guid.NewGuid(),
+            template, item, caster.ImpactId, caster.ProgramId, 0, 1, 0, 20));
+        Assert.Equal(HitCauseKind.Direct, Hit(caster, target, 20).Hurt.Kind);
+        ApplyStatus(caster, target, result, error);
+        var (pending, landed) = Hit(caster, target, 20);
+        Assert.Equal(HitCauseKind.Direct, pending.Kind);
+        Assert.Equal(HitCauseKind.Direct, landed.Kind);
+        Assert.Equal(item, landed.Item);
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, EntityId.None, caster.ImpactId).Kind);
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, caster.Self, 0).Kind);
+        HitCauseTracker.RecordImpactStarted(602, 0xBBBB, new EntityId(2060), caster.Self, player);
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, new EntityId(2060), 602).Kind);
+    }
+
+    [Fact]
+    public void Only_the_resolved_buff_entity_and_its_own_impact_are_periodic()
+    {
+        var player = new EntityId(5);
+        var target = new EntityId(9001);
+        var caster = new ImpactRef(600, 0xAAAA, new EntityId(2050), player);
+        var poison = new ImpactRef(601, 0xBBBB, new EntityId(2051), player);
+        var item = new ItemId(10001);
+        var find = GemDamageTracker.ResolveBuffEntityHook;
+        var impact = GemDamageTracker.ResolveImpactOfHook;
+        try
+        {
+            HitCauseTracker.IsTickThread = static () => true;
+            HitCauseTracker.TestItemDisplayNameResolver = _ => "Fireball III";
+            Abilities.EnableOwnerResolution();
+            GemDamageTracker.ResolveBuffEntityHook = (t, id) =>
+                t == target && id == Poisoned ? poison.Self : EntityId.None;
+            GemDamageTracker.ResolveImpactOfHook = e => e == poison.Self ? poison.ImpactId : 0;
+            Spawn.EmitOwnerEventForTest(new EntitySpawnedByOwnerEvent(player, player, caster.Self, Guid.NewGuid(),
+                "Projectile_Fireball_III", item, caster.ImpactId, caster.ProgramId, 0, 1, 0, 20));
+            ApplyStatus(caster, target, result: 0);
+            Assert.Equal(HitCauseKind.Direct, Hit(poison, target, 21).Damaged.Kind);
+            ApplyStatus(caster, target);
+            var (hurt, tick) = Hit(poison, target, 22);
+            Assert.Equal(HitCauseKind.DoT, hurt.Kind);
+            Assert.Equal(HitCauseKind.DoT, tick.Kind);
+            Assert.Equal(player, tick.OwnerPlayer);
+            Assert.Equal(item, tick.Item);
+            Assert.Equal(poison.ProgramId, tick.ProgramId);
+            Assert.Equal(poison.Self, tick.OriginEntity);
+            Assert.Equal(HitCauseKind.Direct, Hit(caster, target, 22).Damaged.Kind);
+            HitCauseTracker.RecordImpactStarted(poison.ImpactId, poison.ProgramId, poison.Self, caster.Self, player);
+            Assert.Equal(HitCauseKind.DoT, Hit(poison, target, 23).Hurt.Kind);
+            Assert.Equal(HitCauseKind.DoT, Abilities.CauseOf(player, EntityId.None, poison.ImpactId).Kind);
+        }
+        finally
+        {
+            GemDamageTracker.ResolveBuffEntityHook = find;
+            GemDamageTracker.ResolveImpactOfHook = impact;
+        }
+    }
+
+    [Fact]
+    public void A_reused_impact_id_cannot_carry_a_buff_over_to_an_unrelated_hit()
+    {
+        var player = new EntityId(5);
+        var caster = new ImpactRef(600, 0xAAAA, new EntityId(2050), player);
+        var buff = new EntityId(2051);
+        const uint buffImpact = 601;
+        Abilities.EnableOwnerResolution();
+        HitCauseTracker.RecordBuffSource(caster, buff, buffImpact);
+        HitCauseTracker.RecordImpactStarted(buffImpact, 0xBBBB, buff, caster.Self, player);
+        Assert.Equal(HitCauseKind.DoT, Abilities.CauseOf(player, buff, buffImpact).Kind);
+        // Hurt can arrive before the replacement's ImpactStarted. Source or program contradict the old snapshot.
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, caster.Self, buffImpact, 0xBBBB).Kind);
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, EntityId.None, buffImpact, 0xAAAA).Kind);
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, buff, 602, 0xAAAA).Kind);
+        Assert.Equal(HitCauseKind.DoT, Abilities.CauseOf(player, EntityId.None, buffImpact, 0xBBBB).Kind);
+        // An unstarted instance has no impact id to match. Its entity id alone cannot label a later spawn.
+        var recycled = new EntityId(2052);
+        HitCauseTracker.RecordBuffSource(caster, recycled, 0);
+        Assert.Equal(HitCauseKind.DoT, Abilities.CauseOf(player, recycled, 0).Kind);
+        HitCauseTracker.RecordImpactStarted(602, 0xAAAA, recycled, player, player);
+        Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, recycled, 602).Kind);
+    }
+
+    [Fact]
+    public void The_buffs_own_impact_can_start_before_its_slot_is_visible()
+    {
+        var player = new EntityId(5);
+        var buff = new EntityId(2051);
+        var component = GemDamageTracker.HasBuffComponentHook;
+        try
+        {
+            HitCauseTracker.IsTickThread = static () => true;
+            GemDamageTracker.HasBuffComponentHook = self => self == buff;
+            Abilities.EnableOwnerResolution();
+            HitCauseTracker.RecordImpactStarted(601, 0xBBBB, buff, EntityId.None, player);
+            HitCauseTracker.IsTickThread = static () => false;
+            GemDamageTracker.HasBuffComponentHook = _ => throw new InvalidOperationException("off-thread ECS read");
+            Assert.Equal(HitCauseKind.DoT, Abilities.CauseOf(player, buff, 601).Kind);
+            Assert.Equal(HitCauseKind.Direct, Abilities.CauseOf(player, EntityId.None, 600).Kind);
+        }
+        finally
+        {
+            GemDamageTracker.HasBuffComponentHook = component;
+        }
+    }
+
     [Fact]
     public void Buff_dot_inherits_owner_and_parent_item()
     {
@@ -201,7 +349,7 @@ public sealed class HitCauseTests : IDisposable
             TemplateName = "Player_Ally_Totem_Projectile_Fire",
             IsSummon = true,
         });
-        HitCauseTracker.RecordBuffApplied(totem, impactId: 601, programId: 0xDEADBEEF, target: new EntityId(9001));
+        HitCauseTracker.RecordBuffSource(new ImpactRef(600, 0xAAAA, totem, player), new EntityId(2051), 601);
 
         // DoT ticks later after impact entity despawned, resolved by impactId 601.
         var dot = Abilities.CauseOf(totem, EntityId.None, 601, 0xDEADBEEF);
@@ -319,7 +467,8 @@ public sealed class HitCauseTests : IDisposable
             TemplateName = "Player_Ally_Totem_Projectile_Fire",
             IsSummon = true,
         });
-        HitCauseTracker.RecordBuffApplied(totem, impactId: 601, programId: SharedTotemProgramId, target: new EntityId(9001));
+        var applier = new ImpactRef(600, SharedTotemProgramId, totem, player);
+        HitCauseTracker.RecordBuffSource(applier, new EntityId(9001), 601);
 
         using var cts = new CancellationTokenSource();
         Exception? readerError = null;
@@ -343,7 +492,7 @@ public sealed class HitCauseTests : IDisposable
 
         for (var i = 0; i < 200; i++)
         {
-            HitCauseTracker.RecordBuffApplied(totem, impactId: 601, programId: SharedTotemProgramId, target: new EntityId(9001 + (uint)i));
+            HitCauseTracker.RecordBuffSource(applier, new EntityId(9001), 601);
             HitCauseTracker.RecordEquipmentForTest(player, fireItem, new EntityId(4300 + (uint)(i % 16)));
         }
         cts.Cancel();
