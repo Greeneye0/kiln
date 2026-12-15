@@ -34,5 +34,5 @@ if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; t
 else
   timeout 120 "$out/ui_playerbar_edits_test-tsan"
 fi
-# the bar edits' sigdb definitions against the exe of client 27234833 where it is at hand (KILN_CLIENT_EXE, or the launcher's exe cache)
+# the bar edits' sigdb definitions against every client exe at hand (KILN_CLIENT_EXE, sfi/out/binaries, or the launcher's exe cache)
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/ui_player_bar_edits_sigdb_test.py"
