@@ -1159,7 +1159,7 @@ void widgets_check(Req&& req) {
                       before_outside ? 1 : 0, outside_cancelled ? 1 : 0, outside_closed ? 1 : 0, hl1, idx1);
         req(before_outside && outside_cancelled && outside_closed, what);
 
-        // Confirming a choice commits once and clears transient highlight
+        // Confirming a choice commits once, clears ACTIVE on the commit frame itself, and clears transient highlight
         click_at(box1.GetCenter());
         io.AddMousePosEvent(p_row1.x, p_row1.y);
         frame(draw);
@@ -1168,10 +1168,120 @@ void widgets_check(Req&& req) {
         frame(draw);
         io.AddMouseButtonEvent(0, false);
         frame(draw);
-        const bool committed_ok = idx1 == 1 && hl1 == -1;
-        std::snprintf(what, sizeof what, "dropdown_highlight: clicking a choice commits the new index and clears transient highlight (pre=%d idx=%d hl=%d)",
-                      before_commit ? 1 : 0, idx1, hl1);
+        const bool committed_ok = idx1 == 1 && hl1 == -1 && (res1 & KILN_UI_W_ACTIVE) == 0;
+        std::snprintf(what, sizeof what, "dropdown_highlight: clicking a choice commits the new index and clears ACTIVE/highlight (pre=%d idx=%d hl=%d act=%d)",
+                      before_commit ? 1 : 0, idx1, hl1, (res1 & KILN_UI_W_ACTIVE) != 0 ? 1 : 0);
         req(before_commit && committed_ok, what);
+
+        // Confirming the ALREADY-SELECTED choice (idx1 == 1) clears ACTIVE and highlight on the exact release frame
+        // without reporting CHANGED or CANCELLED
+        click_at(box1.GetCenter());
+        io.AddMousePosEvent(p_row1.x, p_row1.y);
+        frame(draw);
+        const bool before_same = (res1 & KILN_UI_W_ACTIVE) != 0 && hl1 == 1 && idx1 == 1;
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frame(draw);
+        const bool same_closed_immediately =
+            idx1 == 1 && hl1 == -1 && (res1 & (KILN_UI_W_ACTIVE | KILN_UI_W_CHANGED | KILN_UI_W_CANCELLED)) == 0;
+        std::snprintf(what, sizeof what,
+                      "dropdown_highlight: confirming the already-selected choice clears ACTIVE and highlight immediately without CHANGED (pre=%d res=%u hl=%d idx=%d)",
+                      before_same ? 1 : 0, res1, hl1, idx1);
+        req(before_same && same_closed_immediately, what);
+
+        // Controller navigation (D-pad + B cancel) inside an open dropdown while pointer sits stationary over another choice
+        {
+            const ImGuiConfigFlags saved_cfg = io.ConfigFlags;
+            const ImGuiBackendFlags saved_be = io.BackendFlags;
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+            io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            click_at(box1.GetCenter());
+            io.AddMousePosEvent(p_row2.x, p_row2.y);  // park pointer on row 2
+            frame(draw);
+            const bool pad_hover_start = hl1 == 2 && idx1 == 1;
+            io.AddKeyEvent(ImGuiKey_GamepadDpadUp, true);
+            frame(draw);
+            io.AddKeyEvent(ImGuiKey_GamepadDpadUp, false);
+            frame(draw);
+            const int32_t pad_hl_up = hl1;
+            frame(draw);  // stationary cursor on row 2 must NOT steal from controller focus
+            const bool pad_holds = pad_hl_up >= 0 && pad_hl_up != 2 && hl1 == pad_hl_up && idx1 == 1;
+            io.AddKeyEvent(ImGuiKey_GamepadFaceRight, true);  // B cancels without committing
+            frame(draw);
+            const bool pad_cancelled = (res1 & KILN_UI_W_CANCELLED) != 0 && (res1 & KILN_UI_W_ACTIVE) == 0 && hl1 == -1 && idx1 == 1;
+            io.AddKeyEvent(ImGuiKey_GamepadFaceRight, false);
+            frame(draw);
+            io.ConfigFlags = saved_cfg;
+            io.BackendFlags = saved_be;
+            std::snprintf(what, sizeof what,
+                          "dropdown_highlight: controller D-pad beats stationary pointer and B cancels cleanly (start=%d up=%d holds=%d cancel=%d hl=%d idx=%d)",
+                          pad_hover_start ? 1 : 0, pad_hl_up, pad_holds ? 1 : 0, pad_cancelled ? 1 : 0, hl1, idx1);
+            req(pad_hover_start && pad_holds && pad_cancelled, what);
+        }
+
+        // Long scrolling dropdown (cut == true): keyboard navigation scrolls past the visible fold while stationary cursor never steals highlight
+        {
+            const KilnStr long_choices[] = {
+                ks("C00"), ks("C01"), ks("C02"), ks("C03"), ks("C04"), ks("C05"),
+                ks("C06"), ks("C07"), ks("C08"), ks("C09"), ks("C10"), ks("C11"),
+                ks("C12"), ks("C13"), ks("C14"), ks("C15"), ks("C16"), ks("C17"),
+                ks("C18"), ks("C19"), ks("C20"), ks("C21"), ks("C22"), ks("C23"),
+            };
+            int32_t lidx = 0;
+            uint32_t lid = 0, lres = 0;
+            int32_t lhl = -99;
+            ImRect lbox{}, lpop{};
+            auto draw_long = [&] {
+                check_window("dropdown.long", 0, 0, 700, 500);
+                // Place near vertical middle so popup below is capped (< 24 rows -> cut == true, scrollable)
+                w->place(80, 320, 300, 356);
+                lres = w->dropdown(ks("##dd_long"), KilnStr{}, &lidx, long_choices, 24, 0, KilnStr{});
+                KilnUiWidgetState sl{};
+                sl.size = sizeof sl;
+                if (w->state(&sl) == KILN_OK) {
+                    lid = sl.id;
+                    lbox = ImRect(ImVec2(sl.x0, sl.y0), ImVec2(sl.x1, sl.y1));
+                }
+                lhl = w->dropdown_highlight(lid);
+                lpop = ImRect();
+                if (GImGui->OpenPopupStack.Size > 0 && GImGui->OpenPopupStack.back().Window) {
+                    ImGuiWindow* pw = GImGui->OpenPopupStack.back().Window;
+                    lpop = ImRect(pw->Pos, ImVec2(pw->Pos.x + pw->Size.x, pw->Pos.y + pw->Size.y));
+                }
+                ImGui::End();
+            };
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            frame(draw_long);
+            io.AddMousePosEvent(lbox.GetCenter().x, lbox.GetCenter().y);
+            frame(draw_long);
+            io.AddMouseButtonEvent(0, true);
+            frame(draw_long);
+            io.AddMouseButtonEvent(0, false);
+            frame(draw_long);
+            frame(draw_long);
+            // Park stationary pointer near top of popup while stepping down 12 rows past the visible fold
+            io.AddMousePosEvent((lpop.Min.x + lpop.Max.x) * 0.5f, lpop.Min.y + 18.0f);
+            frame(draw_long);
+            for (int step = 0; step < 12; ++step) {
+                io.AddKeyEvent(ImGuiKey_DownArrow, true);
+                frame(draw_long);
+                io.AddKeyEvent(ImGuiKey_DownArrow, false);
+                frame(draw_long);
+            }
+            const int32_t scrolled_hl = lhl;
+            frame(draw_long);  // stationary cursor over top row must NOT steal scrolled keyboard focus
+            const bool scroll_kb_ok = (lres & KILN_UI_W_ACTIVE) != 0 && scrolled_hl >= 10 && lhl == scrolled_hl && lidx == 0;
+            io.AddKeyEvent(ImGuiKey_Escape, true);
+            frame(draw_long);
+            io.AddKeyEvent(ImGuiKey_Escape, false);
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            frame(draw_long);
+            std::snprintf(what, sizeof what,
+                          "dropdown_highlight: scrolling long popup keeps keyboard highlight past fold over stationary cursor (ok=%d hl=%d now=%d idx=%d)",
+                          scroll_kb_ok ? 1 : 0, scrolled_hl, lhl, lidx);
+            req(scroll_kb_ok && lhl == -1 && lidx == 0, what);
+        }
 
         // Second openable dropdown tracks its own highlight independently
         click_at(box2.GetCenter());

@@ -677,7 +677,8 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
             ImGui::ItemSize(bb.GetSize());
             const bool visible = ImGui::ItemAdd(bb, rid);
             if (appearing && static_cast<int32_t>(i) == current) ImGui::SetItemDefaultFocus();
-            focused = GImGui->NavId == rid && GImGui->NavCursorVisible;
+            focused = GImGui->NavId == rid && GImGui->NavCursorVisible && GImGui->NavWindow &&
+                      GImGui->NavWindow->RootWindowForNav == win->RootWindowForNav;
             if (focused) focused_row = static_cast<int32_t>(i);
             if (!visible) continue;  // scrolled out of a cut list: laid out (and navigable), not drawn
             if (ImGui::ButtonBehavior(bb, rid, &hovered, &held)) chosen = static_cast<int32_t>(i);
@@ -724,6 +725,7 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
         w::sound(it, KILN_UI_SOUND_CLICK);
     }
     const bool open = it.open || ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None);
+    bool closed_now = false;
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float x0 = it.x0, x1 = it.x1, y0 = it.y0 + it.travel, y1 = it.y1 + it.travel;
     if (it.hover > 0.001f && !open) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, it.alpha);
@@ -779,6 +781,7 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
                 }
                 if (g_drop_highlight.widget_id == it.id) g_drop_highlight = {};
                 ImGui::CloseCurrentPopup();
+                closed_now = true;
                 w::sound(it, KILN_UI_SOUND_CONFIRM);
             } else {
                 a.active = true;
@@ -811,7 +814,7 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
         g_drop_browse_id = 0;
         if (g_drop_highlight.widget_id == it.id) g_drop_highlight = {};
     }
-    if (open) it.result |= KILN_UI_W_ACTIVE;
+    if (open && !closed_now) it.result |= KILN_UI_W_ACTIVE;
     if (it.open) it.y1 += list_h;  // the specimen's list is part of it: the edge, the focus outline and the message go round it
     w::end(it, e);
     return it.result;
