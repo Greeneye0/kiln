@@ -349,6 +349,8 @@ public sealed class ModMessages
             foreach (var h in handlers)
             {
                 if (!_owner.Alive) return;
+                using var admission = new ModLibraries.EventAdmission(_owner.Libraries);
+                if (admission.Refused) return;
                 try
                 {
                     h(message);

@@ -258,11 +258,11 @@ public sealed class PointRegistry
     /// <summary>Attaches a link that may change the answer of <paramref name="point"/> (a full name). The point may be
     /// defined later; a link whose types differ from the point's stays attached but off, with the reason.</summary>
     public PointLink Extend<TIn, TOut>(string owner, string point, Func<TIn, TOut, (PointVerdict, TOut)> link, PointOrder? order = null)
-        => Attach(owner, point, false, link, typeof(TIn), typeof(TOut), order);
+        => Attach<TIn, TOut>(owner, point, false, link, order);
 
     /// <summary>Attaches a link that sees each answer and never changes it.</summary>
     public PointLink Observe<TIn, TOut>(string owner, string point, Action<TIn, TOut> observer, PointOrder? order = null)
-        => Attach(owner, point, true, observer, typeof(TIn), typeof(TOut), order);
+        => Attach<TIn, TOut>(owner, point, true, observer, order);
 
     /// <summary>Switches the links of <paramref name="owner"/> on <paramref name="point"/> off or back on (a player's
     /// choice; Enshwick keeps it in mods.toml).</summary>
@@ -342,7 +342,34 @@ public sealed class PointRegistry
         Note($"points: the link of {link.Owner} on {link.Point} is off: {reason}");
     }
 
-    private PointLink Attach(string owner, string point, bool observer, Delegate run, Type tin, Type tout, PointOrder? order)
+    // Adapt opted-in listeners at registration. Legacy and ownerless points keep
+    // their ordinary dispatch path, including when they have no listeners.
+    private static Delegate LibraryListener<TIn, TOut>(ModContext owner, bool observer, Delegate handler)
+    {
+        (PointVerdict, TOut) Invoke(TIn input, TOut value)
+        {
+            using var admission = new ModLibraries.EventAdmission(owner.Libraries);
+            if (admission.Refused) return (PointVerdict.Pass, value);
+            var previous = SynchronizationContext.Current;
+            var flow = ModAttribution.Enter(owner);
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : owner.Scheduler.SynchronizationContext);
+                if (!observer) return ((Func<TIn, TOut, (PointVerdict, TOut)>)handler)(input, value);
+                ((Action<TIn, TOut>)handler)(input, value);
+                return (PointVerdict.Pass, value);
+            }
+            finally
+            {
+                ModAttribution.Restore(flow);
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+        if (observer) return new Action<TIn, TOut>((input, value) => Invoke(input, value));
+        return new Func<TIn, TOut, (PointVerdict, TOut)>(Invoke);
+    }
+
+    private PointLink Attach<TIn, TOut>(string owner, string point, bool observer, Delegate run, PointOrder? order)
     {
         Check(owner, nameof(owner));
         if (owner.Contains(':')) throw new ArgumentException("owner ids cannot contain ':'", nameof(owner));
@@ -357,8 +384,11 @@ public sealed class PointRegistry
             order ??= PointOrder.Default;
             order = order with { Before = Array.AsReadOnly(order.Before.ToArray()), After = Array.AsReadOnly(order.After.ToArray()) };
             var context = ModContext.CurrentMod ?? ModContext.OwnerOf(run);
-            var link = new PointLink(this, point, owner, observer, order, run, tin, tout, ++_serial)
-                { Context = context?.Info.Id == owner ? context : null };
+            if (context?.Info.Id != owner) context = null;
+            if (context is not null && context.Libraries != ModLibraries.None)
+                run = LibraryListener<TIn, TOut>(context, observer, run);
+            var link = new PointLink(this, point, owner, observer, order, run, typeof(TIn), typeof(TOut), ++_serial)
+                { Context = context };
             _links.Add(link);
             Rebuild(point);
             return link;
