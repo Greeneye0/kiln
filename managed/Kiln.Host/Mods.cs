@@ -2192,7 +2192,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             sb.Append($"  ({System.IO.Path.GetFileName(e.Directory)})\n");
             if (reports?.TryGetValue(e.Directory, out var report) == true)
             {
-                foreach (var member in report.Members) sb.Append("     ").Append(member.Summary).Append('\n');
+                foreach (var member in report.Members) sb.Append("     ").Append(member.LogLine).Append('\n');
                 if (report.Truncated) sb.Append("     Additional library members omitted.\n");
             }
         }

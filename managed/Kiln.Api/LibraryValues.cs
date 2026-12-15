@@ -89,6 +89,8 @@ public readonly struct LibraryResult<T>
 internal static class LibraryReasons
 {
     internal const string UncertainRemedy = "Verify the effect before taking further action. Do not replay.";
+    internal const string ReentryRemedy = "Finish the active call before invoking the same member again.";
+    internal const string DepthRemedy = "Shorten the call chain. At most 32 calls can be active at once.";
     internal static string Text(LibraryStatus status) => status switch
     {
         LibraryStatus.Success => "Completed.",
@@ -115,7 +117,8 @@ internal static class LibraryReasons
         LibraryStatus.InvalidResponse or LibraryStatus.ProviderFault => UncertainRemedy,
         LibraryStatus.InvalidRequest or LibraryStatus.Rejected => "Check the input and provider policy.",
         LibraryStatus.ContractMismatch or LibraryStatus.Unavailable => "Check the dependency, member range and pinned contract.",
-        LibraryStatus.Reentrant or LibraryStatus.DepthExceeded => "Remove the call cycle or shorten the chain.",
+        LibraryStatus.Reentrant => ReentryRemedy,
+        LibraryStatus.DepthExceeded => DepthRemedy,
         LibraryStatus.StaleGeneration => "Obtain a new binding and world at an authorized entry.",
         LibraryStatus.QueueFull => "Reduce the number of pending scoped actions.",
         _ => "Wait for an authorized tick in the correct world and role.",

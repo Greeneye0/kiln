@@ -1150,6 +1150,7 @@ export interface LibraryReport {
     contractRange: string | null; contractVersion: string | null; optional: boolean;
     chain: string[]; generation: number; status: string; conflictField: string | null;
     caller: string | null; executionOwner: string; lastResult: string | null;
+    lastCallRefusal?: { reason: "Reentrant" | "DepthExceeded"; caller: string; omitted: number; path: string[] };
     calls: number; refusals: number; cycle: boolean; truncated: boolean; aliases: string[];
     order: {
       position: number; owner: string; version: string; generation: number; member: string;

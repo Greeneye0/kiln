@@ -40,6 +40,8 @@ pub struct Member {
     pub caller: Option<String>,
     pub execution_owner: String,
     pub last_result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_call_refusal: Option<CallRefusal>,
     pub calls: u64,
     pub refusals: u64,
     pub cycle: bool,
@@ -48,6 +50,40 @@ pub struct Member {
     pub order: Vec<Listener>,
     pub remedy: String,
     pub summary: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CallRefusal {
+    pub reason: String,
+    pub caller: String,
+    pub omitted: u8,
+    pub path: Vec<String>,
+}
+
+impl CallRefusal {
+    fn valid(&self, target: &str) -> bool {
+        let Some((attempted, active)) = self.path.split_last() else { return false };
+        if !valid_owner(&self.caller) || attempted != target || self.path.len() > 16 ||
+            self.omitted > 17 || self.omitted != 0 && self.path.len() != 16 ||
+            active.iter().enumerate().any(|(i, id)| !qualified(id) || active[..i].contains(id))
+        { return false; }
+        match self.reason.as_str() {
+            "Reentrant" => self.omitted != 0 || active.contains(attempted),
+            "DepthExceeded" => true,
+            _ => false,
+        }
+    }
+
+    pub fn explanation(&self) -> String {
+        let advice = if self.reason == "Reentrant" {
+            "Finish the active call before invoking the same member again."
+        } else {
+            "Shorten the call chain. At most 32 calls can be active at once."
+        };
+        let prefix = if self.omitted == 0 { String::new() } else { format!("{} earlier calls omitted. ", self.omitted) };
+        format!("{} from {}. {prefix}{}. {advice}", self.reason, self.caller, self.path.join(" > "))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +156,7 @@ impl Member {
             || self.execution_owner != self.provider && self.execution_owner != package.owner
             || self.caller.as_deref().is_some_and(|s| !valid_owner(s))
             || self.last_result.as_deref().is_some_and(|s| !result(s))
+            || self.last_call_refusal.as_ref().is_some_and(|r| self.refusals == 0 || !r.valid(&self.id))
             || self.chain.first() != Some(&package.owner)
             || self.chain.get(last) != Some(&self.provider) || edit && !valid_owner(&self.chain[last + 1])
             || self.package_range.is_some() != importing || self.contract_range.is_some() != importing

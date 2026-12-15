@@ -270,6 +270,40 @@ fn library_snapshot_is_optional_scoped_and_redacted() {
 }
 
 #[test]
+fn saved_reentry_is_bounded_to_public_members_and_the_attempted_target() {
+    use kiln_manage::state::ModsJson;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../schema/fixtures/libraries/state/recursion.json")).unwrap();
+    let parse = |v: &Value| serde_json::from_value::<ModsJson>(v.clone()).unwrap();
+    let state = parse(&fixture);
+    let report = state.mods[0].library_report().expect("valid recursive refusal");
+    let index = report.members.iter().position(|f| f.id == "market:api.quote").unwrap();
+    let saved = serde_json::to_value(report).unwrap();
+    let fact = &saved["members"][index];
+    assert_eq!(fact["lastResult"], "Success");
+    assert_eq!(fact["lastCallRefusal"]["reason"], "Reentrant");
+    assert_eq!(fact["lastCallRefusal"]["path"], serde_json::json!(["market:api.quote", "market:api.price", "market:api.quote"]));
+    for (field, bad) in [
+        ("caller", serde_json::json!("bad\ncaller")),
+        ("reason", serde_json::json!("other")),
+        ("omitted", serde_json::json!(34)),
+        ("omitted", serde_json::json!(1)),
+        ("path", serde_json::json!(["market:api.quote", "shop:api.other"])),
+        ("path", serde_json::json!(["/private/data", "market:api.quote"])),
+        ("path", serde_json::json!(["shop:api.other", "market:api.quote"])),
+        ("path", serde_json::json!(vec!["market:api.quote"; 17])),
+        ("path", serde_json::json!([])),
+        ("payload", serde_json::json!("private")),
+    ] {
+        let mut invalid = fixture.clone();
+        invalid["mods"][0]["library"]["members"][index]["lastCallRefusal"][field] = bad;
+        let managed = parse(&invalid);
+        assert_eq!(managed.mods[0].id, "market");
+        assert!(managed.mods[0].library_report().is_none(), "{field}");
+    }
+}
+
+#[test]
 fn absent_order_targets_are_bounded_and_cannot_supply_arbitrary_summary_text() {
     use kiln_manage::state::ModsJson;
     let raw = include_str!("../../../schema/fixtures/libraries/state/unmatched.json");

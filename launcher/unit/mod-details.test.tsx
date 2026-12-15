@@ -561,8 +561,26 @@ import mismatch from "../../schema/fixtures/libraries/state/mismatch.json";
 import overridden from "../../schema/fixtures/libraries/state/overridden.json";
 import dependency from "../../schema/fixtures/libraries/state/dependency.json";
 import unmatched from "../../schema/fixtures/libraries/state/unmatched.json";
+import recursion from "../../schema/fixtures/libraries/state/recursion.json";
 import shop from "../../schema/fixtures/libraries/shop.json";
 import type { LibraryReport } from "../src/api/commands";
+
+test("a successful outer call keeps a separate bounded refusal path", () => {
+  const row = makeRow({ id: "market", version: "1" });
+  row.lastLibrary = recursion.mods[0].library as LibraryReport;
+  const actual = renderDetails(row);
+  expect(actual).toContain("Reentrant from shop");
+  expect(actual).toContain("market:api.quote → market:api.price → market:api.quote");
+  expect(actual).toContain("2 refusals · Success");
+  expect(actual).toContain("Finish the active call");
+  const quote = row.lastLibrary.members.find(m => m.lastCallRefusal)!;
+  row.lastLibrary = { ...row.lastLibrary, members: [{ ...quote,
+    lastCallRefusal: { reason: "DepthExceeded", caller: "shop", omitted: 17, path: ["market:api.quote"] },
+  }] };
+  expect(renderDetails(row)).toContain("17 earlier calls omitted");
+  expect(renderDetails(row)).toContain("At most 32 calls");
+  expect(actual).not.toContain("world-a");
+});
 
 test("order reports count unmatched requests without exporting target names", () => {
   const row = makeRow({ id: "market", version: "2.3.0" });

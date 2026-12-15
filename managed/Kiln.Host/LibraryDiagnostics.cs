@@ -20,11 +20,20 @@ internal sealed record LibraryOrderRow(int Position, string Owner, string Versio
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int UnmatchedBefore = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int UnmatchedAfter = 0);
 
+internal sealed record LibraryCallRefusal(string Reason, string Caller, int Omitted, string[] Path);
+
 internal sealed record LibraryFact(string Id, string Kind, string Direction, string Stage, string Role, string Scope,
     string Provider, string? ProviderVersion, string? PackageRange, string? ContractRange, string? ContractVersion,
     bool Optional, string[] Chain, long Generation, string Status, string? ConflictField, string? Caller, string ExecutionOwner,
     string? LastResult, long Calls, long Refusals, bool Cycle, bool Truncated, string[] Aliases, LibraryOrderRow[] Order,
-    string Remedy, string Summary);
+    string Remedy, string Summary,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LibraryCallRefusal? LastCallRefusal)
+{
+    internal string LogLine => LastCallRefusal is not { } denied ? Summary :
+        $"{Summary} {denied.Reason} from {denied.Caller}. " +
+        (denied.Omitted == 0 ? "" : $"{denied.Omitted} earlier calls omitted. ") + string.Join(" > ", denied.Path)
+        + ". " + (denied.Reason == nameof(LibraryStatus.Reentrant) ? LibraryReasons.ReentryRemedy : LibraryReasons.DepthRemedy);
+}
 
 internal sealed partial class LibraryRuntime
 {
@@ -34,6 +43,25 @@ internal sealed partial class LibraryRuntime
     private const int MaxReportMembers = 1024, MaxReportLinks = 2048;
 
     private void Changed() => Volatile.Write(ref _reportChanged, 1);
+
+    // Called only on a depth or recursion refusal. Subscriber entry repeats its parent's
+    // active member. Show that hop once, and keep the failed attempt even for self calls.
+    private static LibraryCallRefusal CaptureRefusal(Member target, string caller, LibraryStatus status)
+    {
+        var path = new List<string>(LibraryReport.MaxPath) { target.Declaration.Id };
+        int omitted = 0;
+        Member? previous = null;
+        for (var i = t_count; i > 0; i--)
+        {
+            var active = (i == t_count ? t_frame : t_stack![i]).Active;
+            if (active is null || active == previous) continue;
+            previous = active;
+            if (path.Count == LibraryReport.MaxPath) omitted++;
+            else path.Add(active.Declaration.Id);
+        }
+        path.Reverse();
+        return new(status.ToString(), caller, omitted, path.ToArray());
+    }
 
     // No file or JSON work at dispatch. Changes flush at a safe tick boundary. Refresh counters
     // occasionally even when the last result is unchanged. Never poll on an ordinary host.
@@ -184,7 +212,7 @@ internal sealed partial class LibraryRuntime
                         actualVersion, packageRange, range, contractVersion, declared.Optional,
                         chain, provider?.Generation ?? 0, problem, field,
                         live?.LastCaller, executor, live is { Calls: > 0 } or { Refusals: > 0 } ? live.LastStatus.ToString() : null,
-                        live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary));
+                        live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary, live?.LastCallRefusal));
                 }
                 current[record.Directory] = new(1, ShortVersion(api), ShortVersion(build), manifest.Id, ShortVersion(manifest.Version),
                     side == ManifestSide.Client ? "client" : "server", owner?.Generation ?? 0, truncated, facts.ToArray());
@@ -267,16 +295,18 @@ internal sealed partial class ModManager
         foreach (var (key, report) in next)
         {
             var prior = previous?.GetValueOrDefault(key);
-            foreach (var fact in report.Members.OrderBy(m => !m.Cycle && m.Status is "Ready" or "Pending"))
+            foreach (var fact in report.Members.OrderBy(m => !m.Cycle && m.LastCallRefusal is null && m.Status is "Ready" or "Pending"))
             {
-                if (prior is not null && prior.Members.Any(p => p.Summary == fact.Summary)) continue;
+                var line = fact.LogLine;
+                if (prior is not null && prior.Members.Any(p => p.Id == fact.Id && p.LogLine == line)) continue;
                 if (remaining-- == 0)
                 {
                     _host.Log(LogLevel.Warn, "libraries: additional changes are listed in mods.json.");
                     return;
                 }
-                var level = fact.Cycle || fact.Status is not ("Ready" or "Pending") ? LogLevel.Warn : LogLevel.Info;
-                _host.Log(level, "libraries: " + fact.Summary);
+                var level = fact.Cycle || fact.LastCallRefusal is not null || fact.Status is not ("Ready" or "Pending")
+                    ? LogLevel.Warn : LogLevel.Info;
+                _host.Log(level, "libraries: " + line);
             }
         }
     }

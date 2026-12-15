@@ -161,6 +161,19 @@ export function ModDetails({
                 <p>{member.summary}</p>
                 <small>{t("mods.details.libraryCounts", { calls: member.calls, refusals: member.refusals,
                   result: member.lastResult ?? t("mods.details.libraryNeverCalled") })}</small>
+                {member.lastCallRefusal && (
+                  <p>
+                    <strong>{t("mods.details.libraryRefusal", {
+                      reason: member.lastCallRefusal.reason, caller: member.lastCallRefusal.caller,
+                    })}</strong>
+                    {member.lastCallRefusal.omitted > 0 && (
+                      <> · {t("mods.details.libraryEarlier", { count: member.lastCallRefusal.omitted })}</>
+                    )}
+                    <br />{member.lastCallRefusal.path.join(" → ")}
+                    <br />{member.lastCallRefusal.reason === "Reentrant"
+                      ? t("mods.details.libraryReentryAdvice") : t("mods.details.libraryDepthAdvice")}
+                  </p>
+                )}
                 {member.order.length > 0 && (
                   <ol>
                     {member.order.map(link => (

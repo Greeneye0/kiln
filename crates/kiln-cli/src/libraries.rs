@@ -187,6 +187,9 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                         println!("    {}  {} {}  caller {}  executes as {}  calls {}  refusals {}  last {}",
                             fact.chain.join(" > "), fact.kind, fact.stage, fact.caller.as_deref().unwrap_or("-"),
                             fact.execution_owner, fact.calls, fact.refusals, fact.last_result.as_deref().unwrap_or("-"));
+                        if let Some(denied) = &fact.last_call_refusal {
+                            println!("    {}", denied.explanation());
+                        }
                         for row in &fact.order {
                             println!("    {}. {} {}  priority {}  before {}  after {}  {}  calls {}",
                                 row.position, row.owner, row.version, row.priority,

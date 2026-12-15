@@ -78,6 +78,13 @@ fn show_the_host_snapshot_without_describing_it_as_live_or_exporting_paths() {
     let output = String::from_utf8(out.stdout).unwrap();
     assert!(out.status.success() && output.contains("Unmatched order requests  before 0  after 1"), "{output}");
     assert!(!output.contains("loyalty"));
+    let out = Command::new(env!("CARGO_BIN_EXE_kiln"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args(["library", "status", "schema/fixtures/libraries/state/recursion.json"]).output().unwrap();
+    let output = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && output.contains("Reentrant from shop"), "{output}");
+    assert!(output.contains("market:api.quote > market:api.price > market:api.quote"), "{output}");
+    assert!(output.contains("refusals 2  last Success"));
     let failed = kiln(&["status", "schema/fixtures/libraries/state/dependency.json"], 0);
     let shop = failed["libraries"].as_array().unwrap().iter().find(|p| p["owner"] == "shop").unwrap();
     let cause = &shop["members"][0];

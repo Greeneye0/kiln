@@ -25,6 +25,7 @@ internal sealed partial class LibraryRuntime
         internal long Calls, Elapsed, Refusals;
         internal string? LastCaller;
         internal LibraryStatus LastStatus = LibraryStatus.Pending;
+        internal LibraryCallRefusal? LastCallRefusal;
         internal abstract void Release();
 
         internal void Reorder()
@@ -179,6 +180,11 @@ internal sealed partial class LibraryRuntime
                 member.Refusals++;
                 member.LastCaller = right.User.Id;
                 member.LastStatus = status;
+                if (status is LibraryStatus.Reentrant or LibraryStatus.DepthExceeded)
+                {
+                    member.LastCallRefusal = CaptureRefusal(member, right.User.Id, status);
+                    Changed();
+                }
                 return new(status);
             }
             implementation = member.Call;
@@ -235,6 +241,7 @@ internal sealed partial class LibraryRuntime
                 if (answer.Succeeded && WorldFor(world.Role).Epoch != world.Epoch)
                     answer = new(LibraryStatus.StaleGeneration, interrupted: entered);
                 if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
+                member.LastCaller = right.User.Id;
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
                 source?.Exit();

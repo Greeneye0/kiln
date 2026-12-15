@@ -1,11 +1,46 @@
 // SPDX-License-Identifier: MIT
 #pragma warning disable KILNX036
+using System.Text.Json;
 using Xunit;
 
 namespace Kiln.Host.Tests;
 
 public sealed class LibraryRetirementTests : LibraryHarness
 {
+    private JsonElement ProviderFact(string id, string member)
+    {
+        var mod = Owner(id).Mod;
+        var report = LibraryRuntime.Reports(Runtime, [new ModRecord
+        {
+            Key = id, Directory = id, Mod = mod, State = ModState.Loaded, Manifest = mod.Manifest,
+        }], LibraryManifest.FixtureApi, "fixture", ManifestSide.Server)[id];
+        var payload = report.Json()!;
+        var fact = report.Members.Single(m => m.Id == member);
+        if (fact.LastCallRefusal is { } refused)
+        {
+            Assert.Contains($"{refused.Reason} from {refused.Caller}.", fact.LogLine);
+            Assert.Contains(string.Join(" > ", refused.Path), fact.LogLine);
+            Assert.Contains(refused.Reason == "Reentrant" ? "Finish the active call" : "At most 32 calls", fact.LogLine);
+        }
+        var json = payload.ToJsonString();
+        Assert.DoesNotContain("world-a", json);
+        if (member == "market:api.quote" &&
+            Environment.GetEnvironmentVariable("KILN_LIBRARY_REPORT_SAMPLES") is { Length: > 0 } folder)
+        {
+            var snapshot = new
+            {
+                format = 1, pid = 42, written = "2026-12-15T05:00:00Z", generation = 1, side = "server",
+                api = LibraryManifest.FixtureApi,
+                mods = new[] { new { id, version = mod.Manifest.Version, state = "loaded", side = "server", library = payload } },
+            };
+            File.WriteAllText(Path.Combine(folder, "recursion.json"),
+                JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        }
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.GetProperty("members").EnumerateArray()
+            .Single(m => m.GetProperty("id").GetString() == member).Clone();
+    }
+
     [Fact]
     public void AnActiveCallPinsTheProviderUntilItReturnsButClosingDoesNotBlock()
     {
@@ -99,6 +134,49 @@ public sealed class LibraryRetirementTests : LibraryHarness
             Assert.Equal(5, binding.TryCall(a.World, 5).Value);
         });
         Assert.Equal([LibraryStatus.Reentrant, LibraryStatus.Reentrant], nested);
+        var fact = ProviderFact("market", "market:api.quote");
+        Assert.Equal("Success", fact.GetProperty("lastResult").GetString());
+        Assert.Equal(2, fact.GetProperty("refusals").GetInt32());
+        var denied = fact.GetProperty("lastCallRefusal");
+        Assert.Equal("Reentrant", denied.GetProperty("reason").GetString());
+        Assert.Equal("shop", denied.GetProperty("caller").GetString());
+        Assert.Equal(0, denied.GetProperty("omitted").GetInt32());
+        Assert.Equal(["market:api.quote", "market:api.price", "market:api.quote"],
+            denied.GetProperty("path").EnumerateArray().Select(row => row.GetString()));
+        Assert.False(ProviderFact("market", "market:api.price").TryGetProperty("lastCallRefusal", out _));
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void ARecursiveListenerCannotReplaceTheSuccessfulCallsCallerInDiagnostics()
+    {
+        Plan(Package("guild", "read cost/modifier"), Package("market", uses: "guild:read"),
+            Package("listener", uses: "guild:read guild:cost/modifier"));
+        var read = Key("guild:api.read");
+        var cost = Modifier("guild:api.cost");
+        LibraryBinding<int, int> caller = default;
+        LibraryStatus denied = default;
+        Stage("guild", a =>
+        {
+            var rule = a.Define(cost);
+            a.Provide(read, v => LibraryAnswer<int>.Accept(rule.Apply(a.World, v, v).Value));
+        });
+        Stage("market", a => caller = a.Bind(read));
+        Stage("listener", a =>
+        {
+            var other = a.Bind(read);
+            a.Subscribe(cost, (_, _, value) =>
+            {
+                denied = other.TryCall(a.World, value).Status;
+                return LibraryChange<int>.Pass();
+            });
+        });
+        Publish();
+        Step("market", a => Assert.Equal(23, caller.TryCall(a.World, 23).Value));
+        Assert.Equal(LibraryStatus.Reentrant, denied);
+        var fact = ProviderFact("guild", "guild:api.read");
+        Assert.Equal("market", fact.GetProperty("caller").GetString());
+        Assert.Equal("listener", fact.GetProperty("lastCallRefusal").GetProperty("caller").GetString());
         Assert.Empty(Faults);
     }
 
@@ -136,6 +214,14 @@ public sealed class LibraryRetirementTests : LibraryHarness
         Assert.Equal(LibraryStatus.DepthExceeded, deepest);
         Step("p1", a => Assert.Equal(2, chain[1].TryCall(a.World, 2).Value));
         Assert.Equal(33, reached);
+        var fact = ProviderFact("p33", "p33:api.hop");
+        Assert.Equal("Success", fact.GetProperty("lastResult").GetString());
+        var denied = fact.GetProperty("lastCallRefusal");
+        Assert.Equal("DepthExceeded", denied.GetProperty("reason").GetString());
+        Assert.Equal("p32", denied.GetProperty("caller").GetString());
+        Assert.Equal(17, denied.GetProperty("omitted").GetInt32());
+        Assert.Equal(Enumerable.Range(18, 16).Select(i => $"p{i}:api.hop"),
+            denied.GetProperty("path").EnumerateArray().Select(row => row.GetString()));
         Assert.Empty(Faults);
     }
 }

@@ -3010,6 +3010,9 @@ pub fn build(input: &ReportInput) -> Report {
                     for fact in &report.members {
                         let _ = writeln!(ls, "    {} [{} {}]  {}", fact.chain.join(" > "), report.side,
                             if fact.optional { "optional" } else { fact.direction.as_str() }, fact.summary);
+                        if let Some(denied) = &fact.last_call_refusal {
+                            let _ = writeln!(ls, "      {}", denied.explanation());
+                        }
                     }
                     if report.truncated { let _ = writeln!(ls, "    Additional library members omitted."); }
                 }

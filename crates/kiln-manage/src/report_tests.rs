@@ -4976,6 +4976,28 @@ fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields()
 }
 
 #[test]
+fn library_support_keeps_only_a_verified_bounded_call_refusal() {
+    let f = Fx::healthy("library-reentry");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/recursion.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input())
+    };
+    let initial = read(&snapshot);
+    assert!(initial.summary.contains("Reentrant from shop"), "{}", initial.summary);
+    assert!(initial.summary.contains("market:api.quote > market:api.price > market:api.quote"));
+    let quote = snapshot["mods"][0]["library"]["members"].as_array_mut().unwrap().iter_mut()
+        .find(|m| m["id"] == "market:api.quote").unwrap();
+    quote["lastCallRefusal"]["path"][0] = "bad/private/path".into();
+    let invalid = read(&snapshot);
+    assert!(!invalid.summary.contains("Reentrant"));
+    assert!(!file(&invalid, "game/kiln/state/mods.json").unwrap().contains("bad/private"));
+}
+
+#[test]
 fn library_support_shows_unmatched_order_requests_without_disclosing_input() {
     let f = Fx::healthy("library-unmatched");
     let mut snapshot: serde_json::Value = serde_json::from_str(
