@@ -36,7 +36,7 @@ namespace Kiln;
 /// on disk (bounded: <c>docs/kiln/services/saves.md</c> says where the order does not hold). A world load and a backup
 /// read the folder only while the writer is idle; a world close and the shutdown save wait for it, bounded.</para>
 /// </remarks>
-internal sealed unsafe class WorldStore
+internal sealed unsafe partial class WorldStore
 {
     internal const int KeepGenerations = 30;
     internal static readonly TimeSpan OrphanAge = TimeSpan.FromMinutes(10);
@@ -190,6 +190,8 @@ internal sealed unsafe class WorldStore
     {
         _closed = false;
         EnsureOpen();
+        _libraryNewWorld = newWorld && revision == 0 && unix == 0 && _loadedRevision == 0
+            && (WorldId is null || WorldId == id);
         if (id == null)
         {
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: new world (no file yet); mod data is kept in memory until the first save");
@@ -294,6 +296,8 @@ internal sealed unsafe class WorldStore
     private void NewSession()
     {
         _epoch = Interlocked.Increment(ref _epochs);
+        _libraryNewWorld = false;
+        _libraryOnLoad = null;
         _stagedGens.Clear();
         _seenGen = 0;
         _seenKinds = Staging.None;
@@ -364,7 +368,12 @@ internal sealed unsafe class WorldStore
         foreach (var line in found.Unusable) SavesRuntime.Log(LogLevel.Error, line);
         if (found.Manifest is { } chosen)
         {
-            foreach (var (scope, doc, original) in found.Bundles) Absorb(scope, doc, original);
+            foreach (var (scope, doc, original) in found.Bundles)
+            {
+                Absorb(scope, doc, original);
+                if (found.Match == DataMatch.Exact && original is not null && scope.StartsWith(LibraryProvenance.Prefix, StringComparison.Ordinal))
+                    (_libraryOnLoad ??= new(StringComparer.Ordinal)).Add(scope, Convert.ToHexStringLower(SHA256.HashData(original)));
+            }
             GateRecords.Read(chosen.Revision);
             Generation = chosen.Revision;
             Match = found.Match;
@@ -923,6 +932,8 @@ internal sealed unsafe class WorldStore
         }
         Generation = rev;
         Match = DataMatch.Exact;
+        _libraryNewWorld = false;
+        _libraryOnLoad = null;
         _loadedRevision = rev;
         _loadedUnix = unix;
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
