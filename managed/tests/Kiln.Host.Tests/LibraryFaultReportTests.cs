@@ -7,9 +7,13 @@ namespace Kiln.Host.Tests;
 public sealed partial class LibraryIntegrationTests
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALoggingFailureCannotDisableTheProviderOrBypassTheListenerFaultLimit(bool logFailure)
+    [InlineData(null)]
+    [InlineData("mod guild threw in library market:api.quoted")]
+    [InlineData("mod guild: its disable waits")]
+    [InlineData("mod guild disabled after")]
+    [InlineData("libraries: guild 1.0.0 uses market:api.quoted")]
+    [InlineData("mod guild: what its disable waited for is over")]
+    public void ALoggingFailureCannotDisableTheProviderOrBypassTheListenerFaultLimit(string? failAt)
     {
         foreach (var name in new[] { "Market", "Guild", "Shop", "Loyalty", "Ledger" }) Sample(name, true);
         var host = new FakeHost();
@@ -20,27 +24,43 @@ public sealed partial class LibraryIntegrationTests
         manager.LoadAll();
         manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
         var reports = 0;
+        var errors = 0;
+        var disabled = new List<ModDisabledEvent>();
+        using var observer = Events.On<ModDisabledEvent>(disabled.Add);
         host.OnLine = text =>
         {
             if (text.Contains("Guild saw 85 gold")) throw new InvalidOperationException("listener failed");
-            if (text.Contains("mod guild threw in library market:api.quoted"))
+            if (text.Contains("mod guild threw in library market:api.quoted")) reports++;
+            if (failAt != null && errors == 0 && text.Contains(failAt))
             {
-                reports++;
-                if (logFailure) throw new IOException("log failed");
+                errors++;
+                throw new IOException("log failed");
             }
         };
-        try { manager.Pre(Tick(1), []); }
+        try
+        {
+            manager.Pre(Tick(1), []);
+            manager.Pre(Tick(2), []);
+        }
         finally { host.OnLine = null; }
         Assert.Equal(1, reports);
+        Assert.Equal(failAt == null ? 0 : 1, errors);
         var guild = manager.Find("guild")!;
         Assert.True(guild.Disabled, host.Dump());
         Assert.Equal(1, guild.Faults);
+        Assert.Equal(ModState.Disabled, Assert.Single(manager.Records, r => r.Key == "guild").State);
+        var notice = Assert.Single(disabled);
+        Assert.Equal(("guild", 1), (notice.Id, notice.Faults));
         Assert.All(manager.Mods.Where(m => m != guild), mod => Assert.Equal(0, mod.Faults));
         Assert.True(host.Has("Shop quote = 85 gold"), host.Dump());
         Assert.True(host.Has("Ledger saw 85 gold"), host.Dump());
-        manager.Pre(Tick(2), []);
+        Assert.Contains(guild.Owner, host.Revoked);
         Assert.True(host.Has("Shop quote = 90 gold"), host.Dump());
         Assert.True(host.Has("Ledger saw 90 gold"), host.Dump());
+        Assert.Contains("listener", notice.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("listener failed", notice.Reason);
+        Assert.DoesNotContain("log failed", notice.Reason);
+        Assert.Contains("market:api.quoted", notice.Reason);
         manager.UnloadAll("done");
     }
 }

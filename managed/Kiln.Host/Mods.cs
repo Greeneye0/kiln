@@ -255,8 +255,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _kilnVersion = SemVersion.TryParse(_options.KilnVersion, out var kv) ? kv : new SemVersion(0, 0, 0);
         _apiVersion = _options.Libraries?.Api ?? SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
         if (_options.Libraries is not null)
-            _libraries = new LibraryRuntime((mod, id, status) =>
-                Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status)), libraryReport: true),
+            _libraries = new LibraryRuntime(OnLibraryFault,
                 _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost);
         Events.HandlerFaulted += OnHandlerFaulted;
     }
@@ -615,9 +614,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             if (m.Libraries is null) _options.Probation?.Loaded(c.Directory);
             loaded.Add(m.Id);
-            var shared = Find(m.Id)!.ResolvedDependencies;
+            var activated = Find(m.Id)!;
+            var shared = activated.ResolvedDependencies;
             var (check, code, onLoad) = _loadSplit;
-            _host.Log(LogLevel.Info, $"mod {m.Id} {m.Version} loaded in {sw.Elapsed.TotalMilliseconds:F1} ms" +
+            LogLifecycle(activated, LogLevel.Info, $"mod {m.Id} {m.Version} loaded in {sw.Elapsed.TotalMilliseconds:F1} ms" +
                                      (m.HasCode ? $" (layout check {check:F1} ms, assemblies {code:F1} ms, OnLoad {onLoad:F1} ms)" : " (data only: no entryAssembly)") +
                                      (shared.Count > 0 ? $" (after {string.Join(", ", shared.Order(StringComparer.Ordinal))})" : ""));
         }
@@ -998,7 +998,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var waits = WaitsFor(mod, inside);
         if (waits is null) return false;
         _waitingUnloads.Add(new WaitingUnload(mod, finish, Stopwatch.GetTimestamp(), what));
-        _host.Log(LogLevel.Warn, $"mod {mod.Id}: its {what} waits: {waits}; OnUnload and the disposal run when that is over");
+        LogLifecycle(mod, LogLevel.Warn, $"mod {mod.Id}: its {what} waits: {waits}; OnUnload and the disposal run when that is over");
         return true;
     }
 
@@ -1031,7 +1031,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 var w = _waitingUnloads[i];
                 if (WaitsFor(w.Mod, w.Mod.ModContext.UnloadWaitsFor()) is not null) continue;
                 _waitingUnloads.RemoveAt(i--);
-                _host.Log(LogLevel.Info, $"mod {w.Mod.Id}: what its {w.What} waited for is over after {Stopwatch.GetElapsedTime(w.Since).TotalSeconds:0.0} s: it goes on");
+                LogLifecycle(w.Mod, LogLevel.Info, $"mod {w.Mod.Id}: what its {w.What} waited for is over after {Stopwatch.GetElapsedTime(w.Since).TotalSeconds:0.0} s: it goes on");
                 w.Finish();
                 done = progress = true;
             }
@@ -1225,7 +1225,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             record.State = state;
             record.Error = reason;
         }
-        _host.Log(LogLevel.Info, $"mod {mod.Id} unloaded" + (reason is null ? "" : $" ({reason})"));
+        LogLifecycle(mod, LogLevel.Info, $"mod {mod.Id} unloaded" + (reason is null ? "" : $" ({reason})"));
         return weak;
     }
 
@@ -1814,7 +1814,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     // ---- fault policy ----
 
-    private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false, bool libraryReport = false)
+    private void LogLifecycle(LoadedMod mod, LogLevel level, string message)
+    {
+        if (mod.Library is null) _host.Log(level, message);
+        else LogLibraryDiagnostic(level, message);
+    }
+
+    private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false)
     {
         var policy = _options.Faults;
         mod.Faults++;
@@ -1826,21 +1832,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         mod.LastFault = DateTime.UtcNow;
         mod.LastFaultMessage = $"{e.GetType().Name}: {e.Message} (in {where})";
         var recent = mod.FaultTimes.Count;
-        try
-        {
-            _host.Log(LogLevel.Error, alreadyLogged
-                ? $"mod {mod.Id} fault in {where} ({recent}/{policy.Limit}): {e.GetType().Name}: {e.Message}"
-                : $"mod {mod.Id} threw in {where} ({recent}/{policy.Limit}): {e}");
-        }
-        catch (Exception) when (libraryReport)
-        {
-            // Keep the original charge and apply the policy even if the report cannot be written.
-        }
+        LogLifecycle(mod, LogLevel.Error, alreadyLogged
+            ? $"mod {mod.Id} fault in {where} ({recent}/{policy.Limit}): {e.GetType().Name}: {e.Message}"
+            : $"mod {mod.Id} threw in {where} ({recent}/{policy.Limit}): {e}");
         // A Kiln member this runtime lacks (the runtime throws when it compiles the method that uses it): said once, plainly.
         if (mod.NeedsNewerRuntime == null && NewerRuntime.MissingKilnMember(e) is { } member)
         {
             mod.NeedsNewerRuntime = NewerRuntime.Explain(mod.Id, member, RuntimeName, mod.Manifest.BuiltWith);
-            _host.Log(LogLevel.Error, mod.NeedsNewerRuntime);
+            LogLifecycle(mod, LogLevel.Error, mod.NeedsNewerRuntime);
         }
         if (recent >= policy.Limit && !mod.Disabled) Disable(mod, where, e);
     }
@@ -1864,11 +1863,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var report = _options.CrashReports?.Write("mod-disabled",
             $"mod {mod.Id} {mod.Manifest.Version} disabled after {mod.FaultTimes.Count} faults{window}",
             $"Last fault, in {where}:\n{e}\n\nTotal faults since load: {mod.Faults}\nFolder: {mod.Directory}");
-        _host.Log(LogLevel.Error, $"mod {mod.Id} disabled after {mod.FaultTimes.Count} faults{window}; `reload {mod.Id}` to try again" +
+        LogLifecycle(mod, LogLevel.Error, $"mod {mod.Id} disabled after {mod.FaultTimes.Count} faults{window}; `reload {mod.Id}` to try again" +
                                   (report is null ? "" : $"; crash report {report}"));
         var dependents = Dependents(mod.Id);
         if (dependents.Count > 0)
-            _host.Log(LogLevel.Warn, $"mods depending on {mod.Id} keep running: {string.Join(", ", dependents.Select(d => d.Id))}");
+            LogLifecycle(mod, LogLevel.Warn, $"mods depending on {mod.Id} keep running: {string.Join(", ", dependents.Select(d => d.Id))}");
         _deferred.Add(new ModDisabledEvent(mod.Id, mod.Faults, mod.LastFaultMessage ?? e.Message, report));
     }
 

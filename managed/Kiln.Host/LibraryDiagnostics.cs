@@ -326,6 +326,22 @@ internal sealed partial class ModManager
     // Immutable snapshots can be read by crash reporting while another tick publishes.
     private volatile Dictionary<string, LibraryReport>? _libraryReports;
 
+    private void OnLibraryFault(LoadedMod mod, string id, LibraryStatus status)
+    {
+        var listener = mod.Manifest.Libraries?.Uses.GetValueOrDefault(id) is { Kind: "notice" or "modifier" or "decision" };
+        var reason = listener ? LibraryReadiness.Describe(status) : LibraryReasons.Text(status);
+        Fault(mod, $"library {id}", new InvalidOperationException(reason));
+    }
+
+    // A reporting failure must not abandon an already dequeued retirement,
+    // skip a disable notification or give a log sink the caller's permissions.
+    private void LogLibraryDiagnostic(LogLevel level, string message)
+    {
+        using var suspended = new LibraryExecution.Suspension();
+        try { _host.Log(level, message); }
+        catch (Exception) { /* The state report is independent. Do not retry a log sink. */ }
+    }
+
     private void RefreshLibraryReports()
     {
         var previous = _libraryReports;
@@ -342,11 +358,11 @@ internal sealed partial class ModManager
                 if (prior is not null && prior.Members.Any(p => p.Id == fact.Id && p.LogLine == line)) continue;
                 if (remaining-- == 0)
                 {
-                    _host.Log(LogLevel.Warn, "libraries: additional changes are listed in mods.json.");
+                    LogLibraryDiagnostic(LogLevel.Warn, "libraries: additional changes are listed in mods.json.");
                     return;
                 }
                 var level = fact.Warn ? LogLevel.Warn : LogLevel.Info;
-                _host.Log(level, "libraries: " + line);
+                LogLibraryDiagnostic(level, "libraries: " + line);
             }
         }
     }
