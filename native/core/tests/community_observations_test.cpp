@@ -48,6 +48,7 @@ struct Mock {
 struct Observer {
     std::atomic<unsigned> hits{}, closed{}, disabled{}, last{};
     bool fail = false;
+    bool throws = false;
     Mock* mock = nullptr;
     KilnOwner owner = 0;
     KilnHandle ticket = 0;
@@ -62,6 +63,7 @@ struct Observer {
             sub.mock->site.publish();
             expect(sub.closed == 0, "no synchronous destruction of self");
         }
+        if (sub.throws) throw value;
         return sub.fail ? 0 : 1;
     }
     static void destroy(void* context) {
@@ -136,10 +138,11 @@ void paused_admission(bool fallback) {
     expect(replacement.closed == 1, "fresh owner drain");
 }
 
-void fault_and_unwind() {
+void fault_and_unwind(bool throws, bool pinned) {
     Observer bad, sibling, peer;
     Mock m;
-    bad.fail = true;
+    bad.fail = !throws;
+    bad.throws = throws;
     bad.stage(m, 44, 100);
     sibling.stage(m, 44);
     peer.stage(m, 45);
@@ -148,7 +151,7 @@ void fault_and_unwind() {
     try { m.site.dispatch(7); expect(false, "unwind escaped"); }
     catch (uint32_t code) { expect(code == 7 && !peer.hits && !bad.hits, "no observer during unwind"); }
     m.unwind = false;
-    m.site.dispatch(8);
+    m.site.dispatch(8, pinned);
     expect(m.faults == 1 && m.also_disabled == 1 && bad.disabled == 1 && sibling.disabled == 1,
            "one owner fault across aliases");
     expect(bad.hits == 1 && !sibling.hits && peer.hits == 1 && !peer.disabled, "unrelated observer still active");
@@ -206,7 +209,8 @@ void stress() {
 void community_actions();
 int main() {
     for (bool flag : {false, true}) { alias_lifetime(flag); paused_admission(flag); }
-    fault_and_unwind();
+    for (bool throws : {false, true})
+        for (bool pinned : {false, true}) fault_and_unwind(throws, pinned);
     cross_site_ownership();
     stress();
     community_actions();

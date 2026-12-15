@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -1744,6 +1745,7 @@ struct GameFunctionsCore::Impl {
                                         filter_priority, below_priority);
     }
 
+    template<typename Scalar = void>
     void run_observe_phase(uint32_t func_idx, const HotFunc& hf, const EntryPlan* plan, const KilnCallFrame* frame,
                            const KilnGameFuncCall& call, bool filter_priority, int32_t below_priority) {
         const uint32_t on = plan->observe_n;
@@ -1757,6 +1759,16 @@ struct GameFunctionsCore::Impl {
                 if ((filter_priority && ometa[oi].priority >= below_priority) || !sub_is_active(hf, plan, ometa[oi]))
                     continue;
                 const HotSub& sub = osubs[oi];
+                if constexpr (!std::is_void_v<Scalar>) {
+                    // One copied integer is the entire observation contract. Use
+                    // the same checked adapter without materializing a mutable
+                    // v1 frame. Keep timing-enabled and general records on v1.
+                    if (!sub.account && sub.fn == Scalar::observe) {
+                        if (!Scalar::notify(static_cast<uint32_t>(frame->gpr[0]), sub.user)) [[unlikely]]
+                            handle_observe_fault(func_idx, plan, ometa[oi]);
+                        continue;
+                    }
+                }
                 KilnCallFrame snap = *frame;
                 snap.stack = nullptr;
                 KilnGameFuncCall obs_call = call;
@@ -1802,7 +1814,7 @@ struct GameFunctionsCore::Impl {
         }
     }
 
-    template<bool community = false>
+    template<bool community = false, typename Scalar = void>
     KILN_GF_ALWAYS_INLINE KilnResult dispatch_entry_with_plan(
                                         uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
                                         ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller,
@@ -1820,7 +1832,7 @@ struct GameFunctionsCore::Impl {
             call.func_id = hf.stable_id;
             call.frame = frame;
             call.caller = caller;
-            run_observe_phase(func_idx, hf, plan, frame, call, filter_priority, below_priority);
+            run_observe_phase<Scalar>(func_idx, hf, plan, frame, call, filter_priority, below_priority);
             return orig_rc;
         }
 
@@ -3881,12 +3893,13 @@ struct CommunitySite::State {
 
     struct CallbackFault {};
     static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
-    static bool notify(const KilnGameFuncCall* call, const void* user) {
+    static bool notify(uint32_t value, const void* user) noexcept {
         const auto& observer = static_cast<const Subscription*>(user)->observer;
-        return observer.notify(observer.context, static_cast<uint32_t>(call->frame->gpr[0])) == 1;
+        try { return observer.notify(observer.context, value) == 1; }
+        catch (...) { return false; }
     }
     static void KILN_CALL observe(KilnGameFuncCall* call, void* user) {
-        if (!notify(call, user)) throw CallbackFault{};
+        if (!notify(static_cast<uint32_t>(call->frame->gpr[0]), user)) throw CallbackFault{};
     }
     static void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
         const auto& link = *static_cast<const Subscription*>(user);
@@ -3995,7 +4008,7 @@ struct CommunitySite::State {
             // Consume it inside the guard, without a second indirect call or
             // converting a reported managed fault into a C++ exception.
             try {
-                if (fn == observe) return notify(call, user);
+                if (fn == observe) return notify(static_cast<uint32_t>(call->frame->gpr[0]), user);
                 fn(call, user);
                 return true;
             } catch (...) { return false; }
@@ -4249,7 +4262,7 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
     KilnCallFrame frame{};
     frame.gpr[0] = value;
     auto& engine = *s.core.impl_;
-    engine.dispatch_entry_with_plan(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
+    engine.dispatch_entry_with_plan<false, State>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
         guard, &frame, 0, OrigMode::LiveHook, 0, false, 0);
     return captured->generation;
 }
