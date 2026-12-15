@@ -6408,7 +6408,7 @@ fn ual_startup_failed_report_finding_is_conditional_and_clean_on_healthy_runs() 
             "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6 starting (pid 412)\r\n\
              [I 12:00:00.050] [kiln] side: client\r\n\
              [I 12:00:00.100] [kiln] boot complete; handing control to the game\r\n\
-             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n",
+             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n",
         );
         let r = build(&f.input());
         let n = finding(&r, "ual-startup-failed");
@@ -6417,8 +6417,9 @@ fn ual_startup_failed_report_finding_is_conditional_and_clean_on_healthy_runs() 
         assert!(n.text.contains("Ultimate ASI Loader"), "{}", n.text);
         assert!(n.text.contains("MoveFullChests.asi"), "{}", n.text);
         assert!(n.text.contains(".asi"), "{}", n.text);
+        assert!(n.text.contains("after Vulkan instance creation"), "{}", n.text);
         assert!(r.summary.contains("[warning]") && r.summary.contains("Ultimate ASI Loader"), "{}", r.summary);
-        assert!(r.summary.contains("Overlay guard: trying (instance seen"), "{}", r.summary);
+        assert!(r.summary.contains("Overlay guard: trying, stage instance seen"), "{}", r.summary);
     }
 
     // 2. Negative: healthy UAL install (reached device + menu) -> no ual-startup-failed finding.
@@ -6435,8 +6436,8 @@ fn ual_startup_failed_report_finding_is_conditional_and_clean_on_healthy_runs() 
             "kiln/logs/kiln.log",
             "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\r\n\
              [I 12:00:00.100] [kiln] boot complete; handing control to the game\r\n\
-             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n\
-             [I 12:00:01.100] [service:kiln-ui.dll] ui: game Vulkan device\r\n",
+             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n\
+             [I 12:00:01.100] [service:kiln-ui.dll] ui: game Vulkan device 000000000A0EDCB0 (3 queue families requested, functions ok; 1 live)\r\n",
         );
         let r = build(&f.input());
         assert!(!r.findings.iter().any(|x| x.id == "ual-startup-failed"), "{:?}", r.findings);
@@ -6455,9 +6456,42 @@ fn ual_startup_failed_report_finding_is_conditional_and_clean_on_healthy_runs() 
             "kiln/logs/kiln.log",
             "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\r\n\
              [I 12:00:00.100] [kiln] boot complete; handing control to the game\r\n\
-             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n",
+             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n",
         );
         let r = build(&f.input());
         assert!(!r.findings.iter().any(|x| x.id == "ual-startup-failed"), "{:?}", r.findings);
+    }
+
+    // 4. Negative: KR-95K6 later Vulkan device loss ~13 min into a hosted session -> NEVER gets early-start UAL advice.
+    {
+        let f = Fx::healthy("ual-report-kr-95k6");
+        f.w("xinput9_1_0.dll", &ual);
+        f.w("plugins/MoveFullChests.asi", b"MZ");
+        f.w(
+            "kiln/state/boot.json",
+            br#"{"format":1,"kiln":"0.2.0-dev.33.6","pid":412,"written":"2026-12-15T12:27:00Z","side":"client","exe":{"name":"enshrouded.exe","verified":true},"policy":"verified-only","hooks":true,"safeIdle":null,"profile":{"mode":"active","id":"my-mods","generation":3},"paths":{"game":"Z:\\var\\home\\frostling\\Enshrouded"},"chain":[{"path":"..\\xinput9_1_0.dll","source":"chain","status":"loaded"}],"plugins":[],"errors":[]}"#,
+        );
+        f.w(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":412,"started":"2026-12-15T12:27:00Z","side":"client","kiln":"0.2.0-dev.33.6","state":"ready","worldMs":18500}"#,
+        );
+        f.w("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.33.6 hash123\n");
+        f.w(
+            "kiln/logs/kiln.log",
+            "[I 12:27:00.000] [kiln] Kiln 0.2.0-dev.33.6 starting (pid 412)\r\n\
+             [I 12:27:00.100] [kiln] boot complete; handing control to the game\r\n\
+             [I 12:27:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n\
+             [I 12:27:01.100] [service:kiln-ui.dll] ui: game Vulkan device 000000000A0EDCB0 (3 queue families requested, functions ok; 1 live)\r\n\
+             [I 12:27:02.000] [service:kiln-ui.dll] ui: swapchain 2560x1440 format 44 colour space 0, 3+ images, window 0000000000020282\r\n\
+             [I 12:27:04.000] [service:kiln-ui.dll] ui: main menu drew: told the start's progress (rc 0)\r\n\
+             [I 12:27:18.500] [kiln] tick: server world 0x12340000 started (session 1, thread 400)\r\n",
+        );
+        f.w(
+            "enshrouded.log",
+            "[I 12:40:00,000] [graphics] vkWaitForFences timed out after 10 s\r\n[E 12:40:00,100] [graphics] Vulkan device lost (VK_ERROR_DEVICE_LOST)\r\n",
+        );
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "ual-startup-failed"), "{:?}", r.findings);
+        assert!(r.summary.contains("Overlay guard: complete, stage first frame presented"), "{}", r.summary);
     }
 }

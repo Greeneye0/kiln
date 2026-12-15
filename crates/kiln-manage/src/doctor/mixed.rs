@@ -33,15 +33,15 @@ pub(super) fn latest_start_pid(game: &Path, log_boot: Option<&crate::logs::BootS
     let prog_pid = progress.as_ref().and_then(|v| v["pid"].as_u64()).filter(|&p| p > 0);
     match (boot_pid, prog_pid) {
         (Some(bp), Some(pp)) if bp != pp => {
-            let p_state = progress.as_ref().and_then(|v| v["state"].as_str());
-            if matches!(p_state, Some("booting" | "loading")) {
-                return Some(pp);
-            }
             let p_ms = progress.as_ref().and_then(|v| v["started"].as_str()).and_then(crate::start_progress::parse_ms);
             let b_ms = boot.as_ref()
-                .and_then(|v| v["written"].as_str().or_else(|| v["started"].as_str()))
+                .and_then(|v| v["bootStarted"].as_str().or_else(|| v["written"].as_str()).or_else(|| v["started"].as_str()))
                 .and_then(crate::start_progress::parse_ms);
-            if let (Some(pm), Some(bm)) = (p_ms, b_ms) && pm >= bm {
+            if let (Some(pm), Some(bm)) = (p_ms, b_ms) {
+                return Some(if pm >= bm { pp } else { bp });
+            }
+            let p_state = progress.as_ref().and_then(|v| v["state"].as_str());
+            if matches!(p_state, Some("booting" | "loading")) {
                 return Some(pp);
             }
             Some(bp)
@@ -125,27 +125,32 @@ fn resolve_reported_eml_loader(game: &Path, reported: &str) -> Option<(String, O
         || base == "."
         || base == ".."
         || !base.to_ascii_lowercase().ends_with(".dll")
-        || base.eq_ignore_ascii_case("dinput8.dll")
-        || base.eq_ignore_ascii_case("steam_api64.dll")
         || base.contains(':')
         || crate::winpath::dos_device_name(base)
     {
         return None;
     }
-    let lower = trimmed.replace('\\', "/").to_ascii_lowercase();
+    let normalized = trimmed.replace('\\', "/");
+    let lower = normalized.to_ascii_lowercase();
     let mut candidates: Vec<String> = Vec::new();
     let mut push_cand = |rel: String| {
-        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&rel)) {
+        if !rel.eq_ignore_ascii_case("dinput8.dll")
+            && !rel.eq_ignore_ascii_case("steam_api64.dll")
+            && !candidates.iter().any(|c| c.eq_ignore_ascii_case(&rel))
+        {
             candidates.push(rel);
         }
     };
     if let Some(idx) = lower.rfind("/kiln/chain/") {
-        let tail = &trimmed.replace('\\', "/")[idx + 1..];
-        if tail.split('/').count() == 3 {
+        let tail = &normalized[idx + 1..];
+        if tail.split('/').count() >= 3 && crate::bundle::safe_rel_path(tail).is_ok() {
             push_cand(tail.to_string());
         }
-    } else if lower.starts_with("kiln/chain/") && lower.split('/').count() == 3 {
-        push_cand(trimmed.replace('\\', "/"));
+    } else if lower.starts_with("kiln/chain/")
+        && lower.split('/').count() >= 3
+        && crate::bundle::safe_rel_path(&normalized).is_ok()
+    {
+        push_cand(normalized);
     }
     if let Ok(Some(bytes)) = chain_bytes(game) {
         for entry in crate::chain::parse(&bytes).chain {
@@ -249,7 +254,7 @@ pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash:
     if owned.size != live_header_size || owned.size == 0 {
         return false;
     }
-    if !hash {
+    if !hash && live_header_size > 16 << 20 {
         return true;
     }
     let Ok(path) = regular(game, DATA_FILES[0]) else { return false };
@@ -282,11 +287,19 @@ pub(super) fn standalone_eml_finding(
         Some(what) => vec![
             format!("{} is a modified EML loader ({what}), so moving it out also turns off its built-in feature; Kiln never changes third-party loaders automatically.", writer.file),
             format!("To keep using {} while its mods are working: do not repeat Steam verification, because {} will patch the game files again on the next start.", writer.file, writer.file),
-            format!("To let Kiln manage the game data instead: close the game, move {} out of the game folder yourself, then verify integrity of game files in Steam once before starting through Kiln.", writer.file),
+            if writer.file.contains('/') {
+                format!("To let Kiln manage the game data instead: close the game, switch off {}'s line in kiln/chain.ini or move it out of the game folder yourself, then verify integrity of game files in Steam once before starting through Kiln.", writer.file)
+            } else {
+                format!("To let Kiln manage the game data instead: close the game, move {} out of the game folder yourself, then verify integrity of game files in Steam once before starting through Kiln.", writer.file)
+            },
         ],
         None => vec![
             format!("Decide whether you want Kiln or standalone EML ({}) to manage your EML mods.", writer.file),
-            format!("To use Kiln instead (and stop repeated file-mismatch warnings): close the game, move {} out of the game folder (or use Kiln Doctor's outside-loader fix if shown), then verify integrity of game files in Steam once so Kiln can make a fresh backup on the next start.", writer.file),
+            if writer.file.contains('/') {
+                format!("To use Kiln instead (and stop repeated file-mismatch warnings): close the game, switch off {}'s line in kiln/chain.ini (or use Kiln Doctor's outside-loader fix if shown), then verify integrity of game files in Steam once so Kiln can make a fresh backup on the next start.", writer.file)
+            } else {
+                format!("To use Kiln instead (and stop repeated file-mismatch warnings): close the game, move {} out of the game folder (or use Kiln Doctor's outside-loader fix if shown), then verify integrity of game files in Steam once so Kiln can make a fresh backup on the next start.", writer.file)
+            },
             format!("To keep using standalone EML ({}): no Steam verification is needed while its mods are working — verifying in Steam will only have {} patch the game files again on the next start.", writer.file, writer.file),
         ],
     };

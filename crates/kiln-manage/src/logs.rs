@@ -425,6 +425,12 @@ pub struct BootState {
     /// kiln.ui reported that the main menu / first overlay frame drew (`... drew: told the start's progress`).
     #[serde(default)]
     pub ui_menu_drawn: bool,
+    /// kiln.ui reported that overlay drawing was off or stepped aside for this start (no Vulkan hooks installed).
+    #[serde(default)]
+    pub ui_overlay_off: bool,
+    /// Kiln recorded a normal process exit (exit code 0 unload sequence or overlay crash guard normal exit).
+    #[serde(default)]
+    pub normal_exit: bool,
     /// The module another hook on the Vulkan functions leads into, when kiln.ui named one (`version.dll`).
     #[serde(default)]
     pub ui_patched_by: Option<String>,
@@ -465,6 +471,13 @@ pub fn boot_state(text: &str) -> BootState {
                 s.ui_device = true;
             } else if m.contains(" drew: told the start's progress") {
                 s.ui_menu_drawn = true;
+            } else if m.starts_with("ui: the overlay's drawing is off:")
+                || m.starts_with("ui: Kiln's overlay drawing steps aside for ")
+                || m.starts_with("ui: disabled by KILN_UI_DISABLE=1")
+            {
+                s.ui_overlay_off = true;
+            } else if m.starts_with("ui: overlay crash guard: the game exits normally") {
+                s.normal_exit = true;
             } else if let Some((_, who)) = m.split_once("it now leads into ") {
                 s.ui_patched_by.get_or_insert_with(|| who.split(':').next().unwrap_or(who).trim().to_string());
             }
@@ -507,6 +520,10 @@ pub fn boot_state(text: &str) -> BootState {
             s.boot_complete = true;
         } else if (m.starts_with("tick: ") && m.contains(" world 0x") && m.contains(" started")) || (m.starts_with("world 0x") && m.contains(" started")) {
             s.world_started = true;
+        } else if (m.starts_with("unload: the process is exiting (") && m.contains("exit code 0"))
+            || (m.starts_with("unload: done in ") && m.ends_with("; the process exits"))
+        {
+            s.normal_exit = true;
         } else if let Some(x) = m.strip_prefix("service ")
             && let Some((name, rest)) = x.split_once(' ')
             && rest.trim_start().starts_with("v")
@@ -960,6 +977,22 @@ mod tests {
         assert!(!gone.ui_device);
         // a server never draws
         assert!(!boot_state(head).ui_swapchain);
+        // Vulkan instance, menu draw, overlay-off and standalone EML markers from real runtime log formats
+        let full = boot_state(&format!("{head}\
+            [I 07:15:30.000] [early:kiln-eml.dll] kiln-eml: standing aside: C:\\Games\\Enshrouded\\dbghelp.dll is loaded: EML's own loader patched the game files this start. Remove it to let Kiln run the EML mods (kiln/state/eml.json)\n\
+            [I 07:15:31.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\n\
+            [I 07:15:32.000] [service:kiln-ui.dll] ui: game Vulkan device 000000000A0EDCB0 (3 queue families requested, functions ok; 1 live)\n\
+            [I 07:15:35.000] [service:kiln-ui.dll] ui: main menu drew: told the start's progress (rc 0)\n"));
+        assert!(full.ui_instance && full.ui_device && full.ui_menu_drawn && !full.ui_overlay_off);
+        assert_eq!(full.eml_standalone_loaders, vec![r"C:\Games\Enshrouded\dbghelp.dll"]);
+        let off = boot_state(&format!("{head}[I 07:15:30.100] [service:kiln-ui.dll] ui: the overlay's drawing is off: turned off in Kiln's settings (kiln.json ui.overlay); key bindings still work\n"));
+        assert!(off.ui_overlay_off && !off.ui_instance && !off.ui_device && !off.normal_exit);
+        let exited = boot_state(&format!(
+            "{head}[I 07:15:30.100] [service:kiln-ui.dll] ui: the overlay's drawing is off: turned off in Kiln's settings (kiln.json ui.overlay); key bindings still work\n\
+             [I 07:16:00.000] [kiln] unload: the process is exiting (ntdll!RtlExitUserProcess, exit code 0, thread 1): Kiln's own exit steps\n\
+             [I 07:16:00.050] [kiln] unload: done in 50 ms (0 faulted, 0 given up, 0 not called); the process exits\n"
+        ));
+        assert!(exited.ui_overlay_off && exited.normal_exit);
     }
 
     #[test]

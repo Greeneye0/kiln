@@ -319,4 +319,16 @@ fn quick_check_budget_for_standalone_eml_and_ual_at_hotfix9_sizes() {
     assert_eq!(gd.fix.as_ref().unwrap().kind, FixKind::Advice);
     assert!(gd.fix.as_ref().unwrap().token.is_empty());
     assert!(q.findings.iter().all(|f| f.id != "startup-loader-ual"), "quick check stays non-blocking for UAL");
+
+    // In-place same-size standalone EML patch must SHA-1 hash the 9.47 MiB header to distinguish it from a #306
+    // Steam-updated header; allow a generous debug-build cap (like hotfix9_quick_catches_rollback_and_same_version_baseline_mismatch)
+    // while still confirming standaloneEml attribution.
+    let mut inplace_kfc = clean_kfc.clone();
+    *inplace_kfc.last_mut().unwrap() ^= 0x55;
+    fx.write("enshrouded.kfc", &inplace_kfc);
+    let q_inplace = check(&fx.input(), Duration::from_secs(5));
+    eprintln!("quick check in-place standalone EML at Hotfix 9 sizes: {} ms; found {:?}", q_inplace.ms, ids(&q_inplace));
+    assert!(!q_inplace.timed_out, "{} ms", q_inplace.ms);
+    let gd2 = q_inplace.findings.iter().find(|f| f.id == "game-data-not-steam").expect("in-place standaloneEml");
+    assert_eq!(gd2.args.get("reason").map(String::as_str), Some("standaloneEml"));
 }
