@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The two pure camera helpers of chapter 03, section 5.2: CameraPose.LookAt (an orientation from a position, a target
-// and an up direction) and CameraVisualSnapshot.Project (a world point on the screen of a frame's camera). They need no
-// game, no capability and no world thread: they work on the values they are given. Doubles inside; +Z forward, +Y up.
+// Pure camera math on copied values. Doubles inside, +Z forward, +Y up.
 using System.Numerics;
 
 namespace Kiln;
@@ -94,45 +92,23 @@ public sealed partial record CameraVisualSnapshot
 {
     private const double MaxViewport = 32768;
 
-    /// <summary>Where <paramref name="point"/> is on the screen of this frame's camera: the logical view the frame was
-    /// drawn with (no anti-aliasing jitter, no lens distortion). Give the rectangle the game's view really fills on
-    /// your surface (letterbox included); the snapshot's own aspect ratio and field of view are used for the lens.
+    /// <summary>Where <paramref name="point"/> appears in this frame's logical view, without jitter or lens distortion.
+    /// Use the rectangle the picture fills, offset past any bars. The snapshot supplies the lens for both directions.
     /// Since mod API 0.2.17.</summary>
     /// <param name="point">The world point.</param>
     /// <param name="viewportOrigin">The view rectangle's top-left corner in pixels.</param>
     /// <param name="viewportSize">Its width and height in pixels, each above 0 and at most 32768.</param>
-    /// <returns>Not within depth (behind the near plane or past the far plane): no pixel. Within depth: the pixel,
-    /// also when it lies outside the rectangle (<see cref="CameraProjection.OnScreen"/> false), unless it does not fit
-    /// a float.</returns>
+    /// <returns>A pixel for depths strictly past the near plane through the far plane, even outside the rectangle,
+    /// if it fits a float. <see cref="CameraProjection.OnScreen"/> includes all four geometric edges. Use
+    /// <see cref="PickRay"/> to test the returned pixel against the half-open view.</returns>
     /// <exception cref="ArgumentException">A value is not finite, the size is out of range, or the snapshot's lens or
     /// rotation is not one a frame can have.</exception>
     [AnyThread]
     public CameraProjection Project(WorldPosition point, Vector2 viewportOrigin, Vector2 viewportSize)
     {
         if (!CameraPose.Finite(point.X, point.Y, point.Z)) throw new ArgumentException("CameraVisualSnapshot.Project: the point is not finite", nameof(point));
-        if (!float.IsFinite(viewportOrigin.X) || !float.IsFinite(viewportOrigin.Y))
-            throw new ArgumentException("CameraVisualSnapshot.Project: the viewport origin is not finite", nameof(viewportOrigin));
-        if (!(viewportSize.X > 0 && viewportSize.X <= MaxViewport && viewportSize.Y > 0 && viewportSize.Y <= MaxViewport))
-            throw new ArgumentException("CameraVisualSnapshot.Project: each viewport size must be above 0 and at most 32768 pixels", nameof(viewportSize));
-        var fovRadians = FieldOfViewDegrees * Math.PI / 180;
-        if (!double.IsFinite(fovRadians) || fovRadians < 0.01 || fovRadians > Math.PI - 0.01)
-            throw new ArgumentException($"CameraVisualSnapshot.Project: the field of view {FieldOfViewDegrees} is not a frame's");
-        if (!float.IsFinite(AspectRatio) || AspectRatio < 0.05f || AspectRatio > 20f)
-            throw new ArgumentException($"CameraVisualSnapshot.Project: the aspect ratio {AspectRatio} is not a frame's");
-        if (!float.IsFinite(NearPlane) || !float.IsFinite(FarPlane) || !(NearPlane > 0) || !(FarPlane > NearPlane))
-            throw new ArgumentException($"CameraVisualSnapshot.Project: the planes {NearPlane}..{FarPlane} are not a frame's");
-        var q = Pose.Rotation;
-        double qx = q.X, qy = q.Y, qz = q.Z, qw = q.W;
-        var n2 = qx * qx + qy * qy + qz * qz + qw * qw;
-        if (!double.IsFinite(n2) || Math.Abs(n2 - 1) > 0.01)
-            throw new ArgumentException("CameraVisualSnapshot.Project: the snapshot's rotation is not a unit quaternion");
-        var n = Math.Sqrt(n2);
-        qx /= n;
-        qy /= n;
-        qz /= n;
-        qw /= n;
+        var (qx, qy, qz, qw, fovRadians) = ValidateView(viewportOrigin, viewportSize, nameof(Project));
         var c = Pose.Position;
-        if (!CameraPose.Finite(c.X, c.Y, c.Z)) throw new ArgumentException("CameraVisualSnapshot.Project: the snapshot's position is not finite");
         // into the camera's axes: rotate d by the conjugate (x right, y up, z forward)
         var (x, y, z) = Rotate(-qx, -qy, -qz, qw, point.X - c.X, point.Y - c.Y, point.Z - c.Z);
         if (!(z > NearPlane) || z > FarPlane) return new CameraProjection(false, false, null, Depth(z), Frame);
@@ -143,6 +119,72 @@ public sealed partial record CameraVisualSnapshot
             return new CameraProjection(true, false, null, Depth(z), Frame);
         var onScreen = px >= viewportOrigin.X && px <= viewportOrigin.X + (double)viewportSize.X && py >= viewportOrigin.Y && py <= viewportOrigin.Y + (double)viewportSize.Y;
         return new CameraProjection(true, onScreen, new Vector2((float)px, (float)py), Depth(z), Frame);
+    }
+
+    /// <summary>The world ray through a pixel of this frame's logical perspective view, the inverse of <see cref="Project"/>.
+    /// Uses the drawn pose, vertical field of view and lens aspect, without jitter or distortion (perspective only;
+    /// orthographic or zero-FOV lenses are not described). Pure math on any thread. The caller pairs the cursor with
+    /// this frame and checks freshness before using the ray.</summary>
+    /// <param name="pixel">Continuous surface pixels, X right and Y down. Add (0.5, 0.5) to integer pixel indices
+    /// for their centres. Pass a projected pixel or an already continuous cursor unchanged.</param>
+    /// <param name="viewportOrigin">Top-left of the rendered picture in the same pixels, excluding any bars.</param>
+    /// <param name="viewportSize">Picture width and height in pixels, each above 0 and at most 32768.</param>
+    /// <returns>A ray from the camera, or null outside the rectangle. Left and top are included, right and bottom
+    /// excluded. The visible interval along the ray is (NearMetres, FarMetres].</returns>
+    /// <exception cref="ArgumentException">A non-finite input, invalid size, pose or lens, even for a pixel outside
+    /// the view.</exception>
+    [AnyThread]
+    public CameraPickRay? PickRay(Vector2 pixel, Vector2 viewportOrigin, Vector2 viewportSize)
+    {
+        if (!float.IsFinite(pixel.X) || !float.IsFinite(pixel.Y))
+            throw new ArgumentException("CameraVisualSnapshot.PickRay: the pixel is not finite", nameof(pixel));
+        var (qx, qy, qz, qw, fovRadians) = ValidateView(viewportOrigin, viewportSize, nameof(PickRay));
+        if (!Inside(pixel.X, viewportOrigin.X, viewportSize.X) || !Inside(pixel.Y, viewportOrigin.Y, viewportSize.Y))
+            return null;
+
+        // Solve Project at z = 1. The length of that vector is metres along the ray per metre of forward depth.
+        double u = (double)pixel.X - viewportOrigin.X, v = (double)pixel.Y - viewportOrigin.Y;
+        var t = Math.Tan(fovRadians / 2);
+        var x = (2 * u / viewportSize.X - 1) * t * AspectRatio;
+        var y = (1 - 2 * v / viewportSize.Y) * t;
+        var length = Math.Sqrt(x * x + y * y + 1);
+        var (dx, dy, dz) = Rotate(qx, qy, qz, qw, x / length, y / length, 1 / length);
+        return new CameraPickRay(Pose.Position, new WorldPosition(dx, dy, dz),
+            NearPlane * length, FarPlane * length, Frame, SessionGeneration);
+    }
+
+    private static bool Inside(float pixel, float origin, float size)
+    {
+        if (pixel <= origin) return pixel == origin;
+        // Compare against the open edge before normalizing. Subtracting a negative origin from a pixel just
+        // below zero can round up to size, and subtracting a tiny positive origin can lose it altogether.
+        return origin < 0 ? pixel < (double)origin + size : (double)pixel - size < origin;
+    }
+
+    private (double Qx, double Qy, double Qz, double Qw, double FovRadians) ValidateView(
+        Vector2 viewportOrigin, Vector2 viewportSize, string method)
+    {
+        if (!float.IsFinite(viewportOrigin.X) || !float.IsFinite(viewportOrigin.Y))
+            throw new ArgumentException($"CameraVisualSnapshot.{method}: the viewport origin is not finite", nameof(viewportOrigin));
+        if (!(viewportSize.X > 0 && viewportSize.X <= MaxViewport && viewportSize.Y > 0 && viewportSize.Y <= MaxViewport))
+            throw new ArgumentException($"CameraVisualSnapshot.{method}: each viewport size must be above 0 and at most 32768 pixels", nameof(viewportSize));
+        var fovRadians = FieldOfViewDegrees * Math.PI / 180;
+        if (!double.IsFinite(fovRadians) || fovRadians < 0.01 || fovRadians > Math.PI - 0.01)
+            throw new ArgumentException($"CameraVisualSnapshot.{method}: the field of view {FieldOfViewDegrees} is not a frame's");
+        if (!float.IsFinite(AspectRatio) || AspectRatio < 0.05f || AspectRatio > 20f)
+            throw new ArgumentException($"CameraVisualSnapshot.{method}: the aspect ratio {AspectRatio} is not a frame's");
+        if (!float.IsFinite(NearPlane) || !float.IsFinite(FarPlane) || !(NearPlane > 0) || !(FarPlane > NearPlane))
+            throw new ArgumentException($"CameraVisualSnapshot.{method}: the planes {NearPlane}..{FarPlane} are not a frame's");
+        if (Pose is null) throw new ArgumentException($"CameraVisualSnapshot.{method}: the snapshot has no pose");
+        var q = Pose.Rotation;
+        double qx = q.X, qy = q.Y, qz = q.Z, qw = q.W;
+        var n2 = qx * qx + qy * qy + qz * qz + qw * qw;
+        if (!double.IsFinite(n2) || Math.Abs(n2 - 1) > 0.01)
+            throw new ArgumentException($"CameraVisualSnapshot.{method}: the snapshot's rotation is not a unit quaternion");
+        var n = Math.Sqrt(n2);
+        var c = Pose.Position;
+        if (!CameraPose.Finite(c.X, c.Y, c.Z)) throw new ArgumentException($"CameraVisualSnapshot.{method}: the snapshot's position is not finite");
+        return (qx / n, qy / n, qz / n, qw / n, fovRadians);
     }
 
     // Metres as a float that stays finite for any finite point (a depth past float's range reads as its largest value).

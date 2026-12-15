@@ -336,12 +336,41 @@ public sealed partial record CameraVisualSnapshot(CameraPose Pose, float FieldOf
     ulong TargetSampleStep, uint SessionGeneration, TimeSpan Age);
 
 /// <summary>A world point on the screen.</summary>
-/// <param name="WithinDepth">Between the near and the far plane.</param>
-/// <param name="OnScreen">Inside the viewport.</param>
+/// <param name="WithinDepth">Past the near plane and at or before the far plane.</param>
+/// <param name="OnScreen">Inside the viewport including all four edges, before pixel rounding.</param>
 /// <param name="Pixel">Where; null when it is not within depth or the number does not fit a pixel.</param>
 /// <param name="DepthMetres">Metres in front of the camera (negative: behind it).</param>
 /// <param name="Frame">The snapshot's frame.</param>
 public sealed record CameraProjection(bool WithinDepth, bool OnScreen, Vector2? Pixel, float DepthMetres, ulong Frame);
+
+/// <summary>A ray from a perspective camera through a pixel of the rendered frame. It contains no world query or hit.</summary>
+/// <param name="Origin">The camera's position in world metres.</param>
+/// <param name="Direction">Unit offset in world axes per metre along the ray, kept in double precision.</param>
+/// <param name="NearMetres">Distance from the origin along the ray to the near plane, exclusive.</param>
+/// <param name="FarMetres">Distance from the origin along the ray to the far plane, inclusive.</param>
+/// <param name="Frame">The visual snapshot's frame number.</param>
+/// <param name="SessionGeneration">The snapshot's client world session.</param>
+public sealed record CameraPickRay(WorldPosition Origin, WorldPosition Direction, double NearMetres, double FarMetres,
+    ulong Frame, uint SessionGeneration)
+{
+    /// <summary>The world point <paramref name="metres"/> along the ray from the camera, without clipping.</summary>
+    /// <param name="metres">Distance along the ray from <see cref="Origin"/> in metres; may be negative or outside
+    /// (<see cref="NearMetres"/>, <see cref="FarMetres"/>].</param>
+    /// <returns>The world position <c>Origin + metres * Direction</c>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="metres"/>, the ray, or the resulting point is not finite.</exception>
+    [AnyThread]
+    public WorldPosition At(double metres)
+    {
+        if (!double.IsFinite(metres))
+            throw new ArgumentException("CameraPickRay.At: the distance is not finite", nameof(metres));
+        if (!CameraPose.Finite(Origin.X, Origin.Y, Origin.Z) || !CameraPose.Finite(Direction.X, Direction.Y, Direction.Z))
+            throw new ArgumentException("CameraPickRay.At: the ray is not finite");
+        var point = new WorldPosition(Origin.X + Direction.X * metres, Origin.Y + Direction.Y * metres, Origin.Z + Direction.Z * metres);
+        if (!CameraPose.Finite(point.X, point.Y, point.Z))
+            throw new ArgumentException("CameraPickRay.At: the point is not finite", nameof(metres));
+        return point;
+    }
+}
 
 /// <summary>The answer of <see cref="Camera.GetVisual"/>. Not Ok: there is no frame to give
 /// (<see cref="CameraReason.NoCameraFrame"/>, <see cref="CameraReason.SnapshotBusy"/>, <see cref="CameraReason.SnapshotStale"/>).</summary>

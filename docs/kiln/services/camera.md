@@ -61,13 +61,127 @@ stopped, or the game's view is one v1 does not describe: a scaled camera, a lens
 rotation that is not a unit quaternion). `TargetSampleStep` names the client step whose positions the frame's camera
 was built from. `Render.Camera` stays what it was: the player's input camera, which is not the same thing.
 
-`CameraVisualSnapshot.Project(point, viewportOrigin, viewportSize)` puts a world point on that frame's screen with the
-snapshot's own lens: give the rectangle the game's view fills on your surface (letterbox included). A point behind the
-near plane or past the far plane has no pixel; a point within depth keeps its pixel when it is off the rectangle
-(`OnScreen` false), unless the number does not fit a float. `CameraPose.LookAt(position, target, up)` builds the
-orientation whose +Z looks at `target` with `up` corrected to be square to it; a target closer than 0.0001 m or an up
-along the view direction is an `ArgumentException` (no roll is guessed). Both are pure helpers: no capability, no
-thread. Since mod API 0.2.17.
+`CameraVisualSnapshot.Project(point, viewportOrigin, viewportSize)` puts a world point on that frame's screen.
+The point must be strictly beyond the near plane and at or before the far plane. Within that depth range it keeps
+its pixel even outside the rectangle, unless the coordinates overflow a float. `OnScreen` includes all four
+geometric edges before rounding the returned `Vector2`. `CameraPose.LookAt(position, target, up)` builds an
+orientation whose +Z looks at `target`, with `up` corrected to be square to it. A target closer than 0.0001 m or
+an up vector along the view throws `ArgumentException`. Both helpers are pure and available since mod API 0.2.17.
+
+### Pick a pixel in the rendered view
+
+`CameraVisualSnapshot.PickRay(pixel, viewportOrigin, viewportSize)` returns a `CameraPickRay?` through the
+cursor. For a top-down building view, use the snapshot of the frame that showed the local override. The player's
+aim and the 2D map can point elsewhere. Like `Project`, this works on copied values on any thread, even offline.
+It never reads or moves a live camera, changes aim, loads terrain, performs a query or grants edit access.
+
+- Supply all three `Vector2` values in the same surface pixels, X right and Y down. Use the top-left corner and
+  size of the **picture**, excluding bars. For a 1920 × 800 picture centred on a 1920 × 1080 surface, pass
+  `(0, 140)` and `(1920, 800)`. `RenderFrameEvent.Width`/`Height` and `UiDraw.Pointer` are already in overlay
+  surface pixels: do not multiply them by `RenderFrameEvent.Scale`. Convert logical UI coordinates into surface
+  pixels once, including any offset. Add `(0.5, 0.5)` to integer pixel indices for their centres. Pass continuous
+  cursor coordinates and `Project` pixels unchanged.
+- The view starts at its left and top edges and stops just before its right and bottom edges. A pixel outside
+  returns `null`, including a point rounded onto the right or bottom edge by `Project`. Never clamp a bar click.
+- Both helpers describe **perspective** frames only (no orthographic projection; use the map canvas API for the
+  2D map) and use the snapshot's vertical field of view in degrees and its own width-to-height ratio, even
+  when the picture is stretched. Camera axes are +X right, +Y up and +Z forward. The lens is unjittered.
+  Non-finite coordinates, size components outside `(0, 32768]`, or an invalid pose or lens (including zero or
+  negative field of view) throw `ArgumentException` even for an outside pixel. Both require a finite position,
+  rotation length squared within 0.01 of 1 (normalized before use), vertical angle in `[0.01, π − 0.01]` radians,
+  aspect in `[0.05, 20]` and finite planes with `0 < NearPlane < FarPlane`.
+- `Origin` is the eye in world metres. `Direction` is a unit offset stored as a double-precision `WorldPosition`.
+  `ray.At(d)` computes `Origin + d × Direction` without clipping. The visible interval is
+  `ray.NearMetres < d && d <= ray.FarMetres`. Each plane's forward depth is divided by the forward component
+  of the unit ray, so both distances grow toward the corners. `Project` reports forward depth in `DepthMetres`.
+
+### Hand a building preview to the server tick
+
+Sample the cursor and actual picture rectangle together in the render callback. Read the visual snapshot on
+both sides of that sample and discard it if the camera frame or world changed. Overlay frame counts and
+`TargetSampleStep` have separate clocks. Compare `Frame` only with a camera frame in the same `SessionGeneration`.
+`Age` is fixed at read time. A cached snapshot keeps producing the same ray after a resize or disconnect.
+
+This Shaper-style example previews the first 64 metres past the near plane in a **hosted** world, in realm 0.
+Use `Camera`, `Client` and `Queries` in `KilnServices`. Supply a synchronous `readCursor` and a thread-safe
+`stillCurrent` that checks a request number. Invalidate it on a newer request, cursor or viewport change,
+camera movement or lens change, world or session change, loss of camera ownership or focus, menu entry and mode
+exit. Clear the old preview at invalidation, and drop replies whenever `Current()` is false so an older reply
+never clears a newer preview. `report(hit, reason)` receives `(position, null)` for a visible voxel hit,
+`(null, null)` for a clear segment, and `(null, reason)` when terrain is unknown (`NotLoaded`, `BudgetExceeded`,
+or unavailable queries). Only copy values across threads.
+
+```csharp
+static void QueuePreview(ModContext context,
+    Func<(Vector2 Pixel, Vector2 Origin, Vector2 Size)> readCursor,
+    Func<bool> stillCurrent, Action<WorldPosition?, string?> report)
+{
+    static CameraVisualSnapshot? ReadView()
+    {
+        try { return Camera.GetVisual() is { Ok: true } result ? result.Snapshot : null; }
+        catch (KilnUnavailableException) { return null; }
+    }
+
+    if (!Client.IsHosting || ReadView() is not { } view) return;
+    var server = Client.ServerWorldSession;
+    if (server == 0) return;
+    var (pixel, origin, size) = readCursor();
+    if (!float.IsFinite(pixel.X) || !float.IsFinite(pixel.Y) ||
+        !float.IsFinite(origin.X) || !float.IsFinite(origin.Y) ||
+        !(size.X > 0 && size.X <= 32768 && size.Y > 0 && size.Y <= 32768))
+        return; // minimized or resizing window; avoid throwing in a render callback
+    if (view.PickRay(pixel, origin, size) is not { } ray) return;
+
+    bool Current() => stillCurrent() && Client.IsHosting &&
+        Client.ServerWorldSession == server &&
+        Client.ClientWorldSession == ray.SessionGeneration &&
+        ReadView() is { } now && now.SessionGeneration == ray.SessionGeneration &&
+        now.Frame == ray.Frame;
+
+    if (!Current()) return; // a new frame during sampling invalidates this cursor
+    context.Scheduler.Post(() =>
+    {
+        if (!Current()) return;
+        var end = Math.Min(ray.FarMetres, ray.NearMetres + 64);
+        VoxelRayResult result;
+        try { result = Queries.RaycastVoxels(ray.At(ray.NearMetres), ray.At(end)); }
+        catch (KilnUnavailableException)
+        {
+            Client.Post(() => { if (Current()) report(null, "Unavailable"); });
+            return;
+        }
+        catch (ArgumentException)
+        {
+            Client.Post(() => { if (Current()) report(null, null); }); // endpoints coincided at game precision
+            return;
+        }
+        if (!result.Ok)
+        {
+            var reason = result.Reason ?? "Unavailable";
+            Client.Post(() => { if (Current()) report(null, reason); });
+            return;
+        }
+        WorldPosition? hit = result.Hit is { } h && h.Distance > 0 &&
+            view.Project(h.Position, origin, size).WithinDepth ? h.Position : null;
+        Client.Post(() => { if (Current()) report(hit, null); });
+    });
+}
+```
+
+Here the start is on the near plane, so a hit at distance zero is excluded. This strict example drops a reply
+even if just one camera frame elapsed. Resample for a new preview. In a continuous preview where rendering runs
+faster than the server tick, keep same-frame cursor/snapshot pairing when sampling, coalesce requests, and accept
+a reply after confirming the same camera pose, lens, cursor, viewport, world sessions and selection against a
+fresh sample. The [voxel query](queries.md) runs between server steps and sees terrain and building voxels.
+Respect its shared budget and `Queries.MaxRayLength` per segment; for multi-segment overhead picks (such as from
+300 m up), step each segment slightly below `Queries.MaxRayLength` (for example 250 m) so float narrowing at
+multi-kilometre coordinates cannot round a 256 m segment over the limit. A failed query, including `NotLoaded`,
+leaves the result unknown. Only a successful query with no hit proves that segment clear.
+
+A joined client sends a request to the server mod through its own channel. Bind it to the connected player
+and current server world, validate the segment and permissions on the server, and match replies to pending
+requests on the client. Client and server session counters are independent. Recheck reach from the character,
+protection and the entire edit on the server before any write. A visible surface only supplies a preview.
 
 ## The local visual camera: SetLocal
 
