@@ -565,7 +565,10 @@ pauses or unloads; your click functions stop then too.
 ## Canvases and the minimap (1.27)
 
 A canvas is a drawing panel your mod owns. You place it, then hand EMF a list of shapes, and EMF draws it over the HUD
-every frame. These functions are for the game your mod runs in (the client); on a dedicated server they do nothing.
+every frame. These functions are for the game your mod runs in (the client); on a dedicated server they do nothing. On Kiln
+(not released yet, not seen in a game yet) the game draws `"map"` and Kiln.Ui draws the rest: see
+[Canvases](emf.md#canvases-the-minimap-mod) for what differs (a text that does not fit whole inside the canvas is not drawn,
+`"markers"` shows only the markers made with `emf.marker`).
 Details: [reference.md](https://github.com/matenm/emf-enshrouded/blob/v0.6.23/docs/modding/reference.md), "v35". The sample minimap in `mods/minimap/` is the full example.
 
 | Function | What |
