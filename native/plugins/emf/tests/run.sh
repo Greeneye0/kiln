@@ -251,6 +251,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/canvas_host_test.cpp" "$here/../src/canvas_host.cpp" "$here/../src/canvas_model.cpp" -o "$out/canvas_host_test"
 "$out/canvas_host_test"
+# the same under TSan (canvases set, drawn, read, stepped and ended from several threads at once)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/canvas_host_test.cpp" "$here/../src/canvas_host.cpp" "$here/../src/canvas_model.cpp" -o "$out/canvas_host_test_tsan"
+if command -v setarch >/dev/null; then setarch "$(uname -m)" -R "$out/canvas_host_test_tsan"; else "$out/canvas_host_test_tsan"; fi
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -DKEMF_NET_CLIENT_TEST \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" -I"$here/../../../services/players" \
     "$here/net_test.cpp" "$here/../src/api_net.cpp" "$here/../src/api_net_client.cpp" \

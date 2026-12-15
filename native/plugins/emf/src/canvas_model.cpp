@@ -52,6 +52,19 @@ int used(uint8_t kind) {
     }
 }
 
+// At most kTextMax bytes of a text, never ending inside a UTF-8 character.
+size_t text_cut(const char* text) {
+    size_t n = strnlen(text, kTextMax + 1);
+    if (n <= kTextMax) return n;
+    n = kTextMax;
+    size_t lead = n;  // the last character's first byte
+    while (lead > 0 && n - lead < 3 && (static_cast<uint8_t>(text[lead - 1]) & 0xC0) == 0x80) --lead;
+    if (lead == 0) return n;
+    const uint8_t b = static_cast<uint8_t>(text[lead - 1]);
+    const size_t length = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+    return lead - 1 + length > n ? lead - 1 : n;
+}
+
 bool cmd_same(const CanvasCmd& a, const CanvasCmd& b) {
     return a.kind == b.kind && a.rgba == b.rgba && a.image == b.image && std::memcmp(a.a, b.a, sizeof a.a) == 0 && a.s == b.s;
 }
@@ -109,6 +122,8 @@ CanvasStore::SetResult CanvasStore::set(const std::string& owner, const char* id
     Canvas n;
     n.owner = owner;
     n.id = id;
+    n.serial = next_serial_++;
+    if (!next_serial_) next_serial_ = 1;
     n.spec = spec;
     canvases_.push_back(std::move(n));
     publish();
@@ -127,8 +142,8 @@ bool CanvasStore::draw(const std::string& owner, const char* id, const EmfCanvas
         c.kind = cmds[i].kind;
         c.rgba = cmds[i].rgba;
         c.image = c.kind == EMF_CANVAS_IMAGE ? cmds[i].image : 0;
-        std::memcpy(c.a, cmds[i].a, sizeof c.a);
-        if (cmds[i].s && c.kind == EMF_CANVAS_TEXT) c.s.assign(cmds[i].s, strnlen(cmds[i].s, kTextMax));
+        std::copy_n(cmds[i].a, used(c.kind), c.a);  // the rest is not the command's (a C mod may leave it unset)
+        if (c.kind == EMF_CANVAS_TEXT) c.s.assign(cmds[i].s, text_cut(cmds[i].s));
         list.push_back(std::move(c));
     }
     // one MAP, one FOG and one MARKERS per list (the last of each): each is a full drawing of the map or the fog
@@ -151,7 +166,7 @@ bool CanvasStore::draw(const std::string& owner, const char* id, const EmfCanvas
     const bool same = it->cmds.size() == list.size() &&
                       std::equal(list.begin(), list.end(), it->cmds.begin(), [](const CanvasCmd& a, const CanvasCmd& b) { return cmd_same(a, b); });
     if (same) return true;  // the same list again changes nothing
-    it->cmds = std::move(list);
+    it->cmds = CmdList(std::move(list));
     publish();
     return true;
 }
@@ -169,6 +184,11 @@ size_t CanvasStore::clear() {
     canvases_.clear();
     if (n) publish();
     return n;
+}
+
+void CanvasStore::touch() {
+    std::lock_guard<std::mutex> lock(m_);
+    if (!canvases_.empty()) generation_.fetch_add(1, std::memory_order_release);
 }
 
 std::shared_ptr<const std::vector<Canvas>> CanvasStore::view() const {
@@ -284,6 +304,24 @@ void put(Item& i, std::initializer_list<float> v) {
     for (float f : v) i.a[n++] = f;
 }
 
+// A run of fog in a round canvas, cut at the circle: whole where it is inside, else strips, each as wide as the circle is at the
+// strip's narrower end. Rectangles and not triangles: the drawer smooths the edges of a triangle, and see-through triangles
+// side by side would show every seam.
+template <typename Emit>
+void round_fog(const FogCell& f, float cx, float cy, float r, Emit&& emit) {
+    const auto half = [r](float dy) { return std::fabs(dy) < r ? std::sqrt(r * r - dy * dy) : 0.0f; };
+    const auto narrow = [&](float y1, float y2) { return half(std::max(std::fabs(y1 - cy), std::fabs(y2 - cy))); };
+    const float bottom = f.y + f.h, right = f.x + f.w, whole = narrow(f.y, bottom);
+    if (f.x >= cx - whole && right <= cx + whole) return emit(f);
+    const float step = std::max(1.0f, r / 180.0f);
+    for (float y = f.y; y < bottom;) {
+        const float next = std::min(y + step, bottom);
+        const float w = narrow(y, next), x1 = std::max(f.x, cx - w), x2 = std::min(right, cx + w);
+        if (x2 > x1) emit(FogCell{x1, y, x2 - x1, next - y, f.alpha});
+        y = next;
+    }
+}
+
 // EMF's draw_canvas_markers in canvas units (a dot's size follows the canvas: 7 of 220 units of height; the edge is 1.5)
 void expand_markers(const std::vector<MiniMarker>& markers, const EmfCanvas& spec, const float a[10], bool circle,
                     std::vector<Item>* out) {
@@ -298,6 +336,7 @@ void expand_markers(const std::vector<MiniMarker>& markers, const EmfCanvas& spe
         const float dx = px - cx, dy = py - cy;
         if (circle ? dx * dx + dy * dy > radius * radius : (px < 0 || py < 0 || px > spec.w || py > spec.h)) continue;
         const uint32_t fill = m.rgba ? m.rgba : kAccentRgba;
+        const size_t first = out->size();
         if (m.shape == EMF_MARKER_SQUARE) {
             Item f = item(ItemKind::RectFill, fill);
             put(f, {px - s, py - s, 2 * s, 2 * s, 0});
@@ -325,6 +364,9 @@ void expand_markers(const std::vector<MiniMarker>& markers, const EmfCanvas& spe
                 out->push_back(e);
             }
         }
+        // no dot reaches past 1.5 times its size and its edge
+        if (circle && std::sqrt(dx * dx + dy * dy) + 1.5f * s + kEdgeWidth > radius)
+            for (size_t i = first; i < out->size(); ++i) (*out)[i].round = true;
     }
 }
 
@@ -332,6 +374,7 @@ void expand_markers(const std::vector<MiniMarker>& markers, const EmfCanvas& spe
 
 Resolved resolve_canvas(const Canvas& c, const Sources& src) {
     Resolved r;
+    if (c.spec.hidden) return r;
     const bool circle = c.spec.shape == EMF_CANVAS_CIRCLE;
     const float rect[4] = {0, 0, c.spec.w, c.spec.h};
     const float centre_x = c.spec.w * 0.5f, centre_y = c.spec.h * 0.5f, radius = std::min(c.spec.w, c.spec.h) * 0.5f;
@@ -390,10 +433,6 @@ Resolved resolve_canvas(const Canvas& c, const Sources& src) {
                 // draw, not thousands of cells (the picture is the same)
                 std::vector<FogCell> kept;
                 for (const FogCell& f : fog_cells(rect, c.spec.w, a[0], a[1], a[2], src.fog)) {
-                    if (circle) {
-                        const float dx = f.x + f.w * 0.5f - centre_x, dy = f.y + f.h * 0.5f - centre_y;
-                        if (dx * dx + dy * dy > (radius + f.w) * (radius + f.w)) continue;
-                    }
                     if (!kept.empty()) {
                         FogCell& last = kept.back();
                         if (last.y == f.y && last.h == f.h && last.alpha == f.alpha && std::fabs(last.x + last.w - f.x) < 0.01f) {
@@ -403,12 +442,16 @@ Resolved resolve_canvas(const Canvas& c, const Sources& src) {
                     }
                     kept.push_back(f);
                 }
-                for (const FogCell& f : kept) {
+                const auto emit = [&](const FogCell& f) {
                     const uint32_t alpha = static_cast<uint32_t>((m.rgba & 0xff) * f.alpha);
+                    if (!alpha) return;
                     Item i = item(ItemKind::RectFill, (m.rgba & 0xffffff00u) | alpha);
                     put(i, {f.x, f.y, f.w, f.h, 0});
                     r.items.push_back(i);
-                }
+                };
+                for (const FogCell& f : kept)
+                    if (circle) round_fog(f, centre_x, centre_y, radius, emit);
+                    else emit(f);
                 break;
             }
             case EMF_CANVAS_MARKERS:

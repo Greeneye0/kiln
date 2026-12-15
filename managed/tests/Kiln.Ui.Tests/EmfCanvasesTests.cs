@@ -3,6 +3,7 @@
 // corner and the cut of every shape at it, the items from the first one drawn (the map under or not), the picture's texture
 // coordinates after a cut, the tick's reading and subscribing (nothing while no canvas exists), the play-HUD-only rule, and the
 // native table's marshalling. No game: a fake service, a recording target, and a fake native table of function pointers.
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -21,8 +22,26 @@ internal sealed class RecordingTarget : IEmfCanvasTarget
     public readonly List<(string Text, float X, float Y, Color Color, float Size)> Texts = [];
     public float TextWidth = 10, TextHeight = 8;
 
+    /// <summary>When set, a text is as wide as its longest line has characters times this, and TextHeight high a line.</summary>
+    public float CharWidth;
+
+    /// <summary>Work done in every call, in Stopwatch ticks (a slow drawing).</summary>
+    public long Cost;
+
+    /// <summary>Runs in every rectangle (a clock that goes on, a frame that waits).</summary>
+    public Action? OnRect;
+
+    private void Spend()
+    {
+        OnRect?.Invoke();
+        if (Cost == 0) return;
+        var end = Stopwatch.GetTimestamp() + Cost;
+        while (Stopwatch.GetTimestamp() < end) { }
+    }
+
     public void FillRect(float x0, float y0, float x1, float y1, Color color)
     {
+        Spend();
         Rects.Add((x0, y0, x1, y1, color));
         Calls.Add("rect");
     }
@@ -45,7 +64,12 @@ internal sealed class RecordingTarget : IEmfCanvasTarget
         Calls.Add("text");
     }
 
-    public (float Width, float Height) MeasureText(string text, float size) => (TextWidth, TextHeight);
+    public (float Width, float Height) MeasureText(string text, float size)
+    {
+        if (CharWidth == 0) return (TextWidth, TextHeight);
+        var lines = text.Split('\n');
+        return (lines.Max(l => l.Length) * CharWidth, lines.Length * TextHeight);
+    }
 
     public void Quad(ulong image, ReadOnlySpan<Vector2> corners, ReadOnlySpan<Vector2> uv, Color tint)
     {
@@ -54,6 +78,7 @@ internal sealed class RecordingTarget : IEmfCanvasTarget
     }
 }
 
+[Collection(UiSerial.Name)]  // the painter's working space is one for all
 public sealed class EmfCanvasPainterTests
 {
     private static EmfCanvasHead Head(int first, int count, int afterMap = 0, bool map = false, bool hidden = false, byte corner = 0,
@@ -67,14 +92,14 @@ public sealed class EmfCanvasPainterTests
     private static RecordingTarget Paint(EmfCanvasHead[] heads, EmfCanvasItem[] items, float w = 1920, float h = 1080, bool mapReady = false)
     {
         var t = new RecordingTarget();
-        EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot(heads, items), w, h, mapReady);
+        EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot(heads, items), w, h, new FakeCanvasService { Map = mapReady });
         return t;
     }
 
     private static RecordingTarget One(EmfCanvasItem item, float w = 1920, float h = 1080, float x = 10, float y = 20, float cw = 200, float ch = 100)
     {
         var t = new RecordingTarget();
-        EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot([Head(0, 1, x: x, y: y, w: cw, h: ch)], [item]), w, h, false);
+        EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot([Head(0, 1, x: x, y: y, w: cw, h: ch)], [item]), w, h, null);
         return t;
     }
 
@@ -127,6 +152,45 @@ public sealed class EmfCanvasPainterTests
         Assert.Equal(4, frame.Rects.Count);
         Assert.Equal((10f, 20f, 210f, 22f, Color.White), frame.Rects[0]);
         Assert.All(frame.Rects, r => Assert.True(r.X0 >= 10 && r.Y0 >= 20 && r.X1 <= 210 && r.Y1 <= 120));
+    }
+
+    [Fact]
+    public void A_border_as_wide_as_its_rectangle_is_one_rectangle_drawn_once()
+    {
+        // see-through bands on top of each other would show
+        foreach (var (w, h, line) in new[] { (100f, 3f, 4f), (3f, 60f, 4f), (4f, 4f, 4f), (0f, 50f, 2f) })
+        {
+            var t = One(Item(EmfCanvasNative.RectLine, 0xFF000080, 50, 20, w, h, a4: line));
+            Assert.Equal([(60 - line / 2, 40 - line / 2, 60 + w + line / 2, 40 + h + line / 2, new Color(255, 0, 0, 0x80))], t.Rects);
+        }
+    }
+
+    [Fact]
+    public void A_text_over_the_edge_keeps_the_characters_that_are_inside()
+    {
+        static RecordingTarget Text(string text, float x, float y)
+        {
+            var t = new RecordingTarget { CharWidth = 10, TextHeight = 8 };
+            EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot([Head(0, 1)], [Item(EmfCanvasNative.TextKind, 0xFFFFFFFF, x, y, 15, text: text)]), 1920, 1080, null);
+            return t;
+        }
+        // the canvas is x 10..210, y 20..120 on the screen; ten characters of 10 px
+        static (string, float, float)[] Drawn(RecordingTarget t) => [.. t.Texts.Where(d => d.Color == Color.White).Select(d => (d.Text, d.X, d.Y))];
+        Assert.Equal([("0123456789", 110f, 70f)], Drawn(Text("0123456789", 100, 50)));
+        Assert.Equal([("56789", 35f, 70f)], Drawn(Text("0123456789", 0, 50)));      // from x = -40: the first five are outside
+        Assert.Equal([("01234", 185f, 70f)], Drawn(Text("0123456789", 200, 50)));   // to x = 260
+        Assert.Equal([("6789", 35f, 70f)], Drawn(Text("0123456789", -5, 50)));      // from x = -45: half of the sixth is outside, it goes whole
+        var middle = new string('x', 60);
+        Assert.Equal([(middle[..20], 110f, 70f)], Drawn(Text(middle, 100, 50)));    // too long on both sides: what fits in 200 px
+        Assert.Empty(Text("0123456789", -100, 50).Calls);
+        // a character of two UTF-16 units is kept or left out whole
+        Assert.All(Drawn(Text(string.Concat(Enumerable.Repeat("\U0001F600", 5)), 3, 50)), d => Assert.False(char.IsLowSurrogate(d.Item1[0])));
+        // a line that is above or below the canvas goes, the others stay where they are
+        Assert.Equal([("bb", 20f, 24f)], Drawn(Text("aaaa\nbb", 20, 0)));
+        Assert.Empty(Text("N", 100, 0).Calls);  // one line, half above: no part of its height can be cut
+        // no shadow outside the canvas: at the bottom edge the text has none
+        Assert.Single(Text("N", 100, 96).Texts);
+        Assert.Equal(2, Text("N", 100, 95).Texts.Count);
     }
 
     [Fact]
@@ -193,9 +257,9 @@ public sealed class EmfCanvasPainterTests
         Assert.Equal(2, t.Texts.Count);
         Assert.Equal(("N", 111f, 32f, new Color(0, 0, 0, 96), 15f), t.Texts[0]);  // 0x80 * 3 / 4
         Assert.Equal(("N", 110f, 31f, new Color(0xFF, 0xE0, 0x8A, 0x80), 15f), t.Texts[1]);
-        // a text that does not fit inside the canvas cannot be cut: it is left out
+        // a character wider than the canvas cannot be cut: it is left out
         var wide = new RecordingTarget { TextWidth = 400 };
-        EmfCanvasPainter.Draw(wide, new EmfCanvasSnapshot([Head(0, 1)], [Item(EmfCanvasNative.TextKind, 0xFFFFFFFF, 100, 50, 15, text: "wide")]), 1920, 1080, false);
+        EmfCanvasPainter.Draw(wide, new EmfCanvasSnapshot([Head(0, 1)], [Item(EmfCanvasNative.TextKind, 0xFFFFFFFF, 100, 50, 15, text: "W")]), 1920, 1080, null);
         Assert.Empty(wide.Texts);
         Assert.Empty(One(Item(EmfCanvasNative.TextKind, 0xFFFFFFFF, 100, 50, 15, text: null)).Calls);
         // the size follows the display
@@ -270,6 +334,57 @@ public sealed class EmfCanvasPainterTests
     }
 
     [Fact]
+    public void A_shape_marked_round_is_cut_at_the_circle_and_the_others_at_the_rectangle()
+    {
+        // a round canvas of 200 x 200 at (10, 20): the circle is at (110, 120), 100 px wide from its middle
+        static RecordingTarget Round(EmfCanvasItem item)
+        {
+            var t = new RecordingTarget();
+            EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot([Head(0, 1, w: 200, h: 200) with { Shape = 1 }], [item with { Round = true }]), 1920, 1080, null);
+            return t;
+        }
+        static double Reach(RecordingTarget t) => t.Polygons.SelectMany(p => p).Max(p => Math.Sqrt((p.X - 110) * (p.X - 110) + (p.Y - 120) * (p.Y - 120)));
+        // a dot 95 units right of the middle, 7 wide: cut at the circle; the same one unmarked is whole
+        var dot = Item(EmfCanvasNative.CircleFill, 0xFF0000FF, 195, 100, 7);
+        Assert.Equal(["circle 205 120 7"], One(dot, cw: 220, ch: 200).Calls);
+        var cut = Round(dot);
+        Assert.Equal(["polygon"], cut.Calls);
+        Assert.InRange(Reach(cut), 99, 100.01);
+        Assert.True(Area(cut.Polygons[0]) > 60);  // clockwise, and the bigger part of the dot's 154
+        // its edge, a square and its border, a triangle, a line
+        foreach (var item in new[]
+                 {
+                     Item(EmfCanvasNative.CircleLine, 0x000000B4, 195, 100, 7, 1.5f), Item(EmfCanvasNative.RectFill, 0xFFFFFFFF, 188, 93, 14, 14),
+                     Item(EmfCanvasNative.RectLine, 0xFFFFFFFF, 188, 93, 14, 14, 1.5f), Item(EmfCanvasNative.Tri, 0xFFFFFFFF, 195, 91, 202, 100, 195, 109),
+                     Item(EmfCanvasNative.LineKind, 0xFFFFFFFF, 195, 91, 202, 100, 1.5f),
+                 })
+        {
+            var t = Round(item);
+            Assert.NotEmpty(t.Polygons);
+            Assert.True(Reach(t) <= 100.01);
+            Assert.All(t.Rects, r => Assert.True(Math.Sqrt(Math.Pow(r.X1 - 110, 2) + Math.Pow(Math.Max(Math.Abs(r.Y0 - 120), Math.Abs(r.Y1 - 120)), 2)) <= 100));
+        }
+        // wholly inside: as it is. Wholly outside, in the corner of the rectangle: nothing
+        Assert.Equal(["circle 110 120 7"], Round(Item(EmfCanvasNative.CircleFill, 0xFFFFFFFF, 100, 100, 7)).Calls);
+        Assert.Single(Round(Item(EmfCanvasNative.RectFill, 0xFFFFFFFF, 90, 90, 10, 10)).Rects);
+        Assert.Empty(Round(Item(EmfCanvasNative.CircleFill, 0xFFFFFFFF, 10, 10, 7)).Calls);
+        // a picture keeps its texture where the cut is
+        var picture = Round(Item(EmfCanvasNative.ImageKind, 0xFFFFFFFF, 180, 80, 40, 40, 0, 0, 1, 1, image: 3));
+        Assert.True(picture.Quads.Count > 2);
+        Assert.All(picture.Quads, q => Assert.All(q.Corners.Zip(q.Uv), c => Assert.Equal((c.First.X - 190) / 40, c.Second.X, 3)));
+    }
+
+    [Fact]
+    public void Each_canvas_asks_for_its_own_map()
+    {
+        EmfCanvasItem[] items = [Item(EmfCanvasNative.RectFill, 0x000000FF, 0, 0, 200, 100), Item(EmfCanvasNative.RectFill, 0xFF0000FF, 0, 0, 200, 100)];
+        var t = new RecordingTarget();
+        EmfCanvasPainter.Draw(t, new EmfCanvasSnapshot([Head(0, 1, afterMap: 1, map: true) with { Canvas = 7 }, Head(1, 1, afterMap: 1, map: true) with { Canvas = 8 }], items),
+            1920, 1080, new FakeCanvasService { Maps = [7] });
+        Assert.Equal([new Color(255, 0, 0)], t.Rects.Select(r => r.Color));  // 7's map is there and covers its background; 8's is not
+    }
+
+    [Fact]
     public void Hidden_canvases_and_each_canvas_s_own_items_are_kept_apart()
     {
         EmfCanvasItem[] items =
@@ -294,10 +409,16 @@ internal sealed class FakeCanvasService : IEmfCanvasService
     public EmfCanvasSnapshot Snapshot = new([], []);
     public int Reads;
     public bool Fail, Map;
+    public readonly List<EmfCanvasSnapshot> Returned = [];
+
+    public void Return(EmfCanvasSnapshot old) => Returned.Add(old);
 
     public uint Generation => Gen;
 
-    public bool MapReady => Map;
+    /// <summary>The canvases whose map the game draws; null: <see cref="Map"/> for all.</summary>
+    public HashSet<uint>? Maps;
+
+    public bool MapReady(uint canvas) => Maps?.Contains(canvas) ?? Map;
 
     public bool TryRead(out uint generation, out EmfCanvasSnapshot? snapshot)
     {
@@ -326,6 +447,7 @@ public sealed class EmfCanvasesTests : IDisposable
     {
         EmfCanvases.ResetForTests();
         EmfCanvases.Finder = () => _svc;
+        EmfCanvases.DrawingEnabled = () => true;
         EmfCanvases.Clock = () => _now;
         EmfCanvases.Subscribe = handler =>
         {
@@ -473,6 +595,154 @@ public sealed class EmfCanvasesTests : IDisposable
     }
 
     [Fact]
+    public void A_frame_allocates_nothing()
+    {
+        // a map, its under and over, a ring at the edge, a triangle, a cut circle: what a minimap draws
+        EmfCanvasItem[] items =
+        [
+            new(EmfCanvasNative.RectFill, 0x000000FF, 0, 0, 0, 200, 100, 0, 0, 0, 0, 0, null),
+            new(EmfCanvasNative.CircleLine, 0xFFFFFFFF, 0, 100, 50, 60, 3, 0, 0, 0, 0, 0, null),
+            new(EmfCanvasNative.Tri, 0xFFFFFFFF, 0, 100, -20, 140, 40, 60, 40, 0, 0, 0, null),
+            new(EmfCanvasNative.CircleFill, 0xFFFFFFFF, 0, 0, 50, 30, 0, 0, 0, 0, 0, 0, null),
+        ];
+        _svc.Set([new EmfCanvasHead(0, 0, false, EmfCanvasNative.FlagHasMap, 10, 20, 200, 100, 0, 4, 1)], items);
+        EmfCanvases.Tick();
+        var ev = Frame(Screen(GameUiState.Play, HudScreen.InGame));
+        for (var i = 0; i < 200; i++) _handler!(ev);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++) _handler!(ev);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void One_mods_slow_drawing_neither_takes_the_frame_nor_another_mods_canvas()
+    {
+        // 2048 items that take 20 us each are 40 ms: over the 2 ms a frame handler has, again and again, and Kiln turns the
+        // handler (every mod's canvases) off for good
+        var heavy = Enumerable.Repeat(Dot, 2048).Append(new EmfCanvasItem(EmfCanvasNative.RectFill, 0x00FF00FF, 0, 0, 0, 10, 10, 0, 0, 0, 0, 0, null)).ToArray();
+        _svc.Set([new EmfCanvasHead(0, 0, false, 0, 10, 20, 200, 100, 0, 2048, 0), new EmfCanvasHead(0, 0, false, 0, 300, 20, 200, 100, 2048, 1, 0)], heavy);
+        EmfCanvases.Tick();
+        var slow = new RecordingTarget { Cost = Stopwatch.Frequency / 50_000 };
+        EmfCanvases.DrawFrame(Frame(Screen(GameUiState.Play, HudScreen.InGame)), slow);
+        Assert.InRange(slow.Rects.Count, 2, 400);
+        Assert.Equal(new Color(0, 255, 0), slow.Rects[^1].Color);  // the other canvas is drawn
+    }
+
+    [Fact]
+    public void A_drawing_that_is_always_too_heavy_settles_on_the_same_items_and_is_tried_whole_again_later()
+    {
+        long now = 0;
+        var ms = Stopwatch.Frequency / 1000;
+        var budget = new EmfCanvasBudget { Clock = () => now };
+        var items = Enumerable.Repeat(Dot, 1000).ToArray();
+        var snapshot = new EmfCanvasSnapshot([new EmfCanvasHead(0, 0, false, 0, 10, 20, 200, 100, 0, 1000, 0, 5), new EmfCanvasHead(0, 0, false, 0, 10, 20, 200, 100, 0, 3, 0, 6)], items);
+        int Frame(double microseconds)
+        {
+            var t = new RecordingTarget { OnRect = () => now += (long)(microseconds * ms / 1000) };
+            EmfCanvasPainter.Draw(t, snapshot, 1920, 1080, null, budget);
+            now += 16 * ms;
+            return t.Rects.Count;
+        }
+        for (var i = 0; i < 40; i++) Assert.Equal(1003, Frame(0.1));
+        var first = Frame(10);  // 0.5 ms of 10 us each: 50, looked at every 32
+        Assert.Equal(64 + 3, first);
+        Assert.Equal(1003, Frame(0.1));  // one slow frame is forgotten
+        for (var i = 0; i < 4; i++) Frame(10);
+        Frame(100);  // one far slower than the rest does not set the mark
+        var settled = Enumerable.Range(0, 50).Select(_ => Frame(10)).Distinct().ToArray();
+        Assert.Equal([48 + 3], settled);  // three quarters of what it reached, every frame the same
+        // it stays too heavy: tried whole for a few frames only, seldom
+        var tries = Enumerable.Range(0, 60 * 60).Count(_ => Frame(10) != 48 + 3);
+        Assert.InRange(tries, 1, 30);
+        now += 60_000 * ms;
+        Assert.Equal(1003, Frame(0.1));  // it became fast: whole again
+        for (var i = 0; i < 20; i++) Assert.Equal(1003, Frame(0.1));
+    }
+
+    // The drawer's own code is not compiled well yet in the first frames that draw a canvas, and a busy moment passes: neither
+    // takes a part of a drawing away for seconds.
+    [Fact]
+    public void The_first_frames_and_a_slow_moment_do_not_cut_a_drawing_for_long()
+    {
+        long now = 0;
+        var ms = Stopwatch.Frequency / 1000;
+        var budget = new EmfCanvasBudget { Clock = () => now };
+        var items = Enumerable.Repeat(Dot, 1000).ToArray();
+        var snapshot = new EmfCanvasSnapshot([new EmfCanvasHead(0, 0, false, 0, 10, 20, 200, 100, 0, 1000, 0, 5)], items);
+        int Frame(double microseconds)
+        {
+            var t = new RecordingTarget { OnRect = () => now += (long)(microseconds * ms / 1000) };
+            EmfCanvasPainter.Draw(t, snapshot, 1920, 1080, null, budget);
+            now += 16 * ms;
+            return t.Rects.Count;
+        }
+        for (var i = 0; i < 25; i++) Assert.InRange(Frame(10), 32, 999);
+        Assert.Equal(1000, Frame(0.1));
+        for (var i = 0; i < 100; i++) Frame(0.1);
+        for (var i = 0; i < 10; i++) Frame(10);  // later, a slow moment
+        Assert.InRange(Enumerable.Range(0, 200).Count(_ => Frame(0.1) != 1000), 0, 65);  // about a second
+    }
+
+    [Fact]
+    public void Nothing_is_read_while_the_overlay_draws_nothing()
+    {
+        var on = false;
+        EmfCanvases.DrawingEnabled = () => on;
+        _svc.Set([Canvas()], [Dot]);
+        EmfCanvases.Tick();
+        Assert.Equal((0, 0), (_svc.Reads, _subscribed));
+        on = true;
+        EmfCanvases.Tick();
+        Assert.Equal((1, 1), (_svc.Reads, _subscribed));
+        on = false;
+        EmfCanvases.Tick();
+        Assert.Equal(1, _disposed);
+        Assert.Null(EmfCanvases.Current);
+    }
+
+    [Fact]
+    public void The_shutdown_takes_the_handler_off_the_bus_and_a_later_tick_starts_again()
+    {
+        _svc.Set([Canvas()], [Dot]);
+        EmfCanvases.Tick();
+        EmfCanvases.Shutdown();
+        EmfCanvases.Shutdown();
+        Assert.Equal(1, _disposed);
+        Assert.Null(EmfCanvases.Current);
+        var after = new RecordingTarget();
+        EmfCanvases.DrawFrame(Frame(Screen(GameUiState.Play, HudScreen.InGame)), after);  // a frame that was on its way
+        Assert.Empty(after.Calls);
+        EmfCanvases.Tick();
+        Assert.Equal(2, _subscribed);
+    }
+
+    [Fact]
+    public void A_copy_is_given_back_only_when_no_frame_draws_it()
+    {
+        var first = new EmfCanvasSnapshot([Canvas()], [Dot]);
+        _svc.Snapshot = first;
+        _svc.Gen++;
+        EmfCanvases.Tick();
+        _svc.Set([Canvas()], [Dot, Dot]);
+        EmfCanvases.Tick();
+        Assert.Equal([first], _svc.Returned);
+        // a frame on another thread is in the middle of the copy: the tick goes on without waiting and does not take it
+        var second = EmfCanvases.Current!;
+        using var drawing = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var slow = new RecordingTarget { OnRect = () => { drawing.Set(); go.Wait(10_000); } };
+        var ev = Frame(Screen(GameUiState.Play, HudScreen.InGame));
+        var frame = Task.Run(() => EmfCanvases.DrawFrame(ev, slow));
+        Assert.True(drawing.Wait(10_000));
+        _svc.Set([Canvas()], [Dot]);
+        EmfCanvases.Tick();
+        Assert.DoesNotContain(second, _svc.Returned);
+        Assert.NotSame(second, EmfCanvases.Current);
+        go.Set();
+        Assert.True(frame.Wait(10_000));
+    }
+
+    [Fact]
     public void The_map_state_comes_from_the_service_only_for_a_list_with_a_map()
     {
         var under = new EmfCanvasItem(EmfCanvasNative.RectFill, 0x000000FF, 0, 0, 0, 200, 100, 0, 0, 0, 0, 0, null);
@@ -513,7 +783,7 @@ public sealed unsafe class EmfCanvasNativeTests : IDisposable
     private static uint NGeneration() => _generation;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint NMapReady() => _mapReady;
+    private static uint NMapReady(uint canvas) => canvas == _mapReady ? 1u : 0u;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NSnapshot(EmfCanvasNative.Snapshot* io)
@@ -591,26 +861,28 @@ public sealed unsafe class EmfCanvasNativeTests : IDisposable
     {
         var text = Encoding.UTF8.GetBytes("N é日");
         _text = text;
-        Heads.Add(new EmfCanvasNative.Head { Corner = 3, Shape = 1, Hidden = 1, Flags = 3, X = 16, Y = 64, W = 220, H = 220, FirstItem = 0, ItemCount = 2, AfterMap = 1 });
+        Heads.Add(new EmfCanvasNative.Head { Corner = 3, Shape = 1, Hidden = 1, Flags = 3, X = 16, Y = 64, W = 220, H = 220, FirstItem = 0, ItemCount = 2, AfterMap = 1, Canvas = 41 });
         Items.Add(Make(EmfCanvasNative.RectFill, 0x11223344, 1, 2, 3));
         Items.Add(Make(EmfCanvasNative.TextKind, 0xFFFFFFFF, 110, 11, 15, 0, (uint)text.Length));
-        Items.Add(Make(EmfCanvasNative.ImageKind, 0x01020304, 5, 6, 7, image: 0xABCDEF));
+        Items.Add(Make(EmfCanvasNative.ImageKind, 0x01020304, 5, 6, 7, image: 0xABCDEF) with { Flags = EmfCanvasNative.ItemRound });
         Heads.Add(new EmfCanvasNative.Head { Corner = 0, X = 1, Y = 2, W = 30, H = 40, FirstItem = 2, ItemCount = 1 });
         var svc = EmfCanvasNative.Of(_table)!;
         Assert.Equal(3u, svc.Generation);
-        Assert.False(svc.MapReady);
-        _mapReady = 1;
-        Assert.True(svc.MapReady);
+        Assert.False(svc.MapReady(41));
+        _mapReady = 41;
+        Assert.True(svc.MapReady(41));
+        Assert.False(svc.MapReady(40));
         Assert.True(svc.TryRead(out var gen, out var snap));
         Assert.Equal(3u, gen);
         Assert.Equal(2, snap!.Heads.Length);
-        Assert.Equal(new EmfCanvasHead(3, 1, true, 3, 16, 64, 220, 220, 0, 2, 1), snap.Heads[0]);
+        Assert.Equal(new EmfCanvasHead(3, 1, true, 3, 16, 64, 220, 220, 0, 2, 1, 41), snap.Heads[0]);
         Assert.True(snap.Heads[0].Refresh && snap.Heads[0].HasMap && snap.Refresh);
         Assert.Equal(new EmfCanvasHead(0, 0, false, 0, 1, 2, 30, 40, 2, 1, 0), snap.Heads[1]);
         Assert.Equal(3, snap.Items.Length);
         Assert.Equal(new EmfCanvasItem(EmfCanvasNative.RectFill, 0x11223344, 0, 1, 2, 3, 0, 0, 0, 0, 0, 45, null), snap.Items[0]);
         Assert.Equal("N é日", snap.Items[1].Text);
         Assert.Equal(0xABCDEFul, snap.Items[2].Image);
+        Assert.True(snap.Items[2].Round && !snap.Items[0].Round && !snap.Items[1].Round);
     }
 
     [Fact]
@@ -626,6 +898,38 @@ public sealed unsafe class EmfCanvasNativeTests : IDisposable
         _calls = 0;
         Assert.True(svc.TryRead(out _, out snap));
         Assert.Equal(1, _calls);  // the buffer is kept
+    }
+
+    [Fact]
+    public void A_copy_that_was_given_back_is_filled_again_and_texts_that_did_not_change_are_the_same_ones()
+    {
+        _text = Encoding.UTF8.GetBytes("NorthSouth");
+        Items.Add(Make(EmfCanvasNative.TextKind, 0, 1, 2, 15, 0, 5));
+        Items.Add(Make(EmfCanvasNative.TextKind, 0, 1, 2, 15, 5, 5));
+        Items.Add(Make(EmfCanvasNative.RectFill, 0, 1, 2, 3));
+        Heads.Add(new EmfCanvasNative.Head { W = 100, H = 100, FirstItem = 0, ItemCount = 3 });
+        var svc = EmfCanvasNative.Of(_table)!;
+        Assert.True(svc.TryRead(out _, out var a));
+        Assert.True(svc.TryRead(out _, out var b));
+        Assert.NotSame(a!.Items, b!.Items);  // nobody gave a back: it may still be drawn
+        Assert.Same(a.Items[0].Text, b.Items[0].Text);
+        svc.Return(a);
+        Items.RemoveAt(2);
+        Heads[0] = Heads[0] with { ItemCount = 2 };
+        _text = Encoding.UTF8.GetBytes("NorthWest!");
+        Assert.True(svc.TryRead(out _, out var c));
+        Assert.Same(a.Items, c!.Items);
+        Assert.Equal((3, 2), (c.Items.Length, c.ItemCount));
+        Assert.Equal(["North", "West!"], c.Items.Take(2).Select(i => i.Text));
+        Assert.Same(b.Items[0].Text, c.Items[0].Text);
+        Assert.Equal("South", b.Items[1].Text);
+        // a read that fails leaves nothing half used
+        svc.Return(b);
+        _answer = 1;
+        Assert.False(svc.TryRead(out _, out _));
+        _answer = 0;
+        Assert.True(svc.TryRead(out _, out var d));
+        Assert.Same(b.Items, d!.Items);
     }
 
     [Fact]

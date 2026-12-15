@@ -162,6 +162,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
     windows_world_stopping(static_cast<uint8_t>(e->kind));
     map_world_stopping(static_cast<uint8_t>(e->kind));
     markers_world_stopping(static_cast<uint8_t>(e->kind));  // v33: that world's markers of every mod (0.2.0-dev.31.13)
+    canvas_world_stopping(static_cast<uint8_t>(e->kind));   // v35: the map canvases (after the fog and the markers they show)
 }
 
 void KILN_CALL on_ready(void*) {

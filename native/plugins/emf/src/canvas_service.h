@@ -13,6 +13,7 @@
 // 8 m fog pixels, at most 72 across); MARKERS commands into the dots EMF drew for the markers flagged EMF_MARKER_MINIMAP.
 // Both are in the items at the moment of the call and change without the mod calling again, so a head with
 // KILN_EMF_CANVAS_REFRESH says: read again, at least twice a second. A picture that is not loaded yet is left out and sets it too.
+// A hidden canvas is a head alone: no items, no refresh; showing it again moves the generation.
 //
 // Every function may be called from any thread. The canvases are behind the store's own lock (an immutable view per
 // change), the fog copy, the markers' mirror and the picture table behind theirs; snapshot holds none of them across a call
@@ -45,14 +46,20 @@ enum {
     KILN_EMF_ITEM_IMAGE = 8u,       /* image: the kiln.ui image handle; a[0..3] x, y, w, h; a[4..7] u0, v0, u1, v1; a[8] turn, degrees */
 };
 
+/* KilnEmfCanvasItem.flags */
+enum {
+    KILN_EMF_ITEM_ROUND = 1u, /* it reaches over the edge of a round canvas: cut it at the circle inscribed in the rectangle */
+};
+
 /* One canvas, 40 bytes. corner, shape, x, y, w, h are EmfCanvas's (EMF_CANVAS_*; x, y, w, h in units of a 1080-pixel-high
- * screen). hidden canvases are in the snapshot too (with their items), so a toggle is one head. Its items are
- * items[first_item .. first_item + item_count). The drawer starts at first_item + after_map while the game draws the map
- * canvases (map_ready), else at first_item: what a list puts before its last MAP is under the game's map. */
+ * screen). canvas names it for map_ready: never 0, the same for as long as the canvas lives, never another's (a canvas
+ * removed and set again has a new one). Its items are items[first_item .. first_item + item_count); a hidden canvas has
+ * none. The drawer starts at first_item + after_map while the game draws this canvas's map (map_ready), else at first_item:
+ * what a list puts before its last MAP is under the game's map. */
 typedef struct KilnEmfCanvasHead {
     uint8_t corner, shape, hidden, flags; /* KILN_EMF_CANVAS_* */
     float x, y, w, h;
-    uint32_t first_item, item_count, after_map, reserved[2];
+    uint32_t first_item, item_count, after_map, canvas, reserved;
 } KilnEmfCanvasHead;
 
 /* One drawing item, 64 bytes. rgba 0xRRGGBBAA. Text bytes are UTF-8 at text[text_offset .. +text_length), no NUL. */
@@ -61,7 +68,7 @@ typedef struct KilnEmfCanvasItem {
     uint32_t rgba;
     uint64_t image;
     float a[9];
-    uint32_t text_offset, text_length, reserved;
+    uint32_t text_offset, text_length, flags; /* KILN_EMF_ITEM_ROUND */
 } KilnEmfCanvasItem;
 
 /* The caller's buffers and what came back. Set size = sizeof(KilnEmfCanvasSnapshot) and the pointers and capacities (a
@@ -80,8 +87,9 @@ typedef struct KilnEmfCanvasSnapshot {
 typedef struct KilnEmfCanvasApi {
     KilnServiceHeader header; /* { sizeof(KilnEmfCanvasApi), KILN_EMF_CANVAS_VERSION } */
 
-    /* Goes up by one whenever a canvas is set, changed or removed or a list changes (a set or draw that changes nothing
-     * leaves it). It starts at 0. A lock-free read: the UI tick may call it every frame. */
+    /* Goes up whenever a canvas is set, changed or removed or a list changes (a set or draw that changes nothing leaves
+     * it), and when the client world stops while there are canvases (their fog and markers were that world's). It starts
+     * at 0. A lock-free read: the UI tick may call it every frame. */
     uint32_t(KILN_CALL* generation)(void);
 
     /* Copies the canvases, their items and the text into the caller's buffers, in EMF's order. Fills head_count, item_count
@@ -91,10 +99,11 @@ typedef struct KilnEmfCanvasApi {
      * with a capacity. A dedicated server has no canvases: KILN_OK and zero counts. */
     KilnResult(KILN_CALL* snapshot)(KilnEmfCanvasSnapshot* io);
 
-    /* 1 while the game draws kiln-emf's map canvases (kiln.map's canvas_info of one of them says DRAWN in its last UI
-     * frame), else 0. EMF's rule: what a list puts before its last MAP is under the map, so the drawer draws it only
-     * when this is 0. */
-    uint32_t(KILN_CALL* map_ready)(void);
+    /* 1 while the game draws the map of this canvas (KilnEmfCanvasHead.canvas): kiln.map's canvas_info of it says DRAWN in
+     * its last UI frame. 0 for every other answer: no MAP in the list, hidden, not drawn
+     * yet, kiln.map without canvases, no such canvas. EMF's rule: what a list puts before its last MAP is under the map,
+     * so the drawer draws it only when this is 0. Asked for each canvas on its own: another canvas's map covers nothing here. */
+    uint32_t(KILN_CALL* map_ready)(uint32_t canvas);
 } KilnEmfCanvasApi;
 
 #ifdef __cplusplus

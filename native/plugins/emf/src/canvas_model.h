@@ -36,10 +36,31 @@ struct CanvasCmd {
     std::string s;
 };
 
+// A drawing list, shared by the store and every view of it: a change of one canvas copies no other canvas's commands.
+class CmdList {
+public:
+    CmdList() = default;
+    explicit CmdList(std::vector<CanvasCmd> v) : p_(std::make_shared<const std::vector<CanvasCmd>>(std::move(v))) {}
+    const std::vector<CanvasCmd>& get() const {
+        static const std::vector<CanvasCmd> none;
+        return p_ ? *p_ : none;
+    }
+    operator const std::vector<CanvasCmd>&() const { return get(); }
+    size_t size() const { return get().size(); }
+    bool empty() const { return get().empty(); }
+    const CanvasCmd& operator[](size_t i) const { return get()[i]; }
+    auto begin() const { return get().begin(); }
+    auto end() const { return get().end(); }
+
+private:
+    std::shared_ptr<const std::vector<CanvasCmd>> p_;
+};
+
 struct Canvas {
     std::string owner, id;
+    uint32_t serial = 0;  // never 0 and never another canvas's: a canvas removed and set again has a new one
     EmfCanvas spec{};
-    std::vector<CanvasCmd> cmds;
+    CmdList cmds;
 };
 
 class CanvasStore {
@@ -50,6 +71,8 @@ public:
     bool draw(const std::string& owner, const char* id, const EmfCanvasCmd* cmds, uint32_t count, uint32_t* kept);
     size_t remove_owner(const std::string& owner);
     size_t clear();
+    // What the lists are drawn from changed as a whole (the world went): the next reader reads again. Nothing without a canvas.
+    void touch();
     std::shared_ptr<const std::vector<Canvas>> view() const;  // any thread
     // Goes up by one whenever a canvas or a list changes (a set or draw that changes nothing leaves it). Lock-free.
     uint32_t generation() const { return generation_.load(std::memory_order_acquire); }
@@ -60,6 +83,7 @@ private:
     std::vector<Canvas> canvases_;
     std::shared_ptr<const std::vector<Canvas>> view_ = std::make_shared<const std::vector<Canvas>>();
     std::atomic<uint32_t> generation_{0};
+    uint32_t next_serial_ = 1;
 };
 
 bool canvas_cmd_ok(const EmfCanvasCmd& c);
@@ -106,6 +130,7 @@ struct Item {
     // RectFill / RectLine: x, y, w, h, line width (a[4]); CircleFill / CircleLine: cx, cy, r, line width (a[3]);
     // Line: x1, y1, x2, y2, width; Tri: three points; Text: x, y (centre), size; Image: x, y, w, h, u0, v0, u1, v1, turn
     float a[9] = {};
+    bool round = false;  // it crosses the edge of a round canvas: the drawer cuts it at the circle
     std::string text;
 };
 // A marker of a MARKERS command (a marker mods flagged EMF_MARKER_MINIMAP), already placed in the world.
@@ -128,6 +153,9 @@ struct Resolved {
     uint32_t after_map = 0;  // index of the first item after the last MAP command (0 without a MAP)
     bool refresh = false;    // FOG, MARKERS or a picture that is not there yet: the items change without a new call
 };
+// A round canvas's circle is the one inscribed in its rectangle. What EMF keeps inside it is FOG and MARKERS: the fog comes cut
+// (strips at most a unit high, or 1/360 of the circle, where it meets the edge), a marker whose centre is outside is left out
+// and one that reaches over the edge has Item::round. A hidden canvas has no items and asks for no refresh.
 constexpr uint32_t kAccentRgba = 0xC0B074FFu;  // EMF's default accent: a marker without a colour
 Resolved resolve_canvas(const Canvas& c, const Sources& src);
 

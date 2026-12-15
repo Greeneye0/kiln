@@ -3,6 +3,7 @@
 // caps), the drawing lists, the layout from a corner, the fog cells, the kiln.map canvas of a MAP command and the list as flat
 // items for Kiln.Ui. Ported from EMF 0.6.24's tests/test_canvas.cpp (the cases of the store, the layout, the fog and the draw
 // order), with the cases of what is new on Kiln added.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -157,6 +158,19 @@ static void test_draw() {
     EmfCanvasCmd lt = text;
     lt.s = long_text.c_str();
     CHECK(s.draw("m", "map", &lt, 1, &kept) && s.view()->at(0).cmds[0].s.size() == 256u);
+    // the cut keeps whole characters: 255 bytes, then a two-byte one that ends past the 256th
+    std::string split = std::string(255, 'x') + "\xc3\xa5";
+    lt.s = split.c_str();
+    CHECK(s.draw("m", "map", &lt, 1, &kept) && s.view()->at(0).cmds[0].s == std::string(255, 'x'));
+    split = std::string(253, 'x') + "\xe2\x82\xac" + "y";  // a three-byte one that ends at the 256th: it stays
+    lt.s = split.c_str();
+    CHECK(s.draw("m", "map", &lt, 1, &kept) && s.view()->at(0).cmds[0].s == split.substr(0, 256));
+    // numbers a command has no use for (a C mod may leave them as they were in memory) are no change of the list
+    EmfCanvasCmd dirty = circle(1, 2, 3);
+    CHECK(s.draw("m", "map", &dirty, 1, &kept));
+    const uint32_t clean = s.generation();
+    dirty.a[7] = 42, dirty.a[9] = std::nanf("");
+    CHECK(s.draw("m", "map", &dirty, 1, &kept) && s.generation() == clean);
     // a picture without a handle is left out; one with carries it
     EmfCanvasCmd img{};
     img.kind = EMF_CANVAS_IMAGE;
@@ -446,6 +460,19 @@ static void test_resolve_fog() {
         const float dy = i.a[1] + i.a[3] * 0.5f - 110;
         CHECK(std::fabs(dy) <= 110 + i.a[3]);  // a run keeps to the circle's rows
     }
+    // no corner of the fog is outside the circle, at any zoom, and nothing is drawn twice (the fog is see-through)
+    for (float mpu : {0.1f, 0.5f, 1.0f, 2.0f, 4.0f, 20.0f}) {
+        const Canvas z = make(round, {world_cmd(EMF_CANVAS_FOG, 1503, 4741, mpu, 0x000000ffu)});
+        const Resolved zr = resolve_canvas(z, all);
+        double worst = 0;
+        for (const Item& i : zr.items)
+            for (float x : {i.a[0], i.a[0] + i.a[2]})
+                for (float y : {i.a[1], i.a[1] + i.a[3]}) worst = std::max(worst, std::hypot(double(x) - 110, double(y) - 110));
+        CHECK(worst <= 110.01);
+        const double whole = 3.14159265 * 110 * 110;
+        CHECK(area(zr) > 0.97 * whole && area(zr) <= whole + 0.5);
+        CHECK(zr.items.size() < 2000u);
+    }
 }
 
 static void test_resolve_markers() {
@@ -491,6 +518,17 @@ static void test_resolve_markers() {
     corner[0].z = 2000 + 200;                            // 100, 100: 141 is outside 110, inside the square
     CHECK(resolve_canvas(c, one).items.size() == 2u);
     CHECK(resolve_canvas(cc, one).items.empty());
+    // a dot that reaches over the circle is marked for the cut at it; one well inside, and any on a square canvas, is not
+    for (uint8_t shape : {EMF_MARKER_NONE, EMF_MARKER_DIAMOND, EMF_MARKER_CIRCLE, EMF_MARKER_SQUARE}) {
+        std::vector<MiniMarker> edge{MiniMarker{1000 + 2 * 105, 2000, 0, shape}};  // 105 units right of the middle, the circle at 110
+        Sources es;
+        es.markers = [&]() -> const std::vector<MiniMarker>& { return edge; };
+        for (const Item& i : resolve_canvas(cc, es).items) CHECK(i.round);
+        for (const Item& i : resolve_canvas(c, es).items) CHECK(!i.round);
+        CHECK(resolve_canvas(cc, es).items.size() >= 2u);
+        edge[0].x = 1000;
+        for (const Item& i : resolve_canvas(cc, es).items) CHECK(!i.round);
+    }
     // the dot's size follows the canvas's height
     EmfCanvas tall = spec(0, 0, 100, 440, EMF_CANVAS_TOP_LEFT, EMF_CANVAS_RECT);
     const Canvas ct = make(tall, {world_cmd(EMF_CANVAS_MARKERS, 0, 0, 1.0f)});
@@ -501,6 +539,41 @@ static void test_resolve_markers() {
     // no markers source: nothing, still asked again
     const Resolved none = resolve_canvas(c, Sources{});
     CHECK(none.items.empty() && none.refresh);
+}
+
+// A list is shared by the store and its views: a change of one canvas copies no other's, and a view keeps what it had.
+static void test_lists_are_shared() {
+    CanvasStore s;
+    EmfCanvas c = spec(0, 0, 200, 200);
+    CHECK(s.set("a", "big", &c) == CanvasStore::SetResult::Ok && s.set("b", "map", &c) == CanvasStore::SetResult::Ok);
+    std::vector<EmfCanvasCmd> many(2048, circle(1, 1, 1));
+    CHECK(s.draw("a", "big", many.data(), 2048, nullptr));
+    const auto before = s.view();
+    EmfCanvasCmd one = circle(5, 5, 5);
+    CHECK(s.draw("b", "map", &one, 1, nullptr));
+    const auto after = s.view();
+    CHECK(&before->at(0).cmds[0] == &after->at(0).cmds[0]);
+    CHECK(before->at(1).cmds.empty() && after->at(1).cmds.size() == 1u);
+    CHECK(s.set("a", "big", nullptr) == CanvasStore::SetResult::Removed && before->at(0).cmds.size() == 2048u);
+    // a canvas keeps its number through a new spec and a new list, and one set again after it went has another
+    const uint32_t number = after->at(1).serial;
+    c.w = 100;
+    CHECK(number && s.set("b", "map", &c) == CanvasStore::SetResult::Replaced && s.view()->at(0).serial == number);
+    CHECK(s.set("b", "map", nullptr) == CanvasStore::SetResult::Removed && s.set("b", "map", &c) == CanvasStore::SetResult::Ok);
+    CHECK(s.view()->at(0).serial && s.view()->at(0).serial != number);
+}
+
+static void test_hidden() {
+    EmfCanvas h = spec(0, 0, 220, 220);
+    h.hidden = 1;
+    const Canvas c = make(h, {circle(1, 1, 1), world_cmd(EMF_CANVAS_FOG, 0, 0, 1), world_cmd(EMF_CANVAS_MARKERS, 0, 0, 1)});
+    int asked = 0;
+    Sources src;
+    src.fog = [&](double, double) { ++asked; return 0.0f; };
+    static const std::vector<MiniMarker> none;
+    src.markers = [&]() -> const std::vector<MiniMarker>& { ++asked; return none; };
+    const Resolved r = resolve_canvas(c, src);
+    CHECK(r.items.empty() && !r.refresh && asked == 0);
 }
 
 int main() {
@@ -516,6 +589,8 @@ int main() {
     test_resolve_map_and_images();
     test_resolve_fog();
     test_resolve_markers();
+    test_lists_are_shared();
+    test_hidden();
     std::printf("canvas_test: %d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

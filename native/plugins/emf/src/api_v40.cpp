@@ -24,7 +24,7 @@
 // and since 0.2.0-dev.31.13: the seven v32 buff functions (api_buffs.cpp, fill_buffs), v35 player_view (api_view.cpp,
 // fill_view), the six v33 marker functions (api_markers.cpp, fill_markers) and the six v39/v40 order functions
 // (api_orders.cpp, fill_orders). fill_map (api_map.cpp) replaces the cursor/click and fog/map snapshot fallbacks;
-// canvases remain unavailable (map_action: api_actions.cpp; ground_at: api_ground.cpp, kiln#142). Since
+// the v35 canvases are api_view.cpp's (canvas_host.cpp; map_action: api_actions.cpp; ground_at: api_ground.cpp, kiln#142). Since
 // 0.2.0-dev.32.17: v28 on_player (api_players.cpp, fill_players) and v29 item_name and game_language (api_text.cpp,
 // fill_text).
 //
