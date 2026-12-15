@@ -22,9 +22,20 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   const args = { ...f.args, count };
   const title = t(`${base}.title`, args);
   const text = t(`${base}.text`, args);
-  if (f.check === "kiln-files" && f.args.greeneye) {
-    const ge = [t("companions.affected", { mods: f.args.greeneye }), f.args.greeneyeMissing ? t("companions.quarantine") : ""].filter(Boolean).join(" · ");
-    return { title, text: [text, ge].join(" ") };
+  if (f.check === "kiln-files") {
+    const mixedNote = f.args.mixedPaired && hasKey("doctor.finding.kiln-files.foreign.mixedNote")
+      ? t("doctor.finding.kiln-files.foreign.mixedNote", args)
+      : "";
+    const ge = f.args.greeneye
+      ? [t("companions.affected", { mods: f.args.greeneye }), f.args.greeneyeMissing ? t("companions.quarantine") : ""].filter(Boolean).join(" · ")
+      : "";
+    return { title, text: [text, mixedNote, ge].filter(Boolean).join(" ") };
+  }
+  if (f.check === "mixed-components") {
+    const reason = f.args.reason;
+    const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;
+    const rText = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : text;
+    return { title: rTitle, text: rText };
   }
   if (f.check === "startup-loader") {
     const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";

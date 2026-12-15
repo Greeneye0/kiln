@@ -8336,7 +8336,8 @@
       "kiln-files": {
         "foreign": {
           "title": "Der Installer einer anderen Mod hat Kilns dinput8.dll ersetzt",
-          "text": "dinput8.dll im Spielordner ist jetzt nicht mehr die von Kiln ({proxy}), deshalb startet Kiln nicht. Öffne Runtime, um die Reparaturoptionen für Kiln {version} anzusehen."
+          "text": "dinput8.dll im Spielordner ist jetzt nicht mehr die von Kiln ({proxy}), deshalb startet Kiln nicht. Öffne Runtime, um die Reparaturoptionen für Kiln {version} anzusehen.",
+          "mixedNote": "Zugehörige Proxy-DLL(s) ({mixedPaired}) verbleiben im Spielordner. Die Reparatur stellt Kilns Loader wieder her, bestätigt allein aber nicht, dass ein Editor über Chaining funktioniert."
         },
         "missing": {
           "title": "Einige Dateien von Kiln fehlen",
@@ -8377,6 +8378,20 @@
         "title": "Der letzte Start endete früh, während {loader} ({file}) vorhanden war",
         "text": "Der letzte Start brach ab, bevor das Spiel sein Grafikgerät erstellt oder das Hauptmenü erreicht hat ({stage}), und {file} wurde als {loader} erkannt. Wenn du {file} beiseitelegst, werden auch seine .asi-Plugins nicht geladen; das beweist also nicht, welches davon den Absturz verursacht hat. Teste einen Start mit vorübergehend aus dem Spielordner verschobener Datei {file}, bevor du etwas dauerhaft entfernst. Kiln lässt deine Dateien unverändert.",
         "plugins": "Erkannte .asi-Plugins: {plugins}."
+      },
+      "mixed-components": {
+        "title": "Gemischte oder unvollständige Loader-Komponenten im Spielordner",
+        "text": "Prüfe {files} im Spielordner, bevor du fortfährst. Kiln lässt deine Dateien und Blaupausen unverändert.",
+        "mixedReplacementTitle": "Ein gemischtes Loader-Paket hat dinput8.dll zusammen mit einer gekoppelten Proxy-DLL ersetzt",
+        "mixedReplacement": "{files} (Eigentümer: {owner}) belegen Kilns Loader-Slot zusammen mit einer gekoppelten Proxy-DLL. Eine Kiln-Reparatur stellt Kilns dinput8.dll wieder her und behält deine Blaupausen sowie Dateien anderer Installer bei, bestätigt allein aber nicht, dass ein Editor über Chaining funktioniert.",
+        "unverifiedChainingTitle": "Kilns Loader ist intakt, aber gekettete Editor-Koexistenz ist unbestätigt",
+        "unverifiedChaining": "Kilns eigene dinput8.dll ist wiederhergestellt und intakt, während {files} im Spielordner verbleiben. Eine Reparatur von Kiln allein bestätigt nicht, dass ein Editor über Chaining funktioniert. Entferne die widersprüchlichen Editor-Dateien nach dessen Deinstallationsschritten (behalte Kilns Dateien und deine Blaupausen) oder wechsle zu einem separaten Kiln/EMF-Download ohne ersetzende dinput8.dll.",
+        "caseCollisionTitle": "Zwei Dateien teilen sich denselben Windows-Proxy-Dateinamen",
+        "caseCollision": "Zwei Dateien passen auf denselben Windows-Proxy-Slot ({files}). Verschiebe oder entferne die zusätzliche Kopie, damit Windows und Proton genau eine Datei laden.",
+        "incompleteTitle": "Einer nativen Komponente im Spielordner fehlt eine erforderliche Begleit-DLL",
+        "incomplete": "{files} fehlen erforderliche Begleit-DLL(s) ({missing}), sodass diese Komponente unvollständig ist. Installiere den vollständigen Download oder entferne die unvollständigen Dateien und behalte Kilns Dateien sowie deine Blaupausen.",
+        "unresolvedBinaryTitle": "Eine nicht erkannte Datei nutzt einen Loader- oder Proxy-Dateinamen",
+        "unresolvedBinary": "{files} (Eigentümer: {owner}) nutzt einen bekannten Loader- oder Proxy-Dateinamen, passt aber zu keinem erkannten Loader. Kiln lässt die Datei unverändert, statt sie als Standard-Loader zu behandeln."
       }
     },
     "steps": {

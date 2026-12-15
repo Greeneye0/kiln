@@ -9979,7 +9979,8 @@
       "kiln-files": {
         "foreign": {
           "title": "Another mod's installer replaced Kiln's dinput8.dll",
-          "text": "dinput8.dll in the game folder isn't Kiln's now ({proxy}), so Kiln doesn't start. Open Runtime to review the repair options for Kiln {version}."
+          "text": "dinput8.dll in the game folder isn't Kiln's now ({proxy}), so Kiln doesn't start. Open Runtime to review the repair options for Kiln {version}.",
+          "mixedNote": "Paired proxy DLL(s) ({mixedPaired}) remain in the game folder. Repair restores Kiln's loader, but repair alone does not establish that an editor works through chaining."
         },
         "missing": {
           "title": "Some of Kiln's files are missing",
@@ -10020,6 +10021,20 @@
         "title": "The last start ended early while {loader} ({file}) was present",
         "text": "The last start stopped before the game created its graphics device or reached the main menu ({stage}), and {file} is identified as {loader}. Moving {file} aside also stops its .asi plugins from loading, so this does not prove which one caused the crash. Test one start with {file} temporarily moved out of the game folder before removing anything permanently. Kiln leaves your files alone.",
         "plugins": "Detected .asi plugins: {plugins}."
+      },
+      "mixed-components": {
+        "title": "Mixed or incomplete loader components in the game folder",
+        "text": "Review {files} in the game folder before continuing. Kiln leaves your files and blueprints untouched.",
+        "mixedReplacementTitle": "A mixed loader package replaced dinput8.dll alongside a paired proxy DLL",
+        "mixedReplacement": "{files} (owner: {owner}) occupy Kiln's loader slot alongside a paired proxy DLL. Repairing Kiln restores Kiln's dinput8.dll while keeping your blueprints and other installers' files, but repair alone does not establish that an editor works through chaining.",
+        "unverifiedChainingTitle": "Kiln's loader is healthy, but chained editor coexistence is unverified",
+        "unverifiedChaining": "Kiln's own dinput8.dll is restored and healthy, while {files} remain in the game folder. Repairing Kiln alone does not establish that an editor works through chaining. Remove the conflicting editor files per its uninstall steps (keeping Kiln's files and your blueprints), or switch to a separate Kiln/EMF download without a replacement dinput8.dll.",
+        "caseCollisionTitle": "Two files share one Windows proxy filename",
+        "caseCollision": "Two files match one Windows proxy slot ({files}). Move or remove the extra copy so Windows and Proton resolve a single file.",
+        "incompleteTitle": "A native component in the game folder is missing a required companion DLL",
+        "incomplete": "{files} is missing required companion DLL(s) ({missing}), leaving that component incomplete. Install the complete download or remove the incomplete files while keeping Kiln's files and your blueprints.",
+        "unresolvedBinaryTitle": "An unrecognized file uses a loader or proxy filename",
+        "unresolvedBinary": "{files} (owner: {owner}) uses a known loader or proxy filename without matching a recognized loader. Kiln leaves the file untouched rather than treating it as a stock loader."
       }
     },
     "steps": {

@@ -9696,7 +9696,8 @@
       "kiln-files": {
         "foreign": {
           "title": "L'installer di un'altra mod ha sostituito il dinput8.dll di Kiln",
-          "text": "Il dinput8.dll nella cartella del gioco ora non è più quello di Kiln ({proxy}), quindi Kiln non parte. Apri Runtime per vedere le opzioni di riparazione per Kiln {version}."
+          "text": "Il dinput8.dll nella cartella del gioco ora non è più quello di Kiln ({proxy}), quindi Kiln non parte. Apri Runtime per vedere le opzioni di riparazione per Kiln {version}.",
+          "mixedNote": "Nel gioco restano DLL proxy abbinate ({mixedPaired}). La riparazione ripristina il loader di Kiln, ma da sola non dimostra che un editor funzioni tramite chaining."
         },
         "missing": {
           "title": "Mancano alcuni file di Kiln",
@@ -9737,6 +9738,20 @@
         "title": "L'ultimo avvio si è interrotto presto mentre {loader} ({file}) era presente",
         "text": "L'ultimo avvio si è fermato prima che il gioco creasse il dispositivo grafico o raggiungesse il menu principale ({stage}), e {file} è identificato come {loader}. Spostare {file} impedisce anche il caricamento dei suoi plugin .asi, quindi questo non dimostra quale abbia causato il crash. Prova un avvio spostando temporaneamente {file} fuori dalla cartella del gioco prima di rimuovere qualcosa in modo permanente. Kiln lascia intatti i tuoi file.",
         "plugins": "Plugin .asi rilevati: {plugins}."
+      },
+      "mixed-components": {
+        "title": "Componenti loader misti o incompleti nella cartella del gioco",
+        "text": "Controlla {files} nella cartella del gioco prima di continuare. Kiln lascia intatti i tuoi file e i tuoi progetti.",
+        "mixedReplacementTitle": "Un pacchetto loader misto ha sostituito dinput8.dll insieme a una DLL proxy abbinata",
+        "mixedReplacement": "{files} (proprietario: {owner}) occupano lo slot del loader di Kiln insieme a una DLL proxy abbinata. Riparare Kiln ripristina dinput8.dll di Kiln mantenendo progetti e file di altri installer, ma la sola riparazione non dimostra che un editor funzioni tramite chaining.",
+        "unverifiedChainingTitle": "Il loader di Kiln è sano, ma la coesistenza concatenata dell'editor non è verificata",
+        "unverifiedChaining": "Il dinput8.dll di Kiln è ripristinato e sano, mentre {files} restano nella cartella del gioco. Riparare Kiln da solo non dimostra che un editor funzioni tramite chaining. Rimuovi i file in conflitto dell'editor seguendo la sua disinstallazione (mantenendo i file di Kiln e i tuoi progetti) oppure passa a un download Kiln/EMF separato senza dinput8.dll sostitutivo.",
+        "caseCollisionTitle": "Due file condividono lo stesso nome proxy di Windows",
+        "caseCollision": "Due file corrispondono allo stesso slot proxy di Windows ({files}). Sposta o rimuovi la copia extra così Windows e Proton risolvono un solo file.",
+        "incompleteTitle": "A un componente nativo nella cartella del gioco manca una DLL companion richiesta",
+        "incomplete": "A {files} mancano DLL companion richieste ({missing}), lasciando il componente incompleto. Installa il download completo o rimuovi i file incompleti mantenendo i file di Kiln e i tuoi progetti.",
+        "unresolvedBinaryTitle": "Un file non riconosciuto usa un nome di loader o proxy",
+        "unresolvedBinary": "{files} (proprietario: {owner}) usa un nome noto di loader o proxy senza corrispondere a un loader riconosciuto. Kiln lascia il file intatto invece di trattarlo come un loader standard."
       }
     },
     "steps": {

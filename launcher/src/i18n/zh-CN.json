@@ -8695,7 +8695,8 @@
       "kiln-files": {
         "foreign": {
           "title": "其他模组的安装程序替换了 Kiln 的 dinput8.dll",
-          "text": "游戏目录里的 dinput8.dll 现在不是 Kiln 的了（{proxy}），所以 Kiln 无法启动。请打开「运行时」，查看 Kiln {version} 的修复选项。"
+          "text": "游戏目录里的 dinput8.dll 现在不是 Kiln 的了（{proxy}），所以 Kiln 无法启动。请打开「运行时」，查看 Kiln {version} 的修复选项。",
+          "mixedNote": "配对的代理 DLL（{mixedPaired}）仍留在游戏文件夹中。修复会恢复 Kiln 自身的加载器，但仅修复并不能证明编辑器可以通过链式加载正常工作。"
         },
         "missing": {
           "title": "缺少部分 Kiln 文件",
@@ -8734,6 +8735,20 @@
         "title": "上次启动在存在 {loader}（{file}）时过早终止",
         "text": "上次启动在游戏创建图形设备或进入主菜单之前停止（{stage}），且 {file} 被识别为 {loader}。移开 {file} 也会阻止其 .asi 插件加载，因此这并不能证明究竟是哪一个导致了崩溃。在永久删除任何文件之前，请先将 {file} 临时移出游戏文件夹并测试启动一次。Kiln 不会改动你的文件。",
         "plugins": "检测到的 .asi 插件：{plugins}。"
+      },
+      "mixed-components": {
+        "title": "游戏文件夹中存在混合或不完整的加载器组件",
+        "text": "继续前请检查游戏文件夹中的 {files}。Kiln 不会改动你的文件和蓝图。",
+        "mixedReplacementTitle": "混合加载器包在替换 dinput8.dll 的同时带来了配对的代理 DLL",
+        "mixedReplacement": "{files}（归属：{owner}）与配对的代理 DLL 一起占用了 Kiln 的加载器位置。修复 Kiln 会在保留你的蓝图及其他安装程序文件的前提下恢复 Kiln 的 dinput8.dll，但仅修复并不能证明编辑器可以通过链式加载正常工作。",
+        "unverifiedChainingTitle": "Kiln 加载器本身正常，但链式加载的编辑器共存尚未验证",
+        "unverifiedChaining": "Kiln 自身的 dinput8.dll 已恢复且正常，但游戏文件夹中仍留有 {files}。仅修复 Kiln 并不能证明编辑器可以通过链式加载正常工作。请按该编辑器的卸载步骤移除冲突文件（保留 Kiln 文件和你的蓝图），或改用不替换 dinput8.dll 的独立 Kiln/EMF 下载版本。",
+        "caseCollisionTitle": "两个文件共用了同一个 Windows 代理文件名",
+        "caseCollision": "有两个文件对应同一个 Windows 代理槽位（{files}）。请移走或删除多余的副本，让 Windows 和 Proton 只解析单个文件。",
+        "incompleteTitle": "游戏文件夹中的原生组件缺少必需的配套 DLL",
+        "incomplete": "{files} 缺少必需的配套 DLL（{missing}），导致该组件不完整。请安装完整下载包，或在保留 Kiln 文件和你的蓝图的前提下移除不完整的文件。",
+        "unresolvedBinaryTitle": "未识别的文件使用了加载器或代理文件名",
+        "unresolvedBinary": "{files}（归属：{owner}）使用了已知的加载器或代理文件名，但内容不匹配任何已识别的加载器。Kiln 会保留该文件不动，不会将其误认为标准加载器。"
       }
     },
     "steps": {
