@@ -6383,3 +6383,81 @@ fn build_pack_doctor_healthy_builtin_and_shroudforge_landing_agree() {
         assert_eq!(doc["build"]["lastStart"]["matchesInstalled"], false);
     }
 }
+
+#[test]
+fn ual_startup_failed_report_finding_is_conditional_and_clean_on_healthy_runs() {
+    let ual = crate::pe::build_test_dll(&["XInputGetState", "IsUltimateASILoader"], b"");
+    let non_ual = crate::pe::build_test_dll(&["XInputGetState"], b"plain xinput");
+
+    // 1. Positive KR-CDJJ pre-device startup failure with PE-identified UAL: emits ual-startup-failed warning.
+    {
+        let f = Fx::healthy("ual-report-positive");
+        f.w("xinput9_1_0.dll", &ual);
+        f.w("plugins/MoveFullChests.asi", b"MZ");
+        f.w(
+            "kiln/state/boot.json",
+            br#"{"format":1,"kiln":"0.2.0-dev.33.6","pid":412,"written":"2026-12-15T12:00:00Z","side":"client","exe":{"name":"enshrouded.exe","verified":true},"policy":"verified-only","hooks":true,"safeIdle":null,"profile":{"mode":"active","id":"my-mods","generation":3},"paths":{"game":"Z:\\var\\home\\frostling\\Enshrouded"},"chain":[{"path":"..\\xinput9_1_0.dll","source":"chain","status":"loaded"}],"plugins":[],"errors":[]}"#,
+        );
+        f.w(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":412,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.33.6","state":"loading","stage":"game"}"#,
+        );
+        f.w("kiln/state/overlay-start.guard", b"5 1 2 0 0 0 0.2.0-dev.33.6 hash123\n");
+        f.w(
+            "kiln/logs/kiln.log",
+            "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6 starting (pid 412)\r\n\
+             [I 12:00:00.050] [kiln] side: client\r\n\
+             [I 12:00:00.100] [kiln] boot complete; handing control to the game\r\n\
+             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n",
+        );
+        let r = build(&f.input());
+        let n = finding(&r, "ual-startup-failed");
+        assert_eq!(n.level, Level::Warning);
+        assert!(n.text.contains("xinput9_1_0.dll"), "{}", n.text);
+        assert!(n.text.contains("Ultimate ASI Loader"), "{}", n.text);
+        assert!(n.text.contains("MoveFullChests.asi"), "{}", n.text);
+        assert!(n.text.contains(".asi"), "{}", n.text);
+        assert!(r.summary.contains("[warning]") && r.summary.contains("Ultimate ASI Loader"), "{}", r.summary);
+        assert!(r.summary.contains("Overlay guard: trying (instance seen"), "{}", r.summary);
+    }
+
+    // 2. Negative: healthy UAL install (reached device + menu) -> no ual-startup-failed finding.
+    {
+        let f = Fx::healthy("ual-report-healthy");
+        f.w("xinput9_1_0.dll", &ual);
+        f.w("plugins/MoveFullChests.asi", b"MZ");
+        f.w(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":412,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.22","state":"ready","stage":"menu"}"#,
+        );
+        f.w("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.22 hash123\n");
+        f.w(
+            "kiln/logs/kiln.log",
+            "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\r\n\
+             [I 12:00:00.100] [kiln] boot complete; handing control to the game\r\n\
+             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n\
+             [I 12:00:01.100] [service:kiln-ui.dll] ui: game Vulkan device\r\n",
+        );
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "ual-startup-failed"), "{:?}", r.findings);
+    }
+
+    // 3. Negative: filename-only xinput9_1_0.dll (not PE-classified as UAL) -> no ual-startup-failed finding.
+    {
+        let f = Fx::healthy("ual-report-non-ual");
+        f.w("xinput9_1_0.dll", &non_ual);
+        f.w(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":412,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.22","state":"loading","stage":"game"}"#,
+        );
+        f.w("kiln/state/overlay-start.guard", b"5 1 2 0 0 0 0.2.0-dev.22 hash123\n");
+        f.w(
+            "kiln/logs/kiln.log",
+            "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\r\n\
+             [I 12:00:00.100] [kiln] boot complete; handing control to the game\r\n\
+             [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n",
+        );
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "ual-startup-failed"), "{:?}", r.findings);
+    }
+}

@@ -9948,7 +9948,9 @@
         "different": "The game data differs from Steam’s copy.",
         "missingBackup": "The backup is incomplete because {backupFile} is missing.",
         "affectedMods": "Affected mods include {mods}.",
-        "changedBackup": "The backup also differs from Steam’s copy."
+        "changedBackup": "The backup also differs from Steam’s copy.",
+        "standaloneEmlTitle": "Standalone EML ({writerFile}) patched the game's data files",
+        "standaloneEml": "{writer} patched {file} at the last start without keeping Kiln's clean backup pair. Verifying in Steam while {writerFile} stays in the game folder will repeat this mismatch on the next start. Keep using {writerFile} without repeating Steam Verify, or move {writerFile} out of the game folder before verifying once in Steam for Kiln."
       },
       "outside-loader": {
         "title": "{loader}'s own loader stops Kiln from loading your {loader} mods",
@@ -9997,6 +9999,11 @@
           "other": "{count} incomplete EMF mods in the game folder can't run"
         },
         "text": "Missing required files: {details}. Add the complete mod from its download in Library; Kiln leaves your files alone."
+      },
+      "startup-loader": {
+        "title": "The last start ended early while {loader} ({file}) was present",
+        "text": "The last start stopped before the game created its graphics device or reached the main menu ({stage}), and {file} is identified as {loader}. Moving {file} aside also stops its .asi plugins from loading, so this does not prove which one caused the crash. Test one start with {file} temporarily moved out of the game folder before removing anything permanently. Kiln leaves your files alone.",
+        "plugins": "Detected .asi plugins: {plugins}."
       }
     },
     "steps": {

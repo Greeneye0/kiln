@@ -9665,7 +9665,9 @@
         "different": "I dati del gioco sono diversi dalla copia di Steam.",
         "missingBackup": "Il backup è incompleto perché manca {backupFile}.",
         "affectedMods": "Tra le mod interessate ci sono {mods}.",
-        "changedBackup": "Anche il backup è diverso dalla copia di Steam."
+        "changedBackup": "Anche il backup è diverso dalla copia di Steam.",
+        "standaloneEmlTitle": "EML autonomo ({writerFile}) ha modificato i file di dati del gioco",
+        "standaloneEml": "{writer} ha modificato {file} all'ultimo avvio senza mantenere la coppia di backup puliti di Kiln. Verificare i file su Steam mentre {writerFile} resta nella cartella del gioco ripeterà questa differenza al prossimo avvio. Continua a usare {writerFile} senza ripetere la verifica su Steam, oppure sposta {writerFile} fuori dalla cartella del gioco prima di verificare una volta su Steam per Kiln."
       },
       "outside-loader": {
         "title": "Il loader proprio di {loader} impedisce a Kiln di caricare le tue mod {loader}",
@@ -9714,6 +9716,11 @@
           "other": "{count} mod EMF incomplete nella cartella del gioco non possono funzionare"
         },
         "text": "File necessari mancanti: {details}. Aggiungi la mod completa dal suo download nella Libreria; Kiln non modifica i tuoi file."
+      },
+      "startup-loader": {
+        "title": "L'ultimo avvio si è interrotto presto mentre {loader} ({file}) era presente",
+        "text": "L'ultimo avvio si è fermato prima che il gioco creasse il dispositivo grafico o raggiungesse il menu principale ({stage}), e {file} è identificato come {loader}. Spostare {file} impedisce anche il caricamento dei suoi plugin .asi, quindi questo non dimostra quale abbia causato il crash. Prova un avvio spostando temporaneamente {file} fuori dalla cartella del gioco prima di rimuovere qualcosa in modo permanente. Kiln lascia intatti i tuoi file.",
+        "plugins": "Plugin .asi rilevati: {plugins}."
       }
     },
     "steps": {

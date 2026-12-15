@@ -8305,7 +8305,9 @@
         "different": "Die Spieldaten weichen von der Steam-Kopie ab.",
         "missingBackup": "Die Sicherung ist unvollständig, weil {backupFile} fehlt.",
         "affectedMods": "Betroffene Mods sind unter anderem {mods}.",
-        "changedBackup": "Auch die Sicherung weicht von der Steam-Kopie ab."
+        "changedBackup": "Auch die Sicherung weicht von der Steam-Kopie ab.",
+        "standaloneEmlTitle": "Eigenständiges EML ({writerFile}) hat die Spieldateien gepatcht",
+        "standaloneEml": "{writer} hat beim letzten Start {file} gepatcht, ohne Kilns sauberes Backup-Paar zu erhalten. Eine Steam-Überprüfung, solange {writerFile} im Spielordner bleibt, führt beim nächsten Start erneut zu dieser Abweichung. Nutze {writerFile} weiter ohne wiederholte Steam-Überprüfung oder verschiebe {writerFile} aus dem Spielordner, bevor du die Dateien einmal in Steam für Kiln überprüfst."
       },
       "outside-loader": {
         "title": "Der eigene Loader von {loader} verhindert, dass Kiln deine {loader}-Mods lädt",
@@ -8354,6 +8356,11 @@
           "other": "{count} unvollständige EMF-Mods im Spielordner können nicht laufen"
         },
         "text": "Erforderliche Dateien fehlen: {details}. Füge den vollständigen Mod aus dem Download in der Bibliothek hinzu; Kiln lässt deine Dateien unverändert."
+      },
+      "startup-loader": {
+        "title": "Der letzte Start endete früh, während {loader} ({file}) vorhanden war",
+        "text": "Der letzte Start brach ab, bevor das Spiel sein Grafikgerät erstellt oder das Hauptmenü erreicht hat ({stage}), und {file} wurde als {loader} erkannt. Wenn du {file} beiseitelegst, werden auch seine .asi-Plugins nicht geladen; das beweist also nicht, welches davon den Absturz verursacht hat. Teste einen Start mit vorübergehend aus dem Spielordner verschobener Datei {file}, bevor du etwas dauerhaft entfernst. Kiln lässt deine Dateien unverändert.",
+        "plugins": "Erkannte .asi-Plugins: {plugins}."
       }
     },
     "steps": {

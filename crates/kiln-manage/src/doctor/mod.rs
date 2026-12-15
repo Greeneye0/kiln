@@ -77,6 +77,8 @@ pub enum Check {
     SteamSystem32,
     /// Manually copied EMF mod folders missing their DLL or main Lua file.
     IncompleteEmfMods,
+    /// Conditional startup check when a prior start failed early with an identified third-party loader present.
+    StartupLoader,
 }
 
 /// Who carries a fix out.
@@ -166,7 +168,7 @@ pub struct Fix {
 #[serde(rename_all = "camelCase")]
 pub struct DoctorFinding {
     /// Stable: `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `unlisted-mods`,
-    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`.
+    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -293,6 +295,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     });
 
     let mut verified = false;
+    let log_boot = (!running && install.kind == GameKind::Client).then(|| read_kiln_log_boot(game)).flatten();
     let unavailable = process.err().or_else(|| steam.err()).map(|e| e.message);
     if let Some(why) = &unavailable {
         skipped.push(why.clone());
@@ -302,7 +305,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     } else if steam_updating {
         skipped.push("Wait for Steam to finish before checking the game data.".into());
     } else if unavailable.is_none() {
-        match check_game_data(input) {
+        match check_game_data(input, log_boot.as_ref()) {
             Ok(Some(f)) => findings.push(f),
             Ok(None) => verified = install.kind == GameKind::Client,
             Err(why) => skipped.push(why),
@@ -332,6 +335,9 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
         findings.extend(unlisted_mods_finding(found));
     }
     findings.extend(incomplete_emf_finding(found));
+    if !running && install.kind == GameKind::Client {
+        findings.extend(check_startup_loader(input, log_boot.as_ref()));
+    }
     if install.platform == Platform::Windows && input.steam_prefers_system32 == Some(true) {
         findings.push(steam_system32_finding());
     }
@@ -419,12 +425,12 @@ fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option
     Ok(Some((meta.len(), digest)))
 }
 
-fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFinding>, String> {
-    game_data(input, true)
+fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<Option<DoctorFinding>, String> {
+    game_data(input, true, log_boot)
 }
 
 /// [`check_game_data`]. Before Play only the stale-header case needs a digest. Never hash resources there.
-fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<DoctorFinding>, String> {
+fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<Option<DoctorFinding>, String> {
     let install = input.install;
     if install.kind != GameKind::Client {
         return Ok(None);
@@ -501,6 +507,53 @@ fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<Do
     }
     if hash && let Ok(plan) = mixed::Plan::read(input, usize::from(header == wanted.0)) {
         return Ok(Some(plan.finding()));
+    }
+    let live_header_matches = header == wanted.0;
+    let live_resources_matches = resources == wanted.1;
+    let stale = if backup.is_some() && header.is_some() {
+        mixed::stale_version(game, kfc.sha1)
+    } else {
+        Some(false)
+    };
+    let backup_header_stale = match (backup, stale) {
+        (Some(_), _) if backup != wanted.0 => true,
+        (Some(_), Some(true)) => true,
+        (Some(_), None) if !hash && kfc.size <= 16 << 20 => read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
+        _ => false,
+    };
+    let backup_mismatched = backup_header_stale || (backup_resources.is_some() && backup_resources != wanted.1);
+    let other_owner = header.is_none()
+        || resources.is_none()
+        || backup_mismatched
+        || mixed::has_shroudforge_data_ownership(game)
+        || sf_clean_copy_failure(game, install.platform != Platform::Windows)
+        || header.is_some_and(|(size, _)| mixed::has_kiln_eml_live_header(game, size, hash));
+    if !other_owner && let Some(writer) = mixed::standalone_eml_writer(game, log_boot) {
+        let live_header_is_steam = if !live_header_matches {
+            false
+        } else if hash {
+            true
+        } else if kfc.size <= 16 << 20 {
+            read(DATA_FILES[0], true)? == Some((kfc.size, kfc.sha1))
+        } else {
+            true
+        };
+        if !live_header_is_steam {
+            let changed_files = if !live_resources_matches {
+                format!("{} and {}", DATA_FILES[0], DATA_FILES[1])
+            } else {
+                DATA_FILES[0].to_string()
+            };
+            let missing_backup = if backup.is_none() {
+                Some(BACKUP_FILES[0])
+            } else if backup_resources.is_none() {
+                Some(BACKUP_FILES[1])
+            } else {
+                None
+            };
+            let evidence = serde_json::to_string(&(facts, wanted)).expect("file facts serialize");
+            return Ok(Some(mixed::standalone_eml_finding(&writer, &changed_files, missing_backup, &evidence)));
+        }
     }
     let (reason, file, what) = match header {
         None => ("missing", DATA_FILES[0], format!("{} is missing", DATA_FILES[0])),
@@ -1340,6 +1393,476 @@ fn steam_system32_finding() -> DoctorFinding {
     }
 }
 
+// ---------------------------------------------------------------- conditional startup loader diagnosis (UAL)
+
+/// `kiln/state/overlay-start.guard` phase (matches `native/services/ui/overlay_guard.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GuardPhase {
+    Complete,
+    Trying,
+    Guarded,
+    Retry,
+    Locked,
+}
+
+impl GuardPhase {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            GuardPhase::Complete => "complete",
+            GuardPhase::Trying => "trying",
+            GuardPhase::Guarded => "guarded (drawing off for one start)",
+            GuardPhase::Retry => "retry",
+            GuardPhase::Locked => "locked (drawing off until the record is deleted)",
+        }
+    }
+}
+
+/// `kiln/state/overlay-start.guard` stage (matches `native/services/ui/overlay_guard.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum GuardStage {
+    Begun,
+    Hooks,
+    Instance,
+    Device,
+    Swapchain,
+    Drawing,
+    Stalled,
+    Frame,
+}
+
+impl GuardStage {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            GuardStage::Begun => "before hooks",
+            GuardStage::Hooks => "hooks installed",
+            GuardStage::Instance => "instance seen",
+            GuardStage::Device => "device seen",
+            GuardStage::Swapchain => "swapchain created",
+            GuardStage::Drawing => "the overlay's first draw",
+            GuardStage::Stalled => "the game stalled after the overlay's first frame",
+            GuardStage::Frame => "first frame presented",
+        }
+    }
+
+    fn from_u32(v: u32) -> Option<Self> {
+        Some(match v {
+            0 => GuardStage::Begun,
+            1 => GuardStage::Hooks,
+            2 => GuardStage::Instance,
+            3 => GuardStage::Device,
+            4 => GuardStage::Swapchain,
+            5 => GuardStage::Drawing,
+            6 => GuardStage::Stalled,
+            7 => GuardStage::Frame,
+            _ => return None,
+        })
+    }
+}
+
+/// Parsed `kiln/state/overlay-start.guard` record (formats 1..=5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayGuard {
+    pub phase: GuardPhase,
+    pub stage: GuardStage,
+    pub failed_stage: GuardStage,
+    pub failures: u32,
+    pub kiln: Option<String>,
+}
+
+/// Parses `kiln/state/overlay-start.guard` using the exact format 1..=5 rules of `native/services/ui/overlay_guard.h`.
+pub(crate) fn parse_overlay_guard(text: &str) -> Option<OverlayGuard> {
+    if text.len() > 512 {
+        return None;
+    }
+    let mut fields = text.split_ascii_whitespace();
+    let n: Vec<u32> = fields.by_ref().take(5).map(str::parse).collect::<std::result::Result<_, _>>().ok()?;
+    let [version, phase_n, mut stage_n, mut failed_n, failures] = n[..] else {
+        return None;
+    };
+    if !(1..=5).contains(&version) || failures > 2 {
+        return None;
+    }
+    let phase = match phase_n {
+        0 => GuardPhase::Complete,
+        1 => GuardPhase::Trying,
+        2 => GuardPhase::Guarded,
+        3 => GuardPhase::Retry,
+        4 => GuardPhase::Locked,
+        _ => return None,
+    };
+    if version >= 2 && fields.next()?.parse::<u32>().ok()? > 1 {
+        return None;
+    }
+    let kiln = if version >= 3 {
+        let tok = fields.next()?;
+        if tok.len() > 64 {
+            return None;
+        }
+        (tok != "-" && tok != "unknown").then(|| tok.to_string())
+    } else {
+        None
+    };
+    let last = if version == 5 { 7 } else if version == 4 { 6 } else { 5 };
+    if stage_n > last || failed_n > last || fields.next()?.len() > 128 || fields.next().is_some() {
+        return None;
+    }
+    if version < 5 {
+        if stage_n == last {
+            stage_n = 7;
+        }
+        if failed_n == last {
+            failed_n = 7;
+        }
+    }
+    Some(OverlayGuard {
+        phase,
+        stage: GuardStage::from_u32(stage_n)?,
+        failed_stage: GuardStage::from_u32(failed_n)?,
+        failures,
+        kiln,
+    })
+}
+
+fn read_kiln_log_boot(game: &Path) -> Option<crate::logs::BootState> {
+    let path = game_file(game, "kiln/logs/kiln.log").ok()??;
+    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    let chunk = crate::logs::read_path(&path, None, Some(crate::logs::DEFAULT_MAX_BYTES)).ok()?;
+    Some(crate::logs::boot_state(&chunk.text))
+}
+
+fn read_overlay_guard(game: &Path) -> Option<OverlayGuard> {
+    let path = game_file(game, "kiln/state/overlay-start.guard").ok()??;
+    let bytes = read_bounded(&path, 512).ok()??;
+    parse_overlay_guard(&String::from_utf8_lossy(&bytes))
+}
+
+fn base_kiln_version(v: &str) -> &str {
+    v.split('+').next().unwrap_or(v).trim()
+}
+
+/// Locates a DLL inside `game` positively classified as `ProxyKind::UltimateAsiLoader` by PE inspection.
+/// Checks Kiln's installer slot (`xinput9_1_0.dll`) first, then active relative `kiln/chain.ini` entries,
+/// then UAL's other movable proxy names (`version.dll`, `dxgi.dll`, `winmm.dll`). Never matches by filename alone.
+fn find_identified_ual(game: &Path) -> Option<String> {
+    let mut candidates: Vec<String> = vec!["xinput9_1_0.dll".to_string()];
+    if let Ok(Some(bytes)) = chain_bytes(game) {
+        let ini = crate::chain::parse(&bytes);
+        for entry in ini.chain.iter().chain(&ini.profile).chain(&ini.late) {
+            if entry.relative && entry.status == crate::chain::EntryStatus::Ok
+                && let Some(rel) = mixed::normalize_chain_rel(&entry.path)
+                && !rel.eq_ignore_ascii_case("dinput8.dll")
+                && !rel.eq_ignore_ascii_case("steam_api64.dll")
+                && !candidates.iter().any(|c| c.eq_ignore_ascii_case(&rel))
+            {
+                candidates.push(rel);
+            }
+        }
+    }
+    for name in ["version.dll", "dxgi.dll", "winmm.dll"] {
+        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+            candidates.push(name.to_string());
+        }
+    }
+    for rel in candidates {
+        let Ok(Some(path)) = game_file(game, &rel) else { continue };
+        let Ok(Some(bytes)) = read_bounded(&path, 8 << 20) else { continue };
+        let class = crate::pe::inspect_bytes(&bytes);
+        if class.kind == crate::pe::ProxyKind::UltimateAsiLoader {
+            return Some(
+                path.strip_prefix(game)
+                    .ok()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or(rel),
+            );
+        }
+    }
+    None
+}
+
+fn proxy_log_swapped_to_wine(game: &Path, dll_basename: &str) -> bool {
+    let Ok(Some(path)) = game_file(game, crate::paths::game::PROXY_LOG) else { return false };
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let Ok(chunk) = crate::logs::read_path(&path, None, Some(64 * 1024)) else { return false };
+    let base_lower = dll_basename.to_ascii_lowercase();
+    let stem = base_lower.strip_suffix(".dll").unwrap_or(&base_lower);
+    let wine_own = format!("wine's own {stem}");
+    chunk.text.lines().any(|line| {
+        let l = line.to_ascii_lowercase();
+        l.contains(&wine_own) || (l.contains(&base_lower) && l.contains("but another file was loaded in its place"))
+    })
+}
+
+fn find_asi_plugin_names(game: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for dir_rel in ["plugins", "scripts", ""] {
+        let dir = if dir_rel.is_empty() {
+            Some(game.to_path_buf())
+        } else {
+            game_file(game, dir_rel).ok().flatten()
+        };
+        let Some(dir) = dir else { continue };
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.take(128).flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.to_ascii_lowercase().ends_with(".asi") {
+                continue;
+            }
+            let p = entry.path();
+            if crate::engine_mods::refuse_symlink_path(game, &p).is_err() {
+                continue;
+            }
+            if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+                continue;
+            }
+            if !found.iter().any(|x: &String| x.eq_ignore_ascii_case(&name)) {
+                found.push(name);
+            }
+        }
+    }
+    found.sort_by_key(|s| s.to_ascii_lowercase());
+    found.truncate(12);
+    found
+}
+
+struct UalStartupEvidence {
+    file: String,
+    stage: &'static str,
+    plugins: Vec<String>,
+}
+
+fn detect_ual_startup_failure(
+    game: &Path,
+    platform: Platform,
+    log_boot: Option<&crate::logs::BootState>,
+) -> Option<UalStartupEvidence> {
+    let file = find_identified_ual(game)?;
+    let basename = file.rsplit('/').next().unwrap_or(&file);
+
+    let boot_val = quick::small_json::<serde_json::Value>(game, crate::paths::game::BOOT_JSON);
+    let progress_raw = game_file(game, crate::start_progress::PROGRESS_JSON)
+        .ok()
+        .flatten()
+        .and_then(|p| read_bounded(&p, 256 * 1024).ok().flatten())
+        .and_then(|b| crate::start_progress::parse_progress(&String::from_utf8_lossy(&b)));
+    let guard_raw = read_overlay_guard(game);
+    let eml_val = quick::small_json::<serde_json::Value>(game, crate::prestart::EML_JSON);
+
+    let latest_pid = mixed::latest_start_pid(game, log_boot);
+    let cur_log = log_boot.filter(|b| {
+        b.started && b.pid.map(u64::from).is_none_or(|p| latest_pid.is_none_or(|lp| p == lp))
+    });
+    let cur_boot = boot_val.as_ref().filter(|v| {
+        v["pid"].as_u64().is_none_or(|p| latest_pid.is_none_or(|lp| p == lp))
+    });
+    let cur_progress = progress_raw.as_ref().filter(|p| {
+        p.pid > 0 && latest_pid.is_none_or(|lp| u64::from(p.pid) == lp)
+    });
+    let cur_eml = eml_val.as_ref().filter(|v| {
+        v["format"].as_u64() == Some(1)
+            && v["pid"].as_u64().is_some_and(|p| p > 0 && latest_pid.is_none_or(|lp| p == lp))
+    });
+
+    // Version-match overlay-start.guard against current boot/log/progress so an older Kiln record never fires.
+    let current_kiln = cur_log
+        .and_then(|b| b.kiln.as_deref())
+        .or_else(|| cur_boot.and_then(|b| b["kiln"].as_str()))
+        .or_else(|| cur_progress.and_then(|p| p.kiln.as_deref()))
+        .map(base_kiln_version)
+        .filter(|s| !s.is_empty());
+    let cur_guard = guard_raw.as_ref().filter(|g| match (g.kiln.as_deref(), current_kiln) {
+        (Some(gk), Some(ck)) => base_kiln_version(gk) == ck,
+        _ => true,
+    });
+
+    // No startup evidence at all (fresh install): never warn.
+    if cur_log.is_none() && cur_progress.is_none() && cur_guard.is_none() {
+        return None;
+    }
+
+    // Server-side evidence is out of scope for client graphics/startup UAL diagnosis.
+    if cur_log.is_some_and(|b| b.side.as_deref() == Some("server"))
+        || cur_progress.is_some_and(|p| p.side.as_deref() == Some("server"))
+        || cur_boot.is_some_and(|b| b["side"].as_str() == Some("server"))
+    {
+        return None;
+    }
+
+    // Check whether boot.json explicitly recorded this DLL as not loaded (skipped/refused/missing/failed),
+    // and under Wine/Proton require positive proof that Kiln's proxy loaded it without a Wine builtin swap.
+    let mut chain_loaded = false;
+    let mut chain_matched = false;
+    if let Some(chain) = cur_boot.and_then(|b| b.get("chain")).and_then(|v| v.as_array()) {
+        for entry in chain {
+            let Some(p) = entry.get("path").and_then(|v| v.as_str()) else { continue };
+            let entry_base = p.rsplit(['\\', '/']).next().unwrap_or(p);
+            if entry_base.eq_ignore_ascii_case(basename) {
+                chain_matched = true;
+                if entry.get("status").and_then(|v| v.as_str()) == Some("loaded") {
+                    chain_loaded = true;
+                }
+            }
+        }
+    }
+    if chain_matched && !chain_loaded {
+        return None;
+    }
+    if file.contains('/') && !chain_loaded {
+        return None;
+    }
+    if platform != Platform::Windows && (!chain_loaded || proxy_log_swapped_to_wine(game, basename)) {
+        return None;
+    }
+
+    // Healthy runs and known non-UAL stops/failures immediately suppress the diagnosis.
+    if cur_progress.is_some_and(|p| matches!(p.state.as_str(), "ready" | "idle") || p.world_ms.is_some()) {
+        return None;
+    }
+    if cur_log.is_some_and(|b| b.ui_device || b.ui_swapchain || b.ui_menu_drawn || b.world_started) {
+        return None;
+    }
+    if cur_log.is_some_and(|b| b.safe_idle.is_some() || (!b.clr_started && !b.clr_errors.is_empty())) {
+        return None;
+    }
+    if cur_boot.is_some_and(|b| {
+        b.get("safeIdle").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty())
+            || b.pointer("/playOnce/mode").and_then(|v| v.as_str()) == Some("no-mods")
+            || b.pointer("/boot/exitCode").and_then(|v| v.as_u64()).is_some_and(|c| c != 0)
+            || (b.pointer("/clr/started").and_then(|v| v.as_bool()) == Some(false)
+                && b.pointer("/clr/error").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()))
+    }) {
+        return None;
+    }
+    if cur_eml.is_some_and(|e| e["phase"].as_str() == Some("failed")) {
+        return None;
+    }
+
+    let unfinished_loading = cur_progress.is_some_and(|p| p.state == "loading" && p.world_ms.is_none());
+    let log_pre_device_cutoff = cur_log.is_some_and(|b| {
+        b.boot_complete && b.ui_instance && !b.ui_device && !b.ui_swapchain && !b.ui_menu_drawn && !b.world_started
+    });
+    if let Some(g) = cur_guard {
+        match g.phase {
+            GuardPhase::Complete | GuardPhase::Retry => {
+                // Only ignore a prior complete/retry guard if current progress explicitly stayed in loading
+                // (e.g. a subsequent run with ui.overlay "off" that never touched overlay-start.guard).
+                if !unfinished_loading {
+                    return None;
+                }
+            }
+            GuardPhase::Trying if g.stage >= GuardStage::Device => return None,
+            GuardPhase::Guarded | GuardPhase::Locked if g.failed_stage >= GuardStage::Device && !unfinished_loading && !log_pre_device_cutoff => {
+                return None;
+            }
+            _ => {}
+        }
+    }
+
+    let guard_pre_device_stage = cur_guard.and_then(|g| match g.phase {
+        GuardPhase::Trying if g.stage < GuardStage::Device => Some(g.stage),
+        GuardPhase::Guarded | GuardPhase::Locked if g.failed_stage < GuardStage::Device => Some(g.failed_stage),
+        _ => None,
+    });
+    let stage = if log_pre_device_cutoff {
+        "after Vulkan instance creation, before the graphics device was created"
+    } else if let Some(st) = guard_pre_device_stage {
+        match st {
+            GuardStage::Instance => "after Vulkan instance creation, before the graphics device was created",
+            GuardStage::Hooks => "after Vulkan hooks were installed, before the graphics device was created",
+            GuardStage::Begun => "before Vulkan hooks finished installing",
+            _ => return None,
+        }
+    } else if unfinished_loading && cur_log.is_none_or(|b| b.boot_complete && !b.ui_device && !b.ui_swapchain && !b.ui_menu_drawn && !b.world_started) {
+        "before the game created its graphics device or reached the main menu"
+    } else {
+        return None;
+    };
+
+    Some(UalStartupEvidence {
+        file,
+        stage,
+        plugins: find_asi_plugin_names(game),
+    })
+}
+
+fn check_startup_loader(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootState>) -> Option<DoctorFinding> {
+    let ev = detect_ual_startup_failure(&input.install.path, input.install.platform, log_boot)?;
+    let plugins_joined = ev.plugins.join(", ");
+    let mut args = BTreeMap::from([
+        ("loader".into(), "Ultimate ASI Loader".into()),
+        ("file".into(), ev.file.clone()),
+        ("stage".into(), ev.stage.into()),
+    ]);
+    let mut text = format!(
+        "The last start stopped before the game created its graphics device or reached the main menu ({}), and {} is identified as Ultimate ASI Loader. Moving {} aside also stops its .asi plugins from loading, so this does not prove which one caused the crash. Test one start with {} temporarily moved out of the game folder before removing anything permanently. Kiln leaves your files alone.",
+        ev.stage, ev.file, ev.file, ev.file
+    );
+    if !plugins_joined.is_empty() {
+        args.insert("plugins".into(), plugins_joined.clone());
+        text.push_str(&format!(" Detected .asi plugins: {plugins_joined}."));
+    }
+    let plugin_note = if plugins_joined.is_empty() {
+        "its .asi plugins".to_string()
+    } else {
+        format!("its .asi plugins ({plugins_joined})")
+    };
+    let steps = vec![
+        format!("Close the game, temporarily move {} (Ultimate ASI Loader) out of the game folder to a safe location, and start the game once to see whether it reaches the main menu (this also prevents {plugin_note} from loading during the test).", ev.file),
+        format!("If the game reaches the main menu without {}, check {plugin_note} for updates for this game build or retest them one at a time, and keep {} backed up so you can restore it.", ev.file, ev.file),
+        format!("If the game still fails to start without {}, move {} back into the game folder and save a support report on the Logs page.", ev.file, ev.file),
+    ];
+    Some(DoctorFinding {
+        id: "startup-loader-ual".into(),
+        check: Check::StartupLoader,
+        level: Level::Warning,
+        title: format!("The last start ended early while Ultimate ASI Loader ({}) was present.", ev.file),
+        text,
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Advice,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: None,
+            steps,
+            token: token_of(&["startup-loader-ual".into(), ev.file, ev.stage.into(), plugins_joined]),
+            blocked: None,
+        }),
+    })
+}
+
+/// Conditional support-report finding for a failed pre-device client startup while an identified
+/// Ultimate ASI Loader binary is present. Returns `None` on healthy installs and unrelated failures.
+pub(crate) fn ual_startup_report_finding(
+    game: &Path,
+    platform: Platform,
+    log_boot: Option<&crate::logs::BootState>,
+) -> Option<crate::report::Finding> {
+    let ev = detect_ual_startup_failure(game, platform, log_boot)?;
+    let plugins = if ev.plugins.is_empty() {
+        String::new()
+    } else {
+        format!(" Detected .asi plugins: {}.", ev.plugins.join(", "))
+    };
+    Some(crate::report::Finding {
+        id: "ual-startup-failed".into(),
+        level: Level::Warning,
+        text: format!(
+            "The last start stopped {} while {} (identified as Ultimate ASI Loader) was present. Moving {} out of the game folder for one test start also stops its .asi plugins from loading, so this does not isolate the loader from a plugin.{plugins} Test one start with {} temporarily moved aside, and keep a copy so you can put it back.",
+            ev.stage, ev.file, ev.file, ev.file
+        ),
+    })
+}
+
 // ---------------------------------------------------------------- repair and undo
 
 /// Who asks for a repair.
@@ -1437,6 +1960,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::KilnUpdate => "update Kiln",
                 Check::SteamSystem32 => "restart Steam",
                 Check::IncompleteEmfMods => "replace incomplete EMF mods",
+                Check::StartupLoader => "check startup loader",
             };
             format!("{label} ({})", f.id)
         })

@@ -10123,7 +10123,9 @@
         "different": "Dane gry różnią się od kopii ze Steam.",
         "missingBackup": "Kopia zapasowa jest niepełna, bo brakuje pliku {backupFile}.",
         "affectedMods": "Problem dotyczy m.in. tych modów – {mods}.",
-        "changedBackup": "Kopia zapasowa też różni się od kopii ze Steam."
+        "changedBackup": "Kopia zapasowa też różni się od kopii ze Steam.",
+        "standaloneEmlTitle": "Samodzielny EML ({writerFile}) zmodyfikował pliki danych gry",
+        "standaloneEml": "{writer} zmodyfikował {file} podczas ostatniego uruchomienia bez zachowania pełnej pary czystych kopii zapasowych Kiln. Weryfikacja plików w Steam, dopóki {writerFile} pozostaje w folderze gry, powtórzy tę rozbieżność przy kolejnym uruchomieniu. Nadal korzystaj z {writerFile} bez powtarzania weryfikacji w Steam albo przenieś {writerFile} poza folder gry przed jednorazową weryfikacją w Steam dla Kiln."
       },
       "outside-loader": {
         "title": "Własny loader {loader} nie pozwala Kiln wczytać twoich modów {loader}",
@@ -10176,6 +10178,11 @@
           "other": "{count} niekompletnego moda EMF w folderze gry nie może działać"
         },
         "text": "Brakuje wymaganych plików: {details}. Dodaj kompletny mod z pobranej paczki w Bibliotece; Kiln nie usuwa Twoich plików."
+      },
+      "startup-loader": {
+        "title": "Ostatnie uruchomienie zakończyło się wcześnie w obecności {loader} ({file})",
+        "text": "Ostatnie uruchomienie zatrzymało się, zanim gra utworzyła urządzenie graficzne lub dotarła do menu głównego ({stage}), a plik {file} rozpoznano jako {loader}. Odłożenie pliku {file} blokuje również wczytywanie jego wtyczek .asi, więc nie dowodzi to, co wywołało awarię. Przetestuj jedno uruchomienie z tymczasowo przeniesionym plikiem {file} poza folder gry, zanim cokolwiek trwale usuniesz. Kiln nie zmienia Twoich plików.",
+        "plugins": "Wykryte wtyczki .asi: {plugins}."
       }
     },
     "steps": {

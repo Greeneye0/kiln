@@ -8305,7 +8305,9 @@
         "different": "Les données du jeu diffèrent de la copie de Steam.",
         "missingBackup": "La sauvegarde est incomplète, car il manque {backupFile}.",
         "affectedMods": "Les mods concernés incluent {mods}.",
-        "changedBackup": "La sauvegarde diffère aussi de la copie de Steam."
+        "changedBackup": "La sauvegarde diffère aussi de la copie de Steam.",
+        "standaloneEmlTitle": "EML autonome ({writerFile}) a modifié les fichiers de données du jeu",
+        "standaloneEml": "{writer} a modifié {file} au dernier lancement sans conserver la paire de sauvegardes propres de Kiln. Vérifier les fichiers dans Steam tant que {writerFile} reste dans le dossier du jeu reproduira cet écart au lancement suivant. Continuez d'utiliser {writerFile} sans répéter la vérification Steam, ou déplacez {writerFile} hors du dossier du jeu avant de vérifier une fois dans Steam pour Kiln."
       },
       "outside-loader": {
         "title": "Le chargeur propre de {loader} empêche Kiln de charger vos mods {loader}",
@@ -8354,6 +8356,11 @@
           "other": "{count} mods EMF incomplets du dossier du jeu ne peuvent pas tourner"
         },
         "text": "Fichiers requis manquants : {details}. Ajoutez le mod complet depuis son téléchargement dans la Bibliothèque ; Kiln laisse vos fichiers intacts."
+      },
+      "startup-loader": {
+        "title": "Le dernier lancement s'est arrêté tôt alors que {loader} ({file}) était présent",
+        "text": "Le dernier lancement s'est arrêté avant que le jeu crée son périphérique graphique ou atteigne le menu principal ({stage}), et {file} est identifié comme {loader}. Écarter {file} empêche aussi le chargement de ses plugins .asi, donc cela ne prouve pas lequel a causé le plantage. Testez un lancement en déplaçant temporairement {file} hors du dossier du jeu avant de rien supprimer définitivement. Kiln ne touche pas à vos fichiers.",
+        "plugins": "Plugins .asi détectés : {plugins}."
       }
     },
     "steps": {

@@ -412,6 +412,9 @@ pub struct BootState {
     pub warnings: u32,
     /// `[E ...]` lines of this boot (at most 50).
     pub errors: Vec<String>,
+    /// kiln.ui saw the game create a Vulkan instance (`ui: game Vulkan instance ...`).
+    #[serde(default)]
+    pub ui_instance: bool,
     /// kiln.ui saw the game make a swapchain (the game draws; the overlay could).
     #[serde(default)]
     pub ui_swapchain: bool,
@@ -419,9 +422,15 @@ pub struct BootState {
     /// cannot draw, and the in-game Mods page and every Kiln menu stay empty.
     #[serde(default)]
     pub ui_device: bool,
+    /// kiln.ui reported that the main menu / first overlay frame drew (`... drew: told the start's progress`).
+    #[serde(default)]
+    pub ui_menu_drawn: bool,
     /// The module another hook on the Vulkan functions leads into, when kiln.ui named one (`version.dll`).
     #[serde(default)]
     pub ui_patched_by: Option<String>,
+    /// Standalone EML loader paths kiln-eml reported as patching the game files in this boot (at most 4).
+    #[serde(default)]
+    pub eml_standalone_loaders: Vec<String>,
     /// `clr: .NET up` was logged in this boot.
     #[serde(default)]
     pub clr_started: bool,
@@ -448,16 +457,28 @@ pub fn boot_state(text: &str) -> BootState {
         }
         if p.source == "service:kiln-ui.dll" {
             let m = p.message.as_str();
-            if m.starts_with("ui: swapchain ") {
+            if m.starts_with("ui: game Vulkan instance ") {
+                s.ui_instance = true;
+            } else if m.starts_with("ui: swapchain ") {
                 s.ui_swapchain = true;
             } else if m.starts_with("ui: game Vulkan device ") && !m.contains(" destroyed") {
                 s.ui_device = true;
+            } else if m.contains(" drew: told the start's progress") {
+                s.ui_menu_drawn = true;
             } else if let Some((_, who)) = m.split_once("it now leads into ") {
                 s.ui_patched_by.get_or_insert_with(|| who.split(':').next().unwrap_or(who).trim().to_string());
             }
         } else if p.source == "hostfxr" {
             if p.level == 'E' && s.clr_errors.len() < 10 {
                 s.clr_errors.push(format!("[hostfxr] {}", p.message));
+            }
+        } else if let Some(rest) = p.message.strip_prefix("kiln-eml: standing aside: ")
+            && let Some((before, _)) = rest.split_once(" is loaded: EML's own loader patched the game files this start")
+            && s.eml_standalone_loaders.len() < 4
+        {
+            let path = before.rsplit_once(". ").map_or(before, |(_, tail)| tail).trim();
+            if !path.is_empty() && !s.eml_standalone_loaders.iter().any(|x| x.eq_ignore_ascii_case(path)) {
+                s.eml_standalone_loaders.push(path.to_string());
             }
         }
         if p.source != "kiln" {

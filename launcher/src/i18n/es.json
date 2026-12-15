@@ -8305,7 +8305,9 @@
         "different": "Los datos del juego difieren de la copia de Steam.",
         "missingBackup": "La copia de seguridad está incompleta porque falta {backupFile}.",
         "affectedMods": "Entre los mods afectados están {mods}.",
-        "changedBackup": "La copia de seguridad también difiere de la copia de Steam."
+        "changedBackup": "La copia de seguridad también difiere de la copia de Steam.",
+        "standaloneEmlTitle": "EML independiente ({writerFile}) parcheó los archivos de datos del juego",
+        "standaloneEml": "{writer} parcheó {file} en el último inicio sin conservar el par de copias de seguridad limpias de Kiln. Verificar los archivos en Steam mientras {writerFile} siga en la carpeta del juego repetirá esta discrepancia en el próximo inicio. Sigue usando {writerFile} sin repetir la verificación en Steam, o mueve {writerFile} fuera de la carpeta del juego antes de verificar una vez en Steam para Kiln."
       },
       "outside-loader": {
         "title": "El cargador propio de {loader} impide que Kiln cargue tus mods de {loader}",
@@ -8354,6 +8356,11 @@
           "other": "{count} mods EMF incompletos en la carpeta del juego no pueden ejecutarse"
         },
         "text": "Faltan archivos necesarios: {details}. Añade el mod completo desde su descarga en la Biblioteca; Kiln no toca tus archivos."
+      },
+      "startup-loader": {
+        "title": "El último inicio terminó antes de tiempo mientras {loader} ({file}) estaba presente",
+        "text": "El último inicio se detuvo antes de que el juego creara su dispositivo gráfico o llegara al menú principal ({stage}), y {file} se identifica como {loader}. Apartar {file} también impide que se carguen sus plugins .asi, así que esto no demuestra cuál causó el cierre. Prueba un inicio moviendo {file} temporalmente fuera de la carpeta del juego antes de eliminar nada de forma permanente. Kiln no modifica tus archivos.",
+        "plugins": "Plugins .asi detectados: {plugins}."
       }
     },
     "steps": {
