@@ -519,6 +519,18 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// <summary>Resolves <paramref name="candidates"/> against the running mods and loads them in order.</summary>
     private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates, bool joint = false)
     {
+        // A profile can legitimately have no enabled candidates. Keep progress,
+        // snapshots and registry servicing, without preparing an activation.
+        if (candidates.Count == 0 && _libraries is null && !joint)
+        {
+            if (_reportStart) StartProgress.Step("mods", "Loading the mods", "", 0, 0);
+            return FinishLoadSet([], 0);
+        }
+        return ActivateCandidates(candidates, joint);
+    }
+
+    private List<string> ActivateCandidates(IReadOnlyList<ModCandidate> candidates, bool joint)
+    {
         var result = ResolveRuntime(candidates);
         foreach (var (_, _, why) in result.OptionalLibraries) _host.Log(LogLevel.Warn, $"optional library: {why}");
         foreach (var c in candidates)
@@ -622,6 +634,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _registry?.Loaded(mod.Instance, mod.ModContext, files.PhysicalDirectory, _registryReload);
             }
         }
+        return FinishLoadSet(loaded, count);
+    }
+
+    private List<string> FinishLoadSet(List<string> loaded, ulong count)
+    {
         if (_reportStart) StartProgress.Step("mods", "", "", count, count);
         PublishSnapshot();
         ModFolders.Prewarm(_snapshot);  // blocks/, quests/, mod-values/ asked of the disk here, at the load, not on the tick

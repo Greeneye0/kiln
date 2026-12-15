@@ -105,6 +105,7 @@ internal static class Resolver
 
     public static ResolveResult Resolve(IReadOnlyList<ModCandidate> candidates, ResolveEnvironment env)
     {
+        if (candidates.Count == 0) return new();
         if (!env.ShareHostedSources || env.Side != ManifestSide.Client ||
             !candidates.Where(c => c.Manifest is not null).GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any()))
             return ResolveOnce(candidates, env, null);

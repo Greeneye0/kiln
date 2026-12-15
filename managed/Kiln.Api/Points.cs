@@ -155,7 +155,19 @@ public sealed class Point<TIn, TOut>
     {
         var chain = Registry.Chain(Name, this);
         if (chain.Length == 0) return new(PointOutcome.Kept, answer, null);
+        return LibraryExecution.Verified ? DecideSuspended(chain, input, answer) : DecideLinks(chain, input, answer);
+    }
+
+    // Public Points have no authority to start a library action. Keep the
+    // extra restore scope off the ordinary path where none was present.
+    private PointDecision<TOut> DecideSuspended(PointLink[] chain, TIn input, TOut answer)
+    {
         using var restricted = new LibraryExecution.Suspension();
+        return DecideLinks(chain, input, answer);
+    }
+
+    private PointDecision<TOut> DecideLinks(PointLink[] chain, TIn input, TOut answer)
+    {
         var value = answer;
         var changed = false;
         string? by = null;
