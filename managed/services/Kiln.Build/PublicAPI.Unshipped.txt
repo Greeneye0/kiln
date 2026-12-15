@@ -4,6 +4,165 @@ Kiln.PropGeometry.Collider.get -> Kiln.WorldAabb?
 Kiln.PropGeometry.Collider.init -> void
 Kiln.PropGeometry.ColliderKnown.get -> bool
 Kiln.PropGeometry.ColliderKnown.init -> void
+Kiln.SchematicSiteOptions
+Kiln.SchematicSiteOptions.<Clone>$() -> Kiln.SchematicSiteOptions!
+Kiln.SchematicSiteOptions.Actor.get -> Kiln.EntityId
+Kiln.SchematicSiteOptions.Actor.init -> void
+Kiln.SchematicSiteOptions.Authorize.get -> System.Func<Kiln.SchematicSitePlan!, string?>?
+Kiln.SchematicSiteOptions.Authorize.init -> void
+Kiln.SchematicSiteOptions.Clearance.get -> bool[]?
+Kiln.SchematicSiteOptions.Clearance.init -> void
+Kiln.SchematicSiteOptions.DisplayName.get -> string!
+Kiln.SchematicSiteOptions.Equals(Kiln.SchematicSiteOptions? other) -> bool
+Kiln.SchematicSiteOptions.InBases.get -> bool
+Kiln.SchematicSiteOptions.InBases.init -> void
+Kiln.SchematicSiteOptions.Included.get -> bool[]?
+Kiln.SchematicSiteOptions.Included.init -> void
+Kiln.SchematicSiteOptions.MaxDepth.get -> int
+Kiln.SchematicSiteOptions.MaxDepth.init -> void
+Kiln.SchematicSiteOptions.MaxProps.get -> int
+Kiln.SchematicSiteOptions.MaxProps.init -> void
+Kiln.SchematicSiteOptions.MaxWrites.get -> int
+Kiln.SchematicSiteOptions.MaxWrites.init -> void
+Kiln.SchematicSiteOptions.Offset.get -> Kiln.CellPos
+Kiln.SchematicSiteOptions.Offset.init -> void
+Kiln.SchematicSiteOptions.PolicyId.get -> string!
+Kiln.SchematicSiteOptions.PolicyId.init -> void
+Kiln.SchematicSiteOptions.PropBounds.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldAabb!>?
+Kiln.SchematicSiteOptions.PropBounds.init -> void
+Kiln.SchematicSiteOptions.Props.get -> bool
+Kiln.SchematicSiteOptions.Props.init -> void
+Kiln.SchematicSiteOptions.ReplaceBuildings.get -> bool
+Kiln.SchematicSiteOptions.ReplaceBuildings.init -> void
+Kiln.SchematicSiteOptions.Rotation.get -> int
+Kiln.SchematicSiteOptions.Rotation.init -> void
+Kiln.SchematicSiteOptions.SchematicSiteOptions() -> void
+Kiln.SchematicSiteOptions.SupportMaterial.get -> byte
+Kiln.SchematicSiteOptions.SupportMaterial.init -> void
+Kiln.SchematicSiteOptions.Supports.get -> bool[]?
+Kiln.SchematicSiteOptions.Supports.init -> void
+Kiln.SchematicSitePlan
+Kiln.SchematicSitePlan.Actor.get -> Kiln.EntityId
+Kiln.SchematicSitePlan.Bounds.get -> Kiln.CellBox
+Kiln.SchematicSitePlan.Box.get -> Kiln.CellBox
+Kiln.SchematicSitePlan.Cells.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>!
+Kiln.SchematicSitePlan.ClearanceWrites.get -> int
+Kiln.SchematicSitePlan.Columns.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteColumn!>!
+Kiln.SchematicSitePlan.Conflicts.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteConflict!>!
+Kiln.SchematicSitePlan.DisplayName.get -> string!
+Kiln.SchematicSitePlan.Footprint.get -> Kiln.CellBox
+Kiln.SchematicSitePlan.Id.get -> string!
+Kiln.SchematicSitePlan.Materials.get -> System.Collections.Generic.IReadOnlyDictionary<byte, int>!
+Kiln.SchematicSitePlan.Ok.get -> bool
+Kiln.SchematicSitePlan.Props.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteProp!>!
+Kiln.SchematicSitePlan.Reason.get -> string?
+Kiln.SchematicSitePlan.StructuralWrites.get -> int
+Kiln.SchematicSitePlan.SupportWrites.get -> int
+Kiln.SchematicSitePlan.UntouchedAir.get -> int
+Kiln.SchematicSitePlan.Writes.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>!
+Kiln.SchematicSiteResult
+Kiln.SchematicSiteResult.<Clone>$() -> Kiln.SchematicSiteResult!
+Kiln.SchematicSiteResult.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>!
+Kiln.SchematicSiteResult.Applied.init -> void
+Kiln.SchematicSiteResult.Conflict.get -> Kiln.SiteConflict?
+Kiln.SchematicSiteResult.Conflict.init -> void
+Kiln.SchematicSiteResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>! Applied, out System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! Props, out long JournalId, out Kiln.SiteConflict? Conflict, out System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>! Unverified) -> void
+Kiln.SchematicSiteResult.DisplayName.get -> string!
+Kiln.SchematicSiteResult.Equals(Kiln.SchematicSiteResult? other) -> bool
+Kiln.SchematicSiteResult.JournalId.get -> long
+Kiln.SchematicSiteResult.JournalId.init -> void
+Kiln.SchematicSiteResult.Ok.get -> bool
+Kiln.SchematicSiteResult.Props.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+Kiln.SchematicSiteResult.Props.init -> void
+Kiln.SchematicSiteResult.Reason.get -> string?
+Kiln.SchematicSiteResult.SchematicSiteResult(System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>! Applied, System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! Props, long JournalId, Kiln.SiteConflict? Conflict, System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>! Unverified) -> void
+Kiln.SchematicSiteResult.Unverified.get -> System.Collections.Generic.IReadOnlyList<Kiln.SiteCell>!
+Kiln.SchematicSiteResult.Unverified.init -> void
+Kiln.SiteCell
+Kiln.SiteCell.After.get -> Kiln.Voxel?
+Kiln.SiteCell.After.init -> void
+Kiln.SiteCell.Before.get -> Kiln.Voxel?
+Kiln.SiteCell.Before.init -> void
+Kiln.SiteCell.Cell.get -> Kiln.CellPos
+Kiln.SiteCell.Cell.init -> void
+Kiln.SiteCell.Changes.get -> bool
+Kiln.SiteCell.Deconstruct(out Kiln.CellPos Cell, out Kiln.SiteCellKind Kind, out Kiln.Voxel? Before, out Kiln.Voxel? After) -> void
+Kiln.SiteCell.DisplayName.get -> string!
+Kiln.SiteCell.Equals(Kiln.SiteCell other) -> bool
+Kiln.SiteCell.Kind.get -> Kiln.SiteCellKind
+Kiln.SiteCell.Kind.init -> void
+Kiln.SiteCell.SiteCell() -> void
+Kiln.SiteCell.SiteCell(Kiln.CellPos Cell, Kiln.SiteCellKind Kind, Kiln.Voxel? Before, Kiln.Voxel? After) -> void
+Kiln.SiteCellKind
+Kiln.SiteCellKind.Clearance = 2 -> Kiln.SiteCellKind
+Kiln.SiteCellKind.Excluded = 1 -> Kiln.SiteCellKind
+Kiln.SiteCellKind.Structure = 3 -> Kiln.SiteCellKind
+Kiln.SiteCellKind.Support = 4 -> Kiln.SiteCellKind
+Kiln.SiteCellKind.UntouchedAir = 0 -> Kiln.SiteCellKind
+Kiln.SiteCellKinds
+Kiln.SiteColumn
+Kiln.SiteColumn.<Clone>$() -> Kiln.SiteColumn!
+Kiln.SiteColumn.Deconstruct(out Kiln.CellPos Floor, out Kiln.CellPos End, out int Depth, out Kiln.Voxel? Ground) -> void
+Kiln.SiteColumn.Depth.get -> int
+Kiln.SiteColumn.Depth.init -> void
+Kiln.SiteColumn.DisplayName.get -> string!
+Kiln.SiteColumn.End.get -> Kiln.CellPos
+Kiln.SiteColumn.End.init -> void
+Kiln.SiteColumn.Equals(Kiln.SiteColumn? other) -> bool
+Kiln.SiteColumn.Floor.get -> Kiln.CellPos
+Kiln.SiteColumn.Floor.init -> void
+Kiln.SiteColumn.Ground.get -> Kiln.Voxel?
+Kiln.SiteColumn.Ground.init -> void
+Kiln.SiteColumn.SiteColumn(Kiln.CellPos Floor, Kiln.CellPos End, int Depth, Kiln.Voxel? Ground) -> void
+Kiln.SiteColumn.Supported.get -> bool
+Kiln.SiteConflict
+Kiln.SiteConflict.<Clone>$() -> Kiln.SiteConflict!
+Kiln.SiteConflict.Cell.get -> Kiln.CellPos?
+Kiln.SiteConflict.Cell.init -> void
+Kiln.SiteConflict.Code.get -> string!
+Kiln.SiteConflict.Code.init -> void
+Kiln.SiteConflict.Deconstruct(out string! Code, out string! Reason, out Kiln.CellPos? Cell, out Kiln.EntityId Prop) -> void
+Kiln.SiteConflict.DisplayName.get -> string!
+Kiln.SiteConflict.Equals(Kiln.SiteConflict? other) -> bool
+Kiln.SiteConflict.Prop.get -> Kiln.EntityId
+Kiln.SiteConflict.Prop.init -> void
+Kiln.SiteConflict.Reason.get -> string!
+Kiln.SiteConflict.Reason.init -> void
+Kiln.SiteConflict.SiteConflict(string! Code, string! Reason, Kiln.CellPos? Cell = null, Kiln.EntityId Prop = default(Kiln.EntityId)) -> void
+Kiln.SiteProp
+Kiln.SiteProp.<Clone>$() -> Kiln.SiteProp!
+Kiln.SiteProp.Bounds.get -> Kiln.WorldAabb!
+Kiln.SiteProp.Bounds.init -> void
+Kiln.SiteProp.Deconstruct(out System.Guid Template, out uint ItemId, out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out Kiln.WorldAabb! Bounds) -> void
+Kiln.SiteProp.DisplayName.get -> string!
+Kiln.SiteProp.Equals(Kiln.SiteProp? other) -> bool
+Kiln.SiteProp.ItemId.get -> uint
+Kiln.SiteProp.ItemId.init -> void
+Kiln.SiteProp.Position.get -> Kiln.WorldPosition
+Kiln.SiteProp.Position.init -> void
+Kiln.SiteProp.Rotation.get -> System.Numerics.Quaternion
+Kiln.SiteProp.Rotation.init -> void
+Kiln.SiteProp.SiteProp(System.Guid Template, uint ItemId, Kiln.WorldPosition Position, System.Numerics.Quaternion Rotation, Kiln.WorldAabb! Bounds) -> void
+Kiln.SiteProp.Template.get -> System.Guid
+Kiln.SiteProp.Template.init -> void
+override Kiln.SchematicSiteOptions.Equals(object? obj) -> bool
+override Kiln.SchematicSiteOptions.GetHashCode() -> int
+override Kiln.SchematicSiteOptions.ToString() -> string!
+override Kiln.SchematicSiteResult.Equals(object? obj) -> bool
+override Kiln.SchematicSiteResult.GetHashCode() -> int
+override Kiln.SchematicSiteResult.ToString() -> string!
+override Kiln.SiteCell.GetHashCode() -> int
+override Kiln.SiteColumn.Equals(object? obj) -> bool
+override Kiln.SiteColumn.GetHashCode() -> int
+override Kiln.SiteColumn.ToString() -> string!
+override Kiln.SiteConflict.Equals(object? obj) -> bool
+override Kiln.SiteConflict.GetHashCode() -> int
+override Kiln.SiteConflict.ToString() -> string!
+override Kiln.SiteProp.Equals(object? obj) -> bool
+override Kiln.SiteProp.GetHashCode() -> int
+override Kiln.SiteProp.ToString() -> string!
+static Kiln.Build.ApplySite(Kiln.SchematicSitePlan! plan) -> Kiln.SchematicSiteResult!
+static Kiln.Build.PlanSite(Kiln.Schematic! schematic, Kiln.CellPos target, Kiln.SchematicSiteOptions! options) -> Kiln.SchematicSitePlan!
 static Kiln.Build.PropColliderBounds(Kiln.EntityId entity) -> Kiln.PropGeometry?
 Kiln.WaterLake
 Kiln.WaterLake.AverageSurfaceY.get -> double
@@ -27,3 +186,19 @@ static Kiln.Water.Lakes() -> Kiln.WaterLakeList!
 static Kiln.Water.LakesAvailable.get -> bool
 static Kiln.Water.ReleaseLakeLevel(Kiln.WaterLake! lake, Kiln.BuildFlags flags = Kiln.BuildFlags.None, Kiln.EntityId actor = default(Kiln.EntityId)) -> Kiln.WaterLakeChange!
 static Kiln.Water.SetLakeLevel(Kiln.WaterLake! lake, double surfaceY, Kiln.BuildFlags flags = Kiln.BuildFlags.None, Kiln.EntityId actor = default(Kiln.EntityId)) -> Kiln.WaterLakeChange!
+static Kiln.SchematicSiteOptions.operator !=(Kiln.SchematicSiteOptions? left, Kiln.SchematicSiteOptions? right) -> bool
+static Kiln.SchematicSiteOptions.operator ==(Kiln.SchematicSiteOptions? left, Kiln.SchematicSiteOptions? right) -> bool
+static Kiln.SchematicSitePlan.Create(Kiln.Schematic! schematic, Kiln.CellPos target, Kiln.SchematicSiteOptions! options, Kiln.VoxelGrid! grid, int cellsY, System.Func<Kiln.CellPos, Kiln.Voxel?>! read) -> Kiln.SchematicSitePlan!
+static Kiln.SchematicSiteResult.operator !=(Kiln.SchematicSiteResult? left, Kiln.SchematicSiteResult? right) -> bool
+static Kiln.SchematicSiteResult.operator ==(Kiln.SchematicSiteResult? left, Kiln.SchematicSiteResult? right) -> bool
+static Kiln.SiteCell.operator !=(Kiln.SiteCell left, Kiln.SiteCell right) -> bool
+static Kiln.SiteCell.operator ==(Kiln.SiteCell left, Kiln.SiteCell right) -> bool
+static Kiln.SiteCellKinds.DisplayName(Kiln.SiteCellKind kind) -> string!
+static Kiln.SiteColumn.operator !=(Kiln.SiteColumn? left, Kiln.SiteColumn? right) -> bool
+static Kiln.SiteColumn.operator ==(Kiln.SiteColumn? left, Kiln.SiteColumn? right) -> bool
+static Kiln.SiteConflict.operator !=(Kiln.SiteConflict? left, Kiln.SiteConflict? right) -> bool
+static Kiln.SiteConflict.operator ==(Kiln.SiteConflict? left, Kiln.SiteConflict? right) -> bool
+static Kiln.SiteProp.operator !=(Kiln.SiteProp? left, Kiln.SiteProp? right) -> bool
+static Kiln.SiteProp.operator ==(Kiln.SiteProp? left, Kiln.SiteProp? right) -> bool
+~override Kiln.SiteCell.Equals(object obj) -> bool
+~override Kiln.SiteCell.ToString() -> string

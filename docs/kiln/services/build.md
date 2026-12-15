@@ -376,6 +376,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
 | `Keep(box)`, `Release(box)` | Kiln's save regions |
 | `KeptChunks()` | since 0.2.0-dev.33.2: a read-only snapshot of the 16 m chunks Kiln keeps in its save regions (`KeptChunk`: `X`, `Y`, `Z`, `Bounds`, `SavedByBase`), tick thread ([below](#the-kept-chunks-since-020-dev332)) |
+| `PlanSite(schematic, target, options)`, `ApplySite(plan)` | [Selective clearance, bounded supports and one reversible placement](#plan-a-schematic-site) |
 | `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)` | the session journal |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
 | `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
@@ -1001,6 +1002,92 @@ Little-endian binary:
 - Capture keeps placed building props (`PropFilter.Placed`) unless asked for more, never a flame altar, living entity,
   projectile or animal bait.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
+
+## Plan a schematic site
+
+Use `Build.PlanSite` on the server tick to preview an anchored schematic, then keep that plan until
+confirmation. The site descriptor is separate from the file. Existing `.kschem` v1 bytes, `Schematic.Hash`,
+`Paste`, `PasteAt`, `Replace`, `Merge` and `PlaceOnce` keep their existing meanings.
+
+For example, this three-cell threshold leaves the upper left cell alone, clears the doorway and allows
+a column at each end. All coordinates are cells except prop positions and bounds, which use metres.
+
+```csharp
+var wood = Voxel.Of(154, 0);
+var threshold = new Schematic(3, 2, 1, [wood, wood, wood, Voxel.Air, Voxel.Air, wood]);
+var site = new SchematicSiteOptions
+{
+    Clearance = [false, false, false, false, true, false],
+    Supports = [true, false, true, false, false, false],
+    SupportMaterial = 154, MaxDepth = 3, MaxWrites = 11
+};
+var preview = Build.PlanSite(threshold, new CellPos(64, 102, 64), site);
+if (!preview.Ok) Console.WriteLine(preview.Reason);
+else Console.WriteLine($"{preview.Id} changes {preview.Writes.Count} cells in {preview.Bounds}");
+
+// On confirmation, on the same server, with the preview retained by the mod.
+SchematicSiteResult Confirm(SchematicSitePlan saved) => Build.ApplySite(saved);
+```
+
+### Select and inspect cells
+
+- `Included`, `Clearance` and `Supports` are Boolean arrays in original x-fastest order, one flag per
+  source cell. Omitted masks include all cells, clear no air and add no supports. The anchor lands on
+  the target plus `Offset`. `Rotation` turns the anchor, masks and furniture together, in 0–3 quarter turns.
+- Excluded cells stay untouched. Only included air can be marked for clearance. Terrain with zero fill
+  is already air and keeps its material. Buildings count as matter even with zero paint. Changing an
+  existing building requires `ReplaceBuildings`. The switch never allows tunneling through a footing.
+- Mark a solid bottom-layer floor cell to grow a column. Each column stops on the first building
+  or fully filled terrain cell. A partial terrain obstacle, an unloaded cell or an unsupported span
+  blocks the plan. `MaxDepth` counts new cells, so a drop of three needs a bearing cell four below
+  the floor. A zero drop still checks the cell below. `SupportMaterial` must be nonzero for selected
+  columns. Terrain is filled, building supports use zero paint. Invalid or overlapping selections fail.
+- `Box` covers the rotated source. `Bounds` covers changes and furniture. `Footprint` also includes the
+  probes and the complete source box. `Cells` includes unchanged decisions, `Writes` only differences.
+  Inspect `Columns` for the endpoint and depth, `Props` for the final transforms, `Materials` for additions
+  by raw material and `Conflicts` for a code, explanation, cell or obstructing entity where known.
+  `MaxWrites` counts changed cells including cuts and supports. `MaxProps` counts placements.
+- For worker-side previews use `SchematicSitePlan.Create(schematic, target, options, grid, cellsY, read)`.
+  Give it the exclusive grid height and an immutable snapshot reader, for example
+  `p => snapshot.Box.Contains(p) ? snapshot.At(p) : null`. An unknown cell must return null.
+  This checks geometry and voxel costs only. Reconstruct on the server before applying.
+
+### Check the whole site and keep undo
+
+For furniture, supply one trusted `PropBounds` box per source prop in source order, relative to the
+schematic low corner. Include its origin, orientation, scale and parts as they will be placed. For a
+matching source pose and scale you can subtract the capture corner from both corners of a known
+`Build.PropColliderBounds` box and expand it to include the origin. A template GUID alone cannot
+establish its future extent. Missing or invalid bounds block placement. Set `Props = false` to omit
+furniture explicitly. Prop volumes need clear cells after the proposed voxel changes. A floor, wall or ceiling beside
+a prop can touch its outer face while its volume stays in clear cells. Proposed prop boxes must be disjoint.
+
+Server checks cover the grid, loaded tiles, placement zones, bases and gameplay protection across the
+footprint. Box and sphere checks are conservative near boundaries. Existing prop origins and
+`PropsOverlapping` collider bounds are checked against selected cells and furniture. Incomplete coverage
+blocks the edit. No existing prop is removed, even an empty chest. These checks depend on loaded
+entities and authored geometry. They cannot establish physics contact or rule out an unloaded object
+outside the region.
+
+Set `Actor` from the authenticated player. With no actor, gameplay zone checks use `Gameplay.Unowned`.
+For server grants, base access, survival costs or custom protection, supply a read-only `Authorize`
+callback returning null to allow or a refusal message. Give the rules a stable, versioned `PolicyId`.
+`InBases` requires this callback. The server calls it at preview and again after the cancelable
+`BuildEditingEvent`. Keep the preview in the originating mod and session. If reconstructing from a
+request, use server-owned masks, bounds and rules and compare the confirmed `Id` before applying.
+This SHA-256 digest covers the effective masks, source cells, transform, grid, policies, limits,
+furniture and relevant observed cells, including support endpoints. It grants no authority.
+
+`ApplySite` repeats the checks and compares the exact observed values, including already-clear doors.
+It uses a single guarded masked write, then places props in order. The footprint must fit a Build box
+and the aligned voxel write must fit the native writer. History must have an entry and room for the
+whole masked write box under both owner and server budgets. These checks precede mutation.
+
+Inspect the result even on failure. `Applied` gives observed changes, `Props` the placed entity IDs and
+`JournalId` the single transaction to reverse with `await Build.UndoEntry(result.JournalId)` if nonzero.
+An interruption stops further placements. If readback disappears, `Unverified` lists the attempts
+separately and undo compares the attempted values. A disabled native writer can also prevent undo.
+As with other edits, later changes win and journal entries last only for the session.
 
 ## Structures in data packs (since 0.2.0-dev.32.16)
 A mod ships schematics in a `structures/` folder beside its `content/` folder and says in a `"structures"` section of

@@ -693,28 +693,7 @@ public static partial class Build
         var own = into is null;
         if (own && !Editing(BuildEditKind.PlaceProp, box, o)) return EntityId.None;
         var entry = own && o.Journal ? Journal.Begin(BuildEditKind.PlaceProp, o) : into;
-        var p = new BuildNative.Prop
-        {
-            Size = (uint)sizeof(BuildNative.Prop),
-            Flags = (uint)o.Flags,
-            Position = new BuildNative.Vec3(position),
-            ItemId = itemId,
-            Actor = o.Actor.Value,
-            Scale = scale ?? 0f,  // 0: the template's own scale, untouched
-        };
-        p.Rotation[0] = rotation.X; p.Rotation[1] = rotation.Y; p.Rotation[2] = rotation.Z; p.Rotation[3] = rotation.W;
-        if (template != Guid.Empty) BuildNative.WriteGuid(template, &p.Template);
-        var nameBytes = System.Text.Encoding.UTF8.GetBytes(name ?? "");
-        var originBytes = System.Text.Encoding.UTF8.GetBytes(Caller);
-        uint id = 0;
-        int rc;
-        fixed (byte* n = nameBytes)
-        fixed (byte* ob = originBytes)
-        {
-            p.TemplateName = new NativeStr { Ptr = n, Len = (nuint)nameBytes.Length };
-            p.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
-            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropPlaceBy(owner, &p, &id) : t->PropPlace(&p, &id);
-        }
+        var (rc, id) = SubmitProp(t, template, name, position, rotation, itemId, o);
         if (rc == BuildNative.Revoked) return EntityId.None;  // zone / base / altar: refused
         Check(rc, $"place prop {name ?? template.ToString()}");
         var e = new EntityId(id);
@@ -732,11 +711,40 @@ public static partial class Build
             entry?.AddPlaced(e);
             Finish(BuildEditKind.PlaceProp, box, o, null, entry);
         }
-        else
+        else if (!e.IsNone)
         {
             into!.AddPlaced(e);
         }
         return e;
+    }
+
+    // Shared with the site's native dry run, which must distinguish success with id 0 from a refusal.
+    private static unsafe (int Code, uint Id) SubmitProp(BuildNative.Table* t, Guid template, string? name,
+        WorldPosition position, Quaternion rotation, uint itemId, BuildOptions o)
+    {
+        var p = new BuildNative.Prop
+        {
+            Size = (uint)sizeof(BuildNative.Prop),
+            Flags = (uint)o.Flags,
+            Position = new BuildNative.Vec3(position),
+            ItemId = itemId,
+            Actor = o.Actor.Value,
+            Scale = o.Scale ?? 0f,  // 0: the template's own scale, untouched
+        };
+        p.Rotation[0] = rotation.X; p.Rotation[1] = rotation.Y; p.Rotation[2] = rotation.Z; p.Rotation[3] = rotation.W;
+        if (template != Guid.Empty) BuildNative.WriteGuid(template, &p.Template);
+        var nameBytes = System.Text.Encoding.UTF8.GetBytes(name ?? "");
+        var originBytes = System.Text.Encoding.UTF8.GetBytes(Caller);
+        uint id = 0;
+        int rc;
+        fixed (byte* n = nameBytes)
+        fixed (byte* ob = originBytes)
+        {
+            p.TemplateName = new NativeStr { Ptr = n, Len = (nuint)nameBytes.Length };
+            p.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropPlaceBy(owner, &p, &id) : t->PropPlace(&p, &id);
+        }
+        return (rc, id);
     }
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not

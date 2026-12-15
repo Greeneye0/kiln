@@ -121,6 +121,8 @@ internal static unsafe class FakeBuildTable
         return data == null || capacity >= *count ? Ok : BuildNative.BufferTooSmall;
     }
     public static bool FailAfterFirstCell, FailWrites;
+    public static bool LoseReadback, DenyDryProp, UnverifiedWrite;
+    public static int FailPlaceAfter = -1;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
     public static uint BreakRefusalCode;
@@ -368,7 +370,8 @@ internal static unsafe class FakeBuildTable
         lock (Lock)
         {
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true;
-            FailAfterFirstCell = FailWrites = HidePropInfo = false;
+            FailAfterFirstCell = FailWrites = HidePropInfo = LoseReadback = DenyDryProp = UnverifiedWrite = false;
+            FailPlaceAfter = -1;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
             _commits = 0;
@@ -438,7 +441,7 @@ internal static unsafe class FakeBuildTable
         var p = (byte*)data;
         new Span<byte>(p + 4, 84).Clear();
         *(uint*)(p + 4) = 6; *(double*)(p + 8) = .5;
-        *(int*)(p + 52) = 20480; *(int*)(p + 60) = 20480;
+        *(int*)(p + 52) = 20480; *(int*)(p + 56) = 8192; *(int*)(p + 60) = 20480;
         *(uint*)(p + 64) = 256;
         *(uint*)(p + 80) = Block; // KilnBuildGrid.block: the writer's commit block, as the native grid reports it
         return Ok;
@@ -446,6 +449,10 @@ internal static unsafe class FakeBuildTable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int PlaceFn(byte* p, uint* id)
     {
+        *id = 0;
+        if ((*(uint*)(p + 4) & BuildNative.FDryRun) != 0) return DenyDryProp ? BuildNative.Revoked : Ok;
+        if (FailPlaceAfter == 0) return BuildNative.Revoked;
+        if (FailPlaceAfter > 0) FailPlaceAfter--;
         *id = ++_nextProp;
         var bytes = new byte[216];
         fixed (byte* q = bytes)
@@ -526,7 +533,7 @@ internal static unsafe class FakeBuildTable
     }
 
     // write_cells: the masked cells of the box (every cell without a mask); flags CHANGED and VERIFIED as the native
-    // writer sets them. Bases, zones and the dry run are not modelled.
+    // writer sets them. Dry runs count differences without committing. Bases and zones are not modelled.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int WriteFn(WriteArgs* w, ResultArgs* r)
     {
@@ -543,7 +550,8 @@ internal static unsafe class FakeBuildTable
                 return Unavailable;
             }
             var box = new CellBox(w->Origin[0], w->Origin[1], w->Origin[2], (int)w->Dims[0], (int)w->Dims[1], (int)w->Dims[2]);
-            _writeBoxes.Add(box);
+            var dry = (w->Flags & BuildNative.FDryRun) != 0;
+            if (!dry) _writeBoxes.Add(box);
             ulong changed = 0;
             var blocks = new HashSet<(int, int, int)>();
             for (var z = 0; z < box.SizeZ; z++)
@@ -554,15 +562,18 @@ internal static unsafe class FakeBuildTable
                 if (w->Mask != null && w->Mask[i] == 0) continue;
                 var at = (box.X + x, box.Y + y, box.Z + z);
                 if (At(at.Item1, at.Item2, at.Item3) == w->Cells[i]) continue;
-                Cells[at] = w->Cells[i];
                 changed++;
+                if (dry) continue;
+                Cells[at] = w->Cells[i];
                 blocks.Add((Down(at.Item1), Down(at.Item2), Down(at.Item3)));
                 if (FailAfterFirstCell)
                 { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; _blockCommits += blocks.Count; return 7; }
             }
+            if (dry) { r->CellsChanged = changed; r->Flags = changed == 0 ? RVerified : BuildNative.RDryRun; return Ok; }
             _blockCommits += blocks.Count;
             if (changed > 0) _commits++;
-            r->Flags = changed > 0 ? RChanged | RVerified : RVerified;
+            if (LoseReadback) _loaded = false;
+            r->Flags = changed > 0 ? RChanged | (UnverifiedWrite ? 0 : RVerified) : RVerified;
             r->CellsChanged = changed;
             return Ok;
         }
