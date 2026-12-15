@@ -572,7 +572,7 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 - **Canvases (not released yet):** `canvas_set` and `canvas_draw` (and Lua `emf.canvas`, `emf.canvas_draw`) are carried, partial. The store,
   the layout, the fog cells and the kiln.map rectangle of a `MAP` command are game-free models (`canvas_model.*`); the game draws the map through
   `kiln.map` v5's canvases, Kiln.Ui the rest through the private service `kiln.emf.canvas`. Counts: **103 full / 41 partial / 0 not yet**. Host tests
-  and Kiln.Ui unit tests only; **it has not been seen in a game yet.**
+  and Kiln.Ui unit tests; seen in a game once with EMF's Minimap (what was seen and what was not: [emf.md](emf.md#canvases-the-minimap-mod)).
 
 - **kiln#142 G2 (not released yet):** `ground_at`'s two missing reads, through two new `kiln.queries` answers:
   `playable_bounds` (the scene's reset box, copied from the game's own setter) and `shroud_sample` (the game's

@@ -116,7 +116,7 @@ imports already redirected by another adapter and other input APIs fall outside 
 
 ### Canvases (the Minimap mod)
 
-Not released yet, and not seen in a game yet. `canvas_set` and `canvas_draw` (Lua: `emf.canvas`, `emf.canvas_draw`) give a mod a drawing
+Not released yet. Seen in a game once (client 1317040, an offline world, EMF 0.6.24's Minimap 1.1.0, 2560x1440): the game's map in the rectangle with the frame, the north mark, the player's arrow and a marker drawn over it at the same place; hidden in the pause menu and under the world map; the mod's key hides and shows it. Not seen: zoom, the round shape, the other corners, a moving player, a picture, another aspect ratio or UI scale, the world's edge, a joined world. `canvas_set` and `canvas_draw` (Lua: `emf.canvas`, `emf.canvas_draw`) give a mod a drawing
 panel over the HUD, and EMF's Minimap mod is made of one. They run on the client; on a dedicated server both answer false
 and say so once in `kiln.log`. Two parts of Kiln draw a canvas:
 
@@ -348,7 +348,7 @@ says once per mod and function `emf: <mod> called <fn>, not supported (<why>)`, 
 also name unavailable functions it called. This warning does not mark the whole mod failed or stop its other features.
 
 What that means for EMF's own mods of 0.6.8, read from their source (not seen with a player):
-- **minimap** (not released yet, not seen in a game): `emf.canvas` is carried ([Canvases](#canvases-the-minimap-mod)): the game draws its map,
+- **minimap** (not released yet; seen in a game once, see Canvases): `emf.canvas` is carried ([Canvases](#canvases-the-minimap-mod)): the game draws its map,
   Kiln.Ui the panel, the arrow and the markers. 0.2.0-dev.32.23 carries fog sampling and the
   game-marker list (with the parity differences above); `emf.player_view` is carried since 0.2.0-dev.31.13.
 - **Beastmaster** (1.22.0): since 0.2.0-dev.31.13 it runs fully on Kiln alone, without EMF (read from its source; not
