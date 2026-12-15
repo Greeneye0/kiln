@@ -60,6 +60,9 @@ public override void OnBoot(BootContext boot) =>
   template(s) get a combat body: game:..."), unavailable with the reason. kiln.log: `boot: villager combat: <id>
   (<template>) gets a combat body from mod <mod>; styles ...` per villager.
 
+[Quest clones](npcs.md) inherit the combat body of the patched original at startup. Name the original once.
+The clone has its own entity and can receive orders independently. A clone of an unpatched civilian stays a civilian.
+
 ### What the body is
 
 One resource patch of his template, owned by the first mod that names him:

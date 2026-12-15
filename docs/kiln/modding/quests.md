@@ -136,6 +136,8 @@ A `spawn` **action** is a one-off for what no objective needs. It also settles o
 ```
 The game keeps **one entity per named NPC**, and it destroys a named NPC this world has not unlocked. A spawned Hugo Vanderhall was gone within 3 s in the lab; a second Balthazar goes the same way. `place` handles this: it grants a game NPC's unlock for that world first (it stays unlocked, also after the mod is removed), unless `"unlock": false`; a clone in the roster waits for its own unlock unless `"unlock": true`. Kiln checks 3 s later that the NPC is still there, tries again up to 5 times, and says so. New NPCs of your own are clones: `npcs.<id>.clone` and `roster`, [services/npcs.md](../services/npcs.md).
 
+A quest NPC with `"clone": true` inherits any [combat body](../services/villager-bodies.md) a mod applied to its base villager at startup. The clone stays peaceful until a mod gives it a combat order.
+
 ## Conditions
 `requires` (a quest) and `if` (an option) are checked on the server, also when an option is chosen: a client cannot pick
 what the server would not offer.

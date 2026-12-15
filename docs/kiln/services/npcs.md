@@ -219,6 +219,10 @@ and `"native": false` stay out of it. Field reference: [schemas/kiln-quests.md](
 }
 ```
 
+A quest clone has its own template and NPC id. Kiln copies the base template **after** startup patches, so a
+[combat body](villager-bodies.md) on the original carries over to the clone, even when another mod supplied it.
+Orders still apply to each entity separately.
+
 ### From a graph to the game's menu
 
 The game's dialogue is one flat list of topics, and each line has exactly one knowledge query. So:

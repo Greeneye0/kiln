@@ -4,6 +4,7 @@
 #include "quest_layout_fixture.h"
 #include "bootpack_memory_test.cpp"
 #undef main
+#include "body_fixture.h"
 
 namespace {
 ModInput knowledge_mod(const char* id) {
@@ -11,6 +12,38 @@ ModInput knowledge_mod(const char* id) {
     mod.id = id;
     mod.documents = {ojson{{"knowledge", {{"seen", {{"scope", "both"}}}}}}};
     return mod;
+}
+// resource_data sees the last layer of a template. The quest author only asks for a clone.
+// Combat, if present, came from another mod's earlier patch. Opaque payloads must survive intact.
+void quest_clone_keeps_served_components() {
+    Guid source;
+    CHECK(parse_guid("12345678-1234-5678-9234-123456789abc", &source));
+    for (bool patched : {false, true}) {
+        Store store;
+        store.layers.push_back({50, source, kTypeTemplate, body_fixture::fisher()});
+        if (patched)
+            store.layers.push_back({51, source, kTypeTemplate,
+                body_fixture::fisher({{"Enemy01BehaviorState", 16}, {"Health", 8}})});
+        const Bytes served = store.layers.back().bytes;
+        ModInput mod = knowledge_mod("village");
+        mod.documents.push_back(ojson::parse(R"({"npcs":{"helper":{"template":"12345678-1234-5678-9234-123456789abc","clone":true}}})"));
+        const auto result = bootpack::build({mod}, store.backend());
+        CHECK(!result.stopped && result.errors.empty() && result.applied.size() == 1);
+        const auto clone = derive_guid(mod.id, "npc", "helper");
+        const auto it = std::find_if(store.layers.begin(), store.layers.end(), [&](const Store::Layer& l) {
+            return l.type == kTypeTemplate && l.guid == clone;
+        });
+        CHECK(it != store.layers.end() && clone != source);
+        if (it == store.layers.end()) continue;
+        CHECK(body_fixture::component(it->bytes, "ActiveNpcState") != 0);
+        for (const auto& [name, size] : {std::pair{"Enemy01BehaviorState", 16u}, std::pair{"Health", 8u}}) {
+            const size_t from = body_fixture::component(served, name), to = body_fixture::component(it->bytes, name);
+            CHECK((to != 0) == patched);
+            if (patched) CHECK(from && to && from + size <= served.size() && to + size <= it->bytes.size() &&
+                               !std::memcmp(served.data() + from, it->bytes.data() + to, size));
+        }
+        CHECK(store.layers[patched ? 1 : 0].bytes == served);
+    }
 }
 void missing_template_refuses_only_its_mod() {
     Store store;
@@ -62,6 +95,7 @@ void shared_reads_still_stop_everything() {
 }
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
+    quest_clone_keeps_served_components();
     missing_template_refuses_only_its_mod();
     shared_reads_still_stop_everything();
     std::printf("bootpack compile: %d checks, %d failed\n", checks, failures);

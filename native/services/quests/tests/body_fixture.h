@@ -4,6 +4,7 @@
 // sphere shapes, and empty dialogue line arrays so edit_template can run after the body rewrite. No game data.
 #pragma once
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,8 +49,9 @@ inline size_t component(const Bytes& b, const std::string& name) {
     }
     return 0;
 }
-inline Bytes fisher() {
-    const auto& entries = sizes();
+inline Bytes fisher(std::initializer_list<std::pair<const char*, uint32_t>> extra = {}) {
+    auto entries = sizes();
+    entries.insert(entries.end(), extra);
     Bytes b(24 + entries.size() * 12, 0);
     setarr(b, 16, 24, static_cast<uint32_t>(entries.size()));
     for (size_t i = 0; i < entries.size(); ++i) {

@@ -45,6 +45,7 @@ ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initiali
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/bootpack_compile_test.cpp" "$here/../bootpack.cpp" "$here/../questpack.cpp" "$here/../bodypack.cpp" "$here/../motionclose.cpp" "$here/../motionpack.cpp" "$here/../questbuild.cpp" -o "$out/bootpack_compile_test"
 ASAN_OPTIONS=detect_leaks=0 "$out/bootpack_compile_test"
+python3 -I "$here/quest_clone_order_test.py"
 # The mods' recipes' knowledge (0.2.0-dev.32.3, the crafting menu's "new" mark): the one-pass build and the per-mod build's last layer
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined \
   -I"$here/.." -I"$here/../../../third_party" \
