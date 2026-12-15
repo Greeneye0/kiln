@@ -205,6 +205,9 @@ internal static partial class KindCompiler
     internal static BlockPlan Compile(KindOwner consumer, KindEntry kind, string name, IBlock block, IEnumerable<(string, string, Identity)>? provisional = null)
     {
         RefuseInsideCompile("Blocks.Compile");
+        // Compiling a provider's record can happen inside the consumer's tick
+        // or setup. Neither its serializer nor its compiler owns that frame.
+        using var suspended = new LibraryExecution.Suspension();
         var label = $"{kind.Id} {name}";
         if (name == null || !NamePattern().IsMatch(name)) throw new BlockError(label, "name", "a block name takes letters, digits, '.', '_' and '-', 1 to 64 of them");
         var (compile, options, type) = (kind.Compile, kind.Options, kind.RecordType);
