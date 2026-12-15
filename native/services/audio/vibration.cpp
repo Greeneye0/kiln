@@ -34,6 +34,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "../owner_retire.h"
@@ -66,7 +67,10 @@ struct Layout {
     bool types_done = false;
 };
 
-std::mutex g_mu;  // g_subs, g_tap, g_next, L.types_done
+std::mutex g_mu;  // g_subs, g_tap, g_next, g_containers, L.types_done
+// One resident container can pick multiple clips and unrelated containers can play
+// the same clip. Give the managed rumble handler an opaque token, never a game address.
+std::unordered_map<const void*, uint32_t> g_containers;
 std::vector<std::shared_ptr<Sub>> g_subs;
 gf::Subscription g_tap;
 KilnHandle g_next = 0;
@@ -250,7 +254,10 @@ bool read_listener(KilnVec3* out) {
 // The tap, when nobody listens any more (not from inside a dispatch: the tap is running), handed out to be dropped after
 // g_mu is let go: dropping it may wait for a tap call in flight, and that call may be waiting for g_mu. Under g_mu.
 gf::Subscription tap_release_locked() {
-    if (g_subs.empty() && g_tap.ok() && t_dispatch == 0) return std::move(g_tap);
+    if (g_subs.empty() && g_tap.ok() && t_dispatch == 0) {
+        g_containers.clear();
+        return std::move(g_tap);
+    }
     return gf::Subscription{};
 }
 
@@ -274,6 +281,7 @@ void on_vibration(const gf::audio::soundPlay::tap_vibration::Event& ev) {
         // owners the core revoked since the last sweep: their subscriptions end before anything is called
         sweep_locked();
         if (g_subs.empty()) g_release_due.store(true, std::memory_order_release);  // not from inside the tap
+        else v.reserved0 = g_containers.try_emplace(ev.container, static_cast<uint32_t>(g_containers.size() + 1)).first->second;
         subs = g_subs;
         for (const auto& s : subs) s->calls.fetch_add(1, std::memory_order_acq_rel);
     }

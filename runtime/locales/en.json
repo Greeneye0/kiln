@@ -877,9 +877,11 @@
         "switch": "Nintendo Switch"
       },
       "rumble": "Controller rumble",
-      "rumble_about": "Vibrate the controller when the game would (an Xbox controller, or any controller Steam Input shows as one). Off in the game on PC.",
+      "rumble_about": "Vibrate an Xbox controller, a wired DualSense, or a controller Steam Input presents as Xbox. Off by default.",
       "rumble_strength": "Rumble strength",
       "rumble_strength_about": "How strongly the controller vibrates. 100% is as strong as the game asks for.",
+      "rumble_quiet_ms": "Rumble repeat delay",
+      "rumble_quiet_ms_about": "How long a sound must go quiet before it can vibrate your controller again. Other sounds can still vibrate it right away.",
       "language_caption": "Language",
       "language": "Language",
       "overlay_caption": "Kiln's menus",

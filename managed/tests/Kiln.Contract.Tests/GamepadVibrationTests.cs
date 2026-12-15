@@ -86,7 +86,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
 
     /// <summary>kiln.audio reports one vibration sound, as audio.cpp does.</summary>
     private static void Send(float intensity = 1, string name = "", long durationNs = 0, bool positional = false, WorldPosition at = default,
-        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null)
+        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null)
     {
         Assert.True(_fn != null, "no vibration subscription");
         var v = new AudioNative.Vibration
@@ -96,7 +96,8 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             Flags = (positional ? AudioNative.VibrationPositional : 0) | (extra ? AudioNative.VibrationExtraRumble : 0) |
                     (durationNs > 0 ? AudioNative.VibrationDuration : 0) | (listener is null ? 0 : AudioNative.VibrationListener),
         };
-        AudioNative.WriteGuid(Hit, v.Sound);
+        v.Reserved0 = container;
+        AudioNative.WriteGuid(clip ?? Hit, v.Sound);
         var bytes = Encoding.UTF8.GetBytes(name);
         for (var i = 0; i < bytes.Length && i < 63; i++) v.Name[i] = bytes[i];
         _fn(&v, null);
@@ -210,10 +211,10 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         // strength and the motors' shares
         Assert.Equal((0.6f, 0.35f, TimeSpan.FromMilliseconds(200)), GameRumble.Map(Event(), 1, null)!.Value);
         var half = GameRumble.Map(Event(duration: TimeSpan.FromMilliseconds(300)), 0.5f, null)!.Value;
-        Assert.Equal((0.3f, 0.175f, TimeSpan.FromMilliseconds(300)), (half.Low, half.High, half.Duration));
-        // clamped to 0..1, the durations to 80..600 ms
-        Assert.Equal((1f, 1f, TimeSpan.FromMilliseconds(600)), GameRumble.Map(Event(10, TimeSpan.FromSeconds(4)), 2, null)!.Value);
-        Assert.Equal(TimeSpan.FromMilliseconds(80), GameRumble.Map(Event(duration: TimeSpan.FromMilliseconds(10)), 1, null)!.Value.Duration);
+        Assert.Equal((0.3f, 0.175f, TimeSpan.FromMilliseconds(250)), (half.Low, half.High, half.Duration));
+        // clamped to 0..1, the durations to 150..250 ms
+        Assert.Equal((1f, 1f, TimeSpan.FromMilliseconds(250)), GameRumble.Map(Event(10, TimeSpan.FromSeconds(4)), 2, null)!.Value);
+        Assert.Equal(TimeSpan.FromMilliseconds(150), GameRumble.Map(Event(duration: TimeSpan.FromMilliseconds(10)), 1, null)!.Value.Duration);
         // too weak to feel, or off
         Assert.Null(GameRumble.Map(Event(0.03f), 1, null));          // 0.018 and 0.0105: both under 0.02
         Assert.NotNull(GameRumble.Map(Event(0.04f), 1, null));       // 0.024 low
@@ -230,8 +231,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Null(GameRumble.Map(Event(positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13), 1, at));
     }
 
-    [Fact]
-    public void The_setting_on_turns_the_games_vibration_sounds_into_rumble()
+    private void InstallPad()
     {
         _input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));
         _input->Header = new ServiceHeader { Size = UiNative.InputRumbleSize, Version = 1 };
@@ -242,6 +242,79 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         _input->SetGameRumble = &SetGame;
         _input->GameRumble = &Game;
         UiNative.SetInputForTests(_input);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public long Ticks;
+        public override long GetTimestamp() => Ticks;
+    }
+
+    [Fact]
+    public void Repeating_containers_play_once_each_until_quiet()
+    {
+        InstallPad();
+        var clock = new Clock();
+        GameRumble.Follow(true, 1, clock);
+        var other = new Guid("c9499b1a-8458-4c48-be34-136bb1d26efb");
+        var heard = 0;
+        using var raw = Audio.OnGamepadVibration(_ => heard++);
+        for (int i = 0; i < 800; ++i)
+        {
+            // Five requests per one from the second container. The first alternates clips,
+            // one of them shared with the second. Clip identity would get both cases wrong.
+            clock.Ticks = i * TimeSpan.TicksPerSecond / 800;
+            Send(4.503f, container: 11, clip: i % 2 == 0 ? Hit : other);
+            if (i % 5 == 0) Send(0.92f, container: 22);
+        }
+        Assert.Equal(960, heard);
+        Assert.Equal(2, Got().Count(x => x.StartsWith("rumble ")));
+        Assert.Contains("rumble owner 0 controller ffffffff low 1 high 1 ms 200 flags 1", Got());
+        Assert.Contains("rumble owner 0 controller ffffffff low 0.552 high 0.322 ms 200 flags 1", Got());
+        // Only the second container has been quiet for 300 ms. The rejected first renews its own window.
+        clock.Ticks += 299 * TimeSpan.TicksPerMillisecond;
+        Send(container: 11);
+        Send(container: 22);
+        Assert.Equal(3, Got().Count(x => x.StartsWith("rumble ")));
+        clock.Ticks += 300 * TimeSpan.TicksPerMillisecond;
+        Send(container: 11);
+        Send(container: 22);
+        Assert.Equal(5, Got().Count(x => x.StartsWith("rumble ")));
+    }
+
+    [Fact]
+    public void The_live_delay_older_hosts_and_reenabling_rumble()
+    {
+        InstallPad();
+        var clock = new Clock();
+        var previous = PlayerLook.Current;
+        try
+        {
+            GameRumble.Follow(true, 1, clock);
+            Send();
+            Send();
+            Send(clip: new Guid("c9499b1a-8458-4c48-be34-136bb1d26efb"));
+            Assert.Equal(2, Got().Count(x => x.StartsWith("rumble ")));
+            PlayerLook.Use(previous with { Rumble = true, RumbleQuietMs = 50 });
+            clock.Ticks += 49 * TimeSpan.TicksPerMillisecond;
+            Send();
+            Assert.Equal(2, Got().Count(x => x.StartsWith("rumble ")));
+            clock.Ticks += 50 * TimeSpan.TicksPerMillisecond;
+            Send();
+            Assert.Equal(3, Got().Count(x => x.StartsWith("rumble ")));
+            GameRumble.Follow(false, 1);
+            GameRumble.Follow(true, 1, clock);
+            Send();
+            Assert.Equal(4, Got().Count(x => x.StartsWith("rumble ")));
+        }
+        finally { PlayerLook.Use(previous); }
+    }
+
+    [Fact]
+    public void The_setting_on_turns_the_games_vibration_sounds_into_rumble()
+    {
+        InstallPad();
 
         GameRumble.Follow(false, 1);
         Assert.Empty(Got());  // off: Kiln does not listen
@@ -251,9 +324,9 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Send(intensity: 1, durationNs: 250_000_000);
         Send(intensity: 0.01f);  // too weak: nothing
         // a positional sound half way between its distances from the event's listener (on any thread: no tick read)
-        Send(intensity: 1, durationNs: 250_000_000, positional: true, at: new WorldPosition(8, 0, 0), min: 3, max: 13, listener: new WorldPosition(0, 0, 0));
-        Send(intensity: 1, positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13, listener: new WorldPosition(0, 0, 0));  // out of range
-        Send(intensity: 1, positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13);  // no listener: full
+        Send(intensity: 1, durationNs: 250_000_000, positional: true, at: new WorldPosition(8, 0, 0), min: 3, max: 13, listener: new WorldPosition(0, 0, 0), container: 1);
+        Send(intensity: 1, positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13, listener: new WorldPosition(0, 0, 0), container: 2);  // out of range
+        Send(intensity: 1, positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13, container: 3);  // no listener: full
         Assert.Equal(["subscribe owner 0", "rumble owner 0 controller ffffffff low 0.9 high 0.525 ms 250 flags 1",
             "rumble owner 0 controller ffffffff low 0.45 high 0.263 ms 250 flags 1",
             "rumble owner 0 controller ffffffff low 0.9 high 0.525 ms 200 flags 1"], Got());

@@ -1929,16 +1929,16 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
 - **Diagnosing.** `State(c).LastResult` 0: an XInput controller took Kiln's last write at that index (nothing felt: the
   Steam Input layout or the driver dropped it); 1167: no XInput controller there (one the game reads through DirectInput,
   or Steam not presenting one). docs/re/pad-rumble.md has the details.
-- **The player's setting.** Settings > Kiln has **Controller rumble** (kiln.json `ui.rumble`, off by default as in the game
-  on PC) and, while it is on, **Rumble strength** (`ui.rumble_strength`, 25% to 200%). It is Kiln's own mapping of the game's
-  vibration sounds to rumble ([services/audio.md](services/audio.md#the-players-controller-rumble-setting)); it does not gate a
-  mod's effects. `PadRumble.GameRumble` reads it (read only: it is the player's choice).
-- **Which controllers rumble.** An Xbox controller, or any controller Steam Input presents to the game as one: a DualSense
-  or another PlayStation controller rumbles only with Steam Input on for the game, which shows it to the game as an Xbox
-  controller (XInput). A controller the game reads through DirectInput gets nothing (it has no XInput motors).
-- **Where.** `PadRumble.Available` is true on a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37 or later)
-  with an XInput library loaded. Elsewhere (a dedicated server, an older Kiln) every call does nothing and `Play` returns the
-  default handle. Any thread.
+- **The player's setting.** Settings > Kiln has **Controller rumble** (kiln.json `ui.rumble`, off by default).
+  Turning it on shows **Rumble strength** (`ui.rumble_strength`, 25% to 200%) and **Rumble repeat delay**
+  (`ui.rumble_quiet_ms`, 300 ms by default). Each sound container must go quiet for that long before it can start
+  [another pulse](services/audio.md#the-players-controller-rumble-setting). `PadRumble.GameRumble` reads the switch.
+  Mods can still play their own effects independently.
+- **Which controllers rumble.** Kiln uses XInput for Xbox controllers and controllers Steam Input presents as Xbox.
+  Since 0.2.0-dev.33.3 it can also drive a DualSense or DualSense Edge over USB in a free controller slot.
+  For a Bluetooth DualSense, use Steam Input. `PadRumble.State(c).Backend` and `Reason` identify the path for each slot.
+- **Where.** `PadRumble.Available` requires a game client with kiln.ui.input's rumble and either XInput or an open
+  wired DualSense. Elsewhere `Play` returns the default handle. Any thread.
 
 ### Tool input sessions (`ToolInput`, since 0.2.0-dev.32.16)
 A tool that takes over input while it is in use (a building wand, a terrain brush, a measuring tape) opens a session.

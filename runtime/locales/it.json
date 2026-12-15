@@ -871,9 +871,11 @@
         "switch": "Nintendo Switch"
       },
       "rumble": "Vibrazione del controller",
-      "rumble_about": "Fa vibrare il controller quando lo farebbe il gioco (un controller Xbox, o qualsiasi controller che Steam Input mostra come tale). Nel gioco su PC è disattivata.",
+      "rumble_about": "Fa vibrare un controller Xbox, un DualSense via USB o un controller che Steam Input presenta come Xbox. Disattivata per impostazione predefinita.",
       "rumble_strength": "Intensità della vibrazione",
       "rumble_strength_about": "Quanto forte vibra il controller. 100% è la forza che chiede il gioco.",
+      "rumble_quiet_ms": "Pausa tra vibrazioni",
+      "rumble_quiet_ms_about": "Per quanto tempo un suono deve restare in silenzio prima di far vibrare di nuovo il controller. Altri suoni possono farlo vibrare subito.",
       "language_caption": "Lingua",
       "language": "Lingua"
     },

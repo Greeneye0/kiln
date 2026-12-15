@@ -67,7 +67,7 @@ internal static unsafe class AudioNative
         public uint Size, Flags;
         public fixed byte Sound[16];
         public float Intensity, MinDistance, MaxDistance;
-        public uint Reserved0;
+        public uint Reserved0; // Kiln's temporary sound-container token, zero on older hosts
         public long DurationNs;
         public Vec3 Position;
         public fixed byte Name[64];

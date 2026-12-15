@@ -253,9 +253,10 @@ internal static class SettingsOwners
                 Choices = LookSettings.GlyphFamilies.Select(g => new SettingChoice(g, KilnText.T("settingspage.kiln.glyph." + g))).ToArray(),
             });
             // the player's "Controller rumble" (0.2.0-dev.32.37, kiln#251): the game's vibration sounds as rumble (Kiln.Audio
-            // GameRumble); its strength only while it is on
+            // GameRumble). Show the pulse settings only while it is on.
             fields.Add(Toggle("look.rumble", "settingspage.kiln.rumble", "settingspage.kiln.rumble_about", feel, cur.Rumble, d.Rumble, "ui.rumble"));
             if (cur.Rumble)
+            {
                 fields.Add(new SettingField
                 {
                     Key = "look.rumble_strength", Label = KilnText.T("settingspage.kiln.rumble_strength"),
@@ -264,6 +265,18 @@ internal static class SettingsOwners
                     Choices = LookSettings.RumbleStrengths.Select(v => new SettingChoice(RumbleId(v), RumbleLabel(v))).ToArray(),
                     RawId = "kiln.json · ui.rumble_strength",
                 });
+                static string Milliseconds(int ms) => ms.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                // Preserve custom intervals from kiln.json and show the exact value selected.
+                var intervals = LookSettings.RumbleQuietSteps.Append(cur.RumbleQuietMs).Distinct().Order();
+                fields.Add(new SettingField
+                {
+                    Key = "look.rumble_quiet_ms", Label = KilnText.T("settingspage.kiln.rumble_quiet_ms"),
+                    Description = KilnText.T("settingspage.kiln.rumble_quiet_ms_about"), Section = feel, Kind = SettingControl.Choice,
+                    Value = Milliseconds(cur.RumbleQuietMs), Default = Milliseconds(d.RumbleQuietMs),
+                    Choices = intervals.Select(ms => new SettingChoice(Milliseconds(ms), Milliseconds(ms) + " ms")).ToArray(),
+                    RawId = "kiln.json · ui.rumble_quiet_ms",
+                });
+            }
             var (langLabels, langIds) = LanguagePage.Choices(cur.Language);
             fields.Add(new SettingField
             {
@@ -375,6 +388,8 @@ internal static class SettingsOwners
                 "look.rumble" when value is bool b => cur with { Rumble = b },
                 "look.rumble_strength" when value is string r && float.TryParse(r, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var strength) => cur with { RumbleStrength = strength },
+                "look.rumble_quiet_ms" when value is string q && int.TryParse(q, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var ms) && ms >= LookSettings.RumbleQuietSteps[0] => cur with { RumbleQuietMs = ms },
                 "look.language" when value is string l => cur with { Language = l },
                 _ => null,
             };

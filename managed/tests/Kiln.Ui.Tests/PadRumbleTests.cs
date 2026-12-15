@@ -345,10 +345,14 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.False(PlayerLook.Parse("{\"ui\": {\"rumble\": \"yes\"}}").Rumble);
         // written only once it is not the default (or the file has it)
         Assert.DoesNotContain("rumble", PlayerLook.Splice("", LookSettings.Default));
-        var on = LookSettings.Default with { Rumble = true, RumbleStrength = 0.5f };
+        Assert.Equal(300, LookSettings.Default.RumbleQuietMs);
+        Assert.Equal(50, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":1}}""").RumbleQuietMs);
+        Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":"oops"}}""").RumbleQuietMs);
+        var on = LookSettings.Default with { Rumble = true, RumbleStrength = 0.5f, RumbleQuietMs = 175 };
         var text = PlayerLook.Splice("{\n  \"ui\": { \"look\": \"game\" }\n}\n", on);
         Assert.Contains("\"rumble\": true", text);
         Assert.Contains("\"rumble_strength\": 0.5", text);
+        Assert.Contains("\"rumble_quiet_ms\": 175", text);
         Assert.Equal(on, PlayerLook.Parse(text));
         Assert.Equal(1f, LookSettings.RumbleStepOf(1.1f));
         Assert.Equal(0.25f, LookSettings.RumbleStepOf(0f));
