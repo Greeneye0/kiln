@@ -96,7 +96,7 @@ internal static partial class PerkKeepRuntime
 /// item detail occurrence (bit i = slot i; Kiln.Ui's PerksShown). Their lines go; without it every line stays.</param>
 internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<EntityId, SyncedItem?> find,
     Func<string, string?> displayName, Func<string, uint?>? overrideId = null, Func<uint, uint?[]?>? typePerks = null,
-    Func<uint>? shown = null)
+    Func<uint>? shown = null, Func<PerkValues.Roll, (uint? Id, string? Title)>? readValue = null)
 {
     private const uint AllSlots = (1u << Items.MaxEnhancements) - 1;
 
@@ -128,6 +128,7 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
     private UiValueRegistration? _registration;
     private UiValueRegistration? _perks;
     private int _dirty = 1;
+    private int _retryValues;
 
     /// <summary>Resolve after sync, content reload or reopening a screen. The host may be on a different thread.</summary>
     internal void Invalidate() => Interlocked.Exchange(ref _dirty, 1);
@@ -144,7 +145,7 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
         Func<UiTooltipLinesProvider, TooltipPlace, UiValueRegistration> register,
         Func<UiTooltipPerksProvider, UiValueRegistration>? registerPerks = null)
     {
-        if (Interlocked.Exchange(ref _dirty, 0) == 0) return;
+        if (Interlocked.Exchange(ref _dirty, 0) == 0 && (_retryValues == 0 || --_retryValues != 0)) return;
         try
         {
             Refresh(read());
@@ -199,6 +200,8 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
     {
         var next = new Dictionary<EntityId, Entry>();
         var types = new Dictionary<uint, uint?[]?>(); // each type's slots are read once per refresh
+        Dictionary<PerkValues.Roll, (uint? Id, string? Title)>? rolls = null;
+        _retryValues = 0;
         foreach (var item in items)
         {
             if (item.Entity.IsNone || item.Item.IsNone) continue;
@@ -218,7 +221,18 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
             {
                 if (slots[i] is not { } name) continue; // inherit the type
                 var none = name.Equals("none", StringComparison.OrdinalIgnoreCase);
-                var id = none ? 0u : overrideId?.Invoke(name);
+                uint? id;
+                string? valueTitle = null;
+                var value = PerkValues.Parse(name);
+                if (value is { } roll)
+                {
+                    rolls ??= [];
+                    if (!rolls.TryGetValue(roll, out var resolved))
+                        rolls[roll] = resolved = (readValue ?? PerkValues.Tooltip)(roll);
+                    (id, valueTitle) = resolved;
+                    if (id == null) _retryValues = 25;
+                }
+                else id = none ? 0u : overrideId?.Invoke(name);
                 // The game's own row for this slot already says it: no news. Anything unreadable keeps the line.
                 if (typePerks is not null && TypePerkIn(types, typePerks, data.Item, i) is { } have && id == have) continue;
                 if (id is { } perk)
@@ -232,7 +246,7 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
                     lines.Add(new TooltipLine($"This item · Perk {i + 1} removed", TooltipColor.Muted));
                 else
                 {
-                    var title = displayName(name);
+                    var title = value == null ? displayName(name) : valueTitle;
                     if (string.IsNullOrWhiteSpace(title) || title.Any(char.IsControl) || System.Text.Encoding.UTF8.GetByteCount(title) > 4000)
                         title = "Unknown perk";
                     lines.Add(new TooltipLine($"This item · Perk {i + 1} replaced by {title}"));

@@ -290,6 +290,51 @@ public sealed unsafe class IndividualPerkTests : IDisposable
     }
 
     [Fact]
+    public void NumericPreparationWaitsForTheStampedItemAndNeverCommitsAPartialChoice()
+    {
+        var prepared = 0;
+        string?[] names = new string?[5];
+        GearResult Write(uint stamp, string? error) =>
+            Items.ApplyPerks(_table, Gear(First), stamp, 1, names, _game, _game, 42, () =>
+            {
+                ++prepared;
+                names[0] = "mod:sharpness";
+                return error;
+            });
+        Assert.False(Write(Stamp + 1, null).Ok);
+        _game.Available = false;
+        Assert.False(Write(Stamp, null).Ok);
+        Assert.Equal(0, prepared);
+        _game.Available = true;
+        Assert.False(Write(Stamp, "not registered yet").Ok);
+        Assert.Equal(0, _writes);
+        Assert.Empty(_game.Values);
+        _game.Refuse = true;
+        Assert.False(Write(Stamp, null).Ok);
+        Assert.Equal("game:old", Snapshot(First).Perks[0].PerkName);
+        Assert.Empty(_game.Values);
+        _game.Refuse = false;
+        Assert.True(Write(Stamp, null).Kept);
+        Assert.Equal("mod:sharpness", _game.Values[First][0]);
+        Assert.Equal("game:old", Snapshot(Second).Perks[0].PerkName);
+        Live.Clear();
+        WithTable(() =>
+        {
+            var attempts = 0;
+            bool Ready(string?[] _) => ++attempts > 1;
+            var choices = _game.Values[First];
+            Assert.False(Items.ReapplyPerks(ItemRefs.Of(8, TypeId, Stamp + 1), choices, Ready));
+            Assert.False(Items.ReapplyPerks(First, choices, Ready));
+            Assert.Empty(Live);
+            Assert.True(Items.ReapplyPerks(First, choices, Ready));
+            Assert.True(Items.ReapplyPerks(First, choices, Ready));
+            Assert.Equal(2, attempts);
+            Assert.Equal("mod:sharpness", Snapshot(First).Perks[0].PerkName);
+            Assert.Equal("game:old", Snapshot(Second).Perks[0].PerkName);
+        });
+    }
+
+    [Fact]
     public void ReattachRestoresTheStampedCopyWithoutRepeatedWritesOrRecursiveSaving()
     {
         WithTable(() =>

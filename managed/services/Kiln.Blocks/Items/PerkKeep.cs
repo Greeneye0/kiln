@@ -60,7 +60,12 @@ internal static partial class PerkKeepRuntime
 
     // Unresolved and ambiguous records remain parked in Kiln.Saves. Missing catalogs and
     // temporarily unavailable tables retry next pass.
-    internal static void Restore() => Restore(Items.ReapplyPerks);
+    internal static void Restore()
+    {
+        // One lookup per distinct value per pass, even if a whole chest rolled the same perk.
+        var pass = new PerkValues.RestorePass();
+        Restore((item, slots) => Items.ReapplyPerks(item, slots, pass.Prepare));
+    }
 
     internal static void Restore(Func<ItemInstanceRef, string?[], bool> apply)
     {

@@ -76,6 +76,32 @@ public sealed class PerkTooltipTests
     }
 
     [Fact]
+    public void ValueRollsWaitForTheSyncedDefinitionThenUseOnlyTheMatchingCopiesRows()
+    {
+        var roll = new PerkValues.Roll(Guid.NewGuid(), 42, 150);
+        var lookups = 0;
+        var client = new PerkTooltipClient(_key, _sync.Find, _ => "wrong", readValue: _ =>
+            (++lookups == 1 ? null : Step, "Mana Recharge (150)"));
+        Receive(101, Data(roll.Name, null, null, null, null));
+        Receive(102, Data(roll.Name, null, null, null, null), slot: 2);
+        void Tick() => client.Tick(_sync.All, (_, _) => new(true, null, 1, _ => { }));
+        Tick();
+        Assert.Equal(1, lookups);
+        Assert.Equal(["This item · Perk 1 replaced by Mana Recharge (150)"], Text(client.Provide(default, View(101))));
+        Span<uint> perks = stackalloc uint[5];
+        uint mask = 0;
+        Assert.True(client.ProvidePerks(View(101), ref mask, perks));
+        Assert.Equal(0u, mask);
+        for (int i = 0; i < 50; ++i) Tick();
+        Assert.Equal(2, lookups);
+        Assert.True(client.ProvidePerks(View(103), ref mask, perks));
+        Assert.Equal(0u, mask);
+        Assert.True(client.ProvidePerks(View(102), ref mask, perks));
+        Assert.Equal(1u, mask);
+        Assert.Equal(Step, perks[0]);
+    }
+
+    [Fact]
     public void Only_the_proven_copy_gets_its_own_replacements_and_removals()
     {
         Receive(101, Data("game:health", null, "sample:step", "none", null));

@@ -19,3 +19,9 @@ static Kiln.NpcCombat.operator !=(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -
 static Kiln.NpcCombat.operator ==(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
 Kiln.ParticleBlock.FallbackTexture.get -> Kiln.VfxTexture?
 Kiln.ParticleBlock.FallbackTexture.init -> void
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).ValueOverride.get -> float?
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).ValueSource.get -> Kiln.PerkRef?
+static Kiln.ItemPerksApi.get_ValueOverride(Kiln.PerkSlot! slot) -> float?
+static Kiln.ItemPerksApi.get_ValueSource(Kiln.PerkSlot! slot) -> Kiln.PerkRef?
+static Kiln.ItemPerksApi.SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
