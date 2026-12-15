@@ -95,7 +95,8 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             Author? author = null;
             try
             {
-                if (!manifest.HasCode || !RegistryDeclarations.MightOverride(Path.Combine(directory, manifest.EntryAssembly), directories)) continue;
+                if (!manifest.HasCode || manifest.Libraries is not null ||
+                    !RegistryDeclarations.MightOverride(Path.Combine(directory, manifest.EntryAssembly), directories)) continue;
                 var code = Code(directory);
                 var loaded = mods.CreateRegistryAuthor(manifest, directory, candidates);
                 if (loaded is null) continue;

@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+using System.Diagnostics;
+
+namespace Kiln.Host;
+
+internal sealed partial class LibraryRuntime
+{
+    internal abstract class Member(Participant provider, LibraryMember declaration)
+    {
+        internal readonly Participant Provider = provider;
+        internal readonly LibraryMember Declaration = declaration;
+        internal readonly LibraryRole Role = declaration.Role == "authority" ? LibraryRole.Authority : LibraryRole.Client;
+        internal readonly bool Query = declaration.Effect == "query";
+        internal readonly bool Modifier = declaration.Kind == "modifier";
+        internal readonly bool Decision = declaration.Kind == "decision";
+        internal readonly bool Notice = declaration.Kind == "notice";
+        internal readonly HashSet<Right> Rights = [];
+        internal readonly List<Link> Links = [];
+        internal Link[] Chain = [];
+        internal bool Cycle, Faulted;
+        internal int Inside;
+        internal long Calls, Elapsed, Refusals;
+        internal string? LastCaller;
+        internal LibraryStatus LastStatus = LibraryStatus.Pending;
+        internal abstract void Release();
+
+        internal void Reorder() => Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
+    }
+
+    internal sealed class Member<T, R> : Member
+    {
+        internal Func<T, LibraryAnswer<R>>? Call;
+        internal readonly Func<T, bool> ValidInput;
+        internal readonly Func<R, bool>? ValidValue;
+        internal readonly bool DefaultAllow, FaultAllow;
+
+        internal Member(Participant owner, LibraryMember declaration, Delegate? implementation) : base(owner, declaration)
+        {
+            var shape = declaration.Definition;
+            ValidInput = LibraryProjection.Compile<T>(shape.GetProperty("input"));
+            if (Decision || Notice)
+            {
+                if (typeof(R) != typeof(bool)) throw new InvalidDataException("ContractMismatch: invalid rule result.");
+                if (Decision)
+                {
+                    DefaultAllow = shape.GetProperty("default").GetString() == "allow";
+                    FaultAllow = shape.GetProperty("fault").GetString() == "allow";
+                }
+            }
+            else
+            {
+                ValidValue = LibraryProjection.Compile<R>(shape.GetProperty("output"));
+                if (!Modifier) Call = implementation as Func<T, LibraryAnswer<R>> ??
+                    throw new InvalidDataException("ContractMismatch: invalid call handler type.");
+            }
+        }
+
+        internal override void Release() { Call = null; Chain = []; Links.Clear(); }
+    }
+
+    internal abstract class Right
+    {
+        internal readonly Participant User;
+        internal readonly Member Target;
+        internal bool Removed;
+
+        protected Right(Participant user, Member target)
+        {
+            User = user;
+            Target = target;
+            user.Rights.Add(this);
+            target.Rights.Add(this);
+        }
+
+        internal virtual void Detach()
+        {
+            if (Removed) return;
+            Removed = true;
+            User.Rights.Remove(this);
+            Target.Rights.Remove(this);
+        }
+
+        internal LibraryStatus Availability => Removed || User.Closing || Target.Provider.Closing
+            ? LibraryStatus.StaleGeneration : Target.Faulted ? LibraryStatus.Unavailable
+            : User.Ready && Target.Provider.Ready ? LibraryStatus.Success : LibraryStatus.Pending;
+        public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
+    }
+
+    private sealed class Invocation<T, R>(Participant owner, Member<T, R> member) : Right(owner, member), ILibraryInvocation<T, R>
+    {
+        public LibraryResult<R> Run(LibraryWorld world, T input, R initial) =>
+            User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial);
+    }
+
+    internal sealed class Link(Participant user, Member target, Delegate handler, PointOrder order, long serial)
+        : Right(user, target), ILibraryRegistration
+    {
+        internal readonly PointOrder Order = order;
+        internal readonly long Serial = serial;
+        internal Delegate? Handler = handler;
+        internal LibraryStatus Failure;
+        internal long Calls;
+
+        public override LibraryStatus Status
+        {
+            get { lock (User.Runtime._gate) return Removed || Handler is not null ? Availability : Failure; }
+        }
+
+        public void Dispose() { lock (User.Runtime._gate) Detach(); }
+
+        internal override void Detach()
+        {
+            if (Removed) return;
+            base.Detach();
+            Handler = null;
+            Target.Links.Remove(this);
+            Target.Reorder();
+        }
+    }
+
+    private LibraryStatus Admit(Right right, LibraryWorld world)
+    {
+        var target = right.Target;
+        if (right.Availability != LibraryStatus.Success) return right.Availability;
+        // Preserve the stronger effect restriction even in a public callback nested inside a query.
+        if (!target.Query && t_frame.ReadOnly) return LibraryStatus.EffectViolation;
+        var status = CheckWorld(right.User, world);
+        if (status != LibraryStatus.Success) return status;
+        if (target.Role != world.Role) return LibraryStatus.WrongRole;
+        if (t_frame.Depth >= DepthLimit) return LibraryStatus.DepthExceeded;
+        if (t_frame.Active == target) return LibraryStatus.Reentrant;
+        for (var i = 1; i < t_count; i++)
+            if (t_stack![i].Active == target) return LibraryStatus.Reentrant;
+        return LibraryStatus.Success;
+    }
+
+    private LibraryResult<R> Invoke<T, R>(Invocation<T, R> right, Member<T, R> member, LibraryWorld world, T input, R initial)
+    {
+        Func<T, LibraryAnswer<R>>? implementation;
+        Link[] snapshot;
+        var provider = member.Provider;
+        lock (_gate)
+        {
+            var status = Admit(right, world);
+            if (status == LibraryStatus.Success && (!member.ValidInput(input) || (member.Modifier && !member.ValidValue!(initial))))
+                status = LibraryStatus.InvalidRequest;
+            if (status != LibraryStatus.Success)
+            {
+                member.Refusals++;
+                member.LastStatus = status;
+                return new(status);
+            }
+            implementation = member.Call;
+            snapshot = member.Chain;
+            member.Calls++;
+            member.LastCaller = right.User.Id;
+            member.Inside++;
+            right.User.Inside++;
+            provider.Inside++;
+        }
+
+        var start = Stopwatch.GetTimestamp();
+        var answer = new LibraryResult<R>(LibraryStatus.ProviderFault);
+        try
+        {
+            using var entry = new FrameScope(t_frame with
+            {
+                Owner = provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
+                Depth = t_frame.Depth + 1, Active = member,
+            });
+            if (implementation is not null)
+            {
+                LibraryAnswer<R> reply;
+                try { reply = implementation(input); }
+                catch (Exception)
+                {
+                    Fail(member, LibraryStatus.ProviderFault);
+                    return answer;
+                }
+                if (reply.Status == LibraryStatus.Rejected) answer = new(LibraryStatus.Rejected);
+                else if (reply.Status == LibraryStatus.Success && member.ValidValue!(reply.Value))
+                    answer = new(LibraryStatus.Success, reply.Value);
+                else
+                {
+                    answer = new(LibraryStatus.InvalidResponse);
+                    Fail(member, answer.Status);
+                }
+            }
+            else answer = RunLinks(member, snapshot, input, initial);
+            return answer;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                member.LastStatus = answer.Status;
+                member.Elapsed += Stopwatch.GetTimestamp() - start;
+                member.Inside--;
+                provider.Inside--;
+                right.User.Inside--;
+            }
+        }
+    }
+
+    private void Fail(Member member, LibraryStatus status)
+    {
+        lock (_gate)
+        {
+            member.Faulted = true;
+            member.Release();
+        }
+        fault(member.Provider.Mod, member.Declaration.Id, status);
+    }
+
+    private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial)
+    {
+        var current = initial;
+        foreach (var link in snapshot)
+        {
+            Delegate? handler;
+            lock (_gate)
+            {
+                if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch)
+                    return new(LibraryStatus.Rejected);
+                if (link.Removed || !link.User.Ready) continue;
+                handler = link.Handler;
+                if (handler is null)
+                {
+                    if (member.Decision) return Verdict<R>(member.FaultAllow);
+                    continue;
+                }
+                link.Calls++;
+                link.User.Inside++;
+            }
+            try
+            {
+                using var entry = new FrameScope(t_frame with { Owner = link.User, Caller = member.Provider });
+                LibraryStatus failed;
+                try
+                {
+                    if (member.Notice)
+                    {
+                        ((Action<T>)handler)(input);
+                        continue;
+                    }
+                    if (member.Decision)
+                    {
+                        switch (((Func<T, LibraryVote>)handler)(input))
+                        {
+                            case LibraryVote.Pass: continue;
+                            case LibraryVote.Allow: return Verdict<R>(true);
+                            case LibraryVote.Deny: return Verdict<R>(false);
+                        }
+                    }
+                    else
+                    {
+                        var change = ((Func<T, R, R, LibraryChange<R>>)handler)(input, initial, current);
+                        switch (change.Verdict)
+                        {
+                            case PointVerdict.Pass: continue;
+                            case PointVerdict.Set when member.ValidValue!(change.Value): current = change.Value; continue;
+                            case PointVerdict.Refuse: return new(LibraryStatus.Rejected);
+                        }
+                    }
+                    failed = LibraryStatus.InvalidResponse;
+                }
+                catch (Exception) { failed = LibraryStatus.ProviderFault; }
+                lock (_gate)
+                {
+                    link.Handler = null; // a voter remains in place with its declared failure result until removed
+                    link.Failure = failed;
+                }
+                fault(link.User.Mod, member.Declaration.Id, failed);
+                if (member.Decision) return Verdict<R>(member.FaultAllow);
+            }
+            finally { lock (_gate) link.User.Inside--; }
+        }
+        return member.Decision ? Verdict<R>(member.DefaultAllow) : new(LibraryStatus.Success, current);
+    }
+
+    // A decision's result was proven to be bool at declaration.
+    private static LibraryResult<R> Verdict<R>(bool allowed) => new(LibraryStatus.Success, (R)(object)allowed);
+}

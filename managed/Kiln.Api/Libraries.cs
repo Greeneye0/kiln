@@ -189,3 +189,17 @@ internal readonly struct LibraryToken<T, R>
     internal LibraryResult<R> Run(LibraryWorld world, T input, R initial) =>
         _right is not null && _right.TryGetTarget(out var right) ? right.Run(world, input, initial) : new(Status);
 }
+
+// A public callback can run synchronously in a genuine tick, even in the very same mod. Strip its
+// action authority for the entire callback tree. Ordinary events and Points remain open to every mod.
+internal static class LibraryExecution
+{
+    [ThreadStatic] internal static bool Verified;
+
+    internal readonly struct Suspension : IDisposable
+    {
+        private readonly bool _was;
+        public Suspension() { _was = Verified; if (_was) Verified = false; }
+        public void Dispose() { if (_was) Verified = true; }
+    }
+}

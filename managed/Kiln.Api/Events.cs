@@ -399,6 +399,7 @@ public static class Events
         Game.AssertTickThread();
         var handlers = HandlersFor(ev.GetType());
         if (handlers.Length == 0) return ev;
+        using var restricted = new LibraryExecution.Suspension();
         if (_depth >= MaxDepth)
             throw new InvalidOperationException($"event {ev.GetType().Name} posted {MaxDepth} levels deep inside handlers (a loop?)");
         _depth++;

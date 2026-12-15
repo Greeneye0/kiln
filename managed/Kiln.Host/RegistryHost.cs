@@ -264,7 +264,8 @@ internal sealed partial class ModManager
     {
         var input = BootCandidates().Select(c => new ModCandidate { Manifest = c.Manifest, Directory = c.Directory }).ToList();
         var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
-            { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability };
+            { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability,
+                Libraries = _options.Libraries };
         return Resolver.Resolve(input, env).Order.Select(c => (c.Manifest!, c.Directory)).ToList();
     }
 

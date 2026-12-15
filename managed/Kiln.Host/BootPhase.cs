@@ -577,7 +577,7 @@ internal sealed partial class ModManager
         void Resolve(bool hosting)
         {
             var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
-                { Hosting = hosting, Capability = _options.Capability };
+                { Hosting = hosting, Capability = _options.Capability, Libraries = _options.Libraries };
             var result = Resolver.Resolve(input, env);
             foreach (var c in result.Order)
             {

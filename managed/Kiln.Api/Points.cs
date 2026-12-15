@@ -155,6 +155,7 @@ public sealed class Point<TIn, TOut>
     {
         var chain = Registry.Chain(Name, this);
         if (chain.Length == 0) return new(PointOutcome.Kept, answer, null);
+        using var restricted = new LibraryExecution.Suspension();
         var value = answer;
         var changed = false;
         string? by = null;
@@ -378,21 +379,30 @@ public sealed class PointRegistry
     // priority order and is noted.
     private PointLink[] Sort(string point, List<PointLink> links)
     {
-        var baseOrder = links.OrderBy(l => l.Order.Priority).ThenBy(l => l.Owner, StringComparer.Ordinal).ThenBy(l => l.Serial).ToList();
-        var after = baseOrder.ToDictionary(l => l, _ => new HashSet<PointLink>());  // l runs after each of these
+        var sorted = OrderLinks(links, l => l.Order, l => l.Owner, l => l.Serial, out var cycle);
+        if (cycle) Note($"points: the links on {point} name each other in before/after; they run by priority");
+        return sorted;
+    }
+
+    internal static T[] OrderLinks<T>(List<T> links, Func<T, PointOrder> order, Func<T, string> owner,
+        Func<T, long> serial, out bool cycle) where T : class
+    {
+        cycle = false;
+        var baseOrder = links.OrderBy(l => order(l).Priority).ThenBy(owner, StringComparer.Ordinal).ThenBy(serial).ToList();
+        var after = baseOrder.ToDictionary(l => l, _ => new HashSet<T>());  // l runs after each of these
         foreach (var l in baseOrder)
         {
-            foreach (var m in baseOrder.Where(m => m != l && l.Order.Before.Contains(m.Owner))) after[m].Add(l);
-            foreach (var m in baseOrder.Where(m => m != l && l.Order.After.Contains(m.Owner))) after[l].Add(m);
+            foreach (var m in baseOrder.Where(m => m != l && order(l).Before.Contains(owner(m)))) after[m].Add(l);
+            foreach (var m in baseOrder.Where(m => m != l && order(l).After.Contains(owner(m)))) after[l].Add(m);
         }
-        var result = new List<PointLink>();
-        var placed = new HashSet<PointLink>();
+        var result = new List<T>();
+        var placed = new HashSet<T>();
         while (result.Count < baseOrder.Count)
         {
             var next = baseOrder.FirstOrDefault(l => !placed.Contains(l) && after[l].All(placed.Contains));
             if (next == null)
             {
-                Note($"points: the links on {point} name each other in before/after; they run by priority");
+                cycle = true;
                 return baseOrder.ToArray();
             }
             result.Add(next);

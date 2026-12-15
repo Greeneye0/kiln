@@ -29,6 +29,8 @@ internal sealed class FaultPolicy
 
 internal sealed class ModManagerOptions
 {
+    // The fixture host must supply explicit evidence. No config flag on a released runtime creates it.
+    internal LibraryTarget? Libraries { get; init; }
     public ManifestSide Side { get; init; } = ManifestSide.Server;
 
     /// <summary>Client: load <c>side: "server"</c> mods while this client hosts a world (kiln.json
@@ -155,6 +157,7 @@ internal sealed class DataOnlyMod : Kiln.Mod;
 
 internal sealed class LoadedMod
 {
+    internal LibraryRuntime.Participant? Library;
     public required Manifest Manifest { get; init; }
     public required string Directory { get; init; }
     public string? PackageHash { get; init; }
@@ -218,6 +221,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private readonly List<TestRun> _tests = [];
     private readonly Queue<string> _autoTests = new();
     private readonly SemVersion _kilnVersion, _apiVersion;
+    private readonly LibraryRuntime? _libraries;
     private readonly Dictionary<string, string> _sources = new(StringComparer.Ordinal);  // folder -> profile | dropin
     // the side each mod of this start's load order had (LoadAll; on a client that may host, its server mods' from the registry
     // stage's order too): it holds until the process ends (SideRefusal)
@@ -237,13 +241,17 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _dataDirectory = dataDirectory;
         _options = options ?? new ModManagerOptions();
         _kilnVersion = SemVersion.TryParse(_options.KilnVersion, out var kv) ? kv : new SemVersion(0, 0, 0);
-        _apiVersion = SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
+        _apiVersion = _options.Libraries?.Api ?? SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
+        if (_options.Libraries is not null)
+            _libraries = new LibraryRuntime(host.Log, (mod, id, status) =>
+                Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status))));
         Events.HandlerFaulted += OnHandlerFaulted;
     }
 
     public void Dispose()
     {
         StopPackageWatchers();
+        _libraries?.Stop();
         Events.HandlerFaulted -= OnHandlerFaulted;
         _registry?.Dispose(); _registry = null;
         StopTeardowns();
@@ -489,8 +497,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             Hosting = Hosting && _options.HostedServerMods,
             Capability = _options.Capability,
+            Libraries = _options.Libraries,
         };
         var result = Resolver.Resolve(candidates, env);
+        var publications = _libraries is null ? null : LibraryRuntime.Plan(result.Order);
+        foreach (var (_, _, why) in result.OptionalLibraries) _host.Log(LogLevel.Warn, $"optional library: {why}");
         foreach (var c in candidates)
             if (c.Manifest is { } m)
                 foreach (var w in m.Warnings)
@@ -555,7 +566,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 continue;
             }
             _options.Probation?.Loading(c.Directory);
-            if (!LoadCore(c, out var error))
+            if (!LoadCore(c, publications?.GetValueOrDefault(m.Id), out var error))
             {
                 SetRecord(c, ModState.Failed, error);
                 if (c.Package is not null) ReportPackageFailure(c.Directory, error);
@@ -569,6 +580,17 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _host.Log(LogLevel.Info, $"mod {m.Id} {m.Version} loaded in {sw.Elapsed.TotalMilliseconds:F1} ms" +
                                      (m.HasCode ? $" (layout check {check:F1} ms, assemblies {code:F1} ms, OnLoad {onLoad:F1} ms)" : " (data only: no entryAssembly)") +
                                      (shared.Count > 0 ? $" (after {string.Join(", ", shared.Order(StringComparer.Ordinal))})" : ""));
+        }
+        if (publications is not null)
+        {
+            var refused = _libraries!.Publish(publications);
+            foreach (var id in loaded.Where(refused.Contains).Reverse().ToArray())
+            {
+                var why = $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.";
+                _host.Log(LogLevel.Error, why);
+                if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
+                loaded.Remove(id);
+            }
         }
         if (_reportStart) StartProgress.Step("mods", "", "", count, count);
         PublishSnapshot();
@@ -651,14 +673,20 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private (double Check, double Code, double OnLoad) _loadSplit;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool LoadCore(ModCandidate candidate, out string error)
+    private bool LoadCore(ModCandidate candidate, LibraryRuntime.Publication? publication, out string error)
     {
         var directory = candidate.Directory;
         var manifest = candidate.Manifest!;
         error = "";
-        if (manifest.Libraries is not null && candidate.LibraryImage is null)
+        if (manifest.Libraries is not null && (candidate.LibraryImage is null || publication is null))
         {
             error = $"libraries: {manifest.Id} has no verified assembly image. Recheck the package.";
+            return false;
+        }
+        if (_libraries?.Preflight(manifest) is { } missing)
+        {
+            _host.Log(LogLevel.Error, missing);
+            error = missing;
             return false;
         }
         ModFiles files;
@@ -732,6 +760,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 Owner = owner, ResolvedDependencies = dependencies,
             };
             _ = mod.PreLabel; // prepare timing identity/UTF-8 at load, not at the first Pre
+            if (publication is not null) mod.Library = _libraries!.Stage(mod, publication);
             _mods.Add(mod);
             _byId[mod.Id] = mod;
             var record = RecordById(manifest.Id);
@@ -742,7 +771,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 record.Error = null;
             }
             var codeMs = phase.Elapsed.TotalMilliseconds - checkMs;
-            var invoked = Invoke(mod, static m => { Kiln.Events.Register(m.Instance); m.Instance.OnLoad(); }, "OnLoad");
+            var invoked = Invoke(mod, static m =>
+            {
+                if (m.Library is { } participant) participant.Configure();
+                else { Kiln.Events.Register(m.Instance); m.Instance.OnLoad(); }
+            }, "OnLoad");
             _loadSplit = (checkMs, codeMs, phase.Elapsed.TotalMilliseconds - checkMs - codeMs);
             if (invoked)
             {
@@ -1433,6 +1466,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public List<string> StopHosting(string reason)
     {
         if (!Hosting) return [];
+        _libraries?.WorldChanged(LibraryRole.Authority, 0, null);
         ChangeNoticeQueue.FlushFinal(reason);  // what waits for the next step: the server mods see no next step
         Hosting = false;
         var sw = Stopwatch.StartNew();
@@ -1477,6 +1511,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         var t = PreTiming.Now();
         TickRegistry();
+        var role = _options.Side == ManifestSide.Client && !Hosting ? LibraryRole.Client : LibraryRole.Authority;
+        _libraries?.BeginTick(role);
         t = PreTiming.Lap(RegistryLabel, t);
         while (_unobserved.TryDequeue(out var lost)) AttributeUnobserved(lost);
         FinishWaitingUnloads();
@@ -1511,7 +1547,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 {
                     try
                     {
-                        mod.ModContext.Tick.RaisePre(in tick);
+                        if (mod.Library is { } participant) _libraries!.Tick(participant, role, in tick);
+                        else mod.ModContext.Tick.RaisePre(in tick);
                     }
                     catch (Exception e)
                     {
