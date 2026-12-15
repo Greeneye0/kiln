@@ -160,6 +160,7 @@ A line whose condition is false, or whose text is empty, is **not on the screen 
 | Field | Means |
 |---|---|
 | `key` | required; the default: `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Numpad5`, a mouse input (dev.27+: `Shift+Mouse4`, `Ctrl+WheelUp`, [ui.md](../ui.md#key-bindings)), or `None` to bind it once the player chooses |
+| `additionalKeys` | optional map of extra default slots, such as `{ "keyboard.num": "NumpadAdd", "controller": "Pad:RS+Up" }` alongside `"key": "RightBracket"`. Keep the IDs stable. All slots run the same action. See [Key bindings](../ui.md#key-bindings). |
 | `description`, `category` | what the Keys tab says; the group (default: the mod's name) |
 | `help` | optional help text shown in the Keys page's Binding Inspector while the binding is selected: a plain string or per-language `UiText` object (`{ "en": "...", "de": "..." }`) |
 | `does` | required; an action |

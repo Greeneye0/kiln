@@ -19,7 +19,7 @@ namespace Kiln;
 /// <see cref="KeyChord.VirtualKey"/> uses).</param>
 /// <param name="ScanCode">The key's scan code (0x100 set for an extended key); 0 for the mouse and for a key sent without
 /// one.</param>
-/// <param name="Mods">Ctrl, Shift and Alt held at the time.</param>
+/// <param name="Mods">Ctrl, Shift and Alt held at the time, or the held shoulders, triggers and stick clicks on a controller.</param>
 /// <param name="Down">A press (true) or a release. A wheel notch is a press with no release.</param>
 /// <param name="Repeat">The auto-repeat of a held key.</param>
 /// <param name="TextInput">A Kiln text field has the keyboard (the player is typing in Kiln's overlay).</param>
@@ -67,8 +67,8 @@ public readonly record struct KeyPress(uint VirtualKey, uint ScanCode, KeyMods M
     /// 0.2.0-dev.31.13, mod API 0.2.22.</summary>
     public Vector2? Position { get; init; }
 
-    /// <summary>For a game controller's button (<see cref="IsPad"/>) of an owning listener: the controller, 0 to 3 (XInput's
-    /// user index); 0 otherwise. Since 0.2.0-dev.31.13, mod API 0.2.22.</summary>
+    /// <summary>For a game controller's button (<see cref="IsPad"/>) the controller, 0 to 3 (XInput's
+    /// user index). Zero for other devices and older non-owning producers. Since 0.2.0-dev.31.13, mod API 0.2.22.</summary>
     public int Controller { get; init; }
 }
 
@@ -104,8 +104,8 @@ public enum KeyListenFlags
     Mouse = 1,
 
     /// <summary>A game controller's buttons too (codes 0x200 and up, <see cref="KeyPress.IsPad"/>; their
-    /// <see cref="KeyPress.Mods"/> are the pad's shoulder buttons and triggers held, <see cref="KeyMods.PadLB"/> ..
-    /// <see cref="KeyMods.PadRT"/>). They come on the thread the game reads the pad from, at the poll that sees the
+    /// <see cref="KeyPress.Mods"/> are the pad's shoulders, triggers and stick clicks held, <see cref="KeyMods.PadLB"/> ..
+    /// <see cref="KeyMods.PadRS"/>). They come on the thread the game reads the pad from, at the poll that sees the
     /// change; true for a press keeps that button from the game until it is let go. Needs the kiln-ui.dll of the same
     /// release (<see cref="KeyListener.Pad"/> false next to an older one). Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
     Pad = 2,
@@ -337,12 +337,12 @@ public static unsafe class KeyInput
     internal static int Count => Listeners.Count;
 
     /// <summary>The press as a listener sees it (and what kiln.ui is told: 1 keeps it).</summary>
-    internal static bool Deliver(long id, in UiNative.Key k)
+    internal static bool Deliver(long id, in UiNative.Key k, int controller = 0)
     {
         if (!Listeners.TryGetValue(id, out var l) || l.OnKey is not { } fn) return false;
         if (l.Owner is { Alive: false }) return false;
         var press = new KeyPress(k.Vk, k.Scan, (KeyMods)(k.Mods & (PadKeys.IsPad(k.Vk) ? (uint)PadKeys.Mods : 7u)), k.Down != 0, k.Repeat != 0,
-            k.TextInput != 0, k.Captured != 0);
+            k.TextInput != 0, k.Captured != 0) { Controller = controller };
         var keep = false;
         UiModCalls.Invoke(l.Owner, p => keep = fn(p), press, "a key listener (KeyInput.Listen)");
         return keep;
@@ -395,7 +395,9 @@ public static unsafe class KeyInput
     {
         try
         {
-            return k != null && Deliver((long)(nint)user, *k) ? (byte)1 : (byte)0;
+            if (k == null) return 0;
+            var pad = UiNative.PadDetails(k);
+            return Deliver((long)(nint)user, *k, pad == null ? 0 : (int)pad->Controller) ? (byte)1 : (byte)0;
         }
         catch (Exception e)
         {

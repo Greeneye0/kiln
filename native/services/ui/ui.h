@@ -387,7 +387,7 @@ KilnResult input_widgets_input(KilnUiWidgetsInput* out);
 KilnResult input_set_glyphs(uint32_t family);
 // input.cpp: one controller button's transition from the XInput hook (pad_keys.h Tracker's callback): owned presses,
 // then the key subscribers. true = keep this press from the game until its release. Polling thread.
-bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool captured);
+bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool captured, bool disconnected = false);
 // input.cpp: a pad's B as Escape while Kiln has the input (the XInput hook, polling thread): its press and release to Kiln's
 // own Escape and the key subscribers, never to the owning subscribers (kiln.ui.input: they were offered the B itself).
 void input_synth_escape();

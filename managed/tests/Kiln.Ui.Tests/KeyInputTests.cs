@@ -142,6 +142,14 @@ public sealed unsafe class KeyInputTests : IDisposable
         Assert.Equal("Pad:LB+A", got[0].Chord.ToString());
         Assert.Equal(0, Send('K', 0x25, mods: 1 | 8));  // a keyboard key never carries pad bits
         Assert.Equal(KeyMods.Ctrl, got[1].Mods);
+        Assert.Equal(1, Send(0x20E, mods: 128 | 1));
+        Assert.Equal("Pad:LS+X", got[2].Chord.ToString());
+        var tail = new UiNative.PadKey { Key = new UiNative.Key { Size = (uint)sizeof(UiNative.PadKey), Vk = 0x200, Mods = 256, Down = 1 }, Controller = 3 };
+        Assert.Equal(1, _fn(&tail.Key, _user));
+        Assert.Equal(3, got[3].Controller);
+        Assert.Equal(0u, got[3].ScanCode);
+        Assert.Equal("Pad:RS+Up", got[3].Chord.ToString());
+        Assert.Equal("Pad:RS+Up", KeyInput.Owned(new UiNative.OwnedInput { Vk = 0x200, Mods = 256 }).Chord.ToString());
     }
 
     [Fact]

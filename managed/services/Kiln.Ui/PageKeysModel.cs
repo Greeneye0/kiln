@@ -3,16 +3,9 @@
 // devices. Capture, cancel, reset, and unbind in context. Protect the menu opener. Show key clashes here, with both affected
 // actions."), without drawing: the groups, the two device columns, the clashes, and the "press a key" capture's rules.
 //
-// A binding has a key on each device (KeyBindings, keybinds.json "bindings" and "controller"; since 0.2.0-dev.33.1, when a
-// rebind in one column erased the other's key): its keyboard or mouse chord shows in the Keyboard column, its controller
-// chord ("Pad:LB+A") in the Controller column, and a column without one reads Unbound. Binding, unbinding or clearing one
-// column leaves the other's key; Reset puts both back. The chat log's key is one key for both columns (KeyBindings.OneKey:
-// kiln.ui's chat router takes one): there a new key replaces the other column's, and the side panel says so while it
-// listens. The capture takes presses through UiEngine's capture box (UiEngine.ArmCapture: the window thread gives
-// it every press while it is armed and drawn; a frame without the page drops it) with the Keys tab's rules: modifiers wait
-// for their key, a punctuation key is saved by its place, LB / RB / LT / RT held make a combination and alone bind on their
-// release. Escape and the controller's B cancel (the design's Back); a press of the other device is refused, the page says
-// which device it listens for.
+// A binding has one row with independently selectable slots in each device column. Chat keeps one key across both.
+// UiEngine forwards both edges of a captured input. Pad modifiers and a click gesture's lone keyboard modifier bind on
+// release. Older pad producers can also use the frame snapshot. Escape and plain B cancel without changing the slot.
 //
 // An EMF mod's `keybind` setting (EmfKeys.cs) is a row too, though no KeyBinding: one keyboard key, no modifiers, no mouse, no
 // controller; its changes go through the setting's own channel (EmfSettingsStore), never keybinds.json. KeysModel.Build takes
@@ -34,7 +27,7 @@ internal enum KeyDevice
 /// <param name="Group">Its owner (the binding's category: the mod's name, or Kiln).</param>
 /// <param name="Key">The keyboard key or mouse input in use (the Keyboard column), never a controller button; <see cref="Pad"/>
 /// is the Controller column's.</param>
-/// <param name="Default">The key it was registered with (on that key's device; the other device has none by default).</param>
+/// <param name="Default">The default of the original registration slot.</param>
 /// <param name="Menu">The Kiln menu's own key: keyboard only, never unbound.</param>
 /// <param name="Enabled">The binding fires (a mod may switch it off).</param>
 /// <param name="Window">A window key's mod (<see cref="KeyBinding.WindowOnly"/>); null for every other binding. Window
@@ -56,17 +49,24 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// <summary>The <see cref="KeyBinding"/> instance this action came from (0 for menu, EMF, or plain test rows), without retaining the binding.</summary>
     internal long BindingToken { get; init; }
 
-    /// <summary>A key differs from its default.</summary>
-    public bool Changed => Emf is { } e ? e.Changed : Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
+    internal KeyScope? Scope { get; init; }
+    internal bool ClickModifier { get; init; }
+    internal bool AnyModifiers { get; init; }
+    internal KeyAssignment[] KeyboardSlots { get; init; } = [];
+    internal KeyAssignment[] ControllerSlots { get; init; } = [];
 
-    /// <summary>The key shown in a column.</summary>
-    public KeyChord On(KeyDevice d) => d == KeyDevice.Controller ? Pad : Key;
-
-    /// <summary>A column's default: <see cref="Default"/> in its device's column, none in the other.</summary>
-    public KeyChord DefaultOn(KeyDevice d) => d == KeyDevice.Controller == Default.IsPad ? Default : KeyChord.None;
+    private KeyAssignment[] Slots(KeyDevice d) => d == KeyDevice.Keyboard ? KeyboardSlots : ControllerSlots;
+    public int Count(KeyDevice d) => Math.Max(1, Slots(d).Length);
+    public KeyAssignment? Slot(KeyDevice d, int index) => (uint)index < Slots(d).Length ? Slots(d)[index] : null;
+    public KeyChord On(KeyDevice d, int index = 0) => Slot(d, index)?.Key ?? (d == KeyDevice.Controller ? Pad : Key);
+    public KeyChord DefaultOn(KeyDevice d, int index = 0) =>
+        Slot(d, index)?.Default ?? (d == KeyDevice.Controller == Default.IsPad ? Default : KeyChord.None);
+    public bool Changed => Emf is { } e ? e.Changed :
+        KeyboardSlots.Length > 0 ? KeyboardSlots.Any(s => s.IsOverridden) || ControllerSlots.Any(s => s.IsOverridden) :
+        Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
 
     /// <summary>The column may be captured into (the menu's key is never a controller button).</summary>
-    public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || Window is not null) && d == KeyDevice.Controller);
+    public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || ClickModifier || Window is not null) && d == KeyDevice.Controller);
 }
 
 /// <summary>A group of the Keys page: one owner's actions.</summary>
@@ -104,7 +104,7 @@ internal static partial class KeysModel
     internal static IReadOnlyList<KeyGroup> Build(IReadOnlyList<KeyBinding> bindings, IReadOnlyList<string?> helps, KeyChord menuKey,
         string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
         BuildCore(bindings.Select((b, i) => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled,
-            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, helps[i], b.Token)), menuKey, kiln, menuName, emf);
+            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, helps[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers)), menuKey, kiln, menuName, emf);
 
     /// <summary>Build the same groups from plain rows for the tests: each row's one key on its device (the other column
     /// Unbound).</summary>
@@ -115,11 +115,11 @@ internal static partial class KeysModel
     /// <summary>Build the groups from plain rows with both columns' keys.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
-        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, (string?)null, 0L)),
+        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, (string?)null, 0L, (KeyScope?)null, false, false)),
             menuKey, kiln, menuName, emf);
 
     private static IReadOnlyList<KeyGroup> BuildCore(
-        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, string? Help, long Token)> rows,
+        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, string? Help, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
@@ -140,6 +140,11 @@ internal static partial class KeysModel
                 OneKey = KeyBindings.OneKey(r.Id),
                 Help = r.Help,
                 BindingToken = r.Token,
+                Scope = r.Scope,
+                ClickModifier = r.ClickModifier,
+                AnyModifiers = r.AnyModifiers,
+                KeyboardSlots = r.Keys.Items.Where(x => !x.IsController).ToArray(),
+                ControllerSlots = r.Keys.Items.Where(x => x.IsController).ToArray(),
             });
         }
         // A mod can register any binding id, including an EMF row's preferred one. Give each cell a distinct identity.
@@ -204,7 +209,7 @@ internal static partial class KeysModel
         string.IsNullOrWhiteSpace(description) || description == id ? TextFit.Humanize(id) : description.Trim();
 
     // Kiln stores punctuation by physical position, EMF by virtual key. Compare the keys a press produces on this layout.
-    private static KeyChord ClashKey(KeyAction a, KeyChord key)
+    internal static KeyChord ClashKey(KeyAction a, KeyChord key)
     {
         if (a.Emf is null && KeyNames.Oem(key.VirtualKey) && KeyLayout.Map is { } map)
             foreach (var (scan, place) in KeyNames.Places)
@@ -223,38 +228,86 @@ internal static partial class KeysModel
     /// the actions on it in the Keyboard column, a controller button with those in the Controller column.</summary>
     public static IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> Clashes(IEnumerable<KeyGroup> groups)
     {
-        var by = new Dictionary<KeyChord, List<KeyAction>>();
+        // Compare assignments sharing a possible trigger. Generic Ctrl can match both sides,
+        // but LeftCtrl and RightCtrl cannot fire on the same press. The same pairwise rule
+        // applies to two exclusive actions that both overlap a global one.
+        var by = new Dictionary<uint, List<(KeyAction Action, KeyChord Key)>>();
         foreach (var a in groups.SelectMany(g => g.Actions))
         {
-            if (!a.Enabled || a.Emf is { Shared: true }) continue;  // a shared EMF key acts on its own object
+            if (!a.Enabled || a.Emf is { Shared: true }) continue;
             foreach (var d in Devices)
-            {
-                if (a.On(d) is not { IsNone: false } k) continue;
-                var key = ClashKey(a, k);
-                if (!by.TryGetValue(key, out var list)) by[key] = list = [];
-                list.Add(a);
-            }
+                for (var i = 0; i < a.Count(d); ++i)
+                {
+                    if (a.On(d, i) is not { IsNone: false } k) continue;
+                    var key = ClashKey(a, k);
+                    var trigger = KeyNames.ModOf(key.VirtualKey) switch
+                    {
+                        KeyMods.Shift => 0x10u, KeyMods.Ctrl => 0x11u, KeyMods.Alt => 0x12u, _ => key.VirtualKey,
+                    };
+                    if (!by.TryGetValue(trigger, out var list)) by[trigger] = list = [];
+                    list.Add((a, key));
+                }
         }
-        return by.Where(pair => pair.Value.Count > 1).ToDictionary(pair => pair.Key, pair => (IReadOnlyList<KeyAction>)pair.Value);
+        var result = new Dictionary<KeyChord, Dictionary<string, KeyAction>>();
+        foreach (var list in by.Values)
+            foreach (var (a, key) in list)
+                foreach (var (b, other) in list)
+                {
+                    if (!Overlap(a, b) || !SamePress(key, a.AnyModifiers, other, b.AnyModifiers)) continue;
+                    if (!result.TryGetValue(key, out var members)) result[key] = members = new(StringComparer.Ordinal);
+                    members.TryAdd(a.Id, a);
+                    members.TryAdd(b.Id, b);
+                }
+        return result.ToDictionary(p => p.Key, p => (IReadOnlyList<KeyAction>)p.Value.Values.ToArray());
     }
 
-    /// <summary>The other actions on the key of <paramref name="a"/>'s column <paramref name="d"/> (empty: no clash there).</summary>
-    public static IReadOnlyList<KeyAction> SharedOn(KeyAction a, KeyDevice d, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
-        a.On(d) is { IsNone: false } k && a.Enabled && a.Emf is not { Shared: true } && clashes.TryGetValue(ClashKey(a, k), out var list)
-            ? list.Where(x => x.Id != a.Id).ToArray()
-            : [];
-
-    /// <summary>The other actions on a key of <paramref name="a"/> (either column; empty: no clash).</summary>
-    public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes)
+    private static bool SamePress(KeyChord a, bool anyA, KeyChord b, bool anyB)
     {
-        var keyboard = SharedOn(a, KeyDevice.Keyboard, clashes);
-        var pad = SharedOn(a, KeyDevice.Controller, clashes);
-        return pad.Count == 0 ? keyboard : keyboard.Count == 0 ? pad : keyboard.Concat(pad).Distinct().ToArray();
+        if (a == b) return true;
+        if (a.IsNone || b.IsNone || a.IsPad || b.IsPad) return false;
+        if (!KeyNames.MatchesKey(a.VirtualKey, b.VirtualKey, 0) && !KeyNames.MatchesKey(b.VirtualKey, a.VirtualKey, 0)) return false;
+        var held = a.Mods | b.Mods;
+        return KeyNames.ModsFit(a.Mods, held, a.VirtualKey, anyA) && KeyNames.ModsFit(b.Mods, held, b.VirtualKey, anyB);
     }
 
-    /// <summary>The key of <paramref name="a"/> that a clash list's key (<see cref="Clashes"/>) is, as the action has it
-    /// (its own column's).</summary>
-    public static KeyChord KeyOf(KeyAction a, KeyChord clash) => a.On(clash.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard);
+    private static bool Overlap(KeyAction a, KeyAction b) => a.Id != b.Id && a.Scope?.Excludes(b.Scope) != true;
+
+    /// <summary>Other actions on a slot, or on any slot of the column.</summary>
+    public static IReadOnlyList<KeyAction> SharedOn(KeyAction a, KeyDevice d,
+        IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes, int? index = null)
+    {
+        if (!a.Enabled || a.Emf is { Shared: true }) return [];
+        var shared = new List<KeyAction>();
+        var end = index.HasValue ? index.Value + 1 : a.Count(d);
+        for (var i = index ?? 0; i < end; ++i)
+        {
+            var chord = ClashKey(a, a.On(d, i));
+            if (chord.IsNone || !clashes.TryGetValue(chord, out var list)) continue;
+            foreach (var x in list)
+                if (Overlap(a, x) && MatchingKey(x, chord, a.AnyModifiers) is not null && !shared.Contains(x)) shared.Add(x);
+        }
+        return shared;
+    }
+
+    public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
+        SharedOn(a, KeyDevice.Keyboard, clashes).Union(SharedOn(a, KeyDevice.Controller, clashes)).ToArray();
+
+    private static KeyChord? MatchingKey(KeyAction a, KeyChord clash, bool any)
+    {
+        var d = clash.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard;
+        KeyChord? alias = null;
+        for (var i = 0; i < a.Count(d); ++i)
+        {
+            var key = a.On(d, i);
+            var actual = ClashKey(a, key);
+            if (actual == clash) return key;
+            if (SamePress(actual, a.AnyModifiers, clash, any)) alias ??= key;
+        }
+        return alias;
+    }
+
+    public static KeyChord KeyOf(KeyAction a, KeyChord clash, bool any = false) =>
+        MatchingKey(a, clash, any) ?? a.On(clash.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard);
 
     /// <summary>What a clashing row's second line says ("Shared with &lt;mod&gt;: &lt;action&gt;", or with "(+N more)" when
     /// several other actions share the key); empty when the action does not clash.</summary>
@@ -333,15 +386,16 @@ internal static partial class KeysModel
     /// (<paramref name="column"/>), Reset when a key differs from its default, Unbind when that column has a key (any column
     /// of a one-key action), the owner's reset when <paramref name="ownerCanReset"/>, and the raw ID.</summary>
     public static IReadOnlyList<KeysButton> InfoButtons(KeyAction? selected, KeyDevice column, KeyAction? listening, bool confirming,
-        bool ownerCanReset)
+        bool ownerCanReset, int? index = null)
     {
         if (listening is not null)
             return listening.Menu || listening.Emf is not null ? [KeysButton.Cancel] : [KeysButton.Cancel, KeysButton.Unbind];
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
         var list = new List<KeysButton>(4);
-        if (a.Changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);
-        var bound = a.OneKey ? !a.Key.IsNone || !a.Pad.IsNone : !a.On(column).IsNone;
+        var changed = !a.OneKey && index is { } i && a.Slot(column, i) is { } slot ? slot.IsOverridden : a.Changed;
+        if (changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);
+        var bound = a.OneKey ? !a.Key.IsNone || !a.Pad.IsNone : !a.On(column, index ?? 0).IsNone;
         if (!a.Menu && a.Emf is null && bound) list.Add(KeysButton.Unbind);
         if (ownerCanReset) list.Add(KeysButton.ResetOwner);
         list.Add(KeysButton.Raw);
@@ -355,7 +409,7 @@ internal static partial class KeysModel
     {
         if (!pad.IsPad || (pad.Mods & PadKeys.Mods) == KeyMods.None) return null;
         var held = new List<string>(3);
-        foreach (var vk in (ReadOnlySpan<uint>)[PadKeys.LB, PadKeys.RB, PadKeys.LT, PadKeys.RT])
+        foreach (var vk in (ReadOnlySpan<uint>)[PadKeys.LB, PadKeys.RB, PadKeys.LT, PadKeys.RT, PadKeys.LS, PadKeys.RS])
             if ((pad.Mods & PadKeys.ModOf(vk)) != 0) held.Add(PadWords(new KeyChord(vk, KeyMods.None)));
         return KilnText.T("keyspage.info.pad_combo", ("held", string.Join(" + ", held)),
             ("button", PadWords(new KeyChord(pad.VirtualKey, KeyMods.None))));
@@ -370,7 +424,8 @@ internal static partial class KeysModel
     /// row's rightmost cell that takes the focus (the Controller column's, or the Keyboard column's when the action has no
     /// controller button to set: the menu's key, a window key, an EMF mod's key). ImGui's own navigation moves right only to
     /// an item level with the cell, and the buttons sit at the panel's foot.</summary>
-    public static bool RightGoesToPanel(KeyAction a, KeyDevice cell) => cell == KeyDevice.Controller || !a.Accepts(KeyDevice.Controller);
+    public static bool RightGoesToPanel(KeyAction a, KeyDevice cell, int index = 0) =>
+        cell == KeyDevice.Controller || !a.Accepts(KeyDevice.Controller) || index >= a.Count(KeyDevice.Controller);
 }
 
 /// <summary>What a press did to the Keys page's capture (window thread).</summary>
@@ -396,10 +451,13 @@ internal sealed class KeyCapture
     private string? _id;
     private KeyDevice _device;
     private bool _single;    // an EMF mod's key: one plain keyboard key
-    private uint _held;      // LB, RB, LT or RT went down in the Controller column: held for a combination, or alone on release
+    private bool _modifierOnly;
+    private int _controller = -1;
+    internal int Index { get; private set; }
+    private uint _held;      // LB, RB, LT, RT, LS or RS went down in the Controller column: held for a combination, or alone on release
     private KeyMods _heldMods;  // the other ones held when it went down (kiln.ui's pad modifiers): kept if all go up at once
     private long _heldAt;    // when (Clock) it went down
-    private bool _heldSeen;  // the render thread's view of the buttons showed it held since
+    private PadButtons _seenTogether;  // legacy frame snapshots that actually contained the held button
     private string? _refusal;
     private long _refusedAt = long.MinValue;
 
@@ -433,7 +491,7 @@ internal sealed class KeyCapture
         get { lock (_lock) return _refusal; }
     }
 
-    /// <summary>A shoulder button or trigger is held for a combination now.</summary>
+    /// <summary>A modifier awaiting its release or the next key.</summary>
     public uint Held
     {
         get { lock (_lock) return _held; }
@@ -454,12 +512,15 @@ internal sealed class KeyCapture
 
     /// <summary>Waits for a key for <paramref name="id"/>. <paramref name="single"/>: it takes one plain keyboard key an EMF
     /// setting can hold (no modifiers, no mouse button, no controller button).</summary>
-    public void Arm(string id, KeyDevice device, bool single = false)
+    public void Arm(string id, KeyDevice device, bool single = false, bool modifierOnly = false, int index = 0)
     {
         lock (_lock)
         {
             _id = id;
             _device = device;
+            Index = index;
+            _modifierOnly = modifierOnly;
+            _controller = -1;
             _single = single && device == KeyDevice.Keyboard;
             _held = 0;
             _heldMods = KeyMods.None;
@@ -480,17 +541,48 @@ internal sealed class KeyCapture
         }
     }
 
-    /// <summary>A press while armed (UiEngine's capture box: key downs only, no repeats, modifiers alone already held back
-    /// for the keyboard). <paramref name="chord"/> is the new key on <see cref="CaptureStep.Bind"/>.</summary>
-    public CaptureStep Take(uint vk, uint scan, KeyMods mods, out KeyChord chord)
+    /// <summary>A press or release while armed. Auto-repeat is suppressed by UiEngine. <paramref name="chord"/> is the new key on <see cref="CaptureStep.Bind"/>.</summary>
+    public CaptureStep Take(uint vk, uint scan, KeyMods mods, out KeyChord chord, bool down = true, int controller = -1, bool disconnected = false, bool classic = false)
     {
         chord = KeyChord.None;
         lock (_lock)
         {
             if (_id is null) return CaptureStep.Pass;
             var pad = PadKeys.IsPad(vk);
+            // The classic tab has a single button for both devices. Its plain B is bindable.
+            var device = classic && !_modifierOnly ? (pad ? KeyDevice.Controller : KeyDevice.Keyboard) : _device;
+            if (pad && _held != 0 && device == KeyDevice.Controller && controller != _controller) return CaptureStep.Pass;
+            if (!down)
+            {
+                if (_held == 0 || _held != KeyNames.Sided(vk, scan)) return CaptureStep.Pass;
+                if (disconnected) return End(CaptureStep.Cancel);
+                if (_modifierOnly)
+                {
+                    chord = new KeyChord(KeyNames.ModOf(vk) switch
+                    {
+                        KeyMods.Shift => 0x10, KeyMods.Ctrl => 0x11, _ => 0x12,
+                    }, KeyMods.None);
+                }
+                // Release events carry the new poll's mask, which may include a newly pressed
+                // modifier. Only the buttons held at the original press belong to this chord.
+                else chord = new KeyChord(vk, _heldMods);
+                return End(CaptureStep.Bind);
+            }
             if (!pad && vk == 0x1B) return End(CaptureStep.Cancel);  // Escape
-            if (pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
+            if (!classic && pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
+            if (_modifierOnly)
+            {
+                if (pad && vk == PadKeys.B && mods == 0) return End(CaptureStep.Cancel);
+                if (KeyNames.ModOf(vk) == KeyMods.None || _held != 0 || (mods & ~KeyNames.ModOf(vk)) != 0)
+                {
+                    _held = 0;
+                    return Refuse("keyspage.refused.modifier");
+                }
+                _held = KeyNames.Sided(vk, scan);
+                _refusal = null;
+                return CaptureStep.Wait;
+            }
+            if (!_single && !pad && KeyNames.ModOf(vk) != KeyMods.None) return CaptureStep.Wait;
             if (_single)
             {
                 // an EMF setting is read with GetAsyncKeyState: a key by its code, as the layout sends it (no place for a
@@ -502,24 +594,29 @@ internal sealed class KeyCapture
                 chord = new KeyChord(vk, KeyMods.None);
                 return End(CaptureStep.Bind);
             }
-            if (_device == KeyDevice.Keyboard)
+            if (device == KeyDevice.Keyboard)
             {
                 if (pad) return Refuse("keyspage.refused.want_keyboard");
-                if (_id == ChatLogKey.Id && (MouseKeys.IsWheel(vk) || MouseKeys.IsButton(vk)))
+                if (!classic && _id == ChatLogKey.Id && (MouseKeys.IsWheel(vk) || MouseKeys.IsButton(vk)))
                     return Refuse("keyspage.refused.chat_log_mouse");  // the chat field gets no mouse buttons
                 // a key, or the middle or a side button, or a notch of the wheel; a punctuation key by its place
                 chord = new KeyChord(KeyNames.PressCode(vk, scan), mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt));
                 return End(CaptureStep.Bind);
             }
-            // the Controller column (the Keys tab's rules): LB, RB, LT or RT going down is held for a combination (the newest
+            // the Controller column (the Keys tab's rules): LB, RB, LT, RT, LS or RS going down is held for a combination (the newest
             // one is let go alone to bind it), any other button binds with the held ones
             if (!pad) return MouseKeys.IsWheel(vk) ? CaptureStep.Pass : Refuse("keyspage.refused.want_pad");
+            // Older producers report the stick press but omit its modifier bit on the next
+            // button. They also lack controller indices, so guessing could join two pads.
+            if (controller < 0 && _held is PadKeys.LS or PadKeys.RS && (mods & PadKeys.ModOf(_held)) == 0)
+                return End(CaptureStep.Cancel);
             if (PadKeys.ModOf(vk) != KeyMods.None)
             {
                 _held = vk;
+                _controller = controller;
                 _heldMods = mods & PadKeys.Mods & ~PadKeys.ModOf(vk);
                 _heldAt = Clock();
-                _heldSeen = false;
+                _seenTogether = PadButtons.None;
                 return CaptureStep.Wait;
             }
             chord = new KeyChord(vk, mods & PadKeys.Mods);
@@ -527,9 +624,9 @@ internal sealed class KeyCapture
         }
     }
 
-    /// <summary>The render thread's look at the controller (the capture box sees no releases): the shoulder button or trigger
+    /// <summary>Fallback for pad events without a controller index. The controller modifier
     /// held last, let go with no other button pressed meanwhile, binds that button with the ones held when it went down and
-    /// the ones still held (RT held, RB pressed, both let go in the same moment: RT + RB, not RB alone). A button this view
+    /// any still held that the page saw together with it. A button this view
     /// has not shown held yet is not let go (the view can be older than the press) until <see cref="UnseenReleaseMs"/>
     /// passed.</summary>
     public bool Released(PadButtons heldNow, out KeyChord chord)
@@ -537,14 +634,20 @@ internal sealed class KeyCapture
         chord = KeyChord.None;
         lock (_lock)
         {
-            if (_id is null || _held == 0) return false;
+            // Modern callbacks include the pad index and its own release. Never combine pads
+            // through a frame snapshot. Only legacy producers need the polling fallback.
+            if (_id is null || _held == 0 || _modifierOnly || _controller >= 0) return false;
             if ((heldNow & ButtonOf(_held)) != 0)
             {
-                _heldSeen = true;
+                _seenTogether |= heldNow;
                 return false;
             }
-            if (!_heldSeen && Clock() - _heldAt < UnseenReleaseMs) return false;
+            if (_seenTogether == PadButtons.None && Clock() - _heldAt < UnseenReleaseMs) return false;
+            // A button first seen after the release cannot be part of the captured combination.
+            heldNow &= _seenTogether;
             var mods = _heldMods;
+            if ((heldNow & PadButtons.LeftStick) != 0) mods |= KeyMods.PadLS;
+            if ((heldNow & PadButtons.RightStick) != 0) mods |= KeyMods.PadRS;
             if ((heldNow & PadButtons.LB) != 0) mods |= KeyMods.PadLB;
             if ((heldNow & PadButtons.RB) != 0) mods |= KeyMods.PadRB;
             if ((heldNow & PadButtons.LT) != 0) mods |= KeyMods.PadLT;
@@ -557,6 +660,8 @@ internal sealed class KeyCapture
 
     internal static PadButtons ButtonOf(uint vk) => vk switch
     {
+        PadKeys.LS => PadButtons.LeftStick,
+        PadKeys.RS => PadButtons.RightStick,
         PadKeys.LB => PadButtons.LB,
         PadKeys.RB => PadButtons.RB,
         PadKeys.LT => PadButtons.LT,

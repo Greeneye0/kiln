@@ -1792,9 +1792,10 @@ void input_synth_escape() {
     keys_synthetic(outer);
 }
 
-bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool captured) {
-    KilnUiKey k{};
-    k.size = sizeof k;
+bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool captured, bool disconnected) {
+    KilnUiPadKey event{{}, controller, disconnected ? 1u : 0u};
+    auto& k = event.key;
+    k.size = sizeof event;
     k.vk = vk;
     k.mods = mods;
     k.down = down ? 1 : 0;
@@ -1954,7 +1955,7 @@ uint32_t pad_presses(DWORD user, const PadState& pad, bool captured, bool* b_kep
     auto deliver = [&](uint32_t vk, bool down, uint32_t mods) {
         const bool track = user < 4 && !g_pad_hide_said.load(std::memory_order_relaxed);
         if (track && down) pad_keep_clear();
-        const bool kept_btn = pad_key(user, vk, down, mods, captured);
+        const bool kept_btn = pad_key(user, vk, down, mods, captured, !connected);
         if (track && vk >= kui::pad::kVkFirst && vk <= kui::pad::kVkLast) {
             const uint32_t bit = vk - kui::pad::kVkFirst;
             if (bit < 18) {

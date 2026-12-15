@@ -3,6 +3,7 @@
 // seeing; the buttons held as Kiln lets go of the input). input.cpp applies it in its XInput hooks.
 #include "../pad_keys.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <vector>
 #include <thread>
@@ -26,6 +27,8 @@ struct Ev {
 
 int main() {
     using namespace kui::pad;
+    static_assert(sizeof(KilnUiKey) == 20 && offsetof(KilnUiPadKey, key) == 0 && offsetof(KilnUiPadKey, controller) == 20);
+    static_assert(kModLS == KILN_UI_MOD_PAD_LS && kModRS == KILN_UI_MOD_PAD_RS);
     check(kVkFirst == KILN_UI_VK_PAD_UP && kVkFirst + 6 == KILN_UI_VK_PAD_LS && kVkFirst + 8 == KILN_UI_VK_PAD_LB &&
               kVkFirst + 0xC == KILN_UI_VK_PAD_A && kVkFirst + 0xF == KILN_UI_VK_PAD_Y && kVkLT == KILN_UI_VK_PAD_LT &&
               kVkRT == KILN_UI_VK_PAD_RT && kModLB == KILN_UI_MOD_PAD_LB && kModRT == KILN_UI_MOD_PAD_RT &&
@@ -92,6 +95,25 @@ int main() {
     controllers.disconnect(0, record);
     controllers.disconnect(0, record);
     check(releases == 3, "disconnect: an already disconnected controller emits no duplicate release");
+    Controllers sticks;
+    seen.clear();
+    sticks.step(0, 0x0040 | 0x4000, fn);
+    sticks.step(1, 0x0080 | 0x0001, fn);
+    check(seen == std::vector<Ev>{{KILN_UI_VK_PAD_LS, true, 0}, {KILN_UI_VK_PAD_X, true, 128},
+                                  {KILN_UI_VK_PAD_RS, true, 0}, {KILN_UI_VK_PAD_UP, true, 256}},
+          "same poll: stick clicks precede X and d-pad up, independently on two controllers");
+    seen.clear();
+    sticks.step(0, 0x4000, fn);
+    sticks.disconnect(1, fn);
+    sticks.step(0, 0, fn);
+    check(seen == std::vector<Ev>{{KILN_UI_VK_PAD_LS, false, 0}, {KILN_UI_VK_PAD_UP, false, 0},
+                                  {KILN_UI_VK_PAD_RS, false, 0}, {KILN_UI_VK_PAD_X, false, 0}},
+          "modifier released first and disconnect both deliver clean releases");
+    check(mods_of(kButtons) == 0x1f8 && kModsAll == 0x1f8, "all six pad modifiers survive the mask");
+    seen.clear();
+    sticks.step(1, 0x0080 | 0x0100, fn);
+    check(seen == std::vector<Ev>{{KILN_UI_VK_PAD_LB, true, kModRS}, {KILN_UI_VK_PAD_RS, true, kModLB}},
+          "same poll: preserve shoulder before stick for existing LB+RS captures");
     Controllers reentrant;
     int callbacks = 0;
     std::puts("reentrant poll fixture: a raw subscriber queries the same controller");

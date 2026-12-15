@@ -36,6 +36,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private readonly string _previousRoot = KilnPaths.Root;
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "kiln-keys-help-" + Guid.NewGuid().ToString("N"));
     private readonly object? _savedBindings = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _savedSlots = typeof(KeyBindings).GetField("_choices", Static)!.GetValue(null);
     private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", Static)!.GetValue(null);
     private readonly object? _loadedBindings = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
     private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
@@ -174,6 +175,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loadedBindings);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _savedBindings);
         typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, _savedPadKeys);
+        typeof(KeyBindings).GetField("_choices", Static)!.SetValue(null, _savedSlots);
         typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
     }
 
@@ -682,6 +684,68 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         var (_, infoRawBlank, _, _, _) = Draw(page, cell);
         Assert.Equal(infoRawNone, infoRawBlank);
         Assert.NotNull(other);
+    }
+
+    [Fact]
+    public void A_second_cell_has_its_own_conflict_capture_clear_reset_and_focus_at_large_scale()
+    {
+        var id = "test.zoom." + Guid.NewGuid().ToString("N");
+        using var zoom = KeyBindings.RegisterSlots(id, "RightBracket", new Dictionary<string, string>
+        {
+            ["keyboard.num"] = "NumpadAdd", ["controller"] = "Pad:RS+Up", ["controller.other"] = "Pad:LS+X",
+        }, null, "Minimap zoom", "Map");
+        zoom.Help = "Zoom one step.";
+        var other = Register("test.other." + Guid.NewGuid().ToString("N"), "NumpadAdd", "Another action", "Home");
+        var page = new PageKeys();
+        page.SearchForTests("Map");
+        Assert.Single(page.ShownForTests.SelectMany(g => g.Actions), a => a.Id == id);
+        var cell = "##kiln.keys." + id + ".k.1";
+        var (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Zoom one step.", Join(info));
+        Assert.Contains("Another action", Join(info));
+        var row = page.Action(id)!;
+        Assert.Equal(2, row.Count(KeyDevice.Controller));
+        Assert.Equal("Pad:LS+X", row.On(KeyDevice.Controller, 1).ToString());
+        Assert.True(KeysModel.RightGoesToPanel(row, KeyDevice.Controller, 1));
+        page.StartCapture(row, KeyDevice.Keyboard, 1);
+        FakeUiTable.MenuOpen = true;
+        UiEngine.Key(new UiNative.Key { Vk = 0x75, Down = 1, Captured = 1 });
+        Assert.Equal("F6", zoom.Assignments[1].Key.ToString());
+        Assert.Equal("RightBracket", zoom.KeyboardKey.ToString());
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.DoesNotContain("Another action", Join(info));
+        Assert.True(page.Action(id)!.Slot(KeyDevice.Keyboard, 1)!.IsOverridden);
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, 1280, 720, 1.5f, 1.4f);
+        Assert.True(zoom.Assignments[1].Key.IsNone);
+        _clickButtonId = "kiln.keys.reset";
+        Draw(page, cell, 1280, 720, 1.5f, 1.4f);
+        Assert.Equal("NumpadAdd", zoom.Assignments[1].Key.ToString());
+        Assert.Equal("Pad:RS+Up", zoom.PadKey.ToString());
+        Assert.Equal("Pad:LS+X", zoom.Assignments[3].Key.ToString());
+        Assert.Equal("NumpadAdd", other.Key.ToString());
+        KeyBindings.Save();
+    }
+
+    [Fact]
+    public void Stick_shortcuts_keep_the_trigger_visible_in_narrow_cells_and_leave_room_for_conflict_names()
+    {
+        var id = "test.sticks." + Guid.NewGuid().ToString("N");
+        const string longChord = "Pad:LT+LB+LS+RS+Right";
+        using var zoom = KeyBindings.RegisterSlots(id, "RightBracket", new Dictionary<string, string>
+        {
+            ["controller"] = "Pad:RS+Up", ["controller.other"] = "Pad:LS+X", ["controller.long"] = longChord,
+        }, null, "Zoom", "Map");
+        Register("test.other." + Guid.NewGuid().ToString("N"), longChord, "Peer", "Home");
+        var page = new PageKeys();
+        page.SearchForTests("Map");
+        var cell = "##kiln.keys." + id + ".c.2";
+        var (book, _, _, _, _) = Draw(page, cell, 1280, 720, 1.5f, 1.4f);
+        Assert.Contains(book, t => t.Text is "RS+Up" or "Right stick press + D-pad up");
+        Assert.Contains(book, t => t.Text is "LS+X" or "Left stick press + X");
+        var (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains(info, t => t.Text == "Peer");
+        Assert.Contains(info, t => t.Text == "LB+LT+LS+RS+Right");
     }
 
     [Fact]

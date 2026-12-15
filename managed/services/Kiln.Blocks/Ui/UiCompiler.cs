@@ -943,12 +943,24 @@ internal static class UiCompile
         var mod = ctx.Mod.Id;
         if (string.IsNullOrWhiteSpace(k.Key)) throw Fail(ctx, "key", "needs a default key: \"F8\", \"Ctrl+K\", or \"None\"");
         if (!KeyChord.TryParse(k.Key, out var chord)) throw Fail(ctx, "key", $"unknown key '{k.Key}' (examples: F8, Ctrl+K, Shift+Insert, Numpad5, None)");
+        if (k.AdditionalKeys is { } extra)
+        {
+            try { KeyBindings.DefineSlots(chord, extra); }
+            catch (ArgumentException e) { throw Fail(ctx, "additionalKeys", e.Message); }
+            k = k with { AdditionalKeys = new Dictionary<string, string>(extra, StringComparer.Ordinal) };
+        }
         if (k.Description != null) Line(ctx, k.Description, "description", templated: false, required: true, "a description");
         if (k.Category != null && string.IsNullOrWhiteSpace(k.Category)) throw Fail(ctx, "category", "a category with no name: leave it out for the mod's name");
         var does = Action(ctx, low, name, k.Does, "does");
         var id = $"{mod}:{k.Was ?? name}";
         var plan = new KeyPlan(mod, name, id, k, chord, does);
         var keyJson = new JsonObject { ["id"] = id, ["key"] = k.Key.Trim(), ["does"] = does.Describe(), ["onGameScreens"] = k.OnGameScreens, ["whileCapturing"] = k.WhileCapturing };
+        if (k.AdditionalKeys is { } keys)
+        {
+            var slots = new JsonObject();
+            foreach (var (slot, text) in keys) slots[slot] = text;
+            keyJson["additionalKeys"] = slots;
+        }
         if (k.Help != null && !string.IsNullOrWhiteSpace(k.Help.For("en"))) keyJson["help"] = k.Help.For("en");
         low.Json["keyBinding"] = keyJson;
         low.AfterCommit(() => UiRuntime.Register(plan));

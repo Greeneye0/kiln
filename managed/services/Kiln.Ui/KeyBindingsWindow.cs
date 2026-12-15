@@ -37,13 +37,10 @@ public static partial class KeyBindings
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static KeyBinding RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null)
     {
-        if (!WindowKeySupports(KeyChord.Parse(defaultKey)))
+        var key = KeyChord.Parse(defaultKey);
+        if (!WindowKeySupports(key))
             throw new ArgumentException("A window shortcut uses a keyboard key, not a mouse or controller input.", nameof(defaultKey));
-        var b = Register(id, defaultKey, null, description, category);
-        b.WindowOnly = true;
-        // an older saved mouse/pad binding could never fire: a window key is one keyboard key
-        if (!b.PadKey.IsNone || !WindowKeySupports(b.KeyboardKey)) b.Keys = KeySlots.Of(b.Default);
-        return b;
+        return RegisterCore(id, key, null, null, description, category, window: true);
     }
 
     /// <summary>Window shortcuts have no delivery path for mouse or controller presses during capture.</summary>

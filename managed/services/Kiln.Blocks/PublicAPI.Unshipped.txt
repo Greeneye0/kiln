@@ -32,3 +32,5 @@ static Kiln.WaterPatches.ChargeAmount(System.Guid table, int units) -> Kiln.Reso
 static Kiln.WaterPatches.Dispenser(System.Guid template, uint sourceVolume) -> Kiln.ResourcePatchBlock!
 static Kiln.WaterPatches.Drain(System.Guid template, uint drainVolume) -> Kiln.ResourcePatchBlock!
 static Kiln.WaterPatches.Materials(System.Guid world, System.Collections.Generic.IReadOnlyDictionary<byte, Kiln.WaterBehaviour>! changes) -> Kiln.ResourcePatchBlock!
+Kiln.KeyBindingBlock.AdditionalKeys.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Kiln.KeyBindingBlock.AdditionalKeys.init -> void

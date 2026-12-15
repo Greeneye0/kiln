@@ -434,6 +434,9 @@ public sealed record KeyBindingBlock : IUiBlock
 {
     /// <summary>The default key: "F8", "Ctrl+K", "Shift+Alt+F2", "Numpad5", or "None" to bind it only once the player chooses.</summary>
     public required string Key { get; init; }
+    /// <summary>Other default shortcuts by stable slot ID. Use the opposite primary (keyboard or controller)
+    /// or named slots such as keyboard.num and controller.alt. See <see cref="KeyBindings.RegisterSlots"/>.</summary>
+    public IReadOnlyDictionary<string, string>? AdditionalKeys { get; init; }
     /// <summary>What the Keys tab says. Default: the block's name.</summary>
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? Description { get; init; }

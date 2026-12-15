@@ -97,7 +97,7 @@ internal static unsafe partial class UiEngine
     private static uint _lastDemand = uint.MaxValue, _lastCapture = uint.MaxValue, _lastHover = uint.MaxValue;
     private static int _recounts;
     private static volatile string? _remapping;  // binding id waiting for "press a key"
-    private static uint _remapPadHeld;  // a pad's LB/RB/LT/RT went down while waiting (0.2.0-dev.30.5): alone on its release
+    private static readonly KeyCapture ClassicCapture = new();
     private static volatile CaptureBox? _box;     // a "press a key" box outside the Keys page (ShroudForge shortcuts)
     private static bool _boxDrawn;                // ... drawn this frame
     private static volatile Tuple<string, long>? _boxEnded;  // the box a press last ended, and when
@@ -724,11 +724,17 @@ internal static unsafe partial class UiEngine
         }
     }
 
+    private static void SetRemapping(string? id)
+    {
+        if (_remapping is not null) ClassicCapture.Cancel();
+        _remapping = id;
+    }
+
     /// <summary>A rebind armed in the Keys tab lasts only while the tab is drawn: kiln.ui closes the menu on Escape
     /// before Kiln.Ui sees the key, and another section or a closed menu must not take the next key.</summary>
     internal static void EndMenuFrame()
     {
-        if (!_keysDrawn) _remapping = null;
+        if (!_keysDrawn) SetRemapping(null);
         _keysDrawn = false;
         if (!_boxDrawn) _box = null;
         _boxDrawn = false;
@@ -751,12 +757,18 @@ internal static unsafe partial class UiEngine
     /// notch, a controller button) goes to <paramref name="Take"/> on the window thread, never to the game nor to a key
     /// binding. Like the Keys page's: the box lasts only while it is drawn (Escape closes the Kiln menu inside kiln.ui,
     /// and another section or a closed menu drops it); a lone Ctrl, Shift or Alt waits for the key it goes with.</summary>
-    internal sealed record CaptureBox(string Id, Func<uint, uint, KeyMods, CaptureResult> Take);
+    internal sealed record CaptureBox(string Id, Func<uint, uint, KeyMods, bool, int, bool, CaptureResult> Take)
+    {
+        public bool Edges { get; } = true;
+
+        public CaptureBox(string id, Func<uint, uint, KeyMods, CaptureResult> take)
+            : this(id, (vk, scan, mods, _, _, _) => take(vk, scan, mods)) => Edges = false;
+    }
 
     /// <summary>Arms <paramref name="box"/> (null: none); the box's page must call <see cref="CaptureDrawn"/> each frame.</summary>
     internal static void ArmCapture(CaptureBox? box)
     {
-        _remapping = null;
+        SetRemapping(null);
         _box = box;
         _boxDrawn = box is not null;
     }
@@ -767,7 +779,7 @@ internal static unsafe partial class UiEngine
     /// <summary>Tests: no capture box armed, no rebind waiting, and no press that just ended one (CaptureJustEnded's 300 ms).</summary>
     internal static void ResetCaptureForTests()
     {
-        _remapping = null;
+        SetRemapping(null);
         _keysDrawn = false;  // a test that drew the Keys page without the frame's end (KeyRemapTests reads the next frame)
         _box = null;
         _boxDrawn = false;
@@ -1122,61 +1134,49 @@ internal static unsafe partial class UiEngine
 
     // ---- window thread ----
 
-    public static bool Key(in UiNative.Key k)
+    public static bool Key(in UiNative.Key k, int controller = -1, bool disconnected = false)
     {
         if (k.Vk == 0) return false;
         var pad = PadKeys.IsPad(k.Vk);  // a game controller's button (0.2.0-dev.30.5): its modifiers are the pad's
         var mods = (KeyMods)(k.Mods & (pad ? (uint)PadKeys.Mods : 7u));
         var down = k.Down != 0;
-        // "press a key" in the Keys tab; the menu closed since (Escape: kiln.ui keeps that key) drops it, and the key is the game's
-        if (_remapping is not null && down && k.Repeat == 0 && !Ui.MenuOpen) _remapping = null;
-        // a pad's LB, RB, LT or RT let go with no other button pressed meanwhile: that button alone ("Pad:LB")
-        if (_remapping is { } padId && !down && pad && k.Vk == _remapPadHeld)
+        // The classic tab uses the same press and release rules as the two-column Keys page.
+        // A menu close or a text field taking focus cancels even on a pending release.
+        if (_remapping is { } id)
         {
-            _remapping = null;
-            _remapPadHeld = 0;
-            RemapTo(padId, new KeyChord(k.Vk, mods & ~PadKeys.ModOf(k.Vk)));
-            return true;
-        }
-        if (_remapping is { } id && down && k.Repeat == 0)
-        {
-            if (KeyBindings.Find(id) is { WindowOnly: true } && !KeyBindings.WindowKeySupports(new KeyChord(k.Vk, mods))) return true;
-            if (k.Vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5) return true;  // wait for a non-modifier
-            if (pad && PadKeys.ModOf(k.Vk) != KeyMods.None)
+            if (!Ui.MenuOpen || k.TextInput != 0) SetRemapping(null);
+            else
             {
-                _remapPadHeld = k.Vk;  // LB, RB, LT, RT: held for a combination, or let go for the button alone
-                return true;
+                if (k.Repeat != 0) return true;
+                var binding = KeyBindings.Find(id);
+                if (down && binding is { WindowOnly: true } && !KeyBindings.WindowKeySupports(new KeyChord(k.Vk, mods))) return true;
+                if (ClassicCapture.Id != id)
+                    ClassicCapture.Arm(id, KeyDevice.Keyboard, modifierOnly: binding is { ClickModifier: true });
+                var step = ClassicCapture.Take(k.Vk, k.Scan, mods, out var chord, down, controller, disconnected, classic: true);
+                if (step is CaptureStep.Bind or CaptureStep.Cancel)
+                {
+                    SetRemapping(null);
+                    _boxEnded = Tuple.Create(RemapBox + id, Environment.TickCount64);
+                    if (step == CaptureStep.Bind) RemapTo(id, chord);
+                    return true;
+                }
+                if (down) return step != CaptureStep.Pass;
             }
-            _remapping = null;
-            _remapPadHeld = 0;
-            _boxEnded = Tuple.Create(RemapBox + id, Environment.TickCount64);
-            if (pad)
-            {
-                RemapTo(id, new KeyChord(k.Vk, mods));
-                return true;
-            }
-            if (k.Vk == 0x1B) return true;  // Escape cancels
-            // a key, or (since 0.2.0-dev.27) the middle or a side button or a wheel notch; never the left or right click
-            // a punctuation key is saved by its place (Backquote is the key left of 1 on any layout: key_names.h)
-            RemapTo(id, new KeyChord(KeyNames.PressCode(k.Vk, k.Scan), mods));
-            return true;
         }
         // a capture box (a ShroudForge mod's shortcut): the same rules as the Keys page's "press a key"
-        if (_box is not null && down && k.Repeat == 0 && !Ui.MenuOpen) _box = null;
-        // a Kiln text field has the keyboard since (the player clicked the field below the box, or the search box: a left
-        // click is no press the box sees): what is typed there is text, not the shortcut
-        if (_box is not null && down && k.TextInput != 0) _box = null;
-        if (_box is { } box && down)
+        if (_box is not null && (!Ui.MenuOpen || k.TextInput != 0)) _box = null;
+        if (_box is { } box && (down || box.Edges))
         {
-            if (k.Repeat != 0) return true;  // a held key's repeats while it waits
-            if (!pad && k.Vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5) return true;  // wait for a non-modifier
-            var result = box.Take(k.Vk, k.Scan, mods);
+            if (k.Repeat != 0) return true;
+            if (!box.Edges && !pad && KeyNames.ModOf(k.Vk) != KeyMods.None) return true;
+            var result = box.Take(k.Vk, k.Scan, mods, down, controller, disconnected);
             if (result == CaptureResult.Done)
             {
                 if (ReferenceEquals(_box, box)) _box = null;
                 _boxEnded = Tuple.Create(box.Id, Environment.TickCount64);
             }
-            return result != CaptureResult.Pass;
+            // A release also ends any hold that began before capture.
+            if (down) return result != CaptureResult.Pass;
         }
         // A text field blocks presses, but a hold that started before it still needs its release.
         if (k.TextInput != 0 && down) return false;
@@ -1206,15 +1206,14 @@ internal static unsafe partial class UiEngine
         // a binding there; a button's release still ends a hold that began in play
         // a pad's button there navigates the screen (0.2.0-dev.30.5): no pad binding fires while a Kiln screen has the input
         if ((wheel || MouseKeys.IsButton(k.Vk) || pad) && k.Captured != 0 && down) return false;
+        var physical = pad ? k.Vk | ((uint)Math.Max(controller, 0) << 16) : KeyNames.Sided(k.Vk, k.Scan);
+        Dictionary<KeyContext, string?>? contexts = null;
         foreach (var b in KeyBindings.All)
         {
-            // a controller's button matches the binding's controller button, any other press its keyboard key or mouse input
-            var key = b.Keys.On(pad);
-            if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.MatchesKey(key.VirtualKey, k.Vk, k.Scan)) continue;
+            if (b.Disposed) continue;
             if (!down)
             {
-                // the release of the device whose press held it (a binding held on both devices gets a release for each)
-                if (!b.LetGo(pad)) continue;
+                if (!b.LetGo(physical)) continue;
                 if (b.OnRelease is { } r)
                 {
                     if (pad) UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), r, $"key {b.Id} release"); }, release: true);
@@ -1222,18 +1221,30 @@ internal static unsafe partial class UiEngine
                 }
                 continue;
             }
-            if (pad ? key.Mods != mods : !KeyNames.ModsFit(key.Mods, mods, k.Vk, b.AnyModifiers)) continue;
+            if (!b.Enabled || !b.Matches(k.Vk, k.Scan, mods, pad)) continue;
             if (b.WindowOnly && !WindowKeyFires(b.Owner, k.Captured != 0)) continue;  // a mod's window key: in its window only
             // bindings keep working while a mod's own window has the input (its toggle key must close it); only the
             // Kiln menu takes the keys for itself
             if (k.Captured != 0 && !b.WhileCapturing && Ui.MenuOpen) continue;
             if (k.Captured == 0 && !b.OnGameScreens && ForPlay(k.Vk, mods) && !KeysAreForPlay()) continue;
+            if (b.Scope is { } scope)
+            {
+                // One selector value per press, even if the first callback changes it.
+                contexts ??= [];
+                if (!contexts.TryGetValue(scope.Context, out var active))
+                    contexts[scope.Context] = active = scope.Context.Active;
+                if (active != scope.Value)
+                {
+                    if (b.ClickModifier && k.Repeat == 0) b.Hold(physical, active: false);
+                    continue;
+                }
+            }
             if (k.Repeat != 0)
             {
                 consumed |= b.Consume;
                 continue;
             }
-            if (!wheel) b.Hold(pad);  // a notch has no release
+            if (!wheel) b.Hold(physical, active: true);  // a notch has no release
             Interlocked.Increment(ref b._presses);
             if (b.OnPress is { } p)
             {
@@ -1241,7 +1252,7 @@ internal static unsafe partial class UiEngine
                 {
                     if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), p, $"key {b.Id}"); }))
                     {
-                        b.LetGo(pad);
+                        b.LetGo(physical);
                         Interlocked.Decrement(ref b._presses);
                         continue; // a full queue must not take a press it cannot deliver
                     }
@@ -1553,7 +1564,7 @@ internal static unsafe partial class UiEngine
         // Escape and the menu key close the menu inside kiln.ui, and no frame is built while it is closed: a gap since the tab
         // was last drawn means the menu was closed in between, and a rebind armed before that is gone
         var now = Environment.TickCount64;
-        if (now - _keysDrawnAtMs > 250) _remapping = null;
+        if (now - _keysDrawnAtMs > 250) SetRemapping(null);
         _keysDrawnAtMs = now;
         // wrapped: a single line was cut off at the menu's width in the game (inbox 40)
         ui.TextWrapped(UiNative.MouseKeysAvailable ? KilnText.T("keys.help_mouse") : KilnText.T("keys.help"));
@@ -1587,17 +1598,17 @@ internal static unsafe partial class UiEngine
         // rebind: that press does not arm it again (as a ShroudForge shortcut's capture box)
         if (ui.Button((_remapping == id ? KilnText.T("keys.press") : shown) + "###key", 160 * ui.Scale) &&
             !CaptureJustEnded(RemapBox + id))
-            _remapping = _remapping == id ? null : id;
+            SetRemapping(_remapping == id ? null : id);
         ui.NextColumn();
         ui.TextDisabled(KeyLayout.Show(def));
         ui.NextColumn();
-        var reset = keys != KeySlots.Of(def);
+        var reset = keys.Items.Count != 0 ? keys.Items.Any(s => s.IsOverridden) : keys != KeySlots.Of(def);
         if (reset && ui.SmallButton(KilnText.T("keys.reset"))) KeyBindings.Reset(id);
         if (id == KeyBindings.MenuId || key.IsNone) return;
         if (reset) ui.SameLine();
         if (ui.SmallButton(KilnText.T("keys.unbind")))
         {
-            if (_remapping == id) _remapping = null;
+            if (_remapping == id) SetRemapping(null);
             KeyBindings.Rebind(id, KeyChord.None);
         }
     }

@@ -20,8 +20,8 @@
 namespace kiln::uivalues::gamehud {
 
 // kiln_ui.h's modifier bits (Kiln's own numbers)
-inline constexpr uint32_t kCtrl = 1, kShift = 2, kAlt = 4, kPadLB = 8, kPadRB = 16, kPadLT = 32, kPadRT = 64;
-inline constexpr uint32_t kKeyMods = kCtrl | kShift | kAlt, kPadMods = kPadLB | kPadRB | kPadLT | kPadRT;
+inline constexpr uint32_t kCtrl = 1, kShift = 2, kAlt = 4, kPadLB = 8, kPadRB = 16, kPadLT = 32, kPadRT = 64, kPadLS = 128, kPadRS = 256;
+inline constexpr uint32_t kKeyMods = kCtrl | kShift | kAlt, kPadMods = kPadLB | kPadRB | kPadLT | kPadRT | kPadLS | kPadRS;
 // kiln_ui.h KILN_UI_VK_PAD_* (Kiln's own numbers: 0x200 + the button's XInput bit)
 // kiln-game-value: not a game value: Kiln's pad key codes (kiln_ui.h KILN_UI_VK_PAD_*)
 inline constexpr uint32_t kPadFirst = 0x200, kPadLast = 0x211;
@@ -116,7 +116,8 @@ inline bool key_ok(const KilnUiGameHint& h, const RecordLayout& l) {
 // The game can draw the entry's controller half: a button it numbers, at most three held buttons (a combination has three
 // modifier operations).
 inline bool pad_ok(const KilnUiGameHint& h, const RecordLayout& l) {
-    return h.pad && !(h.pad_mods & ~kPadMods) && pad_button(h.pad, l) && popcount(h.pad_mods) <= 3;
+    return h.pad && !(h.pad_mods & ~kPadMods) && pad_button(h.pad, l) && popcount(h.pad_mods) <= 3 &&
+           (!(h.pad_mods & kPadLS) || pad_button(0x206, l)) && (!(h.pad_mods & kPadRS) || pad_button(0x207, l));
 }
 
 namespace detail {
@@ -160,10 +161,10 @@ inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHi
         uint8_t* combo = rec + l.pads;
         detail::put_pad(combo, l, pad_button(h.pad, l));
         uint8_t* mod = combo + l.op;
-        // KILN_UI_VK_PAD_LT, _RT, _LB, _RB
+        // KILN_UI_VK_PAD_LT, _RT, _LB, _RB, _LS, _RS
         // kiln-game-value: not a game value: Kiln's own pad key codes (kiln_ui.h KILN_UI_VK_PAD_*)
         for (auto [bit, vk] : {std::pair{kPadLT, 0x210u}, std::pair{kPadRT, 0x211u}, std::pair{kPadLB, 0x208u},
-                               std::pair{kPadRB, 0x209u}})
+                               std::pair{kPadRB, 0x209u}, std::pair{kPadLS, 0x206u}, std::pair{kPadRS, 0x207u}})
             if (h.pad_mods & bit) {
                 detail::put_pad(mod, l, pad_button(vk, l));
                 mod += l.op;

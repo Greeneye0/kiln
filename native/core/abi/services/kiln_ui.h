@@ -153,7 +153,7 @@ enum {
  * reads the pad where the game does (its XInputGetState, every controller 0..3), on the thread the game polls it from,
  * and hands each button's press and release over at the poll that first sees it (scan 0, repeat 0). LT and RT count as
  * pressed from a pull of 30 of 255 (XINPUT_GAMEPAD_TRIGGER_THRESHOLD). mods holds KILN_UI_MOD_PAD_* for the shoulder
- * buttons and triggers held at that moment (the button itself excluded), never Ctrl, Shift or Alt: "Pad:LB+A" is A
+ * buttons, triggers and stick clicks held at that moment (the button itself excluded), never Ctrl, Shift or Alt: "Pad:LB+A" is A
  * pressed while LB is held. Returning true for a press keeps that button from the game until its release (the game
  * reads it as not pressed, a trigger as not pulled); the release always comes and keeps nothing. The buttons held as
  * modifiers reach the game. While Kiln captures input (captured 1) the game gets an idle pad anyway and a kept press is
@@ -177,12 +177,14 @@ enum {
     KILN_UI_VK_PAD_LT = 0x210u,    /* left trigger pulled */
     KILN_UI_VK_PAD_RT = 0x211u,
 };
-/* KilnUiKey.mods of a pad press (0.2.0-dev.30.5): the shoulder buttons and triggers held */
+/* KilnUiKey.mods of a pad press (0.2.0-dev.30.5): the shoulder buttons, triggers and stick clicks held */
 enum {
     KILN_UI_MOD_PAD_LB = 8u,
     KILN_UI_MOD_PAD_RB = 16u,
     KILN_UI_MOD_PAD_LT = 32u,
     KILN_UI_MOD_PAD_RT = 64u,
+    KILN_UI_MOD_PAD_LS = 128u,
+    KILN_UI_MOD_PAD_RS = 256u,
 };
 
 /* subscribe_key_ex flags (v7) */
@@ -201,6 +203,14 @@ typedef struct KilnUiKey {
     uint8_t text_input;     /* a Kiln text field has the keyboard */
     uint8_t captured;       /* Kiln captures input right now */
 } KilnUiKey;
+
+/* Pad callbacks only. Check key.size >= sizeof(KilnUiPadKey) before reading the tail.
+ * Earlier producers send just KilnUiKey. Its fields and scan = 0 stay unchanged. */
+typedef struct KilnUiPadKey {
+    KilnUiKey key;
+    uint32_t controller;   /* XInput user index, 0..3 */
+    uint32_t disconnected; /* release caused by losing the controller, not a tap */
+} KilnUiPadKey;
 
 /* ---- appended: the game's own UI (docs/re/game-ui.md) ---- */
 
