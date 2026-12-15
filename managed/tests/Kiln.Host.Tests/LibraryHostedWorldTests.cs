@@ -28,7 +28,8 @@ public sealed partial class LibraryIntegrationTests
             Assert.Equal(3, manager.StartHosting().Count);
             Assert.Equal(3, manager.StopHosting("switch").Count);
         }
-        var grants = host.OwnerIds.Values.Count(id => id == "market");
+        var grants = host.OwnerIds.Values.Count(id => id == "mod:market");
+        Assert.Equal(secondWorld ? 1 : 0, grants);
         if (packed) Change(market, m => m["version"] = "2.3.9");
         else
         {
@@ -41,7 +42,7 @@ public sealed partial class LibraryIntegrationTests
         }
         Assert.Equal(["travel"], manager.StartHosting());
         Assert.True(host.Has("market changed since preflight"), host.Dump());
-        Assert.Equal(grants, host.OwnerIds.Values.Count(id => id == "market"));
+        Assert.Equal(grants, host.OwnerIds.Values.Count(id => id == "mod:market"));
         Assert.DoesNotContain(manager.Mods, m => m.Id is "market" or "shop");
         Assert.Single(manager.StopHosting("end"));
         manager.UnloadAll("done");
