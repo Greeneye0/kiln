@@ -2932,10 +2932,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
 // Only the client world step uses res_data and res_list. Do not enumerate game assets at startup.
 bool gd_text_loca_field(const TType* t, const char* name, uint32_t* out_off) {
     const TField* f = t ? t->field(name) : nullptr;
-    if (!f || f->offset > t->size || t->size - f->offset < 16) return false;
+    if (!f || f->offset > t->size || t->size - f->offset < sizeof(KilnAssetKey::guid)) return false;
     const TType* ft = f->type();
     const TType* r = ft ? ft->resolved() : nullptr;
-    if (!r || r->size != 16 || r->kind != K_REF || r->name != "keen::ObjectReference<keen::LocaTag>") return false;
+    if (!r || r->size != sizeof(KilnAssetKey::guid) || r->kind != K_REF || r->name != "keen::ObjectReference<keen::LocaTag>") return false;
     *out_off = f->offset;
     return true;
 }
@@ -2957,8 +2957,8 @@ bool gd_buff_coll_spec(BuffCollSpec* out, std::string* why) {
         return *why = "keen::BuffType layout is not verified on this build", false;
     const TField* fid = bt->field("buffTypeId");
     const TType* ft_id = fid && fid->type() ? fid->type()->resolved() : nullptr;
-    if (!fid || !ft_id || ft_id->size != 4 || ft_id->kind != K_STRUCT || ft_id->name != "keen::HashKey32" ||
-        fid->offset > bt->size - 4)
+    if (!fid || !ft_id || ft_id->size != sizeof(uint32_t) || ft_id->kind != K_STRUCT || ft_id->name != "keen::HashKey32" ||
+        fid->offset > bt->size - sizeof(uint32_t))
         return *why = "unverified buffTypeId identity field", false;
     uint32_t name_off = UINT32_MAX, desc_off = UINT32_MAX;
     const bool has_name = gd_text_loca_field(bt, "name", &name_off);

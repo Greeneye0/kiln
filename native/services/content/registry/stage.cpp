@@ -23,9 +23,10 @@
 #include "schema_ir.h"
 #include "declared.h"
 
-namespace kc {  // content.h's (packs.cpp), declared here
+namespace kc {  // content.h's GUID and hash helpers, declared here
 std::string guid_text(const uint8_t g[16]);
 bool guid_parse(const std::string& s, uint8_t out[16]);
+uint32_t fnv1a(const void* data, size_t n);
 }  // namespace kc
 
 namespace kc::registry::stage {
@@ -3016,8 +3017,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                      (guid == d.ids.end() || !guid_parse(guid->second, bytes) ||
                       std::all_of(std::begin(bytes), std::end(bytes), [](uint8_t b) { return !b; })))
                 why = "no stable object identity on this build";
-            else if (ref.registry == "perks" &&
-                     kiln::boot_gd::fnv1a32({reinterpret_cast<const char*>(bytes), sizeof bytes}) != num->second)
+            else if (ref.registry == "perks" && kc::fnv1a(bytes, sizeof bytes) != num->second)
                 why = "mismatched perk resource identity on this build";
             else {
                 ++it;
