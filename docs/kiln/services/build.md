@@ -373,7 +373,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
 | `PropBounds(e)`, `PropColliderBounds(e)`, `PropsOverlapping(min, max, extent, filter)` | world model or authored collider boxes across loaded parts, matching by overlapping bounds rather than origin ([below](#find-props-by-their-bounds), [prop geometry](prop-geometry-and-attachments.md)) |
 | `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
-| `Bases` | `PlayerBase` (altar, build-zone centre and half size) |
+| `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (check `Game.IsHost` or `Mods.Side == ModSide.Server` first) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
 | `Keep(box)`, `Release(box)` | Kiln's save regions |

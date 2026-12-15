@@ -9,6 +9,7 @@
 //      missing or disabled mods, and restoring enforcement immediately on reload/re-enable).
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Kiln.Host;
 using Xunit;
 
@@ -120,22 +121,56 @@ public sealed class HostDisabledModTests : IDisposable
         try { return KilnPaths.Root; } catch { return null; }
     }
 
-    private string WriteMod(string id = ModId, string version = ModVersion, string side = "both", string clients = "mod")
+    private string WriteMod(string id = ModId, string version = ModVersion, string side = "both", string? clients = "mod", string name = "Altar Helper")
     {
         var dir = Path.Combine(_root, "kiln", "mods", id);
         Directory.CreateDirectory(dir);
+        var clientsField = clients is null ? "" : $$""", "clients": "{{clients}}" """;
         File.WriteAllText(Path.Combine(dir, "kiln.mod.json"),
-            $$"""{"id": "{{id}}", "name": "Altar Helper", "version": "{{version}}", "apiVersion": "0.2", "side": "{{side}}", "clients": "{{clients}}"}""");
+            $$"""{"id": "{{id}}", "name": "{{name}}", "version": "{{version}}", "apiVersion": "0.2", "side": "{{side}}"{{clientsField}}}""");
         return dir;
     }
 
-    private ModManager StartManager()
+    private ModManager StartManager(ManifestSide side = ManifestSide.Client, HostProfile? profile = null)
     {
         var mods = new ModManager(new QuietHost(), Path.Combine(_root, "kiln", "mods"), Path.Combine(_root, "kiln", "data"),
-            new ModManagerOptions { Side = ManifestSide.Client });
+            new ModManagerOptions { Side = side, Profile = profile ?? HostProfile.Legacy });
         mods.LoadAll();
         ModsBackend.Current = mods;
         return mods;
+    }
+
+    private static string RepoLocalesDir([CallerFilePath] string self = "")
+    {
+        var dir = Path.GetDirectoryName(self);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir, "runtime", "locales");
+            if (Directory.Exists(candidate)) return candidate;
+            dir = Path.GetDirectoryName(dir);
+        }
+        throw new DirectoryNotFoundException("Could not locate runtime/locales from " + self);
+    }
+
+    private sealed class SwitchingModsBackend(params IReadOnlyList<ModEntry>[] sequence) : IModsBackend
+    {
+        private int _reads;
+        public int Reads => _reads;
+        public IReadOnlyList<ModEntry> All
+        {
+            get
+            {
+                var idx = Math.Min(_reads, sequence.Length - 1);
+                _reads++;
+                return sequence[idx];
+            }
+        }
+        public ModSide Side => ModSide.Server;
+        public ModEntry? Get(string id) => sequence[0].FirstOrDefault(m => m.Id == id);
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
     }
 
     private static TickInfo Step(ulong step) => HostAccess.Tick(step, (uint)step, 1, 40_000_000, 40.0);
@@ -423,5 +458,388 @@ public sealed class HostDisabledModTests : IDisposable
         Assert.Contains("Vom Server abgewiesen.", defaultDe);
         Assert.Contains(KilnText.T("refusal.no_reason"), defaultDe);
         Assert.DoesNotContain(NetEngine.DefaultRefusalReason, defaultDe);
+    }
+
+    [Fact]
+    public void ReloadConfig_and_steady_state_hello_use_cached_declarations_without_tick_disk_io()
+    {
+        var dir = WriteMod();
+        using var mods = StartManager();
+        RefreshAndSettle();
+        Assert.Contains(ModId, NetAdvertise.StatedModClients);
+
+        // ReloadConfig() calls NetAdvertise.Reset() in production when network.json changes; it must not drop cached
+        // mod manifest declarations and force tick-thread disk reads on the next HELLO.
+        NetEngine.ReloadConfig();
+        Directory.Delete(dir, recursive: true);
+
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 31, [], [], new Dictionary<string, string>())));
+        var peer = NetEngine.ServerPeers().Single(x => x.Id == RemotePeer);
+        Assert.Equal(NetPeerState.Rejected, peer.State);
+        Assert.Equal([$"{ModId} {ModVersion} (missing)"], LastRejectTo(RemotePeer)!.Details);
+    }
+
+    [Fact]
+    public void Stale_compute_does_not_evict_reloaded_mod_cached_declaration()
+    {
+        var dir = WriteMod(clients: "none");
+        using var mods = StartManager();
+        var staleSnapshot = Mods.All.ToList();
+        RefreshAndSettle();
+
+        // Reload changes clients from "none" -> "mod" with the same version, then an immediate HELLO caches the new load.
+        WriteMod(clients: "mod");
+        Assert.True(mods.Reload(ModId, out var err), err);
+
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 32, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+        NetEngine.OnPeer(RemotePeer, false);
+
+        // Simulate an older background Compute finishing with the pre-reload snapshot: it must NOT prune the new load.
+        var compute = typeof(NetAdvertise).GetMethod("Compute", BindingFlags.NonPublic | BindingFlags.Static)!;
+        compute.Invoke(null, [staleSnapshot, KilnPaths.Root]);
+
+        Directory.Delete(dir, recursive: true);
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer2, true);
+        NetEngine.OnFrame(RemotePeer2, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 33, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer2).State);
+        Assert.Equal([$"{ModId} {ModVersion} (missing)"], LastRejectTo(RemotePeer2)!.Details);
+    }
+
+    [Fact]
+    public void Matching_client_and_stated_modsync_do_not_read_manifest_on_immediate_hello_before_refresh()
+    {
+        var dir = WriteMod(clients: "mod");
+        var manifest = Path.Combine(dir, "kiln.mod.json");
+        var savedManifest = File.ReadAllText(manifest);
+        using var mods = StartManager();
+
+        // Remove manifest before any Refresh/Tick: if HandleHello needlessly reads disk for a matching client or a
+        // stated modSync policy, it would read null and poison the per-load cache.
+        File.Delete(manifest);
+
+        // 1. Default policy with a matching client (e.g. local host): must accept without touching manifest on disk.
+        var host = ConnectHostOfflineWorld();
+        Assert.Equal(NetPeerState.Ready, host.State);
+        DisconnectHostOfflineWorld();
+
+        // 2. Stated modSync: "warn" with a remote client lacking the mod: must accept without touching manifest on disk.
+        NetEngine.UseConfigForTests(new NetworkConfig { ModSync = ModSyncPolicy.Warn, ModSyncStated = true });
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 34, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Ready, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+        NetEngine.OnPeer(RemotePeer, false);
+
+        // 3. Restore manifest and switch back to default policy: a remote client lacking the mod must now read "mod"
+        //    and be refused (proving steps 1 and 2 did not perform uncached tick I/O or cache null).
+        File.WriteAllText(manifest, savedManifest);
+        NetEngine.UseConfigForTests(new NetworkConfig());
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer2, true);
+        NetEngine.OnFrame(RemotePeer2, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 35, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer2).State);
+        Assert.Equal([$"{ModId} {ModVersion} (missing)"], LastRejectTo(RemotePeer2)!.Details);
+    }
+
+    [Fact]
+    public void Stated_refusal_details_do_not_collide_with_channel_prefix_and_handle_question_mark_version()
+    {
+        var channelMod = new ModEntry("channel", "Channel Mod", "1.0.0", _root, ModSide.Both, ModState.Loaded, null, [], 0, null);
+        // Channel entry in missing must never match a mod id named "channel".
+        var synthesized = NetEngine.StatedRefusalDetails(["channel"], ["channel other:sync v1 (missing)"], [channelMod]);
+        Assert.Equal(["channel 1.0.0 (missing)"], synthesized);
+
+        var matched = NetEngine.StatedRefusalDetails(["channel"], ["channel 1.0.0 (missing)", "channel other:sync v1 (missing)"], [channelMod]);
+        Assert.Equal(["channel 1.0.0 (missing)"], matched);
+
+        // RefusalReason with registry + whitespace entries must not emit "Refused by the server.. <registry>".
+        var emptyBoot = new Dictionary<string, (string Id, string Version, string Name, bool Personal)>(StringComparer.Ordinal);
+        var reg = "registry values differ";
+        Assert.Equal(reg, NetEngine.RefusalReason(["   ", reg], emptyBoot, reg));
+
+        // End-to-end HandleHello with a synthetic loaded mod whose Version is "?" must emit "<id> (missing)" (not "?"),
+        // parse in NetRefusal.NamedMods, render cleanly in NetRefusal.Notice, and record missing in LastServer.
+        var modDir = WriteMod(id: "mystery-mod", version: "1.0.0", side: "both", clients: "mod", name: "Mystery");
+        var unknownVersionMod = new ModEntry("mystery-mod", "Mystery", "?", modDir, ModSide.Both, ModState.Loaded, null, [], 0,
+            new ModInfo("mystery-mod", "Mystery", "?", modDir));
+        ModsBackend.Current = new SwitchingModsBackend([unknownVersionMod]);
+
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 36, [], [], new Dictionary<string, string>())));
+        var reject = LastRejectTo(RemotePeer);
+        Assert.NotNull(reject);
+        Assert.Equal(["mystery-mod (missing)"], reject!.Details);
+        Assert.Equal([("mystery-mod", "", (string?)null)], NetRefusal.NamedMods(reject.Details));
+        var notice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack: false);
+        Assert.Contains("\n  mystery-mod\n", notice);
+        Assert.DoesNotContain("mystery-mod ?", notice);
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", Game.KilnVersion, null, [], 0, false, false);
+        var last = LastServer.Answer("rejected", reject.Reason, advert, null, reject.Details, hosted: false, [], _root, DateTime.UtcNow);
+        Assert.Equal(["mystery-mod"], last["missing"]!.AsArray().Select(n => n!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void Handshake_whitespace_reason_and_malformed_reject_localize_from_real_locales()
+    {
+        KilnText.Directory = RepoLocalesDir();
+        KilnText.Configure("de");
+
+        using var sub = Events.On<NetClientHandshakeEvent>(e => { e.Refuse = true; e.Reason = "   "; });
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 37, [], [], new Dictionary<string, string>())));
+        var reject = LastRejectTo(RemotePeer);
+        Assert.NotNull(reject);
+        Assert.Equal(NetEngine.DefaultRefusalReason, reject!.Reason);
+        var deNotice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack: false);
+        Assert.Contains("Vom Server abgewiesen.", deNotice);
+        Assert.DoesNotContain(NetEngine.DefaultRefusalReason, deNotice);
+
+        // Client decoding a truncated/malformed REJECT frame must emit DefaultRefusalReason and localize cleanly.
+        string? seenReason = null;
+        void OnRejected(string r, IReadOnlyList<string> _) => seenReason = r;
+        NetEngine.RejectedHandlers.Add(OnRejected);
+        try
+        {
+            NetEngine.OnPeer(NetNative.PeerServer, true);
+            byte[] badReject = [(byte)'K', (byte)'N', 1, (byte)Wire.Type.Reject, 0xFF];
+            NetEngine.OnFrame(NetNative.PeerServer, badReject);
+            Assert.Equal(NetEngine.DefaultRefusalReason, seenReason);
+            Assert.Contains("Vom Server abgewiesen.", NetRefusal.Notice("Ember Isles", seenReason!, [], modpack: false));
+            KilnText.Configure("ja");
+            Assert.Contains("サーバーに拒否されました。", NetRefusal.Notice("Ember Isles", seenReason!, [], modpack: false));
+        }
+        finally
+        {
+            NetEngine.RejectedHandlers.Remove(OnRejected);
+        }
+    }
+
+    [Fact]
+    public void HandleHello_uses_single_consistent_mods_snapshot_including_boot_mod_name()
+    {
+        var dir = WriteMod(id: "boot-altars", version: "1.0.0", side: "both", clients: "mod", name: "Boot Altars Display");
+        var entry = new ModEntry("boot-altars", "Boot Altars Display", "1.0.0", dir, ModSide.Both, ModState.Loaded, null, [], 0,
+            new ModInfo("boot-altars", "Boot Altars Display", "1.0.0", dir));
+        var switching = new SwitchingModsBackend([entry], []);
+        ModsBackend.Current = switching;
+        NetEngine.UseConfigForTests(new NetworkConfig { ModSync = ModSyncPolicy.Refuse, ModSyncStated = true, Advertise = false });
+        BootGate.TestSource = () => new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["boot-altars"] = "1111111111111111222222222222222233333333333333334444444444444444",
+        };
+        try
+        {
+            _loop.Clear();
+            NetEngine.OnPeer(RemotePeer, true);
+            var props = new Dictionary<string, string>(StringComparer.Ordinal) { [BootGate.Key] = "boot-altars=9999999999999999" };
+            NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 38,
+                [new Wire.ModEntry("boot-altars", "1.0.0", ModSide.Both)], [], props)));
+            var reject = LastRejectTo(RemotePeer);
+            Assert.NotNull(reject);
+            Assert.Contains("Boot Altars Display", reject!.Reason);
+            Assert.Equal(1, switching.Reads);
+        }
+        finally
+        {
+            BootGate.TestSource = null;
+        }
+    }
+
+    [Fact]
+    public void Profile_disabled_and_pending_mods_are_excluded_from_handshake_and_advertisement()
+    {
+        var dir = WriteMod(id: "profile-off", version: "1.0.0", side: "both", clients: "mod", name: "Profile Off");
+        var profile = new HostProfile
+        {
+            Mode = ProfileMode.Active, Id = "test-profile", Generation = 1, Dropins = false,
+            Folders = [new ProfileFolder("profile-off", "1.0.0", dir, Enabled: false)],
+        };
+        using var mods = StartManager(ManifestSide.Client, profile);
+        Assert.Equal((ModState.Skipped, NetAdvertise.DisabledInProfile), (Mods.Get("profile-off")!.State, Mods.Get("profile-off")!.Error));
+
+        RefreshAndSettle();
+        Assert.DoesNotContain("profile-off", NetAdvertise.StatedModClients);
+        Assert.DoesNotContain("profile-off", NetAdvertise.KilnClientMods);
+        Assert.DoesNotContain(NetAdvertise.Required, r => r.Id == "profile-off");
+
+        var host = ConnectHostOfflineWorld();
+        Assert.Equal(NetPeerState.Ready, host.State);
+        DisconnectHostOfflineWorld();
+
+        // Pending mod must also be excluded from both stable declarations and immediate handshake enforcement.
+        var pendingDir = WriteMod(id: "pending-mod", version: "1.0.0", side: "both", clients: "mod", name: "Pending Mod");
+        var pending = new ModEntry("pending-mod", "Pending Mod", "1.0.0", pendingDir, ModSide.Both, ModState.Pending, null, [], -1,
+            new ModInfo("pending-mod", "Pending Mod", "1.0.0", pendingDir));
+        ModsBackend.Current = new SwitchingModsBackend([pending]);
+        RefreshAndSettle();
+        Assert.DoesNotContain("pending-mod", NetAdvertise.StatedModClients);
+        Assert.DoesNotContain("pending-mod", NetAdvertise.KilnClientMods);
+        Assert.DoesNotContain(NetAdvertise.Required, r => r.Id == "pending-mod");
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 39, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Ready, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+    }
+
+    [Fact]
+    public void Unload_reload_manifest_change_and_restart_enforce_immediately_before_refresh()
+    {
+        WriteMod(clients: "mod");
+        using (var first = StartManager())
+        {
+            RefreshAndSettle();
+
+            // Unload + immediate HELLO before Tick(): remote client lacking unloaded mod is accepted immediately.
+            Assert.True(first.Unload(ModId, out _));
+            Assert.Equal(ModState.Unloaded, Mods.Get(ModId)!.State);
+            _loop.Clear();
+            NetEngine.OnPeer(RemotePeer, true);
+            NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 40, [], [], new Dictionary<string, string>())));
+            Assert.Equal(NetPeerState.Ready, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+            NetEngine.OnPeer(RemotePeer, false);
+
+            // Reload with manifest changed to clients: "none" (same version) + immediate HELLO before Tick(): accepted.
+            WriteMod(clients: "none");
+            Assert.True(first.Reload(ModId, out var err1), err1);
+            _loop.Clear();
+            NetEngine.OnPeer(RemotePeer, true);
+            NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 41, [], [], new Dictionary<string, string>())));
+            Assert.Equal(NetPeerState.Ready, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+            NetEngine.OnPeer(RemotePeer, false);
+
+            // Reload with manifest changed back to clients: "mod" (same version) + immediate HELLO before Tick(): refused!
+            WriteMod(clients: "mod");
+            Assert.True(first.Reload(ModId, out var err2), err2);
+            _loop.Clear();
+            NetEngine.OnPeer(RemotePeer, true);
+            NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 42, [], [], new Dictionary<string, string>())));
+            Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+            Assert.Equal([$"{ModId} {ModVersion} (missing)"], LastRejectTo(RemotePeer)!.Details);
+            NetEngine.OnPeer(RemotePeer, false);
+
+            // Disable mod by 5 faults, settle NetAdvertise so cached StatedModClients is empty before simulated restart.
+            var loaded = first.Find(ModId)!;
+            for (ulong s = 1; s <= ModManager.MaxFaults; s++)
+            {
+                loaded.ModContext.Scheduler.Post(() => throw new InvalidOperationException("fault before restart"));
+                first.Pre(Step(s), []);
+            }
+            Assert.Equal(ModState.Disabled, Mods.Get(ModId)!.State);
+            NetAdvertise.Tick();
+            Settle();
+            Assert.DoesNotContain(ModId, NetAdvertise.StatedModClients);
+        }
+
+        // Simulated process restart: fresh ModManager loads the mod as Loaded; even before NetAdvertise.Tick()/Refresh(),
+        // an immediate HELLO from a remote client lacking the mod is refused while a matching client is accepted.
+        using var restarted = StartManager();
+        Assert.Equal(ModState.Loaded, Mods.Get(ModId)!.State);
+        Assert.DoesNotContain(ModId, NetAdvertise.StatedModClients);  // background refresh hasn't run yet
+
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 43, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+        Assert.Equal([$"{ModId} {ModVersion} (missing)"], LastRejectTo(RemotePeer)!.Details);
+        NetEngine.OnPeer(RemotePeer, false);
+
+        var host = ConnectHostOfflineWorld();
+        Assert.Equal(NetPeerState.Ready, host.State);
+        DisconnectHostOfflineWorld();
+    }
+
+    [Fact]
+    public void Dedicated_server_and_hosted_client_only_mods_and_partial_fault_disable()
+    {
+        // 1. Dedicated server with a client-only (side: client, clients: mod) mod and a side: both, clients: mod mod:
+        //    the client-only mod is Skipped ("side 'client': not loaded on a server"), stays in KilnClientMods + Required,
+        //    is not enforced via StatedModClients, while the side: both mod IS enforced (including rejecting a client that
+        //    only sends it as side: client, and ignoring extra side: client mods from the remote client).
+        WriteMod(id: "hud-only", version: "2.0.0", side: "client", clients: "mod", name: "HUD Only");
+        WriteMod(id: "shared-a", version: "1.0.0", side: "both", clients: "mod", name: "Shared A");
+        WriteMod(id: "shared-b", version: "1.5.0", side: "both", clients: "mod", name: "Shared B");
+
+        using (var serverMods = StartManager(ManifestSide.Server))
+        {
+            Assert.Equal(ModState.Skipped, Mods.Get("hud-only")!.State);
+            Assert.StartsWith(NetAdvertise.ClientSideSkipped, Mods.Get("hud-only")!.Error!, StringComparison.Ordinal);
+            RefreshAndSettle();
+
+            Assert.Contains("hud-only", NetAdvertise.KilnClientMods);
+            Assert.Contains(NetAdvertise.Required, r => r.Id == "hud-only");
+            Assert.DoesNotContain("hud-only", NetAdvertise.StatedModClients);
+            Assert.Contains("shared-a", NetAdvertise.StatedModClients);
+            Assert.Contains("shared-b", NetAdvertise.StatedModClients);
+
+            // Remote client with shared-a (both), shared-b (both), and an unrelated client-only mod (without hud-only):
+            // accepted with no extra warning for client-only mods.
+            _loop.Clear();
+            NetEngine.OnPeer(RemotePeer, true);
+            NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 44,
+                [new Wire.ModEntry("shared-a", "1.0.0", ModSide.Both), new Wire.ModEntry("shared-b", "1.5.0", ModSide.Both),
+                 new Wire.ModEntry("extra-client-mod", "0.5.0", ModSide.Client)], [], new Dictionary<string, string>())));
+            var okPeer = NetEngine.ServerPeers().Single(x => x.Id == RemotePeer);
+            Assert.Equal(NetPeerState.Ready, okPeer.State);
+            Assert.Empty(okPeer.Warnings);
+            NetEngine.OnPeer(RemotePeer, false);
+
+            // Remote client presenting shared-a as ModSide.Client (wrong side) is refused for shared-a.
+            _loop.Clear();
+            NetEngine.OnPeer(RemotePeer2, true);
+            NetEngine.OnFrame(RemotePeer2, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 45,
+                [new Wire.ModEntry("shared-a", "1.0.0", ModSide.Client), new Wire.ModEntry("shared-b", "1.5.0", ModSide.Both)],
+                [], new Dictionary<string, string>())));
+            Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer2).State);
+            Assert.Equal(["shared-a 1.0.0 (missing)"], LastRejectTo(RemotePeer2)!.Details);
+            NetEngine.OnPeer(RemotePeer2, false);
+        }
+
+        // 2. Hosted world (ManifestSide.Client): hud-only is Loaded (side: client), shared-a faults 5 times (Disabled),
+        //    shared-b stays Loaded -> local host joins cleanly, remote client lacking both is refused ONLY for shared-b,
+        //    while KilnClientMods + Required keep all three intact.
+        using var hostedMods = StartManager(ManifestSide.Client);
+        Assert.Equal(ModState.Loaded, Mods.Get("hud-only")!.State);
+        RefreshAndSettle();
+        Assert.DoesNotContain("hud-only", NetAdvertise.StatedModClients);
+        Assert.Contains("hud-only", NetAdvertise.KilnClientMods);
+        Assert.Contains(NetAdvertise.Required, r => r.Id == "hud-only");
+
+        var faulty = hostedMods.Find("shared-a")!;
+        for (ulong s = 1; s <= ModManager.MaxFaults; s++)
+        {
+            faulty.ModContext.Scheduler.Post(() => throw new InvalidOperationException("partial fault"));
+            hostedMods.Pre(Step(s), []);
+        }
+        Assert.Equal(ModState.Disabled, Mods.Get("shared-a")!.State);
+        Assert.Equal(ModState.Loaded, Mods.Get("shared-b")!.State);
+
+        var host = ConnectHostOfflineWorld();
+        Assert.Equal(NetPeerState.Ready, host.State);
+        DisconnectHostOfflineWorld();
+
+        _loop.Clear();
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 46, [], [], new Dictionary<string, string>())));
+        Assert.Equal(NetPeerState.Rejected, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+        Assert.Equal(["shared-b 1.5.0 (missing)"], LastRejectTo(RemotePeer)!.Details);
+        NetEngine.OnPeer(RemotePeer, false);
+
+        NetAdvertise.Tick();
+        Settle();
+        Assert.Contains("shared-a", NetAdvertise.KilnClientMods);
+        Assert.Contains("shared-b", NetAdvertise.KilnClientMods);
+        Assert.Contains("hud-only", NetAdvertise.KilnClientMods);
+        Assert.Contains(NetAdvertise.Required, r => r.Id == "shared-a");
+        Assert.Contains(NetAdvertise.Required, r => r.Id == "shared-b");
+        Assert.Contains(NetAdvertise.Required, r => r.Id == "hud-only");
+        Assert.Equal(["shared-b"], NetAdvertise.StatedModClients);
     }
 }

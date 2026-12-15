@@ -3,6 +3,7 @@
 // running on the client's driver tick thread without a local server world (joined client or main menu, where native
 // kiln.build bases_list returns KILN_ERR_WRONG_THREAD because g_api->on_tick_thread checks the server world's thread).
 using System.Numerics;
+using System.Reflection;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -10,8 +11,9 @@ using Xunit;
 namespace TerrainTests;
 
 [Collection(nameof(BuildGuardTests))]
-public sealed class BuildBasesDiagnosticTests
+public sealed class BuildBasesDiagnosticTests : IDisposable
 {
+    public void Dispose() => FakeBuildTable.Reset();
     private sealed class RoleBackend(IKilnBackend inner, bool isTickThread, bool onServerWorldThread) : IKilnBackend
     {
         public string Version => inner.Version;
@@ -56,6 +58,12 @@ public sealed class BuildBasesDiagnosticTests
         var bg = await Assert.ThrowsAsync<InvalidOperationException>(() => Task.Run(() => _ = Build.Bases));
         Assert.Contains("tick thread", bg.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Scheduler.Post", bg.Message, StringComparison.Ordinal);
+
+        // Build.Check(WrongThread) when genuinely off-thread keeps the tick-thread diagnostic (never blames joined client).
+        var checkOff = Assert.Throws<InvalidOperationException>(() =>
+            WithBackend(isTickThread: false, onServerWorldThread: false, () => Build.Check(BuildNative.WrongThread, "bases")));
+        Assert.Contains("kiln.build bases must run on the tick thread", checkOff.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("joined client", checkOff.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -63,10 +71,13 @@ public sealed class BuildBasesDiagnosticTests
     {
         using var kiln = Start();
         // On a joined client (or main menu), Scheduler.Post runs on the client driver thread:
-        // Game.IsTickThread is true, Backend.OnServerWorldThread is false, and native bases_list returns WrongThread.
-        FakeBuildTable.BasesResultOverride = BuildNative.WrongThread;
+        // Game.IsTickThread is true, Backend.OnServerWorldThread is false. Even if a native table is present with bases,
+        // Build.Bases fails fast before calling native bases_list and gives the local-server-world diagnostic.
+        FakeBuildTable.WaterBases = [new PlayerBase(new EntityId(7), new WorldPosition(1, 2, 3), new Vector3(10, 10, 10), Abandoned: false)];
+        FakeBuildTable.BasesCalls = 0;
         var ex = Assert.Throws<InvalidOperationException>(() =>
             WithBackend(isTickThread: true, onServerWorldThread: false, () => _ = Build.Bases));
+        Assert.Equal(0, FakeBuildTable.BasesCalls);
         Assert.Contains("local server world", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("joined client", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Game.IsHost", ex.Message, StringComparison.Ordinal);
@@ -78,6 +89,39 @@ public sealed class BuildBasesDiagnosticTests
             WithBackend(isTickThread: true, onServerWorldThread: false, () => Build.Check(BuildNative.WrongThread, "bases")));
         Assert.Contains("local server world", checkEx.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("must run on the tick thread", checkEx.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public unsafe void Missing_build_service_still_throws_unavailable_before_role_check()
+    {
+        using var kiln = Start();
+        var field = typeof(BuildNative).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        var prev = Backend.Current;
+        field.SetValue(null, Pointer.Box(null, typeof(BuildNative.Table*)));
+        Backend.Current = new NoBuildBackend(prev);
+        try
+        {
+            Assert.Throws<KilnUnavailableException>(() => _ = Build.Bases);
+        }
+        finally
+        {
+            Backend.Current = prev;
+            field.SetValue(null, saved);
+        }
+    }
+
+    private sealed class NoBuildBackend(IKilnBackend inner) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => true;
+        public bool OnServerWorldThread => false;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public nint Service(string name, uint minVersion) => name == "kiln.build" ? 0 : inner.Service(name, minVersion);
+        public ulong OwnerCreate(string id) => inner.OwnerCreate(id);
+        public bool CanRevokeOwners => inner.CanRevokeOwners;
+        public void OwnerRevoke(ulong owner) => inner.OwnerRevoke(owner);
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 // Server modpacks, server side (docs/kiln/network.md "Server modpacks", contracts.md 5.8): the server's stable id and
 // name, its network.json modpack, and the mods players need (manifest clients: "mod") with their kdh1, sent as trailing
 // handshake properties in REJECT and WELCOME. Client side: parsing those properties back (last-server.json).
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -206,15 +207,18 @@ internal static partial class NetAdvertise
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
-    public static void Reset()
-    {
-        _generatedId = null;
-        lock (DeclaredCache) DeclaredCache.Clear();
-    }
+    public static void Reset() => _generatedId = null;
 
     // ------------------------------------------------------------------------------------------------ required mods
 
     internal sealed record Candidate(string Kind, string Id, string Version, string? Name, string Dir);
+
+    private sealed class DeclaredEntry(string directory, string? declared, bool disabledFile)
+    {
+        public string Directory { get; } = directory;
+        public string? Declared { get; } = declared;
+        public bool DisabledFile { get; } = disabledFile;
+    }
 
     private static volatile NetRequiredMod[] _required = [];
     private static volatile string[] _kilnClientMods = [];
@@ -224,7 +228,7 @@ internal static partial class NetAdvertise
     private static string _lastSignature = "";
     private static long _lastFull;
     private static readonly Dictionary<string, (string Sig, string Hash)> HashCache = new(StringComparer.Ordinal);
-    private static readonly Dictionary<(string Dir, long Load), (string? Declared, bool DisabledFile)> DeclaredCache = new();
+    private static readonly ConditionalWeakTable<ModInfo, DeclaredEntry> DeclaredCache = new();
     private static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
 
     public static IReadOnlyList<NetRequiredMod> Required => _required;
@@ -249,7 +253,7 @@ internal static partial class NetAdvertise
         var snapshot = Snapshot();
         var sig = Signature(snapshot);
         var now = Environment.TickCount64;
-        if (sig == _lastSignature && now - _lastFull < 60_000) return;
+        if (_ready && sig == _lastSignature && now - _lastFull < 60_000) return;
         Refresh(snapshot, sig);
     }
 
@@ -262,7 +266,11 @@ internal static partial class NetAdvertise
         string.Join("\n", mods.Select(m => $"{m.Id}\0{m.Version}\0{m.State}\0{m.Directory}\0{ModFolders.LoadNumber(m)}"));
 
     /// <summary>Recompute now (network_reload, a manual refresh).</summary>
-    public static void Refresh() => Refresh(Snapshot(), null);
+    public static void Refresh()
+    {
+        var snapshot = Snapshot();
+        Refresh(snapshot, Signature(snapshot));
+    }
 
     private static void Refresh(List<ModEntry> snapshot, string? sig)
     {
@@ -304,38 +312,26 @@ internal static partial class NetAdvertise
         var candidates = new List<Candidate>();
         var kilnClient = new List<string>();
         var statedMod = new List<string>();
-        var liveDeclared = new HashSet<(string Dir, long Load)>();
         foreach (var m in mods)
         {
-            var load = ModFolders.LoadNumber(m);
-            if (!Counts(m.State, m.Error, m.Directory))
+            if (!CountsState(m.State, m.Error, m.Directory)) continue;
+            var disabledFile = File.Exists(Path.Combine(m.Directory, ".disabled"));
+            if (disabledFile)
             {
-                if (m.State == ModState.Loaded && load > 0 && !string.IsNullOrEmpty(m.Directory)
-                    && File.Exists(Path.Combine(m.Directory, ".disabled")))
-                {
-                    var key = (m.Directory, load);
-                    liveDeclared.Add(key);
-                    lock (DeclaredCache) DeclaredCache[key] = (null, true);
-                }
+                if (m.State == ModState.Loaded && m.Info is { } disabledInfo)
+                    DeclaredCache.AddOrUpdate(disabledInfo, new DeclaredEntry(m.Directory, null, disabledFile: true));
                 continue;
             }
             var manifest = Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json");
             var declared = DeclaredClients(manifest);
-            if (m.State == ModState.Loaded && load > 0)
-            {
-                var key = (m.Directory, load);
-                liveDeclared.Add(key);
-                lock (DeclaredCache) DeclaredCache[key] = (declared, false);
-            }
+            if (m.State == ModState.Loaded && m.Info is { } loadedInfo)
+                DeclaredCache.AddOrUpdate(loadedInfo, new DeclaredEntry(m.Directory, declared, disabledFile: false));
             if (declared is "kiln" or "mod") kilnClient.Add(m.Id);
             // CountsStatedClient: only currently loaded side: both mods are advertised in the Kiln-client handshake.
             if (m.State == ModState.Loaded && declared == "mod" && m.Side == ModSide.Both) statedMod.Add(m.Id);
             if (ClientsOf(manifest, "server") == "mod")
                 candidates.Add(new Candidate("kiln", m.Id, m.Version, m.Name, m.Directory));
         }
-        lock (DeclaredCache)
-            foreach (var key in DeclaredCache.Keys.ToList())
-                if (!liveDeclared.Contains(key)) DeclaredCache.Remove(key);
         var nativeRoot = Path.Combine(kilnRoot, "native");
         if (Directory.Exists(nativeRoot))
             foreach (var dir in Directory.GetDirectories(nativeRoot))
@@ -408,17 +404,20 @@ internal static partial class NetAdvertise
     /// <summary>Kiln.Host's reason prefix for a client-only mod skipped on a server (Resolver.cs, "side 'client': ...").</summary>
     internal const string ClientSideSkipped = "side 'client':";
 
+    private static bool CountsState(ModState state, string? error, string? directory) =>
+        !string.IsNullOrEmpty(directory)
+        && (state is ModState.Loaded or ModState.Disabled
+            || (state == ModState.Skipped && error is { } e && e.StartsWith(ClientSideSkipped, StringComparison.Ordinal)));
+
     /// <summary>Whether a mod of the host's list counts for stable server declarations (vanilla-client protection and
     /// modpack advertisement): a loaded mod, a mod temporarily switched off by the fault policy (so transient faults do
     /// not drop vanilla-client refusal or strip an installed mod from the server's modpack), or a client-side mod skipped
     /// on a dedicated server (players still need it). Excludes failed, pending, unloaded, profile-disabled or otherwise
     /// skipped mods (duplicate/clashed packages, waiting hosted server mods), and folders with a <c>.disabled</c> file.</summary>
     internal static bool Counts(ModState state, string? error, string? directory) =>
-        !string.IsNullOrEmpty(directory)
-        && (state is ModState.Loaded or ModState.Disabled
-            || (state == ModState.Skipped && error is { } e && e.StartsWith(ClientSideSkipped, StringComparison.Ordinal)))
+        CountsState(state, error, directory)
         // Match host discovery: this switch belongs to an installed folder, never to ZIP contents.
-        && !File.Exists(Path.Combine(directory, ".disabled"));
+        && !File.Exists(Path.Combine(directory!, ".disabled"));
 
     /// <summary>Whether a mod counts for the Kiln-client handshake's stated <c>clients: "mod"</c> requirement: only a
     /// currently <see cref="ModState.Loaded"/> mod that also passes <see cref="Counts"/>. Keeping this aligned with
@@ -428,9 +427,9 @@ internal static partial class NetAdvertise
         state == ModState.Loaded && Counts(state, error, directory);
 
     /// <summary>Stated <c>clients: "mod"</c> ids for the server's current <see cref="ModState.Loaded"/> <c>side: both</c>
-    /// snapshot. Uses <see cref="DeclaredCache"/> (populated off the tick thread by <see cref="Compute"/>) so steady-state
-    /// joins do no disk I/O while disables, unloads and reloads (new <see cref="ModFolders.LoadNumber"/>) take effect on
-    /// the very next <c>HELLO</c> without waiting for the periodic <see cref="Tick"/>.</summary>
+    /// snapshot. Keyed per load on <see cref="ModEntry.Info"/> (populated off the tick thread by <see cref="Compute"/>)
+    /// so steady-state joins and config reloads do no disk I/O, stale background computes cannot evict a reloaded mod's
+    /// entry, and disables, unloads, reloads and restarts take effect on the very next <c>HELLO</c>.</summary>
     internal static IReadOnlyList<string> StatedModClientsFor(IEnumerable<ModEntry> loadedBothMods)
     {
         var list = new List<string>();
@@ -438,24 +437,21 @@ internal static partial class NetAdvertise
         foreach (var m in loadedBothMods)
         {
             if (m.Side != ModSide.Both || m.State != ModState.Loaded || string.IsNullOrEmpty(m.Directory)) continue;
-            var load = ModFolders.LoadNumber(m);
             string? declared;
             bool disabledFile;
-            if (load > 0)
+            if (m.Info is { } info)
             {
-                var key = (m.Directory, load);
-                (string? Declared, bool DisabledFile) cached;
-                bool hit;
-                lock (DeclaredCache) hit = DeclaredCache.TryGetValue(key, out cached);
-                if (hit)
+                if (DeclaredCache.TryGetValue(info, out var cached)
+                    && string.Equals(cached.Directory, m.Directory, StringComparison.Ordinal))
                 {
-                    (declared, disabledFile) = cached;
+                    declared = cached.Declared;
+                    disabledFile = cached.DisabledFile;
                 }
                 else
                 {
                     disabledFile = File.Exists(Path.Combine(m.Directory, ".disabled"));
                     declared = disabledFile ? null : DeclaredClients(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"));
-                    lock (DeclaredCache) DeclaredCache[key] = (declared, disabledFile);
+                    DeclaredCache.AddOrUpdate(info, new DeclaredEntry(m.Directory, declared, disabledFile));
                 }
             }
             else
