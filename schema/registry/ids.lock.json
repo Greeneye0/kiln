@@ -5078,11 +5078,14 @@
     },
     "creatureState": {
       "id": 24,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -5609,6 +5612,16 @@
             "friendly",
             "neutral"
           ]
+        },
+        "attributes.shroudTime": {
+          "id": 46,
+          "since": "0.1.1",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -2147483648,
+          "max": 2147483647
         }
       },
       "retired": {},
@@ -8859,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.30",
+      "version": "0.1.31",
       "since": "0.1.0",
       "history": [
         {
@@ -8954,6 +8967,9 @@
         },
         {
           "version": "0.1.30"
+        },
+        {
+          "version": "0.1.31"
         }
       ],
       "fields": {
@@ -25287,6 +25303,41 @@
               ],
               "writes": [
                 "tag:u32@rdx"
+              ]
+            }
+          ]
+        },
+        "visuals.dynamicRenderModel": {
+          "id": 610,
+          "since": "0.1.31",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/DynamicRenderModel",
+          "modes": [],
+          "taps": [
+            "attachmentHide"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "attachmentHide",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "context:opaquePtr@r14",
+                "modelLo:u64@rbx",
+                "modelHi:u64@rdi",
+                "hide:opaquePtr@rcx"
+              ],
+              "writes": [
+                "hide:opaquePtr@rcx"
               ]
             }
           ]

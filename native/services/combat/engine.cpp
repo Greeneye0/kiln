@@ -146,6 +146,7 @@ bool actor_states(uintptr_t world, uint32_t entity, ActorStates* out, bool* has_
                        size >= static_cast<uint64_t>(E.actor_off) + 8;
     __try {
         *has_actor = true;
+        out->layer_known = layer;
         out->state = *reinterpret_cast<const uint64_t*>(a + E.actor_state);
         if (layer && (a[E.actor_flags] & 1)) {
             out->overrides = true;

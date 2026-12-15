@@ -201,7 +201,8 @@ int main() {
     CHECK(offsetof(KilnCombatApi, hit_subscribe) == offsetof(KilnCombatApi, max_health_get) + sizeof(void*));
     // then 0.2.0-dev.32.37's drop_claim (kiln#244), the table's end
     CHECK(offsetof(KilnCombatApi, drop_claim) == offsetof(KilnCombatApi, environment_status) + sizeof(void*));
-    CHECK(sizeof(KilnCombatApi) == offsetof(KilnCombatApi, drop_claim) + sizeof(void*));
+    CHECK(offsetof(KilnCombatApi, shroud_time_available) == offsetof(KilnCombatApi, drop_claim) + sizeof(void*));
+    CHECK(sizeof(KilnCombatApi) == offsetof(KilnCombatApi, restore_shroud_time_by) + sizeof(void*));
     std::printf("hold_test: %zu hit shapes, %s\n", sizeof kShapes / sizeof kShapes[0], g_fail ? "FAILED" : "ok");
     return g_fail ? 1 : 0;
 }

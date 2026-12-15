@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2315,
+    "symbols": 2323,
     "constants": 2494,
-    "features": 500
+    "features": 502
   },
   "features": {
     "abilities.attributes": true,
@@ -416,6 +416,7 @@
     "skills.page_overflow": true,
     "skills.shadow": true,
     "skills.shadow_ui": true,
+    "skills.tooltip_values": true,
     "skills.tree_load": true,
     "spawn.create": true,
     "spawn.destroy": true,
@@ -532,6 +533,7 @@
     "vfx.guard": true,
     "vfx.move": true,
     "vfx.play": true,
+    "visuals.attachment_draw": true,
     "visuals.colors_preview": true,
     "visuals.equipment": true,
     "visuals.glider": true,
@@ -1481,6 +1483,8 @@
     "skills/TreePage": "0xcd3950",
     "skills/TreePageBestNode": "0xd56f10",
     "skills/TreePageCanUnlearn": "0xb35040",
+    "skills/TreePageDescription": "0xd4ae00",
+    "skills/TreePageDescriptionTag": "0xd4aeb4",
     "skills/TreePageDrawLink": "0xd22dc0",
     "skills/TreePageDrawNode": "0xccdc70",
     "skills/TreePageDrawNodeVisual": "0xd22170",
@@ -1992,6 +1996,9 @@
     "vfx/Resolve": "0x1a2510",
     "vfx/SetParameter": "0x1a7060",
     "vfx/SetTransform": "0x1a73c0",
+    "visuals/AttachmentHideCall": "0x30cca4",
+    "visuals/DynamicRenderModel": "0x30caa0",
+    "visuals/IsHidden": "0x3c0000",
     "visuals/ResolveEquipmentVisuals": "0x388dc0",
     "visuals/ResolveSpawnEntity": "0x224970",
     "visuals/ResolveSpawnEntityMid": "0x225540",
@@ -9580,8 +9587,10 @@
         "@skills/ClassHints.layout": "static",
         "@skills/DrawLinkStyle.tints": "static",
         "@skills/TreePage.look": "static",
+        "@skills/TreePageDescription.level": "static",
         "@skills/TreePageDrawLink.layout": "static",
         "@skills/TreePageDrawNodeVisual.glow": "static",
+        "@skills/TreePageDrawTooltip.description": "static",
         "@skills/TreePageDrawTooltip.key": "static",
         "skills/ClassHints": "static",
         "skills/DrawLinkStyle": "static",
@@ -9589,6 +9598,8 @@
         "skills/TreeCanvasH": "static",
         "skills/TreeCanvasHalf": "static",
         "skills/TreeCanvasW": "static",
+        "skills/TreePageDescription": "static",
+        "skills/TreePageDescriptionTag": "static",
         "skills/TreePageDrawTooltip": "static",
         "skills/TreePageLinkStyle": "static"
       },
@@ -9622,7 +9633,8 @@
       "features": {
         "skills.labels": "static",
         "skills.link_colors": "static",
-        "skills.node_colors": "static"
+        "skills.node_colors": "static",
+        "skills.tooltip_values": "static"
       }
     },
     "skills-page": {
@@ -11323,6 +11335,21 @@
         "vfx.guard": "static",
         "vfx.move": "static",
         "vfx.play": "static"
+      }
+    },
+    "visual-attachments": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@visuals/IsHidden.read": "static",
+        "visuals/AttachmentHideCall": "static",
+        "visuals/DynamicRenderModel": "static",
+        "visuals/IsHidden": "static"
+      },
+      "constants": {},
+      "features": {
+        "visuals.attachment_draw": "static"
       }
     },
     "visuals": {

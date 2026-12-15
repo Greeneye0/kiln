@@ -38,6 +38,7 @@
 #include "services/kiln_combat.h"
 #include "services/kiln_creatures.h"
 #include "services/kiln_npcai.h"
+#include "shroud_time.h"
 
 namespace kc::cstate {
 
@@ -71,6 +72,7 @@ inline FieldMap map_field(std::string_view n) {
     else if (n == "attributes.mana") m.f = F::Attr, m.a = KILN_ATTR_MANA;
     else if (n == "attributes.bodyHeat") m.f = F::Attr, m.a = KILN_ATTR_BODY_HEAT;
     else if (n == "attributes.oxygen") m.f = F::Attr, m.a = KILN_ATTR_OXYGEN;
+    else if (n == "attributes.shroudTime") m.f = F::Attr, m.a = shroud::kind;
     else if (n == "invulnerable") m.f = F::Invulnerable;
     else if (n == "level") m.f = F::Creature, m.a = KILN_CF_LEVEL;
     else if (n == "faction") m.f = F::Creature, m.a = KILN_CF_FACTION;
@@ -517,6 +519,7 @@ private:
                 return ops_.set_health(ops_.user, e, static_cast<int32_t>(x < 0 ? 0 : x > INT32_MAX ? INT32_MAX : x));
             }
             case F::Attr: {
+                if (m.a == shroud::kind) return KILN_ERR_INVALID_ARGUMENT;
                 const int64_t x = as_int(v);
                 return ops_.attr_set(ops_.user, e, m.a, static_cast<int32_t>(x < INT32_MIN ? INT32_MIN : x > INT32_MAX ? INT32_MAX : x));
             }
@@ -604,6 +607,13 @@ struct Journal {
                     const KilnContentValue& after, uint32_t kind, const char* source) const {
         if (!first || !note_fn || !owner || field == UINT32_MAX) return KILN_ERR_UNAVAILABLE;
         return note_fn(user, owner, first + field, &key, &before, &after, kind, KilnStr{source, std::strlen(source)});
+    }
+    // A pickup is a spent action. Unloading its mod must never put the player's old timer back.
+    void shroud_gain(KilnOwner owner, uint32_t entity, const KilnShroudTimeGain& gain) const {
+        KilnGateKey key{};
+        if (owner && binder && gain.outcome == KILN_SHROUD_APPLIED && gain.applied_seconds > 0 && binder->key_of(entity, &key))
+            note(owner, binder->index_of("attributes.shroudTime"), key, v_int(gain.before), v_int(gain.after),
+                 KILN_GATE_ACTION, "Attributes.RestoreShroudTime");
     }
 };
 

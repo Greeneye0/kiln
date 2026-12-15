@@ -8,7 +8,7 @@ internal static unsafe class CombatNative
 {
     public const string Name = "kiln.combat";
     public const uint Version = 1;
-    public const int Ok = 0, ErrInvalidArgument = 1, ErrNotFound = 2, ErrUnavailable = 3, ErrWrongThread = 4;
+    public const int Ok = 0, ErrInvalidArgument = 1, ErrNotFound = 2, ErrUnavailable = 3, ErrWrongThread = 4, ErrRevoked = 6;
 
     public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Drops = 6, Knockback = 7, Fall = 8;
     public const byte HealHit = 0, HealKiln = 1, HealRegeneration = 2, HealAttribute = 3;
@@ -183,6 +183,32 @@ internal static unsafe class CombatNative
         public TableV5 V5;
         public nint HitSubscribe, HitUnsubscribe, EnvironmentSubscribe, EnvironmentUnsubscribe, EnvironmentStatus;
         public delegate* unmanaged[Cdecl]<uint, Event*, int> DropClaim;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShroudGain
+    {
+        public uint Size;
+        public ShroudTimeOutcome Outcome;
+        public int Before, After, Maximum, AppliedSeconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV7
+    {
+        public TableV6 V6;
+        public delegate* unmanaged[Cdecl]<byte> ShroudTimeAvailable;
+        public delegate* unmanaged[Cdecl]<ulong, PlayerStates.Native.InputSessionData*, int, uint, ShroudGain*, int> RestoreShroudTimeBy;
+    }
+
+    public static TableV7* V7
+    {
+        get
+        {
+            var t = (TableV7*)T;
+            return t != null && ((Table*)t)->Header.Size >= (uint)sizeof(TableV7) &&
+                t->ShroudTimeAvailable != null && t->RestoreShroudTimeBy != null ? t : null;
+        }
     }
 
     /// <summary>The table with drop_claim, or null (kiln.combat missing, or a runtime before 0.2.0-dev.32.37).</summary>

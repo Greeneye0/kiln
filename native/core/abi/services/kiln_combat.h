@@ -22,6 +22,7 @@
 #ifndef KILN_COMBAT_H
 #define KILN_COMBAT_H
 #include "../kiln_api.h"
+#include "kiln_playerstate.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -320,6 +321,20 @@ typedef struct KilnEnvironmentDamage {
 } KilnEnvironmentDamage;
 typedef void(KILN_CALL* KilnEnvironmentDamageFn)(const KilnEnvironmentDamage* damage, void* user);
 
+/* Whole seconds of remaining Shroud time. No area permits Death or an unrecognized fog value. */
+enum { KILN_SHROUD_DANGEROUS = 1, KILN_SHROUD_OUTSIDE = 2 };
+enum {
+    KILN_SHROUD_UNAVAILABLE = 0, KILN_SHROUD_APPLIED = 1, KILN_SHROUD_INVALID_AMOUNT = 2,
+    KILN_SHROUD_WRONG_PHASE = 3, KILN_SHROUD_SESSION_CHANGED = 4, KILN_SHROUD_DEAD = 5,
+    KILN_SHROUD_UNKNOWN_FOG = 6, KILN_SHROUD_DEATH_FOG = 7, KILN_SHROUD_AREA_DENIED = 8,
+    KILN_SHROUD_EXPIRED = 9, KILN_SHROUD_INVALID_RANGE = 10, KILN_SHROUD_FULL = 11,
+    KILN_SHROUD_INDETERMINATE = 12
+};
+typedef struct KilnShroudTimeGain {
+    uint32_t size, outcome;
+    int32_t before, after, maximum, applied_seconds;
+} KilnShroudTimeGain;
+
 typedef struct KilnCombatApi {
     KilnServiceHeader header; /* { sizeof(KilnCombatApi), KILN_COMBAT_VERSION } */
 
@@ -452,6 +467,14 @@ typedef struct KilnCombatApi {
      * it again. The caller delivers it; destroying a canceled one is the caller's. NOT_FOUND: not a drop of a watched
      * corpse, or reported already. UNAVAILABLE: no world. WRONG_THREAD: not the tick thread. */
     KilnResult(KILN_CALL* drop_claim)(KilnEntity container, KilnCombatEvent* out);
+
+    /* Optional tail. Check the table size through restore_shroud_time_by. Server Post only, synchronous.
+     * Pass an input_session token, seconds > 0 and a mask of permitted areas. The callee fills all of out.
+     * Only APPLIED confirms an increase. INDETERMINATE means a write was attempted, never retry blindly.
+     * All other outcomes did nothing. Readings are zero before a timer is obtained and after is zero if unknown. */
+    uint8_t(KILN_CALL* shroud_time_available)(void);
+    KilnResult(KILN_CALL* restore_shroud_time_by)(KilnOwner owner, const KilnPlayerInputSession* session,
+                                                int32_t seconds, uint32_t areas, KilnShroudTimeGain* out);
 } KilnCombatApi;
 
 #ifdef __cplusplus
@@ -468,7 +491,9 @@ static_assert(offsetof(KilnCombatApi, attribute_add_by) == 152 && offsetof(KilnC
                   offsetof(KilnCombatApi, hit_subscribe) == 184 && offsetof(KilnCombatApi, hit_unsubscribe) == 192 &&
                   offsetof(KilnCombatApi, environment_subscribe) == 200 && offsetof(KilnCombatApi, environment_unsubscribe) == 208 &&
                   offsetof(KilnCombatApi, environment_status) == 216 && offsetof(KilnCombatApi, drop_claim) == 224 &&
-                  sizeof(KilnCombatApi) == 232,
+                  offsetof(KilnCombatApi, shroud_time_available) == 232 &&
+                  offsetof(KilnCombatApi, restore_shroud_time_by) == 240 && sizeof(KilnCombatApi) == 248,
               "kiln.combat's table only grows at its end");
+static_assert(sizeof(KilnShroudTimeGain) == 24 && offsetof(KilnShroudTimeGain, applied_seconds) == 20);
 #endif
 #endif

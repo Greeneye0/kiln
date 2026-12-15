@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.30, experimental (KILNX035)
+- Version: 0.1.31, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -7065,7 +7065,7 @@ Client terrain brush picker frame around call to tools/BrushQuery (client.d/tool
 
 Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.
 
-- Stable id: `0x00360261`
+- Stable id: `0x00360262`
 - Symbol: `visuals/DynamicRenderModel` (client, clientMain, win64)
 - Stability: internal; capability: `visuals.attachment_draw`
 - Parameters: context: opaquePtr (rcx)

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "creatureState",
   "typeName": "CreatureState",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX032",
   "doc": "One creature's, NPC's or player's live values on the server: health, attributes, god mode, kiln.creatures' per-entity values, its relations, and the actions that hurt, heal, kill, command or lease it. Server-owned (a joined client reads the game's own replicated values and sends requests). The old APIs (Combat, Attributes, CreatureRef) keep their signatures and write at once as before; the Gate journals those writes under the calling mod.",
@@ -120,6 +120,16 @@
           "state": "proven",
           "replicates": "game",
           "joinedClient": "now"
+        },
+        "shroudTime": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "readOnly": true,
+          "doc": "Remaining whole seconds on the server. Attributes.RestoreShroudTime reports each confirmed gain as an action. There is no generic set or hold.",
+          "state": "unproven",
+          "reason": "Host-tested. HUD replication and live countdown after a gain still need a client check.",
+          "joinedClient": "unknown"
         }
       }
     },

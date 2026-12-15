@@ -737,6 +737,19 @@ void test_clamps_and_refusals() {
 void test_old_api_notes() {
     Fixture f;
     const KilnOwner old = f.mod("oldmod");
+    f.game.ents[7].attr[kc::shroud::kind] = 55;
+    KilnShroudTimeGain gain{sizeof(KilnShroudTimeGain), KILN_SHROUD_APPLIED, 45, 55, 300, 10};
+    f.j.shroud_gain(old, 7, gain);
+    gain.outcome = KILN_SHROUD_INDETERMINATE;
+    f.j.shroud_gain(old, 8, gain);
+    const auto put = f.put(old, "attributes.shroudTime", 7, vi(10));
+    f.turn();
+    const auto pickup = journal(*f.g, "creatureState[e:7].attributes.shroudTime");
+    check(has(pickup, "oldmod") && has(pickup, "Attributes.RestoreShroudTime") && has(pickup, "action"),
+          "a confirmed pickup is an action under its owner's name");
+    check(!has(journal(*f.g, "creatureState[e:8].attributes.shroudTime"), "oldmod"), "uncertain gain is never reported as applied");
+    check(res(*f.g, put).outcome == KILN_GATE_REFUSED && f.read("attributes.shroudTime", 7).i == 55,
+          "no unchecked write through the Gate");
     // Combat.SetHealth of an old mod: written at once by kiln.combat, then journaled under the mod
     KilnGateKey k{};
     KilnContentValue before{}, after{};
@@ -770,6 +783,7 @@ void test_old_api_notes() {
     for (int i = 0; i < 3; ++i) f.turn();
     check(f.game.ents[7].health == 100, "the removed old mod's noted SetHealth is reverted (its value still held: 300 -> 100)");
     check(f.game.ents[8].health == 60, "a hit (an action) is not reverted");
+    check(f.game.ents[7].attr[kc::shroud::kind] == 55, "unload never reverts remaining seconds");
     // no Gate: nothing is journaled, nothing breaks
     Journal none;
     check(none.note(old, hf, k, before, after, KILN_GATE_ONCE, "x") == KILN_ERR_UNAVAILABLE, "without the Gate a note is a no-op");

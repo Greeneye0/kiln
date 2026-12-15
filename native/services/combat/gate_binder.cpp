@@ -259,6 +259,10 @@ void note_heal(KilnOwner owner, uint32_t e, int32_t amount, int32_t healed, int3
     if (g_registered && owner && owner != g_owner && g_binder) g_binder->note_heal(owner, e, amount, healed, health, g_step, source);
 }
 
+void note_shroud(KilnOwner owner, uint32_t e, const KilnShroudTimeGain& gain) {
+    if (g_registered && owner && owner != g_owner) g_journal.shroud_gain(owner, e, gain);
+}
+
 void god_hold(KilnOwner owner, uint32_t e, bool on) {
     if (!g_registered || !g_gate || !owner || owner == g_owner || !g_binder) return;
     const auto at = std::make_pair(owner, e);

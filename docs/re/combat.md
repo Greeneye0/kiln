@@ -151,6 +151,40 @@ value that the game does not re-derive at login may not be saved; Kiln's only ma
 Health), and whether the game's recharge programs for body heat
 and oxygen fight a set value on a real player (client checklist).
 
+## Remaining Shroud time (client 27234833, server 27235125)
+
+The sole `AttributeContainerResource` on each build has a signed 32-bit `FogResistance` group.
+The initialized 32-byte attribute component stores six whole-second slots at +8. The game carries
+fractions separately in `FogResistanceState`. See [the drain and HUD path](rules.md#5-the-shroud-timer-dis-dec-cap).
+
+| Slot | Resource name | ID | Computation |
+| --- | --- | --- | --- |
+| 0 | FogResistance | `6951df16` | clamp(current, slot 2, slot 1) |
+| 1 | FogResistance_Max | `b34ad82f` | max(60, slot 4 + (slot 3 − slot 5)) |
+| 2 | FogResistance_Min | `11c09660` | stored |
+| 3 | FogResistance_MaxAdder | `5a8b0a0f` | stored |
+| 4 | FogResistance_MaxFlameBase | `31a34ef4` | stored |
+| 5 | FogResistance_MaxSubstract | `b3a1581c` | stored |
+
+The two resource formulas are `Load 0, Load 2, Load 1, Clamp` and
+`Push 60, Load 4, Load 3, Load 5, Substract, Add, Max`. The game spells both names with “Substract”.
+Read back slot 1 itself and check agreement, including the fatigue subtraction. A positive request
+must stop at or above that maximum. The usual setter's clamp could lower an over-cap timer.
+
+The `rules/ShroudDrain` dispatch is at server RVA `c39e5` and client RVA `2d9095` on the server world.
+The server program clears Actor bit 13 at `c3866`, checks Dead and UnderWater, reads EnvironmentSensor
+and treats a safe zone as temporarily clear. Dangerous and Death drain at different rates and set
+InFog (`c3ce1`) before the lethal checks. The player snapshot reads the separate, 16-bit
+`NetworkPlayerAttributes` copy. A mod cannot infer a gain from the next observation of that copy.
+
+Checked restore therefore runs only in server Post, after the simulation and WaitWorldJobs, on the
+world thread. It checks the live connection token, actor, health, sensor and all six slots together.
+One game AttrAdd to slot 0 is followed by a fresh check of those same inputs and measured delta
+before the call returns. It never modifies the fractional accumulator, equipment, rules or maximum.
+No readback can establish HUD timing on a remote client. The host tests cover component data,
+session and hazard changes, an uncertain write and the mod's single claim. In-game HUD, countdown,
+hazard transitions and multiplayer replication after a gain still need direct observation.
+
 ## The hit pipeline
 
 | What | Value | Where | Tag |

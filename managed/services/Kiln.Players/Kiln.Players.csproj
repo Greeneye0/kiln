@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Gameplay" />
+    <InternalsVisibleTo Include="Kiln.Combat" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- PlayerIdentity.cs over a fake roster, without a game. -->
     <InternalsVisibleTo Include="Kiln.Players.Tests" />

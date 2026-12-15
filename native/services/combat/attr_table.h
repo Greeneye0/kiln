@@ -46,6 +46,7 @@ struct Group {
     std::vector<Attr> attrs;               // slot order
     std::vector<uint32_t> first_formula;   // structure[0].calculation: the current value's formula
     std::vector<std::vector<uint32_t>> formulas;  // structure[i].calculation of every slot (since 0.2.0-dev.32.11)
+    bool exact_structure = true;  // one structure record per attribute
     uint32_t root() const { return attrs.empty() ? 0 : attrs[0].id; }
     const std::string& root_name() const { return attrs[0].name; }
     int slot_of(std::string_view name) const {
@@ -78,56 +79,87 @@ inline bool blob(const uint8_t* d, size_t n, size_t field, uint32_t elem, size_t
 }
 }  // namespace detail
 
-// Parses the resource bytes. false (with `why`) when anything is outside the buffer or the groups are inconsistent.
-inline bool parse_container(const uint8_t* d, size_t n, const Layout& L, std::vector<Group>* out, std::string* why) {
+inline bool parse_group(const uint8_t* d, size_t n, const Layout& L, uint32_t g, size_t base, Group* out, std::string* why) {
     using detail::blob;
     using detail::rd;
+    size_t ids = 0, names = 0, structure = 0;
+    uint32_t id_count = 0, name_count = 0, st_count = 0;
+    if (!blob(d, n, base + L.off_ids, L.id_size, &ids, &id_count) ||
+        !blob(d, n, base + L.off_names, L.name_size, &names, &name_count) ||
+        !blob(d, n, base + L.off_structure, L.st_size, &structure, &st_count))
+        return *why = "group " + std::to_string(g) + ": an array is outside the resource", false;
+    if (id_count == 0 || id_count != name_count || id_count > 255)
+        return *why = "group " + std::to_string(g) + ": ids and names differ in number", false;
+    Group grp;
+    grp.exact_structure = st_count == id_count;
+    if (!rd(d, n, base + L.off_type, &grp.type)) return *why = "group " + std::to_string(g) + ": its type is outside the resource", false;
+    for (uint32_t i = 0; i < id_count; ++i) {
+        Attr a;
+        if (!rd(d, n, ids + static_cast<size_t>(i) * L.id_size, &a.id)) return *why = "an id is outside the resource", false;
+        const size_t field = names + static_cast<size_t>(i) * L.name_size;
+        int32_t rel = 0;
+        uint32_t len = 0;
+        if (!rd(d, n, field, &rel) || !rd(d, n, field + 4, &len)) return *why = "a name is outside the resource", false;
+        const int64_t at = static_cast<int64_t>(field) + rel;
+        if (at < 0 || static_cast<uint64_t>(at) > n || len > 256 || len > n - static_cast<size_t>(at))
+            return *why = "a name is outside the resource", false;
+        a.name.assign(reinterpret_cast<const char*>(d + at), len);
+        grp.attrs.push_back(std::move(a));
+    }
+    // every slot's formula (structure[i] describes slot i); [0] is the current value's
+    for (uint32_t k = 0; k < st_count && k < id_count; ++k) {
+        size_t calc = 0;
+        uint32_t calc_count = 0;
+        if (!blob(d, n, structure + static_cast<size_t>(k) * L.st_size + L.st_calc, L.cmd_size, &calc, &calc_count)) {
+            if (k == 0) return *why = "a formula is outside the resource", false;
+            break;  // a later slot's formula: only the maximum's modifier needs it (it then stays off)
+        }
+        std::vector<uint32_t> f;
+        for (uint32_t i = 0; i < calc_count; ++i) {
+            uint32_t cmd = 0;
+            rd(d, n, calc + static_cast<size_t>(i) * L.cmd_size, &cmd);
+            f.push_back(cmd);
+        }
+        grp.formulas.push_back(std::move(f));
+    }
+    if (!grp.formulas.empty()) grp.first_formula = grp.formulas[0];
+    *out = std::move(grp);
+    return true;
+}
+
+// Identify a malformed optional group through an independently readable root id or name. Otherwise keep the
+// parser's original failure, since it may be one of the five required groups.
+inline bool fog_root(const uint8_t* d, size_t n, const Layout& L, size_t base) {
+    size_t at = 0;
+    uint32_t count = 0, id = 0, len = 0;
+    int32_t rel = 0;
+    if (detail::blob(d, n, base + L.off_ids, L.id_size, &at, &count) && count && detail::rd(d, n, at, &id) &&
+        id == 0x6951df16u) return true;
+    if (!detail::blob(d, n, base + L.off_names, L.name_size, &at, &count) || !count ||
+        !detail::rd(d, n, at, &rel) || !detail::rd(d, n, at + 4, &len)) return false;
+    constexpr std::string_view root = "FogResistance";
+    const int64_t start = static_cast<int64_t>(at) + rel;
+    return len == root.size() && start >= 0 && static_cast<uint64_t>(start) <= n && len <= n - size_t(start) &&
+           !std::memcmp(d + start, root.data(), len);
+}
+
+// Strict by default. The live resolver may discard a damaged, identifiable FogResistance group only.
+inline bool parse_container(const uint8_t* d, size_t n, const Layout& L, std::vector<Group>* out, std::string* why,
+                            bool* skipped_fog = nullptr) {
+    if (skipped_fog) *skipped_fog = false;
     out->clear();
     size_t groups = 0;
     uint32_t group_count = 0;
-    if (!blob(d, n, L.container_attrs, L.elem_size, &groups, &group_count)) return *why = "the group array is outside the resource", false;
+    if (!detail::blob(d, n, L.container_attrs, L.elem_size, &groups, &group_count))
+        return *why = "the group array is outside the resource", false;
     for (uint32_t g = 0; g < group_count; ++g) {
         const size_t base = groups + static_cast<size_t>(g) * L.elem_size;
-        size_t ids = 0, names = 0, structure = 0;
-        uint32_t id_count = 0, name_count = 0, st_count = 0;
-        if (!blob(d, n, base + L.off_ids, L.id_size, &ids, &id_count) ||
-            !blob(d, n, base + L.off_names, L.name_size, &names, &name_count) ||
-            !blob(d, n, base + L.off_structure, L.st_size, &structure, &st_count))
-            return *why = "group " + std::to_string(g) + ": an array is outside the resource", false;
-        if (id_count == 0 || id_count != name_count || id_count > 255)
-            return *why = "group " + std::to_string(g) + ": ids and names differ in number", false;
         Group grp;
-        if (!rd(d, n, base + L.off_type, &grp.type)) return *why = "group " + std::to_string(g) + ": its type is outside the resource", false;
-        for (uint32_t i = 0; i < id_count; ++i) {
-            Attr a;
-            if (!rd(d, n, ids + static_cast<size_t>(i) * L.id_size, &a.id)) return *why = "an id is outside the resource", false;
-            const size_t field = names + static_cast<size_t>(i) * L.name_size;
-            int32_t rel = 0;
-            uint32_t len = 0;
-            if (!rd(d, n, field, &rel) || !rd(d, n, field + 4, &len)) return *why = "a name is outside the resource", false;
-            const int64_t at = static_cast<int64_t>(field) + rel;
-            if (at < 0 || static_cast<uint64_t>(at) > n || len > 256 || len > n - static_cast<size_t>(at))
-                return *why = "a name is outside the resource", false;
-            a.name.assign(reinterpret_cast<const char*>(d + at), len);
-            grp.attrs.push_back(std::move(a));
+        if (!parse_group(d, n, L, g, base, &grp, why)) {
+            if (!skipped_fog || !fog_root(d, n, L, base)) return false;
+            *skipped_fog = true;
+            continue;
         }
-        // every slot's formula (structure[i] describes slot i); [0] is the current value's
-        for (uint32_t k = 0; k < st_count && k < id_count; ++k) {
-            size_t calc = 0;
-            uint32_t calc_count = 0;
-            if (!blob(d, n, structure + static_cast<size_t>(k) * L.st_size + L.st_calc, L.cmd_size, &calc, &calc_count)) {
-                if (k == 0) return *why = "a formula is outside the resource", false;
-                break;  // a later slot's formula: only the maximum's modifier needs it (it then stays off)
-            }
-            std::vector<uint32_t> f;
-            for (uint32_t i = 0; i < calc_count; ++i) {
-                uint32_t cmd = 0;
-                rd(d, n, calc + static_cast<size_t>(i) * L.cmd_size, &cmd);
-                f.push_back(cmd);
-            }
-            grp.formulas.push_back(std::move(f));
-        }
-        if (!grp.formulas.empty()) grp.first_formula = grp.formulas[0];
         out->push_back(std::move(grp));
     }
     return true;

@@ -153,7 +153,7 @@ inline CallResult<void> invoke_for_test(void* outSlots, void* inOutHideMask, voi
 namespace visuals::dynamicRenderModel {
 
 inline constexpr const char* kId = "visuals.dynamicRenderModel";
-inline constexpr uint32_t kStableId = 0x00360261u;
+inline constexpr uint32_t kStableId = 0x00360262u;
 inline constexpr const char* kSymbol = "visuals/DynamicRenderModel";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;

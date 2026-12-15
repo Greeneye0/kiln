@@ -15,6 +15,7 @@ internal static unsafe class CombatCaps
     /// <summary>Kiln.Combat's session row: <see cref="Attributes"/> reads and writes the game's attributes (kiln.combat's
     /// attribute functions, and the game's attribute resource read once a server world runs).</summary>
     public const string Attributes = "combat.attributes";
+    public const string ShroudRestore = "combat.shroud_restore";
 
     /// <summary>Kiln.Combat's session row (since 0.2.0-dev.32.11): <see cref="Combat.RaiseMaxHealth"/> works: kiln.combat has
     /// the max-health functions, the game's Health_Max_Adder was found in its attribute resource and a server world runs.</summary>
@@ -39,6 +40,15 @@ internal static unsafe class CombatCaps
         else
             ServiceCaps.Session(Attributes, global::Kiln.Attributes.Available && WorldReady(t),
                 "the game's attribute resource is read once a server world runs", Service);
+        if (t != null && CombatNative.V7 == null)
+            ServiceCaps.Report(ShroudRestore, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+                "this Kiln runtime has no checked Shroud time restore");
+        else if (WorldReady(t) && !global::Kiln.Attributes.ShroudTimeRestoreAvailable)
+            ServiceCaps.Report(ShroudRestore, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+                "checked Shroud time restore needs the timer, fog, world clock and player session readers");
+        else
+            ServiceCaps.Session(ShroudRestore, global::Kiln.Attributes.ShroudTimeRestoreAvailable,
+                "the timer is resolved once a server world runs", Service);
         // max health (since 0.2.0-dev.32.11): get(0, 0) answers UNAVAILABLE while it is off (no world yet, or no modifier
         // slot on this build: then kiln.log says why) and INVALID_ARGUMENT (entity 0) while it works
         var v5 = CombatNative.V5;

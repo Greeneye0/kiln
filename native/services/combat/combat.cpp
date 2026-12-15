@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "attr_table.h"
+#include "shroud_time.h"
 #include "combat_internal.h"
 #include "../../core/src/entity_stamp.h"
 #include "max_health_core.h"
@@ -1956,6 +1957,9 @@ struct AttrPair {
     uint32_t comp_size = 0;
 };
 std::vector<AttrPair> g_attr_pairs;  // written once on the tick thread (state 1), then read-only
+AttrPair g_shroud;  // separate from attr_by_id and the five writable pairs
+const KilnPlayerStateApi* g_shroud_players = nullptr;
+const KilnWindowClockApiV1* g_shroud_clock = nullptr;
 // kiln.attributes (since 0.2.0-dev.32.37): every group of the resource, for reads of any attribute by id. Written with
 // g_attr_pairs (before state 1), then read-only.
 struct AttrGroupInfo {
@@ -2076,6 +2080,48 @@ bool check_component(AttrPair* ap, std::string* why) {
 
 void resolve_max_health(const std::vector<AttrPair>& pairs, const attr::Layout& L);  // max health section below
 
+bool feat(const char* name);
+bool cst(const char* name, int64_t* out);
+bool shroud_mapping(uint32_t id, uint32_t root, size_t index) {
+    uint32_t actual = 0;
+    uint16_t slot = 0;
+    return attr_lookup(registry(), id, &actual, &slot) && actual == root && slot == index;
+}
+
+bool resolve_shroud(const std::vector<attr::Group>& all, const attr::Layout& layout) {
+    // Check that the drain program and our Actor reader address the same state word. A plain tick-thread check
+    // would also allow sim jobs and Pre, before the game's own expiry check for this step.
+    int64_t fog_state = -1;
+    if (!feat("tick.wait_jobs") || !feat("rules.shroud") || !cst("rules/fog.state", &fog_state) ||
+        fog_state < 0 || E.actor_state != fog_state || E.actor_flags < 0 || !g_env_fog ||
+        g_env_fog_size != 2 || g_env_fog_at != 0 || g_env_death != 3 ||
+        E.attr_storage != 4 || E.attr_flags != 6 || E.attr_count != 7) return false;
+    auto named = [](const char* type, const char* name, int value) {
+        return kiln::game_enum::value(g_types_api, type, name) == value;
+    };
+    constexpr auto fog = "keen::FogType", state = "keen::actor::StateFlag", ops = "keen::AttributeOps";
+    if (!named(fog, "None", 0) || !named(fog, "NoneTemporary", 1) || !named(fog, "Dangerous", 2) ||
+        !named(state, "Dead", 7) || !named(state, "Spawning", 12) || !named(state, "InFog", 13) ||
+        !named(state, "InSaveZone", 14) || !named(state, "UnderWater", 44) || !named(ops, "Push", 5) ||
+        !named(ops, "Add", 6) || !named(ops, "Substract", 7) || !named(ops, "Max", 15)) return false;
+    const auto* players = static_cast<const KilnPlayerStateApi*>(g_api->service(ks(KILN_PLAYERSTATE_SERVICE), KILN_PLAYERSTATE_VERSION));
+    const auto* clock = static_cast<const KilnWindowClockApiV1*>(g_api->service(ks(KILN_WINDOW_CLOCK_SERVICE), KILN_WINDOW_CLOCK_VERSION));
+    if (!players || players->header.size < offsetof(KilnPlayerStateApi, input_session) + sizeof(void*) ||
+        !players->input_fields || !players->input_session || !clock || clock->header.size < sizeof(*clock) || !clock->get) return false;
+    AttrPair ap;
+    auto component_ok = [&](const attr::Pair& p) {
+        std::string why;
+        ap.p = p;
+        return check_component(&ap, &why) && ap.comp_hash == attr::fnv1a("keen::ecs::FogResistance") &&
+               ap.comp_size == static_cast<size_t>(E.attr_min) + p.attrs.size() * sizeof(int32_t);
+    };
+    if (!shroud::qualify(all, layout, &ap.p, shroud_mapping, component_ok)) return false;
+    g_shroud = std::move(ap);
+    g_shroud_players = players;
+    g_shroud_clock = clock;
+    return true;
+}
+
 bool resolve_attributes(std::string* why) {
     if (!g_types_api || !g_assets_api) return *why = "kiln.types or kiln.assets is not available", false;
     if (!g_health_ok || !registry()) return *why = "no attribute registry (health access is off)", false;
@@ -2088,6 +2134,7 @@ bool resolve_attributes(std::string* why) {
         return *why = "no keen::AttributeContainerResource resource", false;
     std::vector<AttrPair> pairs;
     std::vector<attr::Group> all;  // the resource with the most groups: every attribute (kiln.attributes)
+    bool skipped_fog = false;
     std::string last_why = "the resource holds no attribute groups";
     for (size_t k = 0; k < std::min<size_t>(nkeys, 8) && pairs.size() < std::size(attr::kKinds); ++k) {
         size_t need = 0;
@@ -2096,7 +2143,9 @@ bool resolve_attributes(std::string* why) {
         std::vector<uint8_t> bytes(need);
         if (g_assets_api->resource_read(&keys[k], bytes.data(), bytes.size(), &need) != KILN_OK || need != bytes.size()) continue;
         std::vector<attr::Group> groups;
-        if (!attr::parse_container(bytes.data(), bytes.size(), L, &groups, &last_why)) continue;
+        bool skipped = false;
+        if (!attr::parse_container(bytes.data(), bytes.size(), L, &groups, &last_why, &skipped)) continue;
+        skipped_fog |= skipped;
         if (groups.size() > all.size()) all = groups;
         for (const attr::KindSpec& spec : attr::kKinds) {
             if (std::any_of(pairs.begin(), pairs.end(), [&](const AttrPair& a) { return a.p.kind == spec.kind; })) continue;
@@ -2130,6 +2179,10 @@ bool resolve_attributes(std::string* why) {
                  kAttrHealthMax);
     }
     resolve_max_health(pairs, L);
+    if (nkeys != 1 || skipped_fog || !resolve_shroud(all, L))
+        LOGI("attributes: checked Shroud time restore unavailable (resource, registry, component or tick prerequisites)");
+    else
+        LOGI("attributes: checked Shroud time restore resolved (server Post, live player session)");
     g_attr_pairs = std::move(pairs);
     // kiln.attributes: every group, by root; the component is keen::ecs::<root> (the game names each after its first attribute)
     std::vector<AttrGroupInfo> infos;
@@ -2205,6 +2258,67 @@ bool attr_load(uint32_t entity, const AttrPair& ap, AttrLoaded* out) {
            out->count > ap.p.max_slot;
 }
 bool attr_slot(const AttrLoaded& l, int slot, int32_t* v) { return slot >= 0 && slot < l.count && read_i32(l.values + slot, v); }
+
+uint8_t KILN_CALL t_shroud_time_available() {
+    return g_attr_state.load(std::memory_order_acquire) == 1 && g_shroud_players && g_shroud_players->input_fields() &&
+           world() && registry();
+}
+
+bool shroud_load(KilnEntity entity, AttrLoaded* loaded) {
+    uint64_t bytes = 0;
+    auto* p = static_cast<uint8_t*>(component(world(), g_shroud.comp_hash, entity, &bytes));
+    if (!p || bytes != g_shroud.comp_size || !attr_values(p, bytes, g_shroud.p.root_id, &loaded->values, &loaded->count) ||
+        loaded->count != 6 || reinterpret_cast<uint8_t*>(loaded->values) != p + 8) return false;
+    loaded->comp = p;
+    return true;
+}
+
+KilnResult KILN_CALL t_restore_shroud_time_by(KilnOwner owner, const KilnPlayerInputSession* session, int32_t seconds,
+                                              uint32_t areas, KilnShroudTimeGain* out) {
+    if (!out || !session) return KILN_ERR_INVALID_ARGUMENT;
+    const auto expected = *session;
+    *out = {};
+    out->size = sizeof *out;
+    if (!t_shroud_time_available()) return KILN_OK;
+    KilnWindowStateV1 state{};
+    if (!on_tick() || g_shroud_clock->get(&state) != KILN_OK || !shroud::post(state, GetCurrentThreadId()) ||
+        g_api->server_world() != world()) {
+        out->outcome = KILN_SHROUD_WRONG_PHASE;
+        return KILN_OK;
+    }
+    if (owner && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    const auto e = expected.entity;
+    AttrLoaded loaded;
+    auto read = [&](shroud::State& s) -> uint32_t {
+        KilnPlayerInputSession actual{};
+        if (g_shroud_players->input_session(e, &actual) != KILN_OK || !shroud::same(expected, actual))
+            return KILN_SHROUD_SESSION_CHANGED;
+        ActorStates actor;
+        bool found = false;
+        int32_t health = 0, max = 0;
+        if (!actor_states(world(), e, &actor, &found) || !found || !actor.layer_known ||
+            !read_health(world(), registry(), e, &health, &max))
+            return KILN_SHROUD_UNAVAILABLE;
+        const auto flag = [&](unsigned bit) { return state_has(actor, actor.state, bit); };
+        s.alive = health > 0 && !flag(7) && !flag(12);
+        s.underwater = flag(44);
+        s.safe = flag(14);
+        s.in_fog = flag(13);
+        uint64_t bytes = 0;
+        const auto* sensor = static_cast<const uint8_t*>(component(world(), fnv1a("keen::ecs::EnvironmentSensor"), e, &bytes));
+        if (!sensor || bytes != g_env_fog_size || !read_u8(sensor + g_env_fog_at, &s.fog)) return KILN_SHROUD_UNKNOWN_FOG;
+        if (!shroud_load(e, &loaded)) return KILN_SHROUD_UNAVAILABLE;
+        for (size_t i = 0; i < s.slots.size(); ++i)
+            if (!shroud_mapping(g_shroud.p.attrs[i].id, g_shroud.p.root_id, i) ||
+                !attr_slot(loaded, static_cast<int>(i), &s.slots[i])) return KILN_SHROUD_UNAVAILABLE;
+        return KILN_SHROUD_APPLIED;  // the reading succeeded
+    };
+    *out = shroud::restore(seconds, areas, read, [&](int32_t amount) {
+        return attr_add_id(registry(), loaded.comp, amount, g_shroud.p.cur_id);
+    });
+    kc::gatebind::note_shroud(owner, e, *out);
+    return KILN_OK;
+}
 
 void attr_fill(const AttrPair& ap, const AttrLoaded& l, uint32_t id, int slot, KilnAttributeValue* out) {
     const uint32_t size = out->size;
@@ -3051,6 +3165,11 @@ kc::gatebind::CombatSide combat_side() {
     s.health = [](uint32_t e, KilnHealth* out) { out->size = sizeof *out; return t_health(e, out); };
     s.set_health = [](uint32_t e, int32_t v) { int32_t a = 0; return t_set_health(e, v, &a); };
     s.attr_get = [](uint32_t e, uint32_t kind, int32_t* out) -> KilnResult {
+        if (kind == shroud::kind) {
+            if (!t_shroud_time_available()) return KILN_ERR_UNAVAILABLE;
+            AttrLoaded l;
+            return shroud_load(e, &l) && attr_slot(l, 0, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
         KilnAttributeIds ids{};
         ids.size = sizeof ids;
         if (KilnResult rc = t_attribute_ids(kind, &ids); rc != KILN_OK) return rc;
@@ -3268,6 +3387,7 @@ const KilnCombatApi kTable = {
     &t_hit_subscribe, &t_hit_unsubscribe,
     &kc::environment::subscribe, &kc::environment::unsubscribe, &kc::environment::status,
     &t_drop_claim,  // since 0.2.0-dev.32.37
+    &t_shroud_time_available, &t_restore_shroud_time_by,
 };
 
 // bugs-1206 (services/owner_retire.h, owner-retire-p1): the core revoked `owner`. Admission closes here, on the revoking

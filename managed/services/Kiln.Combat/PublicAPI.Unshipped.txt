@@ -1,1 +1,41 @@
 #nullable enable
+Kiln.ShroudTimeAreas
+Kiln.ShroudTimeAreas.Dangerous = 1 -> Kiln.ShroudTimeAreas
+Kiln.ShroudTimeAreas.None = 0 -> Kiln.ShroudTimeAreas
+Kiln.ShroudTimeAreas.Outside = 2 -> Kiln.ShroudTimeAreas
+Kiln.ShroudTimeGain
+Kiln.ShroudTimeGain.After.get -> int
+Kiln.ShroudTimeGain.After.init -> void
+Kiln.ShroudTimeGain.AppliedSeconds.get -> int
+Kiln.ShroudTimeGain.AppliedSeconds.init -> void
+Kiln.ShroudTimeGain.Before.get -> int
+Kiln.ShroudTimeGain.Before.init -> void
+Kiln.ShroudTimeGain.Deconstruct(out Kiln.ShroudTimeOutcome Outcome, out int Before, out int After, out int Maximum, out int AppliedSeconds) -> void
+Kiln.ShroudTimeGain.Equals(Kiln.ShroudTimeGain other) -> bool
+Kiln.ShroudTimeGain.Maximum.get -> int
+Kiln.ShroudTimeGain.Maximum.init -> void
+Kiln.ShroudTimeGain.Outcome.get -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeGain.Outcome.init -> void
+Kiln.ShroudTimeGain.ShroudTimeGain() -> void
+Kiln.ShroudTimeGain.ShroudTimeGain(Kiln.ShroudTimeOutcome Outcome, int Before, int After, int Maximum, int AppliedSeconds) -> void
+Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Applied = 1 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.AreaDenied = 8 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Dead = 5 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.DeathFog = 7 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Expired = 9 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Full = 11 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Indeterminate = 12 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.InvalidAmount = 2 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.InvalidRange = 10 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.SessionChanged = 4 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Unavailable = 0 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.UnknownFog = 6 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.WrongPhase = 3 -> Kiln.ShroudTimeOutcome
+override Kiln.ShroudTimeGain.GetHashCode() -> int
+static Kiln.Attributes.RestoreShroudTime(Kiln.PlayerInputSession collector, int seconds, Kiln.ShroudTimeAreas areas = Kiln.ShroudTimeAreas.Dangerous) -> Kiln.ShroudTimeGain
+static Kiln.Attributes.ShroudTimeRestoreAvailable.get -> bool
+static Kiln.ShroudTimeGain.operator !=(Kiln.ShroudTimeGain left, Kiln.ShroudTimeGain right) -> bool
+static Kiln.ShroudTimeGain.operator ==(Kiln.ShroudTimeGain left, Kiln.ShroudTimeGain right) -> bool
+~override Kiln.ShroudTimeGain.Equals(object obj) -> bool
+~override Kiln.ShroudTimeGain.ToString() -> string

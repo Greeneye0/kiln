@@ -1651,7 +1651,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnEnvironmentDamage, flags) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnEnvironmentDamage, position) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnEnvironmentDamage, display_name) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatApi>() == 232);
+    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnShroudTimeGain>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_combat::KilnShroudTimeGain>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnShroudTimeGain, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnShroudTimeGain, outcome) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnShroudTimeGain, before) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnShroudTimeGain, after) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnShroudTimeGain, maximum) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnShroudTimeGain, applied_seconds) == 20);
+    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatApi>() == 248);
     assert!(core::mem::align_of::<crate::services::kiln_combat::KilnCombatApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, health) == 8);
@@ -1682,6 +1690,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, environment_unsubscribe) == 208);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, environment_status) == 216);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, drop_claim) == 224);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, shroud_time_available) == 232);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, restore_shroud_time_by) == 240);
     assert!(core::mem::size_of::<crate::services::kiln_combat_cast::KilnCastPhase>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_combat_cast::KilnCastPhase>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_cast::KilnCastPhase, size) == 0);
