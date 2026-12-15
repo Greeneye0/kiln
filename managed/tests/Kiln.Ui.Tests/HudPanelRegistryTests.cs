@@ -510,6 +510,18 @@ public sealed class HudPanelRegistryTests : IDisposable
     }
 
     [Fact]
+    public void Resetting_the_game_parts_invalidates_the_previous_profiles_canvas_measurement()
+    {
+        HudPanels.SyncGameParts([], 2520, 1080, false, measured: true);
+        Assert.Equal(2520f, HudPanels.MeasuredGameWidth());
+        HudPanels.ResetGameParts();
+        Assert.Null(HudPanels.MeasuredGameWidth());
+        HudPanels.SyncGameParts([], 1920, 1080, false, measured: true);
+        Assert.Equal(1920f, HudPanels.MeasuredGameWidth());
+        HudPanels.ResetGameParts();
+    }
+
+    [Fact]
     public void The_games_UI_width_is_known_only_from_a_read_that_measured_it()
     {
         Assert.Null(HudPanels.MeasuredGameWidth());

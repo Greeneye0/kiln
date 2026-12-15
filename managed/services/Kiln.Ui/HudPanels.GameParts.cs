@@ -102,7 +102,11 @@ internal static partial class HudPanels
     internal static void ResetGameParts()
     {
         lock (Gate)
+        {
+            // The next profile's import must wait for its own canvas measurement.
+            _gameMeasured = false;
             foreach (var p in Entries.Values.Where(p => p.GamePart != null).ToArray()) RemoveLocked(p);
+        }
     }
 
     // Plans every game entry with its effective layout into the entries' GameResult and, unless it is empty, snapshots (one per
