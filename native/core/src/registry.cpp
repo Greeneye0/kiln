@@ -113,6 +113,10 @@ void owner_revoke(KilnOwner owner) {
     std::vector<std::shared_ptr<RetiringSub>> observers;  // called below, outside the locks
     {
         std::lock_guard lock(g_mutex);
+        // Invalidate positive owner and service lookups before removing the
+        // owner. A miss for this revision must reacquire g_mutex, so it sees
+        // the completed retirement even if task cleanup has to wait.
+        bump();
         const bool was_alive = g_owners.erase(owner) != 0;
         g_host_owners.erase(owner);
         g_external_owners.erase(owner);
@@ -144,7 +148,6 @@ void owner_revoke(KilnOwner owner) {
         std::lock_guard lock(g_task_mutex);
         std::erase_if(g_tasks, [&](const Task& t) { return t.owner == owner; });
     }
-    bump();
     KLOG_D("owner %llu revoked (%zu subscriptions)", static_cast<unsigned long long>(owner), removed);
     for (const auto& s : observers) {
         if (!s->live.load(std::memory_order_acquire)) continue;  // unsubscribed (perhaps by an earlier callback)

@@ -101,6 +101,21 @@ void KILN_CALL waiting_observer(KilnOwner, void*) {
 }  // namespace
 
 int main() {
+    {
+        // A hot positive lookup is keyed by version(). Even while task cleanup
+        // waits, it may not outlive a failed owner_alive check.
+        const auto reader = reg::owner_create("service:reader");
+        const auto previous = reg::version();
+        std::unique_lock blocked(reg::g_task_mutex);
+        std::thread retiring([reader] { reg::owner_revoke(reader); });
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (reg::owner_alive(reader) && std::chrono::steady_clock::now() < until)
+            std::this_thread::yield();
+        check(!reg::owner_alive(reader) && reg::version() != previous,
+              "reader lookup invalidated before blocked task cleanup");
+        blocked.unlock();
+        retiring.join();
+    }
     const KilnOwner service = reg::owner_create("service:kiln-camera.dll");
     const KilnOwner mod_a = reg::owner_create("mod:a"), mod_b = reg::owner_create("mod:b");
     Seen seen;
