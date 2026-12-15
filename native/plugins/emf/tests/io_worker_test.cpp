@@ -220,6 +220,8 @@ void no_disk_on_tick(const std::string& dir) {
         {&commands, "void commands_server_pre() {"},
         {&game, "void game_server_pre(SlowParts* parts) {"},
         {&game, "void poll_saves(bool stopping) {"},
+        {&game, "void saves_world_started(uint32_t session) {"},
+        {&game, "void saves_world_stopping() {"},
         {&game, "void apply_ws_queue() {"},
         {&game, "void poll_ready() {"},
     };

@@ -576,13 +576,14 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 The host calls `on_load(slot)` on the server thread at the start of a step after the world loads.
 `request_save()` asks the game to save. Wait for `on_save(slot)` to confirm a successful world write.
 Each completed write gets one callback on the server thread at the start of the next step. If the
-last player leaves and the game writes twice without another step, both callbacks run in order
-before the server world closes. Keep the data for each snapshot ready by then. The callback
-confirms a write and cannot change the snapshot the game already took.
+last player leaves or the server shuts down and the game writes without another step (including
+back-to-back player-left and shutdown writes), each completed write runs `on_save` in order before
+the server world closes. Keep your mod's sidecar state ready to commit when `on_save` runs; the
+callback confirms a write and cannot change the snapshot the game already took.
 
-Failed attempts do not trigger callbacks. At shutdown Kiln allows an outstanding write up to
-250 ms more to report completion. A write still missing at teardown is logged and never replayed
-in the next world, even if you open the same slot again.
+Failed attempts do not trigger callbacks. At shutdown Kiln allows outstanding writes up to 250 ms
+more to report completion. A write still missing at teardown is logged and never replayed in the
+next world, even if you open the same slot again.
 
 ## Client checklist (needs a joined player)
 - A mod of a current EMF runs with no EMF installed: put EMF 0.6.20's `lua` mod (1.41.0) and a Lua mod (Kill Counter) in
