@@ -1,0 +1,18 @@
+<Project>
+  <Import Project="../../../Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>clr-optional</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <DefineConstants Condition="'$(IncludeOptionalClr)' == 'true'">$(DefineConstants);OPTIONAL_CLR</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <KilnLibraryReference Include="../../../../mods/samples/Community/contracts/market.contract.json" />
+    <ProjectReference Include="../../../../mods/samples/SampleLib.Api/SampleLib.Api.csproj" Private="false" Condition="'$(IncludeOptionalClr)' == 'true'" />
+  </ItemGroup>
+  <Import Project="../../../Kiln.Sdk/Sdk/Sdk.targets" />
+  <!-- Negative control. Simulate an after-compile packaging tool replacing the primary output. -->
+  <Target Name="InjectInvalidPackageFile" AfterTargets="_KilnModFiles" Condition="'$(LateImage)' != ''">
+    <Copy SourceFiles="$(LateImage)" DestinationFiles="$(TargetPath)" />
+  </Target>
+</Project>

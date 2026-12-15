@@ -137,6 +137,78 @@ public sealed partial class LibraryIntegrationTests
     }
 
     [Fact]
+    public void OriginalShopAcceptsAnIndependentAdditionAndRejectsASelfConsistentUnitsBreak()
+    {
+        var market = Sample("Market", true);
+        var shop = Sample("Shop", true);
+        var hash = SHA256.HashData(File.ReadAllBytes(shop));
+        Sample("Guild", true);
+        Sample("Loyalty", true);
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        void Swap(string project, string version)
+        {
+            if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir &&
+                File.Exists(Path.Combine(dir, "updates", $"market-{version}.kiln")))
+                File.Copy(Path.Combine(dir, "updates", $"market-{version}.kiln"), market, overwrite: true);
+            else
+            {
+                var from = Install(project, "staged");
+                File.Delete(market);
+                ZipFile.CreateFromDirectory(from, market);
+                Directory.Delete(from, true);
+            }
+            Assert.Equal(version, ModCandidate.Read(market).Manifest!.Version);
+        }
+        Swap("MarketNext", "2.4.0");
+        Assert.True(manager.Reload("market", out var why), why);
+        var marketNext = manager.Find("market")!;
+        Assert.True(marketNext.Manifest.Libraries!.Provides.ContainsKey("market:api.accepts"));
+        Swap("ChangedQuote", "2.4.1");
+        Assert.False(manager.Reload("market", out why));
+        Assert.Contains("market:api.quote", why);
+        Assert.Contains("units", why);
+        Assert.Same(marketNext, manager.Find("market"));
+        manager.Pre(Tick(1), []);
+        Assert.True(host.Has("Shop quote = 85 gold"), host.Dump());
+        Assert.Equal(hash, SHA256.HashData(File.ReadAllBytes(shop)));
+    }
+
+#if KILN_LIBRARY_ACCEPTANCE
+    [Fact]
+    public void TheOptionalClrGetterInAMethodBodyIsRefusedEvenWithTheProviderInstalled()
+    {
+        var source = Path.Combine(Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES")!, "rejected");
+        var bad = Directory.CreateDirectory(Path.Combine(ModsDir, "clr-optional")).FullName;
+        foreach (var name in new[] { Manifest.FileName, "ClrOptional.dll" })
+            File.Copy(Path.Combine(source, name), Path.Combine(bad, name));
+        Install("SampleLib", "sample-lib");
+        Sample("Market", true);
+        foreach (var packed in new[] { false, true })
+        {
+            if (packed)
+            {
+                ZipFile.CreateFromDirectory(bad, bad + ".kiln");
+                Directory.Delete(bad, true);
+            }
+            var candidate = ModCandidate.Read(packed ? bad + ".kiln" : bad);
+            Assert.Contains("cannot reference CLR assembly SampleLib.Api", candidate.Error);
+            var host = new FakeHost();
+            using var manager = NewManager(host, new ModManagerOptions { Libraries = LibraryTarget.Fixture, KilnVersion = "0.2.62" });
+            manager.PreparePackageFiles();
+            manager.LoadAll();
+            Assert.True(manager.Find("sample-lib") is not null, host.Dump());
+            Assert.True(manager.Find("market") is not null, host.Dump());
+            Assert.Null(manager.Find("clr-optional"));
+            Assert.DoesNotContain("mod:clr-optional", host.OwnerIds.Values);
+            manager.UnloadAll("done");
+        }
+    }
+#endif
+
+    [Fact]
     public void PatchUpdateKeepsTheOriginalConsumerAndDoesNotRetainCollectibleOwners()
     {
         var market = Sample("Market", true);

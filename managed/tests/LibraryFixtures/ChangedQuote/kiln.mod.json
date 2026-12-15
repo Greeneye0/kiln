@@ -1,0 +1,26 @@
+{
+  "id":"market", "version":"2.4.1", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"ChangedQuote.dll",
+  "libraries":{
+    "format":1, "binding":1,
+    "provides":[
+      {
+        "name":"api.quote", "version":"1.1.0", "kind":"call",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":{"fields":[{"name":"currency","type":"contentId"},{"name":"amount","type":"i64","min":"0"}]},
+        "output":{"type":"i64","min":"0"}, "units":"silverMinor"
+      },
+      {
+        "name":"api.discount", "version":"1.0.0", "kind":"modifier",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"contentId", "output":{"type":"i64","min":"0"}, "units":"goldMinor",
+        "order":"points", "refusal":"stop"
+      },
+      {
+        "name":"api.quoted", "version":"1.0.0", "kind":"notice",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":{"type":"i64","min":"0"}, "units":"goldMinor", "phase":"final", "order":"points"
+      }
+    ]
+  }
+}
