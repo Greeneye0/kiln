@@ -5,7 +5,7 @@ namespace Kiln.Host;
 
 /// <summary>Host-owned, per-image reservations for contributed functions. Only the fixture host
 /// supplies evidence today. No offsets, slots, resolver handles or private names cross the mod API.</summary>
-internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, int capacity)
+internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, int capacity, bool syntheticActions = false)
 {
     internal interface IResolver
     {
@@ -17,7 +17,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
     // A staged capability belongs to this specific request object. Recreating the same descriptor
     // text for a replacement or the next instance does not transfer evidence.
     internal sealed record Request(string Owner, string Version, long Instance, string Fragment, bool Advanced,
-        LibraryFunctionMap.Entry Entry, ImmutableArray<string> Taps)
+        LibraryFunctionMap.Entry Entry, ImmutableArray<string> Taps, LibraryActionShape? Action = null)
     {
         internal string Id => Entry.Id;
         internal string Label => $"{Id} ({Owner} {Version})";
@@ -145,6 +145,10 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
         internal bool Rejected;
     }
 
+    private bool Supported(Proof proof) => proof.Source.Action is { } action
+        ? syntheticActions && action.Accepts(proof)
+        : !syntheticActions && proof.Supported;
+
     private bool Valid(Request request, Proof? proof, long revision)
     {
         if (!request.Advanced || request.Instance <= 0 || string.IsNullOrEmpty(request.Fragment)
@@ -266,7 +270,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
         {
             if (revision != resolver.Revision || !SameImage || current.Closed ||
                 _active.GetValueOrDefault(candidate.Id) != current || _sites[current.Slot].Blocked ||
-                proof is not { Supported: true } || !Valid(candidate, proof, revision)) return false;
+                proof == null || !Supported(proof) || !Valid(candidate, proof, revision)) return false;
             return _sites[current.Slot].Shape.Difference(new(proof)) is null;
         }
     }
@@ -279,7 +283,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
             foreach (var grant in grants)
                 if (grant.Catalog != this || grant.Closed || grant.Committed || _sites[grant.Slot].Blocked
                     || !seen.Add(grant.Request.Id) || _active.ContainsKey(grant.Request.Id)
-                    || !SameImage || !grant.Proof.Supported || !Valid(grant.Request, grant.Proof, resolver.Revision)) return false;
+                    || !SameImage || !Supported(grant.Proof) || !Valid(grant.Request, grant.Proof, resolver.Revision)) return false;
             foreach (var grant in grants)
             {
                 _active.Add(grant.Request.Id, grant);

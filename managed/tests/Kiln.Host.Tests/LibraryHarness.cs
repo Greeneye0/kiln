@@ -43,7 +43,7 @@ public abstract class LibraryHarness : ModsFixture
         Runtime.WorldChanged(LibraryRole.Authority, 1, "world-a");
     }
 
-    internal static ModCandidate Package(string id, string provides = "", string uses = "", bool client = false)
+    internal static ModCandidate Package(string id, string provides = "", string uses = "", bool client = false, bool advanced = false)
     {
         var deps = new JsonObject();
         var members = new JsonObject { ["format"] = 1, ["binding"] = 1 };
@@ -53,6 +53,7 @@ public abstract class LibraryHarness : ModsFixture
             ["entryAssembly"] = "Test.dll", ["gate"] = 1, ["dependencies"] = deps, ["libraries"] = members,
             ["side"] = client ? "client" : "server",
         };
+        if (advanced) manifest["native"] = true;
         void Add(string key, string names, bool give)
         {
             if (names == "") return;
