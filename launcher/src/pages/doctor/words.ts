@@ -35,7 +35,10 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const reason = f.args.reason;
     const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;
     const rText = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : text;
-    return { title: rTitle, text: rText };
+    const kilnOk = reason === "incomplete" && f.args.kilnHealthy === "true" && hasKey(`${base}.kilnHealthyNote`)
+      ? t(`${base}.kilnHealthyNote`, args)
+      : "";
+    return { title: rTitle, text: [kilnOk, rText].filter(Boolean).join(" ") };
   }
   if (f.check === "startup-loader") {
     const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";
@@ -82,4 +85,15 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     ? ""
     : t(`${base}.${backupFile ? "missingBackup" : "changedBackup"}`, args);
   return { title, text: [detail, backup, text, mods].filter(Boolean).join(" ") };
+}
+
+/** An Advice finding's numbered steps in the player's language, falling back to the backend's English steps. */
+export function doctorSteps(t: TFunction, f: DoctorFinding): string[] {
+  const steps = f.fix?.kind === "advice" ? f.fix.steps : [];
+  if (!steps.length) return [];
+  const reason = f.args.reason;
+  const reasonKey = reason ? `doctor.steps.${f.check}.${reason}` : "";
+  if (reasonKey && hasKey(reasonKey)) return t(reasonKey, f.args).split("\n").filter(Boolean);
+  if (hasKey(`doctor.steps.${f.check}`)) return t(`doctor.steps.${f.check}`, f.args).split("\n").filter(Boolean);
+  return steps;
 }

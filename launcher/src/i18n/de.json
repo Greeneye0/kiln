@@ -8421,12 +8421,20 @@
         "incompleteTitle": "Einer nativen Komponente im Spielordner fehlt eine erforderliche Begleit-DLL",
         "incomplete": "{files} fehlen erforderliche Begleit-DLL(s) ({missing}), sodass diese Komponente unvollständig ist. Installiere den vollständigen Download oder entferne die unvollständigen Dateien und behalte Kilns Dateien sowie deine Blaupausen.",
         "unresolvedBinaryTitle": "Eine nicht erkannte Datei nutzt einen Loader- oder Proxy-Dateinamen",
-        "unresolvedBinary": "{files} (Eigentümer: {owner}) nutzt einen bekannten Loader- oder Proxy-Dateinamen, passt aber zu keinem erkannten Loader. Kiln lässt die Datei unverändert, statt sie als Standard-Loader zu behandeln."
+        "unresolvedBinary": "{files} (Eigentümer: {owner}) nutzt einen bekannten Loader- oder Proxy-Dateinamen, passt aber zu keinem erkannten Loader. Kiln lässt die Datei unverändert, statt sie als Standard-Loader zu behandeln.",
+        "kilnHealthyNote": "Kilns eigener Loader (dinput8.dll) ist intakt."
       }
     },
     "steps": {
       "steam-system32": "Schließe das Spiel.\nÖffne in Steam das Steam-Menü und wähle Beenden.\nStarte Steam erneut.\nKlicke im Kiln Launcher auf Spielen.",
-      "kiln-update": "Aktualisiere den Kiln Launcher: Das Update bringt das neuere Kiln, das diese Mods brauchen."
+      "kiln-update": "Aktualisiere den Kiln Launcher: Das Update bringt das neuere Kiln, das diese Mods brauchen.",
+      "mixed-components": {
+        "mixedReplacement": "Repariere Kiln auf der Runtime-Seite, um Kilns eigene dinput8.dll wiederherzustellen (Kiln lässt deine Blaupausen und Dateien anderer Installer unverändert).\nDie Reparatur allein bestätigt nicht, dass ein Editor über Chaining funktioniert. Entferne die widersprüchlichen Editor-Dateien nach dessen Deinstallationsschritten oder nutze einen separaten Kiln/EMF-Download ohne ersetzende dinput8.dll.",
+        "unverifiedChaining": "Kilns eigene dinput8.dll ist wiederhergestellt und intakt; nur die verschobene gekettete DLL und ihr gekoppelter Proxy bleiben unbestätigt.\nEntferne die widersprüchlichen Editor-Dateien nach dessen Deinstallationsschritten (behalte Kilns Dateien und deine Blaupausen) oder wechsle zu einem separaten Kiln/EMF-Download ohne ersetzende dinput8.dll.",
+        "caseCollision": "Verschiebe oder entferne bei geschlossenem Spiel die zusätzliche Kopie unter {files}, sodass nur eine Datei diesen Slot belegt.\nFalls Kilns dinput8.dll ersetzt wurde, führe danach auf der Runtime-Seite Reparieren aus.",
+        "incomplete": "Installiere das vollständige Paket für dein Setup oder entferne die unvollständigen Dateien (behalte Kilns Dateien und deine Blaupausen).",
+        "unresolvedBinary": "Kiln hat {files} unverändert gelassen, weil die Bytes zu keinem erkannten Loader passen.\nPrüfe vor dem Entfernen oder Ersetzen, welcher Installer die Datei abgelegt hat."
+      }
     },
     "change": {
       "move": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",

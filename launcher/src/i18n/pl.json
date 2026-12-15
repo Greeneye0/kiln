@@ -10243,12 +10243,20 @@
         "incompleteTitle": "Natywnemu składnikowi w folderze gry brakuje wymaganej towarzyszącej biblioteki DLL",
         "incomplete": "Składnikowi {files} brakuje wymaganych towarzyszących plików DLL ({missing}), przez co jest niekompletny. Zainstaluj kompletne pobranie lub usuń niekompletne pliki, zachowując pliki Kilna i swoje schematy.",
         "unresolvedBinaryTitle": "Nierozpoznany plik używa nazwy loadera lub proxy",
-        "unresolvedBinary": "{files} (właściciel: {owner}) używa znanej nazwy loadera lub proxy, ale nie pasuje do żadnego rozpoznanego loadera. Kiln pozostawia plik bez zmian zamiast traktować go jak standardowy loader."
+        "unresolvedBinary": "{files} (właściciel: {owner}) używa znanej nazwy loadera lub proxy, ale nie pasuje do żadnego rozpoznanego loadera. Kiln pozostawia plik bez zmian zamiast traktować go jak standardowy loader.",
+        "kilnHealthyNote": "Własny loader Kiln (dinput8.dll) jest sprawny."
       }
     },
     "steps": {
       "steam-system32": "Zamknij grę.\nW Steam otwórz menu Steam i wybierz Wyjdź.\nUruchom Steam ponownie.\nKliknij Graj w Kiln Launcher.",
-      "kiln-update": "Zaktualizuj Kiln Launcher: aktualizacja przynosi nowszy Kiln, którego potrzebują te mody."
+      "kiln-update": "Zaktualizuj Kiln Launcher: aktualizacja przynosi nowszy Kiln, którego potrzebują te mody.",
+      "mixed-components": {
+        "mixedReplacement": "Napraw Kiln na stronie Runtime, aby przywrócić własny plik dinput8.dll Kiln (Kiln pozostawia Twoje projekty i pliki innych instalatorów bez zmian).\nSama naprawa nie potwierdza działania edytora przez łańcuchowanie. Usuń kolidujące pliki edytora zgodnie z jego instrukcją odinstalowania albo użyj osobnego pobrania dla Kiln/EMF bez zamiennego dinput8.dll.",
+        "unverifiedChaining": "Własny dinput8.dll Kiln został przywrócony i jest sprawny; niezweryfikowane pozostają jedynie przeniesiona łańcuchowana biblioteka DLL i jej powiązane proxy.\nUsuń kolidujące pliki edytora zgodnie z jego instrukcją odinstalowania (zachowując pliki Kiln i swoje projekty) albo przełącz się na osobne pobranie Kiln/EMF bez zamiennego dinput8.dll.",
+        "caseCollision": "Przy zamkniętej grze przenieś lub usuń dodatkową kopię spośród {files}, aby w tym slocie pozostał jeden plik.\nJeśli dinput8.dll Kiln został zastąpiony, uruchom następnie Napraw na stronie Runtime.",
+        "incomplete": "Zainstaluj kompletny pakiet pasujący do Twojej konfiguracji albo usuń pliki niekompletnego komponentu (zachowując pliki Kiln i swoje projekty).",
+        "unresolvedBinary": "Kiln pozostawił {files} bez zmian, ponieważ jego zawartość nie pasuje do żadnego rozpoznanego loadera.\nSprawdź przed usunięciem lub podmianą, który instalator go umieścił."
+      }
     },
     "change": {
       "move": "Przenosi {file} do kopii zapasowych Kiln Doctor.",

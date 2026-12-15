@@ -1892,10 +1892,18 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                 .map(|c| c.filename.as_str())
                 .collect();
             if !paired.is_empty() {
-                warnings.push(format!(
-                    "Kiln restored its own dinput8.dll and moved the replaced {proxy_name}, while {} stayed in the game folder. Repairing Kiln restores Kiln's loader, but repair alone does not establish that an editor works through chaining.",
-                    paired.join(", ")
-                ));
+                let msg = if old.is_some() {
+                    format!(
+                        "Kiln restored its own dinput8.dll and moved the replaced {proxy_name}, while {} stayed in the game folder. Repairing Kiln restores Kiln's loader, but repair alone does not establish that an editor works through chaining.",
+                        paired.join(", ")
+                    )
+                } else {
+                    format!(
+                        "Kiln installed its own dinput8.dll and moved the replaced {proxy_name}, while {} stayed in the game folder. Installing Kiln puts Kiln's loader in place, but installing Kiln alone does not establish that an editor works through chaining.",
+                        paired.join(", ")
+                    )
+                };
+                warnings.push(msg);
             }
         }
         // every other loader under its own proxy name is left in place, said once
