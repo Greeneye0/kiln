@@ -2942,7 +2942,7 @@
             "ui/dl.xform_flag",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:873"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:876"
         }
       ],
       "api": [
@@ -2951,7 +2951,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
         "native/core/src/services/ui_native_playerbars.cpp:372",
-        "native/core/src/services/ui_playerbar_edits_core.h:575",
+        "native/core/src/services/ui_playerbar_edits_core.h:578",
         "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
       ],
       "confidence": "guess",
@@ -2993,7 +2993,7 @@
           "via": [
             "ui/VitalPanelCall"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:650"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:653"
         }
       ],
       "api": [

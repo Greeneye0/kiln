@@ -667,7 +667,7 @@ bool load_edit_layout(bool bars, pparts::Layout* out, std::string* why) {
     for (const Row& r : rows)
         if ((!r.bars_only || bars) && !sig_constant(r.name, r.to))
             return *why = std::string("sigdb constant ") + r.name + " did not resolve", false;
-    if (bars ? !pparts::fits_scale(l) : !(l.scope_node > 0 && l.scope_node < 0x1000))
+    if (bars ? !pparts::fits_scale(l) : !pbe::fits_panel_layout(l))
         return *why = "the scope, node and drawing context layout (ui/scope.*, ui/node.*, ui/ctx.*, ui/xform.*, ui/dl.*) does not fit", false;
     *out = l;
     return true;

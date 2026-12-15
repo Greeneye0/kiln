@@ -387,6 +387,9 @@ struct BarCall {
 
 // ---- the engine ----
 
+// The panel tint alone needs only the scope's node pointer inside the scope (the same bound fits_move uses).
+inline bool fits_panel_layout(const parts::Layout& l) { return l.scope_node > 0 && l.scope_node + 8 <= 0x1000; }
+
 class Engine {
 public:
     using PushFn = bool (*)(uintptr_t layer, const float* xform);  // true: the game's push ran
@@ -403,7 +406,7 @@ public:
     bool configure(const parts::Layout& l, const Mem& mem, PushFn push, PopFn pop, bool bars, bool panel) {
         on_.store(false, std::memory_order_relaxed);
         if (!mem || (!bars && !panel)) return false;
-        if (bars ? (!push || !pop || !parts::fits_scale(l)) : !(l.scope_node > 0 && l.scope_node < 0x1000)) return false;
+        if (bars ? (!push || !pop || !parts::fits_scale(l)) : !fits_panel_layout(l)) return false;
         l_ = l;
         mem_ = mem;
         push_ = push;

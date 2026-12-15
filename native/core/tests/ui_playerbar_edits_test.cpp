@@ -1433,9 +1433,14 @@ static void configure_tests() {
     // the panel alone needs only the scope's node, no transform functions
     pt::Layout scope_only;
     scope_only.scope_node = 8;
+    CHECK(pe::fits_panel_layout(scope_only));
     CHECK(e.configure(scope_only, mem(), nullptr, nullptr, false, true) && e.on() && e.panel_on() && !e.bars_on() && !e.push_on());
+    scope_only.scope_node = 0xFF8;
+    CHECK(pe::fits_panel_layout(scope_only) && e.configure(scope_only, mem(), nullptr, nullptr, false, true) && e.on());
+    scope_only.scope_node = 0xFF9;
+    CHECK(!pe::fits_panel_layout(scope_only) && !e.configure(scope_only, mem(), nullptr, nullptr, false, true) && !e.on());
     scope_only.scope_node = 0;
-    CHECK(!e.configure(scope_only, mem(), nullptr, nullptr, false, true) && !e.on());
+    CHECK(!pe::fits_panel_layout(scope_only) && !e.configure(scope_only, mem(), nullptr, nullptr, false, true) && !e.on());
     // the scope names are the game's
     CHECK(pe::kVitalBarsHash == pt::fnv1a64("vitalBars") && pe::kStatusListHash == pt::fnv1a64("buffDebuffParent") &&
           pe::kFoodColumnHash == pt::fnv1a64("foodIconParent"));
