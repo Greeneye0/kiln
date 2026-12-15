@@ -16,7 +16,8 @@ internal sealed class FakeHost : IHostServices, IKilnBackend
     /// runs the mods (IsTickThread) where this is false (ServerWorldLinks).</summary>
     public Func<bool>? ServerWorldThread;
     public bool OnServerWorldThread => ServerWorldThread?.Invoke() ?? IsTickThread;
-    public bool HasFeature(string name) => name != "no.such.feature";
+    public Func<string, bool>? Feature;
+    public bool HasFeature(string name) => Feature?.Invoke(name) ?? name != "no.such.feature";
     public void Log(ulong owner, LogLevel level, string text) => Log(level, text);
     public readonly Dictionary<string, nint> Services = [];
     public int ServiceLookups;

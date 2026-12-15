@@ -232,7 +232,9 @@ public sealed partial class KilnHarness
     {
         Lifecycle.Phase = ServerPhase.Booting;
         ServiceTick.StartEarlyServices();  // as Kiln.Host: rows a mod reads in OnLoad are decided before it does
+        if (_options.CommunityLibraries) _mods.PreparePackageFiles();
         _mods.LoadAll();
+        if (_options.CommunityLibraries && _options.Side == HarnessSide.HostingClient) _mods.StartHosting();
         Lifecycle.ModsLoaded = true;
         var all = Mods.All;
         _mods.PostEvent(new ModsLoadedEvent(all.Where(e => e.IsLoaded).ToArray(), all.Where(e => !e.IsLoaded).ToArray()));
@@ -256,6 +258,7 @@ public sealed partial class KilnHarness
     {
         _stopping = true;
         Lifecycle.Phase = ServerPhase.Stopping;
+        CloseLibraryWorld();
         var count = _mods.Mods.Count;
         _mods.PostEvent(new ServerStoppingEvent(step, reason));
         TasksSessionStopping();  // the world's STOPPING: queued hops end cancelled, never carried on

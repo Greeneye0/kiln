@@ -312,6 +312,14 @@ pub struct ManagedMod {
     pub clients: Option<Clients>,
     #[serde(default)]
     pub faults: Option<u32>,
+    #[serde(default, deserialize_with = "crate::library_state::optional", skip_serializing_if = "Option::is_none")]
+    library: Option<crate::library_state::LibraryReport>,
+}
+
+impl ManagedMod {
+    pub fn library_report(&self) -> Option<&crate::library_state::LibraryReport> {
+        self.library.as_ref().filter(|r| r.owner == self.id && Some(&r.version) == self.version.as_ref())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

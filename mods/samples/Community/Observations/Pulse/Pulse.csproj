@@ -1,0 +1,14 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>pulse</KilnModId>
+    <Version>1.0.0</Version>
+    <KilnAdvanced>true</KilnAdvanced>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries/observation/pulse.json</KilnManifestSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <KilnLibraryReference Include="../contracts/pioneer.contract.json" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

@@ -1,0 +1,12 @@
+{
+  "registrySchema": 1,
+  "entries": [
+    {
+      "id": "api.leave", "displayName": "Leaving",
+      "side": "server", "thread": "serverTick", "stability": "advanced",
+      "symbol": "pioneer/leave", "capability": "sig/pioneer/leave",
+      "callingConvention": "win64", "modes": ["observe"],
+      "params": [{"name": "destination", "type": "u32", "reg": "rcx"}], "returns": "void"
+    }
+  ]
+}

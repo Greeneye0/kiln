@@ -1,0 +1,12 @@
+{
+  "registrySchema": 1,
+  "entries": [
+    {
+      "id": "api.depart", "displayName": "Departure",
+      "side": "server", "thread": "serverTick", "stability": "advanced",
+      "symbol": "voyager/depart", "capability": "sig/voyager/depart",
+      "callingConvention": "win64", "modes": ["observe"],
+      "params": [{"name": "destination", "type": "u32", "reg": "rcx"}], "returns": "void"
+    }
+  ]
+}

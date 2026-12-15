@@ -1,0 +1,14 @@
+{
+  "id":"compass", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"Compass.dll", "side":"client",
+  "libraries":{
+    "format":1,"binding":1,
+    "provides":[
+      {
+        "name":"api.heading", "version":"1.0", "kind":"call",
+        "role":"client", "thread":"clientTick", "scope":"world", "effect":"query",
+        "input":"u32", "output":"u32", "units":"degrees"
+      }
+    ]
+  }
+}

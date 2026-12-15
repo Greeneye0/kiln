@@ -132,6 +132,41 @@ public sealed partial class KilnHarness
         return Admit(id, dir);
     }
 
+    /// <summary>Copy a packed community library or consumer into the harness. Uses the same
+    /// snapshot validation, dependency resolver, activation and reload path as the host.
+    /// The original file stays untouched. Set <see cref="KilnHarnessOptions.CommunityLibraries"/> first.</summary>
+    /// <param name="path">Path of the .kiln file, outside the harness's mod directory.</param>
+    /// <returns>A handle to the copy. Before startup, the first step checks its dependencies.</returns>
+    /// <exception cref="ModLoadException">The running host refused the package. For a missing dependency,
+    /// use <see cref="Mod(string)"/> to follow the failed handle while you supply its provider.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    public ModHandle LoadLibraryPackage(string path)
+    {
+        ThrowIfDisposed();
+        if (!_options.CommunityLibraries) throw new InvalidOperationException("Enable CommunityLibraries on the harness first.");
+        if (!ModPackage.IsPackage(path)) throw new ArgumentException("Expected a .kiln package.", nameof(path));
+        // Inspect the exact copy the loader will consume. A changing build output can never
+        // substitute another package between validating its manifest and naming the handle.
+        var temporary = Path.Combine(KilnDirectory, $"import-{Guid.NewGuid():N}.kiln");
+        File.Copy(path, temporary);
+        try
+        {
+            var candidate = ModCandidate.Read(temporary);
+            if (candidate.Manifest?.Libraries is null || candidate.LibraryImage is null)
+                throw new InvalidDataException(candidate.Error ?? "Expected a compiled library manifest.");
+            var id = candidate.Id;
+            var target = Path.Combine(ModsDirectory, id + ".kiln");
+            lock (_handles)
+            {
+                if (_handles.ContainsKey(id) || Directory.Exists(Path.Combine(ModsDirectory, id)) || File.Exists(target))
+                    throw new InvalidOperationException($"The harness already has a mod {id}.");
+                File.Move(temporary, target);
+            }
+            return Admit(id, target);
+        }
+        finally { File.Delete(temporary); }
+    }
+
     /// <summary>The handle of a mod this harness was given (by id).</summary>
     /// <param name="id">The mod's id (its manifest's).</param>
     /// <returns>The handle.</returns>
@@ -141,18 +176,30 @@ public sealed partial class KilnHarness
         lock (_handles) return _handles.TryGetValue(id, out var h) ? h : throw new KeyNotFoundException($"the harness has no mod {id}");
     }
 
+    // A handle follows a package through reloads in its own harness only.
+    // Check before scheduling any work or resolving an id in this harness.
+    private string RequireModId(ModHandle mod)
+    {
+        ArgumentNullException.ThrowIfNull(mod);
+        if (!mod.BelongsTo(this)) throw new ArgumentException("The mod belongs to another harness.", nameof(mod));
+        return mod.Id;
+    }
+
     /// <summary>
-    /// Unloads <paramref name="mod"/>, and first every mod that depends on it (reverse order), as the control command
-    /// <c>unload</c> does. With <paramref name="checkCollected"/> (default) the call then makes sure the load contexts of
-    /// everything unloaded are gone, and throws <see cref="ModLeakException"/> naming the mod when one is still alive.
+    /// Unloads <paramref name="mod"/> as the control command <c>unload</c> does. For community libraries, unload
+    /// required consumers first. Optional consumers can remain loaded with their bindings detached. A legacy
+    /// unload removes dependents first in reverse order. With <paramref name="checkCollected"/> (default) the call
+    /// checks that every unloaded context was collected and throws <see cref="ModLeakException"/> naming any
+    /// that remain alive.
     /// </summary>
     /// <param name="mod">The mod to unload.</param>
     /// <param name="checkCollected">True (the default): check that its load contexts are collected.</param>
+    /// <exception cref="ArgumentException">The handle belongs to another harness.</exception>
+    /// <exception cref="InvalidOperationException">The mod is unavailable or a loaded library consumer requires it.</exception>
     /// <exception cref="ModLeakException">A load context is still alive after the unload (the mod, or something it handed out, holds on).</exception>
     public void Unload(ModHandle mod, bool checkCollected = true)
     {
-        ArgumentNullException.ThrowIfNull(mod);
-        var id = mod.Id;
+        var id = RequireModId(mod);
         Call(() =>
         {
             var r = UnloadCore(id);
@@ -162,19 +209,19 @@ public sealed partial class KilnHarness
     }
 
     /// <summary>
-    /// Reloads <paramref name="mod"/> from its folder with its dependents (they unload first and load again after it), as
-    /// the control command <c>reload</c> does; <see cref="ModReloadedEvent"/> follows. With
+    /// Reloads <paramref name="mod"/> from the harness's folder or archive with its dependents (they unload first
+    /// and load again after it), as the control command <c>reload</c> does. <see cref="ModReloadedEvent"/> follows. With
     /// <paramref name="checkCollected"/> (default) the old instances' load contexts must be gone afterwards, else
     /// <see cref="ModLeakException"/>. Returns the same handle, which now reads the new instance.
     /// </summary>
     /// <param name="mod">The mod to reload.</param>
     /// <param name="checkCollected">True (the default): check that the old instances' load contexts are collected.</param>
     /// <returns>The same handle.</returns>
+    /// <exception cref="ArgumentException">The handle belongs to another harness.</exception>
     /// <exception cref="ModLoadException">The mod or a dependent did not load again.</exception>
     public ModHandle Reload(ModHandle mod, bool checkCollected = true)
     {
-        ArgumentNullException.ThrowIfNull(mod);
-        var id = mod.Id;
+        var id = RequireModId(mod);
         Call(() =>
         {
             var r = ReloadCore(id);
@@ -251,7 +298,18 @@ public sealed partial class KilnHarness
         return $"{reason} ({string.Join(" ", why)})";
     }
 
-    internal ModEntry? EntryOf(string id) => ((IModsBackend)_mods).Get(id);
+    internal ModEntry? EntryOf(string id)
+    {
+        var backend = (IModsBackend)_mods;
+        if (backend.Get(id) is { } entry) return entry;
+        // Failed preflight deliberately withholds the manifest from resolution.
+        // Keep the refusal visible on this exact staged file, even when Kiln
+        // can only record it under a folder key. Never grant a load by path.
+        lock (_handles)
+            return _handles.TryGetValue(id, out var handle)
+                ? backend.All.FirstOrDefault(e => e.State == ModState.Failed && e.Directory == handle.Folder)
+                : null;
+    }
 
     internal LoadedMod LiveOf(string id) =>
         _mods.Find(id) ?? throw new InvalidOperationException($"mod {id} is not running ({EntryOf(id)?.State.ToString().ToLowerInvariant() ?? "waiting for the first step"})");

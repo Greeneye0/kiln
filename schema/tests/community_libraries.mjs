@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+// Offline editor checks. The token readers also enforce duplicate keys, SemVer and direct grants.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import Ajv2020 from "../../launcher/node_modules/ajv/dist/2020.js";
+
+const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8");
+const fixture = name => read("fixtures/libraries/" + name + ".json");
+const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
+const validate = ajv.compile(JSON.parse(read("kiln.mod.schema.json")));
+for (const name of ["market", "shop", "loyalty", "travel", "voyager", "observation/watcher", "legacy",
+                    "blocks/wick", "blocks/camp-lights", "data/mint-shop"]) {
+  assert(validate(JSON.parse(fixture(name))), name + JSON.stringify(validate.errors));
+}
+for (const row of JSON.parse(fixture("contract-cases")).cases) {
+  // Duplicate tokens, exact integer bounds and uniqueness by individual field are parser checks.
+  if (row.parserOnly) continue;
+  const input = JSON.parse(fixture("market").replaceAll(row.replace, row.with));
+  assert.equal(validate(input), row.accept, JSON.stringify(row) + JSON.stringify(validate.errors));
+}
+for (const observations of [{}, [], {"api.last": "depart"}, {"last": "voyager:api.depart"}, {"api.last": 1}]) {
+  const watcher = JSON.parse(fixture("observation/watcher"));
+  watcher.libraries.observations = observations;
+  assert.equal(validate(watcher), false, JSON.stringify(observations));
+}
+console.log("Library editor schema accepts the reference packages and rejects malformed contract shapes.");
+
+ajv.addSchema(JSON.parse(read("registry-function.schema.json")));
+const functions = ajv.compile(JSON.parse(read("library-functions.schema.json")));
+const valid = JSON.parse(fixture("observation/gameFunctions"));
+assert(functions(valid), JSON.stringify(functions.errors));
+for (const invalid of [
+  { stableId: 1 }, { order: {} }, { trusted: true }, { stability: "internal" },
+  { side: "both" }, { modes: ["observe", "cancel"] }, { taps: [] }, { thread: "any" },
+  { address: 4 }, { returns: "opaquePtr" }, { displayName: "line\nbreak" },
+  { params: [{ name: "destination", type: "u32", reg: "rdx" }] },
+]) {
+  assert.equal(functions({ ...valid, entries: [{ ...valid.entries[0], ...invalid }] }), false, JSON.stringify(invalid));
+}
+console.log("Private observation mapping follows the restricted registry schema.");
+
+ajv.addSchema(JSON.parse(read("common.schema.json")));
+const state = ajv.compile(JSON.parse(read("state-mods.schema.json")));
+for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency", "unmatched", "recursion", "repacked"]) {
+  const sample = JSON.parse(fixture("state/" + name));
+  assert(state(sample), name + JSON.stringify(state.errors));
+  if (name === "recursion") {
+    const guard = sample.mods[0].library.members.find(m => m.id === "market:api.quote").lastCallRefusal;
+    const path = [...guard.path];
+    guard.path[0] = "/private/path";
+    assert(!state(sample));
+    guard.path = Array(17).fill("market:api.quote");
+    assert(!state(sample));
+    guard.path = path;
+  }
+  if (name === "unmatched") {
+    const discount = sample.mods.find(m => m.id === "market").library.members.find(m => m.id === "market:api.discount");
+    const row = discount.order[0];
+    assert.equal(row.unmatchedAfter, 1);
+    for (const bad of [-1, 9, "1", 0.5]) {
+      discount.order[0] = { ...row, unmatchedAfter: bad };
+      assert.equal(state(sample), false);
+    }
+    discount.order[0] = row;
+  }
+  const member = sample.mods[0].library.members[0];
+  const report = sample.mods[0].library;
+  for (const invalid of [
+    { format: 2 }, { owner: "bad/path" }, { fn: "0x1234" }, { members: Array(65).fill(member) },
+    { members: [{ ...member, payload: {} }] }, { members: [{ ...member, chain: [] }] },
+    { members: [{ ...member, chain: Array(17).fill("shop") }] },
+    { members: [{ ...member, chain: ["shop", "market", "../private"] }] },
+    { members: [{ ...member, scope: "process" }] }, { members: [{ ...member, status: "OK" }] },
+    { members: [{ ...member, id: "api.unqualified" }] }, { members: [{ ...member, calls: -1 }] },
+  ]) {
+    sample.mods[0].library = { ...report, ...invalid };
+    assert.equal(state(sample), false, name + " accepted invalid " + Object.keys(invalid).join());
+  }
+  delete sample.mods[0].library;
+  assert(state(sample), "existing mods.json must stay valid");
+}
+console.log("Host diagnostics carry only revision 1 members with bounded public fields.");
+
+for (const [name, changes] of [["market", "changes"], ["mint", "mint-changes"]]) {
+  const data = fixture("data/" + name);
+  assert(validate(JSON.parse(data)), JSON.stringify(validate.errors));
+  for (const change of JSON.parse(fixture("data/" + changes))) {
+    const proposed = data.replaceAll(change.replace, change.with);
+    assert.notEqual(data, proposed);
+    if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), change.accept, JSON.stringify(change));
+  }
+}
+console.log("Applied scalar input requirements validated against the shared vectors.");
+
+for (const name of ["orchard", "stall", "signs"]) {
+  assert(validate(JSON.parse(fixture("peers/" + name))), name + JSON.stringify(validate.errors));
+}
+for (const change of JSON.parse(fixture("peers/changes"))) {
+  const input = fixture("peers/" + change.name);
+  const proposed = input.replaceAll(change.replace, change.with);
+  assert.notEqual(input, proposed);
+  if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), false, JSON.stringify(change));
+}
+console.log("Companion package declarations and local client requirements follow the peer vectors.");

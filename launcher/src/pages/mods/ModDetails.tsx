@@ -10,6 +10,7 @@ import { UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, toast } from "../../ui";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
 import type { FolderOffer } from "./openFolder";
+import { IntegrationDetails } from "./IntegrationDetails";
 
 /** The panel's own actions for the mod, as the row's switch and More menu have them: absent when the row cannot do it. */
 export interface ModDetailsActions {
@@ -22,6 +23,7 @@ export const MOD_DETAILS_ID = "k-mod-details";
 
 export interface ModDetailsProps {
   row: ModRow;
+  rows?: readonly ModRow[];
   updateStatus: ModUpdateStatus | undefined;
   nexusEnabled: boolean;
   actions?: ModDetailsActions;
@@ -41,6 +43,7 @@ function sideLabel(t: ReturnType<typeof useT>, side: string | null): string | nu
 
 export function ModDetails({
   row,
+  rows,
   updateStatus,
   nexusEnabled,
   actions,
@@ -146,6 +149,59 @@ export function ModDetails({
         <p className="k-mod-detail-empty" data-testid="mod-details-empty">
           {info.found ? t("mods.details.foundEmpty") : t("mods.details.noDescription")}
         </p>
+      )}
+
+      {row.lastLibrary && (
+        <section className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-snapshot">
+          <h4>{t("mods.details.libraryStart", { side: row.lastLibrary.side, build: row.lastLibrary.build })}</h4>
+          <div className="k-mod-detail-notes">
+            {row.lastLibrary.members.map(member => (
+              <div key={member.id} className="k-mod-detail-entry">
+                <div className="k-mod-detail-entry-head">
+                  <strong>{member.chain.join(" → ")}</strong>
+                  <span className="k-mod-detail-entry-date">{member.kind} · {member.stage}</span>
+                </div>
+                <p>{member.summary}</p>
+                <small>{t("mods.details.libraryCounts", { calls: member.calls, refusals: member.refusals,
+                  result: member.lastResult ?? t("mods.details.libraryNeverCalled") })}</small>
+                {member.lastCallRefusal && (
+                  <p>
+                    <strong>{t("mods.details.libraryRefusal", {
+                      reason: member.lastCallRefusal.reason, caller: member.lastCallRefusal.caller,
+                    })}</strong>
+                    {member.lastCallRefusal.omitted > 0 && (
+                      <> · {t("mods.details.libraryEarlier", { count: member.lastCallRefusal.omitted })}</>
+                    )}
+                    <br />{member.lastCallRefusal.path.join(" → ")}
+                    <br />{member.lastCallRefusal.reason === "Reentrant"
+                      ? t("mods.details.libraryReentryAdvice") : t("mods.details.libraryDepthAdvice")}
+                  </p>
+                )}
+                {member.order.length > 0 && (
+                  <ol>
+                    {member.order.map(link => (
+                      <li key={link.position} value={link.position}>
+                        <strong>{link.owner} {link.version}</strong> · {[
+                          t("mods.details.libraryPriority", { value: link.priority }),
+                          link.before.length ? t("mods.details.libraryBefore", { owners: link.before.join(", ") }) : null,
+                          link.after.length ? t("mods.details.libraryAfter", { owners: link.after.join(", ") }) : null,
+                          link.unmatchedBefore ? t("mods.details.libraryUnmatchedBefore", { count: link.unmatchedBefore }) : null,
+                          link.unmatchedAfter ? t("mods.details.libraryUnmatchedAfter", { count: link.unmatchedAfter }) : null,
+                          link.status,
+                        ].filter(Boolean).join(" · ")}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {member.truncated && <small>{t("mods.details.libraryTruncated")}</small>}
+              </div>
+            ))}
+            {row.lastLibrary.truncated && <small>{t("mods.details.libraryTruncated")}</small>}
+          </div>
+        </section>
+      )}
+      {info.declarations.length > 0 && (
+        <IntegrationDetails row={row} rows={rows} declarations={info.declarations} />
       )}
 
       {(info.homepage || info.releases) && (

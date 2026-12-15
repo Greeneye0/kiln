@@ -4,6 +4,7 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <DefineConstants Condition="'$(KilnPeerTests)' == 'true'">$(DefineConstants);KILN_PEER_FIXTURE</DefineConstants>
     <OutputType>Exe</OutputType>
     <!-- SteamMessagesTests: a fake kiln.net table ([UnmanagedCallersOnly] functions, its layout) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

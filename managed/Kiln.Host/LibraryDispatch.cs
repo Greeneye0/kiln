@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: MIT
+using System.Diagnostics;
+
+namespace Kiln.Host;
+
+internal sealed partial class LibraryRuntime
+{
+    internal abstract class Member(Participant provider, LibraryMember declaration)
+    {
+        internal readonly Participant Provider = provider;
+        internal readonly LibraryMember Declaration = declaration;
+        internal readonly LibraryRole Role = declaration.Role == "authority" ? LibraryRole.Authority : LibraryRole.Client;
+        internal readonly bool Query = declaration.Effect == "query";
+        internal readonly bool Modifier = declaration.Kind == "modifier";
+        internal readonly bool Decision = declaration.Kind == "decision";
+        internal readonly bool Notice = declaration.Kind == "notice";
+        internal LibrarySiteCatalog.Grant? Grant;
+        internal Observation? Source;
+        internal NumberBinding? Number;
+        internal readonly HashSet<Right> Rights = [];
+        internal readonly List<Link> Links = [];
+        internal Link[] Chain = [];
+        internal bool Cycle;
+        // Later refusals update LastStatus. Keep the original reason until replacement.
+        internal LibraryStatus? Failure;
+        internal bool Faulted => Failure.HasValue;
+        internal int Inside;
+        internal long Calls, Elapsed, Refusals;
+        internal string? LastCaller;
+        internal LibraryStatus LastStatus = LibraryStatus.Pending;
+        internal LibraryCallRefusal? LastCallRefusal;
+        internal abstract void Release();
+
+        internal void Reorder()
+        {
+            Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
+            Provider.Runtime.Changed();
+        }
+    }
+
+    internal sealed class Member<T, R> : Member
+    {
+        internal Func<T, LibraryAnswer<R>>? Call;
+        internal Func<T, int, LibraryAnswer<R>>? NumberCall;
+        internal readonly Func<T, bool> ValidInput;
+        internal readonly Func<R, bool>? ValidValue;
+        internal readonly bool DefaultAllow, FaultAllow;
+
+        internal Member(Participant owner, LibraryMember declaration, Delegate? implementation) : base(owner, declaration)
+        {
+            var shape = declaration.Definition;
+            ValidInput = LibraryProjection.Compile<T>(shape.GetProperty("input"));
+            if (Decision || Notice || declaration.Kind == "function")
+            {
+                if (typeof(R) != typeof(bool)) throw new InvalidDataException("ContractMismatch: invalid rule result.");
+                if (Decision)
+                {
+                    DefaultAllow = shape.GetProperty("default").GetString() == "allow";
+                    FaultAllow = shape.GetProperty("fault").GetString() == "allow";
+                }
+            }
+            else
+            {
+                ValidValue = LibraryProjection.Compile<R>(shape.GetProperty("output"));
+                if (owner.Declarations.Numbers.ContainsKey(declaration.Id))
+                    NumberCall = implementation as Func<T, int, LibraryAnswer<R>> ??
+                        throw new InvalidDataException("ContractMismatch: use ProvideFromNumber with this declared field.");
+                else if (!Modifier) Call = implementation as Func<T, LibraryAnswer<R>> ??
+                    throw new InvalidDataException("ContractMismatch: invalid call handler type.");
+            }
+        }
+
+        internal override void Release() { Call = null; NumberCall = null; Number = null; Source = null; Chain = []; Links.Clear(); }
+    }
+
+    internal abstract class Right
+    {
+        internal readonly Participant User;
+        internal readonly Member Target;
+        internal readonly bool AllowsPost;
+        internal bool Removed;
+
+        protected Right(Participant user, Member target, bool allowsPost = true)
+        {
+            User = user;
+            Target = target;
+            AllowsPost = allowsPost;
+            user.Rights.Add(this);
+            target.Rights.Add(this);
+        }
+
+        internal virtual void Detach()
+        {
+            if (Removed) return;
+            Removed = true;
+            User.Rights.Remove(this);
+            Target.Rights.Remove(this);
+            // Whole-owner retirement discards the entire participant path in one pass.
+            if (!User.Closing && !Target.Provider.Closing) User.Runtime.CancelCaptures(this);
+        }
+
+        internal LibraryStatus Availability => Removed || User.Closing || Target.Provider.Closing
+            ? LibraryStatus.StaleGeneration : Target.Faulted ? LibraryStatus.Unavailable
+            : !User.Ready || !Target.Provider.Ready ? LibraryStatus.Pending
+            : Target.Source?.Effective ?? Target.Number?.Effective ?? LibraryStatus.Success;
+        public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
+    }
+
+    private sealed class Invocation<T, R>(Participant owner, Member<T, R> member, bool allowsPost = true)
+        : Right(owner, member, allowsPost), ILibraryInvocation<T, R>
+    {
+        public LibraryResult<R> Run(LibraryWorld world, T input, R initial, ILibraryProduct? product = null) =>
+            User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial, product);
+    }
+
+    internal readonly record struct ListenerRemoval(long Generation, long Serial, bool Failed);
+
+    internal sealed class Link(Participant user, Member target, Delegate handler, PointOrder order, long serial)
+        : Right(user, target), ILibraryRegistration
+    {
+        internal readonly PointOrder Order = order;
+        internal readonly long Serial = serial;
+        internal Delegate? Handler = handler;
+        internal LibraryStatus Failure;
+        internal long Calls;
+
+        public override LibraryStatus Status
+        {
+            get { lock (User.Runtime._gate) return Removed || Handler is not null ? Availability : Failure; }
+        }
+
+        public void Dispose()
+        {
+            lock (User.Runtime._gate)
+            {
+                if (Removed) return;
+                var failed = Handler == null;
+                Detach();
+                if (!Target.Links.Any(link => link.User == User))
+                    (User.LastRemoval ??= new(StringComparer.Ordinal))[Target.Declaration.Id] =
+                        new(Target.Provider.Generation, Serial, failed);
+            }
+        }
+
+        internal void Disable(LibraryStatus failed)
+        {
+            // A failed voter stays in the chain with its declared failure policy.
+            Handler = null;
+            Failure = failed;
+            // An admitted listener can finish after Dispose. Its fault must not
+            // overwrite the state of a replacement, even in the same generation.
+            var id = Target.Declaration.Id;
+            if (Removed && User.LastRemoval is { } rows && rows.TryGetValue(id, out var prior) && prior.Serial == Serial)
+                rows[id] = prior with { Failed = true };
+        }
+
+        internal override void Detach()
+        {
+            if (Removed) return;
+            base.Detach();
+            Handler = null;
+            Target.Links.Remove(this);
+            Target.Reorder();
+        }
+    }
+
+    // Finishing an admitted callback is distinct from starting a child call or
+    // reaching another subscriber. Check the whole synchronous path under the
+    // same gate as Detach. A popped subscriber no longer affects its siblings.
+    private static LibraryStatus CheckCallPath(Member? next = null)
+    {
+        if (t_frame.Depth == 0) return LibraryStatus.Success;
+        for (var i = t_count; i > 0; --i)
+        {
+            ref readonly var frame = ref (i == t_count ? ref t_frame : ref t_stack![i]);
+            if (frame.Admission is { } via && (via.Removed || !via.User.Ready || !via.Target.Provider.Ready))
+                return LibraryStatus.StaleGeneration;
+            if (next != null && frame.Active == next) return LibraryStatus.Reentrant;
+        }
+        return LibraryStatus.Success;
+    }
+
+    private LibraryStatus Admit(Right right, LibraryWorld world)
+    {
+        var target = right.Target;
+        var available = right.Availability;
+        if (available != LibraryStatus.Success) return available;
+        if (t_frame.Inputs is { Current: false }) return LibraryStatus.Unavailable;
+        if (target.Number is not null && t_frame.Inputs is { Depth: >= DepthLimit }) return LibraryStatus.DepthExceeded;
+        // Preserve the stronger effect restriction even in a public callback nested inside a query.
+        if (!target.Query && t_frame.ReadOnly) return LibraryStatus.EffectViolation;
+        if (LibraryExecution.InObservation) return LibraryStatus.WrongThread;
+        var status = CheckWorld(right.User, world);
+        if (status != LibraryStatus.Success) return status;
+        if (target.Role != world.Role) return LibraryStatus.WrongRole;
+        if (t_frame.Depth >= DepthLimit) return LibraryStatus.DepthExceeded;
+        return CheckCallPath(target);
+    }
+
+    private LibraryResult<R> Invoke<T, R>(Invocation<T, R> right, Member<T, R> member, LibraryWorld world, T input, R initial,
+        ILibraryProduct? product)
+    {
+        Func<T, LibraryAnswer<R>>? implementation;
+        Func<T, int, LibraryAnswer<R>>? numberCall;
+        var inputs = t_frame.Inputs;
+        Link[] snapshot;
+        Observation? source;
+        var provider = member.Provider;
+        lock (_gate)
+        {
+            var status = Admit(right, world);
+            if (status == LibraryStatus.Success && product is not null)
+            {
+                if (!member.Query || member.Declaration.Kind != "call" || member.Role != LibraryRole.Authority ||
+                    !product.Matches(right.User.Mod.ModContext, member.Declaration.Id, member.Declaration.Canonical))
+                    status = LibraryStatus.ContractMismatch;
+                else if ((inputs?.Depth ?? 0) + (member.Number is null ? 1 : 2) > DepthLimit)
+                    status = LibraryStatus.DepthExceeded;
+                else if (!product.Current) status = LibraryStatus.Unavailable;
+                else inputs = new ProductPass(product, inputs);
+            }
+            if (status == LibraryStatus.Success && (!member.ValidInput(input) || (member.Modifier && !member.ValidValue!(initial))))
+                status = LibraryStatus.InvalidRequest;
+            if (status == LibraryStatus.Success && member.Number is { } field && (inputs = field.Acquire(inputs)) is null)
+                status = LibraryStatus.Unavailable;
+            source = member.Source;
+            if (status == LibraryStatus.Success && source is not null && !source.TryEnter())
+                status = LibraryStatus.Unavailable;
+            if (status != LibraryStatus.Success)
+            {
+                if (member.LastStatus != status || member.Refusals == 0) Changed();
+                member.Refusals++;
+                member.LastCaller = right.User.Id;
+                member.LastStatus = status;
+                if (status is LibraryStatus.Reentrant or LibraryStatus.DepthExceeded)
+                {
+                    member.LastCallRefusal = CaptureRefusal(member, right.User.Id, status);
+                    Changed();
+                }
+                return new(status);
+            }
+            implementation = member.Call;
+            numberCall = member.NumberCall;
+            snapshot = member.Chain;
+            member.Calls++;
+            member.LastCaller = right.User.Id;
+            member.Inside++;
+            right.User.Inside++;
+            provider.Inside++;
+        }
+
+        var start = Stopwatch.GetTimestamp();
+        var answer = new LibraryResult<R>(LibraryStatus.ProviderFault);
+        var entered = false;
+        try
+        {
+            using var entry = new FrameScope(t_frame with
+            {
+                Owner = provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
+                Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
+            });
+            if (inputs is { Current: false }) return answer = new(LibraryStatus.Unavailable);
+            if (implementation is not null || numberCall is not null)
+            {
+                entered = true;
+                LibraryAnswer<R> reply;
+                try { reply = numberCall is not null ? numberCall(input, ((NumberPass)inputs!).Stamp.Value) : implementation!(input); }
+                catch (Exception)
+                {
+                    Fail(member, LibraryStatus.ProviderFault);
+                    return answer;
+                }
+                if (reply.Status == LibraryStatus.Rejected) answer = new(LibraryStatus.Rejected);
+                else if (reply.Status == LibraryStatus.Success && member.ValidValue!(reply.Value))
+                    answer = new(LibraryStatus.Success, reply.Value);
+                else
+                {
+                    answer = new(LibraryStatus.InvalidResponse);
+                    Fail(member, answer.Status);
+                }
+            }
+            else answer = RunLinks(member, snapshot, input, initial, ref entered);
+            if (answer.Succeeded && inputs is { Current: false })
+                answer = new(LibraryStatus.Unavailable, interrupted: entered);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                // Commit the reply under the same gate as world transitions. A
+                // previously admitted callback may finish. Its value belongs
+                // only to the world and applied inputs that authorized it.
+                if (answer.Succeeded && WorldFor(world.Role).Epoch != world.Epoch)
+                    answer = new(LibraryStatus.StaleGeneration, interrupted: entered);
+                if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
+                member.LastCaller = right.User.Id;
+                member.LastStatus = answer.Status;
+                member.Elapsed += Stopwatch.GetTimestamp() - start;
+                source?.Exit();
+                member.Inside--;
+                provider.Inside--;
+                right.User.Inside--;
+            }
+        }
+        return answer;
+    }
+
+    private void ReportManagedFault(LoadedMod owner, string id, LibraryStatus status)
+    {
+        // A reporter can run synchronously under the failed callback. It is
+        // neither an action initiator nor a new failure of the enclosing mod.
+        using var suspended = new LibraryExecution.Suspension();
+        try { fault(owner, id, status); }
+        catch (Exception) { /* The endpoint failure is already recorded. Never retry the report. */ }
+    }
+
+    private void Fail(Member member, LibraryStatus status)
+    {
+        lock (_gate)
+        {
+            member.Failure = status;
+            CancelCaptures(member);
+            member.Release();
+        }
+        ReportManagedFault(member.Provider.Mod, member.Declaration.Id, status);
+    }
+
+    private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial, ref bool entered)
+    {
+        var current = initial;
+        foreach (var link in snapshot)
+        {
+            Delegate? handler;
+            lock (_gate)
+            {
+                if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable, interrupted: entered);
+                if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch ||
+                    t_frame.Path is { Current: false } || t_frame.Depth > 1 && CheckCallPath() != LibraryStatus.Success)
+                    return new(LibraryStatus.StaleGeneration, interrupted: entered);
+                if (link.Removed || !link.User.Ready) continue;
+                handler = link.Handler;
+                if (handler is null)
+                {
+                    if (member.Decision) return Verdict<R>(member.FaultAllow);
+                    continue;
+                }
+                link.Calls++;
+                link.User.Inside++;
+                entered = true;
+            }
+            try
+            {
+                using var entry = new FrameScope(t_frame with { Owner = link.User, Caller = member.Provider, Admission = link });
+                LibraryStatus failed;
+                try
+                {
+                    if (member.Notice)
+                    {
+                        ((Action<T>)handler)(input);
+                        continue;
+                    }
+                    if (member.Decision)
+                    {
+                        switch (((Func<T, LibraryVote>)handler)(input))
+                        {
+                            case LibraryVote.Pass: continue;
+                            case LibraryVote.Allow: return Verdict<R>(true);
+                            case LibraryVote.Deny: return Verdict<R>(false);
+                        }
+                    }
+                    else
+                    {
+                        var change = ((Func<T, R, R, LibraryChange<R>>)handler)(input, initial, current);
+                        switch (change.Verdict)
+                        {
+                            case PointVerdict.Pass: continue;
+                            case PointVerdict.Set when member.ValidValue!(change.Value): current = change.Value; continue;
+                            case PointVerdict.Refuse: return new(LibraryStatus.Rejected);
+                        }
+                    }
+                    failed = LibraryStatus.InvalidResponse;
+                }
+                catch (Exception) { failed = LibraryStatus.ProviderFault; }
+                lock (_gate)
+                {
+                    link.Disable(failed);
+                    CancelCaptures(link);
+                    Changed();
+                }
+                ReportManagedFault(link.User.Mod, member.Declaration.Id, failed);
+                if (member.Decision) return Verdict<R>(member.FaultAllow);
+            }
+            finally { lock (_gate) link.User.Inside--; }
+        }
+        return member.Decision ? Verdict<R>(member.DefaultAllow) : new(LibraryStatus.Success, current);
+    }
+
+    // A decision's result was proven to be bool at declaration.
+    private static LibraryResult<R> Verdict<R>(bool allowed) => new(LibraryStatus.Success, (R)(object)allowed);
+}

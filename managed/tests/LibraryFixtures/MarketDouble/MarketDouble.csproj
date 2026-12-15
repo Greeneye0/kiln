@@ -1,0 +1,11 @@
+<Project>
+  <Import Project="../../../Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>market</KilnModId>
+    <Version>2.3.1</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnLibraryTestContract>$(MSBuildProjectDirectory)/../../../../mods/samples/Community/contracts/market.contract.json</KilnLibraryTestContract>
+    <DefineConstants Condition="'$(EmptyDouble)' == 'true'">$(DefineConstants);DEFAULT_REPLY</DefineConstants>
+  </PropertyGroup>
+  <Import Project="../../../Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

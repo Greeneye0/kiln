@@ -127,9 +127,9 @@ public sealed partial class KilnHarness
     /// <exception cref="InvalidOperationException">The runner refused to start (the mod is not loaded, or disabled).</exception>
     public KilnTestResult RunTest(ModHandle mod, string name, KilnTestOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(mod);
+        var id = RequireModId(mod);
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return RunCore(mod.Id, name, options ?? KilnTestOptions.Default, []);
+        return RunCore(id, name, options ?? KilnTestOptions.Default, []);
     }
 
     /// <summary>Runs every <c>[KilnTest]</c> of <paramref name="mod"/>, one <see cref="RunTest"/> each, in the runner's
@@ -137,9 +137,9 @@ public sealed partial class KilnHarness
     /// <see cref="TestOutcome.Skip"/> with that reason (never passed, never left out).</summary>
     public IReadOnlyList<KilnTestResult> RunTests(ModHandle mod, KilnTestOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(mod);
+        var id = RequireModId(mod);
         Boot();
-        var names = Call(() => TestNamesOf(mod.Id));
+        var names = Call(() => TestNamesOf(id));
         var results = new List<KilnTestResult>();
         foreach (var name in names)
         {

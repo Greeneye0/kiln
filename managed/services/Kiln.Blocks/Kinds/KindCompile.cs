@@ -13,7 +13,7 @@ namespace Kiln;
 
 /// <summary>What a kind's compiler works with, for one block. Valid only during <see cref="IBlockKind{T}.Compile"/>:
 /// used afterwards, every member throws <see cref="ArgumentException"/>. Nothing here reads the game or registers anything.</summary>
-public sealed class BlockCompileContext
+public sealed partial class BlockCompileContext
 {
     private readonly KindEntry _kind;
     private readonly KindOwner _consumer;
@@ -125,7 +125,9 @@ public sealed class BlockCompileContext
     /// <summary>The plan: <paramref name="primaryKey"/> names the one primary product; every other product is an effect.
     /// The list is copied. Call once, and return what it gives.</summary>
     [AnyThread]
-    public BlockPlan Plan(string primaryKey, IReadOnlyList<BlockProduct> products)
+    public BlockPlan Plan(string primaryKey, IReadOnlyList<BlockProduct> products) => MakePlan(primaryKey, products, null);
+
+    private BlockPlan MakePlan(string primaryKey, IReadOnlyList<BlockProduct> products, KindQuery? query)
     {
         Live();
         ArgumentNullException.ThrowIfNull(products);
@@ -147,8 +149,9 @@ public sealed class BlockCompileContext
                 throw new BlockError(Label, p.Key, $"a plan has one primary (\"{primaryKey}\"); every other product is an effect, and this is a {p.Kind.ToString().ToLowerInvariant()}");
         Array.Sort(copy, (a, b) => string.CompareOrdinal(a.Key, b.Key));
         _planned = true;
-        return new BlockPlan(_token, _kind, _consumer, _request, Name, primaryKey, KindCompiler.Hash(_recordJson, _kind.DescriptorJson, primaryKey, copy), copy, _recordJson)
-        { Dependencies = _dependencies.ToArray() };
+        var hash = KindCompiler.Hash(_recordJson, _kind.DescriptorJson, primaryKey, copy, query);
+        return new BlockPlan(_token, _kind, _consumer, _request, Name, primaryKey, hash, copy, _recordJson)
+        { Dependencies = _dependencies.ToArray(), Query = query };
     }
 
     internal object Token => _token;
@@ -166,6 +169,8 @@ internal static partial class KindCompiler
     {
         // Captures the host's declaration instance, never the provider's code or the public identity strings.
         internal Func<BlockApplyState>? Application { get; init; }
+        // Only applied kind products have a replay generation. Built-in references have no such proof.
+        internal KindApplication? Source { get; init; }
     }
 
     [GeneratedRegex("^[A-Za-z0-9._-]{1,32}$", RegexOptions.CultureInvariant)]
@@ -205,6 +210,9 @@ internal static partial class KindCompiler
     internal static BlockPlan Compile(KindOwner consumer, KindEntry kind, string name, IBlock block, IEnumerable<(string, string, Identity)>? provisional = null)
     {
         RefuseInsideCompile("Blocks.Compile");
+        // Compiling a provider's record can happen inside the consumer's tick
+        // or setup. Neither its serializer nor its compiler owns that frame.
+        using var suspended = new LibraryExecution.Suspension();
         var label = $"{kind.Id} {name}";
         if (name == null || !NamePattern().IsMatch(name)) throw new BlockError(label, "name", "a block name takes letters, digits, '.', '_' and '-', 1 to 64 of them");
         var (compile, options, type) = (kind.Compile, kind.Options, kind.RecordType);
@@ -247,7 +255,7 @@ internal static partial class KindCompiler
         return plan;
     }
 
-    internal static string Hash(string recordJson, string descriptorJson, string primaryKey, BlockProduct[] sorted)
+    internal static string Hash(string recordJson, string descriptorJson, string primaryKey, BlockProduct[] sorted, KindQuery? query = null)
     {
         using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string s)
@@ -264,6 +272,15 @@ internal static partial class KindCompiler
             Add(p.Key);
             Add(p.Kind.ToString());
             Add(p.CanonicalJson);
+        }
+        // Keep the legacy input hash byte-for-byte for plans without behavior.
+        // The extra marker is outside the product-key alphabet.
+        if (query is not null)
+        {
+            Add("kiln:query.v1");
+            Add(query.Id);
+            Add(query.Contract);
+            Add(query.Request.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         return Convert.ToHexStringLower(h.GetHashAndReset());
     }

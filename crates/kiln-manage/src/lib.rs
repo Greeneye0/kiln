@@ -123,6 +123,13 @@ pub mod library;
 pub mod addons;
 pub mod mod_package;
 pub mod manifest;
+pub mod community_libraries;
+#[cfg(feature = "zip")]
+pub mod community_offers;
+pub mod library_state;
+pub mod library_tools;
+#[cfg(feature = "zip")]
+pub mod library_install;
 pub mod mod_age;
 pub mod mod_icons;
 pub mod playonce;

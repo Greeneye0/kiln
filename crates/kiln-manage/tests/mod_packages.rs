@@ -423,3 +423,140 @@ fn library_detects_in_place_package_updates_without_adopting_stale_metadata() {
     assert_ne!(new.hash, r.hash);
     assert_eq!(library::record(&dirs, &new).unwrap().content_hash, Some(logical));
 }
+
+#[test]
+fn portable_library_inventory_uses_the_actual_folder_or_package() {
+    use kiln_manage::manifest::read_kiln;
+    let s = scratch("contract-inventory");
+    let json = include_bytes!("../../../schema/fixtures/libraries/market.json");
+    let source = s.0.join("market");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("kiln.mod.json"), json).unwrap();
+    assert!(read_kiln(&source).unwrap_err().to_string().contains("Market.dll"));
+    std::fs::write(source.join("Market.dll"), b"metadata-only").unwrap();
+    assert!(read_kiln(&source).is_ok());
+    std::fs::write(source.join("Extra.dll"), b"copy").unwrap();
+    assert!(read_kiln(&source).unwrap_err().to_string().contains("AmbiguousExport"));
+    let package = s.0.join("market.kiln");
+    zip(&package, &[("kiln.mod.json", json)]);
+    assert!(kiln_manage::mod_package::stage(&package, &s.0).is_err());
+    zip(&package, &[("kiln.mod.json", json), ("Market.dll", b"metadata-only")]);
+    let staged = kiln_manage::mod_package::stage(&package, &s.0).unwrap();
+    assert_eq!(read_kiln(staged.path()).unwrap().id, "market");
+    // The stage is a manifest mirror. Its side file cannot replace or overrule the archive.
+    std::fs::write(staged.path().join("kiln.mod.json"), String::from_utf8_lossy(json).replace("2.3.1", "2.4.0")).unwrap();
+    assert!(read_kiln(staged.path()).is_err());
+}
+
+#[test]
+fn library_migration_uses_the_frozen_generation_and_never_edits_the_input() {
+    use kiln_manage::library_tools::{inspect, migrate};
+    let s = scratch("library-migrate");
+    let original = r#"{// keep my note
+    "id":"first", "version":"1", "apiVersion":"0.2",
+    }"#;
+    let m = s.0.join("kiln.mod.json");
+    std::fs::write(&m, original).unwrap();
+    let package = s.0.join("first.kiln");
+    zip(&package, &[("kiln.mod.json", original.as_bytes()), ("mod-values/item.json", b"{}")]);
+    let saved = std::fs::read(&package).unwrap();
+    for path in [&s.0, &package, &m] {
+        let artifact = inspect(path).unwrap();
+        assert_eq!(artifact.gate, Some(0));
+        let pin = migrate(path, None, None).unwrap();
+        assert_eq!((pin.frozen, pin.proposed, pin.restart_required), (0, 0, false));
+        assert!(pin.manifest.contains("keep my note"));
+        assert_eq!(kiln_manage::manifest::gate_generation(&pin.manifest).unwrap(), 0);
+        let change = migrate(path, Some(0), Some(1)).unwrap();
+        assert_eq!((change.frozen, change.proposed, change.restart_required), (0, 1, true));
+        assert_eq!(kiln_manage::manifest::gate_generation(&change.manifest).unwrap(), 1);
+        assert!(migrate(path, Some(2), None).is_err());
+        let with_live = migrate(path, Some(1), None).unwrap();
+        assert_eq!(with_live.proposed, 1); // use the actual running generation when supplied
+    }
+    assert_eq!(std::fs::read_to_string(&m).unwrap(), original);
+    assert_eq!(std::fs::read(package).unwrap(), saved);
+    for invalid in [
+        original.replace("0.2", "0.9"),
+        original.replace("0.2", ">=0.3.0"),
+        original.replace(r#""id":"first""#, r#""id":"other", "id":"first""#),
+        original.replace(r#""id":"first""#, r#""id":"first", "Gate":1"#),
+        original.replace(r#""id":"first""#, r#""id":"first", "gate":1, "gate":0"#),
+    ] {
+        std::fs::write(&m, &invalid).unwrap();
+        assert!(migrate(&m, None, None).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn community_observation_needs_a_private_matching_fragment_in_every_source() {
+    let dir = scratch("function-inventory");
+    let m = include_str!("../../../schema/fixtures/libraries/voyager.json");
+    let registry = include_str!("../../../schema/fixtures/libraries/observation/gameFunctions.json");
+    let fragment = include_str!("../../../schema/fixtures/libraries/observation/sigdb/server.json");
+    let root = dir.0.join("voyager");
+    std::fs::create_dir_all(root.join("sigdb")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), m).unwrap();
+    std::fs::write(root.join("Voyager.dll"), b"metadata-only").unwrap();
+    let path = dir.0.join("voyager.kiln");
+    let check = |reg: &str, sig: &str, valid: bool| {
+        std::fs::write(root.join("gameFunctions.json"), reg).unwrap();
+        std::fs::write(root.join("sigdb/server.json"), sig).unwrap();
+        zip(&path, &[("kiln.mod.json", m.as_bytes()), ("Voyager.dll", b"metadata-only"),
+            ("gameFunctions.json", reg.as_bytes()), ("sigdb/server.json", sig.as_bytes())]);
+        for source in [&root, &path] {
+            let result = kiln_manage::library_tools::inspect(source);
+            assert_eq!(result.is_ok(), valid, "{source:?} {result:?}");
+            if let Ok(artifact) = result {
+                assert!(!serde_json::to_string(&artifact).unwrap().contains("voyager/depart"));
+            }
+        }
+        assert_eq!(kiln_manage::mod_package::stage(&path, &dir.0).is_ok(), valid);
+    };
+    check(registry, fragment, true);
+    for bad in [
+        registry.replace("observe", "cancel"), registry.replace("u32", "opaquePtr"),
+        registry.replace("advanced", "service"), registry.replace("sig/voyager/", "sig/other/"),
+        registry.replace("\"id\"", "\"order\":{},\"id\""), registry.replace("\"id\"", "\"trusted\":true,\"id\""),
+        registry.replace("\"id\"", "\"stableId\":1,\"id\""), registry.replace("rcx", "rdx"),
+        registry.replace("\"entries\"", "\"entries\":[], \"entries\""),
+    ] { check(&bad, fragment, false); }
+    for bad in [
+        fragment.replace("voyager/depart", "other/depart"), fragment.replace("u32", "u64"),
+        fragment.replace("rcx", "rdx"), fragment.replace("none", "any"), fragment.replace("server", "client"),
+        fragment.replace("\"format\"", "\"format\":1, \"format\""), fragment.replace("\"sigs\"", "\"address\":4, \"sigs\""),
+        format!("{fragment}{}", " ".repeat(256 * 1024)),
+    ] { check(registry, &bad, false); }
+}
+
+#[test]
+fn a_declared_number_needs_the_pinned_field_in_the_selected_package() {
+    let dir = scratch("number-inventory");
+    let manifest = include_str!("../../../schema/fixtures/libraries/data/market.json");
+    let original = include_str!("../../../mods/samples/Community/MarketPrices/registries/prices.json");
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../schema/fixtures/libraries/data/files.json")).unwrap();
+    let root = dir.0.join("market");
+    std::fs::create_dir_all(root.join("registries")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), manifest).unwrap();
+    std::fs::write(root.join("MarketPrices.dll"), b"metadata-only").unwrap();
+    let path = dir.0.join("market.kiln");
+    assert!(kiln_manage::library_tools::inspect(&root).is_err(), "missing prices.json");
+    let check = |schema: &str, valid: bool| {
+        std::fs::write(root.join("registries/prices.json"), schema).unwrap();
+        zip(&path, &[("kiln.mod.json", manifest.as_bytes()), ("MarketPrices.dll", b"metadata-only"),
+            ("registries/prices.json", schema.as_bytes())]);
+        for source in [&root, &path] {
+            let result = kiln_manage::library_tools::inspect(source);
+            assert_eq!(result.is_ok(), valid, "{source:?} {result:?} {schema}");
+        }
+        assert_eq!(kiln_manage::mod_package::stage(&path, &dir.0).is_ok(), valid);
+    };
+    check(original, true);
+    for c in cases {
+        let changed = original.replace(c["replace"].as_str().unwrap(), c["with"].as_str().unwrap());
+        assert_ne!(changed, original);
+        check(&changed, c["accept"].as_bool().unwrap());
+    }
+    check(&format!("{original}{}", " ".repeat(256 * 1024)), false);
+}

@@ -225,6 +225,7 @@ internal static class NetEngine
         foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
         foreach (var (k, v) in NetHandshakeChecks.Properties()) d[k] = v;  // other services' (kiln#236: the skill tree's layout)
         foreach (var (k, v) in BootGate.Properties(hello)) d[k] = v;  // nothing without a boot generation
+        if (hello) NetLibrarySession.Reserved?.DeclareClient(d);
         return d;
     }
 
@@ -293,6 +294,7 @@ internal static class NetEngine
     {
         if (peer == NetNative.PeerServer)
         {
+            NetLibrarySession.Reserved?.CloseClient();
             if (up)
             {
                 _link = new NetPeer(peer)
@@ -313,6 +315,8 @@ internal static class NetEngine
         }
         if (up)
         {
+            if (NetLibrarySession.Reserved is not null && ServerPeers().Any(p => p.Id == peer))
+                OnPeer(peer, false); // detach the old connection even if its leave notification was lost
             var p = new NetPeer(peer) { State = NetPeerState.Connecting };
             RefreshInfo(p);
             lock (Lock)
@@ -504,10 +508,12 @@ internal static class NetEngine
     private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame, bool allowShared = true)
     {
         if (p.State is NetPeerState.Rejected or NetPeerState.Closed || p.KickAt != null) return;
+        var libraries = NetLibrarySession.Reserved;
         Wire.Hello hello;
         try
         {
-            hello = Wire.DecodeHello(frame);
+            if (libraries is null) hello = Wire.DecodeHello(frame);
+            else if (!libraries.Announced(p, frame, out hello)) return;
         }
         catch (Exception e)
         {
@@ -530,6 +536,8 @@ internal static class NetEngine
             }
             var reannounced = RemapServerChannels(p);
             SendWelcome(p, hello.Nonce, p.Warnings);
+            libraries?.Begin(p);
+            if (p.State != NetPeerState.Ready) return;
             NetChannelReady.Raise(p, reannounced);
             return;
         }
@@ -718,6 +726,7 @@ internal static class NetEngine
         p.State = NetPeerState.Ready;
         var reach = RemapServerChannels(p);
         SendWelcome(p, hello.Nonce, warnings, welcomeProperties);
+        if (libraries is not null && NetAdmission.IsLocalMachine(p)) libraries.Begin(p);
         NetAdmission.Joined(p);  // OnJoin deciders, before it is let in (under "hold all")
         if (p.State != NetPeerState.Ready) return;
         // A hosted world's own client (machine slot 0) shares this process's templates and gets no content state.
@@ -1056,6 +1065,7 @@ internal static class NetEngine
     /// world's step only: every join of a Kiln-run world timed out). Only once the mods are loaded: a HELLO lists them.</summary>
     internal static void ClientUiFrame()
     {
+        NetLibrarySession.Reserved?.CheckClient();
         if (_link is not { State: NetPeerState.Connecting } || !Lifecycle.ModsLoaded) return;
         var prev = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own work, not a mod's
@@ -1250,6 +1260,7 @@ internal static class NetEngine
                 try { j = Wire.DecodeReject(frame); }
                 catch (Exception) { j = new Wire.Reject("refused", []); }
                 link.State = NetPeerState.Rejected;
+                NetLibrarySession.Reserved?.CloseClient();
                 link.Properties = j.Properties;
                 _serverAdvert = NetAdvertise.Parse(j.Properties, null);
                 Log(LogLevel.Warn, $"the server refused this client: {j.Reason}");
@@ -1303,6 +1314,7 @@ internal static class NetEngine
             }
             link.ChannelNames = names;
             link.Channels = routes;
+            NetLibrarySession.Reserved?.MappedClient(link);
             return added;
         }
     }
@@ -1403,6 +1415,15 @@ internal static class NetEngine
         {
             var r = new NetReader(frame[Wire.HeaderSize..]);
             chanId = r.UInt16();
+            // Every part of a library message carries its own negotiation identity. Generic
+            // fragments only carry a sequence number and must never reach this dispatcher.
+            if (type == Wire.Type.Fragment && NetLibrarySession.Reserved is { } session &&
+                (dir == NetDirection.ToServer ? chanId == session.ChannelId :
+                    p.ChannelNames.GetValueOrDefault(chanId) == LibraryProtocol.Channel))
+            {
+                CountDrop(p, "library fragments require a traffic generation");
+                return;
+            }
             if (type == Wire.Type.Data)
             {
                 msgId = r.UInt16();

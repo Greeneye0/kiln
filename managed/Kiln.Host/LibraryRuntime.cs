@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: MIT
+using System.Runtime.CompilerServices;
+
+namespace Kiln.Host;
+
+/// <summary>One broker for the resolved mod set. The gate protects membership, admission counts and world
+/// epochs. No delegate supplied by a mod runs under it. Resolution, activation and dispatch have separate lifetimes.</summary>
+internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibraryStatus> fault,
+    LibraryObservationHost? observations = null, ILibraryNumberSource? numbers = null, Func<string, LoadedMod?>? find = null,
+    LibraryPeerHost? peers = null)
+{
+    private readonly object _gate = new();
+    private readonly LibraryObservationHost? _observations = observations;
+    private readonly ILibraryNumberSource? _numberSource = numbers;
+    private readonly Func<string, LoadedMod?>? _find = find;
+    private readonly LibraryPeerHost? _peerHost = peers;
+    private readonly Dictionary<string, Participant> _owners = new(StringComparer.Ordinal);
+    private long _generation;
+    private long _serial;
+
+    internal sealed class Publication
+    {
+        internal readonly List<string> Ids = [];
+        internal readonly Dictionary<string, List<LibrarySiteCatalog.Grant>> Functions = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, FrozenNumber> Numbers = new(StringComparer.Ordinal);
+        internal string? Refusal;
+        internal bool Open;
+    }
+
+    // At cold start, a failed required integration rolls back its component. An unrelated library
+    // and an optional base get their own barriers. A replacement can request one joint barrier.
+    internal static Dictionary<string, Publication> Plan(IReadOnlyList<ModCandidate> order, bool together = false)
+    {
+        var sets = new Dictionary<string, Publication>(StringComparer.Ordinal);
+        foreach (var c in order)
+        {
+            if (c.Manifest!.Libraries is null) continue;
+            var prior = c.Manifest.Dependencies.Where(d => !d.Optional && sets.ContainsKey(d.Id))
+                .Select(d => sets[d.Id]).Distinct().ToArray();
+            var set = (together ? sets.Values.FirstOrDefault() : prior.FirstOrDefault()) ?? new Publication();
+            foreach (var group in prior)
+                if (group != set)
+                    foreach (var id in group.Ids)
+                    {
+                        sets[id] = set;
+                        set.Ids.Add(id);
+                    }
+            set.Ids.Add(c.Id);
+            sets.Add(c.Id, set);
+        }
+        return sets;
+    }
+
+    internal Dictionary<string, Publication> Prepare(IReadOnlyList<ModCandidate> order, bool joint)
+    {
+        var sets = PrepareObservations(order, joint);
+        PrepareNumbers(order, sets);
+        foreach (var candidate in order)
+            if (candidate.Manifest?.Libraries is { Peers.Count: > 0 } && _peerHost?.Matches(candidate) != true)
+                sets[candidate.Id].Refusal ??= $"Unavailable: {candidate.Id} needs the exact reserved peer selection. Review the server offer.";
+        return sets;
+    }
+
+    internal string? Preflight(Manifest manifest)
+    {
+        if (manifest.Libraries is not { } declarations) return null;
+        lock (_gate)
+            foreach (var use in declarations.Uses.Values)
+                if (!use.Optional && (!_owners.TryGetValue(use.Owner, out var owner) || owner.Closing || !owner.Configured
+                    || !owner.Members.TryGetValue(use.Id, out var member) || member.Faulted ||
+                    member.Source is { } source && (source.Removed ||
+                        owner.Ready && source.Effective is LibraryStatus.Unavailable or LibraryStatus.StaleGeneration)))
+                    return $"Unavailable: {manifest.Id} {manifest.Version} requires {use.Id}. The provider did not register a healthy implementation. Repair it before loading this consumer.";
+        return null;
+    }
+
+    // Called under the staging gate. Keep identity tokens only. A late
+    // Subscribe must not attach an already running mod to a new optional
+    // provider outside the package set selected for its activation.
+    private HashSet<object>? SelectedOptionalProviders(Manifest manifest)
+    {
+        HashSet<object>? selected = null;
+        foreach (var dependency in manifest.Dependencies)
+            if (dependency.Optional && _owners.GetValueOrDefault(dependency.Id) is { Configured: true, Closing: false } owner)
+                (selected ??= []).Add(owner.Stamp);
+        return selected;
+    }
+
+    internal Participant Stage(LoadedMod mod, Publication set)
+    {
+        lock (_gate)
+        {
+            set.Functions.Remove(mod.Id, out var grants);
+            var owner = new Participant(this, mod, set, grants?[0].Request.Instance ?? Interlocked.Increment(ref _generation));
+            _owners.Add(mod.Id, owner);
+            mod.ModContext.Libraries = new ModLibraries(owner);
+            mod.ModContext.UnloadStarting += owner.Close;
+            if (grants is not null)
+                foreach (var grant in grants)
+                {
+                    var declaration = owner.Declarations.Provides[grant.Request.Id];
+                    owner.Members.Add(declaration.Id, new Member<uint, bool>(owner, declaration, null) { Grant = grant });
+                }
+            return owner;
+        }
+    }
+
+    internal string[] Publish(Dictionary<string, Publication> sets)
+    {
+        var failed = new List<string>();
+        lock (_gate)
+        {
+            foreach (var set in sets.Values.Distinct())
+            {
+                if (set.Refusal is null && set.Ids.All(id => _owners.TryGetValue(id, out var mod)
+                    && mod.Set == set && mod.Configured && !mod.Closing) && PublishObservations(set))
+                    set.Open = true;
+                else
+                {
+                    failed.AddRange(set.Ids);
+                    // Do not let another alias publish a ticket left behind by a failed candidate.
+                    foreach (var id in set.Ids)
+                        if (_owners.TryGetValue(id, out var owner) && owner.Set == set) owner.CloseLocked();
+                    foreach (var group in set.Functions.Values)
+                        foreach (var grant in group) grant.Close();
+                }
+            }
+        }
+        return failed.ToArray();
+    }
+
+    internal void Stop()
+    {
+        lock (_gate)
+            foreach (var owner in _owners.Values.ToArray()) owner.CloseLocked();
+    }
+
+    internal sealed class Participant(LibraryRuntime runtime, LoadedMod mod, Publication set, long generation) : ILibraryClient
+    {
+        internal readonly LoadedMod Mod = mod;
+        internal readonly Publication Set = set;
+        internal readonly long Generation = generation;
+        internal readonly object Stamp = new();
+        private readonly HashSet<object>? _optionalProviders = runtime.SelectedOptionalProviders(mod.Manifest);
+        private readonly bool _needsPeer = mod.Manifest.Libraries?.Peers.Count > 0;
+        internal readonly Dictionary<string, Member> Members = new(StringComparer.Ordinal);
+        internal readonly HashSet<Right> Rights = [];
+        // At most one removal per declared import. No retained provider or delegate.
+        internal Dictionary<string, ListenerRemoval>? LastRemoval;
+        internal readonly List<Deferred> Pending = [];
+        internal IPeerPump? PeerPump;
+        internal LibraryRuntime Runtime => runtime;
+        internal string Id => Mod.Id;
+        internal LibraryManifest Declarations => Mod.Manifest.Libraries!;
+        internal bool Configured, Closing;
+        internal int Inside, Outstanding;
+        internal bool Published => !Closing && Set.Open && Configured && !Mod.Disabled && Mod.ModContext.Alive && !Mod.ModContext.Unloading;
+        internal bool Ready => Published && (!_needsPeer || runtime.PeerActive);
+
+        bool ILibraryClient.MayReceiveEvent
+        {
+            get { lock (runtime._gate) return Ready; }
+        }
+
+        public bool TryEnterEvent()
+        {
+            lock (runtime._gate)
+            {
+                if (!Ready) return false;
+                Inside++;
+                return true;
+            }
+        }
+
+        public void LeaveEvent()
+        {
+            lock (runtime._gate) Inside--;
+        }
+
+        internal void Configure()
+        {
+            using var entry = new FrameScope(new Frame(this, null, Id, LibraryRole.None, 0, true, false, 0));
+            Events.Register(Mod.Instance);
+            Mod.Instance.OnLoad();
+            lock (runtime._gate)
+            {
+                if (Closing) throw new InvalidOperationException("The participant retired during setup.");
+                foreach (var entryPoint in Declarations.Provides.Keys)
+                {
+                    if (!Members.TryGetValue(entryPoint, out var member))
+                        throw new InvalidOperationException($"Missing library binding {entryPoint}. Register every provision during OnLoad.");
+                    if (member.Source is { Removed: true })
+                        throw new InvalidOperationException($"{entryPoint} needs its observation to remain registered at the end of setup.");
+                }
+                Configured = true;
+            }
+        }
+
+        internal string? Close()
+        {
+            lock (runtime._gate)
+            {
+                CloseLocked();
+                var pending = Volatile.Read(ref Outstanding);
+                return Inside == 0 && pending == 0 ? null :
+                    $"library generation {Generation} has {Inside} active admissions and {pending} retiring observations";
+            }
+        }
+
+        internal void CloseLocked()
+        {
+            if (Closing) return;
+            Closing = true;
+            if (runtime._owners.GetValueOrDefault(Id) == this) runtime._owners.Remove(Id);
+            PeerPump?.Retire();
+            foreach (var right in Rights.ToArray()) right.Detach();
+            foreach (var member in Members.Values)
+            {
+                foreach (var right in member.Rights.ToArray()) right.Detach();
+                member.Grant?.Close();
+                member.Release();
+            }
+            Members.Clear();
+            Pending.Clear();
+            runtime.CancelCaptures(this);
+        }
+
+        public LibraryWorld Capture() => runtime.Capture(this);
+        public string? Origin => Authenticated(this) ? t_frame.Origin : null;
+        public string? Caller => Authenticated(this) ? t_frame.Caller?.Id : null;
+        public LibraryStatus Post(LibraryWorld world, Action<LibraryWorld> action) => runtime.Post(this, world, action);
+
+        internal bool Owns(Delegate handler)
+        {
+            // Multicast and async-void handlers could execute foreign code or escape the synchronous admission.
+            if (handler.GetInvocationList().Length != 1 || handler.Method.IsDefined(typeof(AsyncStateMachineAttribute), false)) return false;
+            return ReferenceEquals(handler.Method.Module.Assembly, Mod.Instance.GetType().Assembly) &&
+                (handler.Target is null || ReferenceEquals(handler.Target.GetType().Assembly, Mod.Instance.GetType().Assembly));
+        }
+
+        private bool Setup => Authenticated(this) && t_frame.Setup && !Configured && !Closing;
+
+        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null)
+        {
+            if (!Setup || string.IsNullOrEmpty(key.Id) || !Declarations.Provides.TryGetValue(key.Id, out var declaration) ||
+                declaration.Kind != key.Kind || declaration.Canonical != key.Contract ||
+                (implementation is not null && !Owns(implementation)))
+                throw new InvalidOperationException("Unauthorized library provision or mismatched contract. Check the owner, key and handler.");
+            var member = new Member<T, R>(this, declaration, implementation);
+            lock (runtime._gate)
+            {
+                if (Declarations.Observations.TryGetValue(key.Id, out var expected))
+                {
+                    if (source is not Observation row || row.User != this || row.Removed || row.Target.Declaration.Id != expected
+                        || row.Target.Provider.Closing || row.Target.Grant is null)
+                        throw new InvalidOperationException($"{key.Id} requires your exact {expected} observation during setup.");
+                    member.Source = row;
+                }
+                else if (source is not null)
+                    throw new InvalidOperationException($"Declare the required observation for {key.Id} before binding it.");
+                if (Declarations.Numbers.TryGetValue(key.Id, out var number))
+                {
+                    WeakReference<LoadedMod>? contributor = null;
+                    var input = Set.Numbers.GetValueOrDefault(key.Id);
+                    if ((number.DataPack ?? number.Contributor) is { } id && runtime._find?.Invoke(id) is { } loaded &&
+                        (number.DataPack is null || input?.Pack?.Matches(loaded) == true) &&
+                        Mod.Manifest.Dependencies.Any(d => d.Id == id && d.Range.Satisfies(loaded.Manifest.ParsedVersion)))
+                        contributor = new(loaded);
+                    member.Number = new(input, contributor, number.DataPack is not null);
+                }
+                if (!Setup || !Members.TryAdd(key.Id, member))
+                    throw new InvalidOperationException($"Duplicate or late binding for {declaration.Id}.");
+                return new(new Invocation<T, R>(this, member));
+            }
+        }
+
+        private (Member<T, R>? Member, LibraryStatus Status, string? Why) Resolve<T, R>(LibraryDescriptor key)
+        {
+            if (string.IsNullOrEmpty(key.Id) || !Declarations.Uses.TryGetValue(key.Id, out var use))
+                return (null, LibraryStatus.UnauthorizedOrigin, null);
+            if (use.Kind != key.Kind || use.Canonical != key.Contract) return (null, LibraryStatus.ContractMismatch, null);
+            var owner = runtime._owners.GetValueOrDefault(use.Owner);
+            var mismatch = use.Mismatch(Mod.Manifest, owner?.Mod.Manifest);
+            if (mismatch is not null) return (null, LibraryStatus.Unavailable, mismatch);
+            if (owner is not { Configured: true, Closing: false } || (!Setup && !owner.Ready)
+                || !owner.Members.TryGetValue(key.Id, out var target) || target.Faulted)
+                return (null, LibraryStatus.Unavailable, null);
+            if (use.Optional && _optionalProviders?.Contains(owner.Stamp) != true)
+                return (null, LibraryStatus.Unavailable, $"Reload {Id} to use {use.Owner} after installation or replacement.");
+            return target is Member<T, R> typed ? (typed, LibraryStatus.Success, null) : (null, LibraryStatus.ContractMismatch, null);
+        }
+
+        public LibraryToken<T, R> Bind<T, R>(LibraryDescriptor key)
+        {
+            lock (runtime._gate)
+            {
+                if (!Setup) return new(LibraryStatus.UnauthorizedOrigin);
+                var (member, status, why) = Resolve<T, R>(key);
+                if (member is null) return new(status, why);
+                return new(new Invocation<T, R>(this, member));
+            }
+        }
+
+        public LibrarySubscription Subscribe<T, R>(LibraryDescriptor key, Delegate handler, PointOrder order)
+        {
+            if (!Authenticated(this) || !Owns(handler)) return new(LibraryStatus.UnauthorizedOrigin);
+            var requested = new PointOrder { Priority = order.Priority, Before = order.Before.ToArray(), After = order.After.ToArray() };
+            lock (runtime._gate)
+            {
+                if (!Setup && runtime.CaptureLocked(this).Status != LibraryStatus.Success)
+                    return new(LibraryStatus.UnauthorizedOrigin);
+                var (member, status, why) = Resolve<T, R>(key);
+                if (member is null) return new(status, why);
+                if (member.Grant is { } grant)
+                {
+                    if (!Setup || !Mod.Manifest.Advanced || handler is not Action<uint> receive ||
+                        runtime._observations is not { } host || grant.Closed)
+                        return new(LibraryStatus.UnauthorizedOrigin);
+                    return new(new Observation(this, member, grant, host.Driver, receive, requested.Priority, ++runtime._serial));
+                }
+                var row = new Link(this, member, handler, requested, ++runtime._serial);
+                LastRemoval?.Remove(member.Declaration.Id);
+                member.Links.Add(row);
+                member.Reorder();
+                return new(row);
+            }
+        }
+    }
+}
+
+internal sealed partial class ModManager
+{
+    // A verified host signal with a new increasing token per role and world. A joined client
+    // cannot create authority by presenting a server role. A public lifecycle event supplies no evidence.
+    internal void LibraryWorldChanged(LibraryRole role, ulong token, string? identity)
+    {
+        if (_libraries is null) return;
+        var legal = role == LibraryRole.Authority ? _options.Side == ManifestSide.Server || Hosting
+            : role == LibraryRole.Client && _options.Side == ManifestSide.Client && !Hosting;
+        _libraries.WorldChanged(role, legal ? token : 0, legal ? identity : null);
+    }
+}

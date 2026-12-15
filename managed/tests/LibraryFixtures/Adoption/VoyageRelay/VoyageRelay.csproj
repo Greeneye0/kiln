@@ -1,0 +1,23 @@
+<Project>
+  <Import Project="../../../../Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>voyager</KilnModId>
+    <KilnAdvanced>true</KilnAdvanced>
+    <KilnSigs>false</KilnSigs>
+    <Version>1.0.0</Version>
+    <Version Condition="'$(Edition)' == 'Forward'">1.1.0</Version>
+    <Version Condition="'$(Edition)' == 'Missing'">1.1.1</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <DefineConstants Condition="'$(Edition)' == 'Forward' or '$(Edition)' == 'Missing'">$(DefineConstants);FORWARD</DefineConstants>
+    <DefineConstants Condition="'$(Edition)' == 'Missing'">$(DefineConstants);MISSING_SERVICE</DefineConstants>
+    <KilnManifestSource>$(MSBuildProjectDirectory)/original.json</KilnManifestSource>
+    <KilnManifestSource Condition="'$(Edition)' == 'Forward'">$(MSBuildProjectDirectory)/forward.json</KilnManifestSource>
+    <KilnManifestSource Condition="'$(Edition)' == 'Missing'">$(MSBuildProjectDirectory)/missing.json</KilnManifestSource>
+    <Proofs>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries/observation</Proofs>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(Proofs)/gameFunctions.json" Link="gameFunctions.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(Proofs)/sigdb/server.json" Link="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../../../Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

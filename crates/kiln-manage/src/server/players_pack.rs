@@ -261,6 +261,14 @@ fn rented_source(_: &DataDirs, _: &ServerInstance) -> Result<Source> {
 /// [`source`] with the settings (`kiln/config/`, `enshrouded_server.json`) read under `settings` instead of the server's
 /// folder: a rented server's mods are its mirror's, its settings the copy read over its connection.
 pub fn source_at(dirs: &DataDirs, instance: &ServerInstance, settings: &Path) -> Result<Source> {
+    crate::modpack::refuse_unqualified_peers(instance.local_dir()?)?;
+    let source = assemble(dirs, instance, settings)?;
+    crate::modpack::refuse_unqualified_peers(instance.local_dir()?)?;
+    Ok(source)
+}
+
+/// Also used for a local qualification build. A public share always goes through source_at.
+pub(crate) fn assemble(dirs: &DataDirs, instance: &ServerInstance, settings: &Path) -> Result<Source> {
     let server = instance.local_dir()?.to_path_buf();
     let lib = crate::library::list(dirs, None)?;
     let setup = setup(dirs, &instance.id)?;

@@ -1,0 +1,12 @@
+{
+  "id": "signs", "version": "1.0.0", "apiVersion": "=0.2.63-libraries.1",
+  "side": "client", "gate": 1, "entryAssembly": "Signs.dll",
+  "libraries": {
+    "format": 1, "binding": 1,
+    "provides": [{
+      "name":"api.amount", "version":"1.0.0", "kind":"call",
+      "role":"client", "thread":"clientTick", "scope":"world", "effect":"query",
+      "input":"u32", "output":{"type":"text","maxBytes":16}, "units":"decimal"
+    }]
+  }
+}

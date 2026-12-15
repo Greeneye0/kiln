@@ -2,7 +2,7 @@ import type { ModKind } from "../../api/commands";
 import { isSafeHttpsUrl } from "../../api/statusFeed";
 import { pageOf, type ModUpdateStatus, type UpdateProviderName } from "../../api/updates";
 import { t } from "../../i18n";
-import { activeVersionForRow, type ModRow } from "../../shell/mods";
+import { activeVersionForRow, integrationCopy, type ModRow } from "../../shell/mods";
 
 export { activeVersionForRow };
 
@@ -39,6 +39,7 @@ export interface ModDetailsInfo {
   folder: string | null;
   found: boolean;
   foundReason: string | null;
+  declarations: LibraryDeclaration[];
   changelog: ModChangelogEntry[];
 }
 
@@ -244,6 +245,109 @@ function readChangelog(manifest: Record<string, unknown> | null): ModChangelogEn
   return entries;
 }
 
+export type LibraryDeclaration = {
+  id: string; direction: "provides" | "uses"; version: string;
+  dependency?: { range: string; optional: boolean };
+  dataPack?: { id: string; range: string };
+};
+
+// Describe what the exact imported copy requests. Resolution and version matching
+// stay in kiln-manage. Never infer availability from these unverified declarations.
+function dependency(raw: unknown, owner: string): LibraryDeclaration["dependency"] {
+  const entries = Array.isArray(raw) ? raw.filter(item => asRecord(item)?.id === owner) : null;
+  const spec = entries ? (entries.length === 1 ? entries[0] : null) : asRecord(raw)?.[owner];
+  const object = asRecord(spec);
+  if (!object && typeof spec !== "string") return;
+  const version = object ? object.version ?? "*" : spec;
+  if (typeof version !== "string" || (object?.optional != null && typeof object.optional !== "boolean")) return;
+  const range = version.trim() || "*";
+  return validRange(range) ? { range, optional: object?.optional === true } : undefined;
+}
+
+function validRange(range: string): boolean {
+  return range.length <= 128 && /^[a-zA-Z0-9+^~><|=_*.,! -]+$/.test(range);
+}
+
+const OWNER = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function qualified(name: string): boolean {
+  const colon = name.indexOf(":");
+  if (colon < 1 || colon > 64 || name.length - colon - 1 > 128) return false;
+  return OWNER.test(name.slice(0, colon)) && /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(name.slice(colon + 1));
+}
+
+type ClientProtocol = {
+  protocol: string; wire: number;
+  required?: { id: string; range: string; members: string[] };
+};
+
+// A counterpart is checked on a different machine. Its presence in the local
+// inventory says nothing about admission on that peer.
+export function clientProtocols(row: ModRow): ClientProtocol[] {
+  const manifest = asRecord(integrationCopy(row)?.manifest);
+  if (!manifest || manifest.id !== row.id || manifest.version !== row.version) return [];
+  const section = asRecord(manifest.libraries);
+  if (section?.format !== 1 || section.binding !== 1) return [];
+  const result: ClientProtocol[] = [];
+  const wire = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 65535;
+  for (const [protocol, revision] of Object.entries(asRecord(section.protocols) ?? {}).slice(0, 16)) {
+    if (qualified(protocol) && wire(revision)) result.push({ protocol, wire: revision });
+  }
+  if (!Array.isArray(section.peers)) return result;
+  for (const p of section.peers.slice(0, 16)) {
+    const peer = asRecord(p);
+    if (!peer || typeof peer.id !== "string" || !OWNER.test(peer.id) ||
+        typeof peer.protocol !== "string" || !qualified(peer.protocol) || !peer.protocol.startsWith(row.id + ":") ||
+        !wire(peer.wire) || typeof peer.range !== "string" || !validRange(peer.range) ||
+        !Array.isArray(peer.members) || !peer.members.length || peer.members.length > 8) continue;
+    const members: string[] = [];
+    for (const item of peer.members) {
+      const m = asRecord(item);
+      if (typeof m?.id !== "string" || !qualified(m.id) || !m.id.startsWith(peer.id + ":") ||
+          typeof m.range !== "string" || !validRange(m.range)) break;
+      members.push(m.id + " " + m.range);
+    }
+    if (members.length === peer.members.length)
+      result.push({ protocol: peer.protocol, wire: peer.wire, required: { id: peer.id, range: peer.range, members } });
+  }
+  return result;
+}
+
+export function declaredLibraries(row: ModRow): LibraryDeclaration[] {
+  const owner = row.id;
+  const manifest = asRecord(integrationCopy(row)?.manifest);
+  if (!manifest || manifest.id !== owner || manifest.version !== row.version) return [];
+  const section = asRecord(manifest.libraries);
+  if (section?.format !== 1 || section.binding !== 1) return [];
+  const result: ModDetailsInfo["declarations"] = [];
+  for (const direction of ["provides", "uses"] as const) {
+    const members = section[direction];
+    if (!Array.isArray(members)) continue;
+    const seen = new Set<string>();
+    for (const item of members.slice(0, 128)) {
+      const m = asRecord(item);
+      const name = cleanString(direction === "provides" ? m?.name : m?.id);
+      const version = cleanString(direction === "provides" ? m?.version : m?.range);
+      if (!name || !version || !validRange(version)) continue;
+      const id = direction === "provides" ? `${owner}:${name}` : name;
+      if (!qualified(id)) continue;
+      if (seen.has(id)) return [];
+      seen.add(id);
+      const declaration: LibraryDeclaration = { id, direction, version };
+      if (direction === "uses") declaration.dependency = dependency(manifest.dependencies, id.split(":")[0]);
+      else {
+        const number = asRecord(asRecord(section.numbers)?.[name]);
+        const pack = number?.dataPack;
+        if (typeof pack === "string" && OWNER.test(pack) && number?.applies === "restart") {
+          const d = dependency(manifest.dependencies, pack);
+          if (d && !d.optional) declaration.dataPack = { id: pack, range: d.range };
+        }
+      }
+      result.push(declaration);
+    }
+  }
+  return result;
+}
+
 export function extractModDetails(
   row: ModRow,
   updateStatus: ModUpdateStatus | undefined,
@@ -276,6 +380,7 @@ export function extractModDetails(
     folder: activeVersion?.folder ?? row.found?.path ?? null,
     found: Boolean(row.found),
     foundReason,
+    declarations: declaredLibraries(row),
     changelog: readChangelog(manifest),
   };
 }

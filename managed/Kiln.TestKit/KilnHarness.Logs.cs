@@ -28,7 +28,7 @@ public sealed partial class KilnHarness
     }
 
     /// <inheritdoc cref="LogsOf(string)"/>
-    public IReadOnlyList<LogLine> LogsOf(ModHandle mod) => LogsOf(mod.Id);
+    public IReadOnlyList<LogLine> LogsOf(ModHandle mod) => LogsOf(RequireModId(mod));
 
     /// <summary>The lines whose text contains <paramref name="text"/> (ordinal), optionally only those of one mod.</summary>
     /// <param name="text">The text to look for (case matters).</param>

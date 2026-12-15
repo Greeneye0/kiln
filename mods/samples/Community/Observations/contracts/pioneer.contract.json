@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "pioneer",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "4f6a450057cd8e4fe576a47b8910a67c489e3df49b8ecbad896462a8691ced1f",
+      "shape": {
+        "capabilities": [
+          "leave"
+        ],
+        "effect": "query",
+        "id": "pioneer:api.leave",
+        "input": "u32",
+        "kind": "function",
+        "major": 1,
+        "role": "authority",
+        "scope": "world",
+        "sides": [
+          "server"
+        ],
+        "stage": "observe",
+        "thread": "serverTick",
+        "units": "destination"
+      }
+    }
+  ]
+}

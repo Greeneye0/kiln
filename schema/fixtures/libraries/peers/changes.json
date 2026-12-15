@@ -1,0 +1,23 @@
+[
+  {"name":"orchard", "replace":"stall.prices", "with":"stallPrices"},
+  {"name":"orchard", "replace":"orchard:stall", "with":"kiln:stall", "parserOnly":true},
+  {"name":"orchard", "replace":"orchard:stall", "with":"signs:stall", "parserOnly":true},
+  {"name":"orchard", "replace":"\"wire\":1", "with":"\"wire\":65536"},
+  {"name":"orchard", "replace":"\"wire\":1", "with":"\"wire\":0"},
+  {"name":"orchard", "replace":"\"wire\":1", "with":"\"wire\":true"},
+  {"name":"orchard", "replace":"\"wire\":1", "with":"\"wire\":1,\"wire\":1", "parserOnly":true},
+  {"name":"orchard", "replace":"\"wire\":1", "with":"\"wire\":1,\"optional\":true"},
+  {"name":"orchard", "replace":"\"members\":", "with":"\"uses\":"},
+  {"name":"orchard", "replace":"\"stall\"", "with":"\"orchard\"", "parserOnly":true},
+  {"name":"orchard", "replace":"stall:api", "with":"signs:api", "parserOnly":true},
+  {"name":"orchard", "replace":"^1.1", "with":"not-a-range", "parserOnly":true},
+  {"name":"orchard", "replace":"^1.1", "with":""},
+  {"name":"orchard", "replace":"\"client\"", "with":"\"authority\""},
+  {"name":"orchard", "replace":"clientTick", "with":"serverTick"},
+  {"name":"orchard", "replace":"\"effect\":\"query\"", "with":"\"effect\":\"mutation\""},
+  {"name":"stall", "replace":"\"orchard:stall.prices\":1", "with":"\"orchard:stall.prices\":0"},
+  {"name":"stall", "replace":"\"orchard:stall.prices\":1", "with":"\"orchard:stall.prices\":-1"},
+  {"name":"stall", "replace":"\"orchard:stall.prices\":1", "with":"\"orchard:stall.prices\":1,\"orchard:stall.prices\":2", "parserOnly":true},
+  {"name":"stall", "replace":"orchard:stall", "with":"native:stall", "parserOnly":true},
+  {"name":"stall", "replace":"orchard:stall", "with":"notqualified"}
+]

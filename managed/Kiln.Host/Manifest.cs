@@ -99,6 +99,7 @@ internal sealed class Manifest
         "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
         "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
         "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates",
+        "libraries",
         "gate",  // 0.2.0-dev.32 round 3: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1; GateGeneration.cs)
         "steamMessages",  // 0.2.0-dev.30.3: the mod opens its own Steam peer message leases (Kiln.Network's SteamMessages)
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
@@ -145,6 +146,7 @@ internal sealed class Manifest
     public string? License { get; init; }
     public string? Url { get; init; }
     public IReadOnlyList<ManifestDependency> Dependencies { get; init; } = [];
+    public LibraryManifest? Libraries { get; init; }
     public IReadOnlyList<string> LoadBefore { get; init; } = [];
     public IReadOnlyList<string> LoadAfter { get; init; } = [];
     public IReadOnlyList<ManifestIncompatibility> Incompatible { get; init; } = [];
@@ -397,6 +399,7 @@ internal sealed class Manifest
                 License = Str(root, "license"),
                 Url = Str(root, "url"),
                 Dependencies = deps,
+                Libraries = LibraryManifest.Parse(root, id, api, gate, side, advanced, deps),
                 LoadBefore = loadBefore,
                 LoadAfter = loadAfter,
                 Incompatible = ParseIncompatible(root, id),

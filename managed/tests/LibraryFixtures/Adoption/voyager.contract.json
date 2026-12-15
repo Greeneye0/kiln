@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "voyager",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "91cde2c9d983837b759761299856ae30a2b0b8b7a8824a71ba7a1e126f6daac8",
+      "shape": {
+        "effect": "query",
+        "id": "voyager:api.available",
+        "input": {
+          "maxBytes": 80,
+          "type": "text"
+        },
+        "kind": "call",
+        "major": 1,
+        "output": "bool",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "available"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "sha256": "60930913e384016080282ffca7c3b76c3c56a36de5eb029e92bb8587650c0416",
+      "shape": {
+        "capabilities": [
+          "depart"
+        ],
+        "effect": "query",
+        "id": "voyager:api.depart",
+        "input": "u32",
+        "kind": "function",
+        "major": 1,
+        "role": "authority",
+        "scope": "world",
+        "sides": [
+          "server"
+        ],
+        "stage": "observe",
+        "thread": "serverTick",
+        "units": "destination"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "sha256": "b585c27ef220bb70dbf62841f0d8cfeb50c92fc578edd85faebc40d7efc38c08",
+      "shape": {
+        "effect": "query",
+        "id": "voyager:api.gate",
+        "input": "u32",
+        "kind": "call",
+        "major": 1,
+        "output": "u32",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "gate"
+      }
+    }
+  ]
+}

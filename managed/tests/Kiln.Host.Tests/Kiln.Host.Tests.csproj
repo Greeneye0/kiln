@@ -4,6 +4,10 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(KilnObservationTests)' == 'true'">$(DefineConstants);KILN_OBSERVATION_FIXTURE</DefineConstants>
+    <DefineConstants Condition="'$(KilnNumberTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE</DefineConstants>
+    <DefineConstants Condition="'$(KilnCurrencyTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE;KILN_CURRENCY_FIXTURE</DefineConstants>
+    <DefineConstants Condition="'$(KilnPeerTests)' == 'true'">$(DefineConstants);KILN_PEER_FIXTURE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -29,11 +33,21 @@
     <KilnSample Include="../../../mods/samples/SampleFaulty/SampleFaulty.csproj" />
     <KilnSample Include="../../../mods/samples/SampleTasks/SampleTasks.csproj" />
     <KilnSample Include="../../../mods/samples/SampleClientLoad/SampleClientLoad.csproj" />
+    <KilnSample Include="../../../mods/samples/Community/*/*.csproj" />
+    <KilnSample Include="../LibraryFixtures/LateFailure/LateFailure.csproj" />
+    <KilnSample Include="../LibraryFixtures/Compass/Compass.csproj" />
+    <KilnSample Include="../LibraryFixtures/MarketNext/MarketNext.csproj" />
+    <KilnSample Include="../LibraryFixtures/ChangedQuote/ChangedQuote.csproj" />
     <ProjectReference Include="@(KilnSample)" ReferenceOutputAssembly="false" />
     <!-- Kiln.Admin's staged updates (update_* ops), as it is, and the path rules it shares with native/core/src/staged.cpp. -->
     <Compile Include="../../../mods/Kiln.Admin/Staging.cs" Link="AdminStaging.cs" />
     <None Include="../../../schema/fixtures/staged/paths.json" Link="fixtures/staged-paths.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The pack acceptance job supplies a real rejected image. Never count that test without it. -->
+  <PropertyGroup Condition="'$(KILN_LIBRARY_ACCEPTANCE)' == '1'">
+    <DefineConstants>$(DefineConstants);KILN_LIBRARY_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+
   <!-- samples.txt: the output assembly of each sample, so tests find them under any configuration/artifacts path. -->
   <Target Name="WriteSamplePaths" AfterTargets="Build">
     <MSBuild Projects="@(KilnSample)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">

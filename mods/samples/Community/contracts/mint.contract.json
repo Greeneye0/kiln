@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "mint",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "2fb429fd0828fae6fcd6ad28b1cb60b71d534b862973581530e0b2e1e6f3ea11",
+      "shape": {
+        "effect": "query",
+        "id": "mint:api.quote",
+        "input": {
+          "fields": [
+            {
+              "name": "currency",
+              "type": "contentId"
+            },
+            {
+              "min": "0",
+              "name": "amount",
+              "type": "i64"
+            }
+          ]
+        },
+        "kind": "call",
+        "major": 1,
+        "output": {
+          "min": "0",
+          "type": "i64"
+        },
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "goldMinor"
+      }
+    }
+  ]
+}

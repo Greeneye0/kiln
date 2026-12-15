@@ -1,0 +1,13 @@
+{
+  "id":"pioneer", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"Pioneer.dll", "native":true,
+  "libraries":{
+    "format":1, "binding":1,
+    "provides":[{
+      "name":"api.leave", "version":"1.0.0", "kind":"function",
+      "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+      "input":"u32", "units":"destination", "stage":"observe", "sides":["server"],
+      "capabilities":["leave"], "mapping":"leave"
+    }]
+  }
+}

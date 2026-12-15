@@ -104,7 +104,7 @@ enum: PendingContent, Applied, Refused, Removed
 
 ## BlockPlan `0.2.3` — What one block of an external kind becomes: frozen.
 - `ConsumerModId { get; } -> string` — The consumer mod: whose block this is.
-- `InputHash { get; } -> string` — SHA-256 (hex) of the canonical record, the descriptor, the frozen products and the selected primary.
+- `InputHash { get; } -> string` — SHA-256 (hex) of the canonical record, descriptor, frozen products, selected primary and any query input.
 - `KindId { get; } -> string` — The kind that compiled it: `provider-mod:kind`.
 - `Name { get; } -> string` — The block's name in the consumer mod.
 - `PrimaryKey { get; } -> string` — The `BlockProduct.Key` of the product that is the plan's primary block.

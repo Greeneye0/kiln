@@ -187,6 +187,10 @@ public sealed class EventSubscription : IDisposable
     /// <summary>False once the subscription was removed: disposed, its mod unloaded, or too many faults.</summary>
     public bool Active { get => Volatile.Read(ref _active); internal set => Volatile.Write(ref _active, value); }
 
+    // Selection can check several entities and read a decision. Any of
+    // those callbacks can retire the owner or dispose this subscription.
+    internal bool MaySelect => Active && (Mod is null || Mod.Alive && Mod.Libraries.MayReceiveEvent);
+
     // Also written by service dispatchers (e.g. the render thread).
     internal long Calls, TotalTicks, MaxTicks;
     internal int Faults;
@@ -195,7 +199,8 @@ public sealed class EventSubscription : IDisposable
     public EventHandlerStats Stats => new(Interlocked.Read(ref Calls), Interlocked.Read(ref TotalTicks) * 1000.0 / Stopwatch.Frequency,
         Interlocked.Read(ref MaxTicks) * 1000.0 / Stopwatch.Frequency, Volatile.Read(ref Faults));
 
-    /// <summary>Unsubscribes the handler.</summary>
+    /// <summary>Unsubscribes the handler. A call already admitted may finish. Disposing during
+    /// filtering or while reading the current decision prevents that handler from starting.</summary>
     public void Dispose() => Events.Remove(this);
 
     /// <summary>The event type, the owner, the handler and the priority, for logs.</summary>
@@ -396,9 +401,13 @@ public static class Events
     {
         ArgumentNullException.ThrowIfNull(ev);
         RequireTickDispatch(ev);
-        Game.AssertTickThread();
+        // Observations can deliver ordinary local facts on the physical tick thread. No
+        // handler regains access to the interrupted world step or a tick scheduler.
+        if (!LibraryExecution.InObservation || !Backend.Current.IsTickThread || TaskExecutionScope.InMenuHop || SliceGuard.Depth > 0)
+            Game.AssertTickThread();
         var handlers = HandlersFor(ev.GetType());
         if (handlers.Length == 0) return ev;
+        using var restricted = new LibraryExecution.Suspension();
         if (_depth >= MaxDepth)
             throw new InvalidOperationException($"event {ev.GetType().Name} posted {MaxDepth} levels deep inside handlers (a loop?)");
         _depth++;
@@ -408,20 +417,37 @@ public static class Events
         var outer = ModContext.CurrentMod;
         var outerSync = SynchronizationContext.Current;
         var outerFlow = ModAttribution.Outer;  // a post inside a mod's entry: each handler's workers descend from its own mod
+        // Involves and Result can execute the poster's code between
+        // handlers. Never charge its registrations to the last listener.
+        void RestorePoster()
+        {
+            ModContext.CurrentMod = outer;
+            if (outerFlow is not null) ModAttribution.Restore(outerFlow);
+            SynchronizationContext.SetSynchronizationContext(outerSync);
+        }
         try
         {
             foreach (var sub in handlers)
             {
                 if (!sub.Active) continue;
-                if (sub.Filter is { } filter && !filter.Passes(ev)) continue;
+                if (sub.Filter is { } filter)
+                {
+                    RestorePoster();
+                    if (!filter.Passes(ev, sub)) continue;
+                }
                 var wasCanceled = cancelable is { Canceled: true };
                 if (wasCanceled && !sub.ReceiveCanceled) continue;
+                if (decision is not null && !sub.MaySelect) continue;
                 var wasResult = decision?.Result ?? EventResult.Default;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
+                using var admission = new ModLibraries.EventAdmission(mod?.Libraries);
+                // An event's Involves or Result can run author code and
+                // dispose this subscription after the snapshot check.
+                if (admission.Refused || !sub.Active) continue;
                 ModContext.CurrentMod = mod;
                 ModAttribution.Within(outerFlow, mod);
-                SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext ?? outerSync);
+                SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : mod?.Scheduler.SynchronizationContext ?? outerSync);
                 var start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -433,6 +459,7 @@ public static class Events
                 }
                 var ticks = Stopwatch.GetTimestamp() - start;
                 RecordCall(sub, ticks);
+                if (decision is not null) RestorePoster();
                 if (cancelable != null && cancelable.Canceled != wasCanceled)
                 {
                     cancelable.CanceledBy = cancelable.Canceled ? sub.Owner : null;
@@ -448,9 +475,7 @@ public static class Events
         finally
         {
             _depth--;
-            ModContext.CurrentMod = outer;
-            if (outerFlow is not null) ModAttribution.Restore(outerFlow);
-            SynchronizationContext.SetSynchronizationContext(outerSync);
+            RestorePoster();
         }
         return ev;
     }
@@ -745,14 +770,12 @@ public static class Events
     {
         Interlocked.Increment(ref sub.Faults);
         var what = $"event {ev.GetType().Name}: handler {sub.Name} threw ({sub.Faults}/{MaxFaults})";
-        if (sub.Mod != null) sub.Mod.Log.Error(e, what);
-        else Backend.Current.Log(0, LogLevel.Error, $"{what}: {e}");
+        ReportHandlerFault(sub.Mod, what, e);
         if (sub.Faults >= MaxFaults)
         {
             Remove(sub);
             var gone = $"event {ev.GetType().Name}: handler {sub.Name} removed after {MaxFaults} faults";
-            if (sub.Mod != null) sub.Mod.Log.Error(gone);
-            else Backend.Current.Log(0, LogLevel.Error, gone);
+            ReportHandlerFault(sub.Mod, gone);
         }
         try
         {
@@ -761,6 +784,20 @@ public static class Events
         catch
         {
             // a fault counter must not break dispatch
+        }
+    }
+
+    private static void ReportHandlerFault(ModContext? owner, string message, Exception? error = null)
+    {
+        try
+        {
+            if (owner == null) Backend.Current.Log(0, LogLevel.Error, error == null ? message : $"{message}: {error}");
+            else if (error == null) owner.Log.Error(message);
+            else owner.Log.Error(error, message);
+        }
+        catch (Exception) when (owner != null && owner.Libraries != ModLibraries.None)
+        {
+            // The listener still needs its charge and the next owner still gets the event.
         }
     }
 

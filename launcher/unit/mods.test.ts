@@ -290,3 +290,61 @@ test("an add-on says which mod it is for, and that it does nothing while that mo
   expect(noted.find((r) => r.id === hd.id)).toMatchObject({ note: { text: "Only partly runs" },
     wontRun: "it is an add-on for The Worst Map Mod, which is not on in this profile" });
 });
+
+import ordered from "../../schema/fixtures/libraries/state/ordered.json";
+import optional from "../../schema/fixtures/libraries/state/optional.json";
+
+test("a library report is only shown for the same boot, side, profile, version, and source", () => {
+  const id = "a".repeat(32);
+  const mods = { ...ordered, bootId: id, profile: { id: "p", generation: 1 } };
+  const boot = { pid: 42, written: ordered.written, side: "server", bootId: id, profile: mods.profile };
+  const current = (state: unknown = mods, start: unknown = boot) => buildRows(inputs({
+    library: [lib("kiln", "market", "Market", ["2.3.1"])],
+    profile: profile({ kiln: [pm("market", true, "2.3.1")] }),
+    launch: { boot: start, stale: true, mods: state, native: null } as BootState,
+  }))[0];
+  const report = current().lastLibrary!;
+  expect(report.side).toBe("server");
+  expect(report.members[0].order.map(o => o.owner)).toEqual(["loyalty", "guild"]);
+  expect(current().note).toBeNull();
+  const provider = mods.mods[0];
+  for (const state of [
+    { ...mods, bootId: "b".repeat(32) }, { ...mods, pid: 43 }, { ...mods, side: "client" },
+    { ...mods, profile: { id: "unrelated" } }, { ...mods, profile: { id: "p", generation: 2 } },
+    { ...mods, mods: [{ ...provider, source: "dropin" }] },
+    { ...mods, mods: [{ ...provider, version: "2.4.0" }] },
+    { ...mods, mods: [{ ...provider, library: { ...provider.library, owner: "not-market" } }] },
+    { ...mods, mods: [{ ...provider, library: { ...provider.library, format: 99 } }] },
+    { ...mods, mods: [provider, provider] },
+  ]) expect(current(state).lastLibrary).toBeUndefined();
+  expect(current(mods, { ...boot, clr: { started: false } }).lastLibrary).toBeUndefined();
+  expect(current(mods, { ...boot, safeIdle: "bad" }).lastLibrary).toBeUndefined();
+});
+
+test("a recorded optional failure explains an integration without marking the base mod off", () => {
+  const boot = { pid: 42, written: optional.written, side: "server" };
+  const launch = { boot, stale: true, mods: optional, native: null } as unknown as BootState;
+  const [row] = buildRows(inputs({ launch, library: [lib("kiln", "ledger")], profile: profile({ kiln: [pm("ledger")] }) }));
+  expect(row.lastLibrary?.members[0].summary).toContain("MissingDependency");
+  expect(row.note?.title).toContain("Install a compatible provider");
+  expect(row.note?.tone).toBe("info");
+  expect(row.wontRun).toBeNull();
+  expect(countLine([row]).text).toBe("1 mod on.");
+});
+
+test("a matching boot cannot lend a report to missing, disabled or duplicate local copies", () => {
+  const boot = { pid: 42, written: ordered.written, side: "server" };
+  const launch = { boot, stale: true, mods: ordered, native: null } as unknown as BootState;
+  const library = [lib("kiln", "market", "Market", ["2.3.1"])];
+  const entry = pm("market", true, "2.3.1");
+  for (const e of [{ ...entry, hash: hash("absent") }, { ...entry, enabled: false }]) {
+    const [row] = buildRows(inputs({ library, profile: profile({ kiln: [e] }), launch }));
+    expect(row.lastLibrary).toBeUndefined();
+  }
+  const dropin = { ...ordered.mods[0], source: "dropin" };
+  const f = { ...found("market", "loads", "kiln"), version: "2.3.1" };
+  const rows = buildRows(inputs({ launch: { ...launch, mods: { ...ordered, mods: [dropin] } } as unknown as BootState,
+    found: [f, { ...f, path: "other/market" }] }));
+  expect(rows.length).toBe(2);
+  expect(rows.every(row => !row.lastLibrary)).toBe(true);
+});

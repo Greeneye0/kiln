@@ -217,6 +217,22 @@ public sealed class ProfileTests : ModsFixture
     }
 
     [Fact]
+    public void AnEmptyStartPublishesStateAndTheFirstDeployedModCanStillLoad()
+    {
+        var host = new FakeHost();
+        using var mods = Manager(host, HostProfile.Legacy);
+        mods.LoadAll();
+        Assert.Empty(mods.Mods);
+        Assert.Empty(StateMods());
+        Assert.True(host.Has("0 loaded, 0 failed, 0 skipped"), host.Dump());
+        InstallHello();
+        Assert.True(mods.Reload("hello", out var why), why);
+        Assert.Equal("hello", Assert.Single(mods.Mods).Id);
+        Assert.Equal("dropin", (string)StateMods()["hello"]["source"]!);
+        mods.UnloadAll("done");
+    }
+
+    [Fact]
     public void Reload_of_a_never_loaded_profile_mod_finds_its_folder()
     {
         var hello = Library("Hello", "hello");

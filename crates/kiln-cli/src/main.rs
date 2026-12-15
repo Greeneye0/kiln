@@ -26,6 +26,7 @@ mod skeleton;
 mod vfx;
 mod boot_snapshot;
 mod updates;
+mod libraries;
 
 #[cfg(feature = "catalog")]
 mod catalog;
@@ -58,6 +59,8 @@ enum Cmd {
     Deploy(build::DeployArgs),
     /// Package the mod: <id>-<version>.kiln and a Nexus release .zip (native mods: folder zip).
     Pack(build::PackArgs),
+    /// Inspect community contracts, preview compatibility or select locked local packages offline.
+    Library(libraries::Args),
     /// Release a packed mod at GitHub: a plan to review first (sends nothing), then --apply, --publish-draft.
     Publish(publish::PublishArgs),
     /// Start (or stop, restart, check) a local server: a dev lab or a launcher/kilnctl server instance.
@@ -186,6 +189,7 @@ fn main() {
         Cmd::Cook(a) => build::cook(a, json),
         Cmd::Deploy(a) => build::deploy(a, json),
         Cmd::Pack(a) => build::pack(a, json),
+        Cmd::Library(a) => libraries::run(a, json),
         Cmd::Publish(a) => publish::run(a, json),
         Cmd::Run(a) => server::run(a, json),
         Cmd::Reload(a) => control::reload(a, json),

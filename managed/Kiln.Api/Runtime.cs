@@ -114,7 +114,7 @@ public static class Game
 
     /// <summary>True on the server-world tick thread, where game state may be touched. False in a Kiln task's menu hop
     /// (<see cref="WorldKind.Menu"/>), where no world runs.</summary>
-    public static bool IsTickThread => !TaskExecutionScope.InMenuHop && Backend.Current.IsTickThread;
+    public static bool IsTickThread => !LibraryExecution.InObservation && !TaskExecutionScope.InMenuHop && Backend.Current.IsTickThread;
 
     /// <summary>The language mod texts are shown in, as a lower-case tag: <c>"en-us"</c>, <c>"de-de"</c>, <c>"pt-br"</c>
     /// (the game's own language keys). A dedicated server always says <c>"en-us"</c>. A game client says the language of the

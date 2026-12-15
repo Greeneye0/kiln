@@ -21,7 +21,7 @@ public sealed class ModHandle
     /// <summary>The mod id.</summary>
     public string Id { get; }
 
-    /// <summary>The mod's folder, <c>kiln/mods/&lt;folder&gt;</c> in the harness's temp server folder.</summary>
+    /// <summary>The mod's folder or .kiln archive in the harness's temporary mods directory.</summary>
     public string Folder { get; }
 
     /// <summary>What the mod list says: <see cref="ModState.Pending"/> while it waits for the server's first step,

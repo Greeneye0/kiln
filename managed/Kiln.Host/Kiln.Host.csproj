@@ -2,7 +2,7 @@
   <!-- Started by kiln-core.dll through hostfxr; lives in the default load context next to Kiln.Api. -->
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);KILNX031;KILNX033</NoWarn>
+    <NoWarn>$(NoWarn);KILNX031;KILNX033;KILNX036</NoWarn>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <!-- Workstation, concurrent GC: short pauses on the tick thread matter more than throughput. -->
     <ServerGarbageCollector>false</ServerGarbageCollector>
@@ -19,6 +19,8 @@
     <!-- dev.29: BootGateTests publish fingerprints here and read them through Kiln.Network's reflection seam -->
     <InternalsVisibleTo Include="Kiln.Network.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- Offline CLI companion. It reads selected packages through the loader without running their code. -->
+    <InternalsVisibleTo Include="Kiln.LibraryCheck" />
   </ItemGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="536870912" />

@@ -760,7 +760,7 @@ fn lref(kind: ModKind, m: &ProfileMod) -> LibraryRef {
     LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }
 }
 
-fn check_profile(p: &Profile) -> Result<()> {
+pub(crate) fn check_profile(p: &Profile) -> Result<()> {
     check_id(&p.id)?;
     if p.format != 1 {
         return Err(Error::new(ErrorCode::Unsupported, format!("profile format {} (this Kiln reads format 1)", p.format)));
@@ -956,6 +956,15 @@ pub(crate) fn references_lock(dirs: &DataDirs) -> Result<crate::util::LockedFile
 /// Saves meta.json (generation + 1). Conflict when `profile.generation` is not the stored generation, or `created` is not
 /// the stored profile's (it was deleted and made again under its id).
 pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
+    save_checked(dirs, profile, |_| Ok(None))
+}
+
+/// A package selection verifies its entire closure while holding the same locks as the save.
+/// Do not drop them between checking the last selected archive and publishing meta.json.
+/// A selection may return a patched source document to retain settings this reader doesn't
+/// own. Its typed content must agree with the validated profile before publication.
+pub(crate) fn save_checked(dirs: &DataDirs, profile: &Profile,
+    prepare: impl FnOnce(&Profile) -> Result<Option<serde_json::Value>>) -> Result<Profile> {
     check_profile(profile)?;
     let _one = one_at_a_time();
     let _references = references_lock(dirs)?;
@@ -974,6 +983,8 @@ pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
             format!("profile {} changed meanwhile (generation {} on disk, {} here); reload it", profile.id, stored.generation, profile.generation),
         ));
     }
+    let document = prepare(&stored)?;
+    if document.is_some() && profile == &stored { return Ok(stored); }
     // Automatic removal uses this same mutex from its usage snapshot through deletion. A UI or pack action
     // that waited with an old selection must not add a now-missing reference afterwards. Existing missing
     // entries remain saveable (for example, changing a profile's name still works).
@@ -1002,7 +1013,16 @@ pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
     let extra = p.mod_sets.len().saturating_sub(MOD_SETS_KEPT);
     p.mod_sets.drain(..extra);
     // durably (crate::durable): kept versions' records depend on the profile they follow
-    let mut text = serde_json::to_string_pretty(&p)?;
+    let mut text = if let Some(mut raw) = document {
+        raw["generation"] = p.generation.into();
+        raw["updated"] = p.updated.clone().into();
+        if serde_json::from_value::<Profile>(raw.clone())? != p {
+            return Err(Error::new(ErrorCode::Conflict, "The profile cannot be updated without changing unrelated settings."));
+        }
+        serde_json::to_string_pretty(&raw)?
+    } else {
+        serde_json::to_string_pretty(&p)?
+    };
     text.push('\n');
     crate::durable::replace(&meta_path(dirs, &p.id), text.as_bytes())?;
     // an EMF entry switched on here (every way the launcher switches one on saves the profile): its own ini's enabled=0,
@@ -1067,6 +1087,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
     };
     KilnManifest {
         id: n.id.clone(),
+        libraries: None,
         name: n.name.clone().unwrap_or_else(|| n.id.clone()),
         version: n.version.clone(),
         parsed_version: crate::semver::SemVersion::parse(&n.version).map(|v| v.to_string()).unwrap_or_else(|_| n.version.clone()),
@@ -1234,7 +1255,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     let extra_dirs: std::collections::BTreeSet<String> = extra.iter().map(|c| c.dir.clone()).collect();
     let extra_ids: std::collections::BTreeSet<String> = extra.iter().map(Candidate::id).collect();
     candidates.extend(extra);
-    let mut kiln = crate::resolver::resolve(&candidates, &environment(side))?;
+    let mut kiln = crate::resolver::resolve_process(&candidates, &environment(side), None, hosted)?;
     let mut starts_with_world = Vec::new();
     if side == RunSide::Client {
         // Kiln.Host says when a server mod loads (ModManager.LoadSet); the resolver's "not loaded on a client" is not it
@@ -1244,9 +1265,11 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             // ModManager.StartHosting keeps the menu's mods running: ordering edges cannot reorder them. It resolves
             // the skipped server mods first, then retries failed dependents of the server mods that resolved.
             let mut env = Environment { hosting: true, ..environment(side) };
-            let manifests = |ids: &[String]| candidates.iter().filter_map(|c|
-                c.manifest.as_ref().filter(|m| ids.contains(&m.id)).cloned()).collect::<Vec<_>>();
-            env.loaded = manifests(&kiln.order);
+            let manifests = |result: &crate::resolver::Resolution| candidates.iter().filter_map(|c|
+                c.manifest.as_ref().filter(|m| result.order.contains(&m.id)
+                    && result.selected_sources.get(&m.id).is_none_or(|source| source == &c.dir)
+                    && !result.rejected.iter().any(|r| r.dir == c.dir)).cloned()).collect::<Vec<_>>();
+            env.loaded = manifests(&kiln);
             let servers: Vec<_> = candidates.iter().filter(|c| kiln.rejected.iter().any(|r|
                 r.dir == c.dir && r.state == ModState::Skipped && server_dirs.contains(&r.dir))).cloned().collect();
             let mut world = crate::resolver::resolve(&servers, &env)?;
@@ -1267,7 +1290,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
                 if !changed { break; }
             }
             let retry: Vec<_> = candidates.iter().filter(|c| retry_dirs.contains(&c.dir) && !servers.iter().any(|s| s.dir == c.dir)).cloned().collect();
-            env.loaded.extend(manifests(&world.order));
+            env.loaded.extend(manifests(&world));
             let retried = crate::resolver::resolve(&retry, &env)?;
             world.order.extend(retried.order);
             world.rejected.extend(retried.rejected);

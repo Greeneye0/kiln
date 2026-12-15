@@ -11,6 +11,7 @@ internal static class ModInvoke
     public static bool Run(ModContext? mod, Action action, string what)
     {
         if (mod is { Alive: false }) return false;
+        using var restricted = new LibraryExecution.Suspension();
         var previousSync = SynchronizationContext.Current;
         var previousMod = ModContext.CurrentMod;
         ModAttribution.FlowToken? previousFlow = null;

@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "travel",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "bc31305f160f96f0a9d1f9d7caee072d21597481fbe4957ef2b67000459c03c4",
+      "shape": {
+        "effect": "query",
+        "id": "travel:api.arrived",
+        "input": "contentId",
+        "kind": "notice",
+        "major": 1,
+        "order": "points",
+        "phase": "final",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "destination"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "sha256": "cee491e9732cef9f956c96df1de89503fd0e1edb79626c2a2a9e92a227443ea5",
+      "shape": {
+        "default": "allow",
+        "effect": "query",
+        "fault": "deny",
+        "id": "travel:api.board",
+        "input": "playerKey",
+        "kind": "decision",
+        "major": 1,
+        "order": "points",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "eligible"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "sha256": "fba30a99e469c6eba00eae2e95ee96546e676aa074c138d174b2d0a021c16b7d",
+      "shape": {
+        "effect": "query",
+        "id": "travel:api.canBoard",
+        "input": "playerKey",
+        "kind": "call",
+        "major": 1,
+        "output": "bool",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "eligible"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "sha256": "1d29c12b77870ca1193ab66d4b35a1aa9d1c879f2e6b91be762012108ebb26a4",
+      "shape": {
+        "effect": "query",
+        "id": "travel:api.mountPrerequisites",
+        "input": "contentId",
+        "kind": "call",
+        "major": 1,
+        "output": {
+          "fields": [
+            {
+              "name": "root",
+              "type": "bool"
+            },
+            {
+              "name": "ground",
+              "type": "bool"
+            }
+          ]
+        },
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "capabilities"
+      }
+    }
+  ]
+}

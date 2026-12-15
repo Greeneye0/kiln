@@ -1,0 +1,23 @@
+{
+  "id":"exchange", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "side":"server", "clients":"none", "gate":1, "entryAssembly":"Exchange.dll",
+  "libraries":{
+    "format":1, "binding":1,
+    "provides":[
+      {
+        "name":"api.roundTrip", "version":"1.0.0", "kind":"call",
+        "role":"authority", "scope":"world", "thread":"serverTick", "effect":"query", "units":"sample",
+        "input":{"fields":[
+          {"name":"tier","type":"enum","values":{"Gold":"-1","Token":"42"}},
+          {"name":"amount","type":"u64"},
+          {"name":"tag","type":"bytes","maxBytes":4}
+        ]},
+        "output":{"fields":[
+          {"name":"tier","type":"enum","values":{"Gold":"-1","Token":"42"}},
+          {"name":"amount","type":"u64"},
+          {"name":"tag","type":"bytes","maxBytes":4}
+        ]}
+      }
+    ]
+  }
+}
