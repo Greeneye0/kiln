@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Single-threaded host fixture costs. These do not have a like-for-like v1
-// control. The stage/close rows measure view ownership, never a real hook.
+// Single-threaded host fixture costs. The separate --actions study pairs
+// calls with their nearest v1 controls. Stage/close only measure view ownership.
 uint32_t sum_action(void*, Site::Input input) {
     measure_original(nullptr, input.item);
     return input.item + input.amount;
@@ -57,6 +57,8 @@ void action_costs() {
         require_measure(cost.locks == (forced ? n : 0), "action mutex count");
         require_measure(visits.original == (tap || cancelled ? 0u : n), "action original");
         require_measure(visits.notified == n * listeners, "action links");
+        require_measure(visits.sum == (listeners + (tap || cancelled ? 0ull : 1ull)) * n * (n + 1) / 2,
+                        "action payloads");
         write_cost(name, "tick", 1, listeners, listeners ? 2 : 1, 0, n, cost);
     };
     auto before = [](void* ctx, Site::Edit* edit) { return measure_notify(ctx, edit->input.item); };

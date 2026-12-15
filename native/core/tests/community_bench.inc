@@ -199,11 +199,25 @@ void dynamic_observers(unsigned links, unsigned owners) {
 #include "community_costs.inc"
 #endif
 
+#if defined(KILN_BENCH_ACTION_CONTROLS)
+#include "community_action_controls.inc"
+#endif
+
 int measure_libraries() {
     const auto* path = std::getenv("KILN_MEASURE_OUT");
     const auto* arm = std::getenv("KILN_MEASURE_ARM");
     if (!path || !arm || !(records = std::fopen(path, "wx"))) return 2;
     const bool dynamic = std::string_view(arm) == "dynamic";
+#if defined(KILN_BENCH_ACTION_CONTROLS)
+    if (std::getenv("KILN_MEASURE_ACTIONS")) {
+#if defined(KILN_BENCH_CANDIDATE)
+        if (dynamic) action_costs();
+        else
+#endif
+            existing_action_costs();
+        return std::fclose(records) == 0 ? 0 : 3;
+    }
+#endif
     if (!dynamic) existing_before();
     for (auto [links, owners] : {std::pair{0u, 0u}, {1u, 1u}, {8u, 1u}, {8u, 2u},
                                  {8u, 4u}, {8u, 8u}, {32u, 1u}}) {

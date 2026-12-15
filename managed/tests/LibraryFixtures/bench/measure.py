@@ -127,6 +127,14 @@ def check_matrix(mode, schema):
                     for threads in (1, 2, 4, 8, 16):
                         if (case, sites, str(threads), str(links), str(owners)) not in rows:
                             raise ValueError(f"incomplete native matrix {arm}, {case}")
+    elif mode == "actions":
+        names = {"bound-call": 0, "call-before": 1, "call-after": 1, "call-pair": 2,
+                 "call-edit": 1, "call-cancel": 1, "call-original": 1, "tap-observe": 1, "tap-edit": 1}
+        required = {(name, "tick", "1", str(count), "2" if count else "1", "64000")
+                    for name, count in names.items()}
+        for arm in ARMS:
+            if not required.issubset(schema[arm]):
+                raise ValueError(f"missing tick controls {arm}, {required - schema[arm]}")
     elif mode == "managed":
         for arm in ARMS:
             rows = {row[:5] for row in schema[arm]}
@@ -212,7 +220,7 @@ if __name__ == "__main__":
         with (root / "machine.txt").open("a") as info:
             print(platform.platform(), sys.version, file=info)
             print("Allowed CPUs", sorted(os.sched_getaffinity(0)), file=info)
-        if mode == "native":
+        if mode in ("native", "actions"):
             commands = {arm: [baseline if arm == "baseline" else candidate, "--measure"] for arm in ARMS}
         elif mode == "managed":
             commands = {arm: ["dotnet", baseline if arm == "baseline" else candidate,
