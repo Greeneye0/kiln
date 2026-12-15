@@ -384,6 +384,13 @@ inline bool claim_wheel(Anim& a, int frame, bool eligible, bool owned, float del
     a.wheel_frame = claim && (continuing || (owned && std::isfinite(delta) && delta != 0)) ? frame : -1;
     return claim;
 }
+// When this slider owned MouseWheelY from the previous frame but is not applying the wheel now, fall back to scrolling
+// the page unless an active edit, drag or focus loss is suppressing scroll (or delta is zero / non-finite).
+inline bool fallback_wheel_scroll(bool raw_owned, bool claimed, bool editing, bool typing, bool start_edit,
+                                  bool dragging, bool focus_lost, bool accepting, float delta) {
+    return raw_owned && !claimed && !editing && !typing && !start_edit && !dragging && !focus_lost && accepting &&
+           std::isfinite(delta) && delta != 0;
+}
 // Whole notches out of the wheel (with the fraction kept for the next frame): up = +1 (the value grows).
 inline int wheel_notches(float wheel, float& carry) {
     if (!std::isfinite(wheel)) return 0;

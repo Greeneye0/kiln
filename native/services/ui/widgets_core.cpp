@@ -513,31 +513,34 @@ uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi
     watch_scroll(g.CurrentWindow);
     const bool can_wheel = !it.disabled && !it.specimen && !editing && !typing && !start_edit && !dragging &&
                            !g.IO.AppFocusLost && g.IO.AppAcceptingEvents && it.id != 0;
-    const bool owned = can_wheel && ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == it.id;
+    const bool raw_owned = it.id != 0 && ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == it.id;
+    const bool owned = can_wheel && raw_owned;
     const bool over = can_wheel && it.hovered && ImGui::IsMouseHoveringRect({it.x0, it.y0}, {it.x1, it.y1});
     const bool rule = ws::claim_wheel(a, g.FrameCount, over, owned, g.IO.MouseWheel,
                                       ui_ms(), g_pointer_moved, region_moved(g.CurrentWindow));
-    if (can_wheel) {
-        if (owned && g.IO.MouseWheel != 0) {
-            if (rule) {
-                const int n = ws::wheel_notches(g.IO.MouseWheel, a.wheel);
-                if (n) {
-                    const float nv = m ? ws::map_step_by(*m, v, n, lo, hi, step) : ws::step_by(v, n, lo, hi, step);
-                    if (nv != v) v = nv, stepped = true;
-                }
-            } else {  // claimed, but the pointer moved since: scroll what the page's wheel would (ImGui's choice: the hovered
-                      // window, else the first parent that can scroll)
-                ImGuiWindow* win = g.HoveredWindow;
-                while (win && (win->ScrollMax.y == 0.0f || (win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) &&
-                       (win->Flags & ImGuiWindowFlags_ChildWindow))
-                    win = win->ParentWindow;
-                if (win && win->ScrollMax.y != 0.0f && !(win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) {
-                    const float step_px = ImTrunc(ImMin(2 * win->FontRefSize, win->InnerRect.GetHeight() * 0.67f));
-                    ImGui::SetScrollY(win, win->Scroll.y - g.IO.MouseWheel * step_px);
-                }
+    if (can_wheel && rule) {
+        if (owned && std::isfinite(g.IO.MouseWheel) && g.IO.MouseWheel != 0) {
+            const int n = ws::wheel_notches(g.IO.MouseWheel, a.wheel);
+            if (n) {
+                const float nv = m ? ws::map_step_by(*m, v, n, lo, hi, step) : ws::step_by(v, n, lo, hi, step);
+                if (nv != v) v = nv, stepped = true;
             }
         }
-        if (rule) ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, it.id);  // this frame's and the next frame's wheel are the slider's
+        ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, it.id);  // this frame's and the next frame's wheel are the slider's
+    } else if (ws::fallback_wheel_scroll(raw_owned, can_wheel && rule, editing, typing, start_edit, dragging,
+                                         g.IO.AppFocusLost, g.IO.AppAcceptingEvents, g.IO.MouseWheel)) {
+        // claimed on the previous frame, but pointer moved, left or slider became disabled: scroll what the page's
+        // wheel would (ImGui's choice: the hovered window, else the first parent that can scroll) and refresh its
+        // quiet clock even at scroll edges (0 / ScrollMax)
+        ImGuiWindow* win = g.HoveredWindow;
+        while (win && (win->ScrollMax.y == 0.0f || (win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) &&
+               (win->Flags & ImGuiWindowFlags_ChildWindow))
+            win = win->ParentWindow;
+        if (win && win->ScrollMax.y != 0.0f && !(win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) {
+            const float step_px = ImTrunc(ImMin(2 * win->FontRefSize, win->InnerRect.GetHeight() * 0.67f));
+            ImGui::SetScrollY(win, win->Scroll.y - g.IO.MouseWheel * step_px);
+            g_scrolls[win->ID].moved = ui_ms();
+        }
     }
     if (stepped && v != *value) {
         *value = v;

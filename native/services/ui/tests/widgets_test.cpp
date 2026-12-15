@@ -262,6 +262,25 @@ static void wheel() {
     CHECK(!ws::claim_wheel(a, 14, true, true, 1, 1840, 1840, 1620)); // hidden for one frame
     CHECK(ws::claim_wheel(a, 15, true, true, 1, 2000, 1840, 1620));
     CHECK(!ws::claim_wheel(a, 16, true, false, 1, 2010, 2010, 1620)); // lost wheel ownership
+    // non-finite delta never locks continuation
+    ws::Anim nan_anim{};
+    CHECK(ws::claim_wheel(nan_anim, 1, true, true, NAN, 1000, 800, 600));
+    CHECK(nan_anim.wheel_frame == -1);
+    CHECK(!ws::claim_wheel(nan_anim, 2, true, true, 1, 1010, 1010, 600));
+
+    // fallback page scroll when previously owned: allowed on release/disabled, blocked while editing/typing/dragging/unfocused/non-finite
+    CHECK(ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(false, false, false, false, false, false, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, true, false, false, false, false, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, true, false, false, false, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, true, false, false, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, true, false, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, true, false, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, true, true, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, false, -1.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, 0.0f));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, NAN));
+    CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, INFINITY));
 }
 
 static void search_and_choices() {
