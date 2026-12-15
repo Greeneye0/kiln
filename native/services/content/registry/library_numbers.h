@@ -14,6 +14,7 @@ struct NumberRow {
     uint32_t ops, applies, flags, length;
     char version[32];  // a.b.c, at most nine digits per component
 };
+// kiln-game-value: not a game value: Kiln's registry projection shared with NativeLibraryNumbers.Row.
 static_assert(sizeof(NumberRow) == 96);
 
 struct NumberReader {

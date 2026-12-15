@@ -128,6 +128,7 @@ void bind_service(std::string (*bound_mod)(KilnOwner, bool*), std::string (*owne
         // The managed host still has to attach an exact staged declaration.
         constexpr char key[] = "kiln.internal.registry.numbers";
         static const NumberReader reader = library_numbers(host());
+        // kiln-game-value: not a game value: Kiln's private service ABI shared with NativeLibraryNumbers.Table.
         static_assert(sizeof(reader) == 56 && offsetof(NumberReader, row_size) == sizeof(KilnServiceHeader));
         const auto registered = g_api->register_service(g_owner, KilnStr{key, sizeof(key) - 1}, &reader);
         if (registered != KILN_OK) LOGW("registry: applied library numbers unavailable (rc %d)", registered);

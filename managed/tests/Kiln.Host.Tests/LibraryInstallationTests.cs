@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma warning disable KILNX036
+using System.Runtime.InteropServices;
 using Xunit;
 using static Kiln.Host.Tests.LibraryVectorTests;
 
@@ -8,6 +9,21 @@ namespace Kiln.Host.Tests;
 public sealed class LibraryInstallationTests : ModsFixture
 {
     private static string Local(string name) => Fixture(name).Replace("=0.2.63-libraries.1", "0.2.63");
+
+    [Fact]
+    public unsafe void PrivateProjectionTablesMatchTheKilnServiceAbi()
+    {
+        // These are Kiln-owned interop records shared with library_observations.h
+        // and library_numbers.h. No game layout or image is required.
+        Assert.Equal(56, sizeof(NativeLibraryObservations.Table));
+        Assert.Equal(16, Marshal.OffsetOf<NativeLibraryObservations.Table>(nameof(NativeLibraryObservations.Table.Context)).ToInt32());
+        Assert.Equal(48, Marshal.OffsetOf<NativeLibraryObservations.Table>(nameof(NativeLibraryObservations.Table.Close)).ToInt32());
+        Assert.Equal(56, sizeof(NativeLibraryNumbers.Table));
+        Assert.Equal(8, Marshal.OffsetOf<NativeLibraryNumbers.Table>(nameof(NativeLibraryNumbers.Table.RowSize)).ToInt32());
+        Assert.Equal(48, Marshal.OffsetOf<NativeLibraryNumbers.Table>(nameof(NativeLibraryNumbers.Table.Close)).ToInt32());
+        Assert.Equal(96, sizeof(NativeLibraryNumbers.Row));
+        Assert.Equal(64, Marshal.OffsetOf<NativeLibraryNumbers.Row>(nameof(NativeLibraryNumbers.Row.Version)).ToInt32());
+    }
 
     [Fact]
     public void APlainApiFloorExcludesOlderHostsAndAnAssemblyNeedsItsOwnBindingPin()
