@@ -100,6 +100,44 @@ without symlinks or junctions; file and directory handles stabilize validation a
 The mods start in `on_ready`, before the game's entry point, the moment Greeneye Loader starts them when it loads as
 `dbgcore.dll`.
 
+## Update checks (`updates` in `mod.json`)
+
+A Greeneye mod author can include Kiln's standard `"updates"` object in the mod's own root `mod.json`
+([../modding/manifest.md](../modding/manifest.md#where-new-versions-are-published-updates-since-020-dev28), [../modding/updates.md](../modding/updates.md)):
+
+```json
+{
+  "id": "unlock-map-markers",
+  "name": "The Worst Map Mod",
+  "version": "1.3.71",
+  "dll": "unlock-map-markers.dll",
+  "side": "client",
+  "api": 2,
+  "updates": {
+    "provider": "github",
+    "repository": "Greeneye0/worst-map-mod-enshrouded"
+  }
+}
+```
+
+- **Optional GitHub fields and Nexus form.** `tagPattern` (default `v{version}`), `asset` (recommended when a release
+  attaches more than one archive, such as a main ZIP and an HD add-on ZIP), and `channel` (`stable` or `prerelease`)
+  follow the same rules as `kiln.mod.json`, as does the Nexus form
+  (`{"provider": "nexus", "gameId": 5811, "modId": 220, "fileChainId": "..."}`).
+- **Greeneye compatibility.** Both Greeneye Loader and `kiln-greeneye` read `mod.json` with a flat key search for
+  `id`, `name`, `version`, `dll`, `side`, `api` and `enabled`; none of the `"updates"` properties collide with those
+  keys, so the extra property is ignored on both loaders.
+- **Source precedence.** Kiln chooses a mod's update source in this order:
+  1. The player's manual mapping (the mod's menu in the launcher, **Updates…**).
+  2. The install receipt recorded when the mod was installed from the launcher's Nexus Mods Catalog.
+  3. The `"updates"` declaration in the imported Greeneye mod's own root `mod.json`.
+- **Fallback and safety.** Existing releases without `"updates"` still require a player mapping or a Catalog install
+  receipt (Kiln never infers a repository from a homepage, URL, mod name or ID, never reads parent/sibling/nested
+  `mod.json` files, and never treats a Kiln-generated `mod.json` for a bare DLL as an author declaration). A missing,
+  malformed or unsupported `"updates"` value leaves the mod usable without contacting the invalid source. If a newer
+  version switches `"updates"` to a different repository or provider, Kiln holds the check until the player confirms
+  the change. A check only reports the available update and link; it never downloads or imports the ZIP automatically.
+
 ## Hot reload (mod developers)
 
 As in Greeneye Loader: create `<game>/greeneye/hotreload.enable`, copy a new build over the mod's DLL, then create

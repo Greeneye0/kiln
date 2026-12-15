@@ -8347,6 +8347,13 @@
       "steam-system32": {
         "title": "Steam se ejecuta con una configuración de Windows que se salta Kiln",
         "text": "Steam adoptó la regla «prefer System32» de Windows desde un actualizador o instalador, así que los juegos que inicia cargan el dinput8.dll de Windows en lugar del de Kiln. Reiniciar Steam lo soluciona."
+      },
+      "incomplete-emf-mods": {
+        "title": {
+          "one": "{count} mod EMF incompleto en la carpeta del juego no puede ejecutarse",
+          "other": "{count} mods EMF incompletos en la carpeta del juego no pueden ejecutarse"
+        },
+        "text": "Faltan archivos necesarios: {details}. Añade el mod completo desde su descarga en la Biblioteca; Kiln no toca tus archivos."
       }
     },
     "steps": {

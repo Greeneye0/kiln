@@ -419,8 +419,8 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zi
             return Some(m);
         }
         // Documentation/example-only helper folders (e.g. `greeneye/linux/` with `LINUX.txt` and
-        // `dinput8-chain.ini.example`) stay on disk without posing as broken mods. Folders with broken manifests,
-        // DLLs, Lua, add-on data, symlinks, unreadable entries or nested mods still appear.
+        // `dinput8-chain.ini.example`) stay on disk without posing as broken mods. Empty folders and folders with
+        // broken manifests, DLLs, Lua, add-on data, symlinks, unreadable entries or nested mods still appear.
         if is_dir && d.kind == DetectKind::Unknown && d.items.is_empty() && crate::library::is_helper_only_dir(abs) {
             return None;
         }

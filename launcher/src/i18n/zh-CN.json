@@ -8705,6 +8705,12 @@
       "steam-system32": {
         "title": "Steam 带着会让 Kiln 失效的 Windows 设置运行",
         "text": "Steam 从某个更新程序或安装程序那里沿用了 Windows 的“prefer System32”规则，所以它启动的游戏会加载 Windows 自带的 dinput8.dll，而不是 Kiln 的。重启 Steam 即可解除。"
+      },
+      "incomplete-emf-mods": {
+        "title": {
+          "other": "游戏目录中有 {count} 个不完整的 EMF 模组无法运行"
+        },
+        "text": "缺少必需文件：{details}。请在模组库中添加下载包里的完整模组；Kiln 不会改动你的文件。"
       }
     },
     "steps": {

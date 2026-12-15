@@ -727,15 +727,23 @@ fn is_mod_or_code_name(low: &str) -> bool {
         || matches!(
             ext,
             "dll" | "exe" | "asi" | "so" | "dylib" | "lua" | "luac" | "luau" | "kiln" | "kilnpack"
-                | "zip" | "7z" | "rar" | "pak" | "kfc" | "ct" | "cetrainer" | "ksd"
+                | "zip" | "7z" | "rar" | "pak" | "kfc" | "kfc_resources" | "ct" | "cetrainer" | "ksd"
         )
+}
+
+/// OS/repository metadata files that carry neither mod data nor documentation on their own.
+pub(crate) fn is_os_metadata_file(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        ".ds_store" | "thumbs.db" | "desktop.ini" | ".gitkeep" | ".gitignore"
+    )
 }
 
 /// A file that documents or installs a package (readmes, licences, example configs, scripts, a mod manager's
 /// instructions): not data the mod reads.
 pub(crate) fn is_docs_file(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    if is_mod_or_code_name(&low) {
+    if low.is_empty() || low.starts_with('.') || low.ends_with('.') || is_mod_or_code_name(&low) {
         return false;
     }
     let ext = low.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e).unwrap_or("");
@@ -750,21 +758,39 @@ pub(crate) fn is_docs_file(name: &str) -> bool {
     if low == "vortex_override_instructions.json" {
         return true;
     }
-    // Prefix-matched documentation files (e.g. `README`, `LICENSE.MIT`, `CHANGELOG`) must not carry a config, data,
-    // asset or source extension, so files like `readme.json` or `notice.bin` are never mistaken for docs.
-    !matches!(
-        ext,
-        "json" | "toml" | "ini" | "cfg" | "yaml" | "yml" | "bin" | "dat" | "db" | "sqlite" | "sav" | "csv" | "log"
-            | "png" | "jpg" | "jpeg" | "webp" | "dds" | "bmp" | "tga" | "wav" | "ogg" | "mp3" | "ttf" | "otf"
-            | "cpp" | "c" | "h" | "hpp" | "cs" | "rs" | "py" | "js" | "ts"
-    ) && ["readme", "license", "licence", "changelog", "credits", "notice", "permissions", "third_party", "copying", "uninstall"]
-        .iter()
-        .any(|w| low.starts_with(w))
+    // Prefix-matched documentation files (e.g. `README`, `LICENSE-MIT`, `LICENSE.MIT`, `CHANGELOG`, `THIRD_PARTY`)
+    // require a word boundary and either no extension or a recognized documentation/license suffix, failing closed on
+    // arbitrary extensions such as `readme.jsonc`, `readme.xml`, `readme.dll.disabled` or `notice.kfc_resources`.
+    let has_doc_word = [
+        "readme",
+        "license",
+        "licence",
+        "changelog",
+        "credits",
+        "notice",
+        "permissions",
+        "third_party",
+        "copying",
+        "uninstall",
+    ]
+    .iter()
+    .any(|w| {
+        low.strip_prefix(w)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '_', ' ', '.']))
+    });
+    has_doc_word
+        && (ext.is_empty()
+            || matches!(
+                ext,
+                "mit" | "apache" | "gpl" | "lgpl" | "bsd" | "isc" | "mpl" | "cc0" | "0bsd" | "unlicense"
+                    | "1st" | "adoc" | "org"
+            ))
 }
 
-/// A folder holding only documentation, example configs, installer helpers or OS metadata (or empty), with no mod
-/// manifest, DLL, code, archive, symlink or mod data anywhere inside it. Bounded and fail-closed: unreadable, linked,
-/// non-UTF-8 or oversized trees return `false`.
+/// A folder holding at least one documentation, example config or installer helper file (in itself and in each
+/// subdirectory), and otherwise only such files or OS metadata, with no mod manifest, DLL, code, archive, symlink or
+/// mod data anywhere inside it. Bounded and fail-closed: empty folders, empty subdirectories, metadata-only folders,
+/// dot-directories, unreadable, linked, non-UTF-8 or oversized trees return `false`.
 pub(crate) fn is_helper_only_dir(dir: &Path) -> bool {
     const MAX_DEPTH: usize = 16;
     const MAX_ENTRIES: usize = 4096;
@@ -781,12 +807,17 @@ pub(crate) fn is_helper_only_dir(dir: &Path) -> bool {
         let Ok(rd) = std::fs::read_dir(dir) else {
             return false;
         };
+        let mut has_docs = false;
         for entry in rd {
             *seen += 1;
             if *seen > MAX_ENTRIES {
                 return false;
             }
             let Ok(entry) = entry else {
+                return false;
+            };
+            let os_name = entry.file_name();
+            let Some(name) = os_name.to_str() else {
                 return false;
             };
             let path = entry.path();
@@ -797,22 +828,21 @@ pub(crate) fn is_helper_only_dir(dir: &Path) -> bool {
                 return false;
             }
             if meta.is_dir() {
-                if !walk(&path, depth + 1, seen) {
+                if name.starts_with('.') || !walk(&path, depth + 1, seen) {
                     return false;
                 }
+                has_docs = true;
             } else if meta.is_file() {
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                    return false;
-                };
-                let low = name.to_ascii_lowercase();
-                if !is_docs_file(&name) && !matches!(low.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini" | ".gitkeep" | ".gitignore") {
+                if is_docs_file(name) {
+                    has_docs = true;
+                } else if !is_os_metadata_file(name) {
                     return false;
                 }
             } else {
                 return false;
             }
         }
-        true
+        has_docs
     }
     let mut seen = 0usize;
     walk(dir, 0, &mut seen)
@@ -3980,5 +4010,159 @@ mod unused_checked_tests {
             assert_eq!(report.failed.len(), 1, "{report:?}");
             assert_eq!(report.failed[0].error.code, ErrorCode::Parse);
         }
+    }
+}
+
+#[cfg(test)]
+mod helper_folder_tests {
+    use super::*;
+
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tmp(tag: &str) -> Tmp {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("km-lib-helper-{tag}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        Tmp(p.canonicalize().unwrap())
+    }
+
+    fn put(root: &Path, rel: &str, data: &[u8]) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, data).unwrap();
+    }
+
+    #[test]
+    fn is_docs_file_accepts_real_docs_and_rejects_non_doc_prefix_or_dot_names() {
+        for yes in [
+            "LINUX.txt",
+            "dinput8-chain.ini.example",
+            "dinput8-chain.ini.sample",
+            "README",
+            "README.md",
+            "README.markdown",
+            "README.rst",
+            "README.1st",
+            "LICENSE",
+            "LICENSE-MIT",
+            "LICENSE.MIT",
+            "LICENSE.APACHE",
+            "COPYING",
+            "CHANGELOG",
+            "THIRD_PARTY_NOTICES",
+            "vortex_override_instructions.json",
+            "Uninstall Mod.bat",
+            "setup.sh",
+        ] {
+            assert!(is_docs_file(yes), "expected doc: {yes}");
+        }
+        for no in [
+            "",
+            ".DS_Store",
+            ".readme.txt",
+            ".example",
+            "readme.",
+            "mod.json",
+            "MOD.JSON",
+            "kiln.mod.json",
+            "native.json",
+            "foo.dll.mod",
+            "readme.dll",
+            "readme.dll.disabled",
+            "readme.dll.bak",
+            "readme.json",
+            "readme.jsonc",
+            "readme.xml",
+            "readme.mod",
+            "credits.pdb",
+            "notice.kfc_resources",
+            "noticeboard",
+            "uninstall.msi",
+            "dinput8-chain.ini",
+            "minimap_config.ini",
+            "unlock_map_markers.log",
+            "hdworld.pak",
+        ] {
+            assert!(!is_docs_file(no), "must not be doc: {no}");
+        }
+    }
+
+    #[test]
+    fn is_helper_only_dir_requires_docs_and_fails_closed_on_damaged_or_oversized_trees() {
+        let t = tmp("rules");
+
+        // Genuine helper folders (flat, nested, and with OS metadata alongside docs).
+        put(&t.0, "linux/LINUX.txt", b"guide");
+        put(&t.0, "linux/dinput8-chain.ini.example", b"[chain]\n");
+        put(&t.0, "linux/.DS_Store", b"meta");
+        assert!(is_helper_only_dir(&t.0.join("linux")));
+
+        put(&t.0, "nested/docs/LINUX.txt", b"guide");
+        put(&t.0, "nested/examples/chain.ini.sample", b"[chain]\n");
+        assert!(is_helper_only_dir(&t.0.join("nested")));
+
+        // Empty folder, empty subdirectory beside a README, and metadata-only folder must fail closed.
+        let empty = t.0.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(!is_helper_only_dir(&empty), "empty dir must not be helper-only");
+
+        put(&t.0, "empty-subdir/README.txt", b"readme");
+        std::fs::create_dir_all(t.0.join("empty-subdir/src")).unwrap();
+        assert!(!is_helper_only_dir(&t.0.join("empty-subdir")), "damaged dir with empty subdir must fail closed");
+
+        put(&t.0, "meta-only/.DS_Store", b"meta");
+        put(&t.0, "meta-only/Thumbs.db", b"thumbs");
+        assert!(!is_helper_only_dir(&t.0.join("meta-only")), "metadata-only dir must fail closed");
+
+        // Hidden dot-directory or hidden dot-file must fail closed.
+        put(&t.0, "dot-dir/README.txt", b"readme");
+        put(&t.0, "dot-dir/.git/notes.txt", b"repo");
+        assert!(!is_helper_only_dir(&t.0.join("dot-dir")), "dot-dir must fail closed");
+
+        put(&t.0, "dot-file/.notes.txt", b"hidden");
+        assert!(!is_helper_only_dir(&t.0.join("dot-file")), "dotfile-only dir must fail closed");
+
+        // Exceeding MAX_DEPTH (16) must fail closed.
+        let mut deep = t.0.join("too-deep");
+        for i in 0..=17 {
+            deep = deep.join(format!("d{i}"));
+        }
+        put(&deep, "LINUX.txt", b"deep");
+        assert!(!is_helper_only_dir(&t.0.join("too-deep")), "depth > 16 must fail closed");
+
+        // Exceeding MAX_ENTRIES (4096) must fail closed.
+        let wide = t.0.join("too-wide");
+        std::fs::create_dir_all(&wide).unwrap();
+        for i in 0..4097 {
+            std::fs::write(wide.join(format!("note-{i}.txt")), b"x").unwrap();
+        }
+        assert!(!is_helper_only_dir(&wide), "entries > 4096 must fail closed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_helper_only_dir_fails_closed_on_non_utf8_dir_and_file_names() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let t = tmp("non-utf8");
+        let bad_dir_root = t.0.join("bad-dir");
+        let bad_sub = bad_dir_root.join(OsStr::from_bytes(b"sub-\xff"));
+        std::fs::create_dir_all(&bad_sub).unwrap();
+        std::fs::write(bad_sub.join("LINUX.txt"), b"guide").unwrap();
+        assert!(!is_helper_only_dir(&bad_dir_root), "non-UTF-8 subdir name must fail closed");
+
+        let bad_file_root = t.0.join("bad-file");
+        std::fs::create_dir_all(&bad_file_root).unwrap();
+        std::fs::write(bad_file_root.join("LINUX.txt"), b"guide").unwrap();
+        std::fs::write(bad_file_root.join(OsStr::from_bytes(b"\xff.txt")), b"guide").unwrap();
+        assert!(!is_helper_only_dir(&bad_file_root), "non-UTF-8 file name must fail closed");
     }
 }

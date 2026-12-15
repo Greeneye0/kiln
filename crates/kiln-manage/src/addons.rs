@@ -98,10 +98,29 @@ fn is_mod_or_code(rel: &str) -> bool {
     let low = rel.to_ascii_lowercase();
     let name = low.rsplit('/').next().unwrap_or(&low);
     let ext = name.rsplit_once('.').map(|(_, x)| x).unwrap_or("");
-    matches!(name, "mod.json" | "kiln.mod.json" | "native.json" | "flame.json" | "shroudtopia.json" | "pack.toml" | "init.lua"
-        | "extended.mod.json" | "native-plugin.ini" | "kiln-modpack.json" | crate::engine_mods::MARKER)
-        || name.ends_with(".dll.mod")
-        || matches!(ext, "dll" | "exe" | "asi" | "lua" | "luac" | "luau" | "kiln" | "zip" | "7z" | "rar")
+    matches!(
+        name,
+        "mod.json"
+            | "kiln.mod.json"
+            | "native.json"
+            | "flame.json"
+            | "shroudtopia.json"
+            | "pack.toml"
+            | "init.lua"
+            | "extended.mod.json"
+            | "native-plugin.ini"
+            | "kiln-modpack.json"
+            | "kiln-runtime.json"
+            | crate::engine_mods::MARKER
+            | crate::paths::game::SOURCE_MARKER
+            | crate::paths::game::DISABLED_MARKER
+            | ".kiln-managed"
+    ) || name.ends_with(".dll.mod")
+        || matches!(
+            ext,
+            "dll" | "exe" | "asi" | "so" | "dylib" | "lua" | "luac" | "luau" | "kiln" | "kilnpack"
+                | "zip" | "7z" | "rar"
+        )
 }
 
 /// The files of `dir` relative to it (`/`), or None when something in it is not a plain file or folder, it is too deep
@@ -142,10 +161,12 @@ pub(crate) fn detect(dir: &Path) -> Option<Detected> {
     // Enshrouded ModLoader's own folder of per-world settings in its mods folder: never a mod's
     if kinds.contains(&ModKind::Dllmod) && name.eq_ignore_ascii_case(crate::engine_mods::DLLMOD_WORLDS) { return None; }
     let files = files_of(dir)?;
-    // documents and logs alone are no add-on: a mod that ran from elsewhere writes its logs and notice into its folder
+    // documents, OS metadata and logs alone are no add-on: a mod that ran from elsewhere writes its logs and notice into its folder
     let data: Vec<&String> = files.iter().filter(|f| {
         let name = f.rsplit('/').next().unwrap_or(f);
-        !crate::library::is_docs_file(name) && !name.to_ascii_lowercase().ends_with(".log")
+        !crate::library::is_docs_file(name)
+            && !crate::library::is_os_metadata_file(name)
+            && !name.to_ascii_lowercase().ends_with(".log")
     }).collect();
     if files.iter().any(|f| is_mod_or_code(f)) || data.is_empty() {
         return None;
@@ -518,6 +539,14 @@ mod tests {
         put("greeneye/docs-only/readme.txt");
         put("greeneye/linux/LINUX.txt");
         put("greeneye/linux/dinput8-chain.ini.example");
+        put("greeneye/linux-macos/LINUX.txt");
+        put("greeneye/linux-macos/dinput8-chain.ini.example");
+        put("greeneye/linux-macos/.DS_Store");
+        put("greeneye/linux-macos/.gitkeep");
+        put("greeneye/meta-only/.DS_Store");
+        put("greeneye/pack-file/broken.kilnpack");
+        put("greeneye/unlock-map-markers-ds/hdworld.pak");
+        put("greeneye/unlock-map-markers-ds/.DS_Store");
         put("mods/written/logs/creative.log");
         put("mods/written/notice.txt");
         put("greeneye/manifest/mod.json");
@@ -531,9 +560,11 @@ mod tests {
         put("kiln/kept-mod-files/greeneye/unlock-map-markers/tiles.pak");
         let d = detect(&t.path().join("greeneye/unlock-map-markers")).expect("an add-on");
         assert_eq!((d.kind, d.id.as_deref()), (DetectKind::Addon, Some("unlock-map-markers")));
+        assert_eq!(detect(&t.path().join("greeneye/unlock-map-markers-ds")).map(|d| d.kind), Some(DetectKind::Addon));
         assert_eq!(detect(&t.path().join("mods/creative")).map(|d| d.kind), Some(DetectKind::Addon), "Flame's mods/<id>");
         assert_eq!(detect(&t.path().join("Mods/EnshroudedModLoader/pak-mod")).map(|d| d.kind), Some(DetectKind::Addon));
-        for no in ["kiln/mods/thing", "mods/written", "greeneye/withdll", "greeneye/docs-only", "greeneye/linux", "greeneye/manifest", "somewhere/else",
+        for no in ["kiln/mods/thing", "mods/written", "greeneye/withdll", "greeneye/docs-only", "greeneye/linux",
+                   "greeneye/linux-macos", "greeneye/meta-only", "greeneye/pack-file", "greeneye/manifest", "somewhere/else",
                    "Mods/EnshroudedModLoader/worlds", "greeneye/written", "kiln/kept-mod-files/greeneye/unlock-map-markers"] {
             assert!(detect(&t.path().join(no)).is_none(), "{no}");
         }

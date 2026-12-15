@@ -319,7 +319,9 @@ From a project, Kiln.Sdk writes the key from build properties:
 | `KilnUpdatesNexusModId`, `KilnUpdatesNexusFileChainId` | `modId`, `fileChainId` (and `provider` nexus, `gameId` 5811) |
 | `KilnUpdatesProvider` | `provider`, when both groups are set |
 
-The same key, with the same rules, is read from a native mod's `native.json`.
+The same key, with the same rules, is read from a native mod's `native.json` and a Greeneye mod's root `mod.json`
+([../engines/greeneye.md](../engines/greeneye.md#update-checks-updates-in-modjson)). Other engines that share the
+filename `mod.json` are not read generically, and Kiln-generated manifests are ignored.
 
 ## Components the mod writes (`writes`, since 0.2.0-dev.27)
 `World.Write<T>`, `World.Update<T>`, `World.WriteField` and `World.WriteAt` change a component through the game's own

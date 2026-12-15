@@ -191,12 +191,20 @@ One check covers every mod in the Library, whatever it was made for: `updates_ch
 [../modding/updates.md](../modding/updates.md)). The Catalog's banner and the notices in the main screen's mod list
 read the same result (`CheckReport`, also sent as the event `kiln://mod-updates`).
 
-- **Where a mod is checked.** In this order: the source you set yourself (a mod's menu, Updates…), the record of its
-  install from the Catalog, the `updates` its author wrote into the manifest. Nothing else: Kiln never guesses a source
-  from a name or a homepage. A mod with none shows "No update source", unless a Crucible pack carries a newer version
-  of it (0.2.0-dev.32.37): then its notice opens a dialog that names the pack, its creator and the pack's credit, and
-  installs that version into the Library only on **Install**, asking again when it names other authors
-  ([crucible.md](crucible.md), "Update checks from Crucible packs").
+- **Where a mod is checked.** In this order:
+  1. The source you set yourself (a mod's menu, **Updates…**).
+  2. The record (install receipt) of its install from the Catalog.
+  3. The `updates` its author wrote into its root manifest (`kiln.mod.json`, `native.json`, or a Greeneye mod's
+     `mod.json`, for example `{"updates": {"provider": "github", "repository": "Greeneye0/worst-map-mod-enshrouded"}}`;
+     see [../engines/greeneye.md](../engines/greeneye.md#update-checks-updates-in-modjson)). Other engines' `mod.json`
+     formats and Kiln-generated manifests are not read as author declarations.
+
+  Nothing else: Kiln never guesses a source from a name, ID or homepage. Existing releases without `updates` (or with
+  a malformed or unsupported `updates` block) stay usable without contacting an invalid source and fall back to a
+  player mapping or Catalog install receipt. A mod with none shows "No update source", unless a Crucible pack carries
+  a newer version of it (0.2.0-dev.32.37): then its notice opens a dialog that names the pack, its creator and the
+  pack's credit, and installs that version into the Library only on **Install**, asking again when it names other
+  authors ([crucible.md](crucible.md), "Update checks from Crucible packs").
 - **What a check asks.** For a GitHub source: the repository's public release list, anonymously (no account, no
   cookie, nothing about you, your PC or your other mods; one repository per request), and at most the small
   `kiln-release.json` of the newest release. For a Nexus Mods source: the catalog's signed-in check, as above. A check

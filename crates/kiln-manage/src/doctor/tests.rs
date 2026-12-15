@@ -1391,3 +1391,281 @@ fn hotfix9_clean_rollback_cleans_staging_and_no_manifest_eml_sets_reason_and_res
     let fb = fx3.finding(MIXED_ID).expect("current boot pid eml backup failure must fire");
     assert_eq!(fb.args.get("reason").map(String::as_str), Some("emlBackup"));
 }
+
+// ---------------------------------------------------------------- incomplete EMF mods
+
+fn kiln_proxy_dll() -> Vec<u8> {
+    crate::pe::build_test_dll(&["KilnProxyInfo", "DirectInput8Create"], b"")
+}
+
+fn emf_mod_dll() -> Vec<u8> {
+    crate::pe::build_test_dll(&["emf_mod_load"], b"")
+}
+
+fn setup_kiln_with_profile(fx: &Fx, profile_json: &[u8]) {
+    fx.write("dinput8.dll", &kiln_proxy_dll());
+    fx.write(crate::paths::game::PROFILE, profile_json);
+}
+
+#[test]
+fn incomplete_emf_missing_dll_is_diagnosed_in_full_scan_only() {
+    let fx = Fx::new("incomplete-emf", Platform::Windows);
+    setup_kiln_with_profile(
+        &fx,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": ["emf"], "mods": {}}"#,
+    );
+    let mod_json = br#"{"id":"big_stacks","name":"Big Stacks","version":"1.0.0","emf":20}"#;
+    fx.write("emf/mods/big_stacks/mod.json", mod_json);
+    fx.write("emf/mods/big_stacks/big_stacks.cpp", b"// source only");
+
+    let s = fx.scan();
+    let f = s
+        .findings
+        .iter()
+        .find(|f| f.id == "incomplete-emf-mods")
+        .unwrap_or_else(|| panic!("expected incomplete-emf-mods finding, got: {s:#?}"));
+    assert_eq!(f.check, Check::IncompleteEmfMods);
+    assert_eq!(serde_json::to_value(f.check).unwrap(), "incomplete-emf-mods");
+    assert_eq!(f.level, Level::Warning);
+    assert!(f.title.contains("1 incomplete EMF mod"), "{}", f.title);
+    assert!(f.text.contains("big_stacks"), "{}", f.text);
+    assert!(f.text.contains("emf/mods/big_stacks"), "{}", f.text);
+    assert!(f.text.contains("big_stacks.dll"), "{}", f.text);
+    assert!(f.text.contains(r"game\emf\mods\big_stacks\"), "{}", f.text);
+    assert_eq!(f.args.get("count").map(String::as_str), Some("1"));
+    assert_eq!(f.args.get("mods").map(String::as_str), Some("big_stacks"));
+    assert_eq!(f.args.get("paths").map(String::as_str), Some("emf/mods/big_stacks"));
+    assert_eq!(
+        f.args.get("details").map(String::as_str),
+        Some("big_stacks (emf/mods/big_stacks: big_stacks.dll)")
+    );
+    assert_eq!(f.args.get("targets").map(String::as_str), Some(r"game\emf\mods\big_stacks\"));
+
+    let fix = f.fix.as_ref().expect("advice fix");
+    assert_eq!(fix.kind, FixKind::Advice);
+    assert!(fix.action.is_none());
+    assert!(fix.changes.is_empty());
+    assert!(!fix.undo);
+    assert!(!fix.game_closed);
+    assert!(fix.blocked.is_none());
+    let joined_steps = fix.steps.join("\n");
+    assert!(joined_steps.contains(r"game\emf\mods\big_stacks\"), "{joined_steps}");
+    assert!(joined_steps.contains("Library"), "{joined_steps}");
+    assert!(joined_steps.contains("emf/mods/big_stacks"), "{joined_steps}");
+
+    // Advice findings never trigger automatic deletion or repair, and do not appear in doctor-offers.
+    let err = repair(&fx.input(), &f.id, &fix.token, By::Launcher, &no_open).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Refused);
+    assert_eq!(std::fs::read(fx.game.join("emf/mods/big_stacks/mod.json")).unwrap(), mod_json);
+    assert!(fx.game.join("emf/mods/big_stacks/big_stacks.cpp").is_file());
+    assert!(report_finding(&s).is_none());
+
+    // Routine startup quick check stays light and never walks mod folders for incomplete EMF mods.
+    let q = quick::check(&fx.input(), std::time::Duration::from_secs(5));
+    assert!(
+        q.findings.iter().all(|qf| qf.id != "incomplete-emf-mods"),
+        "quick check must not add startup EMF directory scans: {q:#?}"
+    );
+
+    // Still diagnosed when EMF drop-ins are off, without duplicating into unlisted-mods.
+    fx.write(
+        crate::paths::game::PROFILE,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": false, "mods": {}}"#,
+    );
+    let off_scan = fx.scan();
+    assert!(off_scan.findings.iter().any(|x| x.id == "incomplete-emf-mods"));
+    assert!(
+        off_scan.findings.iter().all(|x| x.id != "unlisted-mods"),
+        "incomplete EMF folder must not also trigger unlisted-mods: {off_scan:#?}"
+    );
+
+    // Coexists cleanly with a real unlisted complete mod: each finding lists only its own mod.
+    fx.write(
+        "emf/mods/working_mod/mod.json",
+        br#"{"id":"working_mod","name":"Working Mod","version":"1.0.0","emf":20}"#,
+    );
+    fx.write("emf/mods/working_mod/working_mod.dll", &emf_mod_dll());
+    let mixed = fx.scan();
+    let inc = mixed.findings.iter().find(|x| x.id == "incomplete-emf-mods").unwrap();
+    let unl = mixed.findings.iter().find(|x| x.id == "unlisted-mods").unwrap();
+    assert_eq!(inc.args["mods"], "big_stacks");
+    assert_eq!(unl.args["mods"], "Working Mod");
+
+    // Multiple incomplete EMF mods (missing DLL + missing Lua main + custom DLL in mods/).
+    fx.write(
+        "emf/mods/missing_lua/mod.json",
+        br#"{"id":"missing_lua","version":"1.0.0","main":"scripts/main.lua"}"#,
+    );
+    fx.write(
+        "mods/custom_emf/mod.json",
+        br#"{"id":"custom_emf","version":"1.0.0","emf":20,"dll":"custom.dll"}"#,
+    );
+    let multi = fx.finding("incomplete-emf-mods").expect("multiple incomplete EMF mods");
+    assert_eq!(multi.args["count"], "3");
+    for needle in [
+        "big_stacks",
+        "missing_lua",
+        "custom_emf",
+        "emf/mods/big_stacks",
+        "emf/mods/missing_lua",
+        "mods/custom_emf",
+        "big_stacks.dll",
+        "scripts/main.lua",
+        "custom.dll",
+    ] {
+        assert!(multi.args["details"].contains(needle), "missing {needle} in {}", multi.args["details"]);
+    }
+    let multi_steps = multi.fix.as_ref().unwrap().steps.join("\n");
+    assert!(multi_steps.contains(r"game\emf\mods\big_stacks\"), "{multi_steps}");
+    assert!(multi_steps.contains(r"game\emf\mods\custom_emf\"), "{multi_steps}");
+    assert!(multi_steps.contains(".lua"), "{multi_steps}");
+
+    // Still diagnosed before any active profile file exists, without triggering unlisted-mods.
+    std::fs::remove_file(fx.game.join(crate::paths::game::PROFILE)).unwrap();
+    let no_profile = fx.scan();
+    assert!(no_profile.findings.iter().any(|x| x.id == "incomplete-emf-mods"));
+    assert!(no_profile.findings.iter().all(|x| x.id != "unlisted-mods"));
+
+    // Coexists cleanly with an outside loader (shares the same found::scan result).
+    fx.profile_with_eml();
+    fx.write("dbghelp.dll", &eml_loader());
+    let with_loader = fx.scan();
+    assert!(with_loader.findings.iter().any(|x| x.id == "outside-loader-eml"));
+    assert!(with_loader.findings.iter().any(|x| x.id == "incomplete-emf-mods"));
+
+    // Standalone incomplete EMF Lua mod (missing main .lua file) gives Lua-specific wording and steps.
+    let lua_fx = Fx::new("incomplete-emf-lua", Platform::Windows);
+    setup_kiln_with_profile(
+        &lua_fx,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": ["emf"], "mods": {}}"#,
+    );
+    lua_fx.write(
+        "emf/mods/my_lua/mod.json",
+        br#"{"id":"my_lua","version":"1.0.0","main":"main.lua"}"#,
+    );
+    let lua_f = lua_fx.finding("incomplete-emf-mods").expect("incomplete EMF Lua mod");
+    assert_eq!(lua_f.check, Check::IncompleteEmfMods);
+    assert!(lua_f.text.contains("main.lua"), "{}", lua_f.text);
+    assert!(!lua_f.args.contains_key("targets"));
+    assert!(lua_f.fix.as_ref().unwrap().steps.join("\n").contains(".lua"));
+}
+
+#[test]
+fn healthy_complete_emf_mods_report_no_incomplete_finding() {
+    let fx = Fx::new("healthy-emf", Platform::Windows);
+    setup_kiln_with_profile(
+        &fx,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": ["emf"], "mods": {}}"#,
+    );
+    // Complete EMF DLL mod
+    fx.write(
+        "emf/mods/big_stacks/mod.json",
+        br#"{"id":"big_stacks","name":"Big Stacks","version":"1.0.0","emf":20}"#,
+    );
+    fx.write("emf/mods/big_stacks/big_stacks.dll", &emf_mod_dll());
+    // Complete EMF Lua mod + lua host
+    fx.write(
+        "emf/mods/lua/mod.json",
+        br#"{"id":"lua","name":"EMF Lua","version":"1.33.0","emf":20}"#,
+    );
+    fx.write("emf/mods/lua/lua.dll", &emf_mod_dll());
+    fx.write(
+        "emf/mods/beastmaster/mod.json",
+        br#"{"id":"beastmaster","name":"Beastmaster","version":"1.0.0","main":"main.lua"}"#,
+    );
+    fx.write("emf/mods/beastmaster/main.lua", b"return {}");
+    // Bare EMF DLL and helper-only docs folder
+    fx.write("emf/mods/bare_emf.dll", &emf_mod_dll());
+    fx.write("emf/mods/docs/README.txt", b"Install guide");
+
+    let s = fx.scan();
+    assert!(
+        s.findings.iter().all(|f| f.id != "incomplete-emf-mods" && f.id != "unlisted-mods"),
+        "healthy EMF install must stay clean: {s:#?}"
+    );
+}
+
+#[test]
+fn unsupported_and_disabled_mods_do_not_trigger_incomplete_emf() {
+    let fx = Fx::new("unsupported-disabled-emf", Platform::Windows);
+    setup_kiln_with_profile(
+        &fx,
+        br#"{"format": 1, "id": "p", "generation": 1, "dropins": ["emf"], "mods": {"emf": [{"id": "disabled_in_profile", "path": "lib/disabled_in_profile", "enabled": false}]}}"#,
+    );
+    // Unsupported Ember mod (FoundState::CannotRun, ModKind::Ember)
+    fx.write("ember/mods/chests/chests.dll", &crate::pe::build_test_dll(&["init"], b""));
+    // Unsupported non-Lua EMF script mod (FoundState::CannotRun)
+    fx.write(
+        "emf/mods/py_script/mod.json",
+        br#"{"id":"py_script","version":"1.0.0","main":"main.py"}"#,
+    );
+    fx.write("emf/mods/py_script/main.py", b"print('hi')");
+    // Invalid EMF manifest (not a missing DLL / missing Lua main case)
+    fx.write(
+        "emf/mods/bad_id/mod.json",
+        br#"{"id":"Bad Id!","version":"1.0.0","emf":20}"#,
+    );
+    // Non-EMF broken folder (FoundState::CannotRun)
+    fx.write("mods/stuff/broken.lua", b"return {}");
+    // Complete EMF mod disabled in the active profile (FoundState::InProfile)
+    fx.write(
+        "emf/mods/disabled_in_profile/mod.json",
+        br#"{"id":"disabled_in_profile","name":"Disabled Mod","version":"1.0.0","emf":20}"#,
+    );
+    fx.write("emf/mods/disabled_in_profile/disabled_in_profile.dll", &emf_mod_dll());
+    // Kiln-disabled folder marker (skipped by found::scan)
+    fx.write(
+        "emf/mods/kiln_disabled/mod.json",
+        br#"{"id":"kiln_disabled","version":"1.0.0","emf":20}"#,
+    );
+    fx.write(&format!("emf/mods/kiln_disabled/{}", crate::paths::game::DISABLED_MARKER), b"");
+    // Complete EMF Lua mod whose lua host is missing (FoundState::Off, not incomplete)
+    fx.write(
+        "emf/mods/no_host_lua/mod.json",
+        br#"{"id":"no_host_lua","name":"No Host Lua","version":"1.0.0","main":"main.lua"}"#,
+    );
+    fx.write("emf/mods/no_host_lua/main.lua", b"return {}");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        fx.game.join("emf/mods/disabled_in_profile"),
+        fx.game.join("emf/mods/linked_mod"),
+    )
+    .unwrap();
+
+    let s = fx.scan();
+    assert!(
+        s.findings.iter().all(|f| f.id != "incomplete-emf-mods"),
+        "unsupported or disabled mods must not trigger incomplete-emf-mods: {s:#?}"
+    );
+    // The complete Lua mod without its lua host still surfaces as unlisted-mods (FoundState::Off), not incomplete.
+    let unlisted = s.findings.iter().find(|f| f.id == "unlisted-mods").expect("lua mod without host is Off");
+    assert_eq!(unlisted.args["mods"], "No Host Lua");
+}
+
+#[test]
+fn rejected_incomplete_emf_import_leaves_no_residue_for_doctor() {
+    let fx = Fx::new("rejected-import-emf", Platform::Windows);
+    fx.write("dinput8.dll", &kiln_proxy_dll());
+    let p = crate::profile::create(&fx.dirs, "Main", None).unwrap();
+    crate::profile::activate(&fx.dirs, &p.id, &fx.install).unwrap();
+
+    let download = fx.root.join("downloads/mods/big_stacks");
+    std::fs::create_dir_all(&download).unwrap();
+    std::fs::write(
+        download.join("mod.json"),
+        br#"{"id":"big_stacks","name":"Big Stacks","version":"1.0.0","emf":20}"#,
+    )
+    .unwrap();
+
+    let report = crate::quick::add(&fx.dirs, &fx.install, &[download], &mut crate::task::NoProgress).unwrap();
+    assert!(report.import.imported.is_empty(), "{report:#?}");
+    assert_eq!(report.import.skipped.len(), 1, "{report:#?}");
+    assert!(report.import.skipped[0].reason.contains("big_stacks.dll"), "{report:#?}");
+    assert!(!fx.game.join("emf/mods/big_stacks").exists(), "rejected import must leave no residue");
+
+    let s = fx.scan();
+    assert!(
+        s.findings.iter().all(|f| f.id != "incomplete-emf-mods" && f.id != "unlisted-mods"),
+        "rejected import must leave Doctor clean: {s:#?}"
+    );
+}

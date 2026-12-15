@@ -9990,6 +9990,13 @@
       "steam-system32": {
         "title": "Steam runs with a Windows setting that skips Kiln",
         "text": "Steam picked up Windows' \"prefer System32\" rule from an updater or installer, so games it starts load Windows' own dinput8.dll instead of Kiln's. Restarting Steam clears it."
+      },
+      "incomplete-emf-mods": {
+        "title": {
+          "one": "{count} incomplete EMF mod in the game folder can't run",
+          "other": "{count} incomplete EMF mods in the game folder can't run"
+        },
+        "text": "Missing required files: {details}. Add the complete mod from its download in Library; Kiln leaves your files alone."
       }
     },
     "steps": {

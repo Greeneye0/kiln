@@ -4,6 +4,10 @@
 [KILNX036]Kiln.EmfLua.Provide(string! member, int major, System.Func<string!, System.Text.Json.JsonElement, System.Text.Json.JsonElement>! handler, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> void
 [KILNX036]Kiln.EmfLuaHook
 [KILNX036]Kiln.EmfLuaHook.Publish(System.Text.Json.JsonElement value) -> bool
+Kiln.ReflectedResource.FindIndex<T>(string! listPath, T value) -> int
+Kiln.ReflectedResource.FindIndex<T>(string! listPath, string! fieldPath, T value) -> int
+Kiln.ReflectedResource.GetAll<T>(string! listPath) -> T[]!
+Kiln.ReflectedResource.GetAll<T>(string! listPath, string! fieldPath) -> T[]!
 [KILNX036]Kiln.LibraryAnswer<T>
 [KILNX036]Kiln.LibraryAnswer<T>.LibraryAnswer() -> void
 [KILNX036]Kiln.LibraryBinding<TRequest, TReply>

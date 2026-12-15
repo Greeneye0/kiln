@@ -2,14 +2,17 @@
 // Production EMF terrain translation with fake Kiln services, without a game.
 #include "emf_internal.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <set>
 #include <thread>
 
-static int checks = 0, failures = 0;
+static std::atomic<int> checks{0}, failures{0};
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL %d: %s\n", __LINE__, #x); } } while (0)
 namespace kemf {
 const KilnApi* g_api;
@@ -19,23 +22,48 @@ thread_local Context t_ctx;
 static Mod mod;
 Mod* caller_mod(const void*) { return &mod; }
 void unsupported(const Mod*, const char*, const char*) {}
+static std::mutex refusal_mutex;
 static std::string last_refusal;
-void refuse(const Mod*, const char*, const char* why, bool) { last_refusal = why; }
+static size_t refusal_count = 0;
+void refuse(const Mod*, const char*, const char* why, bool) {
+    std::lock_guard lock(refusal_mutex);
+    last_refusal = why ? why : "";
+    ++refusal_count;
+}
+static std::string snapshot_last_refusal() {
+    std::lock_guard lock(refusal_mutex);
+    return last_refusal;
+}
+static size_t snapshot_refusal_count() {
+    std::lock_guard lock(refusal_mutex);
+    return refusal_count;
+}
 void note_call(const char*) {}
 void mark_status_dirty() {}
-static uint64_t clock_ms = 100;
-uint64_t now_ms() { return clock_ms; }
+static std::atomic<uint64_t> clock_ms{100};
+uint64_t now_ms() { return clock_ms.load(std::memory_order_relaxed); }
 bool guarded(Mod*, const char*, ThunkFn fn, void* p) { try { fn(p); return true; } catch (...) { return false; } }
 }
 using namespace kemf;
-static bool tick_thread = true;
-static uint64_t session = 7;
-static uintptr_t world_ptr = 0x1000;
-static uintptr_t KILN_CALL world(uint32_t k) { return k == KILN_WORLD_SERVER ? world_ptr : 0x2000; }
-static bool KILN_CALL tick() { return tick_thread; }
-static uint64_t KILN_CALL world_session(uint32_t) { return session; }
+static std::atomic<bool> tick_thread{true};
+static std::atomic<uint64_t> session{7};
+static std::atomic<uintptr_t> world_ptr{0x1000};
+static uintptr_t KILN_CALL world(uint32_t k) { return k == KILN_WORLD_SERVER ? world_ptr.load(std::memory_order_acquire) : 0x2000; }
+static bool KILN_CALL tick() { return tick_thread.load(std::memory_order_acquire); }
+static uint64_t KILN_CALL world_session(uint32_t) { return session.load(std::memory_order_acquire); }
+static std::mutex capabilities_mutex;
 static std::map<std::string, bool> capabilities;
+static void set_capability(const char* name, bool enabled) {
+    std::lock_guard lock(capabilities_mutex);
+    capabilities[name] = enabled;
+}
+static bool has_capability(const char* name) {
+    std::lock_guard lock(capabilities_mutex);
+    auto i = capabilities.find(name);
+    return i != capabilities.end() && i->second;
+}
 static KilnResult KILN_CALL cap(KilnStr name, KilnCapRow* out) {
+    std::lock_guard lock(capabilities_mutex);
     auto i = capabilities.find(std::string(name.ptr, name.len));
     if (i == capabilities.end()) return KILN_ERR_NOT_FOUND;
     out->state = i->second ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE;
@@ -61,7 +89,7 @@ static KilnResult KILN_CALL block_at(KilnVec3 p, KilnBuildBlockInfo* out) {
 }
 static KilnResult KILN_CALL find_wall(KilnVec3 from, KilnVec3 to, uint32_t flags, KilnBuildBlockInfo* out) {
     captured_from = from; captured_to = to; find_flags = flags;
-    if ((flags & KILN_BUILD_FIND_PLAYER_TERRAIN) && !capabilities["build.block_provenance"]) {
+    if ((flags & KILN_BUILD_FIND_PLAYER_TERRAIN) && !has_capability("build.block_provenance")) {
         out->refusal = KILN_BUILD_BLOCK_SYMBOL_MISSING;
         return KILN_ERR_UNAVAILABLE;
     }
@@ -117,9 +145,9 @@ int main() {
     KilnCapsApi caps{}; caps.header.size = sizeof caps; caps.find = &cap;
     KilnWorldApi worlds{}; worlds.header.size = sizeof worlds; worlds.game_world_session = &world_session;
     S.build = &build; S.caps = &caps; S.world = &worlds;
-    for (const char* c : {"build.break_building", "build.block_metadata", "build.block_provenance", "build.break_damage", "build.break_drops", "build.break_terrain"}) capabilities[c] = true;
+    for (const char* c : {"build.break_building", "build.block_metadata", "build.block_provenance", "build.break_damage", "build.break_drops", "build.break_terrain"}) set_capability(c, true);
     mod.id = "terrain-test";
-    auto* w = reinterpret_cast<EmfWorld*>(world_ptr);
+    auto* w = reinterpret_cast<EmfWorld*>(world_ptr.load());
     ContextScope scope(&mod, w, true);
     EmfApi t{}; fill_terrain(&t);
     CHECK(t.break_blocks && t.block_at && t.find_wall && t.find_wall_ex);
@@ -153,10 +181,10 @@ int main() {
     CHECK(t.find_wall_ex(w, from, to, 0, &info) && find_flags == 0);
     CHECK(t.find_wall_ex(w, from, to, EMF_FIND_TERRAIN, &info) && find_flags == KILN_BUILD_FIND_PLAYER_TERRAIN);
     // EMF skips unknown terrain but still finds buildings if its shipped-world reader is unavailable.
-    capabilities["build.block_provenance"] = false;
+    set_capability("build.block_provenance", false);
     block.kind = KILN_BUILD_BLOCK_BUILDING; block.material = 135; block.provenance = -1;
     CHECK(t.find_wall_ex(w, from, to, EMF_FIND_TERRAIN, &info) && find_flags == 0 && info.kind == EMF_BLOCK_BUILDING && info.world == -1);
-    capabilities["build.block_provenance"] = true;
+    set_capability("build.block_provenance", true);
     CHECK(captured_from.x == 1 && captured_from.y == 2 && captured_from.z == 3 && captured_to.x == 4 && captured_to.y == 5 && captured_to.z == 6);
     // Every refusal leaves the complete output untouched.
     auto saved = info;
@@ -221,21 +249,21 @@ int main() {
         CHECK(!t.break_blocks(w, &r, &callback, nullptr) && r.why[0]);
     }
     for (const char* c : {"build.block_metadata", "build.block_provenance", "build.break_damage", "build.break_drops", "build.break_terrain"}) {
-        capabilities[c] = false; r = request();
+        set_capability(c, false); r = request();
         if (std::string(c) == "build.break_damage") r.flags = 0;
         if (std::string(c) == "build.break_drops") r.flags |= EMF_BREAK_DROPS;
         if (std::string(c) == "build.break_terrain") r.flags |= EMF_BREAK_TERRAIN;
         CHECK(!t.break_blocks(w, &r, &callback, nullptr) && r.why[0]);
-        capabilities[c] = true;
+        set_capability(c, true);
     }
-    capabilities["build.block_provenance"] = false;
+    set_capability("build.block_provenance", false);
     r = request(); r.flags |= EMF_BREAK_TERRAIN;
     CHECK(!t.break_blocks(w, &r, nullptr, nullptr) && std::string(r.why) == "breaking terrain is not available on this game version");
     r = request(); r.flags |= EMF_BREAK_WORLD;
     CHECK(t.break_blocks(w, &r, nullptr, nullptr) != 0); // WORLD can include unknown buildings without provenance
     r.flags |= EMF_BREAK_TERRAIN;
     CHECK(!t.break_blocks(w, &r, nullptr, nullptr) && std::string(r.why) == "breaking terrain is not available on this game version");
-    capabilities["build.block_provenance"] = true;
+    set_capability("build.block_provenance", true);
     terrain_world_stopping(); terrain_world_started(); terrain_after_step(w, EMF_WORLD_SERVER);
     CHECK(answers.empty() && break_calls == 0);
     // Request owns the material mask, flags and callback context, even from another thread.
@@ -293,16 +321,157 @@ int main() {
     terrain_world_started(); ++session;
     terrain_after_step(w, EMF_WORLD_SERVER); CHECK(answers.size() == count + 64 && answers.back().result.status == EMF_BREAK_CANCELLED);
     // Multiple producers share the same 64-request limit and never receive duplicate ids.
+    const size_t refusals_before_cap = snapshot_refusal_count();
     std::vector<uint32_t> ids[8];
     std::vector<std::thread> producers;
     for (int tno = 0; tno < 8; ++tno) producers.emplace_back([&,tno] {
-        for (int i = 0; i < 10; ++i) { auto local = request(); ids[tno].push_back(t.break_blocks(w, &local, nullptr, nullptr)); }
+        for (int i = 0; i < 10; ++i) {
+            auto local = request();
+            const uint32_t bid = t.break_blocks(w, &local, nullptr, nullptr);
+            CHECK(bid ? local.why[0] == 0 : std::string(local.why) == "64 break requests are already waiting");
+            ids[tno].push_back(bid);
+        }
     });
     for (auto& p : producers) p.join();
     std::set<uint32_t> unique; size_t rejected = 0;
     for (const auto& producer : ids) for (auto id : producer) { if (id) unique.insert(id); else ++rejected; }
     CHECK(unique.size() == 64 && rejected == 16);
+    CHECK(snapshot_refusal_count() == refusals_before_cap + 16);
+    CHECK(snapshot_last_refusal() == "64 break requests are already waiting");
     terrain_world_stopping(); terrain_world_started(); terrain_after_step(w, EMF_WORLD_SERVER);
+    // Regression: concurrent refusals with differing message lengths stay race-free (ASan/TSan) and report every rejection.
+    {
+        const size_t refusals_before = snapshot_refusal_count();
+        std::mutex gate_mu;
+        std::condition_variable gate_cv;
+        int ready = 0;
+        bool go = false;
+        std::vector<std::thread> rejectors;
+        for (int tno = 0; tno < 8; ++tno) rejectors.emplace_back([&,tno] {
+            {
+                std::unique_lock lock(gate_mu);
+                ++ready;
+                gate_cv.notify_all();
+                gate_cv.wait(lock, [&] { return go; });
+            }
+            for (int i = 0; i < 64; ++i) {
+                auto local = request();
+                EmfWorld* target = w;
+                switch ((tno + i) % 4) {
+                case 0: target = nullptr; break; // 97-char refusal
+                case 1: local.flags = 16; break; // 13-char refusal
+                case 2: local.radius = 0.1f; break; // 49-char refusal
+                case 3: local.damage[0] = -1; break; // 26-char refusal
+                }
+                CHECK(t.break_blocks(target, &local, nullptr, nullptr) == 0 && local.why[0] != 0);
+            }
+        });
+        {
+            std::unique_lock lock(gate_mu);
+            gate_cv.wait(lock, [&] { return ready == 8; });
+            go = true;
+            gate_cv.notify_all();
+        }
+        for (auto& th : rejectors) th.join();
+        CHECK(snapshot_refusal_count() == refusals_before + 8 * 64);
+        CHECK(!snapshot_last_refusal().empty());
+        CHECK(terrain_status_json().find("\"waiting\":0") != std::string::npos);
+    }
+    // Regression: concurrent producers, stop/start lifecycle, tick Pre/Post, and status snapshots never race or drop callbacks.
+    {
+        const size_t answers_before = answers.size();
+        std::atomic<bool> producers_done{false};
+        std::atomic<bool> lifecycle_done{false};
+        std::mutex gate_mu;
+        std::condition_variable gate_cv;
+        int ready = 0;
+        bool go = false;
+        std::vector<uint32_t> accepted_by_thread[4];
+        std::vector<std::thread> workers;
+        for (int tno = 0; tno < 4; ++tno) workers.emplace_back([&,tno] {
+            {
+                std::unique_lock lock(gate_mu);
+                ++ready;
+                gate_cv.notify_all();
+                gate_cv.wait(lock, [&] { return go; });
+            }
+            for (int i = 0; i < 24; ++i) {
+                auto local = request();
+                const uint32_t bid = t.break_blocks(w, &local, &callback, nullptr);
+                if (bid) {
+                    CHECK(local.why[0] == 0);
+                    accepted_by_thread[tno].push_back(bid);
+                } else {
+                    CHECK(local.why[0] != 0);
+                }
+            }
+        });
+        std::thread lifecycle([&] {
+            {
+                std::unique_lock lock(gate_mu);
+                ++ready;
+                gate_cv.notify_all();
+                gate_cv.wait(lock, [&] { return go; });
+            }
+            for (int i = 0; i < 8; ++i) {
+                terrain_world_stopping();
+                session.fetch_add(1, std::memory_order_release);
+                terrain_world_started();
+                std::this_thread::yield();
+            }
+            lifecycle_done.store(true, std::memory_order_release);
+        });
+        std::thread observer([&] {
+            {
+                std::unique_lock lock(gate_mu);
+                ++ready;
+                gate_cv.notify_all();
+                gate_cv.wait(lock, [&] { return go; });
+            }
+            while (!producers_done.load(std::memory_order_acquire) || !lifecycle_done.load(std::memory_order_acquire)) {
+                const auto js = terrain_status_json();
+                CHECK(js.find("{\"accepted\":") == 0 && !js.empty() && js.back() == '}');
+                std::this_thread::yield();
+            }
+        });
+        {
+            std::unique_lock lock(gate_mu);
+            gate_cv.wait(lock, [&] { return ready == 6; });
+            go = true;
+            gate_cv.notify_all();
+        }
+        // Main thread steps Pre/Post while producers, lifecycle, and status observer run concurrently.
+        for (int step = 0; step < 32 && !lifecycle_done.load(std::memory_order_acquire); ++step) {
+            terrain_server_pre();
+            terrain_after_step(w, EMF_WORLD_SERVER);
+            std::this_thread::yield();
+        }
+        for (auto& th : workers) th.join();
+        producers_done.store(true, std::memory_order_release);
+        lifecycle.join();
+        observer.join();
+        // Drain every accepted request remaining in waiting or pending callbacks.
+        for (int i = 0; i < 32; ++i) {
+            terrain_server_pre();
+            terrain_after_step(w, EMF_WORLD_SERVER);
+        }
+        std::set<uint32_t> expected_ids;
+        size_t total_accepted = 0;
+        for (const auto& list : accepted_by_thread) {
+            total_accepted += list.size();
+            for (uint32_t bid : list) expected_ids.insert(bid);
+        }
+        CHECK(expected_ids.size() == total_accepted);
+        std::set<uint32_t> delivered_ids;
+        for (size_t i = answers_before; i < answers.size(); ++i) {
+            delivered_ids.insert(answers[i].id);
+            CHECK(answers[i].result.status == EMF_BREAK_DONE || answers[i].result.status == EMF_BREAK_CANCELLED);
+        }
+        CHECK(answers.size() - answers_before == total_accepted);
+        CHECK(delivered_ids == expected_ids);
+        const auto js = terrain_status_json();
+        CHECK(js.find("\"waiting\":0") != std::string::npos && js.find("\"callbacksPending\":0") != std::string::npos);
+    }
     // STOPPING can arrive on the destroying thread after Pre extracted its entire local batch.
     r = request(); auto started = t.break_blocks(w, &r, &callback, nullptr);
     auto extracted = t.break_blocks(w, &r, &callback, nullptr);
@@ -421,7 +590,7 @@ int main() {
     CHECK(answers[answers.size()-2].result.removed == 2 && answers[answers.size()-2].result.dropped == 1);
     CHECK(answers.back().id == loot_later && answers.back().result.status == EMF_BREAK_DONE);
     CHECK(terrain_status_json().find("\"faulted\":false") != std::string::npos);
-    CHECK(last_refusal.find("pickup") != std::string::npos);
+    CHECK(snapshot_last_refusal().find("pickup") != std::string::npos);
     fail_on_call = 0; break_rc = KILN_OK; break_refusal = 0; break_result_flags = KILN_BUILD_BREAK_R_VERIFIED;
     r = request();
     // Partial writer faults retain verified/lower-bound counts, explicitly log uncertainty and latch breaks off.
@@ -434,10 +603,10 @@ int main() {
     CHECK(break_calls == before + 1 && answers.back().result.status == EMF_BREAK_FAILED);
     CHECK(!t.break_blocks(w, &r, nullptr, nullptr) && std::string(r.why).find("off") != std::string::npos);
     // Once a write fault latched breaking off, the restart reason takes priority over unavailable capabilities.
-    capabilities["build.break_building"] = false;
+    set_capability("build.break_building", false);
     CHECK(!t.break_blocks(w, &r, nullptr, nullptr) && std::string(r.why).find("off (") == 0);
-    capabilities["build.break_building"] = true;
+    set_capability("build.break_building", true);
     CHECK(terrain_status_json().find("\"partial\":1") != std::string::npos);
-    std::printf("terrain_test: %d checks, %d failures\n", checks, failures);
-    return failures ? 1 : 0;
+    std::printf("terrain_test: %d checks, %d failures\n", checks.load(), failures.load());
+    return failures.load() ? 1 : 0;
 }

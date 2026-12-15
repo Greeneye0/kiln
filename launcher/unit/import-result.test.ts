@@ -2,10 +2,10 @@
 // "{file} was left out." Covers long reasons, long file names, translated reasons/locales,
 // multiple skipped files, notes, empty-reason fallbacks, and healthy imports.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ImportReport } from "../src/api/commands";
-import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 
 const store = new Map<string, string>();
 (globalThis as { localStorage?: unknown }).localStorage ??= {
@@ -14,6 +14,7 @@ const store = new Map<string, string>();
   removeItem: (k: string) => void store.delete(k),
 };
 
+const importResult = await import("../src/shell/importResult");
 const {
   baseName,
   detailsAction,
@@ -23,7 +24,7 @@ const {
   summarize,
   useImportDetails,
   useRecentAdds,
-} = await import("../src/shell/importResult");
+} = importResult;
 
 const BIG_STACKS_REASON =
   "an EMF mod without its DLL (big_stacks.dll): the source files of an EMF mod, or a copy missing its DLL. " +
@@ -253,4 +254,120 @@ test("healthy complete mod import produces no leftOutLine, no Details action, an
   const details = { heading: "Added and switched on", summary: healthy };
   expect(detailsAction(details)).toEqual([]);
   expect(staysIfDetails(details)).toEqual({});
+});
+
+test("every shipped locale keeps long remedies inline, formats fallbacks, and localizes counts/details", () => {
+  const i18nDir = join(import.meta.dir, "..", "src", "i18n");
+  const tags = readdirSync(i18nDir)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => f.replace(/\.json$/, ""))
+    .sort();
+  expect(tags.length).toBeGreaterThanOrEqual(11);
+
+  for (const tag of tags) {
+    if (tag !== "en") registerLocale(tag, loadLocale(tag));
+  }
+
+  const single = summarize(report({ skipped: [{ path: "mods/big_stacks", reason: BIG_STACKS_REASON }] }));
+  const emptyWhy = { taken: [], left: [{ file: "big_stacks", why: "" }], notes: [] };
+  const multi = summarize(report({
+    skipped: [
+      { path: "mods/big_stacks", reason: BIG_STACKS_REASON },
+      { path: "mods/life_skills", reason: BIG_STACKS_PAIRED_REASON },
+    ],
+  }));
+  const twoNotes = summarize(report({
+    notes: [
+      { path: "dinput8.dll", text: "dinput8.dll is EMF's loader: not needed" },
+      { path: "dbghelp.dll", text: "dbghelp.dll is EML's loader: not needed" },
+    ],
+  }));
+
+  for (const tag of tags) {
+    setLanguage(tag);
+    const line = leftOutLine(single);
+    expect(line).toBe(t("shell.importResult.fileWhy", { file: "big_stacks", why: `${BIG_STACKS_REASON}.` }));
+    expect(line).not.toBe(t("shell.importResult.fileLeftOut", { file: "big_stacks" }));
+    expect(leftOutLine(emptyWhy)).toBe(t("shell.importResult.fileLeftOut", { file: "big_stacks" }));
+    expect(leftOutLine(multi)).toBe(t("shell.importResult.filesLeftOut", { count: 2 }));
+    expect(leftOutLine(twoNotes)).toBe(t("shell.importResult.notNeededCount", { count: 2 }));
+    expect(detailsAction({ heading: "Nothing was added", summary: single })[0]?.label).toBe(t("shell.importResult.details"));
+  }
+});
+
+test("sentence recognizes closing quotes/brackets after terminal punctuation without breaking parentheticals", () => {
+  expect(sentence("「フォルダを追加してください。」")).toBe("「フォルダを追加してください。」");
+  expect(sentence("（请改为添加整个下载包。）")).toBe("（请改为添加整个下载包。）");
+  expect(sentence('See "README."')).toBe('See "README."');
+  expect(sentence("« Utilisez ce dossier. »")).toBe("« Utilisez ce dossier. »");
+  expect(sentence("See the guide (Kiln wiki)")).toBe("See the guide (Kiln wiki).");
+});
+
+test("baseName strips trailing separators and whitespace instead of returning a blank segment", () => {
+  expect(baseName("C:\\Downloads\\EMF\\mods\\big_stacks\\   ")).toBe("big_stacks");
+  expect(baseName("  /home/player/Downloads/big_stacks/  ")).toBe("big_stacks");
+  expect(baseName("   ")).toBe("");
+});
+
+test("blank file and blank reason still report a skipped item and never fall through to notes", () => {
+  registerLocale("fr", loadLocale("fr"));
+  registerLocale("zh-CN", loadLocale("zh-CN"));
+
+  const blankOnly = { taken: [], left: [{ file: "", why: "" }], notes: [] };
+  const blankWithNote = {
+    taken: ["Night Owl"],
+    left: [{ file: "   ", why: "   " }],
+    notes: ["dinput8.dll is EMF's loader: not needed."],
+  };
+
+  expect(leftOutLine(blankOnly)).toBe("1 left out");
+  expect(leftOutLine(blankWithNote)).toBe("1 left out");
+
+  setLanguage("fr");
+  expect(leftOutLine(blankWithNote)).toBe("1 laissés de côté");
+
+  setLanguage("zh-CN");
+  expect(leftOutLine(blankWithNote)).toBe("跳过 1 项");
+});
+
+test("whitespace-only notes do not trigger phantom Details, persistent toasts, or inflated note counts", () => {
+  const blankNoteReport = summarize(report({
+    imported: [{ kind: "emf", id: "big_stacks", version: "1.0.0", hash: "deadbeef" }],
+    names: { "emf/big_stacks": "   " },
+    notes: [{ path: "empty.txt", text: "   " }],
+  }));
+  expect(blankNoteReport.taken).toEqual(["big_stacks"]);
+  expect(blankNoteReport.notes).toEqual([]);
+  expect(leftOutLine(blankNoteReport)).toBeUndefined();
+  expect(detailsAction({ heading: "Added and switched on", summary: blankNoteReport })).toEqual([]);
+  expect(staysIfDetails({ heading: "Added and switched on", summary: blankNoteReport })).toEqual({});
+
+  const manualBlankNote = { taken: ["Big Stacks"], left: [], notes: ["   "] };
+  expect(leftOutLine(manualBlankNote)).toBeUndefined();
+  expect(detailsAction({ heading: "Added and switched on", summary: manualBlankNote })).toEqual([]);
+  expect(staysIfDetails({ heading: "Added and switched on", summary: manualBlankNote })).toEqual({});
+
+  const mixedNotes = {
+    taken: ["Big Stacks"],
+    left: [],
+    notes: ["   ", "dinput8.dll is EMF's loader: not needed."],
+  };
+  expect(leftOutLine(mixedNotes)).toBe("dinput8.dll is EMF's loader: not needed.");
+});
+
+test("loadRecent drops malformed persisted entries while keeping valid add history", () => {
+  expect(typeof (importResult as { loadRecent?: unknown }).loadRecent).toBe("function");
+  const valid = {
+    when: "2026-12-15T13:00:00.000Z",
+    heading: "Nothing was added",
+    summary: { taken: [], left: [{ file: "big_stacks", why: `${BIG_STACKS_REASON}.` }], notes: [] },
+  };
+  localStorage.setItem("kiln.recentAdds", JSON.stringify([
+    valid,
+    { when: "2026-12-15T12:00:00.000Z", summary: {} },
+    { when: "2026-12-15T11:00:00.000Z", heading: "Broken", summary: { taken: [], left: [{ file: 123 }], notes: [] } },
+    null,
+  ]));
+  const loaded = (importResult as unknown as { loadRecent: () => unknown[] }).loadRecent();
+  expect(loaded).toEqual([valid]);
 });

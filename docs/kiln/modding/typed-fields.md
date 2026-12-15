@@ -141,6 +141,43 @@ fields of whatever struct the variant holds).
 `Count("tags")`, `IsSet("extra")`, `VariantType("part")` and `Describe()` show what a resource holds. A read gives `bool`, `long`,
 `ulong`, `double`, `string` or `Guid`.
 
+**Reading large lists in one snapshot (`FindIndex` and `GetAll`).** A `ReflectedResource` keeps no bytes: every `r[path]`,
+`r.Get<T>(path)`, `r.Count(path)` and `r.Bytes` copies the whole resource from `kiln.assets` first. On a large resource such
+as `keen::GameKnowledgeResource` (~900 KB vanilla, larger with mod knowledge), looping `r.Get<long>($"playerKnowledge.values[{i}].id")`
+across ~10,500 entries copies the whole resource 10,500 times and can stall a world load for seconds (inside `Content.OnReady`,
+long enough to time out a server join). Pre-parsing a path alone would still copy the full resource on each call.
+Use `ReflectedResource.FindIndex` or `ReflectedResource.GetAll` instead—each reads one consistent snapshot per call and scans it in place:
+```csharp
+var knowledge = ReflectedResources.All("keen::GameKnowledgeResource").FirstOrDefault();
+if (knowledge is not null)
+{
+    int index = knowledge.FindIndex("playerKnowledge.values", "id", 0x00ec3c3eL);   // one snapshot, -1 if absent
+    long[] allIds = knowledge.GetAll<long>("playerKnowledge.values", "id");          // one snapshot, detached copy
+    if (index >= 0) Log.Info($"Found at {index} of {allIds.Length}");
+}
+```
+For lists whose elements are direct values (numbers, text, GUIDs, or one-field wrapper structs such as `HashKey32`), omit the field path:
+`r.FindIndex("experienceNeedPerLevel", 1000)` and `r.GetAll<uint>("experienceNeedPerLevel")`. (If you only need to adjust skill-point
+rewards, prefer the [knowledge registry](registries/knowledge.md) over scanning `GameKnowledgeResource`.)
+- **Ordering, first match and duplicates:** both walk indices `0` to `Count(listPath) - 1` in stored order. `FindIndex` returns
+  the lowest matching index (stopping at the first duplicate) or `-1` when none matches. `GetAll<T>` returns every element in
+  order, keeping duplicates.
+- **Empty lists:** `listPath`, `fieldPath`, leaf readability and the value or target type `T` are still checked (for non-variant
+  paths); a valid empty list returns `-1` from `FindIndex` and an empty array from `GetAll<T>`.
+- **Missing fields:** an unknown field name on a struct throws `ArgumentException` (even on an empty list). A `listPath` that
+  goes through an unset optional, empty/different variant or out-of-range outer array throws `ArgumentException`. Inside list
+  elements, an unset optional, empty/different variant or shorter nested list does not match in `FindIndex` (scanning continues)
+  and throws `ArgumentException` in `GetAll<T>`.
+- **Type errors:** a `listPath` that is not a list (`BlobArray` or `StaticArray`), or a field that resolves to a non-leaf
+  struct/list/optional/variant, throws `ArgumentException`. `FindIndex` checks the value like `Set` (numbers in range, enums by
+  name or number, GUIDs or GUID text, exact ordinal `string` for text) and throws `ArgumentException` when it does not fit.
+  `GetAll<T>` throws `InvalidCastException` when `T` is incompatible with the field's kind (checked even on an empty list) and
+  `OverflowException` when a numeric value does not fit a narrower `T`.
+- **Freshness and isolation:** the array returned by `GetAll<T>` is a detached copy—mutating it never modifies the backing
+  resource. Nothing is cached across calls, so a later game update or override appears in the next read.
+- **Slow `Content.OnReady` diagnostics:** `Content.OnReady` times each mod's callback and logs a warning naming slow mods when
+  callbacks take 250 ms or more (including when a slow callback throws), alongside the aggregate native callback warning.
+
 **Find by a field's value.** `FindByField` looks at every resource of a type. The value is checked like a write (an enum by name,
 text for text, a GUID or its text for a reference):
 ```csharp
