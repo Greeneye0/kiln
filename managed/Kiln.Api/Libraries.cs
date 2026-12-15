@@ -154,6 +154,24 @@ public sealed class ModLibraries
     private ILibraryClient? Client => _client is not null && _client.TryGetTarget(out var client) ? client : null;
     private ILibraryClient Setup => Client ?? throw new InvalidOperationException("No authorized library setup is active.");
 
+    // Ordinary events must keep an author alive for the handler, but do not
+    // create a library call frame. A missing target of a weak reference is
+    // retired, distinct from a legacy mod that never opted in.
+    internal readonly struct EventAdmission : IDisposable
+    {
+        private readonly ILibraryClient? _owner;
+        internal bool Refused { get; }
+
+        internal EventAdmission(ModLibraries? libraries)
+        {
+            if (libraries?._client is null) return;
+            if (libraries.Client is { } owner && owner.TryEnterEvent()) _owner = owner;
+            else Refused = true;
+        }
+
+        public void Dispose() => _owner?.LeaveEvent();
+    }
+
     public LibraryWorld World => Client?.Capture() ?? default;
     /// <summary>Initial owner of the current action, if any.</summary>
     public string? Origin => Client?.Origin;
@@ -205,6 +223,8 @@ internal readonly record struct LibraryDescriptor(string Id, string Contract, st
 
 internal interface ILibraryClient
 {
+    bool TryEnterEvent();
+    void LeaveEvent();
     LibraryWorld Capture();
     string? Origin { get; }
     string? Caller { get; }

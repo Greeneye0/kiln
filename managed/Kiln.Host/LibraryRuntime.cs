@@ -157,6 +157,21 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal bool Published => !Closing && Set.Open && Configured && !Mod.Disabled && Mod.ModContext.Alive && !Mod.ModContext.Unloading;
         internal bool Ready => Published && (!_needsPeer || runtime.PeerActive);
 
+        public bool TryEnterEvent()
+        {
+            lock (runtime._gate)
+            {
+                if (!Ready) return false;
+                Inside++;
+                return true;
+            }
+        }
+
+        public void LeaveEvent()
+        {
+            lock (runtime._gate) Inside--;
+        }
+
         internal void Configure()
         {
             using var entry = new FrameScope(new Frame(this, null, Id, LibraryRole.None, 0, true, false, 0));

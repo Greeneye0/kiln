@@ -423,6 +423,8 @@ public static class Events
                 var wasResult = decision?.Result ?? EventResult.Default;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
+                using var admission = new ModLibraries.EventAdmission(mod?.Libraries);
+                if (admission.Refused) continue;
                 ModContext.CurrentMod = mod;
                 ModAttribution.Within(outerFlow, mod);
                 SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : mod?.Scheduler.SynchronizationContext ?? outerSync);
@@ -749,14 +751,12 @@ public static class Events
     {
         Interlocked.Increment(ref sub.Faults);
         var what = $"event {ev.GetType().Name}: handler {sub.Name} threw ({sub.Faults}/{MaxFaults})";
-        if (sub.Mod != null) sub.Mod.Log.Error(e, what);
-        else Backend.Current.Log(0, LogLevel.Error, $"{what}: {e}");
+        ReportHandlerFault(sub.Mod, what, e);
         if (sub.Faults >= MaxFaults)
         {
             Remove(sub);
             var gone = $"event {ev.GetType().Name}: handler {sub.Name} removed after {MaxFaults} faults";
-            if (sub.Mod != null) sub.Mod.Log.Error(gone);
-            else Backend.Current.Log(0, LogLevel.Error, gone);
+            ReportHandlerFault(sub.Mod, gone);
         }
         try
         {
@@ -765,6 +765,20 @@ public static class Events
         catch
         {
             // a fault counter must not break dispatch
+        }
+    }
+
+    private static void ReportHandlerFault(ModContext? owner, string message, Exception? error = null)
+    {
+        try
+        {
+            if (owner == null) Backend.Current.Log(0, LogLevel.Error, error == null ? message : $"{message}: {error}");
+            else if (error == null) owner.Log.Error(message);
+            else owner.Log.Error(error, message);
+        }
+        catch (Exception) when (owner != null && owner.Libraries != ModLibraries.None)
+        {
+            // The listener still needs its charge and the next owner still gets the event.
         }
     }
 

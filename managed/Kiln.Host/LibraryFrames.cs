@@ -166,7 +166,7 @@ internal sealed partial class LibraryRuntime
             using var frame = new FrameScope(new Frame(owner, null, owner.Id, role, epoch, false, false, 0));
             Drain(owner, world);
             if (owner.Ready && owner.PeerPump is { } pump && pump.Role == role) pump.Tick();
-            if (owner.Ready) owner.Mod.ModContext.Tick.RaisePre(in tick);
+            if (owner.Ready) owner.Mod.ModContext.Tick.RaiseLibrary(in tick, owner.Mod.ModContext.Libraries, post: false);
         }
         finally { lock (_gate) owner.Inside--; }
     }

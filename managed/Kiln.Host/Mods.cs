@@ -1700,7 +1700,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             HostAccess.Current = mod.ModContext;
             try
             {
-                mod.ModContext.Tick.RaisePost(in tick);
+                if (mod.Library is null) mod.ModContext.Tick.RaisePost(in tick);
+                else mod.ModContext.Tick.RaiseLibrary(in tick, mod.ModContext.Libraries, post: true);
             }
             catch (Exception e)
             {

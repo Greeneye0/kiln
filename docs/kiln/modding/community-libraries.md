@@ -101,8 +101,7 @@ Reloading the consumer selects the new provider even if its version is unchanged
 
 Suppose you use the reloadable archives and Ledger started without Market.
 You install Market and then load a report mod that depends on Ledger.
-Updating Market leaves both
-existing consumers alone. Once you reload Ledger, it selects Market and
+Updating Market leaves both consumers alone. Once you reload Ledger, it selects Market and
 the report mod reloads with Ledger. From then on, updating Market reloads
 all three together. A report mod that needs its own prices must still declare
 its own Market dependency and import the pricing contract.
@@ -176,6 +175,13 @@ that callback returns `StaleGeneration`. If the callback was delivering a second
 notice, Kiln skips the remaining listeners on that dependent notice. Other
 listeners on the original notice still run. A new tick can use the surviving
 mod's own bindings. These rules also apply to work queued through `Post`.
+
+Public `Events.On` handlers in a library package start receiving events
+after the package is published. They run without permission to start a
+library operation. Use the package's `Tick.Pre` entry for a fresh request.
+If the owner starts unloading during an event or a tick, the current handler
+can finish and later handlers for that owner are skipped. Other packages
+continue receiving the event.
 
 The [FirstQuote example](../../../mods/samples/Community/FirstQuote/FirstQuoteMod.cs)
 logs one quote per subscription by keeping its handle in a field. Do any work
