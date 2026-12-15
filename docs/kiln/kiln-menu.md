@@ -108,7 +108,8 @@ Open one to change its settings:
 - **The side panel** explains the setting you point at or move to: what it does, its value and default, its range or
   choices, who can change it and when it takes effect. **# Show raw ID** shows the setting's name in the mod's file.
 - **Sliders**: drag them, use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting
-  the pointer on it. Click the number to type an exact value.
+  the pointer on it. Once the wheel adjusts a slider, you can move the pointer within that slider and keep
+  adjusting it. Move off the slider to scroll the page. Click the number to type an exact value.
 - A **Needs restart** setting is saved at once and applies at the next launch; until then the side panel shows the value
   in use.
 - **Server-locked**: on someone else's server, the server's own settings are read-only and show the server's values.

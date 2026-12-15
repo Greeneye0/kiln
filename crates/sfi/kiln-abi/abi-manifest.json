@@ -11513,7 +11513,7 @@
           "size": 188
         }
       },
-      "sha256": "ca65ce80882976a8989d07906021e149b732c362f4b0a60bdd42d3c13e7abd11"
+      "sha256": "815cff640e55515634ef963ef7b62441cfb426e8c0e2cce5ae305bfe8c33207d"
     },
     "native/core/abi/services/kiln_stations_client.h": {
       "function_macros": [],
@@ -15024,7 +15024,7 @@
           "size": 88
         }
       },
-      "sha256": "f6d82d667b89416c7b3614264596349528bf22db4d3cef569a610fe6ab3b2e14"
+      "sha256": "5d73e80aab9072d27984dc8e0fbd0bf62124e72779b5f5c61bcb75b49160b2b0"
     },
     "native/core/abi/services/kiln_vfx.h": {
       "function_macros": [],

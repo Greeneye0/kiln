@@ -133,6 +133,7 @@ struct Anim {
     bool active = false;    // a gesture (drag, typing) in progress
     int frame = -1;         // the frame it was last drawn in
     float wheel = 0;        // the wheel's fraction not stepped yet (touchpads)
+    int wheel_frame = -1;   // last consecutive frame holding the wheel after an accepted input
 };
 // `v` moved toward 1 (on) or 0 by dt over `duration` ms; no duration (reduced motion): at once.
 inline float approach(float v, bool on, float dt_ms, float duration_ms) {
@@ -369,11 +370,19 @@ inline float commit_typed(const char* s, size_t n, float current, float lo, floa
 // The text a value edit starts with: the bare number at the step's decimals.
 inline size_t edit_text(char* out, size_t cap, float v, float step) { return format_value(out, cap, nullptr, 0, v, step); }
 
-// The owner's wheel rule: the wheel changes a slider only while the pointer rests on it (no motion for 120 ms) and the
-// scroll region around it has been still for 200 ms; else the wheel scrolls the page as usual.
+// Require a settled pointer and page before the first wheel input, so scrolling past a slider leaves it alone.
 inline constexpr double kWheelRestMs = 120, kWheelQuietMs = 200;
-inline bool wheel_applies(bool hovered, double now_ms, double pointer_moved_ms, double region_scrolled_ms) {
-    return hovered && now_ms - pointer_moved_ms >= kWheelRestMs && now_ms - region_scrolled_ms >= kWheelQuietMs;
+inline bool wheel_applies(bool hovered, double now_ms, double pointer_moved_ms, double region_scrolled_ms,
+                          bool continuing = false) {
+    return hovered && (continuing || now_ms - pointer_moved_ms >= kWheelRestMs) && now_ms - region_scrolled_ms >= kWheelQuietMs;
+}
+inline bool claim_wheel(Anim& a, int frame, bool eligible, bool owned, float delta, double now, double moved, double scrolled) {
+    // ImGui reserves the key one frame ahead. Hovering alone must never lock the wheel.
+    const bool continuing = owned && a.wheel_frame >= 0 && a.wheel_frame == frame - 1;
+    const bool claim = wheel_applies(eligible, now, moved, scrolled, continuing);
+    if (!continuing || !claim) a.wheel = 0;
+    a.wheel_frame = claim && (continuing || (owned && std::isfinite(delta) && delta != 0)) ? frame : -1;
+    return claim;
 }
 // Whole notches out of the wheel (with the fraction kept for the next frame): up = +1 (the value grows).
 inline int wheel_notches(float wheel, float& carry) {

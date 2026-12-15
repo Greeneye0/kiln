@@ -309,9 +309,9 @@ typedef struct KilnUiWidgetsApi {
      *   format: one printf conversion of a float with any words around it ("%.0f m"); empty: "%g" at the step's digits.
      *   label: drawn before the track; empty: none.
      *   Drag: CHANGED as it moves, one GESTURE_BEGIN ... GESTURE_END for the whole drag (one Undo). Left / right (keys,
-     *   D-pad) one step; LT / RT held ten steps. The mouse wheel over the slider changes it by one step only while the
-     *   pointer has rested on it (no pointer motion for 120 ms) and the scroll region around it has not scrolled for
-     *   200 ms, so a page scrolled past it never changes it; otherwise the wheel scrolls the page. Clicking the value
+     *   D-pad) one step, LT / RT held ten steps. The first wheel step requires 120 ms of pointer rest and 200 ms
+     *   without page scrolling. After that, pointer motion within the slider keeps the wheel on it until the pointer
+     *   leaves, the page scrolls or the slider loses input. Clicking the value
      *   text (or Enter / A on a focused slider's value) opens it as a number field: Enter commits (SUBMITTED, clamped
      *   to the range, snapped to the step), Esc / B cancels (CANCELLED). Sound SLIDER per step. */
     uint32_t(KILN_CALL* slider)(KilnStr id, KilnStr label, float* value, float min, float max, float step,

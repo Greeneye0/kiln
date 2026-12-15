@@ -168,8 +168,8 @@ public sealed unsafe partial class UiDraw
     /// second conversion, '*', a length modifier, a NUL) is never handed to the C runtime: the step's digits show instead,
     /// so a format read from a config file or typed by a player is safe to pass. A drag is one gesture (<see cref="LastWidget"/>:
     /// <see cref="UiWidgetState.GestureBegin"/> ... <see cref="UiWidgetState.GestureEnd"/>, one Undo step); left / right and
-    /// the d-pad move one step, LT / RT held ten. The mouse wheel changes it by one step only after the pointer has rested on
-    /// it (so a page scrolled past it never changes it). Clicking the value (or A / Enter on it) types a number: Enter
+    /// the d-pad move one step, LT / RT held ten. Rest the pointer on a slider before turning the wheel. Once adjusting,
+    /// moving within the slider keeps the wheel on it. Click the value (or A / Enter) to type a number. Enter
     /// commits (<see cref="UiWidgetState.Submitted"/>, clamped and snapped), Esc / B cancels. To send the value once, when the
     /// player is done (a drag or a held key let go, a typed value, a wheel notch), read <see cref="UiWidgetState.Committed"/>
     /// of <see cref="LastWidget"/> after it (since 0.2.0-dev.32.24). A non-linear track: the <see cref="UiSliderScale"/>

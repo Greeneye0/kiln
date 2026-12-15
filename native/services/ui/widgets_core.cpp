@@ -509,11 +509,15 @@ uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi
         }
         if (key_held && (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right)) ImGui::NavMoveRequestCancel();
     }
-    // the mouse wheel: only after the pointer rested on it and the page has been still (else the page scrolls)
+    // A notch starts a wheel adjustment. Small movements within this slider keep it going.
     watch_scroll(g.CurrentWindow);
-    if (!it.disabled && !it.specimen && !editing) {
-        const bool rule = ws::wheel_applies(it.hovered, ui_ms(), g_pointer_moved, region_moved(g.CurrentWindow));
-        const bool owned = ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == it.id;
+    const bool can_wheel = !it.disabled && !it.specimen && !editing && !typing && !start_edit && !dragging &&
+                           !g.IO.AppFocusLost && g.IO.AppAcceptingEvents && it.id != 0;
+    const bool owned = can_wheel && ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == it.id;
+    const bool over = can_wheel && it.hovered && ImGui::IsMouseHoveringRect({it.x0, it.y0}, {it.x1, it.y1});
+    const bool rule = ws::claim_wheel(a, g.FrameCount, over, owned, g.IO.MouseWheel,
+                                      ui_ms(), g_pointer_moved, region_moved(g.CurrentWindow));
+    if (can_wheel) {
         if (owned && g.IO.MouseWheel != 0) {
             if (rule) {
                 const int n = ws::wheel_notches(g.IO.MouseWheel, a.wheel);

@@ -238,6 +238,30 @@ static void wheel() {
     CHECK(ws::wheel_notches(0.4f, carry) == 0 && ws::wheel_notches(0.4f, carry) == 0 && ws::wheel_notches(0.4f, carry) == 1);
     CHECK(near(carry, 0.2f));
     CHECK(ws::wheel_notches(NAN, carry) == 0);
+
+    // A slider may reserve the next frame's key while idle. Only a real input starts a run.
+    ws::Anim a{}, other{};
+    CHECK(ws::claim_wheel(a, 1, true, false, 0, 1000, 800, 600));
+    CHECK(!ws::claim_wheel(a, 2, true, true, 1, 1010, 1010, 600));
+    CHECK(ws::claim_wheel(a, 3, true, true, 1, 1300, 1010, 1050));
+    CHECK(ws::claim_wheel(a, 4, true, true, 0, 1310, 1310, 1050)); // jitter between notches
+    CHECK(ws::claim_wheel(a, 5, true, true, -1, 1320, 1320, 1050));
+    CHECK(!ws::claim_wheel(other, 5, true, false, -1, 1320, 1320, 1050));
+    CHECK(!ws::claim_wheel(a, 6, false, true, 1, 1330, 1320, 1050)); // left, disabled or editing
+    CHECK(!ws::claim_wheel(a, 7, true, true, 1, 1340, 1340, 1050));
+
+    CHECK(ws::claim_wheel(a, 8, true, true, 0.5f, 1600, 1340, 1050));
+    CHECK(ws::wheel_notches(0.5f, a.wheel) == 0);
+    CHECK(ws::claim_wheel(a, 9, true, true, 0.5f, 1610, 1610, 1050));
+    CHECK(ws::wheel_notches(0.5f, a.wheel) == 1);
+    CHECK(ws::wheel_notches(0.5f, a.wheel) == 0);
+    CHECK(!ws::claim_wheel(a, 10, true, true, 1, 1620, 1610, 1620)); // page scrolled
+    CHECK(a.wheel == 0);
+    CHECK(!ws::claim_wheel(a, 11, true, true, 1, 1819, 1610, 1620));
+    CHECK(ws::claim_wheel(a, 12, true, true, 1, 1820, 1610, 1620));
+    CHECK(!ws::claim_wheel(a, 14, true, true, 1, 1840, 1840, 1620)); // hidden for one frame
+    CHECK(ws::claim_wheel(a, 15, true, true, 1, 2000, 1840, 1620));
+    CHECK(!ws::claim_wheel(a, 16, true, false, 1, 2010, 2010, 1620)); // lost wheel ownership
 }
 
 static void search_and_choices() {
