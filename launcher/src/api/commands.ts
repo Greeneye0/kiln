@@ -2839,7 +2839,7 @@ export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "ki
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
 /** One change a fix makes, for its confirm. Paths are game-relative, '/' separated ("" = the game folder). */
 export interface DoctorChange {
-  op: "move" | "switch-off" | "steam-verify" | "install";
+  op: "move" | "restore-eml" | "switch-off" | "steam-verify" | "install";
   path: string;
   to?: string;
   size?: number;
@@ -2847,7 +2847,7 @@ export interface DoctorChange {
 }
 export interface DoctorFix {
   kind: DoctorFixKind;
-  /** kind doctor: "steam-verify" | "set-aside-loader" | "chain-off". */
+  /** kind doctor: "repair-eml" | "steam-verify" | "set-aside-loader" | "chain-off". */
   action?: string;
   changes: DoctorChange[];
   /** The changes in English, one line each. */

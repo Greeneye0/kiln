@@ -8294,12 +8294,17 @@
     "finding": {
       "game-data": {
         "title": "Das Spiel braucht vielleicht eine saubere Kopie seiner Daten",
-        "text": "ShroudForge und EML-Mods brauchen eine saubere Kopie. Lass Steam die Spieldateien prüfen und abweichende ersetzen.",
+        "text": "ShroudForge- und EML-Mods brauchen eine saubere Kopie. Lass Steam die Dateien auf Fehler überprüfen und starte das Spiel dann über Kiln.",
+        "mixedTitle": "Eine EML-Datei ist nach einem Spiel-Update übrig geblieben",
+        "snapshot": "Verschiebt {snapshot} in die Sicherungen von Kiln Doctor, damit OnBoot es neu erstellen kann.",
         "startup": "Beim letzten Start konnte ShroudForge keine saubere Kopie verwenden. Die Sicherung ist unvollständig.",
+        "emlBackup": "EML konnte beim letzten Start keine saubere Sicherung anlegen.",
+        "sfStale": "ShroudForge konnte beim letzten Start keine saubere Kopie verwenden, weil die Sicherung von einem anderen Spiel-Build stammt.",
         "missing": "{file} fehlt.",
         "size": "{file} ist {size} Byte groß. Steam gibt {steamSize} Byte an.",
         "different": "Die Spieldaten weichen von der Steam-Kopie ab.",
         "missingBackup": "Die Sicherung ist unvollständig, weil {backupFile} fehlt.",
+        "affectedMods": "Betroffene Mods sind unter anderem {mods}.",
         "changedBackup": "Auch die Sicherung weicht von der Steam-Kopie ab."
       },
       "outside-loader": {
@@ -8360,6 +8365,7 @@
       "listLabel": "Was sich ändert",
       "undo": "Du kannst es in der Liste Reparaturen auf dieser Seite rückgängig machen.",
       "noFiles": "In Kiln gibt es nichts rückgängig zu machen. Steam ersetzt geänderte Spieldateien möglicherweise.",
+      "repairEml": "Für diese Reparatur gibt es kein Rückgängig, weil das Zurücklegen einer gemischten Datei Mods wieder stört. Kiln bewahrt die ersetzte Datei in den Sicherungen von Kiln Doctor auf.",
       "gameClosed": "Lass das Spiel geschlossen, bis es fertig ist.",
       "cancel": "Abbrechen",
       "yes": "Jetzt reparieren",
@@ -8383,6 +8389,7 @@
       "undone": "Rückgängig gemacht"
     },
     "action": {
+      "repair-eml": "Reparatur der EML-Spieldaten",
       "steam-verify": "Steam gebeten, die Spieldateien zu prüfen",
       "set-aside-loader": "Einen anderen Loader beiseitegelegt",
       "chain-off": "Eine Kettenlade-Zeile abgeschaltet",
@@ -8565,6 +8572,7 @@
       "library_remove": "{name} {version} aus der Bibliothek entfernen?",
       "pack_uninstall": "Das Pack {profile} deinstallieren?",
       "server_mods_remove": "Mods vom Server {server} entfernen?",
+      "doctor_repair_eml": "Eine Spieldatei nach dem Update wiederherstellen?",
       "doctor_steam_verify": "Steam die Spieldateien prüfen lassen?",
       "doctor_set_aside": "Den eigenen Loader von {loader} beiseitelegen?",
       "doctor_chain_off": "Kettenlade-Zeilen zu fehlenden Dateien abschalten?",
@@ -8593,6 +8601,7 @@
       "skillCosts": "Spielern, deren Talentbäume auf die günstigeren Fertigkeiten einer entfernten Mod bauen, setzt das Spiel beim nächsten Beitreten den ganzen Baum zurück.",
       "changesCharacters": "Es fügt Mods hinzu, die Charaktere ändern, wenn Spieler beitreten.",
       "replaceByHand": "Es ersetzt Mods, die jemand von Hand auf den Server gelegt hat (sie kommen in die Sicherungen des Launchers).",
+      "doctorRestoreEml": "Kiln bewahrt {file} in den Sicherungen von Doctor auf, stellt die Datei aus {backupFile} wieder her und prüft beide Spieldateien erneut anhand der Steam-Daten.",
       "doctorSteam": "Steam prüft die Spieldateien und lädt die abweichenden neu herunter. Kiln protokolliert die Anfrage. Nur Steam ändert die Spieldaten.",
       "doctorMove": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",
       "doctorSwitchOff": "Schaltet die Zeile {line} in kiln/chain.ini ab.",

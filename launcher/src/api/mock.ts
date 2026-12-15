@@ -1950,6 +1950,31 @@ function doctorFindings(gameId: string): DoctorFinding[] {
     args: { missing: "1", files: "kiln/kiln-core.dll", version: baseReceipt.runtime.version },
     fix: { kind: "runtime-repair", changes: [], lines: [], undo: false, gameClosed: true, steps: [], token: "runtime" },
   }];
+  if (MODE === "doctor-eml-repair") {
+    const repairable: DoctorFinding = {
+      id: "game-data-not-steam", check: "game-data", level: "problem",
+      title: "One EML file remains after a game update.",
+      text: "Keep enshrouded.kfc_resources in Kiln Doctor's backups and copy enshrouded.kfc_resources.bak to enshrouded.kfc_resources. Check both game files against Steam again. Move kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef to Kiln Doctor's backups so OnBoot can rebuild it. Affected mods include More Gliders, Big Bags.",
+      args: {
+        reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak",
+        snapshot: "kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef", mods: "More Gliders, Big Bags",
+      },
+      fix: {
+        kind: "doctor", action: "repair-eml",
+        changes: [
+          { op: "restore-eml", path: "enshrouded.kfc_resources", to: "enshrouded.kfc_resources.bak", size: 217948160 },
+          { op: "move", path: "kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef" },
+        ],
+        lines: [
+          "Keep enshrouded.kfc_resources in Kiln Doctor's backups and copy enshrouded.kfc_resources.bak to enshrouded.kfc_resources. Check both game files against Steam again.",
+          "Move kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef to Kiln Doctor's backups so OnBoot can rebuild it.",
+        ],
+        undo: false, gameClosed: true, steps: [], token: "mock-gd-eml-1",
+      },
+    };
+    const running = !!live(gameId);
+    return doctorFixed.has(repairable.id) || running || doctorVerifying ? [] : [repairable];
+  }
   const all: DoctorFinding[] = [
     { id: "game-data-not-steam", check: "game-data", level: "problem",
       title: "The game's data files differ from Steam's files and there is no clean backup.",
@@ -2585,7 +2610,10 @@ const handlers: Record<string, Handler> = {
     const at = new Date().toISOString();
     const rec: DoctorRecord = { id: `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${f.fix.action}-${++doctorSequence}`, action: f.fix.action!, finding: id, at, by: "launcher",
       state: "done", summary: "", changes: f.fix.changes };
-    if (f.fix.action === "steam-verify") {
+    if (f.fix.action === "repair-eml") {
+      rec.files = [{ from: "enshrouded.kfc_resources", backup: `kiln/doctor/backups/${rec.id}/files/enshrouded.kfc_resources`, size: 217948160, sha256: "7a".repeat(32) }];
+      rec.summary = "Restored enshrouded.kfc_resources from its verified backup and checked both game files against Steam.";
+    } else if (f.fix.action === "steam-verify") {
       openedUrls.push("steam://validate/1203620");
       doctorVerifying = true;
       rec.state = "waiting";
@@ -2607,7 +2635,7 @@ const handlers: Record<string, Handler> = {
     if (gameId === steamGame.id && doctorVerifying) reject("steam_updating", "Wait for Steam to finish.");
     if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
     const rec = doctorHistory.find((r) => gameId === steamGame.id && r.id === id) ?? reject("not_found", `No Kiln Doctor repair ${id}.`);
-    if (rec.state !== "done" || (!rec.files?.length && !rec.changes.some((c) => c.op === "switch-off"))) reject("refused", "This repair has nothing to undo.");
+    if (rec.state !== "done" || (rec.action !== "chain-off" && rec.action !== "set-aside-loader") || (!rec.files?.length && !rec.changes.some((c) => c.op === "switch-off"))) reject("refused", "This repair has nothing to undo.");
     rec.state = "undone";
     rec.undoneAt = new Date().toISOString();
     doctorFixed.delete(rec.finding);

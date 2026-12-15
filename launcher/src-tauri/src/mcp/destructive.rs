@@ -78,7 +78,7 @@ pub fn tools() -> Vec<ToolDef> {
             &["server_id", "mods"], "server_mods_remove", (|c, a| Box::pin(server_mods_remove(c, a)), |a| Box::pin(ask_server_mods_remove(a)))),
         destructive("doctor_repair", "Run a Kiln Doctor repair",
             "Runs the repair Kiln Doctor offers for one finding of doctor_scan (a fix of kind \"doctor\"), as the Doctor page's Fix: \
-             steam-verify asks Steam to check the game's files, set-aside-loader moves another loader's own loader into Kiln Doctor's \
+             repair-eml restores one verified file and keeps its old copy, steam-verify asks Steam to check the game's files, set-aside-loader moves another loader's own loader into Kiln Doctor's \
              backups, chain-off switches off chain-load lines to missing DLLs. The launcher's question lists each change. Refused while \
              the game runs or Steam updates it. Undo: doctor_undo. Needs confirm: true and the player's Yes in the launcher.",
             json!({"game_id": st("The game (status)."), "finding_id": st("The finding's id (doctor_scan).")}),
@@ -267,6 +267,7 @@ async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
     }
     let key = match fix.action.as_deref() {
         Some("steam-verify") => "doctor_steam_verify",
+        Some("repair-eml") => "doctor_repair_eml",
         Some("set-aside-loader") => "doctor_set_aside",
         _ => "doctor_chain_off",
     };
@@ -274,6 +275,9 @@ async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
     let mut q = Question::new(key, &[("loader", &loader)]).line("game", &[("path", doctor_name(&path)?)]);
     for c in &fix.changes {
         q = match c.op {
+            ChangeOp::RestoreEml => q.line("doctorRestoreEml", &[
+                ("file", doctor_name(&c.path)?), ("backupFile", doctor_name(c.to.as_deref().unwrap_or_default())?),
+            ]),
             ChangeOp::Move => q.line("doctorMove", &[("file", doctor_name(&c.path)?)]),
             ChangeOp::SwitchOff => q.line("doctorSwitchOff", &[("line", doctor_name(c.line.as_deref().unwrap_or_default())?)]),
             ChangeOp::SteamVerify => q.line("doctorSteam", &[]),

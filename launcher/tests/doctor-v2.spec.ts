@@ -23,6 +23,7 @@ test.describe("quick check before Play", () => {
     await page.locator(".k-door").click();
     const d = quickDialog(page);
     await expect(d).toBeVisible();
+    await expect(d.getByTestId("doctor-quick-game")).toContainText("Game folder —");
     await expect(d.getByTestId("doctor-quick-item")).toHaveCount(3);
     await expect(d).toContainText("Kiln's chain-load list names a file that's gone");
     await expect(d.getByTestId("doctor-quick-fix")).toBeFocused();

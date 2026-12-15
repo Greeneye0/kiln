@@ -8368,12 +8368,17 @@
     "finding": {
       "game-data": {
         "title": "게임에 데이터의 깨끗한 사본이 필요할 수 있습니다",
-        "text": "ShroudForge와 EML 모드에는 깨끗한 사본이 필요합니다. Steam에 게임 파일을 확인하고 다른 파일을 교체하도록 요청하세요.",
+        "text": "ShroudForge와 EML 모드에는 깨끗한 원본 파일이 필요합니다. Steam에서 게임 파일 무결성 검사를 실행한 다음 Kiln으로 시작하세요.",
+        "mixedTitle": "게임 업데이트 후 EML 파일 하나가 남아 있습니다",
+        "snapshot": "OnBoot가 다시 만들 수 있도록 {snapshot}을(를) Kiln Doctor 백업으로 옮깁니다.",
         "startup": "지난 실행에서 ShroudForge가 깨끗한 사본을 사용할 수 없었습니다. 백업이 불완전합니다.",
+        "emlBackup": "마지막 실행에서 EML이 깨끗한 백업을 만들지 못했습니다.",
+        "sfStale": "백업이 다른 게임 빌드의 파일이라 마지막 실행에서 ShroudForge가 깨끗한 사본을 사용할 수 없었습니다.",
         "missing": "{file} 파일이 없습니다.",
         "size": "{file} 크기는 {size}바이트입니다. Steam에 기록된 크기는 {steamSize}바이트입니다.",
         "different": "게임 데이터가 Steam 사본과 다릅니다.",
         "missingBackup": "{backupFile} 파일이 없어 백업이 불완전합니다.",
+        "affectedMods": "영향을 받는 모드에는 {mods} 등이 있습니다.",
         "changedBackup": "백업도 Steam 사본과 다릅니다."
       },
       "outside-loader": {
@@ -8433,6 +8438,7 @@
       "listLabel": "바뀌는 내용",
       "undo": "이 페이지의 복구 기록 목록에서 되돌릴 수 있습니다.",
       "noFiles": "Kiln에서 되돌릴 것은 없습니다. Steam이 변경된 게임 파일을 교체할 수 있습니다.",
+      "repairEml": "혼합된 파일을 되돌리면 모드가 다시 작동하지 않으므로 이 복구에는 되돌리기가 없습니다. 교체된 파일은 Kiln Doctor 백업에 보관됩니다.",
       "gameClosed": "끝날 때까지 게임을 닫아 두세요.",
       "cancel": "취소",
       "yes": "복구하기",
@@ -8456,6 +8462,7 @@
       "undone": "되돌림"
     },
     "action": {
+      "repair-eml": "EML 게임 데이터 복구",
       "steam-verify": "Steam에 게임 파일 확인을 요청함",
       "set-aside-loader": "다른 로더를 따로 치워 둠",
       "chain-off": "체인 로드 줄을 끔",
@@ -8634,6 +8641,7 @@
       "library_remove": "{name} {version}을(를) 라이브러리에서 제거할까요?",
       "pack_uninstall": "팩 {profile}을(를) 제거할까요?",
       "server_mods_remove": "서버 {server}에서 모드를 제거할까요?",
+      "doctor_repair_eml": "업데이트 후 게임 파일 하나를 복원할까요?",
       "doctor_steam_verify": "Steam에 게임 파일 확인을 요청할까요?",
       "doctor_set_aside": "{loader} 자체 로더를 따로 치워 둘까요?",
       "doctor_chain_off": "없는 파일을 가리키는 체인 로드 줄을 끌까요?",
@@ -8662,6 +8670,7 @@
       "skillCosts": "제거되는 모드의 저렴한 스킬에 의존하는 특성 트리를 가진 플레이어는 다음 접속 때 게임이 트리 전체를 초기화합니다.",
       "changesCharacters": "플레이어가 접속할 때 캐릭터를 바꾸는 모드를 추가합니다.",
       "replaceByHand": "누군가 서버에 직접 넣은 모드를 교체합니다(교체된 모드는 런처 백업으로 옮겨집니다).",
+      "doctorRestoreEml": "Kiln이 {file} 파일을 Doctor 백업에 보관하고 {backupFile} 파일에서 복원한 다음 두 게임 파일을 Steam 기록과 다시 비교합니다.",
       "doctorSteam": "Steam이 게임 파일을 확인하고 다른 파일을 다시 내려받습니다. Kiln은 요청을 기록합니다. 게임 데이터는 Steam만 변경합니다.",
       "doctorMove": "{file} 파일을 Kiln Doctor 백업으로 옮깁니다.",
       "doctorSwitchOff": "kiln/chain.ini의 {line} 줄을 끕니다.",

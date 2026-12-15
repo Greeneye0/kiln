@@ -1760,3 +1760,180 @@ fn every_question_is_in_the_locales() {
         assert_eq!(s, *text, "mcpConfirm.{key}");
     }
 }
+
+fn build_depot_manifest(files: &[(&str, u64, [u8; 20])]) -> Vec<u8> {
+    fn var(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 { out.push(b); return; }
+            out.push(b | 0x80);
+        }
+    }
+    fn bytes_field(field: u64, data: &[u8], out: &mut Vec<u8>) {
+        var((field << 3) | 2, out);
+        var(data.len() as u64, out);
+        out.extend_from_slice(data);
+    }
+    let mut payload = Vec::new();
+    for (name, size, sha1) in files {
+        let mut m = Vec::new();
+        bytes_field(1, name.as_bytes(), &mut m);
+        var(2 << 3, &mut m);
+        var(*size, &mut m);
+        bytes_field(5, sha1, &mut m);
+        bytes_field(1, &m, &mut payload);
+    }
+    let mut meta = Vec::new();
+    var(1 << 3, &mut meta); var(1_203_621, &mut meta);
+    var(2 << 3, &mut meta); var(5_550_001_112_223_334_445, &mut meta);
+    var(4 << 3, &mut meta); var(0, &mut meta);
+    let mut out = Vec::new();
+    for (magic, body) in [(0x71F6_17D0u32, &payload), (0x1F48_12BEu32, &meta)] {
+        out.extend_from_slice(&magic.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(body);
+    }
+    out.extend_from_slice(&0x1B81_B817u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0x32C4_15ABu32.to_le_bytes());
+    out
+}
+
+/// End-to-end Tauri + MCP check of #306: pre-Play quick check, verified EML single-file repair with OnBoot
+/// invalidation, Undo refusal, and hosted ShroudForge fallback to Steam Verify naming all affected mods.
+#[test]
+fn doctor_repair_eml_and_shroudforge_mixed_pair_through_mcp() {
+    let f = fx();
+    let _s = serial();
+    let (host, port, token) = on(f);
+
+    let steam = f.root.join("steam");
+    let game = steam.join("steamapps/common/Enshrouded");
+    let acf = steam.join("steamapps/appmanifest_1203620.acf");
+    let depot = steam.join("depotcache/1203621_5550001112223334445.manifest");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::create_dir_all(depot.parent().unwrap()).unwrap();
+    let exe_bytes = b"MZ synthetic client exe";
+    std::fs::write(game.join("enshrouded.exe"), exe_bytes).unwrap();
+    std::fs::write(&acf, "\"AppState\"\n{\n\t\"appid\"\t\t\"1203620\"\n\t\"installdir\"\t\t\"Enshrouded\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"buildid\"\t\t\"27410447\"\n\t\"InstalledDepots\"\n\t{\n\t\t\"1203621\"\n\t\t{\n\t\t\t\"manifest\"\t\t\"5550001112223334445\"\n\t\t\t\"size\"\t\t\"100\"\n\t\t}\n\t}\n}\n").unwrap();
+
+    let mut new_kfc = [0u8; 32];
+    new_kfc[..4].copy_from_slice(b"KFC4");
+    new_kfc[16..20].copy_from_slice(&8u32.to_le_bytes());
+    new_kfc[20..24].copy_from_slice(&8u32.to_le_bytes());
+    new_kfc[24..].copy_from_slice(b"1326332|");
+    let mut old_kfc = new_kfc;
+    old_kfc[24..].copy_from_slice(b"1321983|");
+    const NEW_KFC_SHA1: [u8; 20] = [14, 172, 128, 179, 159, 3, 153, 202, 25, 142, 43, 18, 46, 47, 85, 200, 81, 11, 239, 252];
+    let clean_res = b"clean-resources-v1";
+    const CLEAN_RES_SHA1: [u8; 20] = [47, 97, 129, 201, 98, 231, 26, 75, 83, 242, 105, 13, 26, 83, 177, 156, 36, 205, 103, 158];
+    let patched_res = b"clean-resources-v1+modded-tail";
+    std::fs::write(&depot, build_depot_manifest(&[
+        ("enshrouded.kfc", new_kfc.len() as u64, NEW_KFC_SHA1),
+        ("enshrouded.kfc_resources", clean_res.len() as u64, CLEAN_RES_SHA1),
+    ])).unwrap();
+
+    let roots = kiln_launcher_lib::state::steam_roots();
+    let install = kiln_manage::game::add_with(&f.data, &game, &roots).unwrap();
+    struct Cleanup { data: DataDirs, id: String, game: PathBuf, acf: PathBuf, depot: PathBuf }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = kiln_manage::game::remove(&self.data, &self.id);
+            let _ = std::fs::remove_dir_all(&self.game);
+            let _ = std::fs::remove_file(&self.acf);
+            let _ = std::fs::remove_file(&self.depot);
+        }
+    }
+    let _cleanup = Cleanup { data: f.data.clone(), id: install.id.clone(), game: game.clone(), acf, depot };
+
+    // Part 1: Verified EML mixed pair + OnBoot snapshot via Tauri doctor_quick + MCP doctor_scan/repair/undo.
+    std::fs::write(game.join("enshrouded.kfc"), new_kfc).unwrap();
+    std::fs::write(game.join("enshrouded.kfc_resources"), patched_res).unwrap();
+    std::fs::write(game.join("enshrouded.kfc.bak"), old_kfc).unwrap();
+    std::fs::write(game.join("enshrouded.kfc_resources.bak"), clean_res).unwrap();
+    put(&game.join("kiln/profile.json"), r#"{"format":1,"id":"p","generation":1,"dropins":false,"mods":{"eml":[{"id":"more-gliders","path":"lib/more-gliders","enabled":true}]}}"#);
+    put(&game.join("kiln/eml/ownership/enshrouded.json"), &serde_json::to_string(&json!({
+        "format": 1, "stem": "enshrouded",
+        "files": {
+            "enshrouded.kfc": {"size": 32, "sha256": kiln_manage::hash::sha256_hex(b"old-modded-kfc")},
+            "enshrouded.kfc_resources": {"size": patched_res.len(), "sha256": kiln_manage::hash::sha256_hex(patched_res)}
+        },
+        "backups": {
+            "enshrouded.kfc.bak": {"size": 32, "sha256": kiln_manage::hash::sha256_hex(&old_kfc)},
+            "enshrouded.kfc_resources.bak": {"size": clean_res.len(), "sha256": kiln_manage::hash::sha256_hex(clean_res)}
+        }
+    })).unwrap());
+    let exe_sha = kiln_manage::hash::sha256_hex(exe_bytes);
+    let key = &kiln_manage::hash::sha256_hex(format!("{exe_sha}\n1326332|").as_bytes())[..32];
+    let cook_dir = format!("kiln/data/boot-gamedata/{key}");
+    put(&game.join(&cook_dir).join("index.json"), &serde_json::to_string(&json!({"format":1,"exeSha256":exe_sha,"key":key})).unwrap());
+    put(&game.join(&cook_dir).join("items.data"), "stale-cook");
+    put(&game.join("kiln/data/boot-gamedata/other-build/items.data"), "unrelated-cook");
+
+    let q = kiln_launcher_lib::commands::doctor_quick::quick_game(&install.id).unwrap();
+    assert!(!q.timed_out);
+    assert!(q.findings.iter().any(|x| x.id == "game-data-not-steam" && x.args.get("mods").map(String::as_str) == Some("more-gliders")));
+
+    let (scan_text, scan_err) = call(port, &token, "doctor_scan", json!({"game_id": install.id}));
+    assert!(!scan_err, "{scan_text}");
+    let scan_val: Value = serde_json::from_str(&scan_text).unwrap();
+    let finding = scan_val["findings"].as_array().unwrap().iter().find(|x| x["id"] == "game-data-not-steam").unwrap();
+    assert_eq!(finding["fix"]["action"], "repair-eml");
+    assert_eq!(finding["args"]["snapshot"], cook_dir);
+
+    let no = answer(&host, Some(false));
+    let (res, err) = call(port, &token, "doctor_repair", json!({"game_id": install.id, "finding_id": "game-data-not-steam", "confirm": true}));
+    let asked = no.join().unwrap();
+    assert!(err && res.contains("said no"), "{res}");
+    assert_eq!(asked["key"], "doctor_repair_eml");
+    let lines = asked["lines"].as_array().unwrap();
+    assert!(lines.iter().any(|l| l["key"] == "doctorRestoreEml"), "{asked}");
+    assert!(lines.iter().any(|l| l["key"] == "doctorMove" && l["args"]["file"] == cook_dir), "{asked}");
+    assert!(!lines.iter().any(|l| l["key"] == "doctorUndo"), "{asked}");
+    assert_eq!(std::fs::read(game.join("enshrouded.kfc_resources")).unwrap(), patched_res);
+
+    let yes = answer(&host, Some(true));
+    let (res, err) = call(port, &token, "doctor_repair", json!({"game_id": install.id, "finding_id": "game-data-not-steam", "confirm": true}));
+    yes.join().unwrap();
+    assert!(!err, "{res}");
+    let rec: Value = serde_json::from_str(&res).unwrap();
+    assert_eq!(rec["action"], "repair-eml");
+    assert_eq!(rec["state"], "done");
+    assert_eq!(rec["by"], "mcp");
+    assert_eq!(std::fs::read(game.join("enshrouded.kfc_resources")).unwrap(), clean_res);
+    assert_eq!(std::fs::read(game.join(rec["files"][0]["backup"].as_str().unwrap())).unwrap(), patched_res);
+    assert!(!game.join(&cook_dir).exists());
+    assert_eq!(std::fs::read_to_string(game.join("kiln/data/boot-gamedata/other-build/items.data")).unwrap(), "unrelated-cook");
+
+    // doctor_undo refuses repair-eml without prompting.
+    let (undo_res, undo_err) = call(port, &token, "doctor_undo", json!({"game_id": install.id, "record_id": rec["id"], "confirm": true}));
+    assert!(undo_err && undo_res.contains("nothing to undo"), "{undo_res}");
+
+    // Part 2: Hosted ShroudForge mixed pair (4 EML packs + 2 ShroudForge mods) stays on steam-verify and names all 6 mods.
+    std::fs::write(game.join("enshrouded.kfc_resources"), patched_res).unwrap();
+    std::fs::remove_file(game.join("kiln/eml/ownership/enshrouded.json")).unwrap();
+    put(&game.join("enshrouded.kfc.prepared.json"), r#"{"scheme":"kiln-sf-prepared 3","target":"enshrouded","build":"27234833"}"#);
+    put(&game.join("kiln/plugins/kiln-shroudforge.dll"), "plugin");
+    put(&game.join("kiln/plugins/shroudforge/shroudforge-runtime.dll"), "runtime");
+    put(&game.join("kiln/profile.json"), r#"{"format":1,"id":"p","generation":2,"dropins":true,"emlRuntime":["eml-routed-4"],"mods":{"eml":[{"id":"eml-1","path":"lib/1","enabled":true},{"id":"eml-2","path":"lib/2","enabled":true},{"id":"eml-3","path":"lib/3","enabled":true},{"id":"eml-routed-4","path":"mods/eml4","enabled":false}],"shroudforge":[{"id":"sf-1","path":"mods/sf1","enabled":true},{"id":"sf-2","path":"mods/sf2","enabled":true},{"id":"eml-routed-4","path":"mods/eml4","enabled":true}]}}"#);
+
+    let q_sf = kiln_launcher_lib::commands::doctor_quick::quick_game(&install.id).unwrap();
+    let q_sf_finding = q_sf.findings.iter().find(|x| x.id == "game-data-not-steam").expect("quick check must flag ShroudForge mixed pair");
+    for m in ["eml-1", "eml-2", "eml-3", "sf-1", "sf-2", "eml-routed-4"] {
+        assert!(q_sf_finding.args["mods"].contains(m), "missing {m}: {:?}", q_sf_finding.args);
+    }
+    let (sf_scan, sf_err) = call(port, &token, "doctor_scan", json!({"game_id": install.id}));
+    assert!(!sf_err, "{sf_scan}");
+    let sf_val: Value = serde_json::from_str(&sf_scan).unwrap();
+    let sf_finding = sf_val["findings"].as_array().unwrap().iter().find(|x| x["id"] == "game-data-not-steam").unwrap();
+    assert_eq!(sf_finding["fix"]["action"], "steam-verify");
+    let no_sf = answer(&host, Some(false));
+    let (sf_rep, sf_rep_err) = call(port, &token, "doctor_repair", json!({"game_id": install.id, "finding_id": "game-data-not-steam", "confirm": true}));
+    let asked_sf = no_sf.join().unwrap();
+    assert!(sf_rep_err && sf_rep.contains("said no"), "{sf_rep}");
+    assert_eq!(asked_sf["key"], "doctor_steam_verify");
+    assert_eq!(std::fs::read(game.join("enshrouded.kfc_resources")).unwrap(), patched_res);
+
+    mcp::stop(None, false);
+}

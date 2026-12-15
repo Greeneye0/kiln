@@ -8107,12 +8107,17 @@
     "finding": {
       "game-data": {
         "title": "ゲームのデータをクリーンなコピーに戻す必要があるかもしれません",
-        "text": "ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam にゲームのファイルを確認させ、違うものを置き換えてもらってください。",
+        "text": "ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam でゲームファイルの整合性を確認してから、Kiln 経由で起動してください。",
+        "mixedTitle": "ゲーム更新後に EML ファイルが 1 つ残っています",
+        "snapshot": "OnBoot が再生成できるよう、{snapshot} を Kiln Doctor のバックアップに移します。",
         "startup": "前回の起動時に ShroudForge はクリーンなコピーを使用できませんでした。バックアップが不完全です。",
+        "emlBackup": "前回の起動時に EML がクリーンなバックアップを作成できませんでした。",
+        "sfStale": "バックアップが別のゲームビルドのものだったため、前回の起動時に ShroudForge がクリーンなコピーを使えませんでした。",
         "missing": "{file} がありません。",
         "size": "{file} は {size} バイトです。Steam の記録では {steamSize} バイトです。",
         "different": "ゲームデータが Steam のコピーと異なります。",
         "missingBackup": "{backupFile} がないため、バックアップが不完全です。",
+        "affectedMods": "影響を受ける Mod には {mods} があります。",
         "changedBackup": "バックアップも Steam のコピーと異なります。"
       },
       "outside-loader": {
@@ -8172,6 +8177,7 @@
       "listLabel": "変更される内容",
       "undo": "このページの「修復履歴」から元に戻せます。",
       "noFiles": "Kiln には元に戻すものがありません。Steam が変更されたゲームファイルを置き換える場合があります。",
+      "repairEml": "混在したファイルを戻すと Mod が再び動作しなくなるため、この修復には「元に戻す」はありません。置き換えたファイルは Kiln Doctor のバックアップに保存されます。",
       "gameClosed": "完了するまでゲームを閉じたままにしてください。",
       "cancel": "キャンセル",
       "yes": "修復する",
@@ -8195,6 +8201,7 @@
       "undone": "元に戻しました"
     },
     "action": {
+      "repair-eml": "EML ゲームデータの修復",
       "steam-verify": "Steam にゲームファイルの確認を頼みました",
       "set-aside-loader": "別のローダーを退避しました",
       "chain-off": "チェーンロード行をオフにしました",
@@ -8373,6 +8380,7 @@
       "library_remove": "{name} {version} をライブラリから削除しますか？",
       "pack_uninstall": "パック {profile} をアンインストールしますか？",
       "server_mods_remove": "サーバー {server} から Mod を外しますか？",
+      "doctor_repair_eml": "更新後にゲームファイルを 1 つ復元しますか？",
       "doctor_steam_verify": "Steam にゲームファイルの確認を頼みますか？",
       "doctor_set_aside": "{loader} 独自のローダーを退避しますか？",
       "doctor_chain_off": "見つからないファイルを指すチェーンロード行をオフにしますか？",
@@ -8401,6 +8409,7 @@
       "skillCosts": "外す Mod の安いスキルに頼るタレントツリーを持つプレイヤーは、次に参加したときにゲームによってツリー全体がリセットされます。",
       "changesCharacters": "プレイヤーの参加時にキャラクターを変更する Mod を追加します。",
       "replaceByHand": "誰かが手作業でサーバーに置いた Mod を置き換えます（それらはランチャーのバックアップに移されます）。",
+      "doctorRestoreEml": "Kiln は {file} を Doctor のバックアップに保存し、{backupFile} から復元して、両方のゲームファイルを Steam の記録と再照合します。",
       "doctorSteam": "Steam がゲームファイルを確認し、違うものをダウンロードし直します。Kiln はリクエストを記録します。ゲームデータを変更するのは Steam だけです。",
       "doctorMove": "{file} を Kiln Doctor のバックアップに移します。",
       "doctorSwitchOff": "kiln/chain.ini の {line} 行をオフにします。",
