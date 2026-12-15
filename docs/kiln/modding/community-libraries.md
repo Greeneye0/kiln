@@ -70,6 +70,11 @@ Ledger keeps running. Check the IDs and versions in the refusal, including
 any explicit `incompatible` entries. Add a compatible version, then reload
 Ledger so its `OnLoad` can subscribe.
 
+You can remove and add a listener during a tick while the same optional provider
+is active. If the provider appeared after your mod loaded, or was unloaded and
+loaded again, `Subscribe` returns `Unavailable` and names the mod to reload.
+Reloading the consumer selects the new provider even if its version is unchanged.
+
 ## Choose the right kind
 
 | Kind | Provider | Consumer | How multiple authors interact |

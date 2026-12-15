@@ -74,6 +74,18 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         return null;
     }
 
+    // Called under the staging gate. Keep identity tokens only. A late
+    // Subscribe must not attach an already running mod to a new optional
+    // provider outside the package set selected for its activation.
+    private HashSet<object>? SelectedOptionalProviders(Manifest manifest)
+    {
+        HashSet<object>? selected = null;
+        foreach (var dependency in manifest.Dependencies)
+            if (dependency.Optional && _owners.GetValueOrDefault(dependency.Id) is { Configured: true, Closing: false } owner)
+                (selected ??= []).Add(owner.Stamp);
+        return selected;
+    }
+
     internal Participant Stage(LoadedMod mod, Publication set)
     {
         lock (_gate)
@@ -129,6 +141,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal readonly Publication Set = set;
         internal readonly long Generation = generation;
         internal readonly object Stamp = new();
+        private readonly HashSet<object>? _optionalProviders = runtime.SelectedOptionalProviders(mod.Manifest);
         private readonly bool _needsPeer = mod.Manifest.Libraries?.Peers.Count > 0;
         internal readonly Dictionary<string, Member> Members = new(StringComparer.Ordinal);
         internal readonly HashSet<Right> Rights = [];
@@ -252,6 +265,8 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
             if (owner is not { Configured: true, Closing: false } || (!Setup && !owner.Ready)
                 || !owner.Members.TryGetValue(key.Id, out var target) || target.Faulted)
                 return (null, LibraryStatus.Unavailable, null);
+            if (use.Optional && _optionalProviders?.Contains(owner.Stamp) != true)
+                return (null, LibraryStatus.Unavailable, $"Reload {Id} to use {use.Owner} after installation or replacement.");
             return target is Member<T, R> typed ? (typed, LibraryStatus.Success, null) : (null, LibraryStatus.ContractMismatch, null);
         }
 

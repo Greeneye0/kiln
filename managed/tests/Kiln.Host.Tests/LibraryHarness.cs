@@ -48,7 +48,8 @@ public abstract class LibraryHarness : ModsFixture
         Runtime.WorldChanged(LibraryRole.Authority, 1, "world-a");
     }
 
-    internal static ModCandidate Package(string id, string provides = "", string uses = "", bool client = false, bool advanced = false)
+    internal static ModCandidate Package(string id, string provides = "", string uses = "", bool client = false, bool advanced = false,
+        bool optional = false)
     {
         var deps = new JsonObject();
         var members = new JsonObject { ["format"] = 1, ["binding"] = 1 };
@@ -84,7 +85,7 @@ public abstract class LibraryHarness : ModsFixture
                 else
                 {
                     var p = name.Split(':');
-                    deps[p[0]] = "*";
+                    deps[p[0]] = optional ? new JsonObject { ["optional"] = true, ["version"] = "*" } : "*";
                     row["id"] = p[0] + ":api." + p[1];
                     row["major"] = 1;
                     row["range"] = "^1";
