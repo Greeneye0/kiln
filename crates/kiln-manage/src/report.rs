@@ -1223,6 +1223,74 @@ pub fn public_json(r: &Report) -> Vec<u8> {
     .unwrap_or_default()
 }
 
+/// Where Kiln's current build verification status for the installed executable comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BuildSource {
+    /// Kiln's own `kiln/sigdb/builds/<side>/<sha256>.json`.
+    BuiltIn,
+    /// An accepted data-only build pack under `kiln/packs/<id>/`.
+    Pack,
+    /// No valid built-in record or accepted build pack applies to this executable.
+    None,
+}
+
+/// Current installed build verification status (from the executable on disk, install receipt, built-in records
+/// and installed build packs — kept independent of `boot.json` and logs from past starts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledBuild {
+    /// `"client"` or `"server"`.
+    pub side: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_build: Option<String>,
+    pub exe_sha256: String,
+    pub verified: bool,
+    pub source: BuildSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_created: Option<String>,
+}
+
+/// What the last start recorded about its executable and build pack (`boot.json`, or `kiln.log` when `boot.json`
+/// is missing or from an earlier pid). Kept separate from [`InstalledBuild`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastStartBuild {
+    /// `"boot.json"` or `"kiln.log"`.
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<BuildSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_created: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_reason: Option<String>,
+    /// True when the last start's recorded side, exe hash (if present), verified status and selected source/pack
+    /// agree with [`InstalledBuild`].
+    pub matches_installed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<String>,
+}
+
+/// Structured build-verification report: current installed data and last-start evidence kept distinct.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportBuild {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed: Option<InstalledBuild>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_start: Option<LastStartBuild>,
+}
+
 /// A built report. Everything in it is redacted (except in one built with [`Redactor::off`]: [`Report::unredacted`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1238,6 +1306,9 @@ pub struct Report {
     /// (0.2.0-dev.29.18+) The setup a public post may name.
     #[serde(default)]
     pub facts: PublicFacts,
+    /// Current installed build verification status and last-start build evidence (kept distinct).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<ReportBuild>,
     /// (path in the zip, bytes), summary.txt and report.json included.
     #[serde(skip)]
     pub files: Vec<(String, Vec<u8>)>,
@@ -2730,26 +2801,29 @@ pub fn build(input: &ReportInput) -> Report {
         facts.platform = Some(i.platform);
         facts.build = i.build_id.clone();
     }
-    // the exe's build and whether Kiln has a verified record for it (kiln/sigdb/builds/<side>/<sha256>.json)
+    // Read the install receipt first so installed build-pack selection uses the installed runtime version
+    // without disturbing error ordering when the receipt cannot be read.
+    let receipt_res = crate::install::read_receipt(&game);
+    let receipt_ver = receipt_res.as_ref().ok().and_then(|r| r.as_ref()).map(|r| r.runtime.version.clone());
+    // the exe's build and whether Kiln has a verified record for it (built-in kiln/sigdb/builds/<side>/<sha256>.json
+    // or an accepted build pack under kiln/packs/<id>, following the runtime's side/hash/pack precedence rules)
     let exe = install.as_ref().map(|i| i.exe.clone()).or_else(|| {
         [crate::game::CLIENT_EXE, crate::game::SERVER_EXE].into_iter().find(|e| game.join(e).is_file()).map(str::to_string)
     });
     if let Some(exe) = &exe {
-        let side = if exe == crate::game::SERVER_EXE { "server" } else { "client" };
+        let side = install
+            .as_ref()
+            .map(|i| if i.kind == GameKind::Server { "server" } else { "client" })
+            .unwrap_or_else(|| if exe.eq_ignore_ascii_case(crate::game::SERVER_EXE) { "server" } else { "client" });
         facts.side.get_or_insert(side);
         match crate::filecache::sha256(&game.join(exe)) {
             Ok(sha) => {
-                let record = game.join("kiln/sigdb/builds").join(side).join(format!("{sha}.json"));
-                let verified = std::fs::read(&record).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                    .map(|v| v.get("verified").and_then(|x| x.as_bool()).unwrap_or(false));
-                facts.known_build = Some(verified);
-                facts.exe_sha = Some(sha.clone());
+                let sha = sha.to_ascii_lowercase();
+                let (installed, own_record) = select_installed_build(&game, side, facts.build.clone(), &sha, receipt_ver.as_deref());
                 let _ = writeln!(g, "Exe sha256:    {sha}");
-                let _ = writeln!(g, "Known to Kiln: {}", match verified {
-                    Some(true) => "yes (a verified build record)",
-                    Some(false) => "a build record, not verified",
-                    None => "no build record",
-                });
+                let _ = writeln!(g, "Known to Kiln: {}", installed_known_line(&installed, own_record));
+                facts.exe_sha = Some(sha);
+                facts.installed_build = Some(installed);
             }
             Err(e) => cx.err(&format!("game/{exe}"), format!("could not hash it: {}", e.message)),
         }
@@ -2757,7 +2831,7 @@ pub fn build(input: &ReportInput) -> Report {
 
     // ---- Kiln in the game
     let mut k = String::new();
-    let receipt = match crate::install::read_receipt(&game) {
+    let receipt = match receipt_res {
         Ok(r) => r,
         Err(e) => {
             cx.err("kiln/.install.json", &e.message);
@@ -2934,6 +3008,7 @@ pub fn build(input: &ReportInput) -> Report {
         }
     };
     let boot_time = std::fs::metadata(game.join(crate::paths::game::BOOT_JSON)).and_then(|m| m.modified()).ok();
+    let boot_pack = boot.as_ref().and_then(|_| read_boot_build_pack(&game));
     match &boot {
         Some(b) => {
             let _ = writeln!(ls, "boot.json:     Kiln {} ({}) at {}, pid {}, hooks {}, policy {}{}", b.kiln, format!("{:?}", b.side).to_lowercase(), b.written, b.pid,
@@ -2943,7 +3018,28 @@ pub fn build(input: &ReportInput) -> Report {
                 let _ = writeln!(ls, "Build policy:  unverified mods allowed for this start");
             }
             if let Some(e) = &b.exe {
-                let _ = writeln!(ls, "Exe:           {} verified {}", e.name.as_deref().unwrap_or("?"), e.verified.map(|v| if v { "yes" } else { "no" }).unwrap_or("?"));
+                let sha_part = e.sha256.as_deref().filter(|s| !s.is_empty()).map(|h| format!(" (sha256 {})", h.to_ascii_lowercase())).unwrap_or_default();
+                let _ = writeln!(ls, "Exe:           {} verified {}{sha_part}", e.name.as_deref().unwrap_or("?"),
+                    e.verified.map(|v| if v { "yes" } else { "no" }).unwrap_or("?"));
+            }
+            if let Some(bp) = &boot_pack {
+                if let Some(id) = &bp.id {
+                    let mut meta = Vec::new();
+                    if let Some(c) = &bp.created {
+                        meta.push(format!("created {c}"));
+                    }
+                    if let Some(r) = &bp.reason {
+                        meta.push(r.clone());
+                    }
+                    let tail = if meta.is_empty() { String::new() } else { format!(" ({})", meta.join("; ")) };
+                    let _ = writeln!(ls, "Build pack:    {id}{tail}");
+                } else if bp.reason.is_some() || !bp.skipped.is_empty() {
+                    let why = bp.reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
+                    let _ = writeln!(ls, "Build pack:    none{why}");
+                }
+                for (sid, swhy) in bp.skipped.iter().take(8) {
+                    let _ = writeln!(ls, "  pack skip {sid}: {swhy}");
+                }
             }
             let _ = writeln!(ls, "Profile:       {:?}{}{}", b.profile.mode, b.profile.id.as_deref().map(|i| format!(" {i}, generation {}", b.profile.generation)).unwrap_or_default(),
                 b.profile.error.as_deref().map(|e| format!(" ({e})")).unwrap_or_default());
@@ -3343,6 +3439,43 @@ pub fn build(input: &ReportInput) -> Report {
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
     }
+    let kiln_log_build = kiln_text.as_deref().and_then(kiln_log_last_build);
+    if let Some(lb) = &kiln_log_build
+        && (!boot_matches_log || boot_pack.is_none())
+        && (lb.pack_id.is_some() || lb.pack_reason.is_some())
+    {
+        let label = lb.pack_id.as_deref().unwrap_or("none");
+        let why = lb.pack_reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
+        let _ = writeln!(ls, "kiln.log pack: {label}{why}");
+    }
+    let mut last_start_build = if boot_matches_log
+        && let Some(b) = &boot
+    {
+        let mut last = boot_last_build(b, boot_pack.as_ref());
+        if last.exe_sha256.is_none()
+            && boot_pid.is_some()
+            && log_pid == boot_pid
+            && let Some(sha) = kiln_log_build.as_ref().and_then(|lb| lb.exe_sha256.clone())
+        {
+            last.exe_sha256 = Some(sha);
+        }
+        Some(last)
+    } else if let Some(lb) = kiln_log_build {
+        Some(lb)
+    } else if kiln_log_boot.as_ref().is_none_or(|s| !s.started)
+        && let Some(b) = &boot
+    {
+        Some(boot_last_build(b, boot_pack.as_ref()))
+    } else {
+        None
+    };
+    if let Some(last) = &mut last_start_build {
+        compare_last_start(last, facts.installed_build.as_ref());
+        if !last.matches_installed {
+            let _ = writeln!(ls, "Build diff:    last start ({}) differs from installed game: {}", last.from, last.differences.join("; "));
+        }
+    }
+    facts.last_start_build = last_start_build;
     check_ioring_content(&mut cx, kiln_log_read.as_ref(), game_logs.as_ref().and_then(|logs| logs[0].content.as_ref().ok()?.as_ref()),
         receipt.as_ref().map(|r| r.runtime.version.as_str()));
     check_server_rights(&mut cx, game);
@@ -3362,7 +3495,7 @@ pub fn build(input: &ReportInput) -> Report {
     xhl_core_logs(&mut cx, game);
     check_not_loaded(&mut cx, install.as_ref(), dirs.as_ref(), receipt.is_some() || dinput8.as_ref().is_some_and(|d| d.kind == ProxyKind::Kiln),
         boot.as_ref(), boot_time, proxy_log.is_some(), proxy_log_current, &facts);
-    if receipt.is_some() && matches!(facts.known_build, Some(None | Some(false))) {
+    if receipt.is_some() && facts.installed_build.as_ref().is_some_and(|b| !b.verified) {
         let short = facts.exe_sha.as_deref().map(|h| &h[..8.min(h.len())]).unwrap_or("?");
         cx.find("unknown-build", Level::Warning, crate::direct::unknown_build_sentence(short));
     }
@@ -3471,7 +3604,8 @@ struct Facts {
     platform: Option<Platform>,
     build: Option<String>,
     exe_sha: Option<String>,
-    known_build: Option<Option<bool>>,
+    installed_build: Option<InstalledBuild>,
+    last_start_build: Option<LastStartBuild>,
     kiln: Option<String>,
     proton: Option<String>,
     override_missing: bool,
@@ -3494,6 +3628,630 @@ struct Facts {
     game: Option<PathBuf>,
     /// When the receipt was written last (an install, update or Repair that worked), Unix seconds.
     receipt_at: Option<i64>,
+}
+
+// ---------------------------------------------------------------- build verification and build packs
+
+/// The state of Kiln's built-in `kiln/sigdb/builds/<side>/<sha256>.json` file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OwnRecord {
+    Missing,
+    Verified,
+    Unverified,
+    Invalid,
+}
+
+/// `buildPack` section from `kiln/state/boot.json` (written by native/core/src/boot.cpp since 0.2.0-dev.32.15).
+#[derive(Debug, Clone, Default)]
+struct BootBuildPack {
+    id: Option<String>,
+    created: Option<String>,
+    reason: Option<String>,
+    skipped: Vec<(String, String)>,
+}
+
+fn read_plain_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
+    match head(path, max) {
+        Ok(Some((bytes, false))) => Some(bytes),
+        _ => None,
+    }
+}
+
+fn is_hex64_lower(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Parses JSON while rejecting duplicate object keys at every nesting level (matching `packs.cpp::parse_unique`).
+fn parse_unique_json(bytes: &[u8]) -> Option<serde_json::Value> {
+    use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
+    use serde_json::Value;
+    use std::collections::HashSet;
+    use std::fmt;
+
+    struct UniqueSeed;
+    impl<'de> DeserializeSeed<'de> for UniqueSeed {
+        type Value = Value;
+        fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+            deserializer.deserialize_any(UniqueVisitor)
+        }
+    }
+    struct UniqueVisitor;
+    impl<'de> Visitor<'de> for UniqueVisitor {
+        type Value = Value;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("JSON with unique object keys")
+        }
+        fn visit_bool<E>(self, v: bool) -> Result<Value, E> { Ok(Value::Bool(v)) }
+        fn visit_i64<E>(self, v: i64) -> Result<Value, E> { Ok(Value::Number(v.into())) }
+        fn visit_u64<E>(self, v: u64) -> Result<Value, E> { Ok(Value::Number(v.into())) }
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<Value, E> {
+            serde_json::Number::from_f64(v).map(Value::Number).ok_or_else(|| de::Error::custom("non-finite float"))
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Value, E> { Ok(Value::String(v.to_owned())) }
+        fn visit_string<E>(self, v: String) -> Result<Value, E> { Ok(Value::String(v)) }
+        fn visit_unit<E>(self) -> Result<Value, E> { Ok(Value::Null) }
+        fn visit_none<E>(self) -> Result<Value, E> { Ok(Value::Null) }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(v) = seq.next_element_seed(UniqueSeed)? {
+                out.push(v);
+            }
+            Ok(Value::Array(out))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+            let mut seen = HashSet::new();
+            let mut out = serde_json::Map::new();
+            while let Some(k) = map.next_key::<String>()? {
+                if !seen.insert(k.clone()) {
+                    return Err(de::Error::custom("duplicate JSON key"));
+                }
+                let v = map.next_value_seed(UniqueSeed)?;
+                out.insert(k, v);
+            }
+            Ok(Value::Object(out))
+        }
+    }
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    let val = UniqueSeed.deserialize(&mut de).ok()?;
+    de.end().ok()?;
+    Some(val)
+}
+
+/// Validates Kiln's own `kiln/sigdb/builds/<side>/<sha>.json`: filename alone never suffices — the JSON must be a
+/// regular non-symlink object naming `sha` and `side` (when `side` is present) and matching `direct::known_in_game`.
+fn inspect_own_record(game: &Path, side: &str, sha: &str) -> OwnRecord {
+    let path = game.join("kiln/sigdb/builds").join(side).join(format!("{sha}.json"));
+    let meta = match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return OwnRecord::Missing,
+        Err(_) => return OwnRecord::Invalid,
+        Ok(m) => m,
+    };
+    if crate::quick::import_is_link(&meta)
+        || !meta.is_file()
+        || meta.len() > crate::buildpacks::MAX_FILE
+        || crate::engine_mods::refuse_symlink_path(game, &path).is_err()
+    {
+        return OwnRecord::Invalid;
+    }
+    let Some(bytes) = read_plain_bounded(&path, crate::buildpacks::MAX_FILE) else {
+        return OwnRecord::Invalid;
+    };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return OwnRecord::Invalid;
+    };
+    let Some(obj) = v.as_object() else {
+        return OwnRecord::Invalid;
+    };
+    if obj.get("sha256").and_then(serde_json::Value::as_str) != Some(sha) {
+        return OwnRecord::Invalid;
+    }
+    if obj.get("side").is_some_and(|s| s.as_str() != Some(side)) {
+        return OwnRecord::Invalid;
+    }
+    match obj.get("verified") {
+        Some(serde_json::Value::Bool(true)) => {
+            if crate::direct::known_in_game(game, side, sha) == Some(true) {
+                OwnRecord::Verified
+            } else {
+                OwnRecord::Invalid
+            }
+        }
+        Some(serde_json::Value::Bool(false)) | None => OwnRecord::Unverified,
+        Some(_) => OwnRecord::Invalid,
+    }
+}
+
+/// "+YYYYMMDD.<git>" (or "+YYYYMMDD") -> "YYYYMMDD", matching `buildpacks::standing_in` and `packs.cpp::stamp_day`.
+fn kiln_stamp_day(version: &str) -> Option<&str> {
+    let after = version.split_once('+')?.1;
+    let day = after.get(..8)?;
+    (day.bytes().all(|b| b.is_ascii_digit()) && after.as_bytes().get(8).is_none_or(|&c| c == b'.')).then_some(day)
+}
+
+fn pack_later_than_kiln(created: &str, kiln: &str) -> bool {
+    let Some(day) = kiln_stamp_day(kiln) else { return false };
+    let compact = created.replace('-', "");
+    compact.get(..8).is_some_and(|c| c > day)
+}
+
+/// Checks the runtime's pack validation rules (`native/core/src/packs.cpp::check_pack`) on an installed pack folder,
+/// returning `Some(verified)` when the pack is valid for `(side, sha)` or `None` when the runtime would reject it.
+fn pack_passes_runtime_checks(game: &Path, pack_dir: &Path, entry: &crate::buildpacks::Entry, side: &str, sha: &str) -> Option<bool> {
+    use serde_json::Value;
+    const SMALL_MAX: u64 = 1 << 20;
+
+    crate::engine_mods::refuse_symlink_path(game, pack_dir).ok()?;
+    let dir_meta = std::fs::symlink_metadata(pack_dir).ok()?;
+    if !dir_meta.is_dir() || crate::quick::import_is_link(&dir_meta) {
+        return None;
+    }
+    let inst_path = pack_dir.join("installed.json");
+    crate::engine_mods::refuse_symlink_path(pack_dir, &inst_path).ok()?;
+    read_plain_bounded(&inst_path, SMALL_MAX)?;
+
+    let manifest_path = pack_dir.join("kiln-pack.json");
+    crate::engine_mods::refuse_symlink_path(pack_dir, &manifest_path).ok()?;
+    let mbytes = read_plain_bounded(&manifest_path, SMALL_MAX)?;
+    if crate::hash::sha256_hex(&mbytes) != entry.manifest_sha256 {
+        return None;
+    }
+    let m: Value = serde_json::from_slice(&mbytes).ok()?;
+    let mo = m.as_object()?;
+    if mo.get("format").and_then(Value::as_u64) != Some(1)
+        || mo.get("id").and_then(Value::as_str) != Some(entry.id.as_str())
+        || mo.get("created").and_then(Value::as_str) != Some(entry.created.as_str())
+        || mo.get("kiln").filter(|k| k.is_object()) != entry.raw.get("kiln")
+    {
+        return None;
+    }
+    let builds = mo.get("builds").and_then(Value::as_array)?;
+    let lists_build = builds.iter().any(|b| {
+        b.as_object().is_some_and(|o| {
+            o.get("side").and_then(Value::as_str) == Some(side)
+                && o.get("sha256").and_then(Value::as_str) == Some(sha)
+        })
+    });
+    if !lists_build {
+        return None;
+    }
+    let files = mo.get("files").and_then(Value::as_array)?;
+    if files.len() > crate::buildpacks::MAX_FILES {
+        return None;
+    }
+
+    let record_rel = format!("sigdb/builds/{side}/{sha}.json");
+    let overlay_rel = format!("sigdb/overlay/{side}.json");
+    let regmap_rel = format!("regmap/{side}/{sha}.json");
+    let engine_prefix = format!("sigdb/engine/{side}/");
+    let mut listed = std::collections::HashSet::new();
+    let mut record_verified: Option<bool> = None;
+
+    for f in files {
+        let fo = f.as_object()?;
+        let path = fo.get("path").and_then(Value::as_str)?;
+        if !crate::buildpacks::allowed_path(path) || path == "kiln-pack.json" || !listed.insert(path) {
+            return None;
+        }
+        let want_sha = fo.get("sha256").and_then(Value::as_str).filter(|s| is_hex64_lower(s))?;
+        let want_size = fo.get("size").and_then(Value::as_u64).filter(|&n| n <= crate::buildpacks::MAX_FILE)?;
+        if path != record_rel && path != overlay_rel && path != regmap_rel && !path.starts_with(&engine_prefix) {
+            continue;
+        }
+        let full = rel(pack_dir, path);
+        crate::engine_mods::refuse_symlink_path(pack_dir, &full).ok()?;
+        let bytes = read_plain_bounded(&full, crate::buildpacks::MAX_FILE)?;
+        if bytes.len() as u64 != want_size || crate::hash::sha256_hex(&bytes) != want_sha {
+            return None;
+        }
+        if path == record_rel {
+            let rec = parse_unique_json(&bytes)?;
+            let ro = rec.as_object()?;
+            if ro.get("sha256").and_then(Value::as_str) != Some(sha)
+                || ro.get("side").is_some_and(|s| s.as_str() != Some(side))
+            {
+                return None;
+            }
+            record_verified = Some(ro.get("verified").and_then(Value::as_bool) == Some(true));
+        } else if path == regmap_rel {
+            let rm = parse_unique_json(&bytes)?;
+            let rmo = rm.as_object()?;
+            if rmo.get("exeSha256").and_then(Value::as_str) != Some(sha)
+                || rmo.get("side").and_then(Value::as_str) != Some(side)
+                || rmo.contains_key("markedLocally")
+            {
+                return None;
+            }
+        } else if path == overlay_rel {
+            let ov = parse_unique_json(&bytes)?;
+            let ovo = ov.as_object()?;
+            if ovo.get("format").and_then(Value::as_u64) != Some(1)
+                || ovo.get("overlay").and_then(Value::as_u64) != Some(1)
+                || ovo.get("side").is_some_and(|s| s.as_str() != Some(side))
+            {
+                return None;
+            }
+        }
+    }
+
+    let verified = record_verified?;
+    for extra in [&overlay_rel, &regmap_rel] {
+        if !listed.contains(extra.as_str()) && std::fs::symlink_metadata(rel(pack_dir, extra)).is_ok() {
+            return None;
+        }
+    }
+    let engine_dir = rel(pack_dir, &format!("sigdb/engine/{side}"));
+    if let Ok(md) = std::fs::symlink_metadata(&engine_dir) {
+        if crate::quick::import_is_link(&md) || !md.is_dir() || crate::engine_mods::refuse_symlink_path(pack_dir, &engine_dir).is_err() {
+            return None;
+        }
+        let rd = std::fs::read_dir(&engine_dir).ok()?;
+        for item in rd {
+            let item = item.ok()?;
+            let name = item.file_name().to_string_lossy().into_owned();
+            let candidate = format!("{engine_prefix}{name}");
+            if !listed.contains(candidate.as_str()) {
+                return None;
+            }
+        }
+    }
+    Some(verified)
+}
+
+/// Evaluates installed build support using the existing built-in/buildpack selection (`direct::known_in_game` and
+/// `buildpacks::standing_in`) plus the runtime's pack validation and precedence rules (`packs.cpp::select`).
+fn select_installed_build(
+    game: &Path,
+    side: &str,
+    steam_build: Option<String>,
+    sha: &str,
+    kiln_version: Option<&str>,
+) -> (InstalledBuild, OwnRecord) {
+    let own = inspect_own_record(game, side, sha);
+    if own == OwnRecord::Verified {
+        return (
+            InstalledBuild {
+                side: side.to_string(),
+                steam_build,
+                exe_sha256: sha.to_string(),
+                verified: true,
+                source: BuildSource::BuiltIn,
+                pack_id: None,
+                pack_created: None,
+            },
+            own,
+        );
+    }
+
+    if let Some(kiln) = kiln_version
+        && let Some((top_entry, top_verified)) = crate::buildpacks::standing_in(game, side, sha, kiln)
+    {
+        let top_dir = game.join(crate::buildpacks::PACKS_DIR).join(&top_entry.id);
+        let in_window = crate::buildpacks::installed(game)
+            .into_iter()
+            .take(64)
+            .any(|p| p.folder == top_entry.id);
+        if in_window
+            && let Some(rt_verified) = pack_passes_runtime_checks(game, &top_dir, &top_entry, side, sha)
+        {
+            return (
+                InstalledBuild {
+                    side: side.to_string(),
+                    steam_build,
+                    exe_sha256: sha.to_string(),
+                    verified: top_verified && rt_verified,
+                    source: BuildSource::Pack,
+                    pack_id: Some(top_entry.id),
+                    pack_created: Some(top_entry.created),
+                },
+                own,
+            );
+        }
+        // Fallback when `standing_in`'s newest candidate failed a stricter runtime check (e.g. manifest mismatch,
+        // duplicate JSON keys, regmap markedLocally, symlinked file): pick the newest valid remaining pack within the
+        // runtime's 64-folder scan window and apply the same stamp-day precedence against an existing own record.
+        let mut best: Option<(crate::buildpacks::Entry, bool)> = None;
+        for p in crate::buildpacks::installed(game).into_iter().take(64) {
+            let Ok(e) = p.entry else { continue };
+            if e.withdrawn || e.id != p.folder || !e.is_for(side, sha) || !e.fits(kiln) {
+                continue;
+            }
+            let Some(verified) = pack_passes_runtime_checks(game, &p.dir, &e, side, sha) else { continue };
+            if best.as_ref().is_none_or(|(b, _)| (e.created.as_str(), e.id.as_str()) > (b.created.as_str(), b.id.as_str())) {
+                best = Some((e, verified));
+            }
+        }
+        if let Some((e, verified)) = best {
+            let allowed = own == OwnRecord::Missing || pack_later_than_kiln(&e.created, kiln);
+            if allowed {
+                return (
+                    InstalledBuild {
+                        side: side.to_string(),
+                        steam_build,
+                        exe_sha256: sha.to_string(),
+                        verified,
+                        source: BuildSource::Pack,
+                        pack_id: Some(e.id),
+                        pack_created: Some(e.created),
+                    },
+                    own,
+                );
+            }
+        }
+    }
+
+    let source = match own {
+        OwnRecord::Unverified => BuildSource::BuiltIn,
+        OwnRecord::Missing | OwnRecord::Invalid | OwnRecord::Verified => BuildSource::None,
+    };
+    (
+        InstalledBuild {
+            side: side.to_string(),
+            steam_build,
+            exe_sha256: sha.to_string(),
+            verified: false,
+            source,
+            pack_id: None,
+            pack_created: None,
+        },
+        own,
+    )
+}
+
+fn installed_known_line(b: &InstalledBuild, own: OwnRecord) -> String {
+    match (b.source, b.verified) {
+        (BuildSource::BuiltIn, true) => "yes (verified built-in build record)".into(),
+        (BuildSource::Pack, true) => {
+            let id = b.pack_id.as_deref().unwrap_or("?");
+            match b.pack_created.as_deref() {
+                Some(c) => format!("yes (verified build pack {id}, created {c})"),
+                None => format!("yes (verified build pack {id})"),
+            }
+        }
+        (BuildSource::Pack, false) => {
+            let id = b.pack_id.as_deref().unwrap_or("?");
+            match b.pack_created.as_deref() {
+                Some(c) => format!("no (build pack {id}, created {c}, not verified)"),
+                None => format!("no (build pack {id}, not verified)"),
+            }
+        }
+        (BuildSource::BuiltIn, false) => "no (built-in build record, not verified)".into(),
+        (BuildSource::None, _) if own == OwnRecord::Invalid => {
+            "no (no valid build record: built-in file is unreadable or does not match this exe/side)".into()
+        }
+        (BuildSource::None, _) => "no (no build record)".into(),
+    }
+}
+
+fn read_boot_build_pack(game: &Path) -> Option<BootBuildPack> {
+    let bytes = read_plain_bounded(&game.join(crate::paths::game::BOOT_JSON), FILE_MAX)?;
+    let v: serde_json::Value = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok()?;
+    let bp = v.get("buildPack")?.as_object()?;
+    let str_opt = |k: &str| bp.get(k).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let skipped = bp
+        .get("skipped")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let o = item.as_object()?;
+            let id = o.get("id")?.as_str()?.trim();
+            let reason = o.get("reason")?.as_str()?.trim();
+            (!id.is_empty()).then(|| (id.to_string(), reason.to_string()))
+        })
+        .collect();
+    Some(BootBuildPack { id: str_opt("id"), created: str_opt("created"), reason: str_opt("reason"), skipped })
+}
+
+fn boot_last_build(b: &crate::state::BootJson, bp: Option<&BootBuildPack>) -> LastStartBuild {
+    let side = Some(match b.side {
+        crate::manifest::RunSide::Client => "client".to_string(),
+        crate::manifest::RunSide::Server => "server".to_string(),
+    });
+    let exe_sha256 = b
+        .exe
+        .as_ref()
+        .and_then(|e| e.sha256.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase());
+    let verified = b.exe.as_ref().and_then(|e| e.verified);
+    let pack_id = bp.and_then(|p| p.id.clone());
+    let pack_created = bp.and_then(|p| p.created.clone());
+    let pack_reason = bp.and_then(|p| p.reason.clone());
+    let source = if pack_id.is_some() {
+        Some(BuildSource::Pack)
+    } else if verified == Some(true) {
+        Some(BuildSource::BuiltIn)
+    } else {
+        None
+    };
+    LastStartBuild {
+        from: "boot.json".into(),
+        side,
+        exe_sha256,
+        verified,
+        source,
+        pack_id,
+        pack_created,
+        pack_reason,
+        matches_installed: false,
+        differences: Vec::new(),
+    }
+}
+
+/// Parses build/pack evidence from the last boot section of `kiln.log` only (from the final `Kiln ... starting` line).
+fn kiln_log_last_build(text: &str) -> Option<LastStartBuild> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.iter().rposition(|l| {
+        crate::logs::parse_line(l).is_some_and(|p| p.source == "kiln" && p.message.starts_with("Kiln ") && p.message.contains(" starting"))
+    })?;
+    let mut side: Option<String> = None;
+    let mut exe_sha256: Option<String> = None;
+    let mut verified: Option<bool> = None;
+    let mut pack_id: Option<String> = None;
+    let mut pack_created: Option<String> = None;
+    let mut pack_reason: Option<String> = None;
+    let is_hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    for l in &lines[start..] {
+        let Some(p) = crate::logs::parse_line(l) else { continue };
+        if p.source != "kiln" {
+            continue;
+        }
+        let m = p.message.as_str();
+        if let Some(rest) = m.strip_prefix("side: ") {
+            if let Some(w) = rest.split_whitespace().next()
+                && matches!(w, "client" | "server")
+            {
+                side = Some(w.to_string());
+            }
+        } else if let Some(rest) = m.strip_prefix("config: \"")
+            && let Some((s, _)) = rest.split_once("\" section:")
+            && matches!(s, "client" | "server")
+        {
+            side.get_or_insert_with(|| s.to_string());
+        } else if let Some(rest) = m.strip_prefix("build pack: ") {
+            if let Some(inner) = rest.strip_prefix("none (").and_then(|s| s.strip_suffix(')')) {
+                pack_id = None;
+                pack_created = None;
+                pack_reason = Some(inner.to_string());
+            } else if rest == "none" {
+                pack_id = None;
+                pack_created = None;
+            } else {
+                pack_reason = Some(rest.to_string());
+                if let Some(at) = rest.find("build pack ") {
+                    let after = &rest[at + "build pack ".len()..];
+                    if let Some((id, tail)) = after.split_once(" (")
+                        && crate::buildpacks::id_ok(id)
+                        && let Some((created, _)) = tail.split_once(')')
+                    {
+                        pack_id = Some(id.to_string());
+                        pack_created = Some(created.to_string());
+                    }
+                }
+            }
+        } else if let Some(rest) = m.strip_prefix("build ")
+            && let Some((hash, verdict)) = rest.split_once(": ")
+            && is_hex64(hash)
+        {
+            exe_sha256 = Some(hash.to_ascii_lowercase());
+            let v = verdict.trim_end();
+            if v.ends_with(" [client]") {
+                side = Some("client".into());
+            } else if v.ends_with(" [server]") {
+                side = Some("server".into());
+            }
+            let bare = v.strip_suffix(" [client]").or_else(|| v.strip_suffix(" [server]")).unwrap_or(v).trim_end();
+            if bare == "verified" {
+                verified = Some(true);
+            } else if bare.starts_with("UNVERIFIED") || bare.eq_ignore_ascii_case("unverified") {
+                verified = Some(false);
+            }
+        } else if let Some(rest) = m.strip_prefix("safe idle: build ")
+            && let Some((hash, tail)) = rest.split_once(' ')
+            && is_hex64(hash)
+            && tail.starts_with("is not verified")
+        {
+            exe_sha256.get_or_insert_with(|| hash.to_ascii_lowercase());
+            verified.get_or_insert(false);
+        }
+    }
+    if side.is_none() && exe_sha256.is_none() && verified.is_none() && pack_id.is_none() && pack_reason.is_none() {
+        return None;
+    }
+    let source = if pack_id.is_some() {
+        Some(BuildSource::Pack)
+    } else if verified == Some(true) {
+        Some(BuildSource::BuiltIn)
+    } else {
+        None
+    };
+    Some(LastStartBuild {
+        from: "kiln.log".into(),
+        side,
+        exe_sha256,
+        verified,
+        source,
+        pack_id,
+        pack_created,
+        pack_reason,
+        matches_installed: false,
+        differences: Vec::new(),
+    })
+}
+
+fn build_source_label(source: BuildSource) -> &'static str {
+    match source {
+        BuildSource::BuiltIn => "built-in build record",
+        BuildSource::Pack => "build pack",
+        BuildSource::None => "no build record",
+    }
+}
+
+fn compare_last_start(last: &mut LastStartBuild, installed: Option<&InstalledBuild>) {
+    last.differences.clear();
+    let Some(inst) = installed else {
+        last.differences.push("current game executable could not be inspected".into());
+        last.matches_installed = false;
+        return;
+    };
+    if let Some(ls) = last.side.as_deref()
+        && ls != inst.side
+    {
+        last.differences.push(format!("last start was {ls}, installed game is {}", inst.side));
+    }
+    if let Some(lh) = last.exe_sha256.as_deref()
+        && !lh.eq_ignore_ascii_case(&inst.exe_sha256)
+    {
+        let l8 = &lh[..8.min(lh.len())];
+        let i8 = &inst.exe_sha256[..8.min(inst.exe_sha256.len())];
+        last.differences.push(format!("last start ran exe {l8}, installed exe is {i8}"));
+    }
+    if let Some(lv) = last.verified
+        && lv != inst.verified
+    {
+        last.differences.push(format!(
+            "last start was {}, installed data is {}",
+            if lv { "verified" } else { "not verified" },
+            if inst.verified { "verified" } else { "not verified" }
+        ));
+    }
+    if last.pack_id != inst.pack_id {
+        let msg = match (last.pack_id.as_deref(), inst.pack_id.as_deref()) {
+            (Some(lp), Some(ip)) => format!("last start used build pack {lp}, installed data selects build pack {ip}"),
+            (Some(lp), None) => format!("last start used build pack {lp}, installed data selects {}", build_source_label(inst.source)),
+            (None, Some(ip)) => format!("last start used no build pack, installed data selects build pack {ip}"),
+            (None, None) => String::new(),
+        };
+        if !msg.is_empty() {
+            last.differences.push(msg);
+        }
+    } else if let Some(ls) = last.source
+        && ls != inst.source
+    {
+        last.differences.push(format!(
+            "last start used {}, installed data selects {}",
+            build_source_label(ls),
+            build_source_label(inst.source)
+        ));
+    }
+    last.matches_installed = last.differences.is_empty();
+}
+
+fn redact_report_build(b: &mut ReportBuild, red: &Redactor) {
+    if let Some(inst) = &mut b.installed {
+        if let Some(s) = &mut inst.steam_build { *s = redact(s, red); }
+        if let Some(s) = &mut inst.pack_id { *s = redact(s, red); }
+        if let Some(s) = &mut inst.pack_created { *s = redact(s, red); }
+    }
+    if let Some(last) = &mut b.last_start {
+        if let Some(s) = &mut last.pack_id { *s = redact(s, red); }
+        if let Some(s) = &mut last.pack_created { *s = redact(s, red); }
+        if let Some(s) = &mut last.pack_reason { *s = redact(s, red); }
+        for d in &mut last.differences {
+            *d = redact(d, red);
+        }
+    }
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -4720,12 +5478,17 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
     let _ = writeln!(short, "OS: {}{}; Steam Deck: {}", os.name, facts.proton.as_deref().map(|p| format!("; Proton: {p}")).unwrap_or_default(),
         if input.deck.unwrap_or(os.deck) { "yes" } else { "no" });
     if let Some(side) = facts.side {
-        let _ = writeln!(short, "Game: {side}, Steam build {}, known to Kiln: {}", facts.build.as_deref().unwrap_or("unknown"), match facts.known_build {
-            Some(Some(true)) => "yes",
-            Some(Some(false)) => "not verified",
-            Some(None) => "no",
-            None => "?",
-        });
+        let known_words = match &facts.installed_build {
+            Some(b) => match (b.source, b.verified) {
+                (BuildSource::BuiltIn, true) => "yes (built-in)".to_string(),
+                (BuildSource::Pack, true) => format!("yes (build pack {})", b.pack_id.as_deref().unwrap_or("?")),
+                (BuildSource::Pack, false) => format!("not verified (build pack {})", b.pack_id.as_deref().unwrap_or("?")),
+                (BuildSource::BuiltIn, false) => "not verified (built-in)".to_string(),
+                (BuildSource::None, _) => "no".to_string(),
+            },
+            None => "?".to_string(),
+        };
+        let _ = writeln!(short, "Game: {side}, Steam build {}, known to Kiln: {known_words}", facts.build.as_deref().unwrap_or("unknown"));
     }
     if let Some(p) = &facts.profile {
         let _ = writeln!(short, "Profile: {p}");
@@ -4756,15 +5519,29 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
         game_build: facts.build.clone(),
         mods_on: facts.mods_on,
     };
+    let mut report_build = (facts.installed_build.is_some() || facts.last_start_build.is_some()).then(|| ReportBuild {
+        installed: facts.installed_build.clone(),
+        last_start: facts.last_start_build.clone(),
+    });
+    if let Some(b) = &mut report_build {
+        redact_report_build(b, cx.red);
+    }
     let unredacted = cx.red.is_off();
-    let mut report = Report { written: rfc(now), summary, short, findings: cx.findings, errors: cx.errors, facts: public, files: Vec::new(),
-        left_out: Vec::new(), unredacted };
+    let mut report = Report { written: rfc(now), summary, short, findings: cx.findings, errors: cx.errors, facts: public,
+        build: report_build, files: Vec::new(), left_out: Vec::new(), unredacted };
     let (tool, versions) = (redact(tool, cx.red), report.facts.versions());
     let left_out: Vec<&str> = cx.left_out.iter().map(|(n, _)| n.as_str()).collect();
-    let json = report_json(&report.findings, &report.errors, |findings, errors| serde_json::json!({
-        "format": 1, "written": report.written, "tool": tool, "channel": input.channel, "findings": findings, "errors": errors,
-        "versions": versions, "leftOut": left_out,
-    }));
+    let build_json = report.build.as_ref().and_then(|b| serde_json::to_value(b).ok());
+    let json = report_json(&report.findings, &report.errors, |findings, errors| {
+        let mut doc = serde_json::json!({
+            "format": 1, "written": report.written, "tool": tool, "channel": input.channel, "findings": findings, "errors": errors,
+            "versions": versions, "leftOut": left_out,
+        });
+        if let Some(b) = &build_json {
+            doc["build"] = b.clone();
+        }
+        doc
+    });
     let mut files = vec![("summary.txt".to_string(), report.summary.clone().into_bytes()), ("report.json".to_string(), json)];
     files.append(&mut cx.files);
     report.files = files;
