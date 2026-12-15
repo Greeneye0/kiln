@@ -7413,6 +7413,11 @@
           "title": "Updated game builds",
           "text": "Kiln includes the build data for client 27410447 and dedicated server 27410843. Leave the signed game executable unchanged. The mod API stays at 0.2.62.",
           "area": "core"
+        },
+        {
+          "title": "Large skill trees",
+          "text": "Mods can display up to 4,096 skill nodes, open game screens and show their ammunition again. Kiln includes the updated ShroudForge profiles for players and dedicated servers.",
+          "area": "core"
         }
       ]
     }

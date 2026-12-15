@@ -268,7 +268,7 @@
     "sigdb/symbols/client.d/scene-capture.json:32": "\"render.capture_world\": {",
     "sigdb/symbols/client.d/sites-ui-core-client.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/sites-ui-core-client.json:187": "\"add rcx, ?\"",
-    "sigdb/symbols/client.d/tools-presentation.json:527-544": "\"ui.ammo.cursor\": {",
+    "sigdb/symbols/client.d/tools-presentation.json:553-570": "\"ui.ammo.cursor\": {",
     "sigdb/symbols/client.d/ui-damage-numbers.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/ui-enemy-bars.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/ui-game-hud-parts.json:1": "{\n\"format\": 1,",
