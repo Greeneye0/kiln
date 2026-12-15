@@ -343,7 +343,7 @@ public sealed partial record CameraVisualSnapshot(CameraPose Pose, float FieldOf
 /// <param name="Frame">The snapshot's frame.</param>
 public sealed record CameraProjection(bool WithinDepth, bool OnScreen, Vector2? Pixel, float DepthMetres, ulong Frame);
 
-/// <summary>A ray from the camera through a pixel of the rendered frame. It contains no world query or hit.</summary>
+/// <summary>A ray from a perspective camera through a pixel of the rendered frame. It contains no world query or hit.</summary>
 /// <param name="Origin">The camera's position in world metres.</param>
 /// <param name="Direction">Unit offset in world axes per metre along the ray, kept in double precision.</param>
 /// <param name="NearMetres">Distance from the origin along the ray to the near plane, exclusive.</param>
@@ -354,10 +354,17 @@ public sealed record CameraPickRay(WorldPosition Origin, WorldPosition Direction
     ulong Frame, uint SessionGeneration)
 {
     /// <summary>The world point <paramref name="metres"/> along the ray from the camera, without clipping.</summary>
-    /// <exception cref="ArgumentException">The distance or resulting point is not finite.</exception>
+    /// <param name="metres">Distance along the ray from <see cref="Origin"/> in metres; may be negative or outside
+    /// (<see cref="NearMetres"/>, <see cref="FarMetres"/>].</param>
+    /// <returns>The world position <c>Origin + metres * Direction</c>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="metres"/>, the ray, or the resulting point is not finite.</exception>
     [AnyThread]
     public WorldPosition At(double metres)
     {
+        if (!double.IsFinite(metres))
+            throw new ArgumentException("CameraPickRay.At: the distance is not finite", nameof(metres));
+        if (!CameraPose.Finite(Origin.X, Origin.Y, Origin.Z) || !CameraPose.Finite(Direction.X, Direction.Y, Direction.Z))
+            throw new ArgumentException("CameraPickRay.At: the ray is not finite");
         var point = new WorldPosition(Origin.X + Direction.X * metres, Origin.Y + Direction.Y * metres, Origin.Z + Direction.Z * metres);
         if (!CameraPose.Finite(point.X, point.Y, point.Z))
             throw new ArgumentException("CameraPickRay.At: the point is not finite", nameof(metres));

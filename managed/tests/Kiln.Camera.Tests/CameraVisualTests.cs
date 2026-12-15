@@ -149,8 +149,13 @@ public sealed class CameraVisualTests
         Assert.Equal(2, centre.NearMetres);
         Assert.Equal(64, centre.FarMetres);
         Assert.Equal(centre.Origin, centre.At(0));
-        Assert.Throws<ArgumentException>(() => centre.At(double.NaN));
-        Assert.Throws<ArgumentException>(() => centre.At(double.PositiveInfinity));
+        Assert.Equal(new WorldPosition(10, 20, -12), centre.At(-5));
+        Assert.Equal("metres", Assert.Throws<ArgumentException>(() => centre.At(double.NaN)).ParamName);
+        Assert.Equal("metres", Assert.Throws<ArgumentException>(() => centre.At(double.PositiveInfinity)).ParamName);
+        Assert.Equal("metres", Assert.Throws<ArgumentException>(() => centre.At(double.NegativeInfinity)).ParamName);
+        Assert.Equal("metres", Assert.Throws<ArgumentException>(() => (centre with { Origin = new(0, 0, double.MaxValue) }).At(double.MaxValue)).ParamName);
+        Assert.Null(Assert.Throws<ArgumentException>(() => (centre with { Origin = new(double.NaN, 0, 0) }).At(0)).ParamName);
+        Assert.Null(Assert.Throws<ArgumentException>(() => (centre with { Direction = new(double.PositiveInfinity, 0, 0) }).At(0)).ParamName);
         Assert.False(shot.Project(centre.At(centre.NearMetres), Zero, Hundred).WithinDepth);
         Assert.True(shot.Project(centre.At(centre.FarMetres), Zero, Hundred).WithinDepth);
 
@@ -198,6 +203,7 @@ public sealed class CameraVisualTests
         var q = new Quaternion(0.502f, 0.502f, 0.502f, 0.502f);
         var eye = new WorldPosition(925_000.0123, -860_000.0456, 999_000.0789);
         var shot = Shot(q, eye, fov, aspect);
+        var negated = Shot(new Quaternion(-q.X, -q.Y, -q.Z, -q.W), eye, fov, aspect);
         var origin = new Vector2(-70.5f, 25.25f);
         var size = new Vector2(width, height);
         foreach (var point in new[] {
@@ -210,6 +216,28 @@ public sealed class CameraVisualTests
             Assert.Equal(eye, ray.Origin);
             Assert.Equal(1, ray.Direction.DistanceTo(Origin), 14);
             Assert.True(ray.At(eye.DistanceTo(point)).DistanceTo(point) < 0.00003);
+            var negRay = negated.PickRay(projected.Pixel!.Value, origin, size)!;
+            Assert.True(ray.Direction.DistanceTo(negRay.Direction) < 1e-14);
+        }
+
+        // Recover known points near all four off-axis corners and verify oblique near/far clipping under rotation.
+        foreach (var corner in new[] {
+            new Vector2(origin.X + 0.5f, origin.Y + 0.5f),
+            new Vector2(origin.X + width - 0.5f, origin.Y + 0.5f),
+            new Vector2(origin.X + 0.5f, origin.Y + height - 0.5f),
+            new Vector2(origin.X + width - 0.5f, origin.Y + height - 0.5f) })
+        {
+            var expected = shot.PickRay(corner, origin, size)!;
+            var worldPoint = expected.At(120);
+            var projected = shot.Project(worldPoint, origin, size);
+            Assert.True(projected.WithinDepth && projected.OnScreen);
+            Assert.True(Vector2.Distance(corner, projected.Pixel!.Value) < 0.01f);
+            var recovered = shot.PickRay(projected.Pixel!.Value, origin, size)!;
+            Assert.True(recovered.At(120).DistanceTo(worldPoint) < 0.001);
+            Assert.False(shot.Project(expected.At(expected.NearMetres - 0.001), origin, size).WithinDepth);
+            Assert.True(shot.Project(expected.At(expected.NearMetres + 0.001), origin, size).WithinDepth);
+            Assert.True(shot.Project(expected.At(expected.FarMetres - 0.001), origin, size).WithinDepth);
+            Assert.False(shot.Project(expected.At(expected.FarMetres + 0.001), origin, size).WithinDepth);
         }
     }
 
@@ -231,6 +259,9 @@ public sealed class CameraVisualTests
         var method = typeof(CameraVisualSnapshot).GetMethod(nameof(CameraVisualSnapshot.PickRay))!;
         Assert.True(method.IsDefined(typeof(AnyThreadAttribute), false));
         Assert.False(method.IsDefined(typeof(RequiresCapabilityAttribute), false));
+        var at = typeof(CameraPickRay).GetMethod(nameof(CameraPickRay.At))!;
+        Assert.True(at.IsDefined(typeof(AnyThreadAttribute), false));
+        Assert.False(at.IsDefined(typeof(RequiresCapabilityAttribute), false));
     }
 
     [Fact]
@@ -261,6 +292,8 @@ public sealed class CameraVisualTests
         Assert.Null(shot.PickRay(new(100, MathF.BitDecrement(origin.Y)), origin, size));
         Assert.Null(shot.PickRay(new(200, 10), origin, size));   // upper letterbox bar
         Assert.Null(shot.PickRay(new(200, 280), origin, size));  // lower bar
+        Assert.Null(shot.PickRay(new(10, 100), origin, size));   // left pillarbox bar
+        Assert.Null(shot.PickRay(new(450, 100), origin, size));  // right pillarbox bar
         Assert.Null(shot.PickRay(new(float.MaxValue, 100), origin, size));
     }
 
@@ -276,6 +309,11 @@ public sealed class CameraVisualTests
         Assert.Null(shot.PickRay(Hundred, Zero, Hundred));
         var large = new Vector2(float.MaxValue);
         Assert.NotNull(shot.PickRay(large, large, Hundred));
+        Assert.Equal(shot.PickRay(Zero, Zero, Hundred), shot.PickRay(new(-0.0f, -0.0f), Zero, Hundred));
+        Assert.Equal(shot.PickRay(Zero, Zero, Hundred), shot.PickRay(Zero, new(-0.0f, -0.0f), Hundred));
+        var tiny = new Vector2(float.Epsilon);
+        Assert.NotNull(shot.PickRay(Zero, Zero, tiny));
+        Assert.Null(shot.PickRay(tiny, Zero, tiny));
     }
 
     [Fact]
@@ -299,18 +337,20 @@ public sealed class CameraVisualTests
         var shot = Shot();
         Assert.Throws<ArgumentException>(() => shot.PickRay(new(float.NaN, 1), Zero, Hundred));
         Assert.Throws<ArgumentException>(() => shot.PickRay(new(1, float.NegativeInfinity), Zero, Hundred));
+        Assert.Throws<ArgumentException>(() => shot.PickRay(Zero, new(float.NaN, 0), Hundred));
         Assert.Throws<ArgumentException>(() => shot.PickRay(Zero, new(0, float.PositiveInfinity), Hundred));
-        foreach (var bad in new[] { 0, -1, 32769, float.NaN, float.PositiveInfinity })
+        Assert.Throws<ArgumentException>(() => shot.PickRay(Zero, new(float.NegativeInfinity, 0), Hundred));
+        foreach (var bad in new[] { 0, -0.0f, -1, 32769, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
         {
             Assert.Throws<ArgumentException>(() => shot.PickRay(Zero, Zero, new(bad, 10)));
             Assert.Throws<ArgumentException>(() => shot.PickRay(Zero, Zero, new(10, bad)));
         }
         foreach (var invalid in new[] {
-            Shot(fov: 0.5f), Shot(fov: 179.9f), Shot(fov: float.NaN),
-            Shot(aspect: 0.04f), Shot(aspect: 21), Shot(aspect: float.NaN),
-            Shot(near: 0), Shot(near: 10, far: 9), Shot(near: 1, far: 1),
+            Shot(fov: 0f), Shot(fov: -60f), Shot(fov: 0.5f), Shot(fov: 179.9f), Shot(fov: 180f), Shot(fov: float.NaN),
+            Shot(aspect: 0f), Shot(aspect: -1f), Shot(aspect: 0.04f), Shot(aspect: 21), Shot(aspect: float.NaN),
+            Shot(near: -1f), Shot(near: 0), Shot(near: 10, far: 9), Shot(near: 1, far: 1), Shot(near: 1, far: -2),
             Shot(near: float.NaN), Shot(far: float.PositiveInfinity),
-            Shot(q: new Quaternion(0, 0, 0, 1.01f)), Shot(q: new Quaternion(float.NaN, 0, 0, 1)),
+            Shot(q: default(Quaternion)), Shot(q: new Quaternion(0, 0, 0, 1.01f)), Shot(q: new Quaternion(float.NaN, 0, 0, 1)),
             Shot(at: new(1, double.PositiveInfinity, 2)), shot with { Pose = null! } })
         {
             Assert.Throws<ArgumentException>(() => invalid.PickRay(Hundred, Zero, Hundred));

@@ -121,9 +121,10 @@ public sealed partial record CameraVisualSnapshot
         return new CameraProjection(true, onScreen, new Vector2((float)px, (float)py), Depth(z), Frame);
     }
 
-    /// <summary>The world ray through a pixel of this frame's logical view, the inverse of <see cref="Project"/>.
-    /// Uses the drawn pose, vertical field of view and lens aspect, without jitter or distortion. Pure math on any
-    /// thread. The caller pairs the cursor with this frame and checks freshness before using the ray.</summary>
+    /// <summary>The world ray through a pixel of this frame's logical perspective view, the inverse of <see cref="Project"/>.
+    /// Uses the drawn pose, vertical field of view and lens aspect, without jitter or distortion (perspective only;
+    /// orthographic or zero-FOV lenses are not described). Pure math on any thread. The caller pairs the cursor with
+    /// this frame and checks freshness before using the ray.</summary>
     /// <param name="pixel">Continuous surface pixels, X right and Y down. Add (0.5, 0.5) to integer pixel indices
     /// for their centres. Pass a projected pixel or an already continuous cursor unchanged.</param>
     /// <param name="viewportOrigin">Top-left of the rendered picture in the same pixels, excluding any bars.</param>

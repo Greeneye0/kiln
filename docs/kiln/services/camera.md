@@ -77,17 +77,19 @@ It never reads or moves a live camera, changes aim, loads terrain, performs a qu
 
 - Supply all three `Vector2` values in the same surface pixels, X right and Y down. Use the top-left corner and
   size of the **picture**, excluding bars. For a 1920 × 800 picture centred on a 1920 × 1080 surface, pass
-  `(0, 140)` and `(1920, 800)`. Convert logical UI coordinates into surface pixels once, including any offset.
-  Leave coordinates already in pixels alone. Add `(0.5, 0.5)` to integer pixel indices for their centres.
-  Pass continuous cursor coordinates and `Project` pixels unchanged.
+  `(0, 140)` and `(1920, 800)`. `RenderFrameEvent.Width`/`Height` and `UiDraw.Pointer` are already in overlay
+  surface pixels: do not multiply them by `RenderFrameEvent.Scale`. Convert logical UI coordinates into surface
+  pixels once, including any offset. Add `(0.5, 0.5)` to integer pixel indices for their centres. Pass continuous
+  cursor coordinates and `Project` pixels unchanged.
 - The view starts at its left and top edges and stops just before its right and bottom edges. A pixel outside
   returns `null`, including a point rounded onto the right or bottom edge by `Project`. Never clamp a bar click.
-- Both helpers use the snapshot's vertical field of view in degrees and its own width-to-height ratio, even
+- Both helpers describe **perspective** frames only (no orthographic projection; use the map canvas API for the
+  2D map) and use the snapshot's vertical field of view in degrees and its own width-to-height ratio, even
   when the picture is stretched. Camera axes are +X right, +Y up and +Z forward. The lens is unjittered.
-  Non-finite coordinates, size components outside `(0, 32768]`, or an invalid pose or lens throw
-  `ArgumentException` even for an outside pixel. Both require a finite position, rotation length squared within
-  0.01 of 1 (normalized before use), vertical angle in `[0.01, π − 0.01]` radians, aspect in `[0.05, 20]`
-  and finite planes with `0 < NearPlane < FarPlane`.
+  Non-finite coordinates, size components outside `(0, 32768]`, or an invalid pose or lens (including zero or
+  negative field of view) throw `ArgumentException` even for an outside pixel. Both require a finite position,
+  rotation length squared within 0.01 of 1 (normalized before use), vertical angle in `[0.01, π − 0.01]` radians,
+  aspect in `[0.05, 20]` and finite planes with `0 < NearPlane < FarPlane`.
 - `Origin` is the eye in world metres. `Direction` is a unit offset stored as a double-precision `WorldPosition`.
   `ray.At(d)` computes `Origin + d × Direction` without clipping. The visible interval is
   `ray.NearMetres < d && d <= ray.FarMetres`. Each plane's forward depth is divided by the forward component
@@ -101,15 +103,18 @@ both sides of that sample and discard it if the camera frame or world changed. O
 `Age` is fixed at read time. A cached snapshot keeps producing the same ray after a resize or disconnect.
 
 This Shaper-style example previews the first 64 metres past the near plane in a **hosted** world, in realm 0.
-Use `Camera`, `Client` and `Queries` in `KilnServices`. Supply a synchronous `readCursor` that returns valid
-pixel values and a thread-safe `stillCurrent` that checks a request number. Invalidate it on a newer request,
-cursor or viewport change, loss of camera ownership or focus, menu entry and mode exit. Clear the old preview
-at invalidation. Only copy values across threads.
+Use `Camera`, `Client` and `Queries` in `KilnServices`. Supply a synchronous `readCursor` and a thread-safe
+`stillCurrent` that checks a request number. Invalidate it on a newer request, cursor or viewport change,
+camera movement or lens change, world or session change, loss of camera ownership or focus, menu entry and mode
+exit. Clear the old preview at invalidation, and drop replies whenever `Current()` is false so an older reply
+never clears a newer preview. `report(hit, reason)` receives `(position, null)` for a visible voxel hit,
+`(null, null)` for a clear segment, and `(null, reason)` when terrain is unknown (`NotLoaded`, `BudgetExceeded`,
+or unavailable queries). Only copy values across threads.
 
 ```csharp
 static void QueuePreview(ModContext context,
     Func<(Vector2 Pixel, Vector2 Origin, Vector2 Size)> readCursor,
-    Func<bool> stillCurrent, Action<WorldPosition> preview)
+    Func<bool> stillCurrent, Action<WorldPosition?, string?> report)
 {
     static CameraVisualSnapshot? ReadView()
     {
@@ -119,11 +124,16 @@ static void QueuePreview(ModContext context,
 
     if (!Client.IsHosting || ReadView() is not { } view) return;
     var server = Client.ServerWorldSession;
+    if (server == 0) return;
     var (pixel, origin, size) = readCursor();
+    if (!float.IsFinite(pixel.X) || !float.IsFinite(pixel.Y) ||
+        !float.IsFinite(origin.X) || !float.IsFinite(origin.Y) ||
+        !(size.X > 0 && size.X <= 32768 && size.Y > 0 && size.Y <= 32768))
+        return; // minimized or resizing window; avoid throwing in a render callback
     if (view.PickRay(pixel, origin, size) is not { } ray) return;
 
     bool Current() => stillCurrent() && Client.IsHosting &&
-        server != 0 && Client.ServerWorldSession == server &&
+        Client.ServerWorldSession == server &&
         Client.ClientWorldSession == ray.SessionGeneration &&
         ReadView() is { } now && now.SessionGeneration == ray.SessionGeneration &&
         now.Frame == ray.Frame;
@@ -135,21 +145,38 @@ static void QueuePreview(ModContext context,
         var end = Math.Min(ray.FarMetres, ray.NearMetres + 64);
         VoxelRayResult result;
         try { result = Queries.RaycastVoxels(ray.At(ray.NearMetres), ray.At(end)); }
-        catch (KilnUnavailableException) { return; }
-        catch (ArgumentException) { return; } // endpoints can coincide at game precision
-        if (!result.Ok || result.Hit is not { } hit || hit.Distance <= 0) return;
-        if (!view.Project(hit.Position, origin, size).WithinDepth) return;
-        Client.Post(() => { if (Current()) preview(hit.Position); });
+        catch (KilnUnavailableException)
+        {
+            Client.Post(() => { if (Current()) report(null, "Unavailable"); });
+            return;
+        }
+        catch (ArgumentException)
+        {
+            Client.Post(() => { if (Current()) report(null, null); }); // endpoints coincided at game precision
+            return;
+        }
+        if (!result.Ok)
+        {
+            var reason = result.Reason ?? "Unavailable";
+            Client.Post(() => { if (Current()) report(null, reason); });
+            return;
+        }
+        WorldPosition? hit = result.Hit is { } h && h.Distance > 0 &&
+            view.Project(h.Position, origin, size).WithinDepth ? h.Position : null;
+        Client.Post(() => { if (Current()) report(hit, null); });
     });
 }
 ```
 
 Here the start is on the near plane, so a hit at distance zero is excluded. This strict example drops a reply
-even if just one camera frame elapsed. Resample for a new preview. In a continuous preview, coalesce requests
-and only reuse a result after confirming the same view, cursor, world and selection against a fresh sample.
-The [voxel query](queries.md) runs between server steps and sees terrain and building voxels. Respect its
-shared budget and `Queries.MaxRayLength` per segment. A failed query, including `NotLoaded`, leaves the result
-unknown. Only a successful query with no hit proves that segment clear.
+even if just one camera frame elapsed. Resample for a new preview. In a continuous preview where rendering runs
+faster than the server tick, keep same-frame cursor/snapshot pairing when sampling, coalesce requests, and accept
+a reply after confirming the same camera pose, lens, cursor, viewport, world sessions and selection against a
+fresh sample. The [voxel query](queries.md) runs between server steps and sees terrain and building voxels.
+Respect its shared budget and `Queries.MaxRayLength` per segment; for multi-segment overhead picks (such as from
+300 m up), step each segment slightly below `Queries.MaxRayLength` (for example 250 m) so float narrowing at
+multi-kilometre coordinates cannot round a 256 m segment over the limit. A failed query, including `NotLoaded`,
+leaves the result unknown. Only a successful query with no hit proves that segment clear.
 
 A joined client sends a request to the server mod through its own channel. Bind it to the connected player
 and current server world, validate the segment and permissions on the server, and match replies to pending
