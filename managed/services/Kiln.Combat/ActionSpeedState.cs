@@ -692,6 +692,8 @@ internal static unsafe class ActionSpeedState
                 var ev = new ActionSpeedChanged(new EntityId(e), (ActionKind)k, now);
                 foreach (var (fn, mod) in handlers)
                 {
+                    using var admission = ModAttribution.Admit(mod);
+                    if (admission.Refused) continue;
                     var outer = ModAttribution.Capture();
                     outer.SwitchTo(mod);
                     try

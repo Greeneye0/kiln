@@ -337,6 +337,8 @@ internal static unsafe class LootDispatch
             try
             {
                 if (Volatile.Read(ref entry.Active) == 0 || Volatile.Read(ref entry.State.Closed) != 0 || entry.Mod is { Alive: false }) return;
+                using var admission = ModAttribution.Admit(entry.Mod);
+                if (admission.Refused) return;
                 outer.SwitchTo(entry.Mod);
                 _inside++;
                 try

@@ -1489,6 +1489,8 @@ internal static unsafe class RulePump
         var fn = s.Fn;
         if (fn == null) return false;
         var outer = ModAttribution.Capture();
+        using var admission = ModAttribution.Admit(s.Mod);
+        if (admission.Refused) return false;
         outer.SwitchTo(s.Mod);
         try { return fn(new NpcView(e)); }
         catch (Exception x)
@@ -1507,6 +1509,8 @@ internal static unsafe class RulePump
     {
         if (!ActionsById.TryGetValue(id, out var a) || a.Fn is not { } fn) return;
         var outer = ModAttribution.Capture();
+        using var admission = ModAttribution.Admit(a.Mod);
+        if (admission.Refused) return;
         outer.SwitchTo(a.Mod);
         try
         {
@@ -1548,6 +1552,8 @@ internal static unsafe class RulePump
             Picks[e] = (h, now + (long)(h.PickEvery * 1000));
             var o = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = -1, Allow = ~0u };
             var outer = ModAttribution.Capture();
+            using var admission = ModAttribution.Admit(h.Owner.Mod);
+            if (admission.Refused) continue;
             outer.SwitchTo(h.Owner.Mod);
             try
             {

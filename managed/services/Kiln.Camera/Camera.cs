@@ -358,6 +358,8 @@ public static unsafe class Camera
             foreach (var h in handlers)
             {
                 if (h.Mod is { Alive: false }) continue;
+                using var admission = ModAttribution.Admit(h.Mod);
+                if (admission.Refused) continue;
                 outer.SwitchTo(h.Mod);
                 try
                 {

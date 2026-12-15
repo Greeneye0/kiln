@@ -420,6 +420,8 @@ internal static unsafe class UiTooltipBridge
         var view = UiValueBridge.ViewOf(v);
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipDecision? d;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return UiValuesNative.Ok;
         var prevMod = ModAttribution.Capture();
         prevMod.SwitchTo(reg.Mod);
         try

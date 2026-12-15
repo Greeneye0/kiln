@@ -405,9 +405,7 @@ internal static class BuildStructures
     {
         var context = ContextOf(mod) ?? throw new InvalidOperationException($"{mod} is not loaded");
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
-        outer.SwitchTo(context);
-        SynchronizationContext.SetSynchronizationContext(context.Scheduler.SynchronizationContext);
+        outer.SwitchToScheduled(context);
         try
         {
             return f();
@@ -415,7 +413,6 @@ internal static class BuildStructures
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }
 

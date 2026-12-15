@@ -152,6 +152,11 @@ mod's identity. For example, a worker started in your UI callback can call `PadR
 mod's effects. Outside an active entry, these dispatchers leave the third answer empty. For reliable ownership even
 when the compiler drops your frame, use `Context.Tasks.Run` or start the worker from `OnLoad`.
 
+A [community library](community-libraries.md) keeps its mod identity in a service callback. The callback cannot
+use the interrupted tick's permission to start a library operation, even when the same mod owns both. Use your
+own eligible tick for that work. Once the callback returns or throws, the interrupted tick resumes with its
+original permissions and scheduler.
+
 Kiln's own calls into these APIs name no mod and are not logged. A call of yours that none of the three names is unattributed:
 `kiln.log` says `<API>: Kiln could not tell which mod called it` once per API, and what it registered is not removed when
 the mod unloads.

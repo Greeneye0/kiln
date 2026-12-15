@@ -614,7 +614,10 @@ internal static partial class NpcSpeechEngine
         var outer = ModAttribution.Capture();
         try
         {
-            outer.SwitchTo(ModContext.OwnerOf(choose));
+            var owner = ModContext.OwnerOf(choose);
+            using var admission = ModAttribution.Admit(owner);
+            if (admission.Refused) return -1;
+            outer.SwitchTo(owner);
             var i = choose(ctx);
             return i >= -1 && i < ctx.Lines ? i : -1;
         }
@@ -792,7 +795,10 @@ internal static partial class NpcSpeechEngine
         var outer = ModAttribution.Capture();
         try
         {
-            outer.SwitchTo(ModContext.OwnerOf(onPick));
+            var owner = ModContext.OwnerOf(onPick);
+            using var admission = ModAttribution.Admit(owner);
+            if (admission.Refused) return;
+            outer.SwitchTo(owner);
             onPick(new NpcTopicContext(new EntityId(npc), player, e.Topic, e.Owner));
         }
         catch (Exception ex)

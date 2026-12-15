@@ -68,8 +68,10 @@ public static class KilnLanguage
         foreach (var (handler, owner) in handlers)
         {
             if (owner is { Alive: false }) continue;
+            using var admission = ModAttribution.Admit(owner);
+            if (admission.Refused) continue;
             var previous = ModAttribution.Capture();
-            if (owner is not null) previous.SwitchTo(owner);
+            previous.SwitchToScheduled(owner);
             try
             {
                 handler();

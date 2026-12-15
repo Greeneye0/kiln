@@ -339,6 +339,8 @@ public static unsafe class GameInput
     {
         var reg = Resolve(user);
         if (reg?.Handler is not { } handler || reg.Disposed || !reg.Mod.Alive) return;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return;
         var outerMod = ModAttribution.Capture();
         var outerLive = Live;
         try
@@ -372,6 +374,8 @@ public static unsafe class GameInput
             reg.Dispose();
             return 0;
         }
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return 0;
         if (reg.WhileHeld is not { } cond) return (s->Held & reg.Bit) != 0 ? (byte)1 : (byte)0;
         var outerMod = ModAttribution.Capture();
         try

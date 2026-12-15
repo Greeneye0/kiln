@@ -164,6 +164,8 @@ internal static class VillagerAttackChoices
     private static VillagerAttackChoice Run(Reg r, VillagerAttackAsk ask)
     {
         var outer = ModAttribution.Capture();
+        using var admission = ModAttribution.Admit(r.Mod);
+        if (admission.Refused) return VillagerAttackChoice.Default;
         outer.SwitchTo(r.Mod);
         try
         {

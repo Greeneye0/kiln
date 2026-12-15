@@ -522,7 +522,7 @@ internal static class MenuSections
         {
             try { invoke(d); }
             catch (Exception x) { failed = x; }
-        }, callback, $"{e.What}: {what}");
+        }, callback, $"{e.What}: {what}", requireRun: true);
         var ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (failed is not null)
         {

@@ -694,6 +694,8 @@ internal static unsafe class ImpactTracking
     internal static void InMod(ModContext? mod, Action a, string what)
     {
         if (mod is { Alive: false }) return;
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return;
         var outer = ModAttribution.Capture();
         try
         {

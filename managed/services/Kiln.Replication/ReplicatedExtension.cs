@@ -351,9 +351,11 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
         var outer = ModAttribution.Capture();
         try
         {
-            outer.SwitchTo(Owner);
             foreach (var h in handlers.GetInvocationList())
             {
+                using var admission = ModAttribution.Admit(Owner);
+                if (admission.Refused) break;
+                outer.SwitchTo(Owner);
                 try
                 {
                     ((Action<ReplExtensionChanged<T>>)h)(e);

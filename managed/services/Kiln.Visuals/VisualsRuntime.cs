@@ -1762,6 +1762,8 @@ internal static unsafe partial class VisualsRuntime
                 {
                     var sub = handlers[h];
                     if (sub.Mod is { Alive: false }) continue;
+                    using var admission = ModAttribution.Admit(sub.Mod);
+                    if (admission.Refused) continue;
                     outer.SwitchTo(sub.Mod);
                     try
                     {

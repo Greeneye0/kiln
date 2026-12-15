@@ -46,10 +46,10 @@ internal static class ModCalls
     /// <summary>Runs <paramref name="action"/> as code of <paramref name="mod"/> (null = Kiln itself). Exceptions are
     /// logged to the mod's log and reported as false. With no mod, the caller's mod context stays unless
     /// <paramref name="asKiln"/> clears it (Kiln's shared commands).</summary>
-    public static bool Invoke(ModContext? mod, Action action, string what, bool asKiln = false)
+    public static bool Invoke(ModContext? mod, Action action, string what, bool asKiln = false, bool skipUnavailable = false)
     {
         if (Try(mod, action, out var e, asKiln)) return true;
-        if (e is null) return false;  // the mod is unloading: not called
+        if (e is null) return skipUnavailable;  // loading or unloading does not count against a handler
         if (mod is not null) mod.Log.Error(e, $"{what} threw");
         else Backend.Current.Log(0, LogLevel.Error, $"kiln.chat: {what} threw: {e}");
         return false;
@@ -57,19 +57,16 @@ internal static class ModCalls
 
     /// <summary>Runs <paramref name="action"/> as code of <paramref name="mod"/>, as <see cref="Invoke"/> does, and hands
     /// an exception back in <paramref name="error"/> instead of logging it (the caller decides how often to log). False
-    /// with a null <paramref name="error"/>: the mod is unloading and nothing ran.</summary>
+    /// with a null <paramref name="error"/>: the mod is loading or unloading and nothing ran.</summary>
     public static bool Try(ModContext? mod, Action action, out Exception? error, bool asKiln = false)
     {
         error = null;
         if (mod is not null && !mod.Alive) return false;
-        var previousContext = SynchronizationContext.Current;
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return false;
+        using var restricted = new LibraryExecution.Suspension();
         var previousMod = ModAttribution.Capture();
-        var swap = mod is not null || asKiln;
-        if (swap)
-        {
-            SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext);
-            previousMod.SwitchTo(mod);
-        }
+        if (mod is not null || asKiln) previousMod.SwitchToScheduled(mod);
         try
         {
             action();
@@ -82,11 +79,7 @@ internal static class ModCalls
         }
         finally
         {
-            if (swap)
-            {
-                previousMod.Restore();
-                SynchronizationContext.SetSynchronizationContext(previousContext);
-            }
+            previousMod.Restore();
         }
     }
 

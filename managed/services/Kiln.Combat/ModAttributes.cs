@@ -716,6 +716,8 @@ internal static unsafe class ModAttributeRegistry
         var v = new ModAttributeNative.Value { Size = (uint)sizeof(ModAttributeNative.Value) };
         if (t->Slots(entity, (uint)a.NativeIndex, &v) != ModAttributeNative.Ok) return;
         double result;
+        using var admission = ModAttribution.Admit(a.Owner);
+        if (admission.Refused) return;
         var outer = ModAttribution.Capture();
         outer.SwitchTo(a.Owner);
         try

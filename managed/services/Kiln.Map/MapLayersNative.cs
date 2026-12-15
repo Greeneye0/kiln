@@ -351,7 +351,7 @@ internal static unsafe class MapLayersRuntime
         bool ok;
         try
         {
-            ok = MapCalls.Invoke(layer.Mod, layer.CallDraw, $"map layer '{layer.DisplayName}' draw");
+            ok = MapCalls.Invoke(layer.Mod, layer.CallDraw, $"map layer '{layer.DisplayName}' draw", skipUnavailable: true);
         }
         finally
         {

@@ -246,6 +246,8 @@ public static class StatusLines
         {
             var owner = line.Owner;
             if (owner is { Alive: false }) return [];
+            using var admission = ModAttribution.Admit(owner);
+            if (admission.Refused) return [];
             var previous = ModAttribution.Capture();
             previous.SwitchTo(owner);
             try

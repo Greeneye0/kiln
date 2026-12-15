@@ -296,7 +296,7 @@ public static class MapGameMenu
         {
             e.Caller = h.ModId;
             var sw = Stopwatch.StartNew();
-            var ok = MapCalls.Invoke(h.Owner, () => h.Fn(e), "a MapGameMenu.Opening handler", h.ModId);
+            var ok = MapCalls.Invoke(h.Owner, () => h.Fn(e), "a MapGameMenu.Opening handler", h.ModId, skipUnavailable: true);
             var ms = sw.Elapsed.TotalMilliseconds;
             if (ok) h.Faults = 0;
             else if (++h.Faults >= FaultLimit)

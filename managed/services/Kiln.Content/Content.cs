@@ -159,7 +159,15 @@ public static unsafe partial class Content
             lock (Lock)
                 if (!ReadyHandlers.Contains((mod, handler))) return;
             RunBeforeReady();
-            handler(new ContentReadyEvent(st.Generation, false));
+            using var admission = ModAttribution.Admit(mod);
+            if (admission.Refused) return;
+            var outer = ModAttribution.Capture();
+            try
+            {
+                outer.SwitchToScheduled(mod);
+                handler(new ContentReadyEvent(st.Generation, false));
+            }
+            finally { outer.Restore(); }
         });
 
     // ------------------------------------------------------------------------------------------- data packs ----
@@ -469,7 +477,6 @@ public static unsafe partial class Content
         lock (Lock) handlers = ReadyHandlers.ToArray();
         var ev = new ContentReadyEvent(generation, reload);
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
         var warnTicks = ReadyTicksOf(SlowReadyWarnMs);
         Span<long> durations = handlers.Length <= 64 ? stackalloc long[handlers.Length] : new long[handlers.Length];
         Span<byte> flags = handlers.Length <= 64 ? stackalloc byte[handlers.Length] : new byte[handlers.Length];
@@ -480,8 +487,9 @@ public static unsafe partial class Content
             {
                 var (mod, handler) = handlers[i];
                 if (!mod.Alive) continue;
-                outer.SwitchTo(mod);
-                SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+                using var admission = ModAttribution.Admit(mod);
+                if (admission.Refused) continue;
+                outer.SwitchToScheduled(mod);
                 var start = ReadyNow();
                 long elapsed;
                 var threw = false;
@@ -512,7 +520,6 @@ public static unsafe partial class Content
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         if (totalTicks >= warnTicks) WarnSlowReadyTotals(handlers, durations, flags, totalTicks, warnTicks);
         if (Events.HasSubscribers<ContentReadyEvent>()) Events.Post(ev);

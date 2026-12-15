@@ -660,6 +660,8 @@ public static unsafe class GameSystems
         internal void Invoke(bool after)
         {
             if (Failed || (Mod is { Alive: false })) return;
+            using var admission = ModAttribution.Admit(Mod);
+            if (admission.Refused) return;
             var previous = ModAttribution.Capture();
             try
             {

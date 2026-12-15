@@ -173,7 +173,7 @@ internal static class MapMenuModel
                 continue;
             }
             var pass = new Pass(r, click);
-            var ok = MapCalls.Invoke(r.Owner, pass.Collect, r.Entry is null ? "a map menu provider" : "a map menu entry", r.ModId);
+            var ok = MapCalls.Invoke(r.Owner, pass.Collect, r.Entry is null ? "a map menu provider" : "a map menu entry", r.ModId, skipUnavailable: true);
             if (!ok || pass.Faulted)
             {
                 Fault(r, r.Entry is null ? "a map menu provider" : "a map menu entry's State");
@@ -280,8 +280,8 @@ internal static class MapMenuModel
         /// <summary>The entry's state and label, or null: hidden, or its State threw.</summary>
         private Frame? Enter(MapMenuEntry e)
         {
-            var state = MapEntryState.Shown;
-            if (e.State is { } f && !MapCalls.Invoke(r.Owner, () => state = f(click), "a map menu entry's State", r.ModId))
+            var state = e.State is null ? MapEntryState.Shown : MapEntryState.Hidden;
+            if (e.State is { } f && !MapCalls.Invoke(r.Owner, () => state = f(click), "a map menu entry's State", r.ModId, skipUnavailable: true))
             {
                 Faulted = true;
                 return null;
@@ -333,13 +333,13 @@ internal static class MapCalls
 {
     internal static Action<LogLevel, string>? TestLog;
 
-    public static bool Invoke(ModContext? mod, Action action, string what, string? modId = null)
+    public static bool Invoke(ModContext? mod, Action action, string what, string? modId = null, bool skipUnavailable = false)
     {
         if (mod is not null && !mod.Alive) return false;
-        var previousContext = SynchronizationContext.Current;
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return skipUnavailable;  // skipped draws are not faults, permission checks still fail closed
         var previousMod = ModAttribution.Capture();
-        previousMod.SwitchTo(mod);
-        if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+        previousMod.SwitchToScheduled(mod);
         try
         {
             action();
@@ -354,7 +354,6 @@ internal static class MapCalls
         finally
         {
             previousMod.Restore();
-            if (mod is not null) SynchronizationContext.SetSynchronizationContext(previousContext);
         }
     }
 

@@ -333,6 +333,8 @@ public static unsafe class GrappleTargets
         {
             if (!sub.Live)
                 return GrappleDecision.Original;
+            using var admission = ModAttribution.Admit(sub.Mod);
+            if (admission.Refused) return GrappleDecision.Original;
             outer.SwitchTo(sub.Mod);
             _inside++;
             try

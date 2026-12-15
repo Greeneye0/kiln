@@ -535,6 +535,8 @@ public static unsafe class SpellEvents
                 foreach (var e in Starts.Items)
                 {
                     if (!e.Active || e.Mod is { Alive: false }) continue;
+                    using var admission = ModAttribution.Admit(e.Mod);
+                    if (admission.Refused) continue;
                     outer.SwitchTo(e.Mod);
                     var (decision, charge, fire) = (p->Decision, p->ChargeNs, p->FireNs);
                     try
@@ -554,6 +556,8 @@ public static unsafe class SpellEvents
                 foreach (var e in Readies.Items)
                 {
                     if (!e.Active || e.Mod is { Alive: false }) continue;
+                    using var admission = ModAttribution.Admit(e.Mod);
+                    if (admission.Refused) continue;
                     outer.SwitchTo(e.Mod);
                     var decision = p->Decision;
                     try
@@ -605,6 +609,8 @@ public static unsafe class SpellEvents
             foreach (var e in Casts.Items)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
+                using var admission = ModAttribution.Admit(e.Mod);
+                if (admission.Refused) continue;
                 outer.SwitchTo(e.Mod);
                 var (count, spread, direction, speed, refund) = (ev.Count, ev.Spread, ev.Direction, ev.SpeedScale, ev.Refund);
                 try
@@ -855,6 +861,8 @@ public static unsafe class SpellEvents
             foreach (var e in Impacts.Items)
             {
                 if (!e.Active || e.Mod is { Alive: false } || (repeat != null && !e.EachPart)) continue;
+                using var admission = ModAttribution.Admit(e.Mod);
+                if (admission.Refused) continue;
                 outer.SwitchTo(e.Mod);
                 try
                 {

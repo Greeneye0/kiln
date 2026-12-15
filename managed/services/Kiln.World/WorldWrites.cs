@@ -677,6 +677,8 @@ internal static unsafe class WorldWrites
             Pending? p;
             lock (Gate) PendingById.TryGetValue((long)user, out p);
             if (p?.Change is not { } change || p.Mod is { Alive: false }) return 0;
+            using var admission = ModAttribution.Admit(p.Mod);
+            if (admission.Refused) return 0;
             var previous = ModAttribution.Capture();
             try
             {

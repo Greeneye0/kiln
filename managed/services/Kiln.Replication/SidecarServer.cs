@@ -494,6 +494,8 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         if (pick >= 0 && pick < providers.Count)
         {
             var provider = providers[pick];
+            using var admission = ModAttribution.Admit(provider.Mod);
+            if (admission.Refused) return false;
             var outer = ModAttribution.Capture();
             try
             {

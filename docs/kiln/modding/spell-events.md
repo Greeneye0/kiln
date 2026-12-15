@@ -166,6 +166,10 @@ program): read and decide, keep shared state thread-safe (a lock or a concurrent
 tick-thread APIs; post other work with `Context.Scheduler.Post`. On a joined client the handlers are kept and never called.
 A changed charge time is the server's: a vanilla client's charge look uses its own number, the cast follows the server's.
 
+If your package uses [community libraries](community-libraries.md), spell listeners run only while the package
+is published and ready. A listener already running can finish when the package starts unloading. A spell
+listener cannot use a library world captured by a tick that triggered the spell.
+
 **Subscribing on a game client (since 0.2.0-dev.32.37).** A dedicated server runs `OnLoad` on the server world's thread. A
 game client runs it in the main menu, on its UI thread, before any world exists (see
 [lifecycle.md](lifecycle.md#which-thread-runs-onload)). Kiln's links into the game can only go in on the server world's

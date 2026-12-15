@@ -438,6 +438,8 @@ internal static unsafe class UiValueBridge
         UiValuesNative.BarEdit* edit, long id)
     {
         if (!Regs.TryGetValue(id, out var reg) || reg.Mod is { Alive: false }) return UiValuesNative.Ok;  // pass
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return UiValuesNative.Ok;  // pass
         var ctx = new UiValueContext((UiValueKind)c->Kind, c->Session, c->Frame, c->ClientStep);
         var view = ViewOf(v);
         if (!reg.Instance) view = WithoutServerEntity(in view);  // kiln#249: only Ui.Values.InstanceItemBar is given it
@@ -445,9 +447,7 @@ internal static unsafe class UiValueBridge
             input->LabelIsOverride != 0 ? new UiText(UiValuesNative.Resolve(c, input->LabelId) ?? "") : null);
         UiProviderDecision? d;
         var prevMod = ModAttribution.Capture();
-        var prevSync = SynchronizationContext.Current;
-        prevMod.SwitchTo(reg.Mod);
-        if (reg.Mod is not null) SynchronizationContext.SetSynchronizationContext(reg.Mod.Scheduler.SynchronizationContext);
+        prevMod.SwitchToScheduled(reg.Mod);
         try
         {
             d = reg.Provider(in ctx, in view, acc);
@@ -460,7 +460,6 @@ internal static unsafe class UiValueBridge
         finally
         {
             prevMod.Restore();
-            if (reg.Mod is not null) SynchronizationContext.SetSynchronizationContext(prevSync);
         }
         if (d is null)
         {
