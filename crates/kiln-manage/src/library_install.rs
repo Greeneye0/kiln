@@ -17,6 +17,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod images;
+mod registry;
+pub use registry::{RegistryInput, RegistryKind};
 type ImageCheck = fn(&DataDirs, &Profile, Mode, &[String], Option<&Prepared>) -> Result<()>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -40,6 +42,8 @@ struct Source {
     origin: String,
     path: String,
     sha256: String,
+    #[serde(rename = "registryInput", default)]
+    registry_input: Option<RegistryInput>,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,6 +59,8 @@ pub struct Selection {
     pub content_hash: String,
     pub bytes: u64,
     pub required_by: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registry_input: Option<RegistryInput>,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,14 +214,19 @@ struct Closure {
     required_by: BTreeMap<String, Vec<String>>,
 }
 
+struct Staged {
+    manifest: KilnManifest,
+    archive: PathBuf,
+}
+
 fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
-    staged: &BTreeMap<String, KilnManifest>) -> Result<Closure> {
+    staged: &BTreeMap<String, Staged>) -> Result<Closure> {
     let mut candidates = Vec::new();
     let mut required_by = BTreeMap::<String, Vec<String>>::new();
     let mut unavailable_features = Vec::new();
     for entry in profile.mods.kiln.iter().filter(|m| m.enabled) {
         let m = match staged.get(&entry.id) {
-            Some(m) => m.clone(),
+            Some(input) => input.manifest.clone(),
             None => installed(dirs, entry)?,
         };
         for dep in &m.dependencies {
@@ -232,6 +243,7 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
         unavailable_features.extend(m.features.iter().cloned());
         candidates.push(Candidate { dir: m.id.clone(), manifest: Some(m), error: None });
     }
+    registry::declarations(dirs, profile, staged, &candidates)?;
     let target = Target::offline(candidates.iter().filter_map(|c| c.manifest.as_ref()));
     let mut env = Environment {
         kiln: crate::VERSION.into(), api: target.api.clone(), loaded: vec![], unavailable_features,
@@ -266,7 +278,11 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
     let mut total = 0;
     for (index, (source, file)) in chosen.into_iter().enumerate() {
         let copy = scratch.path().join(format!("{index}.kiln"));
-        let (pin, m) = crate::community_offers::snapshot(&file, &copy)?;
+        let (pin, m) = if source.registry_input.is_some() {
+            crate::community_offers::package_snapshot(&file, &copy)?
+        } else {
+            crate::community_offers::snapshot(&file, &copy)?
+        };
         total += pin.size;
         if total > 256 * 1024 * 1024 { return Err(Error::invalid("The selected packages exceed 256 MiB.")); }
         if pin.sha256 != source.sha256 || pin.version != source.version || m.id != source.id {
@@ -286,13 +302,22 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
         selection.push(Selection {
             id: m.id.clone(), version: m.version.clone(), file, source: source.label, previous,
             storage_hash, content_hash, archive_sha256: pin.sha256, bytes: pin.size, required_by: Vec::new(),
+            registry_input: source.registry_input,
         });
-        staged.insert(m.id.clone(), m);
+        staged.insert(m.id.clone(), Staged { manifest: m, archive: copy });
     }
+    registry::review(&selection, &staged, mode)?;
     profile::check_profile(&after)?;
     let mut closure = resolve(dirs, &after, mode, &staged)?;
     for item in &mut selection {
         item.required_by = closure.required_by.remove(&item.id).unwrap_or_default();
+        if let Some(input) = &item.registry_input {
+            let role = match input.kind {
+                RegistryKind::Declaration => "Data-only registry declaration",
+                RegistryKind::Contributor => "Managed registry contributor (runs mod code)",
+            };
+            item.required_by.push(format!("{role} for {}. Runtime application is unverified.", input.provider));
+        }
     }
     let mut preview = Preview {
         profile: id.to_owned(), generation: before.generation, mode, layer: "local", selection,

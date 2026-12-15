@@ -17,5 +17,9 @@ for name in Shop Guild Ledger Loyalty FirstQuote QuoteReminder Dungeon Timetable
             ;;
     esac
 done
+python3 -I "$here/selection.py" "$out/libraries.lock.json" server Guild Ledger Shop Loyalty Market
+python3 -I "$here/selection.py" "$out/travel.lock.json" server Dungeon Timetable Travel
+python3 -I "$here/selection.py" "$out/clock.lock.json" client Chime Clockbook
+python3 -I "$here/selection.py" "$out/listeners.lock.json" hosted FirstQuote QuoteReminder Market Shop
 (cd "$out" && sha256sum ./*.kiln > checksums.sha256)
 echo "Packed the server and joined-client examples separately in $out"
