@@ -1253,6 +1253,14 @@ pub struct InstalledBuild {
     pub pack_created: Option<String>,
 }
 
+/// One installed build pack the runtime skipped at the last start (`boot.json` `buildPack.skipped` or `kiln.log`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedBuildPack {
+    pub id: String,
+    pub reason: String,
+}
+
 /// What the last start recorded about its executable and build pack (`boot.json`, or `kiln.log` when `boot.json`
 /// is missing or from an earlier pid). Kept separate from [`InstalledBuild`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1274,6 +1282,8 @@ pub struct LastStartBuild {
     pub pack_created: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pack_skipped: Vec<SkippedBuildPack>,
     /// True when the last start's recorded side, exe hash (if present), verified status and selected source/pack
     /// agree with [`InstalledBuild`].
     pub matches_installed: bool,
@@ -3018,7 +3028,13 @@ pub fn build(input: &ReportInput) -> Report {
                 let _ = writeln!(ls, "Build policy:  unverified mods allowed for this start");
             }
             if let Some(e) = &b.exe {
-                let sha_part = e.sha256.as_deref().filter(|s| !s.is_empty()).map(|h| format!(" (sha256 {})", h.to_ascii_lowercase())).unwrap_or_default();
+                let sha_part = e
+                    .sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| is_hex64(s))
+                    .map(|h| format!(" (sha256 {})", h.to_ascii_lowercase()))
+                    .unwrap_or_default();
                 let _ = writeln!(ls, "Exe:           {} verified {}{sha_part}", e.name.as_deref().unwrap_or("?"),
                     e.verified.map(|v| if v { "yes" } else { "no" }).unwrap_or("?"));
             }
@@ -3037,8 +3053,8 @@ pub fn build(input: &ReportInput) -> Report {
                     let why = bp.reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
                     let _ = writeln!(ls, "Build pack:    none{why}");
                 }
-                for (sid, swhy) in bp.skipped.iter().take(8) {
-                    let _ = writeln!(ls, "  pack skip {sid}: {swhy}");
+                for sk in bp.skipped.iter().take(8) {
+                    let _ = writeln!(ls, "  pack skip {}: {}", sk.id, sk.reason);
                 }
             }
             let _ = writeln!(ls, "Profile:       {:?}{}{}", b.profile.mode, b.profile.id.as_deref().map(|i| format!(" {i}, generation {}", b.profile.generation)).unwrap_or_default(),
@@ -3442,22 +3458,41 @@ pub fn build(input: &ReportInput) -> Report {
     let kiln_log_build = kiln_text.as_deref().and_then(kiln_log_last_build);
     if let Some(lb) = &kiln_log_build
         && (!boot_matches_log || boot_pack.is_none())
-        && (lb.pack_id.is_some() || lb.pack_reason.is_some())
+        && (lb.pack_id.is_some() || lb.pack_reason.is_some() || !lb.pack_skipped.is_empty())
     {
         let label = lb.pack_id.as_deref().unwrap_or("none");
         let why = lb.pack_reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
         let _ = writeln!(ls, "kiln.log pack: {label}{why}");
+        for sk in lb.pack_skipped.iter().take(8) {
+            let _ = writeln!(ls, "  pack skip {}: {}", sk.id, sk.reason);
+        }
     }
     let mut last_start_build = if boot_matches_log
         && let Some(b) = &boot
     {
         let mut last = boot_last_build(b, boot_pack.as_ref());
-        if last.exe_sha256.is_none()
-            && boot_pid.is_some()
+        if boot_pid.is_some()
             && log_pid == boot_pid
-            && let Some(sha) = kiln_log_build.as_ref().and_then(|lb| lb.exe_sha256.clone())
+            && let Some(lb) = kiln_log_build.as_ref()
         {
-            last.exe_sha256 = Some(sha);
+            if last.exe_sha256.is_none() {
+                last.exe_sha256 = lb.exe_sha256.clone();
+            }
+            if boot_pack.is_none() {
+                if last.pack_id.is_none() {
+                    last.pack_id = lb.pack_id.clone();
+                    last.pack_created = lb.pack_created.clone();
+                }
+                if last.pack_reason.is_none() {
+                    last.pack_reason = lb.pack_reason.clone();
+                }
+                if last.pack_skipped.is_empty() {
+                    last.pack_skipped = lb.pack_skipped.clone();
+                }
+                if last.pack_id.is_some() {
+                    last.source = Some(BuildSource::Pack);
+                }
+            }
         }
         Some(last)
     } else if let Some(lb) = kiln_log_build {
@@ -3647,8 +3682,12 @@ struct BootBuildPack {
     id: Option<String>,
     created: Option<String>,
     reason: Option<String>,
-    skipped: Vec<(String, String)>,
+    skipped: Vec<SkippedBuildPack>,
 }
+
+const PACK_SMALL_MAX: u64 = 1 << 20;
+const PACK_FOLDERS_MAX: usize = 64;
+const PACK_SKIPPED_MAX: usize = 8;
 
 fn read_plain_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
     match head(path, max) {
@@ -3657,8 +3696,35 @@ fn read_plain_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
     }
 }
 
+fn is_hex64(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn is_hex64_lower(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn created_ok(s: &str) -> bool {
+    const SHAPE: &[u8] = b"dddd-dd-ddTdd:dd:ddZ";
+    s.len() == SHAPE.len()
+        && s.bytes()
+            .zip(SHAPE.iter())
+            .all(|(c, &w)| if w == b'd' { c.is_ascii_digit() } else { c == w })
+}
+
+fn clean_build_text(s: &str, max_chars: usize) -> Option<String> {
+    let cleaned: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.chars().take(max_chars).collect())
+}
+
+fn overlay_remove_ok(remove: &serde_json::Value) -> bool {
+    const SECTIONS: [&str; 6] = ["symbols", "constants", "features", "sigs", "sites", "structs"];
+    let Some(obj) = remove.as_object() else { return false };
+    obj.iter().all(|(k, v)| {
+        SECTIONS.contains(&k.as_str())
+            && v.as_array().is_some_and(|arr| arr.iter().all(serde_json::Value::is_string))
+    })
 }
 
 /// Parses JSON while rejecting duplicate object keys at every nesting level (matching `packs.cpp::parse_unique`).
@@ -3761,11 +3827,11 @@ fn inspect_own_record(game: &Path, side: &str, sha: &str) -> OwnRecord {
     }
 }
 
-/// "+YYYYMMDD.<git>" (or "+YYYYMMDD") -> "YYYYMMDD", matching `buildpacks::standing_in` and `packs.cpp::stamp_day`.
+/// "+YYYYMMDD.<git>" -> "YYYYMMDD", matching `native/core/src/packs.cpp::stamp_day`.
 fn kiln_stamp_day(version: &str) -> Option<&str> {
     let after = version.split_once('+')?.1;
     let day = after.get(..8)?;
-    (day.bytes().all(|b| b.is_ascii_digit()) && after.as_bytes().get(8).is_none_or(|&c| c == b'.')).then_some(day)
+    (day.bytes().all(|b| b.is_ascii_digit()) && after.as_bytes().get(8) == Some(&b'.')).then_some(day)
 }
 
 fn pack_later_than_kiln(created: &str, kiln: &str) -> bool {
@@ -3774,34 +3840,70 @@ fn pack_later_than_kiln(created: &str, kiln: &str) -> bool {
     compact.get(..8).is_some_and(|c| c > day)
 }
 
-/// Checks the runtime's pack validation rules (`native/core/src/packs.cpp::check_pack`) on an installed pack folder,
-/// returning `Some(verified)` when the pack is valid for `(side, sha)` or `None` when the runtime would reject it.
-fn pack_passes_runtime_checks(game: &Path, pack_dir: &Path, entry: &crate::buildpacks::Entry, side: &str, sha: &str) -> Option<bool> {
+/// Validates one installed pack folder directly against `native/core/src/packs.cpp::check_pack` (bounded reads,
+/// symlink refusal, manifest/file hashes, unique-key JSON, regmap/overlay structural rules, no unlisted files).
+/// Returns `Some((created, verified))` when valid for `(side, sha, running)`.
+fn check_installed_pack(
+    game: &Path,
+    pack_dir: &Path,
+    folder: &str,
+    side: &str,
+    sha: &str,
+    running: &crate::semver::SemVersion,
+) -> Option<(String, bool)> {
     use serde_json::Value;
-    const SMALL_MAX: u64 = 1 << 20;
 
+    if !crate::buildpacks::id_ok(folder) {
+        return None;
+    }
     crate::engine_mods::refuse_symlink_path(game, pack_dir).ok()?;
     let dir_meta = std::fs::symlink_metadata(pack_dir).ok()?;
     if !dir_meta.is_dir() || crate::quick::import_is_link(&dir_meta) {
         return None;
     }
+
     let inst_path = pack_dir.join("installed.json");
     crate::engine_mods::refuse_symlink_path(pack_dir, &inst_path).ok()?;
-    read_plain_bounded(&inst_path, SMALL_MAX)?;
+    let inst_bytes = read_plain_bounded(&inst_path, PACK_SMALL_MAX)?;
+    let inst: Value = serde_json::from_slice(&inst_bytes).ok()?;
+    let inst_obj = inst.as_object()?;
+    if inst_obj.get("format").and_then(Value::as_u64) != Some(1) {
+        return None;
+    }
+    let entry = inst_obj.get("entry")?.as_object()?;
+    if entry.get("id").and_then(Value::as_str) != Some(folder) {
+        return None;
+    }
+    if entry.get("withdrawn").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let want_manifest_sha = entry.get("manifest_sha256").and_then(Value::as_str).filter(|s| is_hex64_lower(s))?;
 
     let manifest_path = pack_dir.join("kiln-pack.json");
     crate::engine_mods::refuse_symlink_path(pack_dir, &manifest_path).ok()?;
-    let mbytes = read_plain_bounded(&manifest_path, SMALL_MAX)?;
-    if crate::hash::sha256_hex(&mbytes) != entry.manifest_sha256 {
+    let mbytes = read_plain_bounded(&manifest_path, PACK_SMALL_MAX)?;
+    if crate::hash::sha256_hex(&mbytes) != want_manifest_sha {
         return None;
     }
     let m: Value = serde_json::from_slice(&mbytes).ok()?;
     let mo = m.as_object()?;
     if mo.get("format").and_then(Value::as_u64) != Some(1)
-        || mo.get("id").and_then(Value::as_str) != Some(entry.id.as_str())
-        || mo.get("created").and_then(Value::as_str) != Some(entry.created.as_str())
-        || mo.get("kiln").filter(|k| k.is_object()) != entry.raw.get("kiln")
+        || mo.get("id").and_then(Value::as_str) != Some(folder)
     {
+        return None;
+    }
+    let created = mo.get("created").and_then(Value::as_str)?;
+    if !created_ok(created) || entry.get("created").and_then(Value::as_str) != Some(created) {
+        return None;
+    }
+    let kiln_val = mo.get("kiln").filter(|k| k.is_object())?;
+    if entry.get("kiln") != Some(kiln_val) {
+        return None;
+    }
+    let ko = kiln_val.as_object()?;
+    let vlo = crate::semver::SemVersion::try_parse(ko.get("min").and_then(Value::as_str)?)?;
+    let vhi = crate::semver::SemVersion::try_parse(ko.get("max").and_then(Value::as_str)?)?;
+    if running.compare(&vlo).is_lt() || running.compare(&vhi).is_gt() {
         return None;
     }
     let builds = mo.get("builds").and_then(Value::as_array)?;
@@ -3867,6 +3969,7 @@ fn pack_passes_runtime_checks(game: &Path, pack_dir: &Path, entry: &crate::build
             if ovo.get("format").and_then(Value::as_u64) != Some(1)
                 || ovo.get("overlay").and_then(Value::as_u64) != Some(1)
                 || ovo.get("side").is_some_and(|s| s.as_str() != Some(side))
+                || ovo.get("remove").is_some_and(|r| !overlay_remove_ok(r))
             {
                 return None;
             }
@@ -3875,13 +3978,16 @@ fn pack_passes_runtime_checks(game: &Path, pack_dir: &Path, entry: &crate::build
 
     let verified = record_verified?;
     for extra in [&overlay_rel, &regmap_rel] {
-        if !listed.contains(extra.as_str()) && std::fs::symlink_metadata(rel(pack_dir, extra)).is_ok() {
+        let full = rel(pack_dir, extra);
+        crate::engine_mods::refuse_symlink_path(pack_dir, &full).ok()?;
+        if !listed.contains(extra.as_str()) && std::fs::symlink_metadata(&full).is_ok() {
             return None;
         }
     }
     let engine_dir = rel(pack_dir, &format!("sigdb/engine/{side}"));
+    crate::engine_mods::refuse_symlink_path(pack_dir, &engine_dir).ok()?;
     if let Ok(md) = std::fs::symlink_metadata(&engine_dir) {
-        if crate::quick::import_is_link(&md) || !md.is_dir() || crate::engine_mods::refuse_symlink_path(pack_dir, &engine_dir).is_err() {
+        if crate::quick::import_is_link(&md) || !md.is_dir() {
             return None;
         }
         let rd = std::fs::read_dir(&engine_dir).ok()?;
@@ -3894,11 +4000,11 @@ fn pack_passes_runtime_checks(game: &Path, pack_dir: &Path, entry: &crate::build
             }
         }
     }
-    Some(verified)
+    Some((created.to_string(), verified))
 }
 
-/// Evaluates installed build support using the existing built-in/buildpack selection (`direct::known_in_game` and
-/// `buildpacks::standing_in`) plus the runtime's pack validation and precedence rules (`packs.cpp::select`).
+/// Evaluates installed build support following `direct::known_in_game` for built-in records and
+/// `native/core/src/packs.cpp::select` for installed build packs (bounded, symlink-refusing, 64-folder cap).
 fn select_installed_build(
     game: &Path,
     side: &str,
@@ -3923,58 +4029,59 @@ fn select_installed_build(
     }
 
     if let Some(kiln) = kiln_version
-        && let Some((top_entry, top_verified)) = crate::buildpacks::standing_in(game, side, sha, kiln)
+        && let Some(running) = crate::semver::SemVersion::try_parse(kiln)
     {
-        let top_dir = game.join(crate::buildpacks::PACKS_DIR).join(&top_entry.id);
-        let in_window = crate::buildpacks::installed(game)
-            .into_iter()
-            .take(64)
-            .any(|p| p.folder == top_entry.id);
-        if in_window
-            && let Some(rt_verified) = pack_passes_runtime_checks(game, &top_dir, &top_entry, side, sha)
+        let packs_root = game.join(crate::buildpacks::PACKS_DIR);
+        if crate::engine_mods::refuse_symlink_path(game, &packs_root).is_ok()
+            && let Ok(root_md) = std::fs::symlink_metadata(&packs_root)
+            && root_md.is_dir()
+            && !crate::quick::import_is_link(&root_md)
+            && let Ok(rd) = std::fs::read_dir(&packs_root)
         {
-            return (
-                InstalledBuild {
-                    side: side.to_string(),
-                    steam_build,
-                    exe_sha256: sha.to_string(),
-                    verified: top_verified && rt_verified,
-                    source: BuildSource::Pack,
-                    pack_id: Some(top_entry.id),
-                    pack_created: Some(top_entry.created),
-                },
-                own,
-            );
-        }
-        // Fallback when `standing_in`'s newest candidate failed a stricter runtime check (e.g. manifest mismatch,
-        // duplicate JSON keys, regmap markedLocally, symlinked file): pick the newest valid remaining pack within the
-        // runtime's 64-folder scan window and apply the same stamp-day precedence against an existing own record.
-        let mut best: Option<(crate::buildpacks::Entry, bool)> = None;
-        for p in crate::buildpacks::installed(game).into_iter().take(64) {
-            let Ok(e) = p.entry else { continue };
-            if e.withdrawn || e.id != p.folder || !e.is_for(side, sha) || !e.fits(kiln) {
-                continue;
+            let mut folders: Vec<(String, PathBuf)> = Vec::new();
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.is_empty() || name.starts_with('.') {
+                    continue;
+                }
+                let path = entry.path();
+                let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
+                if !md.is_dir() || crate::quick::import_is_link(&md) {
+                    continue;
+                }
+                folders.push((name, path));
             }
-            let Some(verified) = pack_passes_runtime_checks(game, &p.dir, &e, side, sha) else { continue };
-            if best.as_ref().is_none_or(|(b, _)| (e.created.as_str(), e.id.as_str()) > (b.created.as_str(), b.id.as_str())) {
-                best = Some((e, verified));
+            folders.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            folders.truncate(PACK_FOLDERS_MAX);
+
+            let mut best: Option<(String, String, bool)> = None;
+            for (folder, dir) in folders {
+                let Some((created, verified)) = check_installed_pack(game, &dir, &folder, side, sha, &running) else {
+                    continue;
+                };
+                if best
+                    .as_ref()
+                    .is_none_or(|(bid, bcreated, _)| (created.as_str(), folder.as_str()) > (bcreated.as_str(), bid.as_str()))
+                {
+                    best = Some((folder, created, verified));
+                }
             }
-        }
-        if let Some((e, verified)) = best {
-            let allowed = own == OwnRecord::Missing || pack_later_than_kiln(&e.created, kiln);
-            if allowed {
-                return (
-                    InstalledBuild {
-                        side: side.to_string(),
-                        steam_build,
-                        exe_sha256: sha.to_string(),
-                        verified,
-                        source: BuildSource::Pack,
-                        pack_id: Some(e.id),
-                        pack_created: Some(e.created),
-                    },
-                    own,
-                );
+            if let Some((id, created, verified)) = best {
+                let allowed = own == OwnRecord::Missing || pack_later_than_kiln(&created, kiln);
+                if allowed {
+                    return (
+                        InstalledBuild {
+                            side: side.to_string(),
+                            steam_build,
+                            exe_sha256: sha.to_string(),
+                            verified,
+                            source: BuildSource::Pack,
+                            pack_id: Some(id),
+                            pack_created: Some(created),
+                        },
+                        own,
+                    );
+                }
             }
         }
     }
@@ -4023,10 +4130,12 @@ fn installed_known_line(b: &InstalledBuild, own: OwnRecord) -> String {
 }
 
 fn read_boot_build_pack(game: &Path) -> Option<BootBuildPack> {
-    let bytes = read_plain_bounded(&game.join(crate::paths::game::BOOT_JSON), FILE_MAX)?;
+    let boot_path = game.join(crate::paths::game::BOOT_JSON);
+    crate::engine_mods::refuse_symlink_path(game, &boot_path).ok()?;
+    let bytes = read_plain_bounded(&boot_path, FILE_MAX)?;
     let v: serde_json::Value = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok()?;
     let bp = v.get("buildPack")?.as_object()?;
-    let str_opt = |k: &str| bp.get(k).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let str_opt = |k: &str, max: usize| bp.get(k).and_then(serde_json::Value::as_str).and_then(|s| clean_build_text(s, max));
     let skipped = bp
         .get("skipped")
         .and_then(serde_json::Value::as_array)
@@ -4034,12 +4143,18 @@ fn read_boot_build_pack(game: &Path) -> Option<BootBuildPack> {
         .flatten()
         .filter_map(|item| {
             let o = item.as_object()?;
-            let id = o.get("id")?.as_str()?.trim();
-            let reason = o.get("reason")?.as_str()?.trim();
-            (!id.is_empty()).then(|| (id.to_string(), reason.to_string()))
+            let id = o.get("id")?.as_str().and_then(|s| clean_build_text(s, 128))?;
+            let reason = o.get("reason").and_then(serde_json::Value::as_str).and_then(|s| clean_build_text(s, 256)).unwrap_or_default();
+            Some(SkippedBuildPack { id, reason })
         })
+        .take(PACK_SKIPPED_MAX)
         .collect();
-    Some(BootBuildPack { id: str_opt("id"), created: str_opt("created"), reason: str_opt("reason"), skipped })
+    Some(BootBuildPack {
+        id: str_opt("id", 128),
+        created: str_opt("created", 64),
+        reason: str_opt("reason", 512),
+        skipped,
+    })
 }
 
 fn boot_last_build(b: &crate::state::BootJson, bp: Option<&BootBuildPack>) -> LastStartBuild {
@@ -4052,12 +4167,13 @@ fn boot_last_build(b: &crate::state::BootJson, bp: Option<&BootBuildPack>) -> La
         .as_ref()
         .and_then(|e| e.sha256.as_deref())
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| is_hex64(s))
         .map(|s| s.to_ascii_lowercase());
     let verified = b.exe.as_ref().and_then(|e| e.verified);
     let pack_id = bp.and_then(|p| p.id.clone());
     let pack_created = bp.and_then(|p| p.created.clone());
     let pack_reason = bp.and_then(|p| p.reason.clone());
+    let pack_skipped = bp.map(|p| p.skipped.clone()).unwrap_or_default();
     let source = if pack_id.is_some() {
         Some(BuildSource::Pack)
     } else if verified == Some(true) {
@@ -4074,6 +4190,7 @@ fn boot_last_build(b: &crate::state::BootJson, bp: Option<&BootBuildPack>) -> La
         pack_id,
         pack_created,
         pack_reason,
+        pack_skipped,
         matches_installed: false,
         differences: Vec::new(),
     }
@@ -4091,7 +4208,7 @@ fn kiln_log_last_build(text: &str) -> Option<LastStartBuild> {
     let mut pack_id: Option<String> = None;
     let mut pack_created: Option<String> = None;
     let mut pack_reason: Option<String> = None;
-    let is_hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let mut pack_skipped: Vec<SkippedBuildPack> = Vec::new();
     for l in &lines[start..] {
         let Some(p) = crate::logs::parse_line(l) else { continue };
         if p.source != "kiln" {
@@ -4113,22 +4230,31 @@ fn kiln_log_last_build(text: &str) -> Option<LastStartBuild> {
             if let Some(inner) = rest.strip_prefix("none (").and_then(|s| s.strip_suffix(')')) {
                 pack_id = None;
                 pack_created = None;
-                pack_reason = Some(inner.to_string());
+                pack_reason = clean_build_text(inner, 512);
             } else if rest == "none" {
                 pack_id = None;
                 pack_created = None;
             } else {
-                pack_reason = Some(rest.to_string());
+                pack_reason = clean_build_text(rest, 512);
                 if let Some(at) = rest.find("build pack ") {
                     let after = &rest[at + "build pack ".len()..];
                     if let Some((id, tail)) = after.split_once(" (")
                         && crate::buildpacks::id_ok(id)
                         && let Some((created, _)) = tail.split_once(')')
+                        && created_ok(created)
                     {
                         pack_id = Some(id.to_string());
                         pack_created = Some(created.to_string());
                     }
                 }
+            }
+        } else if let Some(rest) = m.strip_prefix("build pack ")
+            && let Some((id, why)) = rest.split_once(" is not used: ")
+            && pack_skipped.len() < PACK_SKIPPED_MAX
+        {
+            if let Some(id) = clean_build_text(id, 128) {
+                let reason = clean_build_text(why, 256).unwrap_or_default();
+                pack_skipped.push(SkippedBuildPack { id, reason });
             }
         } else if let Some(rest) = m.strip_prefix("build ")
             && let Some((hash, verdict)) = rest.split_once(": ")
@@ -4154,9 +4280,15 @@ fn kiln_log_last_build(text: &str) -> Option<LastStartBuild> {
         {
             exe_sha256.get_or_insert_with(|| hash.to_ascii_lowercase());
             verified.get_or_insert(false);
+        } else if let Some(rest) = m.strip_prefix("This game version is not verified by Kiln yet (build ")
+            && let Some((hash, _)) = rest.split_once(").")
+            && is_hex64(hash)
+        {
+            exe_sha256.get_or_insert_with(|| hash.to_ascii_lowercase());
+            verified.get_or_insert(false);
         }
     }
-    if side.is_none() && exe_sha256.is_none() && verified.is_none() && pack_id.is_none() && pack_reason.is_none() {
+    if exe_sha256.is_none() && verified.is_none() && pack_id.is_none() && pack_reason.is_none() && pack_skipped.is_empty() {
         return None;
     }
     let source = if pack_id.is_some() {
@@ -4175,6 +4307,7 @@ fn kiln_log_last_build(text: &str) -> Option<LastStartBuild> {
         pack_id,
         pack_created,
         pack_reason,
+        pack_skipped,
         matches_installed: false,
         differences: Vec::new(),
     })
@@ -4203,8 +4336,8 @@ fn compare_last_start(last: &mut LastStartBuild, installed: Option<&InstalledBui
     if let Some(lh) = last.exe_sha256.as_deref()
         && !lh.eq_ignore_ascii_case(&inst.exe_sha256)
     {
-        let l8 = &lh[..8.min(lh.len())];
-        let i8 = &inst.exe_sha256[..8.min(inst.exe_sha256.len())];
+        let l8: String = lh.chars().take(8).collect();
+        let i8: String = inst.exe_sha256.chars().take(8).collect();
         last.differences.push(format!("last start ran exe {l8}, installed exe is {i8}"));
     }
     if let Some(lv) = last.verified
@@ -4217,37 +4350,70 @@ fn compare_last_start(last: &mut LastStartBuild, installed: Option<&InstalledBui
         ));
     }
     if last.pack_id != inst.pack_id {
-        let msg = match (last.pack_id.as_deref(), inst.pack_id.as_deref()) {
-            (Some(lp), Some(ip)) => format!("last start used build pack {lp}, installed data selects build pack {ip}"),
-            (Some(lp), None) => format!("last start used build pack {lp}, installed data selects {}", build_source_label(inst.source)),
-            (None, Some(ip)) => format!("last start used no build pack, installed data selects build pack {ip}"),
-            (None, None) => String::new(),
+        let skipped_selected = inst
+            .pack_id
+            .as_deref()
+            .and_then(|ip| last.pack_skipped.iter().find(|s| s.id == ip));
+        let msg = match (last.pack_id.as_deref(), inst.pack_id.as_deref(), skipped_selected) {
+            (Some(lp), Some(ip), Some(sk)) if !sk.reason.is_empty() => format!(
+                "last start used build pack {lp} (skipped {ip}: {}), installed data selects build pack {ip}",
+                sk.reason
+            ),
+            (Some(lp), Some(ip), _) => format!("last start used build pack {lp}, installed data selects build pack {ip}"),
+            (Some(lp), None, _) => format!("last start used build pack {lp}, installed data selects {}", build_source_label(inst.source)),
+            (None, Some(ip), Some(sk)) if !sk.reason.is_empty() => format!(
+                "last start skipped build pack {ip} ({}), installed data selects build pack {ip}",
+                sk.reason
+            ),
+            (None, Some(ip), _) => format!("last start used no build pack, installed data selects build pack {ip}"),
+            (None, None, _) => String::new(),
         };
         if !msg.is_empty() {
             last.differences.push(msg);
         }
-    } else if let Some(ls) = last.source
-        && ls != inst.source
-    {
-        last.differences.push(format!(
-            "last start used {}, installed data selects {}",
-            build_source_label(ls),
-            build_source_label(inst.source)
-        ));
+    } else {
+        if let (Some(lp), Some(ip)) = (last.pack_id.as_deref(), inst.pack_id.as_deref())
+            && lp == ip
+            && let (Some(lc), Some(ic)) = (last.pack_created.as_deref(), inst.pack_created.as_deref())
+            && lc != ic
+        {
+            last.differences.push(format!("last start used build pack {lp} ({lc}), installed pack {ip} was created {ic}"));
+        }
+        if let Some(ls) = last.source
+            && ls != inst.source
+        {
+            last.differences.push(format!(
+                "last start used {}, installed data selects {}",
+                build_source_label(ls),
+                build_source_label(inst.source)
+            ));
+        }
     }
     last.matches_installed = last.differences.is_empty();
 }
 
 fn redact_report_build(b: &mut ReportBuild, red: &Redactor) {
     if let Some(inst) = &mut b.installed {
+        if red.players_overflow {
+            inst.exe_sha256 = redact(&inst.exe_sha256, red);
+        }
         if let Some(s) = &mut inst.steam_build { *s = redact(s, red); }
         if let Some(s) = &mut inst.pack_id { *s = redact(s, red); }
         if let Some(s) = &mut inst.pack_created { *s = redact(s, red); }
     }
     if let Some(last) = &mut b.last_start {
+        if red.players_overflow
+            && let Some(s) = &mut last.exe_sha256
+        {
+            *s = redact(s, red);
+        }
         if let Some(s) = &mut last.pack_id { *s = redact(s, red); }
         if let Some(s) = &mut last.pack_created { *s = redact(s, red); }
         if let Some(s) = &mut last.pack_reason { *s = redact(s, red); }
+        for sk in &mut last.pack_skipped {
+            sk.id = redact(&sk.id, red);
+            sk.reason = redact(&sk.reason, red);
+        }
         for d in &mut last.differences {
             *d = redact(d, red);
         }

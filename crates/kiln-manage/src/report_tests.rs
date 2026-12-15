@@ -5917,3 +5917,469 @@ fn build_pack_27410447_on_33_5_doctor_and_report_agree() {
     assert_eq!(doc["build"]["installed"]["verified"], true);
     assert_eq!(doc["build"]["lastStart"]["matchesInstalled"], true);
 }
+
+#[test]
+fn build_pack_runtime_parity_stamp_cap_overlay_remove_and_unlisted_regmap() {
+    // 1. Stamp without `.git` ("+YYYYMMDD") must NOT yield an unverified built-in record (packs.cpp::stamp_day requires "+YYYYMMDD.").
+    {
+        let f = Fx::healthy("bp-stamp-dot");
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        f.w(
+            &format!("kiln/sigdb/builds/client/{sha}.json"),
+            serde_json::json!({ "sha256": sha, "side": "client", "verified": false }).to_string(),
+        );
+        let pid = "0.2.0-dev.33.5_stamp_20261215T010000Z";
+        write_installed_pack(&f, pid, &PackSpec::valid(pid, "2026-12-15T01:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214");
+        let r_nodot = build(&f.input());
+        assert!(r_nodot.findings.iter().any(|x| x.id == "unknown-build"));
+        assert_eq!(report_json_doc(&r_nodot)["build"]["installed"]["source"], "built-in");
+        assert_eq!(report_json_doc(&r_nodot)["build"]["installed"]["verified"], false);
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+        let r_dot = build(&f.input());
+        assert!(r_dot.findings.iter().all(|x| x.id != "unknown-build"));
+        assert_eq!(report_json_doc(&r_dot)["build"]["installed"]["source"], "pack");
+        assert_eq!(report_json_doc(&r_dot)["build"]["installed"]["packId"], pid);
+    }
+
+    // 2. Overlay "remove" section validation (sigdb.cpp::load_overlay) and unlisted regmap rejection.
+    {
+        let f = Fx::healthy("bp-overlay-remove-regmap");
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        f.rm(&format!("kiln/sigdb/builds/client/{sha}.json"));
+
+        for (i, bad_remove) in [
+            serde_json::json!(["symbols"]),
+            serde_json::json!({ "bogus": ["Foo"] }),
+            serde_json::json!({ "symbols": [123] }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let _ = std::fs::remove_dir_all(f.game.join("kiln/packs"));
+            let pid = format!("pack-bad-rm-{i}");
+            let mut s = PackSpec::valid(&pid, "2026-12-15T02:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha);
+            s.overlay_json = Some(serde_json::json!({ "format": 1, "overlay": 1, "side": "client", "remove": bad_remove }));
+            write_installed_pack(&f, &pid, &s);
+            let r = build(&f.input());
+            assert!(r.findings.iter().any(|x| x.id == "unknown-build"), "case {i}");
+            assert_eq!(report_json_doc(&r)["build"]["installed"]["source"], "none", "case {i}");
+        }
+
+        // Valid overlay "remove" passes, while an unlisted regmap file dropped on disk rejects the pack.
+        let _ = std::fs::remove_dir_all(f.game.join("kiln/packs"));
+        let good_id = "pack-good-rm";
+        let mut good = PackSpec::valid(good_id, "2026-12-15T03:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha);
+        good.regmap_json = None;
+        good.overlay_json = Some(serde_json::json!({
+            "format": 1, "overlay": 1, "side": "client",
+            "remove": { "symbols": ["OldSym"], "features": ["old.feat"] }
+        }));
+        let dir = write_installed_pack(&f, good_id, &good);
+        let r_ok = build(&f.input());
+        assert!(r_ok.findings.iter().all(|x| x.id != "unknown-build"));
+        assert_eq!(report_json_doc(&r_ok)["build"]["installed"]["packId"], good_id);
+
+        std::fs::create_dir_all(dir.join("regmap/client")).unwrap();
+        std::fs::write(dir.join(format!("regmap/client/{sha}.json")), "{}").unwrap();
+        let r_unlisted = build(&f.input());
+        assert!(r_unlisted.findings.iter().any(|x| x.id == "unknown-build"));
+        assert_eq!(report_json_doc(&r_unlisted)["build"]["installed"]["source"], "none");
+    }
+
+    // 3. 64-folder scan cap (packs.cpp kFoldersMax = 64), ignoring dot-folders and plain files before the cap.
+    {
+        let f = Fx::healthy("bp-64-cap");
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        f.rm(&format!("kiln/sigdb/builds/client/{sha}.json"));
+        let packs_root = f.game.join("kiln/packs");
+        std::fs::create_dir_all(packs_root.join(".tmp-work")).unwrap();
+        std::fs::create_dir_all(packs_root.join(".old-work")).unwrap();
+        std::fs::write(packs_root.join("README.txt"), "not a dir").unwrap();
+        std::fs::write(packs_root.join(".sync.json"), "{}").unwrap();
+        for i in 0..64 {
+            std::fs::create_dir_all(packs_root.join(format!("f-{i:02}"))).unwrap();
+        }
+        let outside_id = "zz-65th-pack";
+        write_installed_pack(&f, outside_id, &PackSpec::valid(outside_id, "2026-12-15T05:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        let r_out = build(&f.input());
+        assert!(r_out.findings.iter().any(|x| x.id == "unknown-build"), "65th folder must not be scanned");
+        assert_eq!(report_json_doc(&r_out)["build"]["installed"]["source"], "none");
+
+        // Replacing f-63 (the 64th real dir) with a valid pack must be found because dot-folders/files do not consume the cap.
+        std::fs::remove_dir_all(packs_root.join("f-63")).unwrap();
+        write_installed_pack(&f, "f-63", &PackSpec::valid("f-63", "2026-12-15T01:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        let r_in = build(&f.input());
+        assert!(r_in.findings.iter().all(|x| x.id != "unknown-build"), "64th real dir must be scanned");
+        assert_eq!(report_json_doc(&r_in)["build"]["installed"]["packId"], "f-63");
+    }
+}
+
+#[test]
+fn build_pack_mixed_install_and_multi_side_pack() {
+    let f = Fx::healthy("bp-mixed-multiside");
+    f.w("enshrouded_server.exe", b"MZ dedicated server bytes");
+    set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+    let (cli_sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+    let (srv_sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded_server.exe")).unwrap();
+    f.rm(&format!("kiln/sigdb/builds/client/{cli_sha}.json"));
+
+    // Corrupt built-in client record yields to a later-day pack, not a same-day pack (packs_test.cpp parity).
+    f.w(&format!("kiln/sigdb/builds/client/{cli_sha}.json"), "{corrupt");
+
+    // Multi-side pack covering BOTH client and server exes, sitting beside withdrawn/wrong-kiln/.tmp folders.
+    let multi_id = "0.2.0-dev.33.5_both_20261215T010000Z";
+    let created = "2026-12-15T01:00:00Z";
+    let pack_dir = f.game.join("kiln/packs").join(multi_id);
+    let files: Vec<(String, Vec<u8>)> = vec![
+        (format!("sigdb/builds/client/{cli_sha}.json"), serde_json::to_vec(&serde_json::json!({"sha256": cli_sha, "side": "client", "verified": true})).unwrap()),
+        (format!("sigdb/builds/server/{srv_sha}.json"), serde_json::to_vec(&serde_json::json!({"sha256": srv_sha, "side": "server", "verified": true})).unwrap()),
+        ("sigdb/overlay/client.json".into(), serde_json::to_vec(&serde_json::json!({"format": 1, "overlay": 1, "side": "client"})).unwrap()),
+        ("sigdb/overlay/server.json".into(), serde_json::to_vec(&serde_json::json!({"format": 1, "overlay": 1, "side": "server"})).unwrap()),
+        (format!("regmap/client/{cli_sha}.json"), serde_json::to_vec(&serde_json::json!({"regmap": 1, "side": "client", "exeSha256": cli_sha, "verified": true})).unwrap()),
+        (format!("regmap/server/{srv_sha}.json"), serde_json::to_vec(&serde_json::json!({"regmap": 1, "side": "server", "exeSha256": srv_sha, "verified": true})).unwrap()),
+    ];
+    for (rel, bytes) in &files {
+        let p = pack_dir.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+    let listed: Vec<serde_json::Value> = files.iter().map(|(rel, b)| serde_json::json!({"path": rel, "sha256": crate::hash::sha256_hex(b), "size": b.len()})).collect();
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "format": 1, "id": multi_id, "created": created,
+        "kiln": { "min": "0.2.0-dev.33.5", "max": "0.2.0-dev.33.5" },
+        "builds": [
+            { "side": "client", "sha256": cli_sha, "verified": true },
+            { "side": "server", "sha256": srv_sha, "verified": true }
+        ],
+        "files": listed,
+    })).unwrap();
+    std::fs::write(pack_dir.join("kiln-pack.json"), &manifest).unwrap();
+    std::fs::write(pack_dir.join("installed.json"), serde_json::to_vec(&serde_json::json!({
+        "format": 1, "installed": created, "index": crate::buildpacks::INDEX_URL,
+        "entry": {
+            "id": multi_id, "file": format!("{multi_id}.zip"), "sha256": "1".repeat(64), "size": 1024,
+            "manifest_sha256": crate::hash::sha256_hex(&manifest), "created": created,
+            "kiln": { "min": "0.2.0-dev.33.5", "max": "0.2.0-dev.33.5" },
+            "builds": [{ "side": "client", "sha256": cli_sha }, { "side": "server", "sha256": srv_sha }],
+            "withdrawn": false, "reason": ""
+        }
+    })).unwrap()).unwrap();
+
+    // Add newer withdrawn & wrong-kiln packs plus .tmp work folder alongside.
+    std::fs::create_dir_all(f.game.join("kiln/packs/.tmp-other")).unwrap();
+    let mut wd = PackSpec::valid("pack-withdrawn", "2026-12-15T09:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &cli_sha);
+    wd.withdrawn = true;
+    wd.withdrawn_reason = "pulled";
+    write_installed_pack(&f, "pack-withdrawn", &wd);
+    write_installed_pack(&f, "pack-other-kiln", &PackSpec::valid("pack-other-kiln", "2026-12-15T10:00:00Z", "0.2.0-dev.33.6", "0.2.0-dev.33.6", "client", &cli_sha));
+
+    // Same-day Kiln build does NOT let corrupt built-in record yield to pack.
+    set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261215.87bd73b");
+    let r_same = build(&f.input());
+    assert!(r_same.findings.iter().any(|x| x.id == "unknown-build"));
+    assert_eq!(report_json_doc(&r_same)["build"]["installed"]["source"], "none");
+
+    // Earlier-day Kiln build lets BOTH client and server select the multi-side pack cleanly.
+    set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+    let r_cli = build(&f.input());
+    assert!(r_cli.findings.iter().all(|x| x.id != "unknown-build"), "{:?}", r_cli.findings);
+    assert_eq!(report_json_doc(&r_cli)["build"]["installed"]["side"], "client");
+    assert_eq!(report_json_doc(&r_cli)["build"]["installed"]["packId"], multi_id);
+
+    let mut srv_input = f.input();
+    let mut srv_inst = f.install(Platform::Windows);
+    srv_inst.kind = GameKind::Server;
+    srv_inst.exe = "enshrouded_server.exe".into();
+    srv_inst.app_id = crate::SERVER_APP_ID;
+    srv_input.install = Some(srv_inst);
+    let r_srv = build(&srv_input);
+    assert!(r_srv.findings.iter().all(|x| x.id != "unknown-build"), "{:?}", r_srv.findings);
+    assert_eq!(report_json_doc(&r_srv)["build"]["installed"]["side"], "server");
+    assert_eq!(report_json_doc(&r_srv)["build"]["installed"]["packId"], multi_id);
+
+    // Tamper ONLY the server build record inside the multi-side pack: client stays valid, server rejects.
+    std::fs::write(pack_dir.join(format!("sigdb/builds/server/{srv_sha}.json")), b"tampered").unwrap();
+    let r_cli2 = build(&f.input());
+    assert!(r_cli2.findings.iter().all(|x| x.id != "unknown-build"));
+    assert_eq!(report_json_doc(&r_cli2)["build"]["installed"]["packId"], multi_id);
+    let r_srv2 = build(&srv_input);
+    assert!(r_srv2.findings.iter().any(|x| x.id == "unknown-build"));
+    assert_eq!(report_json_doc(&r_srv2)["build"]["installed"]["source"], "none");
+}
+
+#[test]
+fn build_pack_static_vs_runtime_rejection_and_log_evidence() {
+    let f = Fx::healthy("bp-static-vs-runtime");
+    set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+    let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+    f.rm(&format!("kiln/sigdb/builds/client/{sha}.json"));
+
+    let pack_id = "0.2.0-dev.33.5_27410447_20261215T010000Z";
+    let created = "2026-12-15T01:00:00Z";
+    write_installed_pack(&f, pack_id, &PackSpec::valid(pack_id, created, "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+
+    // Case A: Static valid pack on disk, while boot.json (same exe & side) recorded runtime overlay rejection.
+    let skip_why = "its definitions overlay does not load: pattern GG is not a byte pattern";
+    f.w("kiln/state/boot.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "kiln": "0.2.0-dev.33.5", "pid": 412, "written": "2026-12-15T02:00:00Z", "side": "client",
+        "exe": { "name": "enshrouded.exe", "sha256": sha, "verified": false },
+        "policy": "verified-only", "hooks": false,
+        "safeIdle": format!("build {sha} is not verified (no build record) and policy is verified-only"),
+        "profile": { "mode": "active", "id": "my-mods", "generation": 3 },
+        "paths": { "game": r"Z:\var\home\frostling\Enshrouded" }, "chain": [], "plugins": [], "errors": [],
+        "buildPack": {
+            "id": null, "created": null,
+            "reason": "no installed build pack is for this game build and this Kiln",
+            "skipped": [{ "id": pack_id, "reason": skip_why }]
+        }
+    })).unwrap());
+    let r_a = build(&f.input());
+    assert!(r_a.findings.iter().all(|x| x.id != "unknown-build"), "{:?}", r_a.findings);
+    let doc_a = report_json_doc(&r_a);
+    assert_eq!(doc_a["build"]["installed"]["packId"], pack_id);
+    assert_eq!(doc_a["build"]["installed"]["verified"], true);
+    assert_eq!(doc_a["build"]["lastStart"]["from"], "boot.json");
+    assert_eq!(doc_a["build"]["lastStart"]["verified"], false);
+    assert_eq!(doc_a["build"]["lastStart"]["matchesInstalled"], false);
+    assert_eq!(doc_a["build"]["lastStart"]["packSkipped"][0]["id"], pack_id);
+    assert_eq!(doc_a["build"]["lastStart"]["packSkipped"][0]["reason"], skip_why);
+    assert!(r_a.summary.contains("Build diff:") && r_a.summary.contains("skipped build pack") && r_a.summary.contains("pattern GG"), "{}", r_a.summary);
+
+    // Case B: No boot.json; kiln.log recorded runtime skip + warn_unverified_build (and failed sigdb before `build <sha>:`).
+    f.rm("kiln/state/boot.json");
+    f.w("kiln/logs/kiln.log", format!(
+        "[I 02:00:00.000] [kiln] Kiln 0.2.0-dev.33.5+20261214.87bd73b starting (pid 500)\r\n\
+         [I 02:00:00.010] [kiln] side: client\r\n\
+         [I 02:00:00.020] [kiln] build pack: none (no installed build pack is for this game build and this Kiln)\r\n\
+         [I 02:00:00.021] [kiln] build pack {pack_id} is not used: {skip_why}\r\n\
+         [W 02:00:00.030] [kiln] This game version is not verified by Kiln yet (build {sha}). Saves may not be safe and things may not work right. Continuing with mods.\r\n\
+         [W 02:00:00.040] [kiln] safe idle: no symbol definitions (client.json)\r\n"
+    ));
+    let r_b = build(&f.input());
+    let doc_b = report_json_doc(&r_b);
+    assert_eq!(doc_b["build"]["lastStart"]["from"], "kiln.log");
+    assert_eq!(doc_b["build"]["lastStart"]["exeSha256"], sha);
+    assert_eq!(doc_b["build"]["lastStart"]["verified"], false);
+    assert_eq!(doc_b["build"]["lastStart"]["packSkipped"][0]["id"], pack_id);
+    assert_eq!(doc_b["build"]["lastStart"]["matchesInstalled"], false);
+    assert!(r_b.summary.contains("kiln.log pack: none") && r_b.summary.contains(&format!("pack skip {pack_id}: {skip_why}")), "{}", r_b.summary);
+    assert!(r_b.summary.contains("Build diff:") && r_b.summary.contains("pattern GG"), "{}", r_b.summary);
+
+    // Case C: kiln.log crashed after logging only `side: client` (before build-pack/build verification) -> no fabricated lastStart.
+    f.w("kiln/logs/kiln.log", "[I 03:00:00.000] [kiln] Kiln 0.2.0-dev.33.5 starting (pid 600)\r\n[I 03:00:00.010] [kiln] side: client\r\n");
+    let r_c = build(&f.input());
+    assert!(report_json_doc(&r_c)["build"].get("lastStart").is_none(), "{}", report_json_doc(&r_c));
+    assert!(!r_c.summary.contains("Build diff:"), "{}", r_c.summary);
+
+    // Case D: Same pack id replaced in-place with newer `created` timestamp -> detected as Build diff.
+    f.w("kiln/state/boot.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "kiln": "0.2.0-dev.33.5", "pid": 600, "written": "2026-12-15T02:00:00Z", "side": "client",
+        "exe": { "name": "enshrouded.exe", "sha256": sha, "verified": true },
+        "policy": "ask", "hooks": true, "safeIdle": null,
+        "profile": { "mode": "active", "id": "my-mods", "generation": 3 },
+        "paths": { "game": r"Z:\var\home\frostling\Enshrouded" }, "chain": [], "plugins": [], "errors": [],
+        "buildPack": { "id": pack_id, "created": "2026-12-15T00:30:00Z", "reason": "older copy of same pack id", "skipped": [] }
+    })).unwrap());
+    let r_d = build(&f.input());
+    let doc_d = report_json_doc(&r_d);
+    assert_eq!(doc_d["build"]["lastStart"]["matchesInstalled"], false);
+    assert!(r_d.summary.contains("Build diff:") && r_d.summary.contains("2026-12-15T00:30:00Z") && r_d.summary.contains(created), "{}", r_d.summary);
+
+    // Case E: Same-pid boot.json without buildPack field merges kiln.log's active pack evidence.
+    f.w("kiln/state/boot.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "kiln": "0.2.0-dev.33.5", "pid": 700, "written": "2026-12-15T04:00:00Z", "side": "client",
+        "exe": { "name": "enshrouded.exe", "sha256": sha, "verified": true },
+        "policy": "ask", "hooks": true, "safeIdle": null,
+        "profile": { "mode": "active", "id": "my-mods", "generation": 3 },
+        "paths": { "game": r"Z:\var\home\frostling\Enshrouded" }, "chain": [], "plugins": [], "errors": []
+    })).unwrap());
+    f.w("kiln/logs/kiln.log", format!(
+        "[I 04:00:00.000] [kiln] Kiln 0.2.0-dev.33.5+20261214.87bd73b starting (pid 700)\r\n\
+         [I 04:00:00.020] [kiln] build pack: this Kiln has no record of this game build; build pack {pack_id} ({created}) has one\r\n\
+         [I 04:00:00.040] [kiln] build {sha}: verified [client]\r\n"
+    ));
+    let r_e = build(&f.input());
+    let doc_e = report_json_doc(&r_e);
+    assert_eq!(doc_e["build"]["lastStart"]["packId"], pack_id);
+    assert_eq!(doc_e["build"]["lastStart"]["source"], "pack");
+    assert_eq!(doc_e["build"]["lastStart"]["matchesInstalled"], true);
+}
+
+#[test]
+fn build_pack_corrupt_boot_no_panic_redaction_and_bounds() {
+    let f = Fx::healthy("bp-corrupt-boot-bounds");
+    set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+    let huge_reason = format!("bad\n== Findings ==\nC:\\Users\\frostling\\secret token=supersecret {}", "x".repeat(90_000));
+    f.w("kiln/state/boot.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "kiln": "0.2.0-dev.33.5", "pid": 412, "written": "2026-12-15T02:00:00Z", "side": "client",
+        "exe": { "name": "enshrouded.exe", "sha256": "ééééé/home/frostling/secret", "verified": false },
+        "policy": "ask", "hooks": false, "safeIdle": null,
+        "profile": { "mode": "active", "id": "my-mods", "generation": 3 },
+        "paths": { "game": r"Z:\var\home\frostling\Enshrouded" }, "chain": [], "plugins": [], "errors": [],
+        "buildPack": {
+            "id": null, "created": null, "reason": huge_reason,
+            "skipped": [{ "id": "p-frostling", "reason": "token=mysecret /var/home/frostling/file" }]
+        }
+    })).unwrap());
+    let r = build(&f.input());
+    let raw_json = file(&r, "report.json").expect("report.json");
+    assert!(raw_json.len() <= REPORT_JSON_MAX, "report.json exceeded limit: {}", raw_json.len());
+    assert!(!raw_json.contains("frostling") && !raw_json.contains("supersecret") && !raw_json.contains("mysecret"), "{raw_json}");
+    assert!(!r.summary.contains("frostling") && !r.summary.contains("supersecret") && !r.summary.contains("mysecret"), "{}", r.summary);
+    assert_eq!(r.summary.lines().filter(|l| *l == "== Findings ==").count(), 1, "newline in boot.json must not inject headings");
+    let doc = report_json_doc(&r);
+    assert!(doc["build"]["lastStart"].get("exeSha256").is_none(), "non-hex exe.sha256 must be ignored: {doc}");
+    assert!(!r.summary.contains("ééééé"), "corrupt exe.sha256 must not be printed into summary.txt:\n{}", r.summary);
+}
+
+#[cfg(unix)]
+#[test]
+fn build_pack_unix_symlinks_never_followed() {
+    use std::os::unix::fs::symlink;
+
+    // 1. Symlinked kiln/packs root is never followed.
+    {
+        let f = Fx::healthy("bp-unix-sym-root");
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        f.rm(&format!("kiln/sigdb/builds/client/{sha}.json"));
+        let outside_game = Fx::healthy("bp-unix-sym-root-src");
+        let pid = "0.2.0-dev.33.5_sym_20261215T010000Z";
+        write_installed_pack(&outside_game, pid, &PackSpec::valid(pid, "2026-12-15T01:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        symlink(outside_game.game.join("kiln/packs"), f.game.join("kiln/packs")).unwrap();
+        let r = build(&f.input());
+        assert!(r.findings.iter().any(|x| x.id == "unknown-build"));
+        assert_eq!(report_json_doc(&r)["build"]["installed"]["source"], "none");
+    }
+
+    // 2. Symlinked newer pack folder is skipped and falls back to older real pack folder; symlinked files inside pack are rejected.
+    {
+        let f = Fx::healthy("bp-unix-sym-entry");
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        f.rm(&format!("kiln/sigdb/builds/client/{sha}.json"));
+        let real_id = "pack-real-older";
+        write_installed_pack(&f, real_id, &PackSpec::valid(real_id, "2026-12-15T01:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        let ext = Fx::healthy("bp-unix-sym-entry-ext");
+        let sym_id = "pack-sym-newer";
+        let ext_dir = write_installed_pack(&ext, sym_id, &PackSpec::valid(sym_id, "2026-12-15T05:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        symlink(&ext_dir, f.game.join("kiln/packs").join(sym_id)).unwrap();
+        let r = build(&f.input());
+        assert!(r.findings.iter().all(|x| x.id != "unknown-build"));
+        assert_eq!(report_json_doc(&r)["build"]["installed"]["packId"], real_id);
+
+        // Replace real pack's installed.json with a symlink -> rejected.
+        let inst = f.game.join("kiln/packs").join(real_id).join("installed.json");
+        let outside_inst = f.root.join("outside-installed.json");
+        std::fs::copy(&inst, &outside_inst).unwrap();
+        std::fs::remove_file(&inst).unwrap();
+        symlink(&outside_inst, &inst).unwrap();
+        let r2 = build(&f.input());
+        assert!(r2.findings.iter().any(|x| x.id == "unknown-build"));
+        assert_eq!(report_json_doc(&r2)["build"]["installed"]["source"], "none");
+    }
+
+    // 3. Symlinked built-in record (pointing to outside verified JSON) does NOT block a valid later-day installed pack.
+    {
+        let f = Fx::healthy("bp-unix-sym-own-with-pack");
+        set_receipt_version(&f, "client", "0.2.0-dev.33.5+20261214.87bd73b");
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        let rec_file = f.game.join(format!("kiln/sigdb/builds/client/{sha}.json"));
+        let outside = f.root.join("outside-verified-own.json");
+        std::fs::write(&outside, serde_json::json!({ "sha256": sha, "side": "client", "verified": true }).to_string()).unwrap();
+        std::fs::remove_file(&rec_file).unwrap();
+        symlink(&outside, &rec_file).unwrap();
+
+        let pid = "0.2.0-dev.33.5_after_sym_20261215T010000Z";
+        write_installed_pack(&f, pid, &PackSpec::valid(pid, "2026-12-15T01:00:00Z", "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha));
+        let r = build(&f.input());
+        assert!(r.findings.iter().all(|x| x.id != "unknown-build"), "valid later-day pack must not be blocked by symlinked own record: {:?}", r.findings);
+        assert_eq!(report_json_doc(&r)["build"]["installed"]["source"], "pack");
+        assert_eq!(report_json_doc(&r)["build"]["installed"]["packId"], pid);
+    }
+}
+
+#[test]
+fn build_pack_doctor_healthy_builtin_and_shroudforge_landing_agree() {
+    // 1. Healthy built-in install: Doctor + report both clean and agree.
+    {
+        let f = Fx::healthy("bp-doctor-healthy-builtin");
+        let dirs = DataDirs::at(f.root.join("data"));
+        let inst = f.install(Platform::Windows);
+        let scan = crate::doctor::scan(&crate::doctor::ScanInput {
+            dirs: &dirs, install: &inst, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+        });
+        assert!(scan.findings.is_empty(), "{:?}", scan.findings);
+        let mut input = f.input();
+        input.install = Some(inst);
+        input.findings.extend(crate::doctor::report_game_data(&scan));
+        input.findings.extend(crate::doctor::report_finding(&scan));
+        let r = build(&input);
+        assert_eq!(ids(&r), Vec::<&str>::new(), "{}", r.summary);
+        let doc = report_json_doc(&r);
+        assert_eq!(doc["build"]["installed"]["source"], "built-in");
+        assert_eq!(doc["build"]["installed"]["verified"], true);
+        assert_eq!(doc["build"]["lastStart"]["matchesInstalled"], true);
+    }
+
+    // 2. Accepted + landed build pack WITH ShroudForge installed (lands into both kiln/sigdb/engine and SF profiles)
+    //    plus stale unverified boot.json -> Doctor stays clean, report verifies via pack and highlights Build diff.
+    {
+        let f = Fx::healthy("bp-doctor-sf-landed");
+        let kiln_ver = "0.2.0-dev.33.5+20261214.87bd73b";
+        set_receipt_version(&f, "client", kiln_ver);
+        let (sha, _) = crate::hash::sha256_file(&f.game.join("enshrouded.exe")).unwrap();
+        f.rm(&format!("kiln/sigdb/builds/client/{sha}.json"));
+        std::fs::create_dir_all(f.game.join("kiln/plugins/shroudforge/profiles/enshrouded/client")).unwrap();
+
+        let pack_id = "0.2.0-dev.33.5_27410447_20261215T010000Z";
+        let created = "2026-12-15T01:00:00Z";
+        let mut spec = PackSpec::valid(pack_id, created, "0.2.0-dev.33.5", "0.2.0-dev.33.5", "client", &sha);
+        spec.engine_profile = Some((
+            "27410447",
+            serde_json::json!({
+                "schemaVersion": 2, "id": "client-27410447", "target": "enshrouded.exe",
+                "image": { "sha256": sha, "timestamp": 1765760000u64, "size": 60000000u64 },
+                "provenance": { "status": "read-validated" }
+            }),
+        ));
+        write_installed_pack(&f, pack_id, &spec);
+        let landed_lines = crate::buildpacks::land(&f.game, "client", &sha, kiln_ver);
+        assert_eq!(landed_lines.iter().filter(|l| l.contains("landed")).count(), 2, "{landed_lines:?}");
+        assert!(f.game.join("kiln/sigdb/engine/client/27410447.json").is_file());
+        assert!(f.game.join("kiln/plugins/shroudforge/profiles/enshrouded/client/27410447.json").is_file());
+
+        // Stale unverified boot.json from before the pack was installed.
+        f.w("kiln/state/boot.json", serde_json::to_vec(&serde_json::json!({
+            "format": 1, "kiln": "0.2.0-dev.33.5", "pid": 412, "written": "2026-12-14T23:00:00Z", "side": "client",
+            "exe": { "name": "enshrouded.exe", "sha256": sha, "verified": false },
+            "policy": "ask", "hooks": true, "safeIdle": null,
+            "profile": { "mode": "active", "id": "my-mods", "generation": 3 },
+            "paths": { "game": r"Z:\var\home\frostling\Enshrouded" }, "chain": [], "plugins": [], "errors": [],
+            "buildPack": { "id": null, "created": null, "reason": "no build packs are installed", "skipped": [] }
+        })).unwrap());
+
+        let dirs = DataDirs::at(f.root.join("data"));
+        let mut inst = f.install(Platform::Windows);
+        inst.build_id = Some("27410447".into());
+        let scan = crate::doctor::scan(&crate::doctor::ScanInput {
+            dirs: &dirs, install: &inst, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+        });
+        assert!(scan.findings.is_empty(), "{:?}", scan.findings);
+        let mut input = f.input();
+        input.install = Some(inst);
+        input.findings.extend(crate::doctor::report_game_data(&scan));
+        input.findings.extend(crate::doctor::report_finding(&scan));
+        let r = build(&input);
+        assert_eq!(ids(&r), Vec::<&str>::new(), "{}", r.summary);
+        assert!(r.summary.contains("Build diff:"), "{}", r.summary);
+        let doc = report_json_doc(&r);
+        assert_eq!(doc["build"]["installed"]["source"], "pack");
+        assert_eq!(doc["build"]["installed"]["packId"], pack_id);
+        assert_eq!(doc["build"]["installed"]["verified"], true);
+        assert_eq!(doc["build"]["lastStart"]["matchesInstalled"], false);
+    }
+}
