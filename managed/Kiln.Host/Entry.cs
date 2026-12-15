@@ -146,7 +146,7 @@ public static unsafe class Entry
 
 /// <summary>kiln.json <c>"mods"</c> section (all optional).</summary>
 internal sealed record HostConfig(int FaultLimit, double FaultWindowSeconds, int StopTimeoutMs, double TestTimeoutSeconds, bool CrashReports,
-    bool Hosted = true)
+    bool Hosted = true, bool CommunityLibraries = false)
 {
     public static readonly HostConfig Default = new(ModManager.MaxFaults, 60, 5000, 30, true);
 
@@ -165,9 +165,10 @@ internal sealed record HostConfig(int FaultLimit, double FaultWindowSeconds, int
             var crash = !m.TryGetProperty("crash_reports", out var c) || c.ValueKind != JsonValueKind.False;
             // client: side "server" mods load while it hosts a world unless this is false
             var hosted = !m.TryGetProperty("hosted", out var h) || h.ValueKind != JsonValueKind.False;
+            var communityLibraries = m.TryGetProperty("community_libraries", out var libraries) && libraries.ValueKind == JsonValueKind.True;
             return new HostConfig(Math.Max(1, (int)Num("fault_limit", Default.FaultLimit)), Math.Max(0, Num("fault_window_s", Default.FaultWindowSeconds)),
                 Math.Clamp((int)Num("stop_timeout_ms", Default.StopTimeoutMs), 0, 60000), Math.Max(1, Num("test_timeout_s", Default.TestTimeoutSeconds)), crash,
-                hosted);
+                hosted, communityLibraries);
         }
         catch (Exception e) when (e is JsonException or IOException)
         {
@@ -205,6 +206,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private readonly string _control;
     private readonly HostConfig _config;
     private readonly ModManager _mods;
+    private readonly LibraryWorldDriver? _libraryWorld;
     private readonly StagedProbation? _staged;  // kiln/staged/probation: the verdict on updates applied at this start
     private readonly CrashReports? _crash;
     private readonly KilnBuildInfo _build;
@@ -287,6 +289,9 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         var modsDir = NativeCalls.Path(api, KilnAbi.PathMods);
         // kiln/staged (docs/kiln/staged-updates.md): the updates applied at this start wait for their verdict here
         _staged = _client ? null : new StagedProbation(Path.Combine(kiln, "staged"), modsDir, Log);
+        var libraries = LibraryInstallation.Select(_config);
+        if (_config.CommunityLibraries && libraries is null)
+            Log(LogLevel.Warn, "Community libraries unavailable. Restore matching Kiln.Host and Kiln.Api components and restart.");
         _mods = new ModManager(this, modsDir, data, new ModManagerOptions
         {
             Probation = _staged,
@@ -296,6 +301,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             SettingsBoundsFile = Path.Combine(state, "settings-bounds.json"),
             Side = CurrentSide(),
             HostedServerMods = _config.Hosted,
+            Libraries = libraries,
             KilnVersion = _version,
             KilnBuild = KilnBuild.Of(typeof(Kiln.Mod).Assembly),
             HasFeature = HasFeature,
@@ -310,6 +316,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             TestResultsDirectory = Path.Combine(logs, "tests"),
             TestTimeout = TimeSpan.FromSeconds(_config.TestTimeoutSeconds),
         });
+        if (libraries is not null) _libraryWorld = new(_mods, _client);
     }
 
     /// <summary>The side this process runs as, from the core (KilnApi.side; KilnBuildInfo.side on the same core).</summary>
@@ -633,6 +640,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 Volatile.Write(ref _driver, Environment.CurrentManagedThreadId);
                 try
                 {
+                    _libraryWorld?.Retire();
                     _mods.StopHosting("the server world stopped stepping");
                     Lifecycle.Phase = ServerPhase.Idle;
                     _started = false;
@@ -737,6 +745,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private void StepModsParts(in TickInfo tick)
     {
         var t = PreTiming.Now();
+        _libraryWorld?.Update(_api, tick.Step, _started);
         _mods.ProcessRequests();
         PreTiming.Lap(RequestsLabel, t);
         RunServiceTick(in tick);
@@ -837,6 +846,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     /// they would at a dedicated server's first step, then ServerStarting + ServerStarted (no LoadEcsScene wait).</summary>
     private void HostedStarted(ulong step)
     {
+        _libraryWorld?.Retire();
         if (_mods.Hosting) _mods.StopHosting("a new hosted world started without a stop event");  // no WorldDestroy hook
         PreTiming.NewSession();  // a slow handler is logged once more in this session
         _hostedPause.Reset();  // a world closed from the pause menu: this one's first step is no resume
@@ -857,7 +867,13 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     /// unload; client and both mods stay loaded).</summary>
     public void WorldEvent(KilnWorldEvent* ev)
     {
-        if (!_client || ev->Kind != KilnAbi.WorldServer || !_modsLoaded) return;
+        if (!_client || !_modsLoaded) return;
+        if (ev->Kind != KilnAbi.WorldServer)
+        {
+            if (_libraryWorld is not null && ev->Kind == KilnAbi.WorldClient && ev->Event == KilnWorldEvent.Stopping)
+                lock (_drive) _libraryWorld.Stopping(ev->Kind, ev->Session);
+            return;
+        }
         if (ev->Event == KilnWorldEvent.Started)
         {
             _hostedStartPending = true;
@@ -871,6 +887,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             Volatile.Write(ref _driver, Environment.CurrentManagedThreadId);
             try
             {
+                _libraryWorld?.Retire();
                 Lifecycle.Phase = ServerPhase.Stopping;
                 _mods.PostEvent(new ServerStoppingEvent(_step, "world-stopping"));
                 var unloaded = _mods.StopHosting("the game is closing it");
@@ -1046,6 +1063,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private void BeginStop(string reason, ulong step)
     {
         _stopping = true;
+        _libraryWorld?.Retire();
         Lifecycle.Phase = ServerPhase.Stopping;
         var sw = Stopwatch.StartNew();
         var count = _mods.Mods.Count;
