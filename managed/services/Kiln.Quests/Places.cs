@@ -317,7 +317,8 @@ internal static class QuestPlaces
         if (Dialogues.BoundEntity(d) is { IsNone: false } e && World.Available && World.Position(e) is { } p) return p;
         if (d.Template is { Length: > 0 } t && Spawn.Available)
         {
-            var guid = NativeQuests.Npc(d.FullId)?.Guid;
+            var guid = d.Clone ? Dialogues.CloneGuid(d) : NativeQuests.Npc(d.FullId)?.Guid;
+            if (guid == Guid.Empty) return d.At; // an empty GUID would search every entity
             var found = guid is { } g ? Spawn.Find(g, max: 1) : Spawn.FindByName(t, max: 1);
             if (found.Count > 0 && Spawn.Inspect(found[0]) is { } info) return info.Position;
         }

@@ -38,12 +38,24 @@ internal static unsafe class QuestNpc
     /// <summary>Forgets what was found (a new world).</summary>
     internal static void Forget() => ByTemplate.Clear();
 
+    // A removed copy must not remain the nearest NPC until the scan cache expires.
+    internal static void Forget(Guid template) => ByTemplate.Remove(template);
+
     /// <summary>The condition context for an NPC of the boot build (<see cref="NativeNpcInfo"/>) and a holder: its
     /// template, and its entity (the bound one, else the one nearest the holder; None when none is in the world).</summary>
     internal static QuestContext About(QuestContext c, NativeNpcInfo npc, QuestHolder holder)
     {
         var entity = Dialogues.BoundEntity(npc.FullId);
-        if (entity.IsNone) entity = Nearest(EntitiesOf(ByTemplate, npc.Guid, Environment.TickCount64, Roster, Scan), QuestObjectives.PositionOf(holder), Position);
+        if (npc.IsClone && !entity.IsNone && TemplateOf(entity) != npc.Guid) entity = EntityId.None;
+        if (entity.IsNone)
+        {
+            entity = Nearest(EntitiesOf(ByTemplate, npc.Guid, Environment.TickCount64, Roster, Scan), QuestObjectives.PositionOf(holder), Position);
+            if (npc.IsClone && !entity.IsNone && TemplateOf(entity) != npc.Guid)
+            {
+                Forget(npc.Guid);
+                entity = EntityId.None;
+            }
+        }
         return c with { Npc = entity, NpcTemplate = npc.Guid };
     }
 

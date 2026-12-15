@@ -360,39 +360,51 @@ one entity per NpcId, and a **locked roster NPC is destroyed** (about a second a
 
 ### Several persistent copies of one villager
 
-The game accepts one villager per NPC ID. `Quests.DefineNpcCopies` gives every slot its own non-roster
-quest clone, so the original NPC keeps its identity. Each copy inherits the source template at boot,
-including any installed [combat body](villager-bodies.md). The copies use no roster slots, beds, unlocks
-or summon tools of their own by default.
+The game accepts one villager per NPC ID. `Quests.DefineNpcCopies` reserves a non-roster quest clone
+for each slot. Each gets its own template GUID and NPC ID, so dialogue and quest objectives can tell
+the copies apart from the original. Copies inherit the source template at boot, including any installed
+[combat body](villager-bodies.md). They use no roster slots and get no beds, unlocks or summon tools of
+their own by default.
 
 Declare the group once during mod setup, where the [SDK bake](../modding/baked.md) can see it.
-Set `"clients": "mod"` and install the same build on both sides. For example,
-`NpcCopies fishers = Quests.DefineNpcCopies("dock", "NPC_Workshop_Fisher_Trader", 6);`
-reserves six identities. This creates no villagers until your mod places them. Keep the group ID and
-template stable. The names `dock_copy_0` through `dock_copy_5` belong to this group. To make room for
-more, increase the count, rebuild and restart. Remove unwanted copies before shrinking the group.
+For example, `NpcCopies fishers = Quests.DefineNpcCopies("dock", "NPC_Workshop_Fisher_Trader", 6);`
+reserves six identities without placing any villagers. Keep the group ID and template stable. The names
+`dock_copy_0` through `dock_copy_5` belong to this group. Each generated clone name must fit within
+128 characters. To add slots, increase the count, rebuild and restart. Remove unwanted copies before
+shrinking the group.
 
-From the defining mod on the server tick, after the world loads, use the returned handle.
+Set `<KilnSide>both</KilnSide>` and `<KilnClients>mod</KilnClients>` in the project, or declare
+`"side": "both"` and `"clients": "mod"` in `kiln.mod.json`. Ship `quests/generated/<mod>.json` with
+the same build on the server and every client. A server-only pack skips the client build. The default
+[join policy](../network.md) needs the explicit client requirement to refuse a missing mod.
+A server's local `kiln/data/kiln-quests/native/<mod>.json` cannot supply templates to joining clients.
+
+Use the handle from the defining mod on the server tick after the save and entities have loaded.
+Wait for `Spawn.WorldRunning`, `Saves.WorldDataReady` and, in a hosted world, the host to enter play.
 
 | Call | Result |
 | --- | --- |
-| `fishers.Spawn(3, point, wanderRadius: 8, yawDegrees: 90)` | Requests three free copies at the exact ground point with an eight-metre roaming range. For different homes, call once per point. |
-| `fishers.List()` | A fresh snapshot of live copies by slot. Each has its clone GUID, current entity, position, label and saved radius when readable. |
-| `fishers.Remove(slot)` | Removes the current occupant of that slot and makes it reusable. An empty slot returns false. |
+| `fishers.Spawn(3, point, wanderRadius: 8, yawDegrees: 90)` | Requests three free slots at the supplied ground point with an eight-metre roaming range. For different homes, call once per point. |
+| `fishers.List()` | A fresh snapshot in slot order. Each copy has its GUID, current entity, position, label and saved radius (`null` if unreadable or unset). |
+| `fishers.Remove(slot)` | Removes the current occupant and clears its dialogue binding. An empty slot returns false. A later spawn can reuse the slot. |
 
 Check `NpcCopyResult.Ok`, `Reason` and `Copies`. Too few free slots place nothing. A later game refusal
-leaves earlier successes in `Copies`. A spawn result means the game accepted creation. Use `List()` when
-you need to confirm a villager is still present. The game saves the entities, restores them with new
-entity IDs and replicates them to clients. Save a slot number if you need a long-lived reference.
-Keep this mod installed for the world. A missing or stale bake stops placement and makes list and
-removal unavailable so the group cannot fall back to the original villager.
+leaves earlier successes in `Copies`. A successful spawn means the game accepted creation. Use `List()`
+to check which copies remain. Off-thread calls throw `InvalidOperationException`. If the shipped pack
+or live clone identities are missing, stale or conflicting, placement fails and list and removal throw.
+Keep the mod installed for the world. Save the slot number for later use because entity IDs can change
+after a reload.
 
-The radius controls ordinary roaming, including zero for no roaming distance. Tasks, pathfinding,
-other commands and the game's home leash still apply. Kiln supplies the home and range at creation
-through `spawn.components`. The reflected layout must match. Both pinned archives have 58 active
-villager templates with an initially empty 48-byte `ActiveNpcStateSaved`. Tests cover the real quest
-builder and simulated placement, removal and restart. Walking, an actual save reload and a joining
-client still need a game check.
+The radius controls ordinary roaming around the saved home. Zero requests no roaming distance.
+Tasks, pathfinding and other commands still apply. A large value leaves the game's separate home leash
+in place (about 51 m for stock villagers). Placement needs `spawn.components` and the reflected saved
+layout. Listing and removal do not need component writes.
+
+Kiln uses the game's save and client replication paths. On Hotfix 9 (client `27410447`, server
+`27410843`), all 58 active villager templates have a zero-initialized 48-byte `ActiveNpcStateSaved`
+and a `ClientActiveNpcState` with home and roaming range. The earlier pinned builds have the same
+saved layout. Tests cover the quest compiler, SDK export and simulated placement, removal and restart.
+Walking, persistence across a real reload and visibility to a joining client still need live verification.
 
 ### Vendors
 
