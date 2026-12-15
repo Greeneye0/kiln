@@ -839,6 +839,7 @@
     "inspector": {
       "caption": "Setting details",
       "none": "This mod has no settings of its own here: its page and its actions follow.",
+      "no_match": "No setting matches the search.",
       "value": "Value",
       "scope": "Scope",
       "current": "Current",
