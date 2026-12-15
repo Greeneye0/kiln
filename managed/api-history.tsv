@@ -45151,20 +45151,35 @@ managed	Kiln.Ui	Kiln.BuildCursorSession.SetTargetWithMaterial(Kiln.WorldPosition
 managed	Kiln.Ui	Kiln.BuildCursorSession.Target.get -> Kiln.WorldPosition?	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	Kiln.BuildCursorSession.TargetNormal.get -> System.Numerics.Vector3?	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.A.get -> byte	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.A.get -> byte (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.A.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.A.init -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.B.get -> byte	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.B.get -> byte (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.B.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.B.init -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.Color() -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.Color() -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.Color(byte R, byte G, byte B, byte A = 255) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.Color(byte R, byte G, byte B, byte A = 255) -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.Deconstruct(out byte R, out byte G, out byte B, out byte A) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.Deconstruct(out byte R, out byte G, out byte B, out byte A) -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.Equals(Kiln.Color other) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.Equals(Kiln.Color other) -> bool (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.G.get -> byte	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.G.get -> byte (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.G.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.G.init -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.R.get -> byte	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.R.get -> byte (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.R.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.R.init -> void (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.Rgba.get -> uint	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.Rgba.get -> uint (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.Color.WithAlpha(byte a) -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.Color.WithAlpha(byte a) -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	Kiln.CraftingMenuAddition	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.CraftingMenuAddition.CraftingMenuAddition() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.CraftingMenuAddition.Dispose() -> void	<=0.2.0-dev.26	<=0.2.1
@@ -48760,6 +48775,7 @@ managed	Kiln.Ui	override Kiln.AmmoListPick.GetHashCode() -> int	0.2.0-dev.30.6	0
 managed	Kiln.Ui	override Kiln.AmmoListPick.ToString() -> string!	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	override Kiln.AmmoListRow.GetHashCode() -> int	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	override Kiln.Color.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	override Kiln.Color.GetHashCode() -> int (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	override Kiln.CraftingPanelOptions.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	override Kiln.CraftingPanelOptions.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	override Kiln.CraftingPanelOptions.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -48926,8 +48942,11 @@ managed	Kiln.Ui	static Kiln.AmmoListRow.operator ==(Kiln.AmmoListRow left, Kiln.
 managed	Kiln.Ui	static Kiln.BuildCursor.Available.get -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	static Kiln.BuildCursor.Begin(Kiln.BuildCursorOptions? options = null) -> Kiln.BuildCursorSession!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	static Kiln.Color.FromRgba(uint rgba) -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.Color.FromRgba(uint rgba) -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static Kiln.Color.operator !=(Kiln.Color left, Kiln.Color right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.Color.operator !=(Kiln.Color left, Kiln.Color right) -> bool (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static Kiln.Color.operator ==(Kiln.Color left, Kiln.Color right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.Color.operator ==(Kiln.Color left, Kiln.Color right) -> bool (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static Kiln.CraftingPanelOptions.operator !=(Kiln.CraftingPanelOptions? left, Kiln.CraftingPanelOptions? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.CraftingPanelOptions.operator ==(Kiln.CraftingPanelOptions? left, Kiln.CraftingPanelOptions? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.CraftingScreen.operator !=(Kiln.CraftingScreen left, Kiln.CraftingScreen right) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -49316,13 +49335,21 @@ managed	Kiln.Ui	static Kiln.WorldFaceOptions.operator ==(Kiln.WorldFaceOptions? 
 managed	Kiln.Ui	static Kiln.WorldFaceStats.operator !=(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	static Kiln.WorldFaceStats.operator ==(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	static readonly Kiln.Color.Black -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Black -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Cyan -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Cyan -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Gray -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Gray -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Green -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Green -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Orange -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Orange -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Red -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Red -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.White -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.White -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Yellow -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static readonly Kiln.Color.Yellow -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.GameScreen.None -> Kiln.GameScreen	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static readonly Kiln.KeyChord.None -> Kiln.KeyChord	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static readonly Kiln.Ui.ShieldBars.DefaultColor -> Kiln.Color	0.2.0-dev.32.37	0.2.56
@@ -49350,7 +49377,9 @@ managed	Kiln.Ui	~[KILNX033]override Kiln.UiWidgetState.ToString() -> string	0.2.
 managed	Kiln.Ui	~override Kiln.AmmoListRow.Equals(object obj) -> bool	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	~override Kiln.AmmoListRow.ToString() -> string	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	~override Kiln.Color.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	~override Kiln.Color.Equals(object obj) -> bool (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	~override Kiln.Color.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	~override Kiln.Color.ToString() -> string (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	~override Kiln.CraftingScreen.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	~override Kiln.CraftingScreen.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	~override Kiln.GameCompassPlace.Equals(object obj) -> bool	0.2.0-dev.32.13	0.2.41
