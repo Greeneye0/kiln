@@ -125,7 +125,25 @@ internal static class BarsOps
     /// <summary>The offset the most the game takes (UI units, either way).</summary>
     public const float MoveMax = 4000;
 
-    private static float Clamp(float v) => !float.IsFinite(v) ? 0 : Math.Clamp(MathF.Round(v), -MoveMax, MoveMax);
+    private static float Clamp(float v)
+    {
+        if (!float.IsFinite(v)) return 0;
+        var r = Math.Clamp(MathF.Round(v), -MoveMax, MoveMax);
+        return r == 0 ? 0 : r;
+    }
+
+    /// <summary>Every offset is finite and within <see cref="MoveMax"/>, and any order is a permutation of the three bars.</summary>
+    public static bool IsValid(BarsLayout l)
+    {
+        if (l.Order is { IsPermutation: false }) return false;
+        foreach (var bar in BarColors.Bars)
+        {
+            var e = l.Of(bar);
+            if (e.Dx is { } dx && (!float.IsFinite(dx) || MathF.Abs(dx) > MoveMax)) return false;
+            if (e.Dy is { } dy && (!float.IsFinite(dy) || MathF.Abs(dy) > MoveMax)) return false;
+        }
+        return true;
+    }
 
     /// <summary>The bar at (<paramref name="dx"/>, <paramref name="dy"/>); 0, 0 leaves the offsets unset (but keeps a hide).</summary>
     public static BarsLayout Move(BarsLayout l, HudBar bar, float dx, float dy)
@@ -218,9 +236,9 @@ internal static class BarsJson
     {
         if (value.ValueKind != JsonValueKind.Object) return BarsLayout.None;
         var l = BarsLayout.None;
-        try
+        foreach (var prop in value.EnumerateObject())
         {
-            foreach (var prop in value.EnumerateObject())
+            try
             {
                 switch (prop.Name)
                 {
@@ -239,9 +257,9 @@ internal static class BarsJson
                         break;
                 }
             }
-        }
-        catch (InvalidOperationException)  // an invalid Unicode escape in a name or a string: what was read so far stays
-        {
+            catch (InvalidOperationException)  // an invalid Unicode escape in a name or a string: that field is dropped
+            {
+            }
         }
         return l;
     }
@@ -276,7 +294,9 @@ internal static class BarsJson
     }
 
     private static float? Offset(JsonElement v) =>
-        v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out var f) && float.IsFinite(f) && Math.Abs(f) <= BarsOps.MoveMax ? f : null;
+        v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out var f) && float.IsFinite(f) && Math.Abs(f) <= BarsOps.MoveMax
+            ? (f == 0 ? 0f : f)
+            : null;
 
     private static uint? Colour(JsonElement v) => v.ValueKind == JsonValueKind.String ? BarColors.Parse(v.GetString()) : null;
 

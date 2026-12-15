@@ -141,6 +141,30 @@ public sealed class BarsEditorTests
         Assert.Equal(HudEditResult.Done, e.Edit(l => l));
         Assert.Equal(0, _begins);
     }
+
+    [Fact]
+    public void ALostLeaseDropsTheStaleDraftAndPreviewBeforeReturningBusyOrSyncing()
+    {
+        var e = Make();
+        Assert.Equal(HudEditResult.Done, e.Edit(l => BarsOps.Move(l, HudBar.Health, 12, 0)));
+        Assert.True(e.HoldsLease);
+        _lease!.Held = false;
+        Assert.False(e.HoldsLease);
+        _busy = true;
+        Assert.Equal(HudEditResult.Busy, e.Edit(l => BarsOps.Move(l, HudBar.Mana, 4, 0)));
+        Assert.False(e.Dirty);
+        Assert.False(e.HoldsLease);
+        Assert.Null(_backend.Previews[^1]);
+        Assert.Equal(BarsLayout.None, e.Layout);
+
+        // Sync also clears a lost lease when no edit is attempted
+        _busy = false;
+        Assert.Equal(HudEditResult.Done, e.Edit(l => BarsOps.SetHidden(l, HudBar.Stamina, true)));
+        _lease!.Held = false;
+        e.Sync();
+        Assert.False(e.Dirty);
+        Assert.Null(_backend.Previews[^1]);
+    }
 }
 
 [Collection(UiSerial.Name)]
@@ -322,6 +346,42 @@ public sealed class PlayerBarEditsTests : IDisposable
     }
 
     [Fact]
+    public void ClearingAfterARefusalKeepsTheRefusalUntilANonEmptySetSucceeds()
+    {
+        _native.Rc = 3;  // KILN_ERR_UNAVAILABLE
+        _native.Status_ = new(0, "ui.player_bar_edits is off: symbol-missing");
+        PlayerBarEdits.Preview(Moved);
+        PlayerBarEdits.Tick();
+        Assert.False(PlayerBarEdits.Support().Bars);
+        // discarding pushes an empty clear, which kiln-core accepts with OK even when install failed
+        _native.Rc = 0;
+        PlayerBarEdits.Preview(null);
+        PlayerBarEdits.Tick();
+        var afterClear = PlayerBarEdits.Support();
+        Assert.False(afterClear.Bars);
+        Assert.Equal("ui.player_bar_edits is off: symbol-missing", afterClear.BarsWhy);
+        // a later non-empty set that succeeds clears the refusal (Support then falls back to capability checks, not the stale refusal)
+        _native.Status_ = new(3, "ready");
+        PlayerBarEdits.Preview(Moved);
+        PlayerBarEdits.Tick();
+        Assert.NotEqual("ui.player_bar_edits is off: symbol-missing", PlayerBarEdits.Support().BarsWhy);
+    }
+
+    [Fact]
+    public void ShutdownClearsOwnerZeroOnlyWhenEditsWerePushed()
+    {
+        PlayerBarEdits.Shutdown();
+        Assert.Empty(_native.Calls);  // untouched when nothing was pushed
+        HudLayouts.WriteBars(Moved);
+        PlayerBarEdits.Tick();
+        Assert.Single(_native.Calls);
+        PlayerBarEdits.Shutdown();
+        Assert.Equal(2, _native.Calls.Count);
+        Assert.Empty(_native.Calls[^1].Edits);
+        Assert.Null(_native.Calls[^1].Layout);
+    }
+
+    [Fact]
     public void TheStatusIsReadOnceASecondAfterAnEditWentIn()
     {
         var now = 1000L;
@@ -414,5 +474,13 @@ public sealed class BarEditsRuleTests
         var s = Assess(installed: true, status: new(3, "ready"), refusal: "this client build has no verified build record");
         Assert.True(s.None);
         Assert.Equal("this client build has no verified build record", s.BarsWhy);
+    }
+
+    [Fact]
+    public void APlainReadyStatusWithZeroEditBitsFallsBackToTheOffMessage()
+    {
+        var s = Assess(installed: true, status: new(0, "ready"));
+        Assert.True(s.None);
+        Assert.Equal("Kiln could not turn the bar edits on.", s.BarsWhy);
     }
 }

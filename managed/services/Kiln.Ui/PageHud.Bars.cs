@@ -21,6 +21,9 @@ internal sealed partial class PageHud
 
     private HudBarsEditor? _bars;
     private (string Key, int Slot)? _pick;  // the colour being picked: the row's key and the slot (-1: the panel's colour)
+    private ConfirmRequest? _confirm;
+
+    private void WithdrawConfirm() => Interlocked.Exchange(ref _confirm, null)?.Withdraw();
 
     // the lease is asked for when the first change is made, not before
     private HudBarsEditor Bars => _bars ??= new HudBarsEditor(BarsBackend, static () => BeginLease());
@@ -32,6 +35,7 @@ internal sealed partial class PageHud
     /// its picker open (<paramref name="pick"/>: the row's key and the slot, -1 for the panel).</summary>
     internal void StartForPreview(string? row, (string Key, int Slot)? pick)
     {
+        WithdrawConfirm();
         _bars = null;
         _chosen = row;
         _pick = pick;
@@ -94,15 +98,18 @@ internal sealed partial class PageHud
     // Back with unsaved changes (the UI preview asks it directly: the shell's Back key is not simulated there)
     internal ConfirmRequest? AskDiscardBars()
     {
+        WithdrawConfirm();
         var q = new ConfirmQuestion(KilnText.T("hudbars.discard_ask.title"), KilnText.T("hudbars.discard_ask.body"),
             KilnText.T("hudbars.discard_ask.keep"), KilnText.T("hudbars.discard_ask.act"), ConfirmTone.Destructive);
         var asked = ConfirmPanel.Ask(q, discard =>
         {
+            Volatile.Write(ref _confirm, null);
             if (!discard) return;
             _pick = null;
             Bars.Discard();
         });
-        if (asked is null) Note(KilnText.T("hudbars.status.unsaved"), UiTone.Warn);  // no surface to ask in: the buttons are the way
+        if (asked is not null) Volatile.Write(ref _confirm, asked);
+        else Note(KilnText.T("hudbars.status.unsaved"), UiTone.Warn);  // no surface to ask in: the buttons are the way
         return asked;
     }
 
@@ -138,29 +145,39 @@ internal sealed partial class PageHud
         var heading = _pick is { } pk ? PickTitle(bar, pk.Slot) : bar is { } hb ? BarName(hb) : KilnText.T("hudbars.name.all");
         var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudpage.info.caption"), heading);
 
-        // the foot: the status of the last click, then two rows of buttons: Reset, and Apply with Discard
+        // the foot: the status of the last click, then Reset (stacked when a long translation would collide), then Apply and Discard
         if (_status.Length > 0 && Environment.TickCount64 - _statusAt > StatusMs) _status = "";
         var big = k.ButtonHeight();
         var small = k.ButtonHeight(compact: true);
+        var resetLabel = bar is not null ? KilnText.T("hudbars.reset_bar") : KilnText.T("hudbars.reset_all");
+        var allLabel = KilnText.T("hudbars.reset_all");
+        var (rw, _) = k.ButtonSize(resetLabel, compact: true);
+        var (aw, _) = k.ButtonSize(allLabel, compact: true);
+        var resetBeside = bar is null || ButtonsFit(rw, aw, d.U(12), ix1 - ix0);
+        var apply = KilnText.T("hudbars.apply");
+        var discard = KilnText.T("hudbars.discard");
+        var (pw, _) = k.ButtonSize(apply);
+        var (dw2, _) = k.ButtonSize(discard);
+        var applyBeside = ButtonsFit(pw, dw2, d.U(14), ix1 - ix0);
         var row2 = foot - big;
-        var row1 = row2 - d.U(12) - small;
-        var bodyBottom = row1 - d.U(12);
+        var discardY = applyBeside ? row2 : row2 - d.U(10) - big;
+        var row1 = discardY - d.U(12) - small;
+        var topRow = resetBeside ? row1 : row1 - d.U(10) - small;
+        var bodyBottom = topRow - d.U(12);
         if (_status.Length > 0)
         {
             var tone = _statusTone == UiTone.Warn ? UiToken.Warn : UiToken.Info;
-            d.Paragraph(ix0, row1 - d.U(10) - d.Line(GameTextStyle.UiSecondary, 18) * 2, ix1 - ix0, _status, GameTextStyle.UiSecondary, 18, tone, maxLines: 2);
+            d.Paragraph(ix0, topRow - d.U(10) - d.Line(GameTextStyle.UiSecondary, 18) * 2, ix1 - ix0, _status, GameTextStyle.UiSecondary, 18, tone, maxLines: 2);
             bodyBottom -= d.Line(GameTextStyle.UiSecondary, 18) * 2 + d.U(8);
         }
 
         var body = k.BeginBody("kiln.hud.bars.body", ix0, ix1, y, bodyBottom);
         float end;
-        if (_pick is { } now) end = PickBody(d, body, bar, now.Slot, layout, canEdit);
+        if (_pick is { } now) end = PickBody(d, body, bar, now.Slot, layout, support, canEdit);
         else end = bar is { } b ? BarBody(d, body, b, layout, support, canEdit) : AllBody(d, body, layout, support, canEdit);
         k.EndBody(end);
 
-        // row 1: Reset (this bar, or the panel's two), Reset all bars
-        var resetLabel = bar is not null ? KilnText.T("hudbars.reset_bar") : KilnText.T("hudbars.reset_all");
-        var (rw, _) = k.ButtonSize(resetLabel, compact: true);
+        // row 1: Reset bar / Reset all bars (stacked when labels are too wide to share a row)
         var canReset = canEdit && (bar is { } rb ? support.Bars && BarsOps.IsEdited(layout, rb) : (support.Bars || support.Panel) && !layout.IsEmpty);
         if (k.ButtonAt(ix0, row1, resetLabel + "##kiln.hud.bars.reset", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !canReset }))
         {
@@ -169,29 +186,30 @@ internal sealed partial class PageHud
         }
         if (bar is not null)
         {
-            var all = KilnText.T("hudbars.reset_all");
-            var (aw, _) = k.ButtonSize(all, compact: true);
-            if (k.ButtonAt(Math.Min(ix0 + rw + d.U(12), ix1 - aw), row1, all + "##kiln.hud.bars.resetall", UiButtonKind.Secondary,
-                    new UiWidgetOptions { Compact = true, Disabled = !(canEdit && support.Bars && !layout.IsEmpty) }))
+            var ax = resetBeside ? ix0 + rw + d.U(12) : ix0;
+            var ay = resetBeside ? row1 : topRow;
+            if (k.ButtonAt(ax, ay, allLabel + "##kiln.hud.bars.resetall", UiButtonKind.Secondary,
+                    new UiWidgetOptions { Compact = true, Disabled = !(canEdit && (support.Bars || support.Panel) && !layout.IsEmpty) }))
             {
                 _pick = null;
                 ChangeBars(BarsOps.ResetAll);
             }
         }
         // row 2: Apply and Discard
-        var apply = KilnText.T("hudbars.apply");
-        var (pw, _) = k.ButtonSize(apply);
         var dirty = Bars.Dirty;
         if (k.ButtonAt(ix0, row2, apply + "##kiln.hud.bars.apply", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !dirty }))
         {
             _pick = null;
+            WithdrawConfirm();
             if (Bars.Apply()) UiGameLook.PlaySound(UiSound.Toggle);
             else Note(KilnText.T("hudpage.status.failed"), UiTone.Warn);
         }
-        if (k.ButtonAt(ix0 + pw + d.U(14), row2, KilnText.T("hudbars.discard") + "##kiln.hud.bars.discard", UiButtonKind.Secondary,
+        var dx2 = applyBeside ? ix0 + pw + d.U(14) : ix0;
+        if (k.ButtonAt(dx2, discardY, discard + "##kiln.hud.bars.discard", UiButtonKind.Secondary,
                 new UiWidgetOptions { Disabled = !dirty }))
         {
             _pick = null;
+            WithdrawConfirm();
             Bars.Discard();
         }
     }
@@ -207,7 +225,7 @@ internal sealed partial class PageHud
         float x0 = body.X0, x1 = body.X1, y = body.Top;
         var e = layout.Of(bar);
         var can = canEdit && support.Bars;
-        y = Unavailable(d, x0, x1, y, support);
+        y = Unavailable(d, x0, x1, y, support, showPanel: false);
 
         // the offset in whole UI units (the 1080 canvas the HUD parts use); Shift steps ten, Ctrl a hundred
         long dx = (long)MathF.Round(e.X), dy = (long)MathF.Round(e.Y);
@@ -234,13 +252,15 @@ internal sealed partial class PageHud
 
         // its place in the order, from the top: the words on the left, the two buttons on the right
         var place = layout.EffectiveOrder.PlaceOf(bar);
-        k.Text(x0, y + d.U(8), KilnText.T("hudbars.order") + ": " + KilnText.T("hudbars.order_value", ("place", (place + 1).ToString(System.Globalization.CultureInfo.CurrentCulture))),
-            GameTextStyle.UiSecondary, 19, UiToken.Sub);
         var up = KilnText.T("hudbars.order_up");
         var down = KilnText.T("hudbars.order_down");
         var (uw, _) = k.ButtonSize(up, compact: true);
         var (dw, _) = k.ButtonSize(down, compact: true);
-        if (k.ButtonAt(x1 - dw - d.U(10) - uw, y, up + "##kiln.hud.bars.up", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !can || place == 0 }))
+        var upX = x1 - dw - d.U(10) - uw;
+        var orderText = KilnText.T("hudbars.order") + ": " + KilnText.T("hudbars.order_value", ("place", (place + 1).ToString(System.Globalization.CultureInfo.CurrentCulture)));
+        k.Text(x0, y + d.U(8), d.Fit(orderText, GameTextStyle.UiSecondary, 19, Math.Max(0, upX - x0 - d.U(8))),
+            GameTextStyle.UiSecondary, 19, UiToken.Sub);
+        if (k.ButtonAt(upX, y, up + "##kiln.hud.bars.up", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !can || place == 0 }))
             ChangeBars(l => BarsOps.MoveInOrder(l, bar, -1));
         if (k.ButtonAt(x1 - dw, y, down + "##kiln.hud.bars.down", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !can || place == 2 }))
             ChangeBars(l => BarsOps.MoveInOrder(l, bar, 1));
@@ -259,7 +279,7 @@ internal sealed partial class PageHud
         var k = d.Kit;
         float x0 = body.X0, x1 = body.X1, y = body.Top;
         y += d.Paragraph(x0, y, x1 - x0, KilnText.T("hudbars.whose.all"), GameTextStyle.UiBody, 22, UiToken.Sub, maxLines: 3, lineGap: 1.3f) + d.U(8);
-        y = Unavailable(d, x0, x1, y, support);
+        y = Unavailable(d, x0, x1, y, support, showPanel: true);
         y = d.Divider(x0, x1, y, KilnText.T("hudbars.panel"));
         y = ColorRow(d, x0, x1, y, KilnText.T("hudbars.panel_title"), layout.Panel, AllKey, -1, canEdit && support.Panel);
         y += d.U(12);
@@ -275,12 +295,16 @@ internal sealed partial class PageHud
         return y;
     }
 
-    // Why the bars (or the panel) cannot be changed here, in the table's or Kiln's words: one line each.
-    private float Unavailable(SystemDraw d, float x0, float x1, float y, BarEditsSupport support)
+    // Why the bars (or the panel) cannot be changed here, in the table's or Kiln's words: one paragraph per distinct reason.
+    private float Unavailable(SystemDraw d, float x0, float x1, float y, BarEditsSupport support, bool showPanel)
     {
+        var shownBars = false;
         if (!support.Bars && support.BarsWhy.Length > 0)
+        {
+            shownBars = true;
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T("hudbars.unavailable", ("why", support.BarsWhy)), GameTextStyle.UiSecondary, 18, UiToken.Warn, maxLines: 4, lineGap: 1.2f) + d.U(10);
-        else if (!support.Panel && support.PanelWhy.Length > 0)
+        }
+        if (showPanel && !support.Panel && support.PanelWhy.Length > 0 && (!shownBars || support.PanelWhy != support.BarsWhy))
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T("hudbars.unavailable_panel", ("why", support.PanelWhy)), GameTextStyle.UiSecondary, 18, UiToken.Warn, maxLines: 4, lineGap: 1.2f) + d.U(10);
         return y;
     }
@@ -314,13 +338,15 @@ internal sealed partial class PageHud
 
     // The picker for one colour: Game default and Done, then the saturation / value square with its hue bar and the swatches
     // (UiDraw.ColorPicker). A colour set keeps the alpha it had (none: the game's).
-    private float PickBody(SystemDraw d, UiBody body, HudBar? bar, int slot, BarsLayout layout, bool canEdit)
+    private float PickBody(SystemDraw d, UiBody body, HudBar? bar, int slot, BarsLayout layout, BarEditsSupport support, bool canEdit)
     {
         var ui = d.Ui;
         var k = d.Kit;
         float x0 = body.X0, x1 = body.X1, y = body.Top;
         var current = slot < 0 ? layout.Panel : layout.Of(bar ?? HudBar.Health).Color((BarColorSlot)slot);
-        var can = canEdit;
+        var supported = slot < 0 ? support.Panel : support.Bars;
+        var can = canEdit && supported;
+        if (!supported) y = Unavailable(d, x0, x1, y, support, showPanel: slot < 0);
         // the game's own: clears the field (Kiln does not read the game's colour, so the chip cannot show it)
         var def = KilnText.T("hudbars.game_default");
         var (dw, _) = k.ButtonSize(def, compact: true);

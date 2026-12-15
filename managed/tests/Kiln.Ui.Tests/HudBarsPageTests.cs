@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The HUD page's player bars, without a game: the rows of the list and the page's rules (PageHudModel) with the bar editor's draft.
+using Kiln.FakeUi;
 using Xunit;
 
 #pragma warning disable KILNX033 // the redesign's experimental surface
@@ -78,5 +79,71 @@ public sealed class BarsPageRulesTests
         Assert.False(PageHud.IsBarKey(PageHud.BarCaptionKey));
         Assert.False(PageHud.IsBarKey("@kiln/game-vitals"));
         Assert.False(PageHud.IsBarKey(null));
+    }
+
+    [Fact]
+    public void StepperTipsExplainPauseMenuAndWrapAcrossLines()
+    {
+        var hint = KilnText.T("widgets.stepper.hint");
+        foreach (var key in new[] { "hudbars.right_tip", "hudbars.down_tip" })
+        {
+            var tip = KilnText.T(key);
+            Assert.Contains("pause menu", tip, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("closes", tip, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains('\n', tip);
+            var combined = $"{tip} ({hint})";
+            // InfoTip does not auto-wrap: each explicit line stays compact enough to fit even at 150% UI scale
+            foreach (var line in combined.Split('\n'))
+                Assert.True(line.Length <= 100, $"{key} line too wide ({line.Length} chars): {line}");
+        }
+    }
+}
+
+[Collection(UiSerial.Name)]
+public sealed class BarsPageLifecycleTests : IDisposable
+{
+    private readonly IBarsBackend _backend = PageHud.BarsBackend;
+    private readonly Func<IHudLease?> _begin = PageHud.BeginLease;
+
+    public BarsPageLifecycleTests() => ConfirmPanel.ResetForTests();
+
+    public void Dispose()
+    {
+        PageHud.BarsBackend = _backend;
+        PageHud.BeginLease = _begin;
+        ConfirmPanel.ResetForTests();
+    }
+
+    private sealed class MemBackend : IBarsBackend
+    {
+        public BarsLayout Saved = BarsLayout.None;
+        public BarsLayout? Previewed;
+        public BarsLayout ReadSaved() => Saved;
+        public void WriteSaved(BarsLayout layout) => Saved = layout;
+        public void Preview(BarsLayout? layout) => Previewed = layout;
+        public BarEditsSupport Support() => new(true, true, "", "");
+    }
+
+    [Fact]
+    public void LeavingTheHudPageWithdrawsItsDiscardConfirmationAndDropsTheDraft()
+    {
+        var backend = new MemBackend();
+        var lease = new Kiln.HudArrangeTests.FakeLease();
+        PageHud.BarsBackend = backend;
+        PageHud.BeginLease = () => lease;
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+
+        var page = new PageHud();
+        Assert.Equal(HudEditResult.Done, page.BarsEditor.Edit(l => BarsOps.Move(l, HudBar.Health, 15, 0)));
+        var req = page.AskDiscardBars();
+        Assert.NotNull(req);
+        Assert.False(req.Done);
+        Assert.Same(req, ConfirmPanel.Current);
+
+        page.Hidden();
+        Assert.True(req.Done);
+        Assert.False(page.BarsEditor.Dirty);
+        Assert.True(lease.Cancelled);
+        Assert.Null(backend.Previewed);
     }
 }

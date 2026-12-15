@@ -5,6 +5,8 @@
 // way while it holds the arrangement lease (Preview). Everything that touches the table is behind IBarEditsNative; the rules that
 // decide what the page may offer (BarEditsSupport) and what is pushed when (the tick) are plain code the tests run with a fake.
 // docs/kiln/services/player-bars.md "set_bar_edits"; docs/kiln/ui.md "The player's own bars in the HUD editor".
+using System.Runtime.Loader;
+
 namespace Kiln;
 
 /// <summary>What the native table says about the bar edits.</summary>
@@ -76,7 +78,8 @@ internal static class BarEditsRule
         if (installed && status is { } s)
         {
             // what the hooks say now: a kind that went in not working (a build the table could not install it on, a fault)
-            var said = s.Reason.Length > 0 ? s.Reason : KilnText.T("hudbars.why.off");
+            var detail = s.Reason.Length > 0 && !s.Reason.Equals("ready", StringComparison.OrdinalIgnoreCase) ? s.Reason : "";
+            var said = detail.Length > 0 ? detail : KilnText.T("hudbars.why.off");
             if (bars.Length == 0 && (s.Edits & EditsBars) == 0) bars = said;
             if (panel.Length == 0 && (s.Edits & EditsPanel) == 0) panel = said;
         }
@@ -99,14 +102,16 @@ internal static unsafe class PlayerBarEdits
     /// <summary>The clock of the status cache, in milliseconds (tests give their own).</summary>
     internal static Func<long> Clock = static () => Environment.TickCount64;
 
-    private static BarsLayout? _preview;          // the editor's unsaved layout while it holds the lease (any thread)
-    private static BarsLayout _pushed = BarsLayout.None;  // what the table has of Kiln's (tick thread)
-    private static bool _installed;               // a non-empty set went in: the table's status is meaningful
-    private static string? _refusal;              // the table refused to install the edits on this game build
+    private sealed record CachedStatus(BarEditsStatus? Status, long At);
+
+    private static BarsLayout? _preview;                   // the editor's unsaved layout while it holds the lease (any thread)
+    private static volatile BarsLayout _pushed = BarsLayout.None;  // what the table has of Kiln's (written on tick thread)
+    private static volatile bool _installed;               // a non-empty set went in: the table's status is meaningful
+    private static volatile string? _refusal;              // the table refused to install the edits on this game build
     private static bool _worldWas;
-    private static BarEditsStatus? _status;
-    private static long _statusAt;
-    private static bool _started;
+    private static volatile CachedStatus? _cachedStatus;   // published whole across UI tick and render threads (never tears)
+    private static int _started;
+    private static int _unloadHooked;
     private static long _pushes;
 
     /// <summary>Calls made to the table (tests: nothing is called for a player with no bars).</summary>
@@ -119,8 +124,7 @@ internal static unsafe class PlayerBarEdits
     /// change of profile later. The tick does no more than compare two references while nothing changes.</summary>
     internal static void Startup()
     {
-        if (_started) return;
-        _started = true;
+        if (Interlocked.Exchange(ref _started, 1) != 0) return;
         SubscribeTick();
     }
 
@@ -144,8 +148,9 @@ internal static unsafe class PlayerBarEdits
         var started = world && !_worldWas;
         _worldWas = world;
         var want = Desired;
-        if (want == _pushed && !(started && !want.IsEmpty)) return;
-        if (want.IsEmpty && _pushed.IsEmpty) return;
+        var pushed = _pushed;
+        if (want == pushed && !(started && !want.IsEmpty)) return;
+        if (want.IsEmpty && pushed.IsEmpty) return;
         Push(want);
     }
 
@@ -160,17 +165,49 @@ internal static unsafe class PlayerBarEdits
         var rc = Native.Set(plan.Edits, plan.Layout);
         Interlocked.Increment(ref _pushes);
         _pushed = layout;  // asked once: a refusal is not asked again until the layout changes
-        _status = null;  // read again at the next look
+        _cachedStatus = null;  // read again at the next look
         if (rc == 0)
         {
-            _refusal = null;
-            if (!plan.IsEmpty) _installed = true;
+            // clearing an empty set always returns OK in kiln-core even when install failed: only a non-empty push proves it works
+            if (!plan.IsEmpty)
+            {
+                _refusal = null;
+                _installed = true;
+                HookUnload();
+            }
             return;
         }
         // UNAVAILABLE: not installable on this build; anything else (too many owners) is the table's word as well
-        var why = Native.Status() is { Reason.Length: > 0 } s ? s.Reason : KilnText.T("hudbars.why.refused", ("code", rc.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var why = Native.Status() is { Reason.Length: > 0 } s && !s.Reason.Equals("ready", StringComparison.OrdinalIgnoreCase)
+            ? s.Reason
+            : KilnText.T("hudbars.why.refused", ("code", rc.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         _refusal = why;
         UiEngine.Log(LogLevel.Warn, "the player's bar layout was refused by kiln-core: " + why);
+    }
+
+    // Kiln's owner-0 set belongs to this managed life: clear it when Kiln.Ui unloads while the game stays running.
+    private static void HookUnload()
+    {
+        if (Interlocked.Exchange(ref _unloadHooked, 1) != 0) return;
+        try
+        {
+            var context = AssemblyLoadContext.GetLoadContext(typeof(PlayerBarEdits).Assembly);
+            if (context != null) context.Unloading += static _ => Shutdown();
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException) { }
+    }
+
+    /// <summary>Kiln.Ui stops: drops owner 0's set in kiln-core if this session ever pushed one.</summary>
+    internal static void Shutdown()
+    {
+        if (!_installed && _pushed.IsEmpty) return;
+        Volatile.Write(ref _preview, null);
+        _pushed = BarsLayout.None;
+        if (Native.HasCall)
+        {
+            Native.Set([], null);
+            Interlocked.Increment(ref _pushes);
+        }
     }
 
     /// <summary>What the page may offer now. Reads the table's status at most once a second, and only after an edit went in (looking
@@ -178,22 +215,24 @@ internal static unsafe class PlayerBarEdits
     internal static BarEditsSupport Support()
     {
         var has = Native.HasCall;
+        var installed = _installed;
         BarEditsStatus? status = null;
-        if (has && _installed)
+        if (has && installed)
         {
             var now = Clock();
-            if (now - _statusAt >= 1000 || _status is null)
+            var cached = _cachedStatus;
+            if (cached is null || now - cached.At >= 1000)
             {
-                _status = Native.Status();
-                _statusAt = now;
+                cached = new CachedStatus(Native.Status(), now);
+                _cachedStatus = cached;
             }
-            status = _status;
+            status = cached.Status;
         }
         // the sentences are built only for a row that is off (the page asks every frame)
         var bars = Capabilities.Is(BarEditsRule.BarsRow);
         var panel = Capabilities.Is(BarEditsRule.PanelRow);
         return BarEditsRule.Assess(has, bars, bars ? "" : Capabilities.Why(BarEditsRule.BarsRow), panel,
-            panel ? "" : Capabilities.Why(BarEditsRule.PanelRow), _installed, status, _refusal);
+            panel ? "" : Capabilities.Why(BarEditsRule.PanelRow), installed, status, _refusal);
     }
 
     internal static void ResetForTests()
@@ -203,9 +242,8 @@ internal static unsafe class PlayerBarEdits
         _installed = false;
         _refusal = null;
         _worldWas = false;
-        _status = null;
-        _statusAt = 0;
-        _started = false;
+        _cachedStatus = null;
+        Volatile.Write(ref _started, 0);
         _pushes = 0;
         Native = new LiveNative();
         SubscribeTick = static () => Ui.Screens.EnsureTickInternal();
@@ -242,7 +280,9 @@ internal static unsafe class PlayerBarEdits
             var t = PlayerBarsNative.T;
             if (t == null) return null;
             var st = new PlayerBarsNative.NativeStatus { Size = (uint)sizeof(PlayerBarsNative.NativeStatus) };
-            if (t->Prepare(&st) != PlayerBarsNative.Ok) return null;
+            // Prepare fills status->reason on UNAVAILABLE too (kiln_ui_playerbars.h)
+            var rc = t->Prepare(&st);
+            if (rc != PlayerBarsNative.Ok && rc != PlayerBarsNative.Unavailable) return null;
             return new BarEditsStatus(st.Edits, PlayerBarsNative.ReadReason(&st));
         }
     }

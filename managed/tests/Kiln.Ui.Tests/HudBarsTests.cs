@@ -86,6 +86,26 @@ public sealed class BarsLayoutTests
         Assert.True(Read("null").IsEmpty);
     }
 
+    [Fact]
+    public void AnInvalidUnicodeEscapeInOneBarsFieldDropsOnlyThatFieldAndKeepsSubsequentFields()
+    {
+        var l = Read("""{"panel":"\uD800","order":["mana","\uD800","health"],"health":{"dx":14},"statusUp":true}""");
+        Assert.Null(l.Panel);
+        Assert.Null(l.Order);
+        Assert.Equal(new BarEdit(Dx: 14), l.Health);
+        Assert.True(l.StatusUp);
+    }
+
+    [Fact]
+    public void NegativeZeroOffsetsNormalizeToPositiveZero()
+    {
+        var fromJson = Read("""{"health":{"dx":-0.0,"dy":5}}""");
+        Assert.False(float.IsNegative(fromJson.Health.Dx!.Value));
+        var fromOps = BarsOps.Move(BarsLayout.None, HudBar.Health, -0.1f, 5);
+        Assert.False(float.IsNegative(fromOps.Health.Dx!.Value));
+        Assert.DoesNotContain("-0", Write(fromOps));
+    }
+
     [Theory]
     [InlineData("#ff8000", 0xFF800000u)]
     [InlineData("#FF8000", 0xFF800000u)]
@@ -427,5 +447,13 @@ public sealed class BarsFileTests : IDisposable
         HudLayouts.Flush();
         using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
         Assert.Equal(["version", "mods", "bars"], doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
+    }
+
+    [Fact]
+    public void WriteBarsRejectsNonFiniteOutOfRangeOrNonPermutationLayouts()
+    {
+        Assert.Throws<ArgumentException>(() => HudLayouts.WriteBars(BarsLayout.None with { Health = new BarEdit(Dx: float.NaN) }));
+        Assert.Throws<ArgumentException>(() => HudLayouts.WriteBars(BarsLayout.None with { Health = new BarEdit(Dy: BarsOps.MoveMax + 1) }));
+        Assert.Throws<ArgumentException>(() => HudLayouts.WriteBars(BarsLayout.None with { Order = new BarOrder(HudBar.Health, HudBar.Health, HudBar.Mana) }));
     }
 }

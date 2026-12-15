@@ -140,6 +140,7 @@ internal static class HudLayouts
     public static void WriteBars(BarsLayout bars)
     {
         ArgumentNullException.ThrowIfNull(bars);
+        if (!BarsOps.IsValid(bars)) throw new ArgumentException("Invalid player bars layout.", nameof(bars));
         lock (Gate)
         {
             if (_profile is not { } p || p.Directory != KilnPaths.Config || p.Bars == bars) return;

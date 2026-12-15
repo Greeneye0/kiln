@@ -51,11 +51,18 @@ internal sealed class HudBarsEditor(IBarsBackend backend, Func<IHudLease?> begin
     /// <summary>The draft differs from the saved layout: an Apply would write something, and leaving asks first.</summary>
     public bool Dirty => _draft is not null && _draft != Saved;
 
-    /// <summary>The editor holds the arrangement lease (it has a draft that differs).</summary>
-    public bool HoldsLease => _lease is not null;
+    /// <summary>The editor holds an active arrangement lease (it has a draft that differs).</summary>
+    public bool HoldsLease => _lease is { IsActive: true };
 
     /// <summary>What the page may offer (the table's call, the capability rows, what the hooks say).</summary>
     public BarEditsSupport Support => backend.Support();
+
+    /// <summary>Drops a stale draft or preview when the lease was taken away or the saved layout now matches the draft.</summary>
+    public void Sync()
+    {
+        if (_draft is null && _lease is null) return;
+        if (_lease is not { IsActive: true } || _draft == Saved) Release(apply: false);
+    }
 
     /// <summary>Makes the edit <paramref name="change"/> of the layout, as a draft: takes the lease on the first change, shows the
     /// result as Kiln's own bars at once. <see cref="HudEditResult.Busy"/> when another HUD editor holds the lease (nothing changes);
@@ -63,9 +70,9 @@ internal sealed class HudBarsEditor(IBarsBackend backend, Func<IHudLease?> begin
     public HudEditResult Edit(Func<BarsLayout, BarsLayout> change)
     {
         ArgumentNullException.ThrowIfNull(change);
+        Sync();
         var next = change(Layout);
         if (next == Layout) return HudEditResult.Done;
-        if (_lease is { IsActive: false }) _lease = null;  // taken away: a new one, or Busy
         if (_lease is null)
         {
             _lease = beginLease();

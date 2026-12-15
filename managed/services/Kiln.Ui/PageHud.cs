@@ -86,6 +86,7 @@ internal sealed partial class PageHud : IKilnPage
             return;
         }
         var d = _d.Begin(ui, ctx);
+        _bars?.Sync();
         var data = Read();
         data = data with { Inputs = data.Inputs with { BarsDraft = Bars.Dirty } };
         var avail = PageHudModel.Assess(data.Inputs);
@@ -139,6 +140,7 @@ internal sealed partial class PageHud : IKilnPage
     {
         _status = "";
         _pick = null;
+        WithdrawConfirm();
         _bars?.Discard();
     }
 
@@ -207,8 +209,8 @@ internal sealed partial class PageHud : IKilnPage
             if (ui.BeginChild("##kiln.hud.rows", area.Width, area.Height, UiChildFlags.NavFlattened,
                     UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
             {
-                if (flat.Count == 0 && avail.CanEdit) d.Kit.EmptyState(new UiRect(area.X, area.Y, area.Width, area.Height), KilnText.T("hudpage.empty"), KilnText.T("hudpage.empty_text"));
-                else Rows(d, ctx, groups, flat);
+                // the list always includes the Player bars group even when no game parts or mod panels are registered
+                Rows(d, ctx, groups, flat);
             }
             ui.EndChild();
             d.Kit.BookFoot(new UiRect(r.X + d.U(30), r.Bottom - d.U(FootH), r.Width - d.U(60), d.U(FootH)), null);

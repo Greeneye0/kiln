@@ -1274,8 +1274,6 @@
       "key": "press {key}",
       "unbound": "bind Arrange the HUD on the Keys page and press its key"
     },
-    "empty": "Nothing to arrange yet",
-    "empty_text": "The game's HUD parts show up here once the game has drawn them, and mods' panels when they register.",
     "info": {
       "caption": "Selected",
       "state": "State"
@@ -1342,8 +1340,8 @@
     },
     "right": "Right",
     "down": "Down",
-    "right_tip": "How far to move it right (negative: left). The pause menu hides the HUD: the bar is seen moved when the menu closes.",
-    "down_tip": "How far to move it down (negative: up). The pause menu hides the HUD: the bar is seen moved when the menu closes.",
+    "right_tip": "Move right (negative: left). The pause menu hides the HUD;\nchanges show once it closes.",
+    "down_tip": "Move down (negative: up). The pause menu hides the HUD;\nchanges show once it closes.",
     "hide": "Hidden in play",
     "order": "From the top",
     "order_value": "{place} of 3",
