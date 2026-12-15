@@ -70,7 +70,7 @@ public readonly struct LibraryChange<T>
 
 /// <summary>A world token belongs to one owner and one live role. Ask for a fresh one at the start of each action.</summary>
 [Experimental("KILNX036")]
-public readonly struct LibraryWorld
+public readonly struct LibraryWorld : IEquatable<LibraryWorld>
 {
     internal LibraryWorld(LibraryStatus status, object? stamp = null, long epoch = 0, LibraryRole role = LibraryRole.None)
     {
@@ -83,6 +83,15 @@ public readonly struct LibraryWorld
     internal long Epoch { get; }
     public LibraryRole Role { get; }
     public LibraryStatus Status { get; }
+
+    /// <summary>Compares the issuing owner, epoch, role and status. Equal tokens can both be expired.</summary>
+    public bool Equals(LibraryWorld other) => ReferenceEquals(Stamp, other.Stamp) && Epoch == other.Epoch &&
+        Role == other.Role && Status == other.Status;
+    public override bool Equals(object? obj) => obj is LibraryWorld other && Equals(other);
+    public override int GetHashCode() => HashCode.Combine(
+        Stamp is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Stamp), Epoch, Role, Status);
+    public static bool operator ==(LibraryWorld left, LibraryWorld right) => left.Equals(right);
+    public static bool operator !=(LibraryWorld left, LibraryWorld right) => !left.Equals(right);
 }
 
 /// <summary>A call bound to this consumer and this provider generation. No automatic retries or rebinding.</summary>
