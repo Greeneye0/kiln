@@ -94,6 +94,10 @@ internal sealed record CatalogMod
     /// by hand (tests, the preview), which the pages draw with <see cref="ModIcons.Default"/>.</summary>
     public ModIcon? Icon { get; init; }
 
+    /// <summary>When the launcher imported this version of the mod (<see cref="ModImported"/>), read with the icon; null when
+    /// that is not known (a mod put in its folder by hand).</summary>
+    public DateTimeOffset? Imported { get; init; }
+
     /// <summary>Kiln mods: the notes its manifest carries per version, newest first (<see cref="ModInfo.Changelog"/>); empty for the
     /// rest. The detail's WHAT'S NEW section lists them.</summary>
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
@@ -157,6 +161,9 @@ internal sealed record CatalogSources
     public int Pid { get; init; } = Environment.ProcessId;
     public DateTime ProcessStartUtc { get; init; } = DateTime.MinValue;
     public string Side { get; init; } = "";
+    /// <summary>The active profile's config folder (the launcher's Library is beside its profiles: <see cref="ModImported"/>),
+    /// or null.</summary>
+    public string? ConfigDir { get; init; }
     // which branch the ShroudForge group takes this start, decided once per read
     /// <summary>Set by <see cref="ModCatalog.Read"/> (SfiCatalog.Decide) before any ShroudForge path; null until then.</summary>
     public SfiBranch? Sfi { get; init; }
@@ -897,7 +904,7 @@ internal static class ModCatalog
         }
         UniqueKeys(all);
         for (var i = 0; i < all.Count; i++)
-            all[i] = all[i] with { Icon = IconOf(all[i]) };
+            all[i] = all[i] with { Icon = IconOf(all[i]), Imported = ModImported.Of(all[i].Folder, src.ConfigDir) };
         string? profileLine = profile.Mode switch
         {
             "no-mods" => KilnText.T("catalog.profile.no_mods"),
@@ -2313,6 +2320,7 @@ internal static class ModCatalog
             KilnRoot = KilnPaths.Root,
             ProcessStartUtc = _processStart,
             Side = Mods.Side == ModSide.Client ? "client" : "server",
+            ConfigDir = KilnPaths.Config,
             KilnMods = () => Kiln.Mods.All.Select(m => new KilnModInput(m.Id, m.Name, m.Version, m.Directory, m.Side, m.State, m.Error,
                 m.Dependencies, m.LoadIndex) { Changelog = m.Info?.Changelog ?? [] }).ToArray(),
         };

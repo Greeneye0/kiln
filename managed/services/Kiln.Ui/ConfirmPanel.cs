@@ -16,7 +16,7 @@
 //   shell's Back, never inside the page's Draw); null when no Kiln surface is open (then nothing is asked and answered is
 //   never called). Kiln's own question is shown before the mods' waiting ones (the player's own click). The returned
 //   request's Withdraw() takes the question away without an answer (the page that asked went away).
-//   Ready-made questions (Kiln's own words, localized): ConfirmQuestion.ResetSettings(ownerName),
+//   Ready-made questions (Kiln's own words, localized): ConfirmQuestion.ResetSettings(ownerName, hidden = 0),
 //   ConfirmQuestion.DisableMod(modName), ConfirmQuestion.RemoveMod(modName); or new ConfirmQuestion(title, body, safe, act, tone).
 //   Example (Settings "Reset to defaults"):
 //     if (ui.ActionButton(KilnText.T(...), UiButtonKind.Secondary))
@@ -50,9 +50,11 @@ internal enum ConfirmTone
 internal sealed record ConfirmQuestion(string Title, string Body, string Safe, string Act, ConfirmTone Tone = ConfirmTone.Destructive,
     string? Kicker = null)
 {
-    /// <summary>Settings' "Reset to defaults" for an owner (plate 11's words).</summary>
-    public static ConfirmQuestion ResetSettings(string ownerName) => new(
-        KilnText.T("shell.confirm.reset.title", ("owner", ownerName)), KilnText.T("shell.confirm.reset.body", ("owner", ownerName)),
+    /// <summary>Settings' "Reset to defaults" for an owner (plate 11's words). <paramref name="hidden"/>: how many of the settings
+    /// it changes the form's search hides, which the question then says.</summary>
+    public static ConfirmQuestion ResetSettings(string ownerName, int hidden = 0) => new(
+        KilnText.T("shell.confirm.reset.title", ("owner", ownerName)),
+        KilnText.T("shell.confirm.reset.body", ("owner", ownerName)) + (hidden > 0 ? " " + KilnText.Plural("shell.confirm.reset.hidden", hidden) : ""),
         KilnText.T("shell.confirm.reset.safe"), KilnText.T("shell.confirm.reset.act"));
 
     /// <summary>Mods: turning a mod off.</summary>

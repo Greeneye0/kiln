@@ -124,7 +124,8 @@ internal sealed class SettingsInspector
         float y;
         if (f is null)
         {
-            y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, top + 150 * s, w, s);
+            // no setting to explain: the owner has none, or the form's search hides them all (kiln#301)
+            y = SettingsDraw.Paragraph(ui, t, KilnText.T(owner.Fields.Count > 0 ? "settingspage.inspector.no_match" : "settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, top + 150 * s, w, s);
             End(ui, x0, y, s);
             return;
         }

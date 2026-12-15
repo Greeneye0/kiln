@@ -243,6 +243,69 @@ public sealed class LibraryTests
         Assert.Equal("flame-altars", lib.Selected!.Mod.Id);
     }
 
+    /// <summary>The Sort selector orders the list by the names it shows or by author (then name; mods without a known
+    /// author last in both directions). It keeps the filters and the selected mod, and Load order is the catalog's order
+    /// again.</summary>
+    [Fact]
+    public void TheSortOrdersTheListAndKeepsTheFiltersAndTheSelectedMod()
+    {
+        CatalogMod pins = Fixture.Mod("kiln", "pins", "map pins", load: 0), altars = Fixture.Mod("kiln", "altars", "Altars", load: 1),
+            zeal = Fixture.Mod("kiln", "zeal", "Zeal", load: 2), satchel = Fixture.Mod("shroudforge", "satchel", "Satchel"),
+            orchard = Fixture.Mod("xhl", "orchard", "Orchard");
+        var facts = new FakeFacts();
+        facts.Abouts["pins"] = new ModAbout("Wren", "");
+        facts.Abouts["zeal"] = new ModAbout("iona vale", "");
+        facts.Abouts["satchel"] = new ModAbout("Iona Vale", "");
+        facts.Abouts["altars"] = new ModAbout("Fern", "");
+        var snap = Fixture.Snap(pins, altars, zeal, satchel, orchard);
+        var lib = new ModsLibrary();
+        lib.Update(snap, facts);
+        string[] Ids() => [.. lib.Rows.Select(r => r.Mod.Id)];
+        string[] catalog = Ids();
+        Assert.Equal(ModsSort.LoadOrder, lib.Sort);
+        lib.SelectIndex(Array.IndexOf(catalog, "zeal"));
+        lib.TakeReveal();
+        lib.TakeTop();
+
+        Assert.True(lib.SetSort(ModsSort.NameAz));
+        Assert.False(lib.SetSort(ModsSort.NameAz));  // the same order: nothing to rebuild
+        Assert.True(lib.Update(snap, facts));
+        Assert.Equal(["altars", "pins", "orchard", "satchel", "zeal"], Ids());  // "map pins": no regard to case
+        Assert.Equal("zeal", lib.Selected?.Mod.Id);  // the selected mod stays, and is brought into view where it went
+        Assert.True(lib.TakeReveal());
+        Assert.False(lib.TakeTop());
+
+        lib.SetSort(ModsSort.NameZa);
+        lib.Update(snap, facts);
+        Assert.Equal(["zeal", "satchel", "orchard", "pins", "altars"], Ids());
+
+        lib.SetSort(ModsSort.AuthorAz);
+        lib.Update(snap, facts);
+        Assert.Equal(["altars", "satchel", "zeal", "pins", "orchard"], Ids());  // Fern; Iona Vale twice, by name; Wren; none
+        lib.SetSort(ModsSort.AuthorZa);
+        lib.Update(snap, facts);
+        Assert.Equal(["pins", "satchel", "zeal", "altars", "orchard"], Ids());  // the mod without an author still last
+
+        // a filter keeps the order, and the order keeps the filter
+        lib.SetFilters("", ModsEngine.Kiln, ModsStateTab.All);
+        lib.Update(snap, facts);
+        Assert.Equal(["pins", "zeal", "altars"], Ids());
+        lib.SetSort(ModsSort.NameAz);
+        lib.Update(snap, facts);
+        Assert.Equal(["altars", "pins", "zeal"], Ids());
+        Assert.Equal(ModsEngine.Kiln, lib.Engine);
+        lib.ClearFilters();
+        lib.Update(snap, facts);
+        Assert.Equal(ModsSort.NameAz, lib.Sort);
+
+        lib.SetSort(ModsSort.LoadOrder);
+        lib.Update(snap, facts);
+        Assert.Equal(catalog, Ids());
+        Assert.False(lib.SetSort((ModsSort)99));
+        // the load position a detail names is the catalog's, whatever the list's order
+        Assert.Equal(2, lib.Rows.First(r => r.Mod.Id == "zeal").Mod.LoadIndex);
+    }
+
     [Fact]
     public void AFilterChangeStartsAtTheFirstMatch()
     {
@@ -628,6 +691,43 @@ public sealed class DetailTests
         Assert.Equal([e2], d.MoreEntries);
         Assert.True(d.InstallationAction);
         Assert.True(d.Settings);
+    }
+
+    /// <summary>A manifest's "url" is the mod's own page in its detail: an https link only, named "View on Nexus Mods"
+    /// for Nexus and by its host for any other site; the byline stays, and a mod without one has no line.</summary>
+    [Fact]
+    public void AManifestsUrlIsTheModsPageInItsDetail()
+    {
+        var nexus = ModAboutCache.Parse(Encoding.UTF8.GetBytes(
+            """{"authors": ["GreeneyeDS"], "url": "https://www.nexusmods.com/enshrouded/mods/220"}"""));
+        Assert.Equal("https://www.nexusmods.com/enshrouded/mods/220", nexus.Url);
+        var m = Fixture.Mod("kiln", "worst-map", "The Worst Map Mod", version: "1.3.73");
+        var d = For(m, nexus);
+        Assert.Equal("By GreeneyeDS   ·   Version 1.3.73", d.Byline);
+        Assert.Equal(("https://www.nexusmods.com/enshrouded/mods/220", "View on Nexus Mods"), (d.Homepage, d.HomepageLabel));
+        Assert.Equal("Open github.com", For(m, new ModAbout("", "", "https://github.com/someone/a-mod")).HomepageLabel);
+        Assert.Equal("Open notnexusmods.com", ModHomepage.Words("https://notnexusmods.com/enshrouded/mods/220"));
+
+        // a link alone is something to show; nothing else of the manifest is needed
+        Assert.Equal(new ModAbout("", "", "https://example.org/mod"), ModAboutCache.Parse(Encoding.UTF8.GetBytes("""{"url": " https://example.org/mod "}""")));
+        // not https, not absolute, a user name, a space, a control character, too long, not a string: no link
+        foreach (var bad in new[]
+        {
+            "\"http://example.org/mod\"", "\"file:///C:/Windows/notepad.exe\"", "\"javascript:alert(1)\"", "\"www.nexusmods.com/enshrouded/mods/220\"",
+            "\"https://user:pw@example.org/\"", "\"https://example.org/a b\"", "\"https://example.org/a\u0007\"", "\"https://example.org/a\u202Eb\"",
+            "\"https://example.org\\a\"", "\"https://example.org/" + new string('a', UrlRules.MaxLength) + "\"", "42", "\"\"",
+        })
+            Assert.Equal("", ModAboutCache.Parse(Encoding.UTF8.GetBytes("{\"author\": \"A\", \"url\": " + bad + "}")).Url);
+
+        var none = For(m, new ModAbout("GreeneyeDS", ""));
+        Assert.Null(none.Homepage);
+        Assert.Equal("", none.HomepageLabel);
+
+        var opened = new List<string>();
+        var page = new PageMods { OpenUrl = url => { opened.Add(url); return true; } };
+        Assert.True(page.OpenHomepage(d));
+        Assert.False(page.OpenHomepage(none));
+        Assert.Equal(["https://www.nexusmods.com/enshrouded/mods/220"], opened);
     }
 
     [Fact]

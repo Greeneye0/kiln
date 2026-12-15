@@ -129,6 +129,18 @@
   "shell": {
     "sections": {
       "commands": "명령어"
+    },
+    "confirm": {
+      "kicker": "변경 확인",
+      "reset": {
+        "title": "{owner} 설정을 재설정할까요?",
+        "body": "{owner}의 편집 가능한 설정을 기본값으로 되돌릴까요? 이 변경은 실행 취소할 수 있습니다.",
+        "hidden": {
+          "other": "검색으로 숨겨진 설정 {count}개도 함께 재설정됩니다."
+        },
+        "safe": "설정 유지",
+        "act": "기본값으로 재설정"
+      }
     }
   },
   "mods": {
@@ -191,7 +203,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "로드 순서",
+      "name_az": "이름 A-Z",
+      "name_za": "이름 Z-A",
+      "author_az": "제작자 A-Z",
+      "author_za": "제작자 Z-A",
+      "added_new": "최근 추가순",
+      "added_old": "오래된 추가순"
+    },
     "detail": {
+      "homepage_nexus": "Nexus Mods에서 보기",
+      "homepage": "{host} 열기",
       "whatsnew": "새 소식",
       "whatsnew_all": "모든 버전 표시 ({count})",
       "whatsnew_less": "최신 버전만 표시",
@@ -199,6 +222,7 @@
       "copy_path": "경로 복사",
       "path_copied": "복사함",
       "path_not_copied": "복사하지 못함",
+      "raw_added": "추가한 날짜",
       "metadata_failed": "{file} 파일을 읽을 수 없습니다 ({reason}).",
       "metadata_failed_kept": "{file} 파일을 새로 고칠 수 없습니다 ({reason}). 마지막으로 읽은 세부 정보를 표시합니다.",
       "metadata_reason_invalid": "잘못된 JSON",
@@ -1510,6 +1534,28 @@
       "off": "비행 꺼짐: 점프는 다시 점프입니다.",
       "no_flight": "여기서는 캐릭터 비행이 켜져 있지 않습니다.",
       "jump_here": "여기서는 캐릭터 비행이 점프로 이륙합니다: 서버의 Kiln이 오래되었거나 규칙이 점프를 요구합니다."
+    }
+  },
+  "settingspage": {
+    "search": "Kiln, 모드 또는 설정 검색",
+    "found": "설정: {settings}",
+    "form_search": "이 설정에서 검색",
+    "form_none": "여기에는 \"{term}\"와 일치하는 설정이 없습니다. 검색을 지우면 모두 표시됩니다.",
+    "empty": {
+      "title": "일치하는 설정 없음",
+      "hint": "다른 모드 이름이나 설정 이름을 입력해 보세요.",
+      "clear": "검색 지우기"
+    },
+    "reset": {
+      "button": "기본값으로 재설정",
+      "ask": {
+        "other": "설정 {count}개를 기본값으로 되돌릴까요?"
+      },
+      "keep": "설정 유지",
+      "confirm": "재설정"
+    },
+    "inspector": {
+      "no_match": "검색과 일치하는 설정이 없습니다."
     }
   }
 }

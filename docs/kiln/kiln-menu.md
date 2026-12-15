@@ -56,11 +56,22 @@ each with its icon (or its framework's emblem), its name, its author and framewo
   jumps to the box.
 - **Filters**: the framework selector (All, Kiln, ShroudForge, EML, XHL, Other) and the state tabs (All, On, Off,
   Error, Needs restart) work together. The counter under the list ("12-19 of 46") says which rows you see.
+- **Sort** (since the next release): the selector beside the search orders the list by **Load order** (as it was), **Name**,
+  **Author** or the day a mod was **added**, each both ways. It works together with the search and the filters, keeps the
+  mod you have selected, lasts until you close the game, and changes nothing about how mods load.
+  - Names go letter by letter, upper and lower case alike; an accented letter or another alphabet comes after Z.
+  - **Newest added** / **Oldest added** go by the day the launcher's Library got the version you use (the mod's details say
+    it under **Added**). Installing the same version again keeps its day. A mod you put into the game folder yourself, a
+    profile in Copy mode and a server have no such day: those mods come last in both orders, as mods without a known author
+    do when you sort by author. Kiln does not guess a day from a file's date.
 - **The mod's page** on the right: its description, what is wrong and what to do about it (a missing requirement, an
   error), where it runs and its load order. Its ids and folder show on demand, with **Copy path** under the folder: it
   puts the whole path on the clipboard (of a mod that is one DLL: the file's). When a mod's author and description change
   on disk, the open page shows the new ones within a few seconds. A manifest it cannot read keeps the last readable ones
   and says why.
+- **The mod's own page** (since the next release): when the author gave a link, a line under the name opens it: **View on
+  Nexus Mods** for a mod's page there, else **Open** and the site ("Open github.com"). Kiln asks first and names the site;
+  you can copy the link instead. How an author sets it: [the manifest's `url`](modding/manifest.md#the-mods-own-page-url).
 - **WHAT'S NEW** (since 0.2.0-dev.32.28), on a Kiln mod's page when its author wrote notes for its versions
   ([the manifest's `changelog`](modding/manifest.md#changelog)): the newest version's notes, a line **Show every version
   (5)** that lists them all (**Show only the newest** takes it back), and the switch **Show after updates**. Off, the
@@ -102,12 +113,24 @@ in `kiln/state/mod-changelog.json`, one for the game and not per launcher profil
 
 A list of what has settings: **Kiln** and **Graphics** first, then your mods. A mod marked **Modified** has a value
 that is not its default; **Needs restart** has a saved value that only applies at the next launch. Search the list by
-name.
+name or mod id, and (since the next release) by the names of a mod's settings too: "chest" lists Treasure Tweaks if one of
+its settings is "Hide world chests", and its row says which settings matched ("Settings: Hide world chests, Hide dungeon
+chests"). The name of a setting, the heading it sits under and its raw name in the mod's file count; its description does
+not. When only the raw name has what you typed, the row shows it: "Longest route (route.maxDist)".
 
 Open one to change its settings:
 
 - **Changes apply as you make them.** There is no Apply button. **Undo** takes back your last change there.
   **Reset to defaults** asks first (the safe choice, **Keep settings**, is focused) and can be undone too.
+- **Search inside a mod's settings** (since the next release): the box under the mod's name shows only the settings whose
+  name, heading or raw name has what you type (any case, part of a word is enough), each under its own heading; a setting
+  found by its raw name alone shows that name under its own. Clear the box to see them all again, where you were, or at the
+  setting you picked while searching; a line says so when nothing matches. **Ctrl+F** or **Y** (Triangle) jumps to the box.
+  A mod's action buttons stay when their name matches; its own page and the notes under the settings are hidden while you
+  search. **Reset to defaults** still resets every setting of the mod, not only the ones shown, and its question says how
+  many of those it changes your search hides. If you opened the mod from a list search that matched one of its settings
+  (and not its name), the box starts with that search; otherwise it starts empty, also when you come from the mod's page in
+  **Mods**, and it is emptied when you leave the mod's settings.
 - **The side panel** explains the setting you point at or move to: what it does, its value and default, its range or
   choices, who can change it and when it takes effect. **# Show raw ID** shows the setting's name in the mod's file.
 - **Sliders**: drag them, use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting

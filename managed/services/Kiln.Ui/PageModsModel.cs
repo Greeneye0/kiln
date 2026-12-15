@@ -12,9 +12,11 @@
 //    the player's language).
 //  - A mod's detail: what the eyeline, title, byline, description, problem, installation pairs, actions and the ids / paths
 //    shown on demand say for each kind of mod.
-//  - What a mod's manifest says beyond the catalog (authors, description), read on a worker (ModAboutCache).
+//  - What a mod's manifest says beyond the catalog (authors, description, its own page: ModHomepage), read on a worker
+//    (ModAboutCache).
 // Nothing here draws or touches ImGui; ModAboutCache reads files on a worker only.
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -60,8 +62,26 @@ internal enum ModPackageState
     NotLoaded = 4,
 }
 
-/// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line) and its description.</summary>
-internal sealed record ModAbout(string Authors, string Description)
+/// <summary>The order the library shows its rows in. It changes the list only: the load order, and the position a mod's
+/// detail names, are the catalog's.</summary>
+internal enum ModsSort
+{
+    /// <summary>The catalog's order: grouped by engine, then the load order.</summary>
+    LoadOrder = 0,
+    NameAz = 1,
+    NameZa = 2,
+    /// <summary>By the authors line, then the name A to Z; mods without a known author last (also Z to A).</summary>
+    AuthorAz = 3,
+    AuthorZa = 4,
+    /// <summary>By the day the launcher imported the version in use (<see cref="CatalogMod.Imported"/>), the newest first; mods
+    /// without a known one last (also the oldest first).</summary>
+    AddedNew = 5,
+    AddedOld = 6,
+}
+
+/// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line), its description and its own page
+/// (<see cref="ModHomepage.Of"/>); each empty when the manifest has none.</summary>
+internal sealed record ModAbout(string Authors, string Description, string Url = "")
 {
     public static readonly ModAbout None = new("", "");
 }
@@ -126,6 +146,29 @@ internal sealed record ModsRow(CatalogMod Mod, string Key, ModPackageState State
 /// <summary>The Mods page's rules as plain functions.</summary>
 internal static class ModsRules
 {
+    /// <summary>The rows in <paramref name="sort"/>'s order, by the names the list shows, letter by letter and upper and lower
+    /// case alike. The game runs .NET without any language's rules (invariant globalization), so an accented letter or another
+    /// alphabet comes after Z in every language; ordinal comparison says so here and in the tests. By author: the authors line
+    /// (<paramref name="authors"/>), then the name A to Z; by import: the time, then the name A to Z; the mods without a known
+    /// one last in both directions. Equal rows go by the mod's id, then its key, in every order: never by how the catalog
+    /// happened to list them.</summary>
+    public static List<ModsRow> Sorted(List<ModsRow> rows, ModsSort sort, IReadOnlyDictionary<ModsRow, string>? authors)
+    {
+        var text = StringComparer.OrdinalIgnoreCase;
+        string AuthorOf(ModsRow r) => authors is not null && authors.TryGetValue(r, out var a) ? a : "";
+        var ordered = sort switch
+        {
+            ModsSort.NameAz => rows.OrderBy(r => r.Title, text),
+            ModsSort.NameZa => rows.OrderByDescending(r => r.Title, text),
+            ModsSort.AuthorAz => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenBy(AuthorOf, text).ThenBy(r => r.Title, text),
+            ModsSort.AuthorZa => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenByDescending(AuthorOf, text).ThenBy(r => r.Title, text),
+            ModsSort.AddedNew => rows.OrderBy(r => r.Mod.Imported is null).ThenByDescending(r => r.Mod.Imported).ThenBy(r => r.Title, text),
+            ModsSort.AddedOld => rows.OrderBy(r => r.Mod.Imported is null).ThenBy(r => r.Mod.Imported).ThenBy(r => r.Title, text),
+            _ => null,
+        };
+        return ordered is null ? rows : [.. ordered.ThenBy(r => r.Mod.Id, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)];
+    }
+
     /// <summary>The engine selector's choice a catalog engine kind is listed under: its mod-icon emblem family.</summary>
     public static ModsEngine GroupOf(string engine) => ModIcons.EmblemOf(engine) switch
     {
@@ -308,7 +351,7 @@ internal sealed class ModsLibrary
     private List<ModsRow> _rows = [];
     private long _snapVersion = long.MinValue, _factsStamp = long.MinValue;
     private int _generation = int.MinValue;
-    private bool _filtersChanged = true, _wantChanged;
+    private bool _filtersChanged = true, _wantChanged, _sortChanged;
     private (string? Engine, string Mod)? _pending;
 
     /// <summary>The search term.</summary>
@@ -318,7 +361,10 @@ internal sealed class ModsLibrary
     /// <summary>The state tab.</summary>
     public ModsStateTab Tab { get; private set; }
 
-    /// <summary>The filtered rows, in the catalog's order.</summary>
+    /// <summary>The order of the rows (the Sort selector).</summary>
+    public ModsSort Sort { get; private set; }
+
+    /// <summary>The filtered rows, in <see cref="Sort"/>'s order.</summary>
     public IReadOnlyList<ModsRow> Rows => _rows;
 
     /// <summary>Every installed mod (the counter "46 mods": the catalog, not the filters).</summary>
@@ -372,6 +418,16 @@ internal sealed class ModsLibrary
         return true;
     }
 
+    /// <summary>Sets the order; true when it changed. The filters and the selected mod stay: the list brings the mod
+    /// into view where it moved to.</summary>
+    public bool SetSort(ModsSort sort)
+    {
+        if (sort == Sort || !Enum.IsDefined(sort)) return false;
+        Sort = sort;
+        _sortChanged = true;
+        return true;
+    }
+
     /// <summary>Back to every mod (the empty list's "Clear filters").</summary>
     public bool ClearFilters() => SetFilters("", ModsEngine.All, ModsStateTab.All);
 
@@ -403,10 +459,11 @@ internal sealed class ModsLibrary
     {
         var generation = KilnText.Generation;
         var stamp = facts.Stamp;
-        if (!_filtersChanged && !_wantChanged && snap.Version == _snapVersion && stamp == _factsStamp && generation == _generation)
+        if (!_filtersChanged && !_wantChanged && !_sortChanged && snap.Version == _snapVersion && stamp == _factsStamp &&
+            generation == _generation)
             return false;
         var filtersChanged = _filtersChanged;
-        _filtersChanged = _wantChanged = false;
+        _filtersChanged = _wantChanged = _sortChanged = false;
         _snapVersion = snap.Version;
         _factsStamp = stamp;
         _generation = generation;
@@ -417,6 +474,7 @@ internal sealed class ModsLibrary
         KilnNames = kiln;
 
         var rows = new List<ModsRow>();
+        Dictionary<ModsRow, string>? authors = Sort is ModsSort.AuthorAz or ModsSort.AuthorZa ? new(ReferenceEqualityComparer.Instance) : null;
         foreach (var m in snap.Mods)
         {
             if (Engine != ModsEngine.All && ModsRules.GroupOf(m.Engine) != Engine) continue;
@@ -428,7 +486,9 @@ internal sealed class ModsLibrary
             var (badge, tone) = ModsRules.Badge(state, dns);
             rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), ModsRules.Subtitle(m, about), badge, tone, dns,
                 ModsRules.VersionText(m)));
+            authors?.Add(rows[^1], about?.Authors ?? "");
         }
+        if (Sort != ModsSort.LoadOrder) rows = ModsRules.Sorted(rows, Sort, authors);
         _rows = rows;
 
         // an open's mod, once a real list has its engine's rows (before the first list nothing is known to be gone)
@@ -502,6 +562,10 @@ internal sealed record ModDetail
     public required string Title { get; init; }
     /// <summary>"By Iona Vale · Version 1.4.2" (either part alone when the other is not known; empty with neither).</summary>
     public required string Byline { get; init; }
+    /// <summary>The mod's own page (<see cref="ModHomepage.Of"/>) and the words of the line that opens it
+    /// (<see cref="ModHomepage.Words"/>); null: the manifest gives none, no line.</summary>
+    public string? Homepage { get; init; }
+    public string HomepageLabel { get; init; } = "";
     public required string Description { get; init; }
     public required string Badge { get; init; }
     public required UiTone Tone { get; init; }
@@ -641,6 +705,7 @@ internal sealed record ModDetail
         var path = m.Folder is { Length: > 0 } folder ? folder : null;
         var pathRow = path is null ? -1 : raw.Count;
         if (path is not null) raw.Add((KilnText.T("modspage.detail.raw_folder"), path));
+        if (m.Imported is { } imported) raw.Add((KilnText.T("modspage.detail.raw_added"), ModImported.Day(imported)));
         var note = f.Snapshot.Engines.FirstOrDefault(e => e.Kind == m.Engine)?.Note;
         var notes = string.Join(" ", new[] { ModCatalog.EngineAbout(m.Engine), note ?? "" }.Where(t => t.Length > 0));
 
@@ -649,6 +714,8 @@ internal sealed record ModDetail
             Caption = KilnText.T("modspage.detail.kind", ("engine", ModsRules.EngineLabel(m.Engine))),
             Title = row.Title,
             Byline = byline,
+            Homepage = about is { Url.Length: > 0 } ? about.Url : null,
+            HomepageLabel = about is { Url.Length: > 0 } ? ModHomepage.Words(about.Url) : "",
             Description = description,
             Badge = row.Badge,
             Tone = row.Tone,
@@ -977,7 +1044,7 @@ internal sealed partial class ModAboutCache
         {
             return new Entry(
                 About: o.About,
-                HasGood: !o.Absent && (o.About.Authors.Length > 0 || o.About.Description.Length > 0),
+                HasGood: !o.Absent && o.About != ModAbout.None,
                 EverHadManifest: o.EverHadManifest,
                 Failure: null,
                 ContentDir: o.ContentDir,
@@ -1255,11 +1322,12 @@ internal sealed partial class ModAboutCache
     }
 
     /// <summary>A manifest's authors ("authors": a string or a list; else "author") and description, as one plain line each
-    /// (control characters out, runs of spaces as one; a description keeps its line breaks). None for anything else.</summary>
+    /// (control characters out, runs of spaces as one; a description keeps its line breaks), and the mod's own page. None for
+    /// anything else.</summary>
     public static ModAbout Parse(ReadOnlySpan<byte> json) =>
         TryParse(json, out var about, out _, out _) ? about : ModAbout.None;
 
-    /// <summary>Parses a manifest's authors and description; false when the bytes are not a valid JSON object.</summary>
+    /// <summary>Parses a manifest's authors, description and page; false when the bytes are not a valid JSON object.</summary>
     internal static bool TryParse(ReadOnlySpan<byte> json, out ModAbout about, out ModAboutFailureKind? failure, out string? detail)
     {
         about = ModAbout.None;
@@ -1302,7 +1370,8 @@ internal sealed partial class ModAboutCache
             var line = Clean(string.Join(", ", authors.Select(a => Clean(a, false, MaxAuthors)).Where(a => a.Length > 0)), false, MaxAuthors);
             var description = root.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
                 ? Clean(d.GetString() ?? "", true, MaxDescription) : "";
-            about = line.Length == 0 && description.Length == 0 ? ModAbout.None : new ModAbout(line, description);
+            var said = new ModAbout(line, description, ModHomepage.Of(root));
+            if (said != ModAbout.None) about = said;
             return true;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
@@ -1333,7 +1402,7 @@ internal sealed partial class ModAboutCache
                 space = sb.Length > 0 && sb[^1] != '\n';
                 continue;
             }
-            if (char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) continue;
+            if (char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) continue;
             if (space) sb.Append(' ');
             space = false;
             sb.Append(c);

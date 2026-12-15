@@ -725,7 +725,9 @@ widgets above. Nothing to write:
 - **Names.** A key becomes words: `trackingRadius` reads "Tracking radius", `max_FPS` "Max FPS", an enum value `DimOnly`
   "Dim only". An entry inside a section (`map.radius`) shows under a caption of the section's name ("Map"); a mod with
   several configs gets a caption per file ("General" for the main one). `[ConfigKey]` changes the key, and so the words.
-  The raw key shows only behind the inspector's **# Show raw ID**.
+  The raw key shows behind the inspector's **# Show raw ID** and, since the next release, beside a setting the Settings
+  search found by its key alone. That search finds your mod by these names and a section's caption too: "chest" finds the
+  mod whose setting is "Hide world chests"; the `[Comment]` is not searched.
 - **Descriptions.** An entry's `[Comment]` is the text the side panel shows for the focused setting, with its current
   value, its default, its range or choices and who can change it. Write it for players.
 - **Pickers.** A `bool` is a switch; a number with a `[Range]` is a slider (a whole number over at most 100 000), with

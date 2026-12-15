@@ -4,12 +4,16 @@
 //  - the directory (route ""): the SETTINGS title, the search box with its clear X (Ctrl+F, Y / Triangle), "Kiln preferences"
 //    (Kiln, Graphics side by side on one compact line) and "Mod settings" (each mod with settings, by name, in the scroll list
 //    of one-line rows), each with its icon, name, setting count and its Modified / Needs restart badge; one opens the owner's
-//    form;
+//    form; the search finds an owner by its name, mod id or one of its settings (a row found only through settings has a
+//    second line naming them);
 //  - an owner's form (route "owner:<id>"): "‹ Settings" back, the owner's name, its fields by section as visual pickers
 //    (toggle, slider with wheel steps and a typed value, drop-down, swatches, item slots, text), applied as they change (no
-//    Apply button), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo
-//    (the owner's last change) and Reset to defaults (asked first, kept locked values, undoable) pinned under it, and the
-//    inspector beside it (SettingsInspector.cs) explaining the field focused or pointed at.
+//    Apply button), a search box under the name (Ctrl+F, Y / Triangle) that leaves the matching ones under their own captions
+//    (the mod's own pages and notes hide while it has a term; cleared, the form is where it was, or at the match the player
+//    went to), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo (the
+//    owner's last change) and Reset to defaults (asked first, with the number of settings the search hides; kept locked
+//    values, undoable) pinned under it, and the inspector beside it (SettingsInspector.cs) explaining the field focused or
+//    pointed at.
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
@@ -37,6 +41,11 @@ internal sealed partial class PageSettings : IKilnPage
     // one compact line for the name and its picker, a taller row only when a smaller second line (a note) is under the name,
     // a row of tiles as tall as its tiles need with a margin over and under them, and an error's line under the row
     internal const float FieldRow = 48, NoteRow = 62, ErrorLine = 22, TileMargin = 7;
+    // a form's search box under its title (as the directory's: 47 units high, 31 in from the panel's sides), and where the fields'
+    // region begins under it; a form with no fields has no box and its region begins at 137 as before
+    internal const float FormSearchTop = 124, FormSearchBody = 183, FormBody = 137;
+    // how much lower the search box and the fields under it go per whole step of text scale above 1: the title's lower half
+    private const float TitleGrow = 30;
     // the pickers' height in a row (the toggle is kiln.ui.widgets' compact switch, 31 units)
     internal const float ControlRow = 36;
     // a group caption's centre to the first row under it (plates 02 and 16: 22 and 13 units)
@@ -47,7 +56,8 @@ internal sealed partial class PageSettings : IKilnPage
     internal const int OwnerStateLimit = 64;
     private const int ScrollRestoreFrames = 3;
 
-    internal readonly record struct OwnerViewState(string? Inspected, float ScrollUnits, float Grow, bool HasScroll);
+    // Reveal: the inspected setting is a match of the form's search the player went to: the whole form comes back with it in view
+    internal readonly record struct OwnerViewState(string? Inspected, float ScrollUnits, float Grow, bool HasScroll, bool Reveal = false);
 
     private readonly record struct PendingScroll(string OwnerId, float ScrollUnits, float Grow, int FramesLeft, bool ForceNextFrame);
 
@@ -73,6 +83,19 @@ internal sealed partial class PageSettings : IKilnPage
     private (long Changes, long Saves) _formSeen = (-1, -1);
     private string _route = "";
     private string? _inspected, _lastFocus, _lastHover;
+    // the open form's search term (kept while its form is the route, also across a closed menu; cleared when the form is left),
+    // and the term a directory search hands the form it opens (CarriesTerm; null: none)
+    private string _formTerm = "";
+    private string? _carried;
+    // the term the form was drawn with last (trimmed), the setting explained before it was searched, the match the player moved
+    // the focus to since (null: none; the page's own focus on the first match is no choice of theirs: _askedFocus), and a
+    // setting to bring into view once the whole form is laid out again
+    private string _shownTerm = "";
+    private string? _beforeTerm, _picked, _askedFocus, _reveal;
+    // the settings the term leaves, and the names in the file of those only that has it for: made again when the owner is read
+    // again or the term changed
+    private (IReadOnlyList<SettingField>? Of, string Term, IReadOnlyList<SettingField> Fields, Dictionary<string, string>? Names) _shown = (null, "", [], null);
+    private readonly SettingsSearch _search = new();
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
     private readonly Dictionary<string, OwnerViewState> _ownerState = new(StringComparer.Ordinal);
     private readonly List<string> _ownerOrder = [];
@@ -116,6 +139,13 @@ internal sealed partial class PageSettings : IKilnPage
     {
         get => _query;
         set => _query = value ?? "";
+    }
+
+    /// <summary>The open form's search term (tests).</summary>
+    internal string FormTerm
+    {
+        get => _formTerm;
+        set => _formTerm = value ?? "";
     }
 
     /// <summary>The form's live-apply model (tests).</summary>
@@ -164,6 +194,10 @@ internal sealed partial class PageSettings : IKilnPage
         _route = "";
         _confirmReset = null;
         _query = "";
+        _formTerm = "";
+        _carried = null;
+        ForgetTerm();
+        _shown = (null, "", [], null);
         _list.ScrollToTop();
         _owners = null;
         _form = null;
@@ -220,12 +254,40 @@ internal sealed partial class PageSettings : IKilnPage
         _ownerOrder.Remove(ownerId);
     }
 
-    private void SaveInspected(string ownerId)
+    private void SaveInspected(string ownerId, string? inspected, bool reveal = false)
     {
         if (_ownerState.TryGetValue(ownerId, out var prev))
-            RememberOwner(ownerId, prev with { Inspected = _inspected });
-        else if (_inspected is not null)
-            RememberOwner(ownerId, new OwnerViewState(_inspected, 0f, 1f, false));
+            RememberOwner(ownerId, prev with { Inspected = inspected, Reveal = reveal });
+        else if (inspected is not null)
+            RememberOwner(ownerId, new OwnerViewState(inspected, 0f, 1f, false, reveal));
+    }
+
+    // the form's search is over or was never begun
+    private void ForgetTerm()
+    {
+        _shownTerm = "";
+        _beforeTerm = _picked = _askedFocus = _reveal = null;
+    }
+
+    // The form is drawn with another term than before. A term's matches start at the top with the first of them explained; with
+    // the term gone the form is where it was before the search, or at the match the player went to.
+    private void TermChanged(string ownerId, string term)
+    {
+        if (_shownTerm.Length == 0) _beforeTerm = _inspected;
+        _shownTerm = term;
+        if (term.Length > 0)
+        {
+            _picked = _askedFocus = _reveal = null;
+            _inspected = null;
+            _pendingScroll = new PendingScroll(ownerId, 0f, 1f, 2, false);
+            return;
+        }
+        var picked = _picked;
+        _inspected = picked ?? _beforeTerm;
+        ForgetTerm();
+        _reveal = picked;
+        _pendingScroll = _ownerState.TryGetValue(ownerId, out var saved) && saved.HasScroll
+            ? new PendingScroll(ownerId, saved.ScrollUnits, saved.Grow, ScrollRestoreFrames, false) : new PendingScroll(ownerId, 0f, 1f, 2, false);
     }
 
     private void EnterOwner(string ownerId)
@@ -236,10 +298,13 @@ internal sealed partial class PageSettings : IKilnPage
         _inspectedExplicit = false;
         if (hasSaved && saved.HasScroll)
             _pendingScroll = new PendingScroll(ownerId, saved.ScrollUnits, saved.Grow, ScrollRestoreFrames, false);
-        else if (_sessionGeneration > 0 && _seenThisSession.Add(ownerId))
-            _pendingScroll = new PendingScroll(ownerId, 0f, 1f, 2, false);
+        else if (hasSaved || _sessionGeneration > 0 && _seenThisSession.Add(ownerId))
+            _pendingScroll = new PendingScroll(ownerId, 0f, 1f, 2, false);  // (seen only through a search: its whole list has no scroll yet)
         else
             _pendingScroll = null;
+        // a term filters the form: the scroll saved for the whole list does not fit it
+        if (SettingsDirectory.Term(_formTerm).Length > 0) _pendingScroll = null;
+        else if (hasSaved && saved.Reveal) _reveal = saved.Inspected;
     }
 
     public void Draw(UiDraw ui, ShellPageContext ctx)
@@ -259,9 +324,12 @@ internal sealed partial class PageSettings : IKilnPage
             // the owner left: save its inspected field and refresh its directory row's count and marker now
             if (OwnerOf(_route) is { } left)
             {
-                SaveInspected(left);
+                if (_shownTerm.Length > 0) SaveInspected(left, _picked ?? _beforeTerm, _picked is not null);
+                else SaveInspected(left, _inspected);
                 _known.Remove(left);
+                _formTerm = "";  // the form is left: its search is not kept (the saved scroll is of the whole list)
             }
+            ForgetTerm();
             _owners = null;
             _form = null;
             _route = ctx.Route;
@@ -272,6 +340,8 @@ internal sealed partial class PageSettings : IKilnPage
             if (OwnerOf(_route) is { } next)
             {
                 if (open) _wasHidden = false;
+                _formTerm = _carried ?? "";
+                _carried = null;
                 EnterOwner(next);
             }
             else
@@ -332,7 +402,7 @@ internal sealed partial class PageSettings : IKilnPage
     /// tick instead of after their burst delay: nothing waits for a visit that may never come.</summary>
     public void Hidden()
     {
-        if (OwnerOf(_route) is { } id) SaveInspected(id);
+        if (OwnerOf(_route) is { } id) SaveInspected(id, _inspected);
         _wasHidden = true;
         _pendingScroll = null;
         _enteringForm = false;
@@ -360,13 +430,16 @@ internal sealed partial class PageSettings : IKilnPage
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
-        if (OwnerOf(ctx.Route) is null) hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
+        // the directory's search, or the open form's (a form with no settings has none, nor one that threw)
+        if (OwnerOf(ctx.Route) is null || _failed != ctx.Route && _form is { Fields.Count: > 0 })
+            hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
     }
 
     public bool Open(string target, ShellPageContext ctx)
     {
         if (!target.StartsWith("owner:", StringComparison.Ordinal)) return false;
         var id = target[6..];
+        _carried = null;  // from another page: the form shows all of it
         if (SourceOf(id) is null)
         {
             ForgetOwner(id);
@@ -375,6 +448,7 @@ internal sealed partial class PageSettings : IKilnPage
         }
         if (OwnerOf(ctx.Route) == id)
         {
+            _formTerm = "";  // as a form opened anew: all of it
             Retry();  // its form shows (Settings again from the Mods page): one that threw is read again
             return true;
         }
@@ -450,7 +524,7 @@ internal sealed partial class PageSettings : IKilnPage
             if (search.Active) ctx.HoldKeys();
             if (search.Focused) ctx.Focused("search");
 
-            var (kiln, mods) = SettingsDirectory.Filter(Owners(ctx.NowMs), _query);
+            var (kiln, mods) = SettingsDirectory.Filter(Owners(ctx.NowMs), o => _search.Matches(o, _query));
             // plate 02: the first group's caption 186 units under the panel's top, its rows 22 under the caption, the next caption
             // 24 under the rows
             float x0 = px + 34 * s, x1 = pr - 34 * s, y = py + 186 * s;
@@ -496,7 +570,9 @@ internal sealed partial class PageSettings : IKilnPage
                 }
             }
             SettingsDraw.MoveTo(ui, x0, y);
-            var rowUnits = ModRow * g;
+            // a row that says which settings it was found by has a second line: the taller row of the Mods page while any does
+            var found = SettingsDirectory.Term(_query).Length > 0 && mods.Any(o => _search.FoundBy(o, _query).Count > 0);
+            var rowUnits = found ? Math.Max(ModRow * g, t.Metric(UiMetric.LibraryRow)) : ModRow * g;
             if (!ui.BeginChild("kiln.settings.mods", x1 - x0, Math.Max(rowUnits * s, pb - 20 * s - y), UiChildFlags.NavFlattened,
                     UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
             {
@@ -548,6 +624,17 @@ internal sealed partial class PageSettings : IKilnPage
     internal const float LinePad = 13, TileIcon = 22, TileIconGap = 12, RowIconGap = 15, ChevronColumn = 24, ColumnGap = 12,
         BadgeColumn = 147, CountColumn = 54, BadgeChrome = 2 * 9 + 11 + 7, BadgeText = 17, TileText = 21;
 
+    /// <summary>The second line of a row found through its settings (<see cref="SettingsDirectory.FoundBy"/>): their labels in
+    /// <paramref name="width"/> pixels, as many as fit and then "…", measured as <see cref="FitLine"/> does (the row's room
+    /// less the columns on its right, whether or not they are drawn: the line is the smaller one and never reaches them).</summary>
+    internal static string FitFound(IReadOnlyList<string> labels, float width, float s,
+        Func<string, GameTextStyle, float, float> measure)
+    {
+        var line = KilnText.T("settingspage.found", ("settings", string.Join(", ", labels)));
+        var room = width - (LinePad + ModIcon + 4 + RowIconGap + LinePad + ChevronColumn + ColumnGap + 2 + CountColumn + ColumnGap + BadgeColumn + ColumnGap) * s;
+        return TextFit.Ellipsize(line, Math.Max(0, room), text => measure(text, GameTextStyle.UiSecondary, 0));
+    }
+
     /// <summary>What an owner's one line shows in <paramref name="width"/> pixels at <paramref name="s"/> pixels per unit and the
     /// player's <paramref name="textScale"/> (kiln.ui.widgets' row cuts its name off where the columns on its right begin): the
     /// name whole with its setting count when both fit; else the count goes (the form shows it) and a name still too long ends
@@ -591,9 +678,11 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         var t = UiGameLook.Tokens;
         var (title, count) = _measure is { } m ? FitLine(o.Name, CountOf(o), badge, tile, icon is not null, width, s, t.TextScale, m) : (o.Name, CountOf(o));
+        var found = !tile && _measure is not null ? _search.FoundBy(o, _query) : [];
         var row = new UiRowContent
         {
             Title = title,
+            Subtitle = found.Count > 0 ? FitFound(found, width, s, _measure!) : null,
             Trailing = count,
             SmallIcon = tile,
             Badge = badge,
@@ -625,6 +714,7 @@ internal sealed partial class PageSettings : IKilnPage
         if (!clicked) return;
         if (index >= 0) _list.Selected = index;
         ctx.Focused(key);  // Back from the form focuses this row again
+        _carried = SettingsDirectory.CarriesTerm(o, _query) ? SettingsDirectory.Term(_query) : null;
         ctx.Push("owner:" + o.Id);
         UiGameLook.PlaySound(UiSound.Open);
     }
@@ -700,16 +790,37 @@ internal sealed partial class PageSettings : IKilnPage
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
         Header(ui, ctx, t, owner.Name, p);
 
+        // the search over this owner's settings (the directory's box, built the same: Ctrl+F and Y / Triangle focus it, Esc clears
+        // a term and then leaves the box, the shell's keys wait while it has the keyboard), between the title and the fields
+        var hasFields = owner.Fields.Count > 0;
+        var inSearch = false;
+        var drop = (Grow(t) - 1) * TitleGrow;  // the title over it is centred on its place and grows with the player's text
+        if (hasFields)
+        {
+            ui.PlaceNextWidget(px + 31 * s, py + (FormSearchTop + drop) * s, pr - 31 * s, py + (FormSearchTop + drop + 47) * s);
+            ui.SearchField("##kiln.settings.form.search", ref _formTerm, KilnText.T("settingspage.form_search"));
+            var search = ui.LastWidget;
+            if (search.Active) ctx.HoldKeys();
+            inSearch = search.Focused;
+        }
+        if (SettingsDirectory.Term(_formTerm) is var term && term != _shownTerm) TermChanged(owner.Id, term);
+        // the settings the term leaves; the inspected one stays one of them (the first shown when the filter hides it)
+        var shown = Shown(owner.Fields, term);
+        if (_inspected is null || shown.All(f => f.Key != _inspected)) _inspected = shown.Count > 0 ? shown[0].Key : null;
+        // the box is remembered as the setting explained beside it (as the Mods page's search is as its list): the menu opened
+        // again on the box itself would start typing
+        if (inSearch) ctx.Focused(_inspected is { } at ? FieldKey(at) : "back");
+
         // the fields, in a region of their own that scrolls; the bar stays under it
         var barY = pb - BarHeight * s;
-        var bodyY = py + 137 * s;
+        var bodyY = py + (hasFields ? FormSearchBody + drop : FormBody) * s;
         SettingsDraw.MoveTo(ui, px + 20 * s, bodyY);
         if (ui.BeginChild("kiln.settings.body", pr - px - 40 * s, Math.Max(FieldRow * s, barY - 4 * s - bodyY), UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground))
         {
             try
             {
-                Body(ui, ctx, t, owner, src);
+                Body(ui, ctx, t, owner, shown, src);
             }
             finally
             {
@@ -717,6 +828,18 @@ internal sealed partial class PageSettings : IKilnPage
             }
         }
         Bar(ui, ctx, t, owner, px, pr, barY);
+    }
+
+    private IReadOnlyList<SettingField> Shown(IReadOnlyList<SettingField> fields, string term)
+    {
+        if (ReferenceEquals(_shown.Of, fields) && _shown.Term == term) return _shown.Fields;
+        var shown = SettingsDirectory.MatchingFields(fields, term);
+        Dictionary<string, string>? names = null;
+        if (term.Length > 0)
+            foreach (var f in shown)
+                if (SettingsDirectory.KeyHit(f, term) is { } name) (names ??= new(StringComparer.Ordinal))[f.Key] = name;
+        _shown = (fields, term, shown, names);
+        return shown;
     }
 
     // A form's head: "‹ Settings" back to the directory (Back does the same), then the owner's name as the title
@@ -789,7 +912,7 @@ internal sealed partial class PageSettings : IKilnPage
     // The form's rows, laid out by hand from the region's top (Dear ImGui's item spacing would add 8 units between rows): a
     // group's caption, then its rows (48 units for one line, see FieldRowUnits); the mod's own pages, its action rows, a note
     // block; a last item makes the region as tall as what it holds, so it scrolls.
-    private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src)
+    private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, IReadOnlyList<SettingField> shown, ISettingsSource src)
     {
         var s = ctx.Scale;
         var b = ui.Cursor;
@@ -802,14 +925,15 @@ internal sealed partial class PageSettings : IKilnPage
         var first = true;
         string? focusedNow = null, hoveredNow = null;
         var defaultFocus = ctx.WantsDefaultFocus();
-        var firstEditable = owner.Fields.FirstOrDefault(f => f.Editable)?.Key;
+        var firstEditable = shown.FirstOrDefault(f => f.Editable)?.Key;
+        var searching = SettingsDirectory.Term(_formTerm).Length > 0;
         // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
         var wanted = ctx.Nav.FocusWanted;
         if (wanted is { Length: > 6 } && wanted.StartsWith("field:", StringComparison.Ordinal))
         {
             var wantedField = wanted[6..];
-            if (owner.Fields.All(f => f.Key != wantedField))
+            if (shown.All(f => f.Key != wantedField))
             {
                 ctx.WantsFocus(wanted);  // consume stale focus target for a field that no longer exists
                 wanted = null;
@@ -827,8 +951,9 @@ internal sealed partial class PageSettings : IKilnPage
             bandY1 = Math.Max(bandY1, clipY1 + delta + (clipY1 - clipY0));
         }
         var focusRequested = false;
+        (float Top, float Height)? revealed = null;
         var y = b.ScreenY;
-        foreach (var f in owner.Fields)
+        foreach (var f in shown)
         {
             if (f.Section is { } sec && sec != section)
             {
@@ -840,9 +965,10 @@ internal sealed partial class PageSettings : IKilnPage
             }
             first = false;
             var tiles = SettingTiles.Of(f, (x1 - x0) / s);
-            var second = NoteOf(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, x0, x1, s) is { Beside: false };
+            var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, x0, x1, s) is { Beside: false };
             var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
             var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
+            if (f.Key == _reveal) revealed = (y - b.ScreenY, rowH);
             var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _inspected || f.Key == _lastFocus ||
                        defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
@@ -860,6 +986,7 @@ internal sealed partial class PageSettings : IKilnPage
             ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
             var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
             focusRequested |= rowFocusReq;
+            if (rowFocusReq) _askedFocus = f.Key;
             if (focused) focusedNow = f.Key;
             if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
             y += rowH;
@@ -869,31 +996,37 @@ internal sealed partial class PageSettings : IKilnPage
         // closing-fade frames never mutate selection or hover/focus tracking
         if (ctx.Nav.IsOpen)
         {
-            var restoring = _enteringForm || pending is not null;
-            if (!restoring)
-            {
-                if (focusedNow is not null && focusedNow != _lastFocus) _inspected = focusedNow;
-                else if (hoveredNow is not null && hoveredNow != _lastHover) _inspected = hoveredNow;
-            }
-            else if (focusedNow is not null && !_enteringForm && focusedNow != _lastFocus)
+            if (!_enteringForm && focusedNow is not null && focusedNow != _lastFocus)
             {
                 _inspected = focusedNow;
+                if (searching && focusedNow != _askedFocus) _picked = focusedNow;
             }
+            else if (!_enteringForm && pending is null && hoveredNow is not null && hoveredNow != _lastHover)
+                _inspected = hoveredNow;
             _lastFocus = focusedNow;
             _lastHover = hoveredNow;
             _enteringForm = false;
         }
 
-        // the mod's own pages, drawn by the mod (in the game look's colours, font and frame), flowing from here
-        if (owner.HasPage && owner.ModId is { } pageMod)
+        var rowsEnd = y;
+        // the mod's own pages, drawn by the mod (in the game look's colours, font and frame), flowing from here; while a term is set
+        // they and the notes under them hide (a page of the mod's own drawing cannot be searched), the action rows stay where one
+        // of their words has the term
+        if (!searching && owner.HasPage && owner.ModId is { } pageMod)
         {
             SettingsDraw.MoveTo(ui, x0, y + 24 * s);
             using (ui.TokenLook()) UiEngine.DrawConfigPages(ui, pageMod);
             y = ui.Cursor.ScreenY;
         }
-        if (owner.Kind == SettingsOwnerKind.Mod && owner.ModId is { } mod) y = Actions(ui, ctx, t, owner, mod, x0, x1, y);
-        else if (owner.Kind == SettingsOwnerKind.Kiln) y = HudRow(ui, ctx, t, x0, x1, y);
-        if (src.Notes() is { Count: > 0 } notes)
+        if (owner.Kind == SettingsOwnerKind.Mod && owner.ModId is { } mod)
+            y = Actions(ui, ctx, t, owner, mod, x0, x1, y, SettingsDirectory.Term(_formTerm));
+        else if (owner.Kind == SettingsOwnerKind.Kiln && (!searching || SettingsDirectory.ActionsMatch(
+                     KilnText.T("settingspage.hud.caption"), [KilnText.T("settingspage.hud.button")], _formTerm)))
+            y = HudRow(ui, ctx, t, x0, x1, y);
+        if (searching && shown.Count == 0 && y == rowsEnd)  // (no row of buttons has the term either)
+            y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.form_none", ("term", SettingsDirectory.Term(_formTerm))),
+                GameTextStyle.UiBody, UiToken.Sub, x0, y + 24 * s, x1 - x0, s);
+        if (!searching && src.Notes() is { Count: > 0 } notes)
         {
             var cy = y + 40 * s;
             SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.now"), s);
@@ -908,6 +1041,14 @@ internal sealed partial class PageSettings : IKilnPage
         var viewH = b.WindowHeight > 0 ? b.WindowHeight : b.AvailHeight;
         var layoutMax = viewH > 0 ? Math.Max(0f, y + 16 * s - (b.ScreenY - b.Y) - viewH) : 0f;
         var maxScrollPx = viewH > 0 ? Math.Max(layoutMax, owner.HasPage ? b.ScrollMaxY : 0f) : Math.Max(0f, b.ScrollMaxY);
+        // the match the player went to, in the whole form again: in view, whatever scroll is restored
+        _reveal = null;
+        if (revealed is { } row && viewH > 0)
+        {
+            var from = pending is { } p0 ? RestoreScrollPixels(p0.ScrollUnits, p0.Grow, scale, g, maxScrollPx) : b.ScrollY;
+            if (row.Top < from || row.Top + row.Height > from + viewH)
+                pending = new PendingScroll(owner.Id, Math.Max(0f, row.Top - (viewH - row.Height) / 2) / scale, g, ScrollRestoreFrames, false);
+        }
         if (pending is { } restore)
         {
             var targetPx = RestoreScrollPixels(restore.ScrollUnits, restore.Grow, scale, g, maxScrollPx);
@@ -925,7 +1066,7 @@ internal sealed partial class PageSettings : IKilnPage
             else if (!needScroll || restore.FramesLeft <= 1)
             {
                 _pendingScroll = null;
-                RememberOwner(owner.Id, new OwnerViewState(_inspected, targetPx / scale, g, HasScroll: true));
+                RememberView(owner.Id, targetPx / scale, g);
             }
             else
             {
@@ -934,7 +1075,14 @@ internal sealed partial class PageSettings : IKilnPage
             return;
         }
         var clampedScroll = Math.Clamp(b.ScrollY, 0f, Math.Max(0f, maxScrollPx));
-        RememberOwner(owner.Id, new OwnerViewState(_inspected, clampedScroll / scale, g, HasScroll: true));
+        RememberView(owner.Id, clampedScroll / scale, g);
+    }
+
+    // the form's view for the next visit: its scroll and inspected setting; while a term filters the form both are the filtered
+    // list's, and what was kept stays (leaving the form and closing the menu save the setting: Draw, Hidden)
+    private void RememberView(string ownerId, float scrollUnits, float grow)
+    {
+        if (SettingsDirectory.Term(_formTerm).Length == 0) RememberOwner(ownerId, new OwnerViewState(_inspected, scrollUnits, grow, HasScroll: true));
     }
 
     private static void ScrollTo(UiDraw ui, UiCursor b, float targetPx, float viewH)
@@ -970,6 +1118,15 @@ internal sealed partial class PageSettings : IKilnPage
         return note;
     }
 
+    // The second line of a row: the setting's name in the mod's file first where only that has the form's term (else nothing on
+    // the row says why it is there), then its note
+    internal string? RowNote(SettingField f, object? shown, SettingTileLayout? tiles)
+    {
+        var note = NoteOf(f, shown, tiles);
+        if (_shown.Names is not { } names || !names.TryGetValue(f.Key, out var name)) return note;
+        return note is null ? name : name + " · " + note;
+    }
+
     /// <summary>Whether a Needs restart badge <paramref name="badge"/> wide goes beside a name <paramref name="label"/> wide in
     /// the <paramref name="room"/> left of the picker (pixels, <paramref name="gap"/> between them): when the whole name fits
     /// beside it, or a cut name keeps at least 40 % of the room. Else it goes under the name (the smallest canvas, 1280 x 720
@@ -997,7 +1154,7 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         var shown = _editor.Shown(owner.Id, f);
         var tiles = SettingTiles.Of(f, (x1 - x0) / s);
-        var note = NoteOf(f, shown, tiles);
+        var note = RowNote(f, shown, tiles);
         var g = Grow(t);
         var cw = ControlWidth(ui, f, x1 - x0, s);
         var labelH = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Height;
@@ -1211,13 +1368,16 @@ internal sealed partial class PageSettings : IKilnPage
 
     // A mod's action rows (plate 17): its caption 53 units under the rows, what the buttons do, the buttons (its main action in
     // gold), its status. Answers where it ends.
-    private float Actions(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, string modId, float x0, float x1, float y)
+    private float Actions(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, string modId, float x0, float x1, float y,
+        string term)
     {
         var s = ctx.Scale;
         var rows = SettingsActions.Of(modId);
         for (var r = 0; r < rows.Count; r++)
         {
             var row = rows[r];
+            // asked only while a term is set: no list of labels is made for a form that is not searched
+            if (term.Length > 0 && !SettingsDirectory.ActionsMatch(row.Actions.Caption, row.Buttons.Select(a => a.Label), term)) continue;
             using var _ = ui.Id("kiln.settings.actions." + r);
             var cy = y + 53 * s;
             SettingsDraw.Divider(ui, x0, cy, row.Actions.Caption ?? KilnText.T("settingspage.actions", ("mod", owner.Name)), s);
@@ -1305,8 +1465,13 @@ internal sealed partial class PageSettings : IKilnPage
             ui.SameLine(0, 18 * s);
             var q = ui.Cursor;
             var ask = KilnText.Plural("settingspage.reset.ask", plan.Count);
-            SettingsDraw.Text(ui, t, q.ScreenX, barY + 34 * s, SettingsDraw.Fit(ui, ask, GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX),
+            var also = SettingsDirectory.HiddenBy(plan, _formTerm);
+            var askY = also > 0 ? barY + 44 * s - SettingsDraw.LineHeight(ui, t, GameTextStyle.UiSecondary, s) : barY + 34 * s;
+            SettingsDraw.Text(ui, t, q.ScreenX, askY, SettingsDraw.Fit(ui, ask, GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX),
                 GameTextStyle.UiSecondary, UiToken.Sub);
+            if (also > 0)  // on a line of its own: cut with the first it would not be read
+                SettingsDraw.Text(ui, t, q.ScreenX, barY + 45 * s, SettingsDraw.Fit(ui, KilnText.Plural("shell.confirm.reset.hidden", also),
+                    GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX), GameTextStyle.UiSecondary, UiToken.Warn);
             return;
         }
         if (ui.ActionButton(KilnText.T("settingspage.undo"), UiButtonKind.Secondary,
@@ -1325,7 +1490,7 @@ internal sealed partial class PageSettings : IKilnPage
                 // the owner as it is when the player says yes (its fields may have changed while the question was up)
                 if (SettingsOwners.Source(id) is { } src) _editor.Reset(_target, id, src.Owner().Fields, ctx.NowMs);
                 _owners = null;
-            });
+            }, SettingsDirectory.HiddenBy(plan, _formTerm));
         }
         if (ConfigScreens.Waiting)
         {
@@ -1337,10 +1502,11 @@ internal sealed partial class PageSettings : IKilnPage
 
     /// <summary>Reset to defaults asks first (DESIGN.md: focus starts on keeping the settings): Kiln's confirmation in the shell
     /// (ConfirmPanel, plate 11); without one to ask in (ConfirmPanel.Ask null: no Kiln surface, or Kiln's own questions full) the
-    /// question in the form's bar, as before.</summary>
-    internal void AskReset(string ownerName, Action onYes)
+    /// question in the form's bar, as before. <paramref name="hidden"/>: how many of the settings it changes the form's search
+    /// hides (<see cref="SettingsDirectory.HiddenBy"/>).</summary>
+    internal void AskReset(string ownerName, Action onYes, int hidden = 0)
     {
-        if (ConfirmPanel.Ask(ConfirmQuestion.ResetSettings(ownerName), yes => { if (yes) onYes(); }) is not null) return;
+        if (ConfirmPanel.Ask(ConfirmQuestion.ResetSettings(ownerName, hidden), yes => { if (yes) onYes(); }) is not null) return;
         _confirmReset = onYes;
     }
 

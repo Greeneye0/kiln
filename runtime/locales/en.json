@@ -303,6 +303,10 @@
       "reset": {
         "title": "Reset {owner} settings?",
         "body": "Restore the editable settings for {owner} to their defaults? You can undo this change.",
+        "hidden": {
+          "one": "This also resets {count} setting your search hides.",
+          "other": "This also resets {count} settings your search hides."
+        },
         "safe": "Keep settings",
         "act": "Reset to defaults"
       },
@@ -392,6 +396,15 @@
       "other": "{count} mods"
     },
     "search": "Search mods or authors",
+    "sort": {
+      "load_order": "Load order",
+      "name_az": "Name A to Z",
+      "name_za": "Name Z to A",
+      "author_az": "Author A to Z",
+      "author_za": "Author Z to A",
+      "added_new": "Newest added",
+      "added_old": "Oldest added"
+    },
     "engines": {
       "all": "All engines",
       "other": "Other"
@@ -430,6 +443,8 @@
       "kind": "{engine} mod",
       "by_version": "By {author}   ·   Version {version}",
       "by": "By {author}",
+      "homepage_nexus": "View on Nexus Mods",
+      "homepage": "Open {host}",
       "version": "Version {version}",
       "whatsnew": "What's new",
       "whatsnew_all": "Show every version ({count})",
@@ -456,6 +471,7 @@
       "raw_id": "Mod id",
       "raw_engine": "Engine",
       "raw_folder": "Folder",
+      "raw_added": "Added",
       "needs": "Needs",
       "status": "Status",
       "entries": "In the game's menu",
@@ -790,7 +806,7 @@
     },
     "title": "Settings",
     "title_short": "Settings",
-    "search": "Search Kiln or a mod",
+    "search": "Search Kiln, a mod or a setting",
     "group": {
       "kiln": "Kiln preferences",
       "mods": "Mod settings"
@@ -801,13 +817,16 @@
     },
     "count_page": "Its own settings page",
     "count_actions": "Actions",
+    "found": "Settings: {settings}",
+    "form_search": "Search these settings",
+    "form_none": "No setting here matches \"{term}\". Clear the search to see them all.",
     "marker": {
       "restart": "Needs restart",
       "modified": "Modified"
     },
     "empty": {
       "title": "No matching settings",
-      "hint": "Try another mod name.",
+      "hint": "Try another mod or setting name.",
       "clear": "Clear search"
     },
     "on": "On",
@@ -846,6 +865,7 @@
     "inspector": {
       "caption": "Setting details",
       "none": "This mod has no settings of its own here: its page and its actions follow.",
+      "no_match": "No setting matches the search.",
       "value": "Value",
       "scope": "Scope",
       "current": "Current",

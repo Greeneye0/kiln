@@ -132,6 +132,19 @@
   "shell": {
     "sections": {
       "commands": "Comandos"
+    },
+    "confirm": {
+      "kicker": "Confirmar mudanças",
+      "reset": {
+        "title": "Restaurar os ajustes de {owner}?",
+        "body": "Voltar os ajustes editáveis de {owner} para os valores padrão? Você pode desfazer esta mudança.",
+        "hidden": {
+          "one": "Isso também restaura {count} ajuste que sua busca esconde.",
+          "other": "Isso também restaura {count} ajustes que sua busca esconde."
+        },
+        "safe": "Manter ajustes",
+        "act": "Restaurar padrões"
+      }
     }
   },
   "mods": {
@@ -194,7 +207,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "Ordem de carregamento",
+      "name_az": "Nome de A a Z",
+      "name_za": "Nome de Z a A",
+      "author_az": "Autor de A a Z",
+      "author_za": "Autor de Z a A",
+      "added_new": "Adições recentes",
+      "added_old": "Adições antigas"
+    },
     "detail": {
+      "homepage_nexus": "Ver no Nexus Mods",
+      "homepage": "Abrir {host}",
       "whatsnew": "Novidades",
       "whatsnew_all": "Mostrar todas as versões ({count})",
       "whatsnew_less": "Mostrar só a mais recente",
@@ -202,6 +226,7 @@
       "copy_path": "Copiar caminho",
       "path_copied": "Copiado",
       "path_not_copied": "Não foi possível copiar",
+      "raw_added": "Adicionado",
       "metadata_failed": "Não foi possível ler {file} ({reason}).",
       "metadata_failed_kept": "Não foi possível atualizar {file} ({reason}). Mostrando os últimos detalhes legíveis.",
       "metadata_reason_invalid": "JSON inválido",
@@ -1525,6 +1550,29 @@
       "off": "Voo desligado: um pulo é um pulo de novo.",
       "no_flight": "O voo do personagem não está ligado para você aqui.",
       "jump_here": "Aqui o voo do personagem decola com um pulo: o Kiln do servidor é mais antigo ou uma regra dele pede o pulo."
+    }
+  },
+  "settingspage": {
+    "search": "Buscar Kiln, um mod ou um ajuste",
+    "found": "Ajustes: {settings}",
+    "form_search": "Buscar nestes ajustes",
+    "form_none": "Nenhum ajuste aqui corresponde a \"{term}\". Limpe a busca para ver todos.",
+    "empty": {
+      "title": "Nenhum ajuste correspondente",
+      "hint": "Tente outro nome de mod ou de ajuste.",
+      "clear": "Limpar busca"
+    },
+    "reset": {
+      "button": "Restaurar padrões",
+      "ask": {
+        "one": "Restaurar {count} ajuste para o padrão?",
+        "other": "Restaurar {count} ajustes para o padrão?"
+      },
+      "keep": "Manter ajustes",
+      "confirm": "Restaurar"
+    },
+    "inspector": {
+      "no_match": "Nenhum ajuste corresponde à busca."
     }
   }
 }
