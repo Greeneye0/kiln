@@ -8300,6 +8300,7 @@
         "size": "{file} ocupa {size} bytes. Steam indica {steamSize} bytes.",
         "different": "Los datos del juego difieren de la copia de Steam.",
         "missingBackup": "La copia de seguridad está incompleta porque falta {backupFile}.",
+        "emlMods": "Entre los mods de EML afectados están {mods}.",
         "changedBackup": "La copia de seguridad también difiere de la copia de Steam."
       },
       "outside-loader": {
@@ -8383,6 +8384,7 @@
       "undone": "Deshecho"
     },
     "action": {
+      "repair-eml": "Reparación de datos de EML",
       "steam-verify": "Se pidió a Steam que comprobara los archivos del juego",
       "set-aside-loader": "Se apartó otro cargador",
       "chain-off": "Se desactivó una línea de carga en cadena",
@@ -8565,6 +8567,7 @@
       "library_remove": "¿Quitar {name} {version} de la Biblioteca?",
       "pack_uninstall": "¿Desinstalar el pack {profile}?",
       "server_mods_remove": "¿Quitar mods del servidor {server}?",
+      "doctor_repair_eml": "¿Restaurar un archivo del juego tras la actualización?",
       "doctor_steam_verify": "¿Pedir a Steam que compruebe los archivos del juego?",
       "doctor_set_aside": "¿Apartar el cargador propio de {loader}?",
       "doctor_chain_off": "¿Desactivar las líneas de carga en cadena de archivos que faltan?",
@@ -8593,6 +8596,7 @@
       "skillCosts": "A los jugadores cuyos árboles de talentos dependan de las habilidades más baratas de un mod quitado, el juego les reiniciará el árbol entero al volver a entrar.",
       "changesCharacters": "Añade mods que cambian los personajes cuando los jugadores entran.",
       "replaceByHand": "Reemplaza mods que alguien puso a mano en el servidor (van a las copias de seguridad del launcher).",
+      "doctorRestoreEml": "Kiln guarda {file} en las copias de seguridad de Doctor, lo restaura desde {backupFile} y vuelve a comprobar ambos archivos con los datos de Steam.",
       "doctorSteam": "Steam comprueba los archivos del juego y descarga los que no coinciden. Kiln registra la solicitud. Solo Steam modifica los datos del juego.",
       "doctorMove": "Mueve {file} a las copias de seguridad de Kiln Doctor.",
       "doctorSwitchOff": "Desactiva la línea {line} en kiln/chain.ini.",

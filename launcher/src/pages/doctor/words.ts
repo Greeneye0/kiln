@@ -20,8 +20,12 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   const text = t(`${base}.text`, args);
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
-  if (!reason || !hasKey(`${base}.${reason}`)) return { title, text };
+  const mods = f.args.mods ? t(`${base}.emlMods`, args) : "";
+  if (reason === "mixed") {
+    return { title, text: [t("mcpConfirm.line.doctorRestoreEml", args), mods].filter(Boolean).join(" ") };
+  }
+  if (!reason || !hasKey(`${base}.${reason}`)) return { title, text: [text, mods].filter(Boolean).join(" ") };
   const detail = t(`${base}.${reason}`, args);
   const backup = reason === "startup" ? "" : t(`${base}.${backupFile ? "missingBackup" : "changedBackup"}`, args);
-  return { title, text: [detail, backup, text].filter(Boolean).join(" ") };
+  return { title, text: [detail, backup, text, mods].filter(Boolean).join(" ") };
 }

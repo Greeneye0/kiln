@@ -9895,6 +9895,7 @@
         "size": "{file} has {size} bytes. Steam lists {steamSize} bytes.",
         "different": "The game data differs from Steam’s copy.",
         "missingBackup": "The backup is incomplete because {backupFile} is missing.",
+        "emlMods": "Affected EML mods include {mods}.",
         "changedBackup": "The backup also differs from Steam’s copy."
       },
       "outside-loader": {
@@ -9978,6 +9979,7 @@
       "undone": "Undone"
     },
     "action": {
+      "repair-eml": "EML game data repair",
       "steam-verify": "Asked Steam to check the game's files",
       "set-aside-loader": "Set another loader aside",
       "chain-off": "Switched off a chain-load line",
@@ -10160,6 +10162,7 @@
       "library_remove": "Remove {name} {version} from the Library?",
       "pack_uninstall": "Uninstall the pack {profile}?",
       "server_mods_remove": "Remove mods from the server {server}?",
+      "doctor_repair_eml": "Restore one game file after the update?",
       "doctor_steam_verify": "Ask Steam to check the game's files?",
       "doctor_set_aside": "Set {loader}'s own loader aside?",
       "doctor_chain_off": "Switch off chain-load lines to missing files?",
@@ -10188,6 +10191,7 @@
       "skillCosts": "Players whose talent trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join.",
       "changesCharacters": "It adds mods that change characters when players join.",
       "replaceByHand": "It replaces mods someone put on the server by hand (they go into the launcher's backups).",
+      "doctorRestoreEml": "Kiln keeps {file} in Doctor’s backups, restores it from {backupFile} and checks both game files against Steam again.",
       "doctorSteam": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "doctorMove": "Moves {file} into Kiln Doctor's backups.",
       "doctorSwitchOff": "Switches off the line {line} in kiln/chain.ini.",

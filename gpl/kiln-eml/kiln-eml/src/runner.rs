@@ -725,7 +725,13 @@ pub fn run(cfg: &RunConfig, mut mods: Vec<Utf8PathBuf>, entries: Vec<Entry>) -> 
                     }
                     None => {
                         out.phase = Phase::Failed;
-                        out.error = Some(text);
+                        // A preparation failure is shared. List the affected mods in the top-level
+                        // error too, without blaming one of them or including earlier skips.
+                        let affected: Vec<_> = out.mods.iter().filter(|m| m.state == "pending")
+                            .filter_map(|m| m.name.as_deref().filter(|n| !n.is_empty()).or(m.id.as_deref())).collect();
+                        out.error = Some(if text.contains("could not prepare the game data") && !affected.is_empty() {
+                            format!("{text}. EML could not load {}.", affected.join(", "))
+                        } else { text });
                         break;
                     }
                 }
@@ -1345,6 +1351,7 @@ mod tests {
         assert_eq!(out.phase, Phase::Failed);
         let error = out.error.as_deref().unwrap();
         assert!(error.contains("could not prepare the game data: load_type_registry:") && error.contains("enshrouded.exe") && error.contains("os error"), "{error}");
+        assert!(error.contains("EML could not load a, b."), "{error}");
         assert!(out.reason.as_deref().unwrap().contains(error));
         for entry in &out.mods {
             assert_eq!(entry.state, "failed");

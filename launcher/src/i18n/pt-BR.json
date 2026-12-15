@@ -8300,6 +8300,7 @@
         "size": "O arquivo {file} tem {size} bytes. O Steam indica {steamSize} bytes.",
         "different": "Os dados do jogo diferem da cópia do Steam.",
         "missingBackup": "O backup está incompleto porque falta o arquivo {backupFile}.",
+        "emlMods": "Os mods EML afetados incluem {mods}.",
         "changedBackup": "O backup também difere da cópia do Steam."
       },
       "outside-loader": {
@@ -8383,6 +8384,7 @@
       "undone": "Desfeito"
     },
     "action": {
+      "repair-eml": "Reparo dos dados do jogo do EML",
       "steam-verify": "Pediu ao Steam para verificar os arquivos do jogo",
       "set-aside-loader": "Deixou outro carregador de lado",
       "chain-off": "Desligou uma linha de carregamento em cadeia",
@@ -8565,6 +8567,7 @@
       "library_remove": "Remover {name} {version} da Biblioteca?",
       "pack_uninstall": "Desinstalar o pacote {profile}?",
       "server_mods_remove": "Remover mods do servidor {server}?",
+      "doctor_repair_eml": "Restaurar um arquivo do jogo após a atualização?",
       "doctor_steam_verify": "Pedir ao Steam para verificar os arquivos do jogo?",
       "doctor_set_aside": "Deixar de lado o carregador próprio do {loader}?",
       "doctor_chain_off": "Desligar as linhas de carregamento em cadeia de arquivos que faltam?",
@@ -8593,6 +8596,7 @@
       "skillCosts": "Jogadores cujas árvores de talentos dependem das habilidades mais baratas de um mod removido terão a árvore inteira redefinida pelo jogo na próxima vez que entrarem.",
       "changesCharacters": "Adiciona mods que mudam personagens quando os jogadores entram.",
       "replaceByHand": "Substitui mods que alguém colocou no servidor à mão (eles vão para os backups do launcher).",
+      "doctorRestoreEml": "O Kiln guarda {file} nos backups do Doctor, restaura o arquivo a partir de {backupFile} e confere novamente os dois arquivos do jogo com os dados do Steam.",
       "doctorSteam": "O Steam verifica os arquivos do jogo e baixa de novo os que estão diferentes. O Kiln registra a solicitação. Só o Steam altera os dados do jogo.",
       "doctorMove": "Move {file} para os backups do Kiln Doctor.",
       "doctorSwitchOff": "Desliga a linha {line} em kiln/chain.ini.",

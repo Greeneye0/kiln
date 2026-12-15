@@ -8300,6 +8300,7 @@
         "size": "{file} ist {size} Byte groß. Steam gibt {steamSize} Byte an.",
         "different": "Die Spieldaten weichen von der Steam-Kopie ab.",
         "missingBackup": "Die Sicherung ist unvollständig, weil {backupFile} fehlt.",
+        "emlMods": "Betroffene EML-Mods sind unter anderem {mods}.",
         "changedBackup": "Auch die Sicherung weicht von der Steam-Kopie ab."
       },
       "outside-loader": {
@@ -8383,6 +8384,7 @@
       "undone": "Rückgängig gemacht"
     },
     "action": {
+      "repair-eml": "Reparatur der EML-Spieldaten",
       "steam-verify": "Steam gebeten, die Spieldateien zu prüfen",
       "set-aside-loader": "Einen anderen Loader beiseitegelegt",
       "chain-off": "Eine Kettenlade-Zeile abgeschaltet",
@@ -8565,6 +8567,7 @@
       "library_remove": "{name} {version} aus der Bibliothek entfernen?",
       "pack_uninstall": "Das Pack {profile} deinstallieren?",
       "server_mods_remove": "Mods vom Server {server} entfernen?",
+      "doctor_repair_eml": "Eine Spieldatei nach dem Update wiederherstellen?",
       "doctor_steam_verify": "Steam die Spieldateien prüfen lassen?",
       "doctor_set_aside": "Den eigenen Loader von {loader} beiseitelegen?",
       "doctor_chain_off": "Kettenlade-Zeilen zu fehlenden Dateien abschalten?",
@@ -8593,6 +8596,7 @@
       "skillCosts": "Spielern, deren Talentbäume auf die günstigeren Fertigkeiten einer entfernten Mod bauen, setzt das Spiel beim nächsten Beitreten den ganzen Baum zurück.",
       "changesCharacters": "Es fügt Mods hinzu, die Charaktere ändern, wenn Spieler beitreten.",
       "replaceByHand": "Es ersetzt Mods, die jemand von Hand auf den Server gelegt hat (sie kommen in die Sicherungen des Launchers).",
+      "doctorRestoreEml": "Kiln bewahrt {file} in den Sicherungen von Doctor auf, stellt die Datei aus {backupFile} wieder her und prüft beide Spieldateien erneut anhand der Steam-Daten.",
       "doctorSteam": "Steam prüft die Spieldateien und lädt die abweichenden neu herunter. Kiln protokolliert die Anfrage. Nur Steam ändert die Spieldaten.",
       "doctorMove": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",
       "doctorSwitchOff": "Schaltet die Zeile {line} in kiln/chain.ini ab.",

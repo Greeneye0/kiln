@@ -25,7 +25,7 @@ fn changed() -> Error {
     Error::new(ErrorCode::Conflict, "Something changed since the check. Check again and review the changes.")
 }
 
-fn idle(install: &GameInstall) -> Result<()> {
+pub(super) fn idle(install: &GameInstall) -> Result<()> {
     if let Some(p) = crate::proc::find_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("Close {} (pid {}) first.", install.exe, p.pid)));
     }
@@ -91,6 +91,10 @@ impl Backup {
         }
         Ok(data)
     }
+}
+
+pub(super) fn store_eml(game: &Path, rec: &RepairRecord) -> Result<()> {
+    Backup::default().store(game, rec)
 }
 
 pub(super) fn has_snapshot(install: &GameInstall, rec: &RepairRecord) -> bool {
@@ -218,7 +222,7 @@ fn check_file(game: &Path, rec: &RepairRecord, m: &MovedFile, undo: bool) -> Res
     Ok((from, to))
 }
 
-fn move_new(from: &Path, to: &Path) -> Result<()> {
+pub(super) fn move_new(from: &Path, to: &Path) -> Result<()> {
     if !crate::util::rename_no_replace(from, to).map_err(io_at(from, "moving"))? {
         return Err(changed());
     }
@@ -305,7 +309,9 @@ pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn F
         files: Vec::new(), undone_at: None, error: None,
     };
     let result = (|| {
-        if rec.action == "steam-verify" {
+        if rec.action == "repair-eml" {
+            mixed::repair(input, &mut rec, token)
+        } else if rec.action == "steam-verify" {
             idle(install)?;
             rec.state = RecordState::Waiting;
             rec.summary = "Asked Steam to check the game's files.".into();

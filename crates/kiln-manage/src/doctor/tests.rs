@@ -868,3 +868,272 @@ fn confirmation_is_local_to_the_install_and_the_game_lock_is_required() {
         assert!(!fx.game.join("kiln/doctor").exists());
     }
 }
+
+// Hotfix 9 replaced only the header. An old, same-sized header beside a clean
+// resources backup was hiding the mixed pair from the pre-Play check (#306).
+const MIXED_ID: &str = "game-data-not-steam";
+const RECEIPT: &str = "kiln/eml/ownership/enshrouded.json";
+const NEW_HEADER: &[u8] = b"27410447";
+const OLD_HEADER: &[u8] = b"27234833";
+const PATCHED: &[u8] = b"resources plus EML changes";
+const CLEAN: &[u8] = b"resources";
+
+fn mixed(name: &str) -> Fx {
+    let mut fx = Fx::new(name, Platform::Windows);
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(acf, text.replace("777", "27410447")).unwrap();
+    fx.install.build_id = Some("27410447".into());
+    fx.profile_with_eml();
+    fx.write(DATA_FILES[0], NEW_HEADER);
+    fx.write(DATA_FILES[1], PATCHED);
+    fx.write(BACKUP_FILES[0], OLD_HEADER);
+    fx.write(BACKUP_FILES[1], CLEAN);
+    fx.write(RECEIPT, &serde_json::to_vec(&serde_json::json!({
+        "format": 1, "stem": "enshrouded", "files": {
+            (DATA_FILES[0]): {"size": 8, "sha256": crate::hash::sha256_hex(b"modified")},
+            (DATA_FILES[1]): {"size": PATCHED.len(), "sha256": crate::hash::sha256_hex(PATCHED)}
+        }, "backups": {
+            (BACKUP_FILES[0]): {"size": 8, "sha256": crate::hash::sha256_hex(OLD_HEADER)},
+            (BACKUP_FILES[1]): {"size": CLEAN.len(), "sha256": crate::hash::sha256_hex(CLEAN)}
+        }
+    })).unwrap());
+    list_pair(&fx, NEW_HEADER, CLEAN);
+    fx
+}
+
+fn list_pair(fx: &Fx, header: &[u8], resources: &[u8]) {
+    let manifest = depot::build_manifest(&[
+        (DATA_FILES[0], header.len() as u64, Some(sha1_of(header))),
+        (DATA_FILES[1], resources.len() as u64, Some(sha1_of(resources))),
+    ], false);
+    std::fs::write(fx.root.join(format!("steam/depotcache/{DEPOT}_{MANIFEST}.manifest")), manifest).unwrap();
+}
+
+#[test]
+fn hotfix9_quick_flags_a_stale_same_size_backup_before_play() {
+    let fx = mixed("hotfix9-quick");
+    let quick = quick::check(&fx.input(), std::time::Duration::from_secs(5));
+    let f = quick.findings.iter().find(|f| f.id == MIXED_ID).expect("the stale backup does not count");
+    assert!(f.fix.as_ref().unwrap().token.is_empty());
+    assert!(f.text.contains("some-eml-mod"), "{}", f.text);
+    fx.write(BACKUP_FILES[0], NEW_HEADER);
+    assert!(!quick::check(&fx.input(), std::time::Duration::from_secs(5)).findings.iter().any(|f| f.id == MIXED_ID));
+}
+
+#[test]
+fn hotfix9_restores_only_the_owned_member_and_keeps_the_original() {
+    let fx = mixed("hotfix9");
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert_eq!(f.fix.as_ref().unwrap().action.as_deref(), Some("repair-eml"));
+    assert!(f.text.contains("some-eml-mod"));
+    let rec = repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(rec.state, RecordState::Done);
+    assert_eq!(rec.files.len(), 1);
+    assert_eq!(rec.files[0].from, DATA_FILES[1]);
+    assert_eq!(fx.read(&rec.files[0].backup).as_bytes(), PATCHED);
+    assert_eq!(fx.read(DATA_FILES[0]).as_bytes(), NEW_HEADER);
+    assert_eq!(fx.read(DATA_FILES[1]).as_bytes(), CLEAN);
+    assert_eq!(fx.read(BACKUP_FILES[0]).as_bytes(), OLD_HEADER);
+    assert_eq!(fx.read(BACKUP_FILES[1]).as_bytes(), CLEAN);
+    assert!(fx.finding(MIXED_ID).is_none());
+    assert!(report_history(&fx.game).unwrap().1[0].contains("repair-eml"));
+}
+
+#[test]
+fn hotfix9_requires_steam_for_both_and_a_completed_receipt_for_the_displaced_file() {
+    for case in ["absent", "previous", "unproven", "wrong-stem", "wrong-format", "missing-member",
+        "wrong-size", "changed-live", "changed-backup", "changed-header", "no-sha", "pending-sf", "prepared-sf"]
+    {
+        let fx = mixed(&format!("hotfix9-{case}"));
+        let mut r: serde_json::Value = serde_json::from_str(&fx.read(RECEIPT)).unwrap();
+        match case {
+            "absent" => std::fs::remove_file(fx.game.join(RECEIPT)).unwrap(),
+            "changed-live" => fx.write(DATA_FILES[1], &vec![b'x'; PATCHED.len()]),
+            "changed-backup" => fx.write(BACKUP_FILES[1], &vec![b'x'; CLEAN.len()]),
+            "changed-header" => fx.write(DATA_FILES[0], b"unknown!"),
+            "no-sha" => fx.steam_lists(NEW_HEADER, CLEAN.len() as u64),
+            "pending-sf" => fx.write(".enshrouded.shroudforge-stage/pending.json", b"{}"),
+            "prepared-sf" => fx.write("enshrouded.kfc.prepared.json", b"{}"),
+            other => {
+                match other {
+                    "previous" => r["previous"] = r["files"].clone(),
+                    "unproven" => r["unproven"] = serde_json::json!([DATA_FILES[1]]),
+                    "wrong-stem" => r["stem"] = "enshrouded_server".into(),
+                    "wrong-format" => r["format"] = 2.into(),
+                    "missing-member" => { r["files"].as_object_mut().unwrap().remove(DATA_FILES[1]); }
+                    "wrong-size" => r["files"][DATA_FILES[1]]["size"] = 100.into(),
+                    _ => unreachable!(),
+                }
+                fx.write(RECEIPT, &serde_json::to_vec(&r).unwrap());
+            }
+        }
+        let f = fx.finding(MIXED_ID).unwrap();
+        assert_eq!(f.fix.unwrap().action.as_deref(), Some("steam-verify"), "{case}");
+        assert!(!fx.game.join(BACKUPS).exists(), "{case}");
+    }
+}
+
+#[test]
+fn hotfix9_rechecks_consent_under_the_writer_lock() {
+    let fx = mixed("hotfix9-consent");
+    let f = fx.finding(MIXED_ID).unwrap();
+    let ask = || repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open);
+    let lock = std::fs::File::create(fx.game.join(".kiln-eml.lock")).unwrap();
+    lock.lock().unwrap();
+    assert!(ask().is_err());
+    drop(lock);
+    let original = fx.read(RECEIPT);
+    fx.write(RECEIPT, format!("{original}\n").as_bytes());
+    assert_eq!(ask().unwrap_err().code, ErrorCode::Conflict);
+    fx.write(RECEIPT, original.as_bytes());
+    fx.write(BACKUP_FILES[1], b"different");
+    assert_eq!(ask().unwrap_err().code, ErrorCode::Conflict);
+    fx.write(BACKUP_FILES[1], CLEAN);
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(acf, text.replace("27410447", "27410448")).unwrap();
+    assert_eq!(ask().unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(fx.read(DATA_FILES[1]).as_bytes(), PATCHED);
+    assert!(!fx.game.join(BACKUPS).exists());
+}
+
+// A minimal KFC4 version field and the corresponding producer key, independent of mixed::snapshot.
+fn with_cook(fx: &Fx) -> String {
+    let mut header = [0_u8; 32];
+    header[..4].copy_from_slice(b"KFC4");
+    header[16] = 8;
+    header[20] = 8;
+    header[24..].copy_from_slice(NEW_HEADER);
+    fx.write(DATA_FILES[0], &header);
+    list_pair(fx, &header, CLEAN);
+    fx.write("enshrouded.exe", b"not a real executable");
+    let exe = crate::hash::sha256_hex(b"not a real executable");
+    let key = &crate::hash::sha256_hex(format!("{exe}\n27410447").as_bytes())[..32];
+    let dir = format!("kiln/data/boot-gamedata/{key}");
+    fx.write(&format!("{dir}/index.json"), &serde_json::to_vec(&serde_json::json!({"format": 1, "exeSha256":exe, "key":key})).unwrap());
+    fx.write(&format!("{dir}/items.data"), b"possibly stale");
+    fx.write("kiln/data/boot-gamedata/other-build/items.data", b"unrelated");
+    dir
+}
+
+#[test]
+fn hotfix9_sets_aside_only_the_previewed_cook_and_leaves_a_clean_install_alone() {
+    let fx = mixed("hotfix9-cook");
+    let dir = with_cook(&fx);
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert_eq!(f.fix.as_ref().unwrap().changes[1].path, dir);
+    let rec = repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).unwrap();
+    assert!(!fx.game.join(&dir).exists());
+    assert_eq!(fx.read(&format!("{BACKUPS}/{}/boot-gamedata/items.data", rec.id)), "possibly stale");
+    assert_eq!(fx.read("kiln/data/boot-gamedata/other-build/items.data"), "unrelated");
+    let clean = with_cook(&fx);
+    assert!(fx.finding(MIXED_ID).is_none());
+    assert!(fx.game.join(clean).is_dir());
+    assert!(repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).is_err());
+}
+
+#[test]
+fn hotfix9_postcheck_and_history_failures_roll_back_the_file_and_cook() {
+    for case in ["header", "receipt", "history"] {
+        let fx = mixed(&format!("hotfix9-unwind-{case}"));
+        let dir = with_cook(&fx);
+        let f = fx.finding(MIXED_ID).unwrap();
+        mixed::AFTER_PUBLISH.with(|hook| hook.set(Some(match case {
+            "header" => |g| std::fs::write(g.join(DATA_FILES[0]), [b'x'; 32]).unwrap(),
+            "receipt" => |g| std::fs::write(g.join(RECEIPT), b"{}").unwrap(),
+            _ => |g| std::fs::create_dir(g.join(HISTORY)).unwrap(),
+        })));
+        assert!(repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).is_err());
+        assert!(mixed::AFTER_PUBLISH.with(|hook| hook.take().is_none()));
+        assert_eq!(fx.read(DATA_FILES[1]).as_bytes(), PATCHED, "{case}");
+        assert_eq!(fx.read(BACKUP_FILES[1]).as_bytes(), CLEAN);
+        assert_eq!(fx.read(&format!("{dir}/items.data")), "possibly stale");
+        assert_eq!(fx.read("kiln/data/boot-gamedata/other-build/items.data"), "unrelated");
+    }
+}
+
+#[test]
+fn hotfix9_same_length_resource_change_is_checked_on_the_full_page() {
+    let fx = mixed("hotfix9-equal");
+    let replacement = vec![b'v'; PATCHED.len()];
+    fx.write(BACKUP_FILES[1], &replacement);
+    list_pair(&fx, NEW_HEADER, &replacement);
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert_eq!(f.fix.as_ref().unwrap().action.as_deref(), Some("repair-eml"));
+    repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(fx.read(DATA_FILES[1]).as_bytes(), replacement);
+}
+
+#[test]
+fn hotfix9_can_repair_the_header_only_when_the_live_resources_verify() {
+    let fx = mixed("hotfix9-header");
+    fx.write(DATA_FILES[0], b"modified");
+    fx.write(DATA_FILES[1], CLEAN);
+    fx.write(BACKUP_FILES[0], NEW_HEADER);
+    fx.write(BACKUP_FILES[1], b"prior build");
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert_eq!(f.fix.as_ref().unwrap().changes[0].path, DATA_FILES[0]);
+    let rec = repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(fx.read(&rec.files[0].backup), "modified");
+    assert_eq!(fx.read(DATA_FILES[0]).as_bytes(), NEW_HEADER);
+    assert_eq!(fx.read(DATA_FILES[1]).as_bytes(), CLEAN);
+}
+
+#[test]
+fn hotfix9_both_files_owned_or_no_manifest_are_not_permission_to_replace() {
+    let fx = mixed("hotfix9-both");
+    let mut r: serde_json::Value = serde_json::from_str(&fx.read(RECEIPT)).unwrap();
+    r["files"][DATA_FILES[0]]["sha256"] = crate::hash::sha256_hex(NEW_HEADER).into();
+    fx.write(RECEIPT, &serde_json::to_vec(&r).unwrap());
+    assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
+    std::fs::remove_file(fx.root.join(format!("steam/depotcache/{DEPOT}_{MANIFEST}.manifest"))).unwrap();
+    fx.write(crate::prestart::EML_JSON, br#"{"phase":"failed","error":"create_backup: the game's files are different. Verify the game files in Steam"}"#);
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert!(f.text.contains("some-eml-mod"));
+    assert_eq!(f.fix.unwrap().action.as_deref(), Some("steam-verify"));
+    assert!(quick::check(&fx.input(), std::time::Duration::from_secs(5)).findings.iter().all(|f| f.id != MIXED_ID));
+}
+
+#[test]
+fn hotfix9_a_new_arrival_is_never_clobbered_by_rollback() {
+    let fx = mixed("hotfix9-collision");
+    let f = fx.finding(MIXED_ID).unwrap();
+    mixed::AFTER_PUBLISH.with(|hook| hook.set(Some(|g| std::fs::write(g.join(DATA_FILES[1]), b"another writer").unwrap())));
+    let err = repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).unwrap_err();
+    assert!(err.message.contains("Could not put every file back"));
+    assert_eq!(fx.read(DATA_FILES[1]), "another writer");
+    let failed = history(&fx.game).remove(0);
+    assert_eq!(failed.state, RecordState::Failed);
+    assert_eq!(fx.read(&failed.files[0].backup).as_bytes(), PATCHED);
+}
+
+#[test]
+fn hotfix9_quick_check_at_the_reported_client_sizes() {
+    let fx = mixed("hotfix9-size");
+    let mut header = vec![0_u8; 9_469_952];
+    header[..4].copy_from_slice(b"KFC4");
+    header[16] = 8;
+    header[20] = 8;
+    header[24..32].copy_from_slice(NEW_HEADER);
+    fx.write(DATA_FILES[0], &header);
+    fx.steam_lists(&header, 217_018_368);
+    header[24..32].copy_from_slice(OLD_HEADER);
+    fx.write(BACKUP_FILES[0], &header);
+    for (rel, bytes) in [(DATA_FILES[1], 217_948_160), (BACKUP_FILES[1], 217_018_368)] {
+        std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
+    }
+    let q = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q.timed_out, "{} ms", q.ms);
+    eprintln!("Hotfix 9 mixed pair at reported sizes took {} ms", q.ms);
+    let found = q.findings.iter().find(|f| f.id == MIXED_ID).unwrap();
+    assert_eq!(found.args["file"], DATA_FILES[1]);
+    assert_eq!(found.args["size"], "217948160");
+    assert_eq!(found.args["steamSize"], "217018368");
+    // A normal modded pair of the same build needs only the header prefixes.
+    header[24..32].copy_from_slice(NEW_HEADER);
+    fx.write(BACKUP_FILES[0], &header);
+    let normal = quick::check(&fx.input(), quick::BUDGET);
+    eprintln!("Hotfix 9 same build took {} ms", normal.ms);
+    assert!(!normal.timed_out && !normal.findings.iter().any(|f| f.id == MIXED_ID));
+}

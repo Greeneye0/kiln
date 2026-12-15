@@ -44,7 +44,7 @@ fn entry(root: &Path, name: &str) -> Result<Entry> {
         sha256,
     })
 }
-fn guard(root: &Path) -> Result<fs::File> {
+pub(crate) fn guard(root: &Path) -> Result<fs::File> {
     #[cfg(test)]
     if RUNNING.with(|r| r.get()) {
         return Err(refuse("Close the game before restoring its data."));
@@ -79,7 +79,7 @@ fn guard(root: &Path) -> Result<fs::File> {
 /// that profile ([`crate::own_loaders::shroudforge_runs_eml`]). Its `shroudforge/` folder alone does not say so: a
 /// player who once had a ShroudForge mod keeps that folder, and kiln-eml is then the writer whose start failed.
 /// Some: how that loader gets in (one list, one route of the game's ShroudForge-format mods); None: it is not the writer.
-fn shroudforge_writes(root: &Path) -> Result<Option<crate::own_loaders::Via>> {
+pub(crate) fn shroudforge_writes(root: &Path) -> Result<Option<crate::own_loaders::Via>> {
     checked(root, "kiln/profile.json")?;
     let profile = crate::profile::read_game_profile(root)?
         .map(|p| crate::own_loaders::ProfileView::of_file(&p));

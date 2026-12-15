@@ -14,7 +14,7 @@ protection only when the player chooses that item on its own.
 
 | Finding | What Doctor checks | What the player can do |
 |---|---|---|
-| `game-data-not-steam` | The Steam client's data files and clean backups, as described below | Ask Steam to verify the game |
+| `game-data-not-steam` | The Steam client's data files and clean backups, as described below | Restore a verified file after an update, or ask Steam to verify the game |
 | `outside-loader-<engine>` | A recognized loader on disk or in Kiln's chain list, with enabled mods of that kind in the active profile | Set aside the listed files or switch off the listed lines |
 | `chain-missing` | Kiln's chain list refers to missing DLLs | Comment out the affected lines |
 | `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` | Open Runtime for Repair or Switch from ShroudForge |
@@ -29,12 +29,39 @@ looks for its installed depots in the configured Steam roots and the library's c
 manifest IDs must match. Encrypted, unreadable or conflicting records cannot confirm a match. Doctor uses the
 local manifest as a comparison and does not verify a Steam signature.
 
-Doctor compares the size and SHA-1 of `enshrouded.kfc` and the size of `enshrouded.kfc_resources`.
-A same-size change to the large resources file can go undetected. A matching live pair **or** a matching pair
-of `.bak` files is sufficient. This accommodates hosted mods that change the live files. If the list is
-unavailable, Doctor can still offer verification after a relevant ShroudForge startup failure with an incomplete
-backup. Otherwise it reports the check as skipped. It skips data checks while the game or a Steam update is active
-and excludes dedicated servers.
+Doctor normally compares the size and SHA-1 of `enshrouded.kfc` and the size of `enshrouded.kfc_resources`.
+A matching live pair **or** a matching pair of `.bak` files accommodates mods that change the live files.
+If the live header matches Steam but the backup header is stale, the full check also verifies the live
+resources against their Steam SHA-1 when available. Same-size changes outside that check can go undetected.
+Without the file list, Doctor can still suggest Steam verification after EML reports a failed Steam check
+while making its backup or a relevant ShroudForge startup failure leaves an incomplete backup. Otherwise
+it lists the check as skipped. Doctor skips data checks while the game or a Steam update is active and
+excludes dedicated servers.
+
+### One EML file left after an update
+
+Steam can install a new `enshrouded.kfc` and leave the modded `enshrouded.kfc_resources` beside it.
+Open **Doctor** and select **Fix**. Review the file names before confirming. Doctor lists the active
+profile's enabled EML mods. A failed EML preparation also names the mods that could not load.
+
+Doctor offers `repair-eml` only if the installed Steam manifests verify the size and SHA-1 of the live file
+that will stay **and** the other file's `.bak` copy. Kiln's completed EML receipt must match the size and
+SHA-256 of the file being replaced. A legacy cache cannot establish ownership. If proof is missing, use
+**Verify integrity of game files** in Steam, then start through Kiln.
+
+On confirmation, Doctor rechecks the plan under the game and archive writer locks, copies the verified
+backup to a staging file, keeps the displaced file in `kiln/doctor/backups/<record id>/files/` and checks
+the resulting pair against Steam again. It rolls back on failure, including failure to save the repair
+record. A collision leaves the conflicting file in place and identifies the backup folder. There is no
+Undo button for reintroducing a mixed pair. Both working backups and the seal stay in place. The next EML
+start handles the new baseline.
+
+When the matching [OnBoot snapshot](../modding/boot-snapshot.md) exists, the preview also lists that
+cache folder. Doctor moves it to the same repair backup so the next launch that needs it rebuilds it.
+The snapshot key covers the executable and the archive version. It cannot reveal whether an earlier
+cook read mixed resources. Doctor leaves a game already repaired outside Kiln and other builds' keys alone.
+
+### Verification through Steam
 
 After confirmation, Kiln records a request and uses Play's desktop opener for `steam://validate/1203620`.
 Steam may replace changed files. Kiln cannot undo that. An opener error is recorded as failed. A successful
@@ -59,7 +86,7 @@ endings, and refuse edits that could activate an overflow entry or exceed the pr
 ## Consent, backups and Undo
 
 `doctor_scan(gameId)` returns findings, skipped checks and recent repairs. `doctor_repair(gameId, findingId, token)`
-accepts only Doctor's three actions. The preview fingerprint includes the installation, relevant file evidence,
+accepts only Doctor's own actions. The preview fingerprint includes the installation, relevant file evidence,
 chain content for line edits, and any affected mod list. Doctor rechecks the plan under `kiln/state/cook.lock`.
 Both repair and `doctor_undo(gameId, recordId)` require the game closed, an idle Steam record for a Steam install
 and a usable history. If the plan changes, check again before confirming.
@@ -85,7 +112,9 @@ Kiln operations. A crash or an unrelated writer can still require manual recover
 Profile and Play once starts show all applicable problems and warnings. Vanilla and no-mods starts show only
 game-data problems. This also covers Deck Home and a modpack's Launch.
 
-- Compare sizes with the current Steam list. The full page also checks the SHA-1 of `enshrouded.kfc`.
+- Compare sizes with the current Steam list. When the live resources differ and a same-size backup looks
+  usable, compare the two header versions. An older backup is a warning. If the version comparison is
+  inconclusive, check the backup header's SHA-1 (up to 16 MiB). The quick check never hashes the resources file.
   Missing Steam evidence or a failure on an earlier start cannot trigger the data warning. An active Steam update
   or inability to confirm the game is closed skips the check.
 - On Windows, inspect local proxy DLLs and relative chain entries against enabled profile kinds. The check skips

@@ -37,6 +37,14 @@ describe("Kiln Doctor", () => {
           expect(placeholders(table[local]).sort(), name + " " + local).toEqual(placeholders(english[local] ?? text).sort());
         }
       }
+      const mixed = doctorWords((key, ...values) => fill(table[key], values, tag),
+        { id: "game-data-not-steam", check: "game-data", level: "problem", title: "", text: "", args: {
+          reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak", mods: "More Gliders",
+        } });
+      expect(mixed.text).toContain("enshrouded.kfc_resources.bak");
+      expect(mixed.text).toContain("More Gliders");
+      expect(mixed.text).not.toContain("{");
+      expect(mixed.text).not.toContain(table["doctor.finding.game-data.text"]);
       for (const reason of ["startup", "size", "missing", "different"]) {
         const args = { reason, file: "file.kfc", backupFile: reason === "different" ? "" : "file.bak", size: "7", steamSize: "9" };
         const { text } = doctorWords((key, ...values) => fill(table[key], values, tag),

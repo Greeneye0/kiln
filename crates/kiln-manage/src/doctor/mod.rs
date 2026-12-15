@@ -9,6 +9,7 @@
 //! ([`Fix::token`]): if anything changed since, it refuses and asks for a new check.
 //!
 //! The Doctor's own repairs:
+//! - `repair-eml` restores a single, receipt-owned file from a copy Steam verifies. Keeps the displaced file.
 //! - `steam-verify` ([`Check::GameData`]): the game's data files are not what Steam installed and there is no clean
 //!   copy of them, so ShroudForge and EML mods cannot load. Opens Steam's "Verify integrity of game files"
 //!   (`steam://validate/<app>`). Kiln records the request and waits until a later check finds Steam's files.
@@ -27,6 +28,7 @@ pub mod admin;
 pub mod depot;
 pub mod quick;
 pub mod server;
+mod mixed;
 mod transaction;
 pub use transaction::{repair, undo};
 use transaction::read_history;
@@ -99,6 +101,8 @@ pub enum FixKind {
 pub enum ChangeOp {
     /// A file moves (`path` to `to`), kept for Undo.
     Move,
+    /// Replace a single EML output (`path`) from a Steam-verified backup (`to`).
+    RestoreEml,
     /// A line of a file gets a leading `;` (`path`, `line`).
     SwitchOff,
     /// Steam checks the game's files and puts back what differs (`path`: the game folder).
@@ -126,7 +130,7 @@ pub struct Change {
 #[serde(rename_all = "camelCase")]
 pub struct Fix {
     pub kind: FixKind,
-    /// [`FixKind::Doctor`]: `steam-verify`, `set-aside-loader` or `chain-off`.
+    /// [`FixKind::Doctor`]: `repair-eml`, `steam-verify`, `set-aside-loader` or `chain-off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
     /// Exactly what changes.
@@ -379,7 +383,7 @@ fn token_of(parts: &[String]) -> String {
 
 // ---------------------------------------------------------------- game data (steam-verify)
 
-/// The resource is many GB. Read only its length. Hash the header against Steam's SHA-1.
+/// Hash resources only for a suspected mixed pair in the full check.
 fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option<[u8; 20]>)>> {
     use sha1::{Digest, Sha1};
     let Some(p) = game_file(game, name)? else { return Ok(None) };
@@ -406,7 +410,7 @@ fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFi
     game_data(input, true)
 }
 
-/// [`check_game_data`]; `hash: false` compares sizes only (the quick check before Play, [`quick`]).
+/// [`check_game_data`]. Before Play only the stale-header case needs a digest. Never hash resources there.
 fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<DoctorFinding>, String> {
     let install = input.install;
     if install.kind != GameKind::Client {
@@ -441,21 +445,46 @@ fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<Do
     let Some((kfc, res)) = listed.filter(|(k, r)| k.sha1.is_some() && k.size > 0 && r.size > 0) else {
         // A prior failure does not prove that a backup present now is bad. The quick check before Play never shows a
         // finding from an earlier start's record: only a mismatch with Steam's list now.
+        if hash && mixed::failed_backup(game) {
+            let mut f = game_data_finding(input, "EML could not make a clean backup at the last start", None, &serde_json::to_string(&facts).unwrap());
+            f.title = "EML could not make a clean backup at the last start.".into();
+            f.args.remove("reason");
+            mixed::add_mods(game, &mut f);
+            return Ok(Some(f));
+        }
         if hash && (backup.is_none() || backup_resources.is_none()) && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
             let what = "ShroudForge could not use a clean copy at the last start and the backup is incomplete";
             return Ok(Some(game_data_finding(input, what, None, &serde_json::to_string(&facts).unwrap())));
         }
         return Err("Steam's file list is unavailable. Kiln could not check the game data.".into());
     };
-    // the quick check before Play compares sizes only: the header's SHA-1 is the full check's
     let wanted = (Some((kfc.size, if hash { kfc.sha1 } else { None })), Some((res.size, None)));
-    if (header, resources) == wanted || (backup, backup_resources) == wanted {
-        return Ok(None);
+    if (backup, backup_resources) == wanted {
+        // A patched pair normally has a perfectly good backup. Only when the live resources differ and
+        // both headers could be Steam's by size, look for a build change (two tiny version reads).
+        if hash || header != wanted.0 || resources == wanted.1 { return Ok(None); }
+        let stale = match mixed::stale_version(game) {
+            Some(older) => older,
+            None => kfc.size <= 16 << 20 && read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
+        };
+        if !stale { return Ok(None); }
+    } else if (header, resources) == wanted {
+        // Changed bytes need not change length. Hash only on the full page with a stale backup header.
+        if !hash || backup.is_none() || backup == wanted.0 || res.sha1.is_none()
+            || read(DATA_FILES[1], true)? == Some((res.size, res.sha1))
+        {
+            return Ok(None);
+        }
+    }
+    if hash && let Ok(plan) = mixed::Plan::read(input, usize::from(header == wanted.0)) {
+        return Ok(Some(plan.finding()));
     }
     let (reason, file, what) = match header {
         None => ("missing", DATA_FILES[0], format!("{} is missing", DATA_FILES[0])),
         Some((s, _)) if s != kfc.size => ("size", DATA_FILES[0], format!("{} has {s} bytes, Steam's has {}", DATA_FILES[0], kfc.size)),
         _ if resources.is_none() => ("missing", DATA_FILES[1], format!("{} is missing", DATA_FILES[1])),
+        _ if resources.is_some_and(|r| r.0 != res.size) => ("size", DATA_FILES[1],
+            format!("{} has {} bytes, Steam's has {}", DATA_FILES[1], resources.unwrap().0, res.size)),
         _ => ("different", "", "The game data differs from Steam's copy".into()),
     };
     let (missing_backup, bak) = if backup.is_none() {
@@ -474,9 +503,12 @@ fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<Do
     if let Some(name) = missing_backup {
         f.args.insert("backupFile".into(), name.into());
     }
-    if let Some((s, _)) = header {
+    let resource = file == DATA_FILES[1];
+    if let Some((s, _)) = if resource { resources } else { header } {
         f.args.insert("size".into(), s.to_string());
+        f.args.insert("steamSize".into(), if resource { res.size } else { kfc.size }.to_string());
     }
+    mixed::add_mods(game, &mut f);
     Ok(Some(f))
 }
 
@@ -1093,6 +1125,7 @@ fn kind_words(k: FixKind) -> &'static str {
 
 fn action_words(action: &str) -> &'static str {
     match action {
+        "repair-eml" => "Restoring the game data",
         "steam-verify" => "Steam's file check",
         "set-aside-loader" => "Setting the other loader aside",
         "chain-off" => "Switching off the missing chain-load line",
@@ -1114,7 +1147,7 @@ pub(crate) fn report_history(game: &Path) -> Result<(serde_json::Value, Vec<Stri
     for r in read_history(game)?.records {
         let finding = match r.action.as_str() {
             "chain-off" => "chain-missing".to_owned(),
-            "steam-verify" => "game-data-not-steam".to_owned(),
+            "steam-verify" | "repair-eml" => "game-data-not-steam".to_owned(),
             "set-aside-loader" => r.finding.strip_prefix("outside-loader-")
                 .and_then(|name| serde_json::from_value::<crate::engines::Engine>(name.into()).ok())
                 .filter(|&e| hosted_engine(e))
@@ -1145,6 +1178,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
         .filter(|f| f.fix.as_ref().is_some_and(|x| x.kind != FixKind::Advice))
         .map(|f| {
             let label = match f.check {
+                Check::GameData if f.fix.as_ref().and_then(|x| x.action.as_deref()) == Some("repair-eml") => "restore one EML file",
                 Check::GameData => "verify game files",
                 Check::OutsideLoader => "set aside a loader",
                 Check::ChainMissing => "switch off missing DLLs",

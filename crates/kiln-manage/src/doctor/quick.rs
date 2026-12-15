@@ -4,8 +4,8 @@
 //! a check that fails, panics or runs out of time is skipped, and the start goes on.
 //!
 //! Only cheap checks run here:
-//! - the game's data files against Steam's record by **size** only ([`super::game_data`] without hashing; the Doctor
-//!   page's full check also compares `enshrouded.kfc`'s SHA-1). Only a mismatch with Steam's file list now counts: a
+//! - the game's data files against Steam's record by size. For possible mixed builds [`super::game_data`]
+//!   also checks the backup header (at most 16 MiB). Only a mismatch with Steam's file list now counts: a
 //!   missing list, a Steam record that is missing, other or busy, and an earlier start's failure show nothing here;
 //! - another loader's own loader next to the game on Windows ([`outside_loaders`]; under Wine/Proton that
 //!   depends on the last start, which only the Doctor page reports);
@@ -106,7 +106,7 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
 
 /// Read bounded local inputs only. In particular, never invoke the full loader inventory,
 /// which also visits library sources, mod folders, external paths and the previous launch.
-fn small_json<T: serde::de::DeserializeOwned>(game: &Path, name: &str) -> Option<T> {
+pub(super) fn small_json<T: serde::de::DeserializeOwned>(game: &Path, name: &str) -> Option<T> {
     let file = game.join(name);
     crate::engine_mods::refuse_symlink_path(game, &file).ok()?;
     let bytes = read_bounded(&file, 2 << 20).ok()??;

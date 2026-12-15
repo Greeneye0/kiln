@@ -2,7 +2,7 @@
 // support cases had and offers the fix for each: never without the player's yes. A finding says what is wrong in plain
 // words; its button runs the fix after a confirm that lists what changes. Kiln Doctor's own repairs (Steam's file check,
 // setting another loader aside, switching off a chain-load line to a missing file) run through doctor_repair and can be
-// undone where a file changed. Open other repairs on their existing pages. While Steam checks
+// undone for loader changes. A verified EML repair retains the replaced file. Open other repairs on their existing pages. While Steam checks
 // the files, the page looks again every 15 seconds.
 // 0.2.0-dev.33: `?fix=<finding>` (the quick check before Play's Fix) opens that finding's confirm. Below the findings:
 // "Restore the game's data" (checked only on the player's button), the servers on this PC (SteamCMD's check of their
@@ -39,6 +39,7 @@ const STATE_TONE: Record<DoctorRecord["state"], Tone> = { done: "ok", waiting: "
 /** One change of a fix, for its confirm. */
 function changeLine(t: TFunction, c: DoctorChange): string {
   switch (c.op) {
+    case "restore-eml": return t("mcpConfirm.line.doctorRestoreEml", { file: c.path, backupFile: c.to ?? "" });
     case "move": return t("doctor.change.move", { file: c.path });
     case "switch-off": return t("doctor.change.switchOff", { line: c.line ?? "" });
     case "steam-verify": return t("doctor.change.steamVerify");
@@ -192,7 +193,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
               {asked.changes.map((c, i) => <li key={i}>{changeLine(t, c)}</li>)}
               {asking.args.onlyThere && <li>{t("doctor.change.onlyThere", { names: asking.args.onlyThere })}</li>}
             </ul>
-            <p className="k-muted" style={{ margin: 0 }}>{asked.undo ? t("doctor.confirm.undo") : t("doctor.confirm.noFiles")}</p>
+            {asked.action !== "repair-eml" && <p className="k-muted" style={{ margin: 0 }}>{asked.undo ? t("doctor.confirm.undo") : t("doctor.confirm.noFiles")}</p>}
             {asked.gameClosed && <p className="k-muted" style={{ margin: 0 }}>{t("doctor.confirm.gameClosed")}</p>}
           </div>
         )}
@@ -227,6 +228,7 @@ function History({ t, history, blocked, busy, onUndo }: { t: TFunction; blocked:
             <span style={{ flex: 1 }}>
               {hasKey(`doctor.action.${r.action}`) ? t(`doctor.action.${r.action}`) : r.action}
               <span className="k-muted"> · {fmtAgo(r.at)}{r.by === "mcp" ? ` · ${t("doctor.history.byAssistant")}` : ""}</span>
+              {r.action === "repair-eml" && r.files?.[0] && r.state === "done" && <span style={{ overflowWrap: "anywhere" }}> · {r.files[0].backup}</span>}
               {r.error && <span className="k-muted"> · {r.error}</span>}
             </span>
             {api.doctorCanUndo(r) && (
