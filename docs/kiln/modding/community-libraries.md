@@ -124,10 +124,17 @@ and waiting for the same dependency. Newly added files, moved copies and
 packages you unloaded stay out of this retry. A waiting consumer that
 needs a folder instead of a recoverable archive requires a restart.
 
-The update stages these packages together. If a callback is still running,
-the host reserves the selected package IDs and paths while it waits. A
-second load for one of them returns `Unavailable`. Other packages can
-still load. The accepted update uses the archived bytes it checked.
+If Shop needs new versions of both Market and Travel, you can update
+them in either order. The first update leaves Shop waiting on the other
+provider. Shop starts when both running versions satisfy its requirements.
+Staging both archives on disk does not change either running version.
+
+Each provider update stages its affected consumers with it. If a callback
+is still running, the host reserves the selected package IDs and paths
+while it waits. A second update that would change the same waiting
+consumer can return `Unavailable`. Retry it after the first update finishes.
+Other packages can still load. The accepted update uses the archived bytes
+it checked.
 
 If setup fails and recovery succeeds, the previous packages run again
 and the waiting consumers stay blocked. Fix the named package on disk

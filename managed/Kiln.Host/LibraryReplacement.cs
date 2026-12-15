@@ -5,7 +5,13 @@ internal sealed partial class ModManager
 {
     // Holds only verified archive snapshots and manifest data, never an instance, ALC, delegate or
     // owner. A fallible recovery runs normal activation again with new generations.
-    private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next, Rejection[] Retry);
+    private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next, Rejection[] Retry, WaitingConsumer[] Waiting);
+    private sealed record WaitingConsumer(Rejection Previous, string NextBlocker);
+
+    private bool StillWaiting(Rejection prior) =>
+        prior.BlockedBy is not null &&
+        RecordById(prior.Candidate.Id) is { State: ModState.Failed, Mod: null, Manifest.Libraries: not null } row &&
+        row.BlockedBy == prior.BlockedBy && SourceComparer.Equals(row.Directory, prior.Candidate.Directory);
 
     // From the start of retirement through publication or recovery, the
     // approved archives own their ids and paths. Some have no live owner
@@ -16,9 +22,14 @@ internal sealed partial class ModManager
     {
         if (_pendingLibraryUpdates is null) return null;
         foreach (var plan in _pendingLibraryUpdates)
+        {
             foreach (var candidate in plan.Next)
                 if (candidate.Id == id || SourceComparer.Equals(candidate.Directory, directory))
                     return $"Unavailable: {candidate} is part of the pending update of {plan.Next[0]}. Wait for it to finish and retry.";
+            foreach (var (prior, nextBlocker) in plan.Waiting)
+                if (nextBlocker == id || prior.Candidate.Id == id || SourceComparer.Equals(prior.Candidate.Directory, directory))
+                    return $"Unavailable: the update of {plan.Next[0]} is rechecking {prior.Candidate} against {nextBlocker}. Wait for it to finish and retry.";
+        }
         return null;
     }
 
@@ -63,7 +74,8 @@ internal sealed partial class ModManager
         if (next.Any(c => !after.Contains(c)))
             return $"RestartRequired: the allowed sources for {root.Id} changed. Check the enabled profile and restart.";
         var diagnostics = new SortedSet<string>(StringComparer.Ordinal);
-        var retry = new List<Rejection>();
+        Rejection[] retry = [];
+        WaitingConsumer[] waiting = [];
         void VerifyRole(bool hosted)
         {
             var env = EnvironmentFor(hosted);
@@ -82,32 +94,11 @@ internal sealed partial class ModManager
                 diagnostics.Add($"{candidate.Id} {candidate.Manifest!.Version}: " +
                     (now.Rejected.FirstOrDefault(r => r.Candidate == candidate)?.Reason ?? "different selected source"));
 
-            // Match the same enabled source in both resolutions. Only an
-            // actual dependency refusal lifted by this update can add a
-            // consumer to the activation, never a new or unloaded package.
-            var blocked = was.Rejected.Where(r => r.State == ModState.Failed && r.BlockedBy != null)
-                .ToDictionary(r => r.Candidate);
-            var affected = closure.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var candidate in now.Order)
-            {
-                if (candidate.Manifest is not { Libraries: { } library } manifest ||
-                    !blocked.TryGetValue(candidate, out var refusal) || refusal.BlockedBy is not { } dependency ||
-                    !affected.Contains(dependency) ||
-                    RecordById(candidate.Id) is not { State: ModState.Failed, Mod: null, Manifest.Libraries: not null } failed ||
-                    failed.BlockedBy != dependency || !SourceComparer.Equals(failed.Directory, candidate.Directory)) continue;
-                if (!Stageable(candidate) || library.Members.Any(m => m.Kind == "function") ||
-                    GateGeneration.Of(failed.Manifest) != GateGeneration.Of(manifest))
-                {
-                    diagnostics.Add($"RestartRequired: {candidate.Id} now satisfies its dependencies but requires a fresh start.");
-                    continue;
-                }
-                retry.Add(refusal);
-                affected.Add(candidate.Id);
-            }
+            (retry, waiting) = PlanWaitingConsumers(actual, next, now, diagnostics);
         }
         VerifyRole(false);
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods) VerifyRole(true);
-        if (retry.Count > 0) next = [.. next, .. retry.Select(r => r.Candidate)];
+        if (retry.Length > 0) next = [.. next, .. retry.Select(r => r.Candidate)];
         foreach (var candidate in next)
             if (PendingLibraryUpdate(candidate.Id, candidate.Directory) is { } pending) return pending;
 
@@ -118,8 +109,52 @@ internal sealed partial class ModManager
         foreach (var rejection in result.Rejected) diagnostics.Add($"{rejection.Candidate}: {rejection.Reason}");
         if (diagnostics.Count != 0)
             return $"Library update refused for {root.Id}. {string.Join(" | ", diagnostics)}. Install compatible packages or migrate the affected consumers.";
-        plan = new(previous, next, [.. retry]);
+        plan = new(previous, next, retry, waiting);
         return null;
+    }
+
+    // Only this closure is changing in memory. An installation can already
+    // contain another provider's next version, while its old one still runs.
+    private (Rejection[] Retry, WaitingConsumer[] Waiting) PlanWaitingConsumers(
+        List<ModCandidate> enabled, ModCandidate[] updates, ResolveResult installed, SortedSet<string> diagnostics)
+    {
+        var rows = _records.Where(r => r is
+                { State: ModState.Failed, Mod: null, BlockedBy: not null, Manifest.Libraries: not null })
+            .ToDictionary(r => r.Key, StringComparer.Ordinal);
+        if (rows.Count == 0) return ([], []);
+        var candidates = enabled.Where(c => c.Manifest?.Libraries is not null && rows.TryGetValue(c.Id, out var row)
+            && SourceComparer.Equals(c.Directory, row.Directory)).ToArray();
+        var blocked = ResolveRuntime(candidates).Rejected
+            .Where(r => r.BlockedBy == rows[r.Candidate.Id].BlockedBy).ToDictionary(r => r.Candidate);
+        if (blocked.Count == 0) return ([], []);
+
+        var running = _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal);
+        foreach (var candidate in updates) running[candidate.Id] = candidate.Manifest!;
+        var proposed = Resolver.Resolve(candidates, EnvironmentFor(Hosting, running));
+        var affected = updates.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var retry = new List<Rejection>();
+        foreach (var candidate in proposed.Order)
+        {
+            // Only a refusal actually lifted by this update may add a consumer.
+            // Dependency order lets each eligible consumer unblock the next.
+            if (!blocked.TryGetValue(candidate, out var refusal) || !affected.Contains(refusal.BlockedBy!) ||
+                !installed.Order.Contains(candidate)) continue;
+            var manifest = candidate.Manifest!;
+            if (!Stageable(candidate) || manifest.Libraries!.Members.Any(m => m.Kind == "function") ||
+                GateGeneration.Of(rows[candidate.Id].Manifest!) != GateGeneration.Of(manifest))
+            {
+                diagnostics.Add($"RestartRequired: {candidate.Id} now satisfies its dependencies but requires a fresh start.");
+                continue;
+            }
+            retry.Add(refusal);
+            affected.Add(candidate.Id);
+        }
+        var waiting = new List<WaitingConsumer>();
+        foreach (var pending in proposed.Rejected)
+            if (pending.BlockedBy is not null && blocked.TryGetValue(pending.Candidate, out var prior) &&
+                pending.Candidate.Manifest!.Dependencies.Any(d => affected.Contains(d.Id)))
+                waiting.Add(new(prior, pending.BlockedBy));
+        return ([.. retry], [.. waiting]);
     }
 
     // Binding 1 can restore local, stateless code packages. Changes to other surfaces, including
@@ -140,7 +175,22 @@ internal sealed partial class ModManager
         var ids = plan.Next.Select(c => c.Id).ToArray();
         var loaded = LoadSet(plan.Next, joint: true);
         if (loaded.Count == ids.Length)
+        {
+            // Only a successful publication can advance a waiting row.
+            // A deferred drain can change other members of the running set.
+            if (plan.Waiting.Length > 0)
+            {
+                var pending = plan.Waiting.Select(w => w.Previous).Where(StillWaiting).Select(r => r.Candidate).ToArray();
+                foreach (var r in ResolveRuntime(pending).Rejected)
+                    if (r.BlockedBy is not null && RecordById(r.Candidate.Id) is { } row)
+                    {
+                        row.Error = r.Reason;
+                        row.BlockedBy = r.BlockedBy;
+                    }
+                PublishSnapshot();
+            }
             return new(true, $"reloaded {id} {Find(id)!.Manifest.Version} with one library activation for {string.Join(", ", ids)}", ids);
+        }
         var reason = ids.Select(name => RecordById(name)?.Error).FirstOrDefault(why => why is not null)
             ?? "an affected participant failed setup";
         // Never overwrite a draining generation. A failed recovery leaves every member closed.

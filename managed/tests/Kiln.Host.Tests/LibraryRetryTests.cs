@@ -10,6 +10,102 @@ public sealed partial class LibraryIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void WaitingConsumerCannotBeClaimedByTwoOverlappingProviderUpdates(bool rollback)
+    {
+        var market = Sample("Market", true);
+        var travel = Sample("Travel", true);
+        var shop = Sample("Shop", true);
+        Sample("Ledger", true);
+        var last = Sample("LateFailure", true);
+        Change(last, m => m["dependencies"]!.AsObject().Remove("shop"));
+        Change(shop, m => m["dependencies"] = new JsonObject { ["market"] = "=2.3.2", ["travel"] = "=1.0.1" });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var original = manager.Find("travel");
+        var before = manager.Records.Single(r => r.Key == "shop").Error;
+        Change(market, m => m["version"] = "2.3.2");
+        Change(travel, m => m["version"] = "1.0.1");
+        if (rollback) Change(last, m => m["version"] = "1.0.1");
+        var events = new List<ModReloadedEvent>();
+        using var listener = Events.On<ModReloadedEvent>(events.Add);
+        ModOperationResult? request = null;
+        manager.Find("ledger")!.ModContext.Tick.Pre += (in TickInfo _) => request = manager.ReloadCore("market");
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.True(request?.Ok, request?.Message ?? host.Dump());
+        Assert.Empty(events);
+        Assert.True(manager.TryLoad(InstallHello(), out var error), error);
+        var conflict = manager.ReloadCore("travel");
+        Assert.False(conflict.Ok, conflict.Message);
+        Assert.Contains("shop", conflict.Message);
+        Assert.Contains("market", conflict.Message);
+        Assert.Same(original, manager.Find("travel"));
+        Assert.Equal(before, manager.Records.Single(r => r.Key == "shop").Error);
+        manager.Pre(Tick(2), []);
+        Assert.Equal(!rollback, Assert.Single(events).Ok);
+        Assert.Null(manager.Find("shop"));
+        if (rollback)
+        {
+            Assert.Equal(before, manager.Records.Single(r => r.Key == "shop").Error);
+            Change(last, m => m["version"] = "1.0.0");
+            Assert.True(manager.Reload("market", out var why), why);
+        }
+        Assert.Equal("travel", manager.Records.Single(r => r.Key == "shop").BlockedBy);
+        Assert.True(manager.Reload("travel", out var repaired), repaired);
+        manager.Pre(Tick(3), []);
+        Assert.Single(host.Lines, line => line.Contains("Shop quote = 100 gold"));
+    }
+
+    [Theory]
+    [InlineData("market", false)]
+    [InlineData("travel", false)]
+    [InlineData("market", true)]
+    [InlineData("travel", true)]
+    public void WaitingConsumerTracksBothRunningProvidersUntilItsLastRequirementIsMet(string first, bool stagedTogether)
+    {
+        var market = Sample("Market", true);
+        var travel = Sample("Travel", true);
+        var shop = Sample("Shop", true);
+        Change(shop, m => m["dependencies"] = new JsonObject { ["market"] = "=2.3.2", ["travel"] = "=1.0.1" });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var second = first == "market" ? "travel" : "market";
+        var other = manager.Find(second);
+        Assert.Equal(2, manager.Mods.Count);
+        var row = manager.Records.Single(r => r.Key == "shop");
+        Assert.Equal("market", row.BlockedBy);
+        Assert.Contains("market 2.3.1", row.Error);
+        Assert.Contains("travel 1.0.0", row.Error);
+        void Stage(string id) => Change(id == "market" ? market : travel,
+            m => m["version"] = id == "market" ? "2.3.2" : "1.0.1");
+        Stage(first);
+        if (stagedTogether) Stage(second);
+        var partial = manager.ReloadCore(first);
+        Assert.True(partial.Ok, partial.Message);
+        Assert.Equal([first], partial.Affected);
+        Assert.Same(other, manager.Find(second));
+        Assert.Null(manager.Find("shop"));
+        row = manager.Records.Single(r => r.Key == "shop");
+        Assert.Equal(second, row.BlockedBy);
+        Assert.DoesNotContain($"needs {first} ", row.Error);
+        Assert.Contains($"needs {second} ", row.Error);
+        var updated = manager.Find(first);
+        if (!stagedTogether) Stage(second);
+        var complete = manager.ReloadCore(second);
+        Assert.True(complete.Ok, complete.Message);
+        Assert.Equal([second, "shop"], complete.Affected);
+        Assert.Same(updated, manager.Find(first));
+        Assert.True(manager.Find("shop")!.Library!.Ready);
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.Single(host.Lines, line => line.Contains("Shop quote = 100 gold"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void PendingProviderUpdateKeepsTheConsumerThroughSetupAndRecovery(bool rollback)
     {
         var market = Sample("Market", true);
