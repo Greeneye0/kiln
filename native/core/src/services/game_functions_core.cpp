@@ -3881,10 +3881,12 @@ struct CommunitySite::State {
 
     struct CallbackFault {};
     static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
-    static void KILN_CALL observe(KilnGameFuncCall* call, void* user) {
+    static bool notify(const KilnGameFuncCall* call, const void* user) {
         const auto& observer = static_cast<const Subscription*>(user)->observer;
-        if (observer.notify(observer.context, static_cast<uint32_t>(call->frame->gpr[0])) != 1)
-            throw CallbackFault{};
+        return observer.notify(observer.context, static_cast<uint32_t>(call->frame->gpr[0])) == 1;
+    }
+    static void KILN_CALL observe(KilnGameFuncCall* call, void* user) {
+        if (!notify(call, user)) throw CallbackFault{};
     }
     static void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
         const auto& link = *static_cast<const Subscription*>(user);
@@ -3989,10 +3991,14 @@ struct CommunitySite::State {
             return KILN_OK;
         };
         env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
-            bool ok = true;
-            try { fn(call, user); }
-            catch (...) { ok = false; }
-            return ok;
+            // The reverse observation callback already returns checked status.
+            // Consume it inside the guard, without a second indirect call or
+            // converting a reported managed fault into a C++ exception.
+            try {
+                if (fn == observe) return notify(call, user);
+                fn(call, user);
+                return true;
+            } catch (...) { return false; }
         };
         env.guarded_invoke_tap = [](void*, KilnGameTapFn fn, KilnRegisters* sample, uintptr_t caller, void* user) {
             try { fn(sample, caller, user); return true; }

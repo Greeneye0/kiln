@@ -93,6 +93,60 @@ public sealed class LibraryPhysicalTests : ModsFixture
     }
 
     [Fact]
+    public void OneHundredPhysicalReloadsReuseTheSiteAndReleaseEveryCallback()
+    {
+        InstallPackages();
+        var host = new FakeHost();
+        using var native = new LibraryNativeFixture();
+        using var manager = Start(host, native);
+        var retained = new List<WeakReference>();
+        for (var i = 1; i <= 100; ++i)
+        {
+            ReplaceObserver(manager, host, native, retained, i);
+            Assert.Equal(1, native.Host.Catalog.Used);
+            Assert.Equal(3 + 2 * i, native.Registered);
+            Assert.Equal(2 * i, native.Destroyed);
+            Assert.Equal(5 + 3 * i, host.OwnerIds.Count);
+            Assert.Equal(3 * i, host.Revoked.Count);
+            if (i % 10 == 0)
+            {
+                Assert.True(manager.CollectAndCountLeaks(out var leaks) == 0, string.Join(", ", leaks));
+                Assert.All(retained, r => Assert.False(r.IsAlive));
+            }
+        }
+        Assert.Equal(100u, native.Originals);
+        Assert.Equal(0u, native.Faults);
+        Assert.Equal(100, host.Lines.Count(line => line.Contains("Watcher departure ")));
+        Assert.Equal(100, host.Lines.Count(line => line.Contains("Watcher audit ")));
+        Assert.Equal(100, host.Lines.Count(line => line.Contains("Pulse departure ")));
+        manager.UnloadAll("done");
+        Assert.Equal(native.Registered, native.Destroyed);
+        Assert.Equal(host.OwnerIds.Keys.Order(), host.Revoked.Order());
+        native.Dispatch(1001);
+        Assert.Equal(101u, native.Originals);
+        Assert.DoesNotContain(host.Lines, line => line.EndsWith(" 1001", StringComparison.Ordinal));
+        Assert.True(manager.CollectAndCountLeaks(out var final) == 0, string.Join(", ", final));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ReplaceObserver(ModManager manager, FakeHost host, LibraryNativeFixture native,
+        List<WeakReference> retired, int step)
+    {
+        var keep = manager.Find("pulse")!.Owner;
+        var before = manager.Find("watcher")!;
+        var source = before.Library!.Members["watcher:api.last"].Source!;
+        retired.Add(new(source));
+        retired.Add(new(before.Context));
+        native.Dispatch((uint)step);
+        manager.Pre(Tick((ulong)step + 1), []);
+        Assert.Contains(host.Lines, line => line.EndsWith($"Guide destination {step}", StringComparison.Ordinal));
+        Assert.True(manager.Reload("voyager", out var why), why);
+        Assert.Equal(LibraryStatus.StaleGeneration, source.Effective);
+        Assert.NotEqual(before.Owner, manager.Find("watcher")!.Owner);
+        Assert.Equal(keep, manager.Find("pulse")!.Owner);
+    }
+
+    [Fact]
     public void ManagedFaultClosesTwoAliasesBeforeNoticeAndDoesNotAffectTheOtherOwner()
     {
         InstallPackages(fault: true);
