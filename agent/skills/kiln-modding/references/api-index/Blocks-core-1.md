@@ -421,3 +421,12 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 
 ## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
 enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
+
+## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
+- `Health { get; init; } -> float` — Share given back as health.
+- `Mana { get; init; } -> float` — Share given back as mana.
+- `Stamina { get; init; } -> float` — Share given back as stamina.
+
+## NpcCombat `upcoming` — A combat body for one `NpcBlock` clone.
+- `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
+- `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.

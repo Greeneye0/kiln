@@ -324,7 +324,7 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.62" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "0.2.63" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.
@@ -507,7 +507,11 @@ enum: Pass, Set, Refuse
 - `Count(string path) -> int` — The number of elements of the list or array at `path`, or the length in bytes of a text.
 - `Describe(int maxArray = 8) -> string` — Every field with its value, one per line (`damageSetup.dmgMod = 1.5`), lists cut after `maxArray` elements.
 - `Exists { get; } -> bool` — Whether the game (or a mod) still serves this resource.
+- `FindIndex<T>(string listPath, T value) -> int` `upcoming` — Searches the list or fixed array at `listPath` for the first element equal to `value`, scanning one consistent...
+- `FindIndex<T>(string listPath, string fieldPath, T value) -> int` `upcoming` — Searches the list or fixed array at `listPath` for the first element whose field at `fieldPath` equals `value`...
 - `Get<T>(string path) -> T` — The value at `path` converted to `T`.
+- `GetAll<T>(string listPath) -> T[]` `upcoming` — Reads every element of the list or fixed array at `listPath` as `T` from one consistent snapshot of the resource...
+- `GetAll<T>(string listPath, string fieldPath) -> T[]` `upcoming` — Reads `fieldPath` from every element of the list or fixed array at `listPath` as `T` from one consistent snapshot of...
 - `Guid { get; } -> Guid` — The resource's GUID.
 - `HeldBy(string path) -> string?` — The id of the mod that changed the field at `path` through `Overrides`, or null.
 - `IsSet(string path) -> bool` — Whether the optional part at `path` is present, or the variant holds a value.

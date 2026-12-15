@@ -1,23 +1,5 @@
 # Quests (Kiln.Quests): part 2 of 3
 
-## KnowledgeObjectInfo `0.2.41` — One static knowledge object of a list (`Knowledge.Objects`).
-- `KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, KnowledgeType Type, KnowledgeObjectFlags Flags, uint ExpectedFlags, uint ExperienceId, int SkillPoints, string? CatalogName)`
-- `CatalogName { get; init; } -> string?` — Kiln's catalog name when it has one: `quest:0x..` (a journal quest's "rewarded" knowledge)...
-- `Category { get; init; } -> KnowledgeCategory` — What the game's data uses the id for (flags, `Knowledge.Categories`): the categories of every source that names it.
-- `CategoryReason { get; init; } -> string` — Where `KnowledgeObjectInfo.Category` comes from (the first source that names the id...
-- `CategoryViaQuery { get; init; } -> KnowledgeCategory` — The part of `KnowledgeObjectInfo.Category` the id has only because a named query reads it (a quest step whose...
-- `DisplayName { get; } -> string` — A name to show: the journal quest's, step's or NPC's own text when the id is one of theirs, else made from the...
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `KnowledgeObjectInfo.DisplayName` came from.
-- `ExpectedFlags { get; init; } -> uint` — For a Flags object: the bits that exist.
-- `ExperienceId { get; init; } -> uint` — For a player object that pays XP: the game's experience value id; 0 for none.
-- `Flags { get; init; } -> KnowledgeObjectFlags` — What GameKnowledgeResource says about the id (world, player, twin, experience, skill points).
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Is(KnowledgeCategory category) -> bool` — True when the id is in any of these categories; for `KnowledgeCategory.Unknown`: when it is in none.
-- `Kind { get; init; } -> KnowledgeObjectKind` — The list it is in.
-- `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
-- `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
-- `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.
-
 ## KnowledgeObjectKind `0.2.41` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
 enum: World, Player
 
@@ -302,6 +284,27 @@ enum: Bool, Counter, Flags, Unknown `0.2.42`, None
 - `Id { get; init; } -> uint` — The knowledge id.
 - `Name { get; init; } -> string` — The knowledge object's name.
 - `Value { get; init; } -> uint` — The value wanted.
+
+## NpcCopies `upcoming` — Independent slots created by `Quests.DefineNpcCopies`.
+- `Capacity { get; } -> int` — Number of distinct copies declared at boot.
+- `DisplayName { get; } -> string` — The source template's readable name.
+- `Id { get; } -> string` — Mod and group ID, separated by a colon.
+- `List() -> IReadOnlyList<NpcCopy>` — List this group's live copies in stable slot order.
+- `Remove(int slot) -> bool` — Remove the current copy in a zero-based slot.
+- `Spawn(int count, WorldPosition at, float wanderRadius, float yawDegrees = 0) -> NpcCopyResult` — Place copies at a ground point in the first free slots.
+
+## NpcCopy `upcoming` — A snapshot of a villager in a group.
+- `DisplayName { get; } -> string` — A label for this copy.
+- `Entity { get; } -> EntityId` — Current server entity.
+- `Position { get; } -> WorldPosition` — Spawn position on placement, current position on a subsequent list.
+- `Slot { get; } -> int` — Zero-based slot in the group.
+- `Template { get; } -> Guid` — The unique clone, distinct from the source and every other slot.
+- `WanderRadius { get; } -> float?` — Requested roaming radius on placement, saved override on a list.
+
+## NpcCopyResult `upcoming` — A placement may succeed for only part of a group.
+- `Copies { get; } -> IReadOnlyList<NpcCopy>` — Only the copies created by this call, including a partial success.
+- `Ok { get; } -> bool` — The game accepted the entire request.
+- `Reason { get; } -> string?` — First refusal, or null on success.
 
 ## NpcUnlockResult `0.2.4` — One roster entry's unlock state in one world's snapshot.
 - `NpcUnlockResult(bool Ok, string? Reason, uint NpcId, bool? Unlocked, ushort? KnowledgeVersion, CapacityWorldToken World, ulong SnapshotRevision)`

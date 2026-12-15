@@ -155,6 +155,7 @@ internal static partial class KilnApis
         "M:Kiln.Attributes.Add(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Add(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool)
         "M:Kiln.Attributes.Get(Kiln.EntityId,Kiln.GameAttribute)", // Attributes.Get(EntityId, GameAttribute): via Attributes.Get(EntityId, uint)
         "M:Kiln.Attributes.Get(Kiln.EntityId,System.UInt32)", // Attributes.Get(EntityId, uint): Services.RequireTickThread
+        "M:Kiln.Attributes.RestoreShroudTime(Kiln.PlayerInputSession,System.Int32,Kiln.ShroudTimeAreas)", // Attributes.RestoreShroudTime(PlayerInputSession, int, ShroudTimeAreas): Services.RequireTickThread
         "M:Kiln.Attributes.Set(Kiln.EntityId,Kiln.GameAttribute,System.Int32)", // Attributes.Set(EntityId, GameAttribute, int): via Attributes.Write(string, EntityId, GameAttribute, int, bool)
         "M:Kiln.Attributes.Set(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Set(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool)
         "M:Kiln.Attributes.TryAdd(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TryAdd(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
@@ -215,7 +216,8 @@ internal static partial class KilnApis
         "M:Kiln.Build.PlaceProp(System.String,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(string, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceStructure(System.String,Kiln.PlaceStructureOptions)", // Build.PlaceStructure(string, PlaceStructureOptions?): via BuildStructures.Require(string)
         "M:Kiln.Build.Prop(Kiln.EntityId)", // Build.Prop(EntityId): via Build.Require(string)
-        "M:Kiln.Build.PropBounds(Kiln.EntityId)", // Build.PropBounds(EntityId): Services.RequireTickThread
+        "M:Kiln.Build.PropBounds(Kiln.EntityId)", // Build.PropBounds(EntityId): via Build.ReadPropBounds(EntityId, PropExtent)
+        "M:Kiln.Build.PropColliderBounds(Kiln.EntityId)", // Build.PropColliderBounds(EntityId): via Build.ReadPropBounds(EntityId, PropExtent)
         "M:Kiln.Build.Props(Kiln.CellBox,Kiln.PropFilter)", // Build.Props(CellBox, PropFilter): via Build.Props(WorldPosition, WorldPosition, PropFilter)
         "M:Kiln.Build.Props(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropFilter)", // Build.Props(WorldPosition, WorldPosition, PropFilter): via Build.Require(string)
         "M:Kiln.Build.PropsOverlapping(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropExtent,Kiln.PropFilter)", // Build.PropsOverlapping(WorldPosition, WorldPosition, PropExtent, PropFilter): Services.RequireTickThread
@@ -373,8 +375,10 @@ internal static partial class KilnApis
         "M:Kiln.CreativeTools.SetCycle(Kiln.TimeCycle,System.String)", // CreativeTools.SetCycle(TimeCycle, string): Game.AssertTickThread
         "M:Kiln.CreativeTools.SetTime(Kiln.EntityId,System.Double)", // CreativeTools.SetTime(EntityId, double): Game.AssertTickThread
         "M:Kiln.CreativeTools.SetTime(System.Double,System.String)", // CreativeTools.SetTime(double, string): Game.AssertTickThread
-        "M:Kiln.CreatureAttachments.List(Kiln.EntityRef)", // CreatureAttachments.List(EntityRef): via CreatureAttachments.Read(EntityRef, string)
-        "M:Kiln.CreatureAttachments.TryList(Kiln.EntityRef,System.Collections.Generic.IReadOnlyList{Kiln.CreatureAttachment}@,System.String@)", // CreatureAttachments.TryList(EntityRef, out IReadOnlyList<CreatureAttachment>, out string): via CreatureAttachments.Read(EntityRef, string)
+        "M:Kiln.CreatureAttachment.Hide(System.TimeSpan)", // CreatureAttachment.Hide(TimeSpan): via VisualsRuntime.HideAttachment(CreatureAttachment, TimeSpan, Assembly)
+        "M:Kiln.CreatureAttachments.List(Kiln.EntityRef)", // CreatureAttachments.List(EntityRef): via CreatureAttachments.Read(EntityRef, string, bool)
+        "M:Kiln.CreatureAttachments.ListForHiding(Kiln.EntityRef)", // CreatureAttachments.ListForHiding(EntityRef): via CreatureAttachments.Read(EntityRef, string, bool)
+        "M:Kiln.CreatureAttachments.TryList(Kiln.EntityRef,System.Collections.Generic.IReadOnlyList{Kiln.CreatureAttachment}@,System.String@)", // CreatureAttachments.TryList(EntityRef, out IReadOnlyList<CreatureAttachment>, out string): via CreatureAttachments.Read(EntityRef, string, bool)
         "M:Kiln.CreatureAttackSpeed.Clear(Kiln.EntityRef)", // CreatureAttackSpeed.Clear(EntityRef): via CreatureAttackSpeedState.Clear(EntityRef)
         "M:Kiln.CreatureAttackSpeed.Set(Kiln.EntityRef,System.Double)", // CreatureAttackSpeed.Set(EntityRef, double): via CreatureAttackSpeedState.Set(EntityRef, double)
         "M:Kiln.CreatureCommands.Attack(Kiln.EntityId,System.Single)", // CreatureCommands.Attack(EntityId, float): via CreatureCommands.Send(uint, EntityId, float, uint)
@@ -633,6 +637,7 @@ internal static partial class KilnApis
         "M:Kiln.Items.Fuel.FillAll(Kiln.EntityId,System.Collections.Generic.IEnumerable{Kiln.ItemId},System.Boolean)", // Items.Fuel.FillAll(EntityId, IEnumerable<ItemId>, bool): via FuelSequence.FillEach(EntityId, List<ItemId>, bool)
         "M:Kiln.Items.Fuel.KeepFull(Kiln.EntityId,Kiln.ItemId,System.Boolean)", // Items.Fuel.KeepFull(EntityId, ItemId, bool): via Items.Fuel.Refill(EntityId, FuelRefill, ItemId, bool)
         "M:Kiln.Items.Fuel.Read(Kiln.EntityId)", // Items.Fuel.Read(EntityId): Services.RequireTickThread
+        "M:Kiln.Items.Fuel.ReadUnitsPerCharge", // Items.Fuel.ReadUnitsPerCharge(): Services.RequireTickThread
         "M:Kiln.Items.Fuel.Refill(Kiln.EntityId,Kiln.FuelRefill,Kiln.ItemId,System.Boolean)", // Items.Fuel.Refill(EntityId, FuelRefill, ItemId, bool): Services.RequireTickThread
         "M:Kiln.Items.Fuel.Set(Kiln.EntityId,System.Int32,System.Boolean)", // Items.Fuel.Set(EntityId, int, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
         "M:Kiln.Items.Fuel.SetAll(Kiln.EntityId,System.Int32,Kiln.ItemId,System.Boolean)", // Items.Fuel.SetAll(EntityId, int, ItemId, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
@@ -1251,6 +1256,7 @@ internal static partial class KilnApis
         "P:Kiln.Animals.CanWrite=animals.write", // [CapabilityGuard("animals.write")]
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Attachments.RootAvailable=attachments.root", // Is("attachments.root")
+        "P:Kiln.Attributes.ShroudTimeRestoreAvailable=kiln.combat", // t != null: Services.Get("kiln.combat")
         "P:Kiln.BaseMembers.Available=bases.members,stations.read", // Is("bases.members"); via Kiln.Bases.Available
         "P:Kiln.Bases.Available=stations.read", // [CapabilityGuard("stations.read")]
         "P:Kiln.Bases.MayBuildAvailable=bases.may_build,stations.read", // Is("bases.may_build"); via Kiln.Bases.Available

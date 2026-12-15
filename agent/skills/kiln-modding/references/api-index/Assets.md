@@ -22,6 +22,7 @@
 - `static Override(AssetKey key, byte[] bytes) -> void` — Override a game resource's bytes for the session.
 - `static OverrideBlob(ContentHash hash, byte[] bytes) -> void` — Serve 'bytes' instead of the game's blob 'hash' (bytes.Length must equal hash.Size).
 - `static OverrideTexture(AssetKey key, byte[] png) -> void` — Override a texture resource's pixels with a PNG, encoded to the texture's own format.
+- `static OverrideWaterTexture(WaterTextureSlot slot, byte[] png) -> void` `upcoming` — Replace one shared water texture with a PNG for all water on this client.
 - `static ReadBlob(ContentHash hash) -> byte[]?` `0.2.3` — The bytes the game reads for a content blob now: a registration's, else the game's own from its container...
 - `static ReadResidentBlob(ContentHash hash) -> byte[]?` `0.2.8` — `Assets.ReadBlob` for any thread, a worker or a task included: the bytes of a resident content blob, without ever...
 - `static ReadResource(AssetKey key) -> byte[]?` — The bytes the game gets for 'key' now (an override if any, else the game's own), or null if absent.
@@ -107,3 +108,6 @@ enum: None, Game, Manifest, Managed, NativeApi
 
 ## IconState — The UI state of a registered icon (see `Assets.IconStateOf`).
 enum: None, Pending, Served, Failed
+
+## WaterTextureSlot `upcoming` — A shared water texture on this client.
+enum: Caustics, WaveNormal, FlowNormal, FlowMask, WaterfallNormal, WaterfallMask, ShorelineNormal, ShorelineMask, ShorelineWave

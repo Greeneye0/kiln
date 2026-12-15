@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.62): part 4 of 4
+# Native ABI rows (mod API 0.2.63): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -283,7 +283,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
 
 ## services/kiln_ui_playerbars.h — service `kiln.ui.playerbars`
-### KilnUiPlayerBarsApi — 80 bytes
+### KilnUiPlayerBarsApi — 88 bytes
 - kiln_ui_playerbars.h `KilnUiPlayerBarsApi.prepare` @8 `0.2.56` — Checks the sigdb feature ui.player_bars and installs the hooks on first use; status is filled either way.
 - kiln_ui_playerbars.h `KilnUiPlayerBarsApi.copy` @16 `0.2.56` — Copies the four bars, indexed by KILN_UI_PLAYERBAR_* (capacity rows at most); out_frame may be NULL.
 - kiln_ui_playerbars.h `KilnUiPlayerBarsApi.set_tick_spacing` @24 `0.2.56` — spacing >= 0 and finite, in the bar's value units; 0 = no ticks (also: finer than max / MAX_TICKS at draw...
@@ -293,6 +293,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_playerbars.h `KilnUiPlayerBarsApi.set_own_shield` @56 `0.2.56` — The shield on the local player's own HUD health bar, health points (0 or less = none), colour 0xRRGGBBAA.
 - kiln_ui_playerbars.h `KilnUiPlayerBarsApi.set_shield` @64 `0.2.56` — The shield on an entity's over-head bar, health points (0 or less = none), colour 0xRRGGBBAA.
 - kiln_ui_playerbars.h `KilnUiPlayerBarsApi.clear_shields` @72 `0.2.56` — Drops every over-head shield and the own bar's (a world change).
+- kiln_ui_playerbars.h `KilnUiPlayerBarsApi.set_bar_edits` @80 `upcoming` — Since 0.2.0-dev.33.5 (callers check header.size).
 
 ## services/kiln_ui_screenrows.h — service `kiln.ui.screenrows`
 ### KilnUiScreenRowsApi — 32 bytes
@@ -423,7 +424,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_villager_guard.h `KilnVillagerGuardApi.status` @32 `0.2.30` — any thread.
 
 ## services/kiln_visuals.h — service `kiln.visuals`
-### KilnVisualsApi — 96 bytes
+### KilnVisualsApi — 120 bytes
 - kiln_visuals.h `KilnVisualsApi.set` @8 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.set_batch` @16 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.clear_slot` @24 `0.2.51`
@@ -435,6 +436,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.set_batch_ex` @72 `0.2.54`
 - kiln_visuals.h `KilnVisualsApi.get_effective_ex` @80 `0.2.54`
 - kiln_visuals.h `KilnVisualsApi.creature_attachments` @88 `0.2.61` — since 0.2.0-dev.33.3 (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +...
+- kiln_visuals.h `KilnVisualsApi.creature_drawables` @96 `upcoming` — Appended at 96.
+- kiln_visuals.h `KilnVisualsApi.attachment_current` @104 `upcoming` — Server tick.
+- kiln_visuals.h `KilnVisualsApi.hide_attachments` @112 `upcoming` — Client presentation only.
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes

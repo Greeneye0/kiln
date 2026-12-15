@@ -1,5 +1,11 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## MenuDefinitionResult `0.2.17` — What `StationMenus.Define` answered.
+- `Generation { get; init; } -> ulong` — The generation of this game's station menus after the call.
+- `Ok { get; init; } -> bool` — The layout is stored and shows on the station's menu.
+- `Reason { get; init; } -> string` — Why not, a word first: `PendingContent` (a recipe it lists is not in the game yet: try again after the next content...
+- `Registration { get; init; } -> StationMenuRegistration?` — The layout, to take it off again.
+
 ## Place `0.2.32` — A named place of the game's world (`Places`): its name as players see it, its kind, and the space the game counts as being there (the range in which a player...
 - `Category { get; } -> string` — What it is, as the admin map's categories name it: "area" (a region), "village", "camp", "farm", "mine", "cave"...
 - `Contains(WorldPosition position) -> bool` — The position is in the space the game counts as this place: within a sphere's radius of its middle, or inside its...
@@ -143,7 +149,7 @@ enum: Fill, Stop, Resume, Select, Collect, SetTimeLeft `0.2.56`
 enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWorkshop, Unchanged, Locked, Refused, Unavailable, Dropped, TimedOut, QueueFull, Canceled
 
 ## StationBlock — A station a player builds: a prop that makes things.
-- `Kind { get; init; } -> StationKind?` — The game's station it starts from: its model, collision and sound, and the menu it opens.
+- `Kind { get; init; } -> StationKind?` — The game's station it starts from.
 - `Menu { get; init; } -> PartRef<MenuBlock>?` — The menu it opens.
 - `OwnWorkshop { get; init; } -> bool?` — A workshop of its own, which is what decides which recipes it runs.
 - `Processing { get; init; } -> PartRef<ProcessingBlock>?` — How it works on its own.

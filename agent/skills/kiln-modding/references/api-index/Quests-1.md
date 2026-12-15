@@ -445,3 +445,21 @@ enum: Shared, Player, Personal
 
 ## KnowledgeObjectFlags — What GameKnowledgeResource says about an id.
 enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
+
+## KnowledgeObjectInfo `0.2.41` — One static knowledge object of a list (`Knowledge.Objects`).
+- `KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, KnowledgeType Type, KnowledgeObjectFlags Flags, uint ExpectedFlags, uint ExperienceId, int SkillPoints, string? CatalogName)`
+- `CatalogName { get; init; } -> string?` — Kiln's catalog name when it has one: `quest:0x..` (a journal quest's "rewarded" knowledge)...
+- `Category { get; init; } -> KnowledgeCategory` — What the game's data uses the id for (flags, `Knowledge.Categories`): the categories of every source that names it.
+- `CategoryReason { get; init; } -> string` — Where `KnowledgeObjectInfo.Category` comes from (the first source that names the id...
+- `CategoryViaQuery { get; init; } -> KnowledgeCategory` — The part of `KnowledgeObjectInfo.Category` the id has only because a named query reads it (a quest step whose...
+- `DisplayName { get; } -> string` — A name to show: the journal quest's, step's or NPC's own text when the id is one of theirs, else made from the...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `KnowledgeObjectInfo.DisplayName` came from.
+- `ExpectedFlags { get; init; } -> uint` — For a Flags object: the bits that exist.
+- `ExperienceId { get; init; } -> uint` — For a player object that pays XP: the game's experience value id; 0 for none.
+- `Flags { get; init; } -> KnowledgeObjectFlags` — What GameKnowledgeResource says about the id (world, player, twin, experience, skill points).
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Is(KnowledgeCategory category) -> bool` — True when the id is in any of these categories; for `KnowledgeCategory.Unknown`: when it is in none.
+- `Kind { get; init; } -> KnowledgeObjectKind` — The list it is in.
+- `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
+- `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
+- `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.

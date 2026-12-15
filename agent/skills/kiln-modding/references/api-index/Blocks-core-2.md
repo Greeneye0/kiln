@@ -1,10 +1,5 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
-## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
-- `Health { get; init; } -> float` — Share given back as health.
-- `Mana { get; init; } -> float` — Share given back as mana.
-- `Stamina { get; init; } -> float` — Share given back as stamina.
-
 ## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
 enum: Here, Aim
 
@@ -387,3 +382,9 @@ enum: Root, Head, Chest, LeftHand, RightHand, Feet, Weapon
 - `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
 - `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.
 - `Villagers { get; init; } -> IReadOnlyList<string>` — The villagers, by creatures registry id: `"game:"` and the template's name in lower case...
+
+## WaterPatches `upcoming` — Shared water settings for `Mod.OnBoot`.
+- `static ChargeAmount(Guid table, int units) -> ResourcePatchBlock` — Change the number of container units per charge.
+- `static Dispenser(Guid template, uint sourceVolume) -> ResourcePatchBlock` — Set the source volume per simulation update on a dispenser template.
+- `static Drain(Guid template, uint drainVolume) -> ResourcePatchBlock` — Set the volume removed per simulation update on a drain template.
+- `static Materials(Guid world, IReadOnlyDictionary<byte, WaterBehaviour> changes) -> ResourcePatchBlock` — Change how the selected voxel material ids interact with water.

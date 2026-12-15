@@ -341,17 +341,17 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Refilled -> Action<IReadOnlyList<FuelChange>>?` — Raised on the tick thread (Pre) with the containers this policy refilled since the last call.
 - `UnitsAdded { get; } -> long` — Units given back so far.
 
-## FuelLevel — The water a container holds, in units (64 per charge).
+## FuelLevel — The water a container holds, in units (64 per stock charge).
 - `FuelLevel()`
 - `FuelLevel(int Units, int Max)`
-- `Charges { get; } -> double` — `FuelLevel.Units` in charges (64 units each).
+- `Charges { get; } -> double` — `FuelLevel.Units` in stock charges (64 units each).
 - `IsFull { get; } -> bool` — True when the container holds its maximum.
 - `Max { get; init; } -> int` — The most it can hold, in units.
-- `MaxCharges { get; } -> double` — `FuelLevel.Max` in charges (64 units each).
+- `MaxCharges { get; } -> double` — `FuelLevel.Max` in stock charges (64 units each).
 - `Units { get; init; } -> int` — The water the container holds now, in units.
 
 ## FuelRefill — How a refill policy gives water back (`Fuel.Refill`).
-- `static ChargesPerSecond(double charges, int limitUnits = 0) -> FuelRefill` — `charges` charges per second (64 units each).
+- `static ChargesPerSecond(double charges, int limitUnits = 0) -> FuelRefill` — `charges` stock charges per second (64 units each).
 - `static Full { get; } -> FuelRefill` — Full every step.
 - `IsFull { get; } -> bool` — True when the policy keeps containers full every step (`FuelRefill.UnitsPerSecond` is infinite).
 - `Limit { get; init; } -> int` — The level kept or refilled to, in units; 0 = each container's max.

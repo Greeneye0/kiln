@@ -188,7 +188,7 @@ enum: None, Wood, Stone, Metal
 - `Station { get; init; } -> EntityId` — The station (the server's entity id; the client uses the same ids).
 - `Step { get; init; } -> ulong` — The client world's step of the copy.
 - `UseAllOptions { get; init; } -> bool` — "Use all ingredient options" is on.
-- `Water { get; init; } -> int` — Its water, in the game's Fuel units (64 per charge); 0 without water.
+- `Water { get; init; } -> int` — Its water, in the game's Fuel units (64 per charge by default); 0 without water.
 - `WaterMax { get; init; } -> int` — Its water capacity, in Fuel units.
 - `Workshop { get; init; } -> uint` — Its workshop (`Crafting.workshopId`): which recipes it runs.
 
@@ -334,7 +334,7 @@ enum: UpTo, Add
 - `Status { get; init; } -> StationActionStatus` — Done when `FillPlan.CraftsPlanned` crafts would go in; Partial when fewer than asked; otherwise why none would.
 - `UseAllOptions { get; init; } -> bool` — The station has "use all ingredient options" on: its cycles may consume other options of a category than the one a...
 - `WaterHave { get; init; } -> int` — Water in the station now (units).
-- `WaterPerCraft { get; init; } -> int` — Water one craft needs (Fuel units, 64 a charge); 0 when the recipe needs none or the options pour none.
+- `WaterPerCraft { get; init; } -> int` — Water one craft needs (Fuel units, 64 per charge by default); 0 when the recipe needs none or the options pour none.
 - `WaterStock { get; init; } -> int` — Water in the base's water sources (units).
 
 ## GameShape `0.2.44` — One of the game's building or terrain shapes, as a `ScaledShapeBlock` names it.
@@ -523,9 +523,3 @@ enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
 ## MenuBlock — The crafting menu a station opens.
 - `Like { get; init; } -> StationKind?` — The station whose menu it opens.
 - `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like`, and sets of...
-
-## MenuDefinitionResult `0.2.17` — What `StationMenus.Define` answered.
-- `Generation { get; init; } -> ulong` — The generation of this game's station menus after the call.
-- `Ok { get; init; } -> bool` — The layout is stored and shows on the station's menu.
-- `Reason { get; init; } -> string` — Why not, a word first: `PendingContent` (a recipe it lists is not in the game yet: try again after the next content...
-- `Registration { get; init; } -> StationMenuRegistration?` — The layout, to take it off again.

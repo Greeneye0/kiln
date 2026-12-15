@@ -132,6 +132,7 @@ enum: Camera, Velocity
 - `Duration { get; init; } -> float?` — Seconds of emission.
 - `Emissive { get; init; } -> float?` — 0 to 1: how much the colour follows the camera's exposure correction.
 - `FaceCamera { get; init; } -> bool?` — Turn the mesh to the camera.
+- `FallbackTexture { get; init; } -> VfxTexture?` `upcoming` — Optional PNG in the mod folder for the sprite drawn while `ParticleBlock.Model` is unavailable.
 - `Flipbook { get; init; } -> Flipbook?` — The texture is a grid of frames.
 - `Gravity { get; init; } -> float?` — Metres per second squared on world y: negative falls.
 - `Intensity { get; init; } -> float?` — Multiplies the colour, which may then exceed 1.

@@ -131,6 +131,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static PlaceStructure(string id, PlaceStructureOptions? options = null) -> Task<StructureResult>` `0.2.44` — Places the data-pack structure `id` (`<mod>:<name>`, any placement kind) as its mod: once per world (its mod's...
 - `static Prop(EntityId entity) -> PlacedProp?` — The prop's template, transform and UsedItem; null when it does not exist.
 - `static PropBounds(EntityId entity) -> PropGeometry?` `0.2.61` — A prop's model extent and whether it draws anything, read on the server world's step (a host's too).
+- `static PropColliderBounds(EntityId entity) -> PropGeometry?` `upcoming` — Measure the authored collision shapes of a prop and its loaded children in world metres, including on dedicated servers.
 - `static Props(CellBox box, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props inside a cell box (positions within its world-space bounds).
 - `static Props(WorldPosition min, WorldPosition max, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props whose position lies in the box between `min` and `max`, nearest to its centre first.
 - `static PropScaleAvailable { get; } -> bool` `0.2.45` — Whether props can be placed at a scale (`BuildOptions.Scale`; capability `build.prop_scale`): kiln.build checked its...
@@ -567,7 +568,7 @@ enum: None, NoBuild, NoBuildStrict, OutsidePlayableArea
 - `Half { get; init; } -> Vector3` — Half the zone's size along x, y and z, in metres.
 
 ## PropExtent `0.2.61` — Which extent of a prop a query compares.
-enum: Model
+enum: Model, Collider `upcoming`
 
 ## PropExtents `0.2.61` — Names for `PropExtent`.
 - `static DisplayName(PropExtent extent) -> string` — What players call `extent`; never null or empty.
@@ -580,14 +581,16 @@ enum: None, Placed, Altar, Saved
 
 ## PropGeometry `0.2.61` — A prop's extents.
 - `PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVisibleModel, string Reason)`
+- `Collider { get; init; } -> WorldAabb?` `upcoming` — The authored collider box when queried with `PropExtent.Collider`.
+- `ColliderKnown { get; init; } -> bool` `upcoming` — True if every loaded part's authored shapes were measured or known absent.
 - `DisplayName { get; } -> string` — The prop's name as players read it (`PlacedProp.DisplayName`); never null or empty.
 - `HasVisibleModel { get; init; } -> bool?` — True: some part draws known geometry and is not hidden (the game's Hide flag); false: known to draw nothing (no...
-- `MatchedBy { get; init; } -> PropExtent?` — Which extent matched the query box (`Build.PropsOverlapping` only; null from `Build.PropBounds`).
+- `MatchedBy { get; init; } -> PropExtent?` — Which extent matched the query box (`Build.PropsOverlapping` only; null from `Build.PropBounds` and...
 - `Model { get; init; } -> WorldAabb?` — The world box enclosing every part's model box (each part's eight corners moved by its own transform); null when...
 - `ModelKnown { get; init; } -> bool` — The model extent is known: `PropGeometry.Model` is the box, or null because the prop has no model.
 - `Parts { get; init; } -> int` — The entities measured: the prop and its loaded parts (children).
 - `Prop { get; init; } -> PlacedProp` — The prop (its template, transform and item).
-- `Reason { get; init; } -> string` — Why the model extent is unknown.
+- `Reason { get; init; } -> string` — Why the requested extent is unknown.
 
 ## PropOverlap `0.2.61` — The props whose extent meets a box (`Build.PropsOverlapping`).
 - `PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Complete, string Reason)`

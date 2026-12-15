@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.62): part 3 of 4
+# Native ABI rows (mod API 0.2.63): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -115,7 +115,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.release_gear_visibility` @232 `0.2.62` — since 0.2.0-dev.33.4: check header.size ---- release_gear_visibility: server world thread (Pre/Post) only.
 
 ## services/kiln_preview.h — service `kiln.preview`
-### KilnPreviewApi — 64 bytes
+### KilnPreviewApi — 72 bytes
 - kiln_preview.h `KilnPreviewApi.create` @8 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.resize` @16 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.info` @24 `0.2.35`
@@ -123,6 +123,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_preview.h `KilnPreviewApi.image` @40 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.status` @48 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.set_rotation` @56 `0.2.51` — Queues a yaw rotation in radians (0 = default front view); last value wins on the next frame. v2...
+- kiln_preview.h `KilnPreviewApi.create_entity` @64 `upcoming` — Optional v2 tail.
 
 ## services/kiln_profile.h — service `kiln.profile`
 ### KilnProfileApi — 88 bytes
@@ -491,7 +492,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_surfaces.h `KilnSurfacesApi.status_json` @16 — JSON: state, each surface with its slot and status, errors, warnings, the streamed-texture count.
 
 ## services/kiln_survivors.h — service `kiln.survivors`
-### KilnSurvivorsApi — 96 bytes
+### KilnSurvivorsApi — 104 bytes
 - kiln_survivors.h `KilnSurvivorsApi.status` @8 `0.2.17` — any thread
 - kiln_survivors.h `KilnSurvivorsApi.count` @16 `0.2.17` — Roster entries (count(): 0 before the world's catalog is built).
 - kiln_survivors.h `KilnSurvivorsApi.at` @24 `0.2.17`
@@ -503,6 +504,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_survivors.h `KilnSurvivorsApi.result` @72 `0.2.17` — KILN_ERR_NOT_FOUND while it runs, and after it was forgotten (10 minutes, the last 256).
 - kiln_survivors.h `KilnSurvivorsApi.progress` @80 `0.2.17`
 - kiln_survivors.h `KilnSurvivorsApi.events` @88 `0.2.17` — Events with sequence > after, oldest first; *out_count written.
+- kiln_survivors.h `KilnSurvivorsApi.set_staff` @96 `upcoming` — Optional v1 tail.
 
 ## services/kiln_tasks.h — service `kiln.tasks`
 ### KilnTasksApi — 56 bytes

@@ -318,10 +318,11 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Stiffness { get; init; } -> double` — One stiffness for stretch and bend, above 0 and at most 1.
 
 ## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
-- `AI { get; init; } -> PartRef<AIBlock>?` — Not supported: setting it is refused.
+- `AI { get; init; } -> PartRef<AIBlock>?` — A villager keeps the game's AI.
 - `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
-- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Not supported: setting it is refused.
+- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — A villager keeps the game's behaviour.
 - `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
+- `Combat { get; init; } -> NpcCombat?` `upcoming` — Give this clone a combat body at startup.
 - `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
 - `Name { get; init; } -> string` — The name players read, in English; `NpcBlock.Names` adds the other languages.
 - `Names { get; init; } -> IDictionary<string, string>?` — Its names in other languages: `{ ["de"] = "Tobin der Wanderer" }`.

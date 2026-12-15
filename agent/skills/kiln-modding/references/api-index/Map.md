@@ -22,6 +22,7 @@
 - `static LimitPan(MapWorldBounds bounds) -> IDisposable` `0.2.61` — Keeps the world map inside `bounds`, owned by the calling mod: from the map's next frame on, whatever moves the map...
 - `const MaxZoomSteps = 32 -> int` `0.2.41` — The largest number of scales `Map.SetZoomSteps` takes.
 - `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `0.2.39` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
+- `static OpenMenu(MapMenuTab tab) -> Task<MapControlResult>` `upcoming` — Opens the in-game menu directly on `tab` from the game's HUD.
 - `static PanBounds { get; } -> MapWorldBounds?` `0.2.61` — The bounds the world map keeps to now: the intersection of every live limit (every mod's), or null with none (or...
 - `static PanLimitsAvailable { get; } -> bool` `0.2.61` — Pan limits act on this client and game version (capability `map.pan_bounds`).
 - `static PanLimitsUnavailableReason { get; } -> string` `0.2.61` — Why `Map.PanLimitsAvailable` is false, in plain words; "" when it is true.
@@ -359,7 +360,7 @@ enum: None, Map, Journal, Crafting, Inventory, Character, Skills, Social, Other
 - `Scope { get; init; } -> MapScope` — Where it applies (default anywhere).
 
 ## MapOperation `0.2.39` — A map control operation.
-enum: Close, Open, SwitchTab, CenterOn
+enum: Close, Open, SwitchTab, CenterOn, OpenMenu `upcoming`
 
 ## MapPermission `0.2.33` — Who may run a map action: the check runs on the server before the handler, on the tick thread.
 - `MapPermission(MapPermission original)`

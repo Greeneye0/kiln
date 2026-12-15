@@ -1,16 +1,20 @@
 # Visuals (Kiln.Visuals)
 
-## CreatureAttachment `0.2.61` — A read-only snapshot of a rigid child on a creature's rig, such as a lantern.
+## CreatureAttachment `0.2.61` — A snapshot of an independent attachment on a creature's rig.
 - `DisplayName { get; } -> string` — "Visuals_Sword_01 on HandR": the child's template and its slot.
+- `Hide(TimeSpan duration) -> IDisposable` `upcoming` — Asks matching Kiln clients to hide this attachment for the given real time.
 - `Model { get; } -> GameModelRef` — The attachment's look: a live model reference bound to this child incarnation (not portable, never saved).
 - `Parent { get; } -> EntityRef` — The creature the attachment hangs on (the reference `CreatureAttachments.List` was given).
 - `Point { get; } -> string` — The game's slot label on the creature's rig, such as "HandR" or "Generic03".
+- `TemplateName { get; } -> string` `upcoming` — The child's template name when the game supplies it, otherwise an empty string.
 
-## CreatureAttachments `0.2.61` — Lists a creature's existing rigid visual attachments (since 0.2.0-dev.33.3).
+## CreatureAttachments `0.2.61` — Lists a creature's existing visual attachments (since 0.2.0-dev.33.3).
 - `static DisplayName { get; } -> string` — "Creature attachments".
 - `static List(EntityRef creature) -> IReadOnlyList<CreatureAttachment>` — Independent rigid attachments in ascending child order, on the hosted server world's tick thread.
 - `const ListCapability = "visuals.creature_attachments" -> string` — The capability row of `CreatureAttachments.List`.
+- `static ListForHiding(EntityRef creature) -> IReadOnlyList<CreatureAttachment>` `upcoming` — Independent slot children with a dynamic model, including children with their own animation.
 - `static TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason) -> bool` — `CreatureAttachments.List` without exceptions for an unsupported or absent creature: false with the reason instead...
+- `const VisibilityCapability = "visuals.attachment_visibility" -> string` `upcoming` — Server discovery and timed visibility requests for independent attachment models.
 
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
