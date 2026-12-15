@@ -106,6 +106,11 @@ that needs the subscription before disposing it. When the last listener was
 removed deliberately, the host reports `Unbound` with no action needed. A failed
 handler still needs attention. A replacement provider starts a fresh generation.
 
+If your mod subscribes twice and one listener fails, the surviving listener still
+receives notices. The host reports the import as `Ready` in an active world and
+warns about the disabled listener. Check the provider's ordered list to see the
+status and call count for each registration.
+
 ```csharp
 private LibrarySubscription? _firstQuote;
 

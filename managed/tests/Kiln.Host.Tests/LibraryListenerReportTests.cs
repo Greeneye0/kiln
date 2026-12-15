@@ -47,6 +47,45 @@ public sealed class LibraryListenerReportTests : LibraryHarness
         Assert.Empty(Faults);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneBrokenNoticeIsReportedAlongsideTheLiveListenerInEitherOrder(bool brokenFirst)
+    {
+        Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
+        var key = Notice("station:api.arrived");
+        LibraryNoticeSource<int> send = default;
+        LibrarySubscription? failed = null, healthy = null;
+        int delivered = 0;
+        Stage("station", api => send = api.Define(key));
+        Stage("board", api =>
+        {
+            void AddBroken() => failed = api.Subscribe(key, _ => throw new InvalidOperationException());
+            void AddHealthy() => healthy = api.Subscribe(key, _ => delivered++);
+            if (brokenFirst) { AddBroken(); AddHealthy(); }
+            else { AddHealthy(); AddBroken(); }
+        });
+        Publish();
+        Step("station", api => Assert.Equal(LibraryStatus.Success, send.Publish(api.World, 1)));
+        Step("station", api => Assert.Equal(LibraryStatus.Success, send.Publish(api.World, 2)));
+        Assert.Equal(2, delivered);
+        Assert.Equal("board", Assert.Single(Faults).Owner);
+        Assert.Equal(LibraryStatus.Success, healthy!.Status);
+        Assert.Equal(LibraryStatus.ProviderFault, failed!.Status);
+        var use = Read();
+        Assert.Equal("Ready", use.Status);
+        Assert.True(use.Warn);
+        Assert.Contains("disabled", use.Remedy);
+        Assert.Contains("still active", use.Summary);
+        var rows = Read("station").Order;
+        Assert.Equal("ProviderFault", rows[brokenFirst ? 0 : 1].Status);
+        Assert.Equal("Success", rows[brokenFirst ? 1 : 0].Status);
+        failed.Dispose();
+        Assert.True(Read() is { Status: "Ready", Warn: false, Withdrawn: false });
+        healthy.Dispose();
+        Assert.True(Read() is { Status: "Unbound", Warn: false, Withdrawn: true });
+    }
+
     [Fact]
     public void AnInvalidListenerDoesNotTurnIntoAVoluntaryWithdrawal()
     {

@@ -30,7 +30,9 @@ internal sealed record LibraryFact(string Id, string Kind, string Direction, str
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LibraryCallRefusal? LastCallRefusal)
 {
     internal bool Withdrawn { get; init; }
-    internal bool Warn => Cycle || LastCallRefusal is not null || !Withdrawn && Status is not ("Ready" or "Pending");
+    internal bool PartialFailure { get; init; }
+    internal bool Warn => Cycle || LastCallRefusal is not null || PartialFailure ||
+        !Withdrawn && Status is not ("Ready" or "Pending");
     internal string LogLine => LastCallRefusal is not { } denied ? Summary :
         $"{Summary} {denied.Reason} from {denied.Caller}. " +
         (denied.Omitted == 0 ? "" : $"{denied.Omitted} earlier calls omitted. ") + string.Join(" > ", denied.Path)
@@ -82,6 +84,28 @@ internal sealed partial class LibraryRuntime
         value.Length is > 0 and <= 128 && value.All(c => char.IsAsciiLetterOrDigit(c) || ".-+_ ^~*!=|><[](),".Contains(c))
             ? value : "unknown";
 
+    // A consumer may register multiple listeners for the same member. Report
+    // surviving delivery and the fault independently of registration order.
+    private static Right? ReportBinding(Participant? owner, Member? member, out bool mixed)
+    {
+        mixed = false;
+        if (owner == null || member == null) return null;
+        Link? active = null, failed = null;
+        foreach (var right in owner.Rights)
+        {
+            if (right.Target != member || right.Removed) continue;
+            if (right is not Link link) return right;
+            if (link.Handler == null) failed = link;
+            else active = link;
+            if (active != null && failed != null)
+            {
+                mixed = true;
+                break;
+            }
+        }
+        return active ?? failed;
+    }
+
     internal static Dictionary<string, LibraryReport> Reports(LibraryRuntime? runtime, List<ModRecord> records,
         string api, string build, ManifestSide side)
     {
@@ -115,7 +139,7 @@ internal sealed partial class LibraryRuntime
                     var contractVersion = found is null ? null : ShortVersion(found.Version!.Value.ToString());
                     var range = importing ? ShortVersion(declared.Definition.GetProperty("range").GetString()!) : null;
                     var packageRange = reach is null ? null : ShortVersion(reach.RangeText);
-                    var actor = owner?.Rights.FirstOrDefault(r => r.Target == live && !r.Removed);
+                    var actor = ReportBinding(owner, live, out var mixed);
                     var problem = Classify(runtime, record, owner, declared, importing, reach, source, found, live, actor, out var field);
                     if ((importing && source is null && providers.ContainsKey(declared.Owner)) ||
                         (!importing && record.Mod is null && providers.GetValueOrDefault(declared.Owner) != record &&
@@ -201,6 +225,10 @@ internal sealed partial class LibraryRuntime
                         owner?.Withdrawn?.GetValueOrDefault(declared.Id) == provider.Generation;
                     var advice = withdrawn ? "The consumer removed its listener. No action is needed." :
                         Remedy(problem, cycle, field, chain[^1]);
+                    var partialFailure = mixed && problem is ("Ready" or "Pending");
+                    if (partialFailure)
+                        advice = ("A failed listener is disabled. " + (problem == "Ready" ? "Another is still active. " : "Another is still registered. ") +
+                            "Correct the failed handler and reload its owner. " + advice).TrimEnd();
                     var direction = importing ? "uses" : "provides";
                     var ownerVersion = ShortVersion(manifest.Version);
                     var wanted = importing ? $" (package {packageRange}, contract {range})" : "";
@@ -220,7 +248,7 @@ internal sealed partial class LibraryRuntime
                         chain, provider?.Generation ?? 0, problem, field,
                         live?.LastCaller, executor, live is { Calls: > 0 } or { Refusals: > 0 } ? live.LastStatus.ToString() : null,
                         live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary, live?.LastCallRefusal)
-                        { Withdrawn = withdrawn });
+                        { Withdrawn = withdrawn, PartialFailure = partialFailure });
                 }
                 current[record.Directory] = new(1, ShortVersion(api), ShortVersion(build), manifest.Id, ShortVersion(manifest.Version),
                     side == ManifestSide.Client ? "client" : "server", owner?.Generation ?? 0, truncated, facts.ToArray());
