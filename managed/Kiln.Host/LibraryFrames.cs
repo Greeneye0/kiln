@@ -231,7 +231,7 @@ internal sealed partial class LibraryRuntime
             if (participants.Count > 3 * DepthLimit || bindings.Count > 3 * DepthLimit) return LibraryStatus.DepthExceeded;
             var path = new DeferredPath(participants.ToArray(), bindings.ToArray());
             if (!path.Current) return LibraryStatus.StaleGeneration;
-            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path, action, t_frame.Inputs));
+            owner.Pending.Add(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path, action, t_frame.Inputs));
             return LibraryStatus.Success;
         }
     }
@@ -254,15 +254,7 @@ internal sealed partial class LibraryRuntime
             if (owner.Pending.Count != 0) RemoveQueued(owner, work => work.Path.Bindings.Any(r => r.Target == failed));
     }
 
-    private static void RemoveQueued(Participant owner, Predicate<Deferred> discard)
-    {
-        var queue = owner.Pending;
-        for (var count = queue.Count; count > 0; count--)
-        {
-            var work = queue.Dequeue();
-            if (!discard(work)) queue.Enqueue(work);
-        }
-    }
+    private static void RemoveQueued(Participant owner, Predicate<Deferred> discard) => owner.Pending.RemoveAll(discard);
 
     private void Drain(Participant owner, World world)
     {
@@ -273,12 +265,16 @@ internal sealed partial class LibraryRuntime
             Deferred work;
             lock (_gate)
             {
-                if (!owner.Ready || !owner.Pending.TryDequeue(out work!)) return;
-                if (work.World.Role != t_frame.Role || work.Turn > world.Turn)
-                {
-                    owner.Pending.Enqueue(work);
-                    continue;
-                }
+                if (!owner.Ready) return;
+                // A callback may cancel the entire tail and immediately post
+                // more work. Take only the first entry for this role, leaving
+                // both other roles and future turns in their original order.
+                var pending = owner.Pending;
+                int index = 0;
+                while (index < pending.Count && pending[index].World.Role != t_frame.Role) index++;
+                if (index == pending.Count || pending[index].Turn > world.Turn) return;
+                work = pending[index];
+                pending.RemoveAt(index);
                 if (work.World.Epoch != world.Epoch || world.Id is null || work.Inputs is { Current: false }
                     || !work.Path.Enter()) continue;
             }

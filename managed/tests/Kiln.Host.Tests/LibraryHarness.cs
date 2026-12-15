@@ -49,7 +49,7 @@ public abstract class LibraryHarness : ModsFixture
     }
 
     internal static ModCandidate Package(string id, string provides = "", string uses = "", bool client = false, bool advanced = false,
-        bool optional = false)
+        bool optional = false, bool both = false)
     {
         var deps = new JsonObject();
         var members = new JsonObject { ["format"] = 1, ["binding"] = 1 };
@@ -57,7 +57,7 @@ public abstract class LibraryHarness : ModsFixture
         {
             ["id"] = id, ["version"] = "1", ["apiVersion"] = "=" + LibraryManifest.FixtureApi,
             ["entryAssembly"] = "Test.dll", ["gate"] = 1, ["dependencies"] = deps, ["libraries"] = members,
-            ["side"] = client ? "client" : "server",
+            ["side"] = both ? "both" : client ? "client" : "server",
         };
         if (advanced) manifest["native"] = true;
         void Add(string key, string names, bool give)

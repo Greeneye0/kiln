@@ -147,7 +147,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal readonly HashSet<Right> Rights = [];
         // At most one removal per declared import. No retained provider or delegate.
         internal Dictionary<string, ListenerRemoval>? LastRemoval;
-        internal readonly Queue<Deferred> Pending = new();
+        internal readonly List<Deferred> Pending = [];
         internal IPeerPump? PeerPump;
         internal LibraryRuntime Runtime => runtime;
         internal string Id => Mod.Id;

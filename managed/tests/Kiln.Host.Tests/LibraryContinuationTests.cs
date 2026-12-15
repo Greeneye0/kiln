@@ -8,6 +8,102 @@ namespace Kiln.Host.Tests;
 public sealed class LibraryContinuationTests : LibraryHarness
 {
     [Theory]
+    [InlineData(LibraryRole.None, true)]
+    [InlineData(LibraryRole.None, false)]
+    [InlineData(LibraryRole.Authority, true)]
+    [InlineData(LibraryRole.Authority, false)]
+    [InlineData(LibraryRole.Client, true)]
+    [InlineData(LibraryRole.Client, false)]
+    public void EachRoleDrainsItsOwnPostsInOrderAcrossTheOtherWorldsReplacement(LibraryRole replace, bool clientFirst)
+    {
+        Plan(Package("board", "changed/notice", both: true));
+        var changed = Notice("board:api.changed");
+        var owner = Stage("board", api => api.Define(changed));
+        Publish();
+        Runtime.WorldChanged(LibraryRole.Client, 1, "joined");
+        var seen = new List<int>();
+        void Send(LibraryRole role, int first)
+        {
+            Step("board", api =>
+            {
+                foreach (int n in new[] { first, first + 1 })
+                    Assert.Equal(LibraryStatus.Success, api.Post(api.World, world =>
+                        seen.Add(world.Role == role && api.World.Role == role ? n : -1)));
+            }, role);
+        }
+        Send(LibraryRole.Authority, 1);
+        Send(LibraryRole.Client, 3);
+        Assert.Empty(seen);
+        Assert.Equal(4, owner.Pending.Count);
+        if (replace != LibraryRole.None) Runtime.WorldChanged(replace, 2, "other");
+        Assert.Equal(replace == LibraryRole.None ? 4 : 2, owner.Pending.Count);
+
+        var expected = new List<int>();
+        void Drain(LibraryRole role, int first)
+        {
+            Step("board", _ => { }, role);
+            if (role != replace) expected.AddRange([first, first + 1]);
+            Assert.Equal(expected, seen);
+        }
+        if (clientFirst) Drain(LibraryRole.Client, 3);
+        Drain(LibraryRole.Authority, 1);
+        if (!clientFirst) Drain(LibraryRole.Client, 3);
+        Assert.Empty(owner.Pending);
+        Assert.Empty(Faults);
+    }
+
+    [Theory]
+    [InlineData("keep", 2)]
+    [InlineData("dispose", 1)]
+    [InlineData("dispose", 2)]
+    [InlineData("dispose", 63)]
+    [InlineData("unload", 2)]
+    [InlineData("unload", 63)]
+    public void CancelingTheTailOfADrainKeepsFreshIndependentPostsInOrder(string mode, int pending)
+    {
+        Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
+        var arrived = Notice("station:api.arrived");
+        LibraryNoticeSource<int> source = default;
+        LibrarySubscription? listener = null;
+        var seen = new List<int>();
+        var accepted = new List<LibraryStatus>();
+        var station = Stage("station", api => source = api.Define(arrived));
+        Stage("board", api =>
+        {
+            listener = api.Subscribe(arrived, count =>
+            {
+                for (int i = 0; i < count; i++)
+                    accepted.Add(api.Post(api.World, _ => seen.Add(-1)));
+            });
+        });
+        Publish();
+
+        // Independent work is first in Board's queue. As it runs it may
+        // cancel the remaining entries and reuse those slots immediately.
+        Step("board", api => accepted.Add(api.Post(api.World, world =>
+        {
+            seen.Add(0);
+            if (mode == "dispose") listener!.Dispose();
+            if (mode == "unload") station.Close();
+            foreach (int value in new[] { 1, 2, 3, 4 })
+                accepted.Add(api.Post(world, _ => seen.Add(value)));
+        })));
+        Step("station", api => Assert.Equal(LibraryStatus.Success, source.Publish(api.World, pending)));
+        Assert.Equal(pending + 1, Owner("board").Pending.Count);
+        Step("board", _ => { });
+        var expected = new List<int> { 0 };
+        if (mode == "keep") expected.AddRange(Enumerable.Repeat(-1, pending));
+        Assert.Equal(expected, seen);
+        Assert.Equal(pending + 5, accepted.Count);
+        Assert.All(accepted, status => Assert.Equal(LibraryStatus.Success, status));
+        Assert.Equal(4, Owner("board").Pending.Count);
+        Step("board", _ => { });
+        Assert.Equal(expected.Concat([1, 2, 3, 4]), seen);
+        Assert.Empty(Owner("board").Pending);
+        Assert.Empty(Faults);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

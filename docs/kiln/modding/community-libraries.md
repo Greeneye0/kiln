@@ -265,6 +265,11 @@ generations, live subscriptions and applied inputs. A second post keeps those re
 the original listener cancels its outstanding work, including work queued by a nested helper. A fault
 closes the failed listener or operation and leaves unrelated work alone.
 
+Kiln delivers accepted posts in order on the owner's next tick for that role.
+Canceling a post frees its slot immediately. New posts made while the queue
+is draining wait for the following tick. A change of world discards pending
+work for that role and leaves the other role's posts in order.
+
 The queue holds at most 64 entries per owner. A chain of posts can keep at most 96 distinct owners
 and 96 bindings. Breadth beyond either limit returns `DepthExceeded`. A public event, inbound peer query
 or advanced action callback has no local scheduling grant. A checked observation can post a copied
