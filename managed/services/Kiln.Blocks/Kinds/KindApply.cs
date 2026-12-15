@@ -188,6 +188,7 @@ internal static partial class KindApply
             TakeBack(before);   // a request that was registered and waiting for its parts at content ready
             Set(before, BlockApplyState.Removed, "Removed: a later compile replaced the pending or refused request");
         }
+        var retireNow = false;
         lock (Gate)
         {
             Apps[key] = app;
@@ -196,9 +197,15 @@ internal static partial class KindApply
             {
                 var token = plan.Consumer.Token;
                 mod.Retiring += () => RetireConsumer(token);
+                retireNow = !mod.Alive;
             }
             try { _tick ??= BlocksBridge.AddTick("kiln blocks kinds", _ => PumpAll()); }
             catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }
+        }
+        if (retireNow)
+        {
+            RetireConsumer(plan.Consumer.Token);
+            return app;
         }
         if (before != null) Changed(app, before.Result);
         return Pump(app);
@@ -249,9 +256,13 @@ internal static partial class KindApply
 
     private static void Set(KindApplication app, BlockApplyState state, string reason)
     {
-        var before = app.Result;
-        app.State = state;
-        app.Reason = reason;
+        BlockApplyResult before;
+        lock (Gate)
+        {
+            before = app.Result;
+            app.State = state;
+            app.Reason = reason;
+        }
         Changed(app, before);
     }
 
@@ -408,11 +419,15 @@ internal static partial class KindApply
         app.Target.Handles[plan.Name] = app.Handle;
         app.Target.Lowered[plan.Name] = json;
         app.Target.ReportDirty = true;
-        var before = app.Result;
-        lock (Gate) app.Generation = ++_generation;
-        app.ContentGeneration = contentGeneration;
-        app.State = BlockApplyState.Applied;
-        app.Reason = "";
+        BlockApplyResult before;
+        lock (Gate)
+        {
+            before = app.Result;
+            app.Generation = ++_generation;
+            app.ContentGeneration = contentGeneration;
+            app.State = BlockApplyState.Applied;
+            app.Reason = "";
+        }
         BlocksBridge.Log(LogLevel.Info, replay
             ? $"blocks: {app.Target.Id}: {label} replayed for content generation {contentGeneration} (application generation {app.Generation})"
             : $"blocks: {app.Target.Id}: {label} -> {app.Stage.Blocks.Count} block(s) of Kiln's own ({string.Join(", ", app.Stage.Blocks.Select(b => b.Label))})");
@@ -638,7 +653,14 @@ internal static partial class KindApply
             app.Stage.Ledger.Revoked = true;
             if (app.State == BlockApplyState.Applied || app.LeftOver)
             {
-                if (app.Target.Handles.TryGetValue(app.Plan.Name, out var h) && ReferenceEquals(h, app.Handle)) app.Target.Handles.TryRemove(app.Plan.Name, out _);
+                if (app.Target.Handles.TryGetValue(app.Plan.Name, out var h) && ReferenceEquals(h, app.Handle))
+                {
+                    app.Target.Handles.TryRemove(app.Plan.Name, out _);
+                    app.Target.Lowered.TryRemove(app.Plan.Name, out _);
+                    foreach (var guid in app.Published) app.Target.Programs.TryRemove(guid, out _);
+                    app.Published = [];
+                    app.Target.ReportDirty = true;
+                }
                 try { RevokeOwner?.Invoke(app.Owner); }
                 catch (Exception x) when (x is not OutOfMemoryException) { BlocksBridge.Log(LogLevel.Error, $"blocks: {app.Target.Id}: block {app.Plan.Name}: its owner could not be revoked: {x.Message}"); }
             }

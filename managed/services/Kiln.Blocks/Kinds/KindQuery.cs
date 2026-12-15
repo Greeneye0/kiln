@@ -2,8 +2,11 @@
 #pragma warning disable KILNX036
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+
+[assembly: System.Reflection.AssemblyMetadata("Kiln.Library.Runtime.v1", "csharp/1/1/0.2.63")]
 
 namespace Kiln;
 
@@ -30,6 +33,7 @@ internal sealed record KindQuery(string Id, string Contract, int Request)
                 && Is("thread", "serverTick") && Is("effect", "query")
                 && root.TryGetProperty("major", out var major) && major.ValueKind == JsonValueKind.Number &&
                 major.TryGetInt32(out int revision) && revision >= 0 &&
+                major.GetRawText() == revision.ToString(CultureInfo.InvariantCulture) &&
                 root.TryGetProperty("units", out var units) && units.ValueKind == JsonValueKind.String &&
                 Regex.IsMatch(units.GetString()!, @"\A[a-z][a-zA-Z0-9]{0,63}\z", RegexOptions.NonBacktracking) &&
                 root.TryGetProperty("input", out var input) && Accepts(input, request)
@@ -54,7 +58,7 @@ internal sealed record KindQuery(string Id, string Contract, int Request)
                 int.TryParse(part.GetString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out bound)
                 && part.ValueEquals(bound.ToString(CultureInfo.InvariantCulture));
         }
-        return Limit("min", ref lo) && Limit("max", ref hi) && fields == type.EnumerateObject().Count() &&
+        return Limit("min", ref lo) && Limit("max", ref hi) && fields > 1 && fields == type.EnumerateObject().Count() &&
             lo <= hi && (value is null || value >= lo && value <= hi);
     }
 }
@@ -80,9 +84,13 @@ public static partial class Blocks
     public static LibraryResult<int> Query(BlockHandle block, LibraryBinding<int, int> binding, LibraryWorld world)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (!KindApply.OnTickThread()) return new(LibraryStatus.WrongThread);
+        if (!KindApply.OnTickThread() || LibraryExecution.InObservation) return new(LibraryStatus.WrongThread);
         if (!LibraryExecution.Verified || ModContext.CurrentMod is not { } caller) return new(LibraryStatus.UnauthorizedOrigin);
-        try { KindCapabilities.Require(KindCapabilities.Compile); }
+        try
+        {
+            KindCapabilities.Require(KindCapabilities.Compile);
+            KindCapabilities.Require(KindCapabilities.Apply);
+        }
         catch (KilnUnavailableException) { return new(LibraryStatus.Unavailable); }
         var status = KindApply.AppliedQuery(block, caller, out var query, out var proof);
         // No plan, registry or compilation locks across a provider call.
@@ -98,8 +106,30 @@ internal static partial class KindApply
     // a root for the block's mod, compiler, serializer, products or service instance.
     private readonly record struct Stamp(WeakReference<KindApplication> Source, ulong Generation);
 
-    private sealed class ProductProof(KindQuery query, ulong content, Stamp[] inputs) : ILibraryProduct
+    // Keep one snapshot of the frozen dependency graph per application. Retaining a
+    // proof cannot retain any of the applications. A hit still checks every stamp
+    // and capability before handoff, then the host checks it across the callback.
+    private static readonly ConditionalWeakTable<KindApplication, ProductProof> QueryProofs = new();
+
+    private static bool QueryCapabilitiesAvailable(string[] primaries, string[] requires)
     {
+        try
+        {
+            KindCapabilities.Require(KindCapabilities.Compile);
+            KindCapabilities.Require(KindCapabilities.Apply);
+            foreach (var primary in primaries) KindCapabilities.Require(primary);
+        }
+        catch (KilnUnavailableException) { return false; }
+        foreach (var need in requires)
+            if (!CapabilityIs(need)) return false;
+        return true;
+    }
+
+    private sealed class ProductProof(KindQuery query, ulong content, Stamp[] inputs, string[] primaries, string[] requires)
+        : ILibraryProduct
+    {
+        internal bool For(KindQuery operation) => ReferenceEquals(operation, query);
+
         public bool Matches(ModContext consumer, string id, string contract) =>
             query.Id == id && query.Contract == contract && inputs[0].Source.TryGetTarget(out var app) &&
             ReferenceEquals(app.Plan.Consumer.Token, consumer);
@@ -108,7 +138,8 @@ internal static partial class KindApply
         {
             get
             {
-                if (!OnTickThread() || ReadContent() != content) return false;
+                if (!OnTickThread() || LibraryExecution.InObservation ||
+                    !QueryCapabilitiesAvailable(primaries, requires) || ReadContent() != content) return false;
                 lock (Gate)
                     foreach (var stamp in inputs)
                         if (!stamp.Source.TryGetTarget(out var app) || app.Generation != stamp.Generation ||
@@ -146,15 +177,28 @@ internal static partial class KindApply
         if (!ByHandle.TryGetValue(block, out var root)) return LibraryStatus.Unavailable;
         if (!ReferenceEquals(consumer, root.Plan.Consumer.Token)) return LibraryStatus.UnauthorizedOrigin;
         if (root.Plan.Query is not { } operation) return LibraryStatus.Unavailable;
+        if (QueryProofs.TryGetValue(root, out var warm) && warm.For(operation) && warm.Current)
+        {
+            query = operation;
+            proof = warm;
+            return LibraryStatus.Success;
+        }
+        if (!OnTickThread() || LibraryExecution.InObservation) return LibraryStatus.WrongThread;
+        string[] primaries = [KindCapabilities.ApplyRow(root.Plan.Primary.Kind)];
+        if (!QueryCapabilitiesAvailable(primaries, [])) return LibraryStatus.Unavailable;
         var content = ReadContent();
+        Stamp[] stamps;
+        string[] requires;
         lock (Gate)
         {
             List<KindApplication> inputs = [root];
+            HashSet<string>? needed = null;
             for (int i = 0; i < inputs.Count; i++)
             {
                 var app = inputs[i];
                 var state = Readiness(app, content);
                 if (state != LibraryStatus.Success) return state;
+                foreach (var need in app.Plan.Requires) (needed ??= new(StringComparer.Ordinal)).Add(need);
                 foreach (var dependency in app.Plan.Dependencies)
                 {
                     if (dependency.Source is not { } source) return LibraryStatus.Unavailable;
@@ -163,9 +207,16 @@ internal static partial class KindApply
                     inputs.Add(source);
                 }
             }
-            query = operation;
-            proof = new ProductProof(operation, content!.Value, inputs.ConvertAll(a => new Stamp(new(a), a.Generation)).ToArray());
-            return LibraryStatus.Success;
+            stamps = inputs.ConvertAll(a => new Stamp(new(a), a.Generation)).ToArray();
+            if (inputs.Count > 1)
+                primaries = inputs.Select(a => a.Plan.Primary.Kind).Distinct().Select(KindCapabilities.ApplyRow).ToArray();
+            requires = needed is null ? [] : [.. needed];
         }
+        if (!QueryCapabilitiesAvailable(primaries, requires)) return LibraryStatus.Unavailable;
+        var snapshot = new ProductProof(operation, content!.Value, stamps, primaries, requires);
+        QueryProofs.AddOrUpdate(root, snapshot);
+        query = operation;
+        proof = snapshot;
+        return LibraryStatus.Success;
     }
 }
