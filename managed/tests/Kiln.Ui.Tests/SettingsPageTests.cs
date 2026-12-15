@@ -276,6 +276,16 @@ public sealed class ModelTests
     }
 
     [Fact]
+    public void An_action_row_stays_under_a_term_when_its_caption_or_a_button_has_it()
+    {
+        Assert.True(SettingsDirectory.ActionsMatch(null, ["Apply to lanterns"], ""));
+        Assert.True(SettingsDirectory.ActionsMatch(null, ["Apply to lanterns", "Restore lanterns"], " LANTERN"));
+        Assert.True(SettingsDirectory.ActionsMatch("Lantern tools", ["Go"], "tools"));
+        Assert.False(SettingsDirectory.ActionsMatch(null, ["Apply to lanterns"], "chest"));
+        Assert.False(SettingsDirectory.ActionsMatch(null, [], "chest"));
+    }
+
+    [Fact]
     public void A_term_in_the_settings_and_not_the_name_is_carried_into_the_form()
     {
         var o = Chests();
@@ -1397,6 +1407,59 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         ctx.BeginFrame(ctx.Nav.TakeEntry());
         page.Draw(_ui, ctx);
         ctx.Nav.EndFrame();
+    }
+
+    [Fact]
+    public void The_forms_search_draws_the_matches_keeps_the_inspected_one_shown_and_is_dropped_on_leaving_the_form()
+    {
+        var fields = MakeFields(30);
+        fields[3] = fields[3] with { Label = "Hide world chests", Section = "Loot" };
+        fields[25] = fields[25] with { Label = "Hide dungeon chests", Section = "Loot" };
+        var src = new FakeOwnerSource(LongMod, "Worst Map Controls", () => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? src : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+
+        _bodyScrollY = 300f;
+        DrawFrame(page, ctx, 100);
+        DrawFrame(page, ctx, 116);
+        Assert.True(DrawnFieldIds.Count > 2);  // the rows in view, not the matches only
+        Assert.Equal(fields[0].Key, page.Inspected);
+        Assert.Equal(300f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+        var hints = new ShellHintList();
+        page.Hints(hints, ctx);
+        Assert.Contains(hints.Items, h => h.Action == ShellHintAction.Search);  // the form has the search too
+
+        // a term: only its matches are drawn, the inspected setting the first of them, the saved scroll (of the whole form) kept
+        page.FormTerm = " CHESTS ";
+        _bodyScrollY = 0f;
+        DrawFrame(page, ctx, 132);
+        Assert.Equal(["##" + fields[3].Key, "##" + fields[25].Key], DrawnFieldIds);
+        Assert.Equal(fields[3].Key, page.Inspected);
+        Assert.Equal(300f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+
+        // nothing matches: no field, nothing inspected, no throw
+        page.FormTerm = "zzz";
+        DrawFrame(page, ctx, 148);
+        Assert.Empty(DrawnFieldIds);
+        Assert.Null(page.Inspected);
+        Assert.Null(page.Failed);
+
+        // a cleared term brings the whole list back
+        page.FormTerm = "";
+        DrawFrame(page, ctx, 164);
+        Assert.True(DrawnFieldIds.Count > 2);
+        Assert.NotNull(page.Inspected);
+
+        // leaving the form drops its term
+        page.FormTerm = "chests";
+        DrawFrame(page, ctx, 180);
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
+        DrawFrame(page, ctx, 196);
+        Assert.Equal("", nav.Route);
+        Assert.Equal("", page.FormTerm);
     }
 
     [Fact]

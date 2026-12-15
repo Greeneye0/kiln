@@ -792,6 +792,8 @@
     "count_page": "Its own settings page",
     "count_actions": "Actions",
     "found": "Settings: {settings}",
+    "form_search": "Search these settings",
+    "form_none": "No setting here matches \"{term}\". Clear the search to see them all.",
     "marker": {
       "restart": "Needs restart",
       "modified": "Modified"

@@ -235,6 +235,16 @@ internal static class SettingsDirectory
     public static IReadOnlyList<SettingField> MatchingFields(IReadOnlyList<SettingField> fields, string? query) =>
         Term(query).Length == 0 ? fields : fields.Where(f => FieldMatches(f, query)).ToArray();
 
+    /// <summary>A mod's action row (<see cref="UiSettingsActions"/>) stays while the form's term is set when its caption or one of
+    /// its buttons' labels has it (a blank term keeps every row; the default caption, "&lt;mod&gt; actions", is not searched).</summary>
+    public static bool ActionsMatch(string? caption, IEnumerable<string> labels, string? query)
+    {
+        var q = Term(query);
+        if (q.Length == 0) return true;
+        return caption is { } c && c.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
+               labels.Any(l => l.Contains(q, StringComparison.CurrentCultureIgnoreCase));
+    }
+
     /// <summary>The owner matches the search term: its name or mod id (<see cref="NameMatches"/>), or one of its settings
     /// (<see cref="FieldMatches"/>).</summary>
     public static bool Matches(SettingsOwner o, string? query) =>

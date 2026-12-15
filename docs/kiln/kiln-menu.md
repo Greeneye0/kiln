@@ -108,6 +108,13 @@ Open one to change its settings:
 
 - **Changes apply as you make them.** There is no Apply button. **Undo** takes back your last change there.
   **Reset to defaults** asks first (the safe choice, **Keep settings**, is focused) and can be undone too.
+- **Search inside a mod's settings** (since the next release): the box under the mod's name shows only the settings whose
+  name, heading or raw name has what you type (any case, part of a word is enough), each under its own heading; clear the
+  box to see them all again, and a line says so when nothing matches. **Ctrl+F** or **Y** (Triangle) jumps to the box.
+  A mod's action buttons stay when their name matches; its own page and the notes under the settings are hidden while you
+  search. **Reset to defaults** still resets every setting of the mod, not only the ones shown. If you opened the mod from
+  a list search that matched one of its settings (and not its name), the box starts with that search; otherwise it starts
+  empty, and it is emptied when you leave the mod's settings.
 - **The side panel** explains the setting you point at or move to: what it does, its value and default, its range or
   choices, who can change it and when it takes effect. **# Show raw ID** shows the setting's name in the mod's file.
 - **Sliders**: drag them, use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting
