@@ -255,6 +255,18 @@ void link_draw() {
         st.mark_hooked();
         check(!st.ready() && !st.is_on(), "mark_hooked() after disable does not re-arm the tap");
     }
+    {
+        LinkTapState st;
+        check(!st.retire_hooked() && !st.is_on(), "retire_hooked before installation leaves Initial untouched");
+        st.mark_hooked();
+        check(st.retire_hooked() && !st.retire_hooked() && !st.is_on(), "retire_hooked disables a hooked tap once");
+        check(!st.ready() && !st.disable() && !st.is_on(), "retired tap never enables or double-lowers on later disable");
+    }
+    {
+        LinkTapState st;
+        st.mark_hooked();
+        check(st.disable() && !st.retire_hooked() && !st.is_on(), "early disable prevents retire_hooked from double-lowering");
+    }
 }
 
 void definitions() {

@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Static proofs of skills.labels, skills.node_colors and skills.link_colors (client.d/skills-look.json, kiln#283) on explicit
-read-only client exes; nothing is run and no file is changed.
+"""Static proofs of skills.labels, skills.node_colors, skills.link_colors and skills.tooltip_values
+(client.d/skills-look.json, kiln#283, kiln#289) on explicit read-only client exes; nothing is run and no file is changed.
 
     python3 -I native/services/skills/tests/look_sigdb_test.py [client.exe ...]
 
 Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
 (26430625, 27054636, 27063612, 27093864, 27234833, 27410447) when present; missing exes are skipped. Per exe:
   1. every pattern in skills-look.json matches exactly once in its scope;
-  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves all three features; on 26430625 they stay
+  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves all four features; on 26430625 they stay
      off and are not qualified;
   3. the captured layout is the one the RE notes read (docs/re/game-ui.md, "The SKILLS page's spec labels and node
-     colours"): classHints is a BlobArray (offset, count) at bundle+0xf080, its rows 36 bytes with direction, colour,
-     distance and isPrimary at +0x1c / +0x14 / +0x20 / +0x10; the four glow pairs (16 bytes) sit back to back right
-     before it, mage first; the four key colours (8 bytes) right after it; the canvas floats are 8000 / 8000 / 0.5;
-     skills/HintTagId is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193); linkConfigs at bundle+0xf248 holds three
-     80-byte FbUiLinkConfig rows (coreTint +0x18, glowTint +0x40) selected before DrawLinkStyle at TreePageLinkStyle;
-  4. the offsets they share with skills-page.json are the same captures;
+     colours" and "SKILLS description values"): classHints is a BlobArray (offset, count) at bundle+0xf080, its rows 36
+     bytes with direction, colour, distance and isPrimary at +0x1c / +0x14 / +0x20 / +0x10; the four glow pairs (16
+     bytes) sit back to back right before it, mage first; the four key colours (8 bytes) right after it; the canvas
+     floats are 8000 / 8000 / 0.5; skills/HintTagId is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193); linkConfigs at
+     bundle+0xf248 holds three 80-byte FbUiLinkConfig rows (coreTint +0x18, glowTint +0x40) selected before DrawLinkStyle
+     at TreePageLinkStyle; TreePageDescription loads EDX from record+0xc and calls the loca wrapper at
+     TreePageDescriptionTag, and the skill argument formatter reads the four level bytes at +0x40..+0x43;
+  4. the offsets they share with skills-page.json and skills-shadow.json are the same captures;
   5. 27054636, 27063612, 27093864, 27234833 and 27410447 are each feature's qualification, each row's constants this exe's;
   6. with 27093864 (where the hooks were read) and another qualified build both given: the hooked functions
      (skills/ClassHints, skills/TreePageDrawNodeVisual, skills/TreePageDrawTooltip, skills/TreePageInit,
-     skills/TreePageDrawLink, skills/DrawLinkStyle) and skills/HintTagId, and every function
-     they call, are the same instructions on both, relocations aside (canvas_sigdb_test.same_code).
+     skills/TreePageDrawLink, skills/DrawLinkStyle, skills/TreePageDescription including its chained tap body, and the
+     skill argument formatter) and skills/HintTagId, and every function they call, are the same instructions on both,
+     relocations aside (canvas_sigdb_test.same_code).
 """
+import bisect
 import copy
 import hashlib
 import os
@@ -91,7 +95,10 @@ def one(exe, parts, doc):
             check(not any(b['exe_sha256'] == sha for b in own['features'][f]['qualification']['builds']),
                   f'{build}: {f} is not qualified')
         return
-    SEEN[build] = (image, found)
+    level_rx, _, _ = parse(own['symbols']['@skills/TreePageDescription.level']['find'][0]['pattern'])
+    level_m = level_rx.search(image.img, image.text_va, image.text_va + len(image.text))
+    check(level_m is not None, f'{build}: @skills/TreePageDescription.level located in .text')
+    SEEN[build] = (image, found, level_m.start())
     for f in FEATURES:
         check(bool(feats.get(f)), f'{build}: {f} resolves')
     for name, sym in own['symbols'].items():
@@ -109,8 +116,9 @@ def one(exe, parts, doc):
         return consts[n]['value']
     desc = found['skills/TreePageDescription']['rva']
     lookup = found['skills/TreePageDescriptionTag']['rva']
-    check(desc < lookup < desc + 512 and image.img[lookup - 3:lookup + 1] == bytes.fromhex('8B520CE8'),
-          f'{build}: the tap sees the description tag in EDX at the lookup call')
+    check(desc < lookup < desc + 512 and
+          image.img[lookup - 12:lookup + 1] == bytes.fromhex('498B5648488D4C24508B520CE8'),
+          f'{build}: the tap sees entry in R14 and the description tag in EDX at the lookup call')
     check(tuple(c(n) for n in ('skills/page.rec_max_level', 'skills/ui.rec_level', 'skills/ui.rec_low',
                                 'skills/ui.rec_unlocked')) == (64, 65, 66, 67),
           f'{build}: the formatter reads the same four level bytes as the page')
@@ -151,10 +159,11 @@ def one(exe, parts, doc):
     body = image.img[tag:tag + 0x60]
     check(body.startswith(bytes.fromhex('0FB6014C8BC935C59D1C81')) and bytes.fromhex('93010001') in body,
           f'{build}: skills/HintTagId @ {tag:#x} is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193)')
-    for a in ('skills/page.entry_record', 'skills/page.canvas_centre', 'skills/page.entries'):
-        # the resolver refuses a constant whose captures disagree: skills-look.json's agree with skills-page.json's
+    for a in ('skills/page.entry_record', 'skills/page.canvas_centre', 'skills/page.entries',
+              'skills/page.rec_max_level', 'skills/ui.rec_level', 'skills/ui.rec_low', 'skills/ui.rec_unlocked'):
+        # the resolver refuses a constant whose captures disagree: skills-look.json's agree with skills-page/shadow
         check(consts[a].get('ok') and 'captures agree' in consts[a].get('source', ''),
-              f'{build}: {a} ({c(a):#x}): skills-look.json\'s captures agree with skills-page.json\'s ({consts[a]["source"]})')
+              f'{build}: {a} ({c(a):#x}): skills-look.json\'s captures agree with shared captures ({consts[a]["source"]})')
     for f in FEATURES:
         feat = own['features'][f]
         q = feat['qualification']
@@ -168,15 +177,34 @@ def one(exe, parts, doc):
             check(row is None, f'{build}: {f} is not qualified (an unknown build)')
 
 
+def chunk_of(rows, rva):
+    i = bisect.bisect_right([r[0] for r in rows], rva) - 1
+    return rows[i] if i >= 0 and rows[i][0] <= rva < rows[i][1] else None
+
+
 def same_look_code(other):
     """6.: the hooked functions and their callees are the same code on MEASURED and another qualified build."""
-    (a, fa), (b, fb) = SEEN[MEASURED], SEEN[other]
+    (a, fa, la), (b, fb, lb) = SEEN[MEASURED], SEEN[other]
     bounds = (fn_bounds(a), fn_bounds(b))
     pairs = []
     for name in HOOKED:
         why, calls = same_code(a, fa[name]['rva'], b, fb[name]['rva'], bounds)
         check(why is None, f'{name} is the same code on {MEASURED} and {other} ({why or "relocations aside"})')
         pairs += [(name, x, y) for x, y in calls]
+    # TreePageDescription splits its prologue and body across chained .pdata entries: compare the tap body chunk
+    # (which holds TreePageDescriptionTag and calls the loca wrapper, verified with its callee) and compare the
+    # unhooked skill argument formatter function itself (whose level byte logic we mirror).
+    for label, ra, rb, check_callees in (
+        ('skills/TreePageDescription.body', fa['skills/TreePageDescriptionTag']['rva'], fb['skills/TreePageDescriptionTag']['rva'], True),
+        ('skills/TreePageDescription.formatter', la, lb, False),
+    ):
+        ca, cb = chunk_of(bounds[0], ra), chunk_of(bounds[1], rb)
+        check(ca is not None and cb is not None and ra - ca[0] == rb - cb[0],
+              f'{label} shares the same .pdata chunk offset on {MEASURED} and {other}')
+        why, calls = same_code(a, ca[0], b, cb[0], bounds)
+        check(why is None, f'{label} is the same code on {MEASURED} and {other} ({why or "relocations aside"})')
+        if check_callees:
+            pairs += [(label, x, y) for x, y in calls]
     seen = set()
     for name, x, y in pairs:
         if x in seen:

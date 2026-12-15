@@ -79,13 +79,24 @@ inline uint32_t tag_for(const NodeDef& n, int field, unsigned level = 1) {
     return tag ? tag : 1;
 }
 
+inline bool has_placeholder(const NodeDef& n, const char* field) {
+    if (!n.texts.is_object()) return false;
+    for (const auto& [_, t] : n.texts.items()) {
+        if (t.contains(field) && t[field].is_string() &&
+            t[field].get_ref<const std::string&>().find("%k") != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
 template <class Publish>
 Tags publish(const Def& d, Publish&& put) {
     Tags tags{};
     const auto& n = d.node;
     const char* fields[] = {"name", "description", "perLevel"};
+    const bool scale_desc = !n.tooltip_values.empty() && d.built_max_level > 1 && has_placeholder(n, "description");
     for (int s = 0; s < 3; ++s) {
-        const bool scaled = s == 1 && !n.tooltip_values.empty();
+        const bool scaled = s == 1 && scale_desc;
         const unsigned levels = scaled ? std::clamp<unsigned>(d.built_max_level, 1, tags.size() - 1) : 1;
         for (unsigned level = 1; level <= levels; ++level) {
             json per = json::object();
@@ -106,8 +117,10 @@ Tags publish(const Def& d, Publish&& put) {
 struct Layout {
     int64_t id = -1, record = -1, max_level = -1, level = -1, low = -1, unlocked = -1;
     bool ok() const {
-        return id >= 0 && id < 4096 && record >= id + 4 && record < 4096 && max_level >= 0 && max_level < 4096 &&
-               level == max_level + 1 && low == level + 1 && unlocked == low + 1;
+        return id >= 0 && id < 4096 && record >= 0 && record < 4096 &&
+               (record >= id + static_cast<int64_t>(sizeof(uint32_t)) ||
+                id >= record + static_cast<int64_t>(sizeof(uintptr_t))) &&
+               max_level >= 0 && max_level < 4096 && level == max_level + 1 && low == level + 1 && unlocked == low + 1;
     }
 };
 
@@ -117,14 +130,18 @@ template <class Event, class Read>
 bool select(Event& ev, const Layout& layout, const Descriptions& descriptions, Read&& read) {
     if (!ev.entry || !ev.tag || !layout.ok() || descriptions.empty()) return true;
     const uintptr_t entry = reinterpret_cast<uintptr_t>(ev.entry);
+    const uintptr_t entry_span = std::max<uintptr_t>(static_cast<uintptr_t>(layout.id) + sizeof(uint32_t),
+                                                     static_cast<uintptr_t>(layout.record) + sizeof(uintptr_t));
     uint32_t id = 0;
-    if (entry > UINTPTR_MAX - layout.record - sizeof(uintptr_t) || !read(entry + layout.id, &id, sizeof id)) return false;
+    if (entry > UINTPTR_MAX - entry_span || !read(entry + static_cast<uintptr_t>(layout.id), &id, sizeof id)) return false;
     auto it = descriptions.find(id);
     if (it == descriptions.end() || it->second[1] != ev.tag) return true;
     uintptr_t record = 0;
     uint8_t levels[4];
-    if (!read(entry + layout.record, &record, sizeof record) || !record || record > UINTPTR_MAX - layout.max_level - sizeof levels ||
-        !read(record + layout.max_level, levels, sizeof levels)) return false;
+    if (!read(entry + static_cast<uintptr_t>(layout.record), &record, sizeof record) || !record ||
+        record > UINTPTR_MAX - static_cast<uintptr_t>(layout.max_level) - sizeof levels ||
+        !read(record + static_cast<uintptr_t>(layout.max_level), levels, sizeof levels))
+        return false;
     const unsigned level = levels[0] && levels[3] ? levels[1] + levels[2] : 1;
     if (level < it->second.size() && level <= levels[0] && it->second[level]) ev.tag = it->second[level];
     return true;

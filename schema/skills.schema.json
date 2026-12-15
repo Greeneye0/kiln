@@ -91,7 +91,7 @@
         "perLevel": { "type": "number", "description": "A fraction for percent (0.04 for 4%), or a whole amount for integer." },
         "format": { "enum": ["percent", "integer"] }
       },
-      "if": { "properties": { "format": { "const": "integer" } } },
+      "if": { "required": ["format"], "properties": { "format": { "const": "integer" } } },
       "then": { "properties": { "perLevel": { "multipleOf": 1 } } },
       "additionalProperties": false
     },

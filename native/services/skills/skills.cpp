@@ -811,7 +811,10 @@ void rebuild_locked(const char* why) {
         }
     }
     if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node and link colours (look only)
-    if (g_api->side() == KILN_SIDE_CLIENT) look::set_descriptions(std::move(descriptions));
+    if (g_api->side() == KILN_SIDE_CLIENT) {
+        if (!descriptions.empty()) SI("%zu node(s) of the SKILLS page have level-scaled descriptions", descriptions.size());
+        look::set_descriptions(std::move(descriptions));
+    }
     shadow::set_tree(g_served ? b.shadow : std::vector<ShadowNode>{});
     {
         // kiln#236: the login guard repairs every joining character's list against the tree the worlds load, edits or not: a save made
@@ -2223,7 +2226,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
     canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
     page_overflow::init(api, owner);  // kiln#274: expands the SKILLS page past its 256-node inline cap on clients
-    look::init(api, owner);  // kiln#283: the SKILLS page's labels and node colours on clients
+    look::init(api, owner);  // kiln#283, kiln#289: the SKILLS page's labels, node/link colours and level-scaled descriptions on clients
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);

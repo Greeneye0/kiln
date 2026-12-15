@@ -80,7 +80,7 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 | `entry` | `true`: a mod section's start (since 0.2.0-dev.32.37): the node needs no link. See [entry nodes](#a-mod-section-on-the-skills-page-entry-nodes-since-020-dev3237) |
 
 Kiln's code way is `GameTree.Define(new GameNodeDefinition { ... })` (same fields: `References`, `Attribute`, `Amount`,
-`Entry`), or `GameTree.DefineJson(json)`.
+`Entry`, `TooltipValues`), or `GameTree.DefineJson(json)`.
 
 New config values that the like node doesn't have (e.g. a `BuffType` pointing at a kiln.gamedata buff clone) go
 through kiln.gamedata's `skills` section on the new node's `0x` id. Its registry reads the expanded resource.
@@ -992,16 +992,18 @@ not the page is open. It is empty while the game has not loaded its UI data yet.
 `KilnUnavailableException` naming `skills.labels` when that row is off or on a dedicated server.
 C: `kiln.skills.canvas` v2 `labels(out, capacity, out_count)` (`KilnSkillsCanvasLabel`, 120 bytes).
 
-The class 4 client capabilities `skills.labels`, `skills.node_colors` and `skills.link_colors` in
-`client.d/skills-look.json` are statically qualified on 27054636, 27063612, 27093864, 27234833 and 27410447. Labels
-and node colours were measured on 27093864 and links on 27234833. Across all five builds every constant matches, and
-the hooked functions and what they call are the same instructions (`native/services/skills/tests/look_sigdb_test.py`).
-26430625 stays off. A row is lowered on an unqualified build, a missing name, a hook or tap that does not install, or a
-fault (a read or write Kiln could not make, until the game restarts: the page draws the game's own). Host tests:
+The class 4 client capabilities `skills.labels`, `skills.node_colors`, `skills.link_colors` and `skills.tooltip_values`
+in `client.d/skills-look.json` are statically qualified on 27054636, 27063612, 27093864, 27234833 and 27410447. Labels
+and node colours were measured on 27093864 and links and tooltip values on 27234833. Across all five builds every
+constant matches, and the hooked functions and what they call are the same instructions
+(`native/services/skills/tests/look_sigdb_test.py`). 26430625 stays off. A row is lowered on an unqualified build, a
+missing name, a hook or tap that does not install, or a fault (a read or write Kiln could not make, until the game
+restarts: the page draws the game's own, or level-one text for `skills.tooltip_values`). Host tests:
 `native/services/skills/tests/test_look.cpp` (the game's twelve labels: moves, recolours, retexts, hides, new labels,
 several mods, sections' colours, incoming link tints and tap lifecycle),
-`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs` and `managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`.
-**Not yet tried in a real game.**
+`native/services/skills/tests/tree_edit_test.cpp` (level-scaled description expansion, tag publishing and simulated tap
+selection), `managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs` and
+`managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`. **Not yet tried in a real game.**
 
 For links a checked tap runs inside `skills/TreePageDrawLink` after the game selects the destination and style.
 That also covers the stand-in entries used by `skills.page_overflow` on trees over 256 nodes. The renderer gets
