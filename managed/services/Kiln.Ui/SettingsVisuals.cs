@@ -103,8 +103,17 @@ internal static class SettingVisuals
     {
         IReadOnlyList<string> options = e.Options;
         IReadOnlyList<string?> colors = e.OptionColors, items = e.OptionItems;
+#pragma warning disable KILNX033
+        IReadOnlyList<ConfigPreview?> previews = e.OptionPreviews;
+#pragma warning restore KILNX033
         var plain = new SettingChoice[options.Count];
-        for (var i = 0; i < plain.Length; i++) plain[i] = new SettingChoice(options[i], SettingsText.Humanize(options[i]));
+        for (var i = 0; i < plain.Length; i++)
+            plain[i] = new SettingChoice(options[i], SettingsText.Humanize(options[i]))
+            {
+#pragma warning disable KILNX033
+                Preview = previews.Count == options.Count ? previews[i] : null,
+#pragma warning restore KILNX033
+            };
         if (options.Count == 0) return (SettingVisual.None, plain);
         if (colors.Count == options.Count && colors.All(c => ParseColor(c) is not null))
             return (SettingVisual.Swatches, plain.Select((c, i) => c with { Swatch = ParseColor(colors[i]) }).ToArray());

@@ -135,7 +135,11 @@ Open one to change its settings:
   (and not its name), the box starts with that search; otherwise it starts empty, also when you come from the mod's page in
   **Mods**, and it is emptied when you leave the mod's settings.
 - **The side panel** explains the setting you point at or move to: what it does, its value and default, its range or
-  choices, who can change it and when it takes effect. **# Show raw ID** shows the setting's name in the mod's file.
+  choices, who can change it and when it takes effect. When a mod ships local PNG or animated sprite-sheet previews for a
+  setting or its choices ([config.md](config.md#setting-previews-previewimage)), they appear under the description and
+  follow the choice you hover or move to in an open drop-down or tile row without changing the setting until you pick it
+  (with **Reduced motion** on, animated previews stay on frame 0). **# Show raw ID** shows the setting's name in the mod's
+  file.
 - **Sliders**: drag them, use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting
   the pointer on it. Once the wheel adjusts a slider, you can move the pointer within that slider and keep
   adjusting it. Move off the slider to scroll the page. Click the number to type an exact value.

@@ -87,6 +87,15 @@ std::unordered_map<uint32_t, double> g_noted;
 int g_find_frame = -1;
 // a slider's value being typed (one at a time)
 char g_edit_buf[64];
+// transient highlighted choice of the currently open drop-down pop-up (dropdown_highlight)
+struct DropHighlight {
+    int frame = -1;
+    uint32_t widget_id = 0;
+    int32_t choice = -1;
+};
+DropHighlight g_drop_highlight;
+ws::DropdownBrowse g_drop_browse;
+ImGuiID g_drop_browse_id = 0;
 // The panels open now: the child window each panel_begin opened, innermost last, this frame only. panel_end closes the
 // innermost one only while it is the current window, so an unbalanced pair (a mod that threw between them, Kiln having
 // ended its window) never ends another window's child or a window itself; entries whose window has ended are dropped.
@@ -651,11 +660,13 @@ uint32_t KILN_CALL t_slider_map(KilnStr id, KilnStr label, float* value, const K
 
 // ---- drop-down ----
 // The open list's rows, under a box (in the pop-up, or in place for a specimen). Answers the row chosen, else -1.
+// When non-null, hovered_out / focused_out receive the 0-based row currently hovered / keyboard-focused (else -1).
 int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr* choices, uint32_t count, int32_t current, float alpha,
-                    bool interactive, bool appearing) {
+                    bool interactive, bool appearing, int32_t* hovered_out = nullptr, int32_t* focused_out = nullptr) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float s = e.s, rh = line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * s;
     int32_t chosen = -1;
+    int32_t hovered_row = -1, focused_row = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const float ry0 = y0 + rh * static_cast<float>(i), ry1 = ry0 + rh;
         bool hovered = false, held = false, focused = false;
@@ -664,10 +675,13 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
             const ImGuiID rid = win->GetID(static_cast<int>(i));
             const ImRect bb(ImVec2(x0, ry0), ImVec2(x0 + w, ry1));
             ImGui::ItemSize(bb.GetSize());
-            if (!ImGui::ItemAdd(bb, rid)) continue;  // scrolled out of a cut list: laid out (and navigable), not drawn
-            if (ImGui::ButtonBehavior(bb, rid, &hovered, &held)) chosen = static_cast<int32_t>(i);
+            const bool visible = ImGui::ItemAdd(bb, rid);
             if (appearing && static_cast<int32_t>(i) == current) ImGui::SetItemDefaultFocus();
             focused = GImGui->NavId == rid && GImGui->NavCursorVisible;
+            if (focused) focused_row = static_cast<int32_t>(i);
+            if (!visible) continue;  // scrolled out of a cut list: laid out (and navigable), not drawn
+            if (ImGui::ButtonBehavior(bb, rid, &hovered, &held)) chosen = static_cast<int32_t>(i);
+            if (hovered) hovered_row = static_cast<int32_t>(i);
         }
         const bool cur = static_cast<int32_t>(i) == current;
         if (cur) w::rect(d, x0, ry0, x0 + w, ry1, w::color(e, KILN_UI_TOKEN_HOVER), alpha);
@@ -681,6 +695,8 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
         w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, tx, (ry0 + ry1) * 0.5f, choices[i].ptr, choices[i].ptr ? choices[i].len : 0,
                 w::color(e, cur ? KILN_UI_TOKEN_CAPTION_GOLD : KILN_UI_TOKEN_INK), alpha, KILN_RENDER_TEXT_CENTER_Y, geo::kChoiceText);
     }
+    if (hovered_out) *hovered_out = hovered_row;
+    if (focused_out) *focused_out = focused_row;
     return chosen;
 }
 float choices_height(const w::Env& e, uint32_t count) {
@@ -751,15 +767,28 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
             const bool appearing = ImGui::IsWindowAppearing();
             const ImVec2 at = ImGui::GetCursorScreenPos();
             const float rw = cut ? std::max(1.0f, ImGui::GetContentRegionAvail().x) : x1 - x0 - 2 * hl;  // beside its scrollbar
-            const int32_t chosen = choice_rows(e, at.x, at.y, rw, choices, count, *index, it.alpha, true, appearing);
+            int32_t hovered_row = -1, focused_row = -1;
+            const int32_t chosen = choice_rows(e, at.x, at.y, rw, choices, count, *index, it.alpha, true, appearing, &hovered_row, &focused_row);
             if (chosen >= 0) {
                 if (chosen != *index) it.result |= KILN_UI_W_CHANGED;
                 *index = chosen;
                 a.active = false;
+                if (g_drop_browse_id == it.id) {
+                    g_drop_browse.reset();
+                    g_drop_browse_id = 0;
+                }
+                if (g_drop_highlight.widget_id == it.id) g_drop_highlight = {};
                 ImGui::CloseCurrentPopup();
                 w::sound(it, KILN_UI_SOUND_CONFIRM);
             } else {
                 a.active = true;
+                if (g_drop_browse_id != it.id) {
+                    g_drop_browse.reset();
+                    g_drop_browse_id = it.id;
+                }
+                const bool pointer_moved = GImGui->IO.MouseDelta.x != 0.0f || GImGui->IO.MouseDelta.y != 0.0f;
+                const int32_t hl_choice = g_drop_browse.step(appearing, hovered_row, focused_row, pointer_moved, count);
+                g_drop_highlight = DropHighlight{ImGui::GetFrameCount(), it.id, hl_choice};
             }
             ImGui::EndPopup();
         }
@@ -770,13 +799,28 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
     // closed without a choice (Esc / B, a click elsewhere)
     if (!it.open && a.active && !ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None)) {
         a.active = false;
+        if (g_drop_browse_id == it.id) {
+            g_drop_browse.reset();
+            g_drop_browse_id = 0;
+        }
+        if (g_drop_highlight.widget_id == it.id) g_drop_highlight = {};
         it.result |= KILN_UI_W_CANCELLED;
         w::sound(it, KILN_UI_SOUND_CANCEL);
+    } else if (!open && g_drop_browse_id == it.id) {
+        g_drop_browse.reset();
+        g_drop_browse_id = 0;
+        if (g_drop_highlight.widget_id == it.id) g_drop_highlight = {};
     }
     if (open) it.result |= KILN_UI_W_ACTIVE;
     if (it.open) it.y1 += list_h;  // the specimen's list is part of it: the edge, the focus outline and the message go round it
     w::end(it, e);
     return it.result;
+}
+
+int32_t KILN_CALL t_dropdown_highlight(uint32_t widget_id) {
+    if (!ready() || !widget_id) return -1;
+    if (g_drop_highlight.frame != ImGui::GetFrameCount() || g_drop_highlight.widget_id != widget_id) return -1;
+    return g_drop_highlight.choice;
 }
 
 // ---- text field and search ----
@@ -1339,8 +1383,9 @@ const KilnUiWidgetsApi kTable = {
     &w_list_begin, &w_list_end, &w_list_row, &w_card, &w_item_slot, &w_meter, &w_hint_bar,
     &w_item_slot_look, &w_hint_bar_size,  // 0.2.0-dev.32.9
     &t_slider_map, &t_show_focus,         // 0.2.0-dev.32.24
+    &t_dropdown_highlight,                // dropdown preview browsing
 };
-static_assert(sizeof(kTable) == sizeof(KilnServiceHeader) + 31 * sizeof(void*), "kiln.ui.widgets: every slot filled");
+static_assert(sizeof(kTable) == sizeof(KilnServiceHeader) + 32 * sizeof(void*), "kiln.ui.widgets: every slot filled");
 
 }  // namespace
 

@@ -189,6 +189,14 @@ internal static unsafe class WidgetsNative
         public delegate* unmanaged[Cdecl]<void> ShowFocus;
     }
 
+    /// <summary>KilnUiWidgetsApi with dropdown_highlight after Table3's (null on an older kiln.ui: <see cref="T4"/>).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table4
+    {
+        public Table3 V3;
+        public delegate* unmanaged[Cdecl]<uint, int> DropdownHighlight;
+    }
+
     private static Lazy<nint> _table = new(() => (nint)Services.Get<Table>(Service, Version));
     public static Table* T => (Table*)Volatile.Read(ref _table).Value;
     public static bool Available => T != null;
@@ -210,6 +218,16 @@ internal static unsafe class WidgetsNative
         {
             var t = T;
             return t != null && t->Header.Size >= (uint)sizeof(Table3) ? (Table3*)t : null;
+        }
+    }
+
+    /// <summary>The table with dropdown_highlight, or null (no kiln.ui.widgets, or an older one).</summary>
+    public static Table4* T4
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table4) ? (Table4*)t : null;
         }
     }
 

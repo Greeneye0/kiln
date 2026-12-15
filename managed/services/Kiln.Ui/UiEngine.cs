@@ -494,6 +494,7 @@ internal static unsafe partial class UiEngine
             Images.RemoveAll(i => ReferenceEquals(i.Owner, mod));
         }
         foreach (var i in imgs) i.Dispose();
+        SettingPreviewStore.Retire(mod);
         UiCharacterPreview[] previews;
         lock (Previews)
         {

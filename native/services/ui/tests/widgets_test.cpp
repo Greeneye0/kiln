@@ -37,7 +37,8 @@ static void abi() {
     CHECK(offsetof(KilnUiWidgetsApi, hint_bar_size) == sizeof(KilnServiceHeader) + 28 * sizeof(void*));
     CHECK(offsetof(KilnUiWidgetsApi, slider_map) == sizeof(KilnServiceHeader) + 29 * sizeof(void*));  // 0.2.0-dev.32.24
     CHECK(offsetof(KilnUiWidgetsApi, show_focus) == sizeof(KilnServiceHeader) + 30 * sizeof(void*));
-    CHECK(sizeof(KilnUiWidgetsApi) == sizeof(KilnServiceHeader) + 31 * sizeof(void*));
+    CHECK(offsetof(KilnUiWidgetsApi, dropdown_highlight) == sizeof(KilnServiceHeader) + 31 * sizeof(void*));
+    CHECK(sizeof(KilnUiWidgetsApi) == sizeof(KilnServiceHeader) + 32 * sizeof(void*));
     CHECK(sizeof(KilnUiSliderKnot) == 8 && offsetof(KilnUiSliderKnot, value) == 4);
     CHECK(sizeof(KilnUiSlotLook) == 72 && offsetof(KilnUiSlotLook, x0) == 8 && offsetof(KilnUiSlotLook, image) == 24 &&
           offsetof(KilnUiSlotLook, rarity_rgba) == 32 && offsetof(KilnUiSlotLook, corner) == 40 && offsetof(KilnUiSlotLook, reserved) == 56);
@@ -308,6 +309,35 @@ static void search_and_choices() {
     CHECK(ws::button_width(90, -1, 600, false) == 600);
 }
 
+static void dropdown_browse() {
+    ws::DropdownBrowse b;
+    // appearing under a stationary cursor never lets the cursor steal highlight
+    CHECK(b.step(true, 2, -1, false, 4) == -1);
+    // keyboard focus arriving wins over stationary cursor
+    CHECK(b.step(false, 2, 0, false, 4) == 0);
+    CHECK(b.step(false, 2, 1, false, 4) == 1);
+    // list scrolling under stationary cursor changes hovered row, but pointer did not move -> focus keeps highlight
+    CHECK(b.step(false, 3, 1, false, 4) == 1);
+    // intentional pointer movement takes over immediately
+    CHECK(b.step(false, 3, 1, true, 4) == 3);
+    // holding mouse stationary on that row keeps hover highlight
+    CHECK(b.step(false, 3, 1, false, 4) == 3);
+    // keyboard moving again takes over immediately even while pointer sits over row 3
+    CHECK(b.step(false, 3, 2, false, 4) == 2);
+    // intentional mouse move to row 0 takes over; moving mouse off all rows falls back to live focus (or -1 if none)
+    CHECK(b.step(false, 0, 2, true, 4) == 0);
+    CHECK(b.step(false, -1, 2, true, 4) == 2);
+    CHECK(b.step(false, -1, -1, false, 4) == -1);
+    // mouse-only open (no nav focus): hover highlights, leaving popup clears to -1
+    b.reset();
+    CHECK(b.step(true, -1, -1, false, 3) == -1);
+    CHECK(b.step(false, 1, -1, true, 3) == 1);
+    CHECK(b.step(false, 1, -1, false, 3) == 1);
+    CHECK(b.step(false, -1, -1, true, 3) == -1);
+    // out-of-range indices are sanitized
+    CHECK(b.step(false, 9, -5, true, 3) == -1);
+}
+
 static void hints() {
     // every action has a pad word in every family; keyboard legends where the design names a key
     for (uint32_t a = 0; a < KILN_UI_HINT_COUNT; ++a)
@@ -397,6 +427,7 @@ int main() {
     slider_map();
     wheel();
     search_and_choices();
+    dropdown_browse();
     hints();
     input();
     std::printf("widgets_test: %d checks, %d failed\n", g_checks, g_fail);

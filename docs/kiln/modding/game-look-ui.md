@@ -368,7 +368,10 @@ if (ui.LastWidget.Committed) Save();
 ### Dropdown
 
 The chosen entry of `choices` in a sunken box; a click, A or Enter opens the list in the game's pop-up box. True on the
-frame a choice sets the index. An index outside the list shows the box empty.
+frame a choice sets the index. An index outside the list shows the box empty. While the pop-up is open,
+`ui.LastWidget.HighlightedChoice` gives the 0-based index currently hovered or keyboard/controller-focused inside it
+(`null` when closed, committed, cancelled, or on an older `kiln.ui`), so a page can preview a choice before the player
+commits it without changing the selected value.
 
 ```csharp
 if (ui.Dropdown("Light", ref _light, Lights)) Save();

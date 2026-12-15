@@ -124,6 +124,29 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// as item slots only when none is null and every item is known.</summary>
     internal IReadOnlyList<string?> OptionItems { get; init; } = [];
 
+    /// <summary>The setting's optional local PNG or sprite-sheet preview (<see cref="PreviewImageAttribute"/>); null when
+    /// none is declared or the attribute is invalid. Display only; never written to the config file or schema snapshot.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public ConfigPreview? Preview { get; init; }
+
+    /// <summary>The <see cref="PreviewImageAttribute"/> metadata of the enum's options in <see cref="Options"/>' order:
+    /// empty when no option has one, else one per option (null for an option without one or with an invalid one).</summary>
+#pragma warning disable KILNX033
+    internal IReadOnlyList<ConfigPreview?> OptionPreviews { get; init; } = [];
+#pragma warning restore KILNX033
+
+    /// <summary>The preview declared on enum <paramref name="option"/> (matched by option name, case-insensitive), or
+    /// <see cref="Preview"/> when the option has none; null when neither declares a valid preview.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public ConfigPreview? PreviewFor(string option)
+    {
+        if (!string.IsNullOrEmpty(option) && OptionPreviews.Count == Options.Count)
+            for (var i = 0; i < Options.Count; i++)
+                if (string.Equals(Options[i], option, StringComparison.OrdinalIgnoreCase))
+                    return OptionPreviews[i] ?? Preview;
+        return Preview;
+    }
+
     /// <summary>True when the file's value differs from the running one, so the change waits for a reload or restart.
     /// Never true for a value that came from the server.</summary>
     public bool PendingRestart => !FromServer && !ConfigSchema.ValueEquals(Value, FileValue);
@@ -577,8 +600,8 @@ public abstract class ConfigFile
             node.Options, node.RequiresRestart, node.Synced)
         {
             FromServer = IsFromServer(node.Path), Personal = node.Personal, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
-#pragma warning disable KILNX033 // the display tags of mod API 0.2.35
-            Unit = node.Unit,
+#pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
+            Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,
 #pragma warning restore KILNX033
             OptionColors = node.OptionColors, OptionItems = node.OptionItems,
         };

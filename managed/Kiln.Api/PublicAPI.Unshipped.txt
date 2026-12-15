@@ -1,4 +1,41 @@
 #nullable enable
+[KILNX033]Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
+[KILNX033]Kiln.ConfigEntry.Preview.init -> void
+[KILNX033]Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
+[KILNX033]Kiln.ConfigPreview
+[KILNX033]Kiln.ConfigPreview.<Clone>$() -> Kiln.ConfigPreview!
+[KILNX033]Kiln.ConfigPreview.ConfigPreview(string! Path) -> void
+[KILNX033]Kiln.ConfigPreview.Deconstruct(out string! Path) -> void
+[KILNX033]Kiln.ConfigPreview.DisplayName.get -> string!
+[KILNX033]Kiln.ConfigPreview.Equals(Kiln.ConfigPreview? other) -> bool
+[KILNX033]Kiln.ConfigPreview.FrameCount.get -> int
+[KILNX033]Kiln.ConfigPreview.FrameCount.init -> void
+[KILNX033]Kiln.ConfigPreview.FrameHeight.get -> int
+[KILNX033]Kiln.ConfigPreview.FrameHeight.init -> void
+[KILNX033]Kiln.ConfigPreview.FramesPerSecond.get -> double
+[KILNX033]Kiln.ConfigPreview.FramesPerSecond.init -> void
+[KILNX033]Kiln.ConfigPreview.FrameWidth.get -> int
+[KILNX033]Kiln.ConfigPreview.FrameWidth.init -> void
+[KILNX033]Kiln.ConfigPreview.IsSpriteSheet.get -> bool
+[KILNX033]Kiln.ConfigPreview.Path.get -> string!
+[KILNX033]Kiln.ConfigPreview.Path.init -> void
+[KILNX033]Kiln.PreviewImageAttribute
+[KILNX033]Kiln.PreviewImageAttribute.FrameCount.get -> int
+[KILNX033]Kiln.PreviewImageAttribute.FrameCount.set -> void
+[KILNX033]Kiln.PreviewImageAttribute.FrameHeight.get -> int
+[KILNX033]Kiln.PreviewImageAttribute.FrameHeight.set -> void
+[KILNX033]Kiln.PreviewImageAttribute.FramesPerSecond.get -> double
+[KILNX033]Kiln.PreviewImageAttribute.FramesPerSecond.set -> void
+[KILNX033]Kiln.PreviewImageAttribute.FrameWidth.get -> int
+[KILNX033]Kiln.PreviewImageAttribute.FrameWidth.set -> void
+[KILNX033]Kiln.PreviewImageAttribute.Path.get -> string!
+[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path) -> void
+[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
+[KILNX033]override Kiln.ConfigPreview.Equals(object? obj) -> bool
+[KILNX033]override Kiln.ConfigPreview.GetHashCode() -> int
+[KILNX033]override Kiln.ConfigPreview.ToString() -> string!
+[KILNX033]static Kiln.ConfigPreview.operator !=(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
+[KILNX033]static Kiln.ConfigPreview.operator ==(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
 [KILNX036]Kiln.EmfLua
 [KILNX036]Kiln.EmfLua.Hook(string! member, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaHook!
 [KILNX036]Kiln.EmfLua.Provide(string! member, int major, System.Func<string!, System.Text.Json.JsonElement, System.Text.Json.JsonElement>! handler, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> void

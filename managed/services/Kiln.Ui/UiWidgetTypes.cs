@@ -254,6 +254,12 @@ public readonly record struct UiWidgetState(UiWidgetResult Result, float MinX, f
     /// Send(value);</c> after the slider sends once per change, with the mouse, the keyboard and a controller alike. False
     /// for every other widget. Since 0.2.0-dev.32.24.</summary>
     public bool Committed { get; init; }
+
+    /// <summary>The 0-based choice index currently highlighted inside an open <see cref="UiDraw.Dropdown"/> pop-up this
+    /// frame (via mouse hover or keyboard / controller focus); null when closed, committed, cancelled, on an older
+    /// <c>kiln.ui</c> without <c>dropdown_highlight</c>, or for any other widget. Transient browse state only: reading it
+    /// never commits or changes the selected value.</summary>
+    public int? HighlightedChoice { get; init; }
 }
 
 /// <summary>The device the player used last (<see cref="UiWidgetInput.Device"/>).</summary>

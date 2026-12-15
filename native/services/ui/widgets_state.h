@@ -429,6 +429,55 @@ inline int32_t move_choice(int32_t i, uint32_t count, int dir) {
     return std::clamp(i + (dir > 0 ? 1 : dir < 0 ? -1 : 0), 0, last);
 }
 
+// Transient highlighted choice inside an open drop-down pop-up (dropdown_highlight):
+// tracks whether pointer motion or keyboard/pad focus moved last so a stationary cursor sitting over a row (or a list
+// scrolling under a stationary cursor) never steals the highlight from focus, while intentional pointer motion takes
+// over immediately and moving off all rows clears a pointer highlight.
+struct DropdownBrowse {
+    enum class Source { None, Hover, Focus };
+    Source source = Source::None;
+    int32_t last_hover = -1;
+    int32_t last_focus = -1;
+
+    void reset() {
+        source = Source::None;
+        last_hover = -1;
+        last_focus = -1;
+    }
+
+    int32_t step(bool appearing, int32_t hovered, int32_t focused, bool pointer_moved, uint32_t count) {
+        if (!valid_index(hovered, count)) hovered = -1;
+        if (!valid_index(focused, count)) focused = -1;
+        if (appearing) {
+            source = Source::None;
+            if (focused >= 0) source = Source::Focus;
+            else if (pointer_moved && hovered >= 0) source = Source::Hover;
+            last_hover = hovered;
+            last_focus = focused;
+            return source == Source::Focus ? focused : source == Source::Hover ? hovered : -1;
+        }
+        const bool focus_changed = focused != last_focus;
+        const bool hover_changed = hovered != last_hover;
+        if (focus_changed && focused >= 0) {
+            source = Source::Focus;
+        } else if (pointer_moved && hovered >= 0) {
+            source = Source::Hover;
+        } else if (source == Source::Hover && hovered < 0) {
+            source = focused >= 0 ? Source::Focus : Source::None;
+        } else if (source == Source::Focus && focused < 0) {
+            source = (pointer_moved && hovered >= 0) ? Source::Hover : Source::None;
+        } else if (source == Source::None) {
+            if (focused >= 0) source = Source::Focus;
+            else if (hover_changed && hovered >= 0 && pointer_moved) source = Source::Hover;
+        }
+        last_hover = hovered;
+        last_focus = focused;
+        if (source == Source::Focus) return focused;
+        if (source == Source::Hover) return hovered;
+        return -1;
+    }
+};
+
 // ---- sizes ----
 // A button's width in units: given (> 0), the available width (< 0), or its label with padding, at least the design's.
 inline float button_width(float label_units, float width_units, float avail_units, bool compact) {

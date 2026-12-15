@@ -61,16 +61,32 @@ internal static class SettingsFacts
 /// <summary>The inspector panel beside an owner's form.</summary>
 internal sealed class SettingsInspector
 {
+    private readonly SettingPreviewCache _previews;
+    private readonly SettingPreviewPlayback _playback = new();
     private bool _raw;
     private string _exactKey = "", _exact = "";
     private string? _exactError;
 
+    internal SettingsInspector(SettingPreviewCache? previews = null) =>
+        _previews = previews ?? new SettingPreviewCache();
+
+    internal SettingPreviewCache Previews => _previews;
+    internal SettingPreviewPlayback Playback => _playback;
+
+    /// <summary>Releases cached setting preview textures and resets sprite-sheet playback.</summary>
+    internal void ReleasePreviews()
+    {
+        _previews.ReleaseAll();
+        _playback.Reset();
+    }
+
     /// <summary>The page was left (PageSettings.Hidden): the exact-value box's text goes; the next visit reads the
-    /// field's value again (that box applies on Enter only).</summary>
+    /// field's value again (that box applies on Enter only). Cached preview textures are also freed.</summary>
     internal void Forget()
     {
         _exactKey = "";
         _exactError = null;
+        ReleasePreviews();
     }
 
     /// <summary>Clears inspector session state (exact-value draft and raw-ID toggle) on profile change or restart.</summary>
@@ -82,17 +98,25 @@ internal sealed class SettingsInspector
 
     /// <summary>Draws the panel at the cursor, <paramref name="widthUnits"/> x <paramref name="heightUnits"/>, about
     /// <paramref name="f"/> (null: the owner has no fields; the panel says so). <paramref name="apply"/> applies a value
-    /// typed in the exact-value field; <paramref name="typed"/> reads such a text (null: not a value the field takes).</summary>
+    /// typed in the exact-value field; <paramref name="typed"/> reads such a text (null: not a value the field takes).
+    /// <paramref name="highlightedChoice"/> is an optional transient choice value being hovered or focused in an open
+    /// drop-down or tile row.</summary>
     public void Draw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
-        Action<string, object> apply, Func<string, string, object?> typed, float widthUnits, float heightUnits)
+        Action<string, object> apply, Func<string, string, object?> typed, float widthUnits, float heightUnits,
+        string? highlightedChoice = null)
     {
-        if (!ui.BeginGamePanel("kiln.settings.inspector", UiPanelStyle.Framed, widthUnits, heightUnits)) return;
+        if (!ui.BeginGamePanel("kiln.settings.inspector", UiPanelStyle.Framed, widthUnits, heightUnits))
+        {
+            _playback.Pause();
+            return;
+        }
         var panel = ui.Cursor;
         var inside = SettingsDraw.BeginInside(ui, "kiln.settings.inspector.in", scroll: true);
         try
         {
             using var _ = ui.Id("kiln.settings.inspector");
-            if (inside) Body(ui, ctx, t, owner, f, shown, apply, typed, panel);
+            if (inside) Body(ui, ctx, t, owner, f, shown, apply, typed, panel, highlightedChoice);
+            else _playback.Pause();
         }
         finally
         {
@@ -102,10 +126,11 @@ internal sealed class SettingsInspector
     }
 
     // Laid out by hand from the panel's top at plate 16's places (the cogwheel's middle 76 units down, the rule at 127, the caption
-    // at 155, the name's middle at TitleMiddle, what it does TitleToAbout under it, a group caption 65 under the text before it
-    // and 55 under a pair, pairs 42 apart); a last item makes the panel as tall as what it holds, so it scrolls.
+    // at 155, the name's middle at TitleMiddle, what it does TitleToAbout under it, an optional preview under the description, a
+    // group caption 65 under the text before it and 55 under a pair, pairs 42 apart); a last item makes the panel as tall as what
+    // it holds, so it scrolls.
     private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
-        Action<string, object> apply, Func<string, string, object?> typed, UiCursor panel)
+        Action<string, object> apply, Func<string, string, object?> typed, UiCursor panel, string? highlightedChoice)
     {
         var s = ctx.Scale;
         var p = ui.Cursor;  // the panel's inside (it scrolls when the text is long)
@@ -125,6 +150,8 @@ internal sealed class SettingsInspector
         if (f is null)
         {
             // no setting to explain: the owner has none, or the form's search hides them all (kiln#301)
+            _previews.TryGet(null, "", null, out _);
+            _playback.Pause();
             y = SettingsDraw.Paragraph(ui, t, KilnText.T(owner.Fields.Count > 0 ? "settingspage.inspector.no_match" : "settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, top + 150 * s, w, s);
             End(ui, x0, y, s);
             return;
@@ -156,8 +183,35 @@ internal sealed class SettingsInspector
         if (f.Description is { Length: > 0 } about)
             textEnd = SettingsDraw.Paragraph(ui, t, about, AboutStyle, UiToken.Sub, x0, y + TitleToAbout * s - (bodyLh + titleLh) / 2, w, s);
 
-        // VALUE: 65 under the last line's middle
+        // Optional local PNG / sprite-sheet preview under the description; absent, loading or invalid previews leave
+        // the normal layout untouched.
+        var preview = SettingPreviewResolver.Resolve(f, shown, highlightedChoice);
         var cy = textEnd - bodyLh / 2 + 65 * s;
+        if (preview is not null && f.PreviewOwner is { } previewOwner &&
+            _previews.TryGet(previewOwner, f.Key, preview, out var ready))
+        {
+            var (pw, ph) = SettingPreviewLayout.Fit(ready.Sheet.FrameWidth, ready.Sheet.FrameHeight, w, panel.WindowHeight, s);
+            if (pw > 0f && ph > 0f)
+            {
+                var previewY = textEnd + SettingPreviewLayout.TopGapUnits * s;
+                var visible = SettingPreviewLayout.IsVisible(previewY, ph, p.WindowY, p.WindowHeight);
+                var frame = _playback.Frame(previewOwner, f.Key, preview, ready.Sheet, ctx.NowMs, visible, t.ReducedMotion);
+                var (u0, v0, u1, v1) = ready.Sheet.FrameUv(frame);
+                var hl = Math.Max(1f, MathF.Round(s));
+                ui.DrawRect(UiLayer.Window, x0, previewY, x0 + pw, previewY + ph, t[UiToken.Field]);
+                SettingsDraw.MoveTo(ui, x0, previewY);
+                ui.ImagePart(ready.Image, pw, ph, u0, v0, u1, v1);
+                ui.DrawRect(UiLayer.Window, x0, previewY, x0 + pw, previewY + ph, t[UiToken.FieldEdge], 0, hl);
+                cy = previewY + ph + SettingPreviewLayout.BottomGapUnits * s;
+            }
+            else _playback.Pause();
+        }
+        else
+        {
+            if (preview is null || f.PreviewOwner is null) _previews.TryGet(null, f.Key, null, out _);
+            _playback.Pause();
+        }
+
         SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.value"), s);
         y = cy + 12 * s;
         foreach (var (k, v) in SettingsFacts.Value(f, shown)) y = Pair(ui, t, k, v, x0, x1, y, s);

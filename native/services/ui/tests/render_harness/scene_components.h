@@ -1034,6 +1034,161 @@ void widgets_check(Req&& req) {
         req(nested_clip_ok, "list_begin: clipped inner list records its bounds and keeps outer list balanced");
     }
 
+    // dropdown_highlight (kiln#304): real ImGui popup browse with mouse hover, keyboard navigation while cursor stays
+    // stationary, intentional pointer takeover, Esc and outside-click cancel, confirm commit, and two openable dropdowns.
+    {
+        const KilnStr border_choices[] = {ks("Solid"), ks("Dotted"), ks("None")};
+        const KilnStr other_choices[] = {ks("Alpha"), ks("Beta")};
+        int32_t idx1 = 0, idx2 = 0;
+        uint32_t id1 = 0, id2 = 0;
+        uint32_t res1 = 0, res2 = 0;
+        int32_t hl1 = -99, hl2 = -99, hl0 = -99;
+        ImRect box1{}, box2{}, pop_rect{};
+        auto draw = [&] {
+            check_window("dropdown.preview", 0, 0, 700, 500);
+            w->place(80, 60, 300, 96);
+            res1 = w->dropdown(ks("##dd_border"), KilnStr{}, &idx1, border_choices, 3, 0, KilnStr{});
+            KilnUiWidgetState s1{};
+            s1.size = sizeof s1;
+            if (w->state(&s1) == KILN_OK) {
+                id1 = s1.id;
+                box1 = ImRect(ImVec2(s1.x0, s1.y0), ImVec2(s1.x1, s1.y1));
+            }
+            hl1 = w->dropdown_highlight(id1);
+            hl0 = w->dropdown_highlight(0);
+
+            w->place(80, 260, 300, 296);
+            res2 = w->dropdown(ks("##dd_other"), KilnStr{}, &idx2, other_choices, 2, 0, KilnStr{});
+            KilnUiWidgetState s2{};
+            s2.size = sizeof s2;
+            if (w->state(&s2) == KILN_OK) {
+                id2 = s2.id;
+                box2 = ImRect(ImVec2(s2.x0, s2.y0), ImVec2(s2.x1, s2.y1));
+            }
+            hl2 = w->dropdown_highlight(id2);
+
+            pop_rect = ImRect();
+            if (GImGui->OpenPopupStack.Size > 0 && GImGui->OpenPopupStack.back().Window) {
+                ImGuiWindow* pw = GImGui->OpenPopupStack.back().Window;
+                pop_rect = ImRect(pw->Pos, ImVec2(pw->Pos.x + pw->Size.x, pw->Pos.y + pw->Size.y));
+            }
+            ImGui::End();
+        };
+        auto row_center = [&](int row, int count) {
+            const float rh = (pop_rect.GetHeight() - 2.0f) / static_cast<float>(count);
+            return ImVec2((pop_rect.Min.x + pop_rect.Max.x) * 0.5f, pop_rect.Min.y + 1.0f + (static_cast<float>(row) + 0.5f) * rh);
+        };
+        auto click_at = [&](ImVec2 p) {
+            io.AddMousePosEvent(p.x, p.y);
+            frame(draw);
+            io.AddMouseButtonEvent(0, true);
+            frame(draw);
+            io.AddMouseButtonEvent(0, false);
+            frame(draw);
+            frame(draw);  // let ImGui settle the opened/closed popup window before the next input
+        };
+
+        // Closed state: no highlight
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame(draw);
+        req(id1 != 0 && id2 != 0 && hl1 == -1 && hl2 == -1 && hl0 == -1,
+            "dropdown_highlight: closed dropdowns and zero id return -1");
+
+        // Click dropdown 1 to open; hover Dotted (1) then None (2) without committing
+        click_at(box1.GetCenter());
+        const bool opened1 = (res1 & KILN_UI_W_ACTIVE) != 0 && pop_rect.GetHeight() > 10.0f && idx1 == 0 && hl2 == -1;
+        const ImVec2 p_row1 = row_center(1, 3);
+        const ImVec2 p_row2 = row_center(2, 3);
+        const ImVec2 p_row0 = row_center(0, 3);
+        io.AddMousePosEvent(p_row1.x, p_row1.y);
+        frame(draw);
+        const int32_t seen_hl1 = hl1;
+        const bool hover1_ok = hl1 == 1 && idx1 == 0 && (res1 & KILN_UI_W_CHANGED) == 0 && hl2 == -1;
+        io.AddMousePosEvent(p_row2.x, p_row2.y);
+        frame(draw);
+        const int32_t seen_hl2 = hl1;
+        const bool hover2_ok = hl1 == 2 && idx1 == 0 && (res1 & KILN_UI_W_CHANGED) == 0;
+        std::snprintf(what, sizeof what, "dropdown_highlight: hovering open popup choices tracks row index without committing (open=%d hl=%d,%d idx=%d)",
+                      opened1 ? 1 : 0, seen_hl1, seen_hl2, idx1);
+        req(opened1 && hover1_ok && hover2_ok, what);
+
+        // Keyboard navigation while pointer stays stationary on row 2: focus takes over and stationary pointer never steals it
+        io.AddKeyEvent(ImGuiKey_DownArrow, true);
+        frame(draw);
+        io.AddKeyEvent(ImGuiKey_DownArrow, false);
+        frame(draw);
+        const int32_t after_down1 = hl1;
+        io.AddKeyEvent(ImGuiKey_DownArrow, true);
+        frame(draw);
+        io.AddKeyEvent(ImGuiKey_DownArrow, false);
+        frame(draw);
+        const int32_t after_down2 = hl1;
+        frame(draw);  // stationary cursor still at row 2: highlight must stay on focused row
+        const bool kb_holds = after_down1 >= 0 && after_down2 >= 0 && after_down2 != after_down1 && hl1 == after_down2 && idx1 == 0;
+        // Intentional pointer movement back to row 0 takes over immediately
+        io.AddMousePosEvent(p_row0.x, p_row0.y);
+        frame(draw);
+        const bool ptr_retake = hl1 == 0 && idx1 == 0;
+        req(kb_holds && ptr_retake,
+            "dropdown_highlight: keyboard nav beats stationary pointer and intentional pointer move retakes highlight");
+
+        // Escape cancels popup, clears highlight, keeps original index
+        io.AddKeyEvent(ImGuiKey_Escape, true);
+        frame(draw);
+        const bool esc_cancelled = (res1 & KILN_UI_W_CANCELLED) != 0 && hl1 == -1 && idx1 == 0;
+        io.AddKeyEvent(ImGuiKey_Escape, false);
+        frame(draw);
+        req(esc_cancelled && hl1 == -1 && idx1 == 0,
+            "dropdown_highlight: Escape cancels popup, clears highlight, and leaves index unchanged");
+
+        // Outside click cancels popup, clears highlight, keeps original index
+        click_at(box1.GetCenter());
+        io.AddMousePosEvent(p_row1.x, p_row1.y);
+        frame(draw);
+        const bool before_outside = hl1 == 1;
+        io.AddMousePosEvent(550.0f, 40.0f);
+        frame(draw);
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        bool outside_cancelled = (res1 & KILN_UI_W_CANCELLED) != 0;
+        io.AddMouseButtonEvent(0, false);
+        frame(draw);
+        outside_cancelled = outside_cancelled || (res1 & KILN_UI_W_CANCELLED) != 0;
+        const bool outside_closed = (res1 & KILN_UI_W_ACTIVE) == 0 && hl1 == -1 && idx1 == 0;
+        std::snprintf(what, sizeof what, "dropdown_highlight: outside click cancels popup, clears highlight, and leaves index unchanged (pre=%d cancel=%d closed=%d hl=%d idx=%d)",
+                      before_outside ? 1 : 0, outside_cancelled ? 1 : 0, outside_closed ? 1 : 0, hl1, idx1);
+        req(before_outside && outside_cancelled && outside_closed, what);
+
+        // Confirming a choice commits once and clears transient highlight
+        click_at(box1.GetCenter());
+        io.AddMousePosEvent(p_row1.x, p_row1.y);
+        frame(draw);
+        const bool before_commit = hl1 == 1 && idx1 == 0;
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frame(draw);
+        const bool committed_ok = idx1 == 1 && hl1 == -1;
+        std::snprintf(what, sizeof what, "dropdown_highlight: clicking a choice commits the new index and clears transient highlight (pre=%d idx=%d hl=%d)",
+                      before_commit ? 1 : 0, idx1, hl1);
+        req(before_commit && committed_ok, what);
+
+        // Second openable dropdown tracks its own highlight independently
+        click_at(box2.GetCenter());
+        const ImVec2 p2_row1 = row_center(1, 2);
+        io.AddMousePosEvent(p2_row1.x, p2_row1.y);
+        frame(draw);
+        const bool second_ok = (res2 & KILN_UI_W_ACTIVE) != 0 && hl2 == 1 && hl1 == -1 && idx2 == 0;
+        io.AddKeyEvent(ImGuiKey_Escape, true);
+        frame(draw);
+        io.AddKeyEvent(ImGuiKey_Escape, false);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame(draw);
+        std::snprintf(what, sizeof what, "dropdown_highlight: second dropdown tracks its own highlight independently (ok=%d hl2=%d idx2=%d)",
+                      second_ok ? 1 : 0, hl2, idx2);
+        req(second_ok && hl2 == -1 && idx2 == 0, what);
+    }
+
     // what a page costs: 300 widgets on screen (60 lines of a button, a toggle, a check box, a slider and a value row), per
     // widget and frame, next to plain ImGui widgets on the same page (a tall picture at UI scale 1 so none is clipped)
     static bool flags[300];

@@ -145,6 +145,39 @@ public sealed class OldCallShapesTests
         Assert.Equal([typeof(EntityId), typeof(int), typeof(int)], entityOverloads[0].GetParameters().Select(p => p.ParameterType).ToArray());
     }
 
+    [Fact]
+    public void Dropdown_and_ConfigEntry_keep_their_legacy_call_shapes_alongside_setting_previews()
+    {
+        var errors = Errors("""
+            #pragma warning disable KILNX033
+            using System;
+            using System.Collections.Generic;
+            using Kiln;
+
+            static class SettingsPreviewCallShapes
+            {
+                static void Shapes(UiDraw ui, ref int selected, IReadOnlyList<string> choices)
+                {
+                    bool changed = ui.Dropdown("##border", ref selected, choices);
+                    bool changed2 = ui.Dropdown("##border2", ref selected, choices, new UiWidgetOptions { Compact = true });
+                    int? highlighted = ui.LastWidget.HighlightedChoice;
+                    var entry = new ConfigEntry("border", "enum", null, "Solid", "Solid", "Solid", null, null, choices, false, false);
+                    var (path, type, _, _, _, _, _, _, opts, _, _) = entry;
+                    ConfigPreview? p = entry.Preview;
+                    ConfigPreview? c = entry.PreviewFor("Solid");
+                    _ = (changed, changed2, highlighted, path, type, opts, p, c);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+
+        var dropdownOverloads = typeof(UiDraw)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => m.Name == nameof(UiDraw.Dropdown))
+            .ToArray();
+        Assert.Single(dropdownOverloads);
+    }
+
     /// <summary>The released method groups (PublicAPI.Shipped.txt) of the adopted services, with their overload count.</summary>
     private static Dictionary<(string Type, string Method), int> ShippedGroups(string assembly)
     {

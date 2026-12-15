@@ -38,6 +38,9 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     private static WidgetsNative.State _state;
     private static WidgetsNative.Input _input;
     private static WidgetsNative.SlotLook _slotLook;
+    private static int _dropdownHighlight = -1;
+    private static uint _dropdownHighlightId;
+    private static int _dropdownHighlightCalls;
     private static readonly List<float> Widths = [];
 
     private static void Log(FormattableString s) { lock (Calls) Calls.Add(FormattableString.Invariant(s)); }
@@ -277,6 +280,14 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DropdownHighlightFn(uint widgetId)
+    {
+        _dropdownHighlightCalls++;
+        _dropdownHighlightId = widgetId;
+        return _dropdownHighlight;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void NextWidth(float w) => Widths.Add(w);
 
     // quiet slots (no log): what a frame costs the wrappers themselves
@@ -374,6 +385,9 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _state = default;
         _input = default;
         _slotLook = default;
+        _dropdownHighlight = -1;
+        _dropdownHighlightId = 0;
+        _dropdownHighlightCalls = 0;
     }
 
     public void Dispose()
@@ -452,7 +466,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     {
         var api = Code[Code.IndexOf("typedef struct KilnUiWidgetsApi", StringComparison.Ordinal)..];
         var slots = SlotRegex().Matches(api).Select(m => (Return: m.Groups[1].Value, Name: m.Groups[2].Value, Args: m.Groups[3].Value)).ToList();
-        Assert.Equal(31, slots.Count);  // v1's 27 (Table), the two added in 0.2.0-dev.32.9 (Table2), slider_map and show_focus in 0.2.0-dev.32.24 (Table3)
+        Assert.Equal(32, slots.Count);  // v1's 27 (Table), two in 0.2.0-dev.32.9 (Table2), slider_map + show_focus in 0.2.0-dev.32.24 (Table3), dropdown_highlight (Table4)
         var fields = typeof(WidgetsNative.Table).GetFields(BindingFlags.Public | BindingFlags.Instance)
             .Where(f => f.Name != nameof(WidgetsNative.Table.Header))
             .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table>(f.Name))
@@ -461,11 +475,16 @@ public sealed unsafe partial class WidgetsTests : IDisposable
                 .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table2>(f.Name)))
             .Concat(typeof(WidgetsNative.Table3).GetFields(BindingFlags.Public | BindingFlags.Instance)
                 .Where(f => f.Name != nameof(WidgetsNative.Table3.V2))
-                .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table3>(f.Name))).ToList();
+                .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table3>(f.Name)))
+            .Concat(typeof(WidgetsNative.Table4).GetFields(BindingFlags.Public | BindingFlags.Instance)
+                .Where(f => f.Name != nameof(WidgetsNative.Table4.V3))
+                .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table4>(f.Name))).ToList();
         Assert.Equal(slots.Select(s => SlotNames.GetValueOrDefault(s.Name, Pascal(s.Name))), fields.Select(f => f.Name));
         Assert.Equal(sizeof(ServiceHeader) + 27 * sizeof(nint), sizeof(WidgetsNative.Table));
         Assert.Equal(sizeof(ServiceHeader) + 29 * sizeof(nint), sizeof(WidgetsNative.Table2));
-        Assert.Equal(sizeof(ServiceHeader) + slots.Count * sizeof(nint), sizeof(WidgetsNative.Table3));
+        Assert.Equal(sizeof(ServiceHeader) + 31 * sizeof(nint), sizeof(WidgetsNative.Table3));
+        Assert.Equal(sizeof(ServiceHeader) + slots.Count * sizeof(nint), sizeof(WidgetsNative.Table4));
+        Assert.Equal(sizeof(WidgetsNative.Table3), (int)Marshal.OffsetOf<WidgetsNative.Table4>(nameof(WidgetsNative.Table4.DropdownHighlight)));
         Assert.Equal(sizeof(WidgetsNative.Table2), (int)Marshal.OffsetOf<WidgetsNative.Table3>(nameof(WidgetsNative.Table3.SliderMap)));
         Assert.Equal(sizeof(WidgetsNative.Table), (int)Marshal.OffsetOf<WidgetsNative.Table2>(nameof(WidgetsNative.Table2.ItemSlotLook)));
         for (var i = 0; i < slots.Count; i++)
@@ -1062,8 +1081,60 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.Equal(new UiWidgetState(UiWidgetResult.Changed | UiWidgetResult.GestureEnd | UiWidgetResult.Focused, 10, 20, 110, 67, 0xABCD), s);
         Assert.True(s.Changed && s.GestureEnd && s.Focused);
         Assert.False(s.Clicked || s.GestureBegin || s.Hovered || s.Active || s.Submitted || s.Cancelled);
+        Assert.Null(s.HighlightedChoice);
         Assert.Equal(100, s.Width);
         Assert.Equal(47, s.Height);
+    }
+
+    [Fact]
+    public void LastWidget_reads_HighlightedChoice_from_Table4_when_active_and_keeps_older_tables_working()
+    {
+        // Older Table2 (default fixture): T4 is null, Active state never crashes and HighlightedChoice stays null.
+        Assert.True(WidgetsNative.T4 == null);
+        _state = new WidgetsNative.State { Size = (uint)sizeof(WidgetsNative.State), Result = WidgetsNative.Active, Id = 0x42 };
+        Assert.Null(_ui.LastWidget.HighlightedChoice);
+
+        var t4 = (WidgetsNative.Table4*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table4));
+        try
+        {
+            t4->V3.V2 = *(WidgetsNative.Table2*)_table;
+            // First check Table3 header size (older kiln.ui without dropdown_highlight)
+            t4->V3.V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table3), Version = 1 };
+            t4->DropdownHighlight = &DropdownHighlightFn;
+            FakeUiTable.Other[WidgetsNative.Service] = (nint)t4;
+            WidgetsNative.ResetForTests();
+            Assert.True(WidgetsNative.T3 != null && WidgetsNative.T4 == null);
+            _dropdownHighlight = 2;
+            Assert.Null(_ui.LastWidget.HighlightedChoice);
+            Assert.Equal(0, _dropdownHighlightCalls);
+
+            // Now full Table4: Active dropdown reads HighlightedChoice; inactive widget skips native call; -1 maps to null
+            t4->V3.V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table4), Version = 1 };
+            WidgetsNative.ResetForTests();
+            Assert.True(WidgetsNative.T4 != null);
+
+            _state = new WidgetsNative.State { Size = (uint)sizeof(WidgetsNative.State), Result = WidgetsNative.Active, Id = 0x77 };
+            _dropdownHighlight = 1;
+            var active = _ui.LastWidget;
+            Assert.Equal(1, active.HighlightedChoice);
+            Assert.Equal(0x77u, _dropdownHighlightId);
+            Assert.Equal(1, _dropdownHighlightCalls);
+
+            _dropdownHighlight = -1;
+            Assert.Null(_ui.LastWidget.HighlightedChoice);
+            Assert.Equal(2, _dropdownHighlightCalls);
+
+            _state = new WidgetsNative.State { Size = (uint)sizeof(WidgetsNative.State), Result = WidgetsNative.Hovered, Id = 0x77 };
+            _dropdownHighlight = 1;
+            Assert.Null(_ui.LastWidget.HighlightedChoice);
+            Assert.Equal(2, _dropdownHighlightCalls);  // inactive widget skips dropdown_highlight call
+        }
+        finally
+        {
+            FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
+            WidgetsNative.ResetForTests();
+            NativeMemory.Free(t4);
+        }
     }
 
     [Fact]
