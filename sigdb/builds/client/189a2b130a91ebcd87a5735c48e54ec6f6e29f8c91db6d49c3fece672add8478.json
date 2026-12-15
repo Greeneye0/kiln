@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2305,
-    "constants": 2488,
-    "features": 496
+    "symbols": 2312,
+    "constants": 2494,
+    "features": 498
   },
   "features": {
     "abilities.attributes": true,
@@ -410,6 +410,7 @@
     "skills.client_view": true,
     "skills.functions": true,
     "skills.labels": true,
+    "skills.link_colors": true,
     "skills.login_guard": true,
     "skills.node_colors": true,
     "skills.page_overflow": true,
@@ -437,6 +438,7 @@
     "stations.time_left": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
+    "survivors.staff": true,
     "taming.native": true,
     "taming.native_flow": true,
     "tick": true,
@@ -1458,6 +1460,7 @@
     "shroudlink/set_string": "0xe8fa80",
     "shroudlink/take_items": "0x41e6d0",
     "skills/ClassHints": "0xb7d500",
+    "skills/DrawLinkStyle": "0xd206c0",
     "skills/HintTagId": "0x433de0",
     "skills/IsUnlocked": "0xec65f0",
     "skills/LevelsValid": "0xee8e20",
@@ -1484,6 +1487,7 @@
     "skills/TreePageHoverRadius": "0x140364c",
     "skills/TreePageInit": "0xd6e220",
     "skills/TreePageIsGamepad": "0xa54ac0",
+    "skills/TreePageLinkStyle": "0xd230c4",
     "skills/TreePageRootWalk": "0xb3ed40",
     "skills/TreePageUpdate": "0xdbc3e0",
     "skills/TreeUi": "0x31bc30",
@@ -1564,6 +1568,7 @@
     "steamguard/AchievementUnlockText": "0x1e0f700",
     "steamguard/ReportAchievements": "0x10b0ad0",
     "survivors/AssignNpcProgram": "0x2db2d0",
+    "survivors/StaffBed": "0x2db3e2",
     "taming/BaitSensor": "0x48d110",
     "taming/EatBait": "0x490720",
     "taming/EnemyTransformer": "0x48ea30",
@@ -3668,6 +3673,10 @@
     "skills/ui.key_neutral": "0xf0a0",
     "skills/ui.key_ranger": "0xf098",
     "skills/ui.key_warrior": "0xf090",
+    "skills/ui.link_configs": "0xf248",
+    "skills/ui.link_core": "0x18",
+    "skills/ui.link_glow": "0x40",
+    "skills/ui.link_size": "0x50",
     "skills/ui.map_cap": "0x10",
     "skills/ui.map_values": "0x40",
     "skills/ui.masks": "0x44e7e8",
@@ -3814,6 +3823,8 @@
     "survivors/npc_saved.home": "0x0",
     "survivors/npc_saved.size": "0x30",
     "survivors/npc_tpl.bed_radius": "0xbc",
+    "survivors/staff.guid": "0x8",
+    "survivors/staff.position": "0x18",
     "taming/Actor.interactionHostId": "0x78",
     "taming/Actor.interactionHostType": "0x80",
     "taming/Actor.interactionOfferId": "0x88",
@@ -9563,15 +9574,19 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@skills/ClassHints.layout": "static",
+        "@skills/DrawLinkStyle.tints": "static",
         "@skills/TreePage.look": "static",
+        "@skills/TreePageDrawLink.layout": "static",
         "@skills/TreePageDrawNodeVisual.glow": "static",
         "@skills/TreePageDrawTooltip.key": "static",
         "skills/ClassHints": "static",
+        "skills/DrawLinkStyle": "static",
         "skills/HintTagId": "static",
         "skills/TreeCanvasH": "static",
         "skills/TreeCanvasHalf": "static",
         "skills/TreeCanvasW": "static",
-        "skills/TreePageDrawTooltip": "static"
+        "skills/TreePageDrawTooltip": "static",
+        "skills/TreePageLinkStyle": "static"
       },
       "constants": {
         "skills/hint.color": "static",
@@ -9594,10 +9609,15 @@
         "skills/ui.key_neutral": "static",
         "skills/ui.key_ranger": "static",
         "skills/ui.key_warrior": "static",
+        "skills/ui.link_configs": "static",
+        "skills/ui.link_core": "static",
+        "skills/ui.link_glow": "static",
+        "skills/ui.link_size": "static",
         "skills/ui.ring_radius": "static"
       },
       "features": {
         "skills.labels": "static",
+        "skills.link_colors": "static",
         "skills.node_colors": "static"
       }
     },
@@ -9985,7 +10005,10 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@survivors/Assign.fields": "static",
-        "survivors/AssignNpcProgram": "static"
+        "@survivors/Staff.position": "static",
+        "@survivors/Staff.template": "static",
+        "survivors/AssignNpcProgram": "static",
+        "survivors/StaffBed": "static"
       },
       "constants": {
         "survivors/base_id.abandoned": "static",
@@ -9996,10 +10019,13 @@
         "survivors/npc_common.size": "static",
         "survivors/npc_saved.home": "static",
         "survivors/npc_saved.size": "static",
-        "survivors/npc_tpl.bed_radius": "static"
+        "survivors/npc_tpl.bed_radius": "static",
+        "survivors/staff.guid": "static",
+        "survivors/staff.position": "static"
       },
       "features": {
-        "survivors.assignment.layout": "static"
+        "survivors.assignment.layout": "static",
+        "survivors.staff": "static"
       }
     },
     "taming": {
