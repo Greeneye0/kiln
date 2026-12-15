@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
@@ -24,10 +25,21 @@ bool verified = true, qualified = true, tick = true, feature = true, server = tr
 bool hooks_enabled = true, fail_build_info = false;
 bool players_missing = false;
 int plans, fail_install, installs, revokes, swaps, saves, sends, writes, parses;
-constexpr char sha_27235125[] = "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3";
-constexpr char sha_27410843[] = "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427";
+// Every qualified server and what its ParseUpload returns at +8 (docs/re/characters.md, "Server-held characters").
+struct QualifiedBuild {
+    const char* sha;
+    UploadResult result;
+};
+constexpr QualifiedBuild builds[] = {
+    {"c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f", UploadResult::IsNew},     // 26404334
+    {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", UploadResult::IsNew},     // 26430253
+    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", UploadResult::IsNew},     // 27054986
+    {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", UploadResult::IsNew},     // 27094742
+    {"41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", UploadResult::HasEntity}, // 27235125
+    {"8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427", UploadResult::HasEntity}, // 27410843
+};
 constexpr char sha_unknown[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const char* active_sha = sha_27410843;
+const QualifiedBuild* build = std::end(builds) - 1;
 struct CapReport {
     int calls = 0;
     uint32_t state = UINT32_MAX;
@@ -70,8 +82,9 @@ void game_start(uint8_t*, uint32_t handle) { slot = {}; slot.handle = handle; sl
 Result* game_parse(Result* out, Replication* r) {
     ++parses;
     *out = {};
-    // 27235125 returns hasEntity for both parses, independent of the wire byte.
-    out->entity_flag = r->wire.data == upload.data() ? !creator : !second_creator;
+    // Each build returns its own meaning for both parses, independent of the wire byte.
+    const bool entity = r->wire.data == upload.data() ? !creator : !second_creator;
+    out->entity_flag = entity == (build->result == UploadResult::HasEntity);
     if (r->wire.data == upload.data()) {
         r->entity = {original.data(), original.size(), original.size()};
         r->ids = {ids.data(), 2, 2};
@@ -184,7 +197,7 @@ void setup() {
     };
     host.build_info = [](KilnBuildInfo* b) -> KilnResult {
         if (fail_build_info) return KILN_ERR_UNAVAILABLE;
-        const char* sha = unknown_build ? sha_unknown : active_sha;
+        const char* sha = unknown_build ? sha_unknown : build->sha;
         std::memcpy(b->exe_sha256, sha, 65);
         b->verified = verified;
         b->side = server ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
@@ -286,8 +299,8 @@ void gates() {
     missing = true; blocked("symbol", KILN_CAP_REASON_SYMBOL_MISSING); missing = false;
     bad_knowledge_layout = true; blocked("knowledge replication layout", KILN_CAP_REASON_SYMBOL_MISSING); bad_knowledge_layout = false;
     missing_knowledge = true; blocked("symbol", KILN_CAP_REASON_SYMBOL_MISSING); missing_knowledge = false;
-    for (const char* sha : {sha_27235125, sha_27410843}) {
-        active_sha = sha;
+    for (const auto& qualified_build : builds) {
+        build = &qualified_build;
         cap_report = {};
         initialize(&host, 1, true);
         CHECK(availability(&message, &enabled) == KILN_OK && !enabled && installs == 0);
@@ -347,7 +360,9 @@ void join(bool accepted, size_t capacity = replySize) {
     slot.wire = {upload.data(), upload.size(), capacity};
     CHECK(hook<game_parse>()(&result, &slot) == &result && (result.error == 0) == accepted);
     CHECK(slot.wire.data == upload.data() && slot.wire.count == upload.size() && slot.wire.capacity == capacity);
-    if (accepted) CHECK(result.entity_flag == 1 && slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
+    // The game's caller reads the byte next, so it must arrive with that build's own meaning.
+    if (accepted) CHECK(result.entity_flag == (build->result == UploadResult::HasEntity) &&
+                        slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
 }
 
 void login_before_upload() {
@@ -538,27 +553,43 @@ void second_player() {
     CHECK(full_maps == 4 && replication == before);
 }
 
+// 27410843 was qualified but had no parser result, so every join on that server was refused. Drive the real handlers
+// on each qualified build: a saved character joins, and creator choices are refused before and after the swap.
+void every_build() {
+    for (const auto& qualified_build : builds) {
+        build = &qualified_build;
+        initialize(&host, 1, true);
+        KilnStr message{};
+        uint32_t enabled = 0;
+        CHECK(availability(&message, &enabled) == KILN_OK && enabled);
+        swaps = 0;
+        join(true);
+        CHECK(swaps == 1 && last_log.find("private echo bound") != std::string::npos);
+        creator = true; join(false); creator = false;
+        CHECK(swaps == 1 && last_log.find("creator-only") != std::string::npos);
+        second_creator = true; join(false); second_creator = false;
+        CHECK(swaps == 2 && last_log.find("server-held") != std::string::npos);
+    }
+}
+
 void wire() {
-    for (auto sha : {sha_27235125, sha_27410843}) {
-        const auto current = upload_result(sha);
-        CHECK(current == UploadResult::HasEntity);
-        Result saved{};
-        saved.entity_flag = 1;
-        CHECK(saved_entity(saved, current) && !saved_entity(Result{}, current));
+    for (const auto& [sha, expected] : builds) {
+        const auto format = upload_result(sha);
+        CHECK(format == expected);
+        Result saved{}, created{};
+        saved.entity_flag = format == UploadResult::HasEntity;
+        created.entity_flag = !saved.entity_flag;
+        CHECK(saved_entity(saved, format) && !saved_entity(created, format));
         saved.error = 9;
-        CHECK(!saved_entity(saved, current));
+        CHECK(!saved_entity(saved, format));
+        // Only the whole SHA-256 names a build.
+        std::string near = sha;
+        near.back() = near.back() == '0' ? '1' : '0';
+        CHECK(upload_result(near) == UploadResult::Unknown);
+        CHECK(upload_result(std::string_view(sha).substr(0, 63)) == UploadResult::Unknown);
+        CHECK(upload_result(std::string(sha) + "0") == UploadResult::Unknown);
     }
     CHECK(upload_result("") == UploadResult::Unknown && upload_result(sha_unknown) == UploadResult::Unknown);
-    CHECK(upload_result("8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a428") == UploadResult::Unknown);
-    for (auto sha : {"c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
-                     "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-                     "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-                     "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"}) {
-        const auto old = upload_result(sha);
-        Result saved{};
-        saved.entity_flag = 1;
-        CHECK(old == UploadResult::IsNew && saved_entity(Result{}, old) && !saved_entity(saved, old));
-    }
     Result saved{};
     saved.entity_flag = 1;
     CHECK(!saved_entity(saved, UploadResult::Unknown) && !saved_entity(Result{}, UploadResult::Unknown));
@@ -600,5 +631,6 @@ int main() {
     login_before_upload();
     lifecycle();
     second_player();
+    every_build();
     std::printf("PASS dedicated character transport (%d checks)\n", checks);
 }
