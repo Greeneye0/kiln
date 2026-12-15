@@ -108,6 +108,7 @@ json resolved_json(const std::string& registry, const Resolved& r);
 // No callback, editor request or matching value can advance its proof independently.
 struct NumberSnapshot {
     uint64_t revision = 0;
+    uint64_t contributor = 0;  // exact live owner of the accepted edit, not just the package name
     int64_t value = 0, minimum = 0, maximum = 0, fallback = 0;
     bool accepted = false, effective = false;
     std::string version;

@@ -714,6 +714,7 @@ std::optional<NumberSnapshot> Host::number_locked(const NumberView& input) const
         if (row.kind == WriterKind::Registry && !row.stand_in && row.mod == input.mod_ &&
             row.source == batch.source && row.n == e.n && row.op.set) {
             snapshot.effective = snapshot.accepted = true;
+            snapshot.contributor = match->second.owner;
         } else if (row.op.set || row.op.base_game || row.kind != WriterKind::Registry || row.list != ListOp::None) {
             // A subsequent relative addition composes over the set. A later absolute
             // assignment or operation from the game base discards its contribution.

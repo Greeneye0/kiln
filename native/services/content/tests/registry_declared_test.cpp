@@ -952,7 +952,7 @@ static void library_inputs() {
     const auto identical = batch("rates", 100, "starter");
     CHECK(h.change(42, "rates", identical, &a, &why) == KILN_OK && a, "a named set is an ordinary live change");
     const auto accepted = use->read();
-    CHECK(!use->current(first.revision) && accepted.accepted && accepted.effective && accepted.value == 100,
+    CHECK(!use->current(first.revision) && accepted.accepted && accepted.effective && accepted.value == 100 && accepted.contributor == 42,
           "a surviving 100 over 100 has fresh proof");
     CHECK(h.revision() == values && wakes == 1, "value revision and legacy notification behavior did not change");
     CHECK(h.change(42, "rates", identical, &extra, &why) == KILN_ERR_INVALID_ARGUMENT && !extra, "no duplicate live key");
@@ -969,7 +969,10 @@ static void library_inputs() {
     const auto quoted = use->read();
     CHECK(h.revert(42, a) == KILN_OK && !use->current(quoted.revision) && !use->read().accepted, "check again before commit");
     CHECK(wakes == 1 && h.revision() == values, "no watcher had to run to revoke the old proof");
-    CHECK(h.change(42, "rates", identical, &a, &why) == KILN_OK && a && !use->current(quoted.revision), "no ABA on reinstall");
+    CHECK(h.change(142, "rates", identical, &a, &why) == KILN_OK && a && !use->current(quoted.revision)
+              && use->read().contributor == 142, "no ABA on reinstall and no grant to the old owner");
+    h.owner_gone(142);
+    CHECK(!use->read().contributor && h.change(42, "rates", identical, &a, &why) == KILN_OK, "fresh owner proof");
     auto before = use->read();
     bool observed = false;
     h.subscribe(98, price.registry, [&](const auto&, const auto&, uint64_t) {
