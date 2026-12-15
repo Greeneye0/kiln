@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "compose.h"
+#include "game_texts.h"
 #include "model.h"
 #include "regmap.h"
 #include "report.h"
@@ -242,6 +243,8 @@ struct LiveHandoff {
     const std::map<std::string, uint8_t>* generations = nullptr;
     // start speed: the base holds what this data-only start's edits change; prepare gives the whole one at a first use
     bool partial_base = false;
+    bool can_receive_item_texts = false;
+    std::vector<GameTextRow> game_text_rows;
 };
 
 class Runner {

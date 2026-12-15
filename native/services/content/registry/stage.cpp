@@ -1810,6 +1810,7 @@ KilnResult Runner::submit(uint64_t owner, const std::string& owner_mod, const st
         b.edits.clear();
         return say(KILN_ERR_REVOKED);
     }
+    for (auto& edit : b.edits) if (edit.game_texts) edit.text_owner = owner;
     const Phase ph = phase_.load();
     if (ph == Phase::None) {
         if (b.source.empty()) b.source = "code:" + b.mod;
@@ -2481,6 +2482,10 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             std::lock_guard lk(d.mu);
             for (auto& [mod, b] : cached->turns) {
                 served.insert(mod);
+                // A saved plan contains no process handles. Bind a cached turn to this start's callback.
+                for (const auto& [handle, sub] : d.stage_subs)
+                    if (sub.mod == mod)
+                        for (auto& edit : b.edits) if (edit.game_texts) edit.text_owner = sub.owner;
                 d.recorded[mod].push_back(std::move(b));
             }
         }
@@ -3541,6 +3546,30 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         live.left_out = d.left_out;
         live.generations = &d.generations;
         live.partial_base = d.data_only && !d.full_live;
+        std::string text_why;
+        live.can_receive_item_texts = d.env.side == "client" && d.game_text_reason("items", &text_why) == KILN_CAP_REASON_NONE;
+        // Reconstruct the accepted layers in compose order, including personal overlays that the
+        // boot comparison omits. Each turn belongs to this process. An owner never crosses the wire.
+        if (!d.result.game_texts.empty()) {
+            for (int generation : {0, 1}) for (const Stage stage : {Stage::Alter, Stage::Final})
+                for (const auto& mod : d.inputs) if (mod.generation == generation)
+                    for (const auto& batch : mod.batches) if (batch.stage == stage && batch.mod == mod.id)
+                        for (const auto& edit : batch.edits) {
+                            if (!edit.game_texts) continue;
+                            std::string id = lc(edit.select.id);
+                            if (id.find(':') == std::string::npos) id = "game:" + id;
+                            const auto plan = d.result.game_texts.find({edit.registry, id});
+                            if (plan == d.result.game_texts.end()) continue;
+                            const auto& mods = plan->second.mods;
+                            if (std::find(mods.begin(), mods.end(), mod.id) == mods.end()) continue;
+                            const auto key = edit.registry + "|" + id;
+                            const auto side = d.sides.find(mod.id);
+                            const bool send = side != d.sides.end() && side->second == "server" && batch.source != "kiln.settings";
+                            for (const auto& [slot, texts] : edit.texts)
+                                live.game_text_rows.push_back({edit.registry, id, d.nums.at(key), slot, texts, mod.id,
+                                                               d.ids.at(key), edit.text_owner, send});
+                        }
+        }
         live.check = [this](Batch* b, std::vector<Refusal>* refused) {
             std::lock_guard l2(d_->mu);
             refuse_unmapped(d_->rm, d_->schema, b, refused, d_->env.entry_support);

@@ -28,8 +28,10 @@ set goes to kiln.content (`newcontent.cpp` "game entries' own texts"):
   owns and releases the lookup after restoration. It retries a failed restore only in the same client session.
   On loss of the registry or final stop it discards every write address. An unresolved tag can then resolve
   only to the original game text and stays reserved until restart. A new edit over that tag is refused.
-- Revoking an owner before the stage takes its queue drops pending edits. Withdrawing an accepted GameStart
-  declaration requires restart. An internal plan replacement takes effect on the next client Pre.
+- The live handoff records accepted declarations in composition order. A code edit retains its submitting owner
+  in memory. Cached callback turns bind to the current callback owner. Revocation drops that layer, reveals the
+  earlier text and schedules the normal client restoration. File declarations remain part of GameStart until a
+  restart. The historical report and boot digest stay fixed.
 
 **Sides.** Only the client world thread writes or restores tags. A hosted server can read the same resident
 records. Switching the active content store to that server leaves client undo records intact. A dedicated server
@@ -37,11 +39,10 @@ checks the build and resolved item identity for the join comparison and leaves t
 Stock perks and buffs remain unavailable (`service-older`). The registry report names mods refused at startup.
 Later client refusals appear in the log and expire with that client session or a replacement plan.
 
-**Managed names.** The edit reaches the game's lookups and the native `item_name()` copy, which rebuilds when a
-text changes. Kiln.Items reads tags from the shipped `ItemInfo` resource and text from the game's tables
-(`GameItemTexts`, `GameTextStore`). `Items.DisplayName`, `Items.DisplayNameIn`, `Items.Description` and
-`Items.DescriptionIn` therefore keep the stock text on every side. Showing the edit there needs a Kiln.Items
-query of the accepted plan. That service belongs to another lane.
+**Managed names.** `game_item_text`, a size-checked addition to v4, reads an immutable snapshot keyed by item number
+and slot. A client publishes only applied labels and drops them on retirement, identity loss or world stop. A dedicated
+server publishes accepted labels without touching game memory. Kiln.Items consults that copy before shipped texts and
+returns `DisplayNameSource.Mod` for a replacement name. The original tag and a clone inheriting it remain unchanged.
 
 **Joining.** Each client composes the installed GameStart texts locally. The existing registry boot handshake
 compares version 1 text rows by stable item ID, slot and language for shared mods when both peers send registry
@@ -49,7 +50,15 @@ fingerprints and have the same shared mods and versions. Personal overlays are e
 is a boot mismatch. No game address or localization tag crosses the connection. A peer without the registry
 handshake skips this comparison. A start that refuses a shared stock text edit sends no registry boot part, as for
 any other refused shared edit. Examples are a client without its text hooks or language selector and a peer without
-build proof. The other peer may have accepted the edit, so mod lists alone decide that join. Server-only packs do not distribute translations to joining clients.
+build proof. The other peer may have accepted the edit, so mod lists alone decide that join.
+
+**Server-only translations.** The stage exports declarations from server-side mods. Content sync applies the same
+`clients: kiln` filter as definitions, merges per language and attaches an optional `gameItemTexts` section under
+`@definitions`. Clients validate the session and resolve each stable ID against the local verified item mapping.
+Only the lower server layer changes. Local edits win for the same slot and language. A new snapshot replaces the
+old one, an omitted section withdraws it, and leaving or losing the client world also withdraws it. A malformed or
+stale snapshot cannot install any slots. The content receipt covers admission. A later world-thread refusal is
+reported in the client log. Older clients ignore this optional section.
 
 **Capabilities.** `registry.items.game_texts` requires a verified, write-qualified item mapping for this build,
 including a match between the recorded and running item layouts. It also needs the usual content layouts,

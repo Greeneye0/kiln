@@ -1226,6 +1226,81 @@ void case_refused() {
     check(!perks_ok && why.find("perks") != std::string::npos, "perks are not: " + why);
 }
 
+std::string item_label(uint32_t item, uint32_t description = 0, const char* lang = "en") {
+    char buf[100]{};
+    size_t len = 0;
+    const auto rc = kc::nc_game_item_text_api(item, description, {lang, std::strlen(lang)}, buf, sizeof buf, &len);
+    return rc == KILN_OK ? std::string(buf, len) : "";
+}
+
+void case_join_texts() {
+    client_world();
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    auto step = [&] { kc::game_texts_sync(KILN_WORLD_CLIENT, ws); };
+    const auto wire = R"([["game:ice","name",{"en":"Host","de":"Eis"}],["game:ice","description",{"en":"Snow"}]])";
+    auto replace = [&](const char* doc, uint32_t session = 1) {
+        return kc::nc_replace_game_texts_api(session, {doc, std::strlen(doc)});
+    };
+    check(replace(wire) != KILN_OK, "unqualified identity map cannot receive texts");
+    unsigned prepared = 0;
+    kc::nc_game_text_catalog({}, [&] {
+        ++prepared;
+        return kc::GameTextCatalog{{"game:ice", {kLvl5, kLvl5Guid}}};
+    });
+    check(replace(wire, 9) != KILN_OK && !prepared, "a previous world's receipt cannot bind here");
+    check(replace(wire) == KILN_OK && prepared == 1 && !fake::puts && item_label(kLvl5).empty(),
+          "resolve deferred game identities locally on demand, remote tags and managed labels wait for Pre");
+    step();
+    check(fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Host" && item_label(kLvl5) == "Host" &&
+          item_label(kLvl5, 0, "de-DE") == "Eis" && item_label(kLvl5, 1) == "Snow", "joined client and display names agree");
+    check(item_label(kLvl6).empty() && tag_at(g_lvl6, 0x48) == kNameTag, "shared original tag remains private");
+    for (const auto* bad : {R"([["game:ice","other",{"en":"X"}]])", R"([["game:missing","name",{"en":"X"}]])",
+                            R"([["game:ice","name",{"en":"A"}],["game:ice","name",{"en":"B"}]])",
+                            R"([["game:ice","name",{"en":""}]])", R"([["game:ice","name",{"en":"X\u0000Y"}]])",
+                            R"([["game:ice","name",{"fr":3}]])", "{}"})
+        check(replace(bad) != KILN_OK, "invalid remote document rejected atomically");
+    step();
+    check(item_label(kLvl5) == "Host", "invalid replacement cannot change the prior snapshot");
+    auto local = frost_lance();
+    local[0].id = "game:ice";
+    local[0].owner = 51;
+    std::map<std::string, std::string> failed;
+    submit_and_step(local, &failed);
+    check(item_label(kLvl5) == "Frost Lance" && item_label(kLvl5, 0, "de") == "Eis", "local edit wins per language");
+    kc::nc_game_text_owner_gone(51);
+    step();
+    check(item_label(kLvl5) == "Host", "revoking an owner restores the lower layer");
+    check(replace("[]") == KILN_OK, "empty replacement withdraws the server layer");
+    step();
+    check(item_label(kLvl5).empty() && tag_at(g_lvl5, 0x48) == kNameTag && tag_at(g_lvl5, 0x68) == kDescTag, "leave gives back both game slots");
+    check(replace(wire) == KILN_OK, "joining again");
+    step();
+    kc::game_texts_stop(ws);
+    check(item_label(kLvl5).empty() && tag_at(g_lvl5, 0x48) == kNameTag, "client stop releases display and game tags");
+    step();
+    check(item_label(kLvl5).empty(), "a new session cannot inherit a remote layer");
+}
+
+void case_export_texts() {
+    fake::client = false;
+    client_world();
+    auto rows = frost_lance();
+    rows[0].owner = 7;
+    rows[0].broadcast = true;
+    rows[0].id = "game:ice";
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows, &failed);
+    char buf[1000]{};
+    size_t len = 0;
+    check(kc::nc_export_game_texts_api(buf, sizeof buf, &len) == KILN_OK &&
+          std::string(buf) == R"([["frost-mod","game:ice","name",{"en":"Frost Lance"}]])", "only stable keys and text leave the server");
+    check(item_label(kLvl5) == "Frost Lance" && !fake::puts, "dedicated labels need no game writes");
+    kc::nc_game_text_owner_gone(7);
+    submit_and_step(rows, &failed);
+    check(kc::nc_export_game_texts_api(buf, sizeof buf, &len) == KILN_OK && std::string(buf) == "[]" && item_label(kLvl5).empty(),
+          "revoked owner cannot return on the next handoff");
+}
+
 void case_server() {
     fake::client = false;
     client_world();
@@ -1274,6 +1349,8 @@ void case_no_field() {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
+        {"joined item text overlay and withdrawal", &case_join_texts},
+        {"server exports only eligible edits", &case_export_texts},
         {"a session refusal cannot poison a new handoff", &case_stale_failure},
         {"a lookup changes a different item", &case_moved_reference},
         {"a published tag loses its item", &case_identity_reuse},

@@ -307,6 +307,7 @@ struct Edit {
     // standing in for the write its Lua no longer makes: like an archive row it is never "an earlier writer" for another
     // edit's exclusive or yield, so a replay never refuses or holds back a mod's edit.
     bool stand_in = false;
+    uint64_t text_owner = 0;  // process-local only. Never serialized or taken from an edit.
 };
 
 struct Batch {

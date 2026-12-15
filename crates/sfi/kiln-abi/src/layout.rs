@@ -2214,7 +2214,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentTextLanguage, effective_key) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentTextLanguage, fallback_key) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentTextLanguage, detail) == 88);
-    assert!(core::mem::size_of::<crate::services::kiln_content::KilnContentApi>() == 320);
+    assert!(core::mem::size_of::<crate::services::kiln_content::KilnContentApi>() == 344);
     assert!(core::mem::align_of::<crate::services::kiln_content::KilnContentApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, status) == 8);
@@ -2256,6 +2256,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, item_name) == 296);
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, own_text) == 304);
     assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, replace_offer_texts) == 312);
+    assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, game_item_text) == 320);
+    assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, export_game_texts) == 328);
+    assert!(core::mem::offset_of!(crate::services::kiln_content::KilnContentApi, replace_game_texts) == 336);
     assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnControlBodyKey>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnControlBodyKey>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnControlBodyKey, world_epoch) == 0);

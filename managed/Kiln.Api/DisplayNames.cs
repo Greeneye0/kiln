@@ -31,8 +31,8 @@ public enum DisplayNameSource
     Game = 1,
     /// <summary>The English names Kiln ships with itself (its item and creature catalogs).</summary>
     Catalog = 2,
-    /// <summary>The mod that added the thing: the name its definition gives (in the player's language when the mod ships
-    /// one).</summary>
+    /// <summary>A mod's name for its own entry or an active per-item registry translation. Kiln uses the
+    /// player's language when the mod supplies it.</summary>
     Mod = 3,
 }
 

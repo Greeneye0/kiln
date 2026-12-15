@@ -345,6 +345,7 @@ public static unsafe partial class Content
     {
         if (_initialized) return;
         _initialized = true;
+        if (ContentNative.HasGameItemText(_table)) GameItemTexts.StockLabel = GameItemTextSync.Label;
         ulong h = 0;
         _table->SubscribeReady(0, &OnNativeReady, null, &h);
         ServiceTick.Add("kiln content packs", static (in TickInfo tick) =>

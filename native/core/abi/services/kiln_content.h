@@ -444,6 +444,14 @@ typedef struct KilnContentApi {
      * KILN_OK requires both offer lookups. An empty JSON array clears the active texts. Existing game/content tags take
      * precedence. The table keeps at most 128 active tags and 4096 stable text views over the process lifetime. */
     KilnResult(KILN_CALL* replace_offer_texts)(KilnStr snapshot);
+
+    /* Stock item text overrides only. Check header.size for each tail. Any thread. Return a copy as for own_text,
+     * or NOT_FOUND to use the shipped translation. description = 0 for name, 1 for description. */
+    KilnResult(KILN_CALL* game_item_text)(uint32_t item_id, uint32_t description, KilnStr language, char* buffer, size_t cap, size_t* out_len);
+    /* Content sync. Export server contributions as [mod,stable id,slot,translations] rows. Replace with filtered
+     * [stable id,slot,translations] rows for the given client session. [] withdraws them. Never accepts a tag or address. */
+    KilnResult(KILN_CALL* export_game_texts)(char* buffer, size_t cap, size_t* out_len);
+    KilnResult(KILN_CALL* replace_game_texts)(uint32_t session, KilnStr snapshot);
 } KilnContentApi;
 
 
