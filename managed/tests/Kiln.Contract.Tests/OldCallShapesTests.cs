@@ -43,12 +43,22 @@ public sealed class OldCallShapesTests
                 Permissions.Has(null!, "node");
                 PermissionSubject.ForPlayer(null!);
                 bool alive = Spawn.Exists(default);
+                var inspect = Spawn.Inspect;
+                Func<EntityId, EntityInfo?> typedInspect = Spawn.Inspect;
+                EntityInfo? seen = Spawn.Inspect(default);
+                var built = new EntityInfo(default, null, "Prop_Crate", default, 0f, false, 0UL, null, EntityId.None);
+                var (ent, tmpl, tname, pos, yaw, tracked, serial, spawnTime, parent) = built;
+                var copied = built with { TemplateName = "Prop_Barrel" };
+                string name = built.DisplayName;
+                DisplayNameSource source = built.DisplayNameSource;
+                uint itemId = built.ItemId;
                 Task<EntityId> spawned = Spawn.Entity("Enemy_Vukah_Melee", default);
                 var reset = entry.Reset;
                 var revert = Content.Revert;
                 var level = creature.Level;
                 creature.Level = level;
                 var creatureReset = creature.Reset;
+                _ = (inspect, typedInspect, seen, ent, tmpl, tname, pos, yaw, tracked, serial, spawnTime, parent, copied, name, source, itemId, alive, spawned, destroy, destroy2, tell, broadcast, clip, toggle, typedToggle, reset, revert, creatureReset);
             }
         }
         """;

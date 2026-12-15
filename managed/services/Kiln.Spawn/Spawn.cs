@@ -147,14 +147,28 @@ public readonly record struct CleanupResult(int Destroyed, int Missing, int Kept
 public sealed record EntityInfo(EntityId Entity, Guid? Template, string? TemplateName, WorldPosition Position, float YawDegrees,
     bool IsTracked, ulong Serial, long? SpawnTime, EntityId Parent)
 {
-    /// <summary>The name players see for the entity, never null or empty (since 0.2.0-dev.31.35): its template's
-    /// <see cref="TemplateInfo.DisplayName"/>, else a name made from <see cref="TemplateName"/>, else from its id
-    /// ("Entity 0000002a").</summary>
+    private readonly uint _itemId;
+
+    /// <summary>The item its UsedItem component names — for a building prop the item that placed it (dismantling gives
+    /// that item back); other carriers keep theirs as information (the bow an arrow was fired from, the wand a
+    /// projectile with). 0 when the entity has none (both 0 and the game's <see cref="uint.MaxValue"/> sentinel report
+    /// as 0). Every carrier reports it; only a placed prop's <see cref="DisplayName"/> uses it. Since 0.2.0-dev.33.7.</summary>
+    public uint ItemId
+    {
+        get => _itemId;
+        init => _itemId = value == uint.MaxValue ? 0u : value;
+    }
+
+    /// <summary>The name players see for the entity, never null or empty: the name of the item that placed it when the
+    /// template's record says the entity is a placed prop and the item has a name (since 0.2.0-dev.33.7; transient or
+    /// expiring templates such as projectiles and bait, wild or tamed animals, NPCs and villagers, and any record Kiln
+    /// cannot read keep the template chain's name), else its template's <see cref="TemplateInfo.DisplayName"/>, else a
+    /// name made from <see cref="TemplateName"/>, else from its id ("Entity 0000002a").</summary>
     /// <remarks>Any thread.</remarks>
-    public string DisplayName => Spawn.NameOf(Template, TemplateName, Entity).Name;
+    public string DisplayName => Spawn.NameOf(Template, TemplateName, Entity, ItemId).Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
-    public DisplayNameSource DisplayNameSource => Spawn.NameOf(Template, TemplateName, Entity).Source;
+    public DisplayNameSource DisplayNameSource => Spawn.NameOf(Template, TemplateName, Entity, ItemId).Source;
 }
 
 /// <summary>An extra component for <see cref="SpawnOptions.Components"/>: the engine copies <see cref="Data"/> into
@@ -744,7 +758,42 @@ public static unsafe partial class Spawn
         Check(rc, $"inspect {entity}", Caps.Service);
         Guid? tmpl = s.HasTemplate != 0 ? ReadGuid(&s.Template) : null;
         return new EntityInfo(entity, tmpl, tmpl is { } g ? Template(g)?.Name : null, s.Position.ToPosition(), s.Yaw,
-            s.Tracked != 0, s.Serial, s.HasSpawnTime != 0 ? s.SpawnTime : null, new EntityId(s.Parent));
+            s.Tracked != 0, s.Serial, s.HasSpawnTime != 0 ? s.SpawnTime : null, new EntityId(s.Parent))
+        {
+            ItemId = PlacedItemOf(entity)
+        };
+    }
+
+    private static volatile bool _worldAssemblyUnavailable;
+
+    // The item id of the entity's UsedItem component (the item that placed it), read on the tick thread while the
+    // snapshot is live; 0 when kiln.world or Kiln.World.dll is unavailable, the entity has none, or the component
+    // carries the game's empty-item sentinel (0 or uint.MaxValue).
+    private static uint PlacedItemOf(EntityId entity)
+    {
+        if (_worldAssemblyUnavailable) return 0;
+        try
+        {
+            return PlacedItemFromWorld(entity);
+        }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or BadImageFormatException or MissingMethodException)
+        {
+            _worldAssemblyUnavailable = true;
+            return 0;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
+        {
+            // kiln.world is off or cannot read here: named from the template chain
+            return 0;
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static uint PlacedItemFromWorld(EntityId entity)
+    {
+        if (!World.Available || !World.TryRead<uint>(entity, "UsedItem", out var item)) return 0;
+        if (!BitConverter.IsLittleEndian) item = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(item);
+        return item == uint.MaxValue ? 0u : item;
     }
 
     /// <summary>Entities of a template within <paramref name="radius"/> metres of <paramref name="near"/> (null: the
@@ -812,18 +861,73 @@ public static unsafe partial class Spawn
 
     /// <summary>What an entity of a template is called (EntityInfo, TrackedEntity): the template's display name, else derived from
     /// the name, else from the entity's id. Never throws.</summary>
-    internal static (string Name, DisplayNameSource Source) NameOf(Guid? template, string? templateName, EntityId entity)
+    internal static (string Name, DisplayNameSource Source) NameOf(Guid? template, string? templateName, EntityId entity) =>
+        NameOf(template, templateName, entity, 0);
+
+    /// <summary>What an entity is called (EntityInfo): the placing item's name when <paramref name="itemId"/> is valid
+    /// and the template passes <see cref="IsPlacedProp(TemplateInfo?)"/>, else the template chain. One template lookup;
+    /// never throws.</summary>
+    internal static (string Name, DisplayNameSource Source) NameOf(Guid? template, string? templateName, EntityId entity, uint itemId)
     {
-        try
+        TemplateInfo? t = null;
+        if (template is { } g && g != System.Guid.Empty)
         {
-            if (template is { } g && g != System.Guid.Empty && Template(g) is { } t) return (t.DisplayName, t.DisplayNameSource);
+            try { t = Template(g); }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+            {
+                // named from the name below
+            }
         }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        if (itemId is not 0 and not uint.MaxValue && IsPlacedProp(t))
         {
-            // named from the name below
+            var (name, source) = DisplayNames.Item(itemId, null);
+            if (source != DisplayNameSource.Derived && DisplayNames.Clean(name) is { } clean) return (clean, source);
         }
+        if (t is not null) return (t.DisplayName, t.DisplayNameSource);
         return (DisplayNames.Derived(templateName, entity.IsNone ? null : $"entity_{entity.Value:x8}"), DisplayNameSource.Derived);
     }
+
+    // The placed-item-name gate (since 0.2.0-dev.33.7, kiln#303): whether the template's record says the entity is
+    // something the game places and keeps — a building prop, a showcase, a factory, a bed, a feeder — so the item that
+    // placed it names it (EntityInfo.DisplayName, as PlacedProp does). Fail-closed in every direction the record does
+    // not clearly place it: a template Kiln cannot find, a family the build does not name (""), a NeverSaved the build
+    // does not report (null), DoNotSave or LifeTime templates (a projectile, bait or timed effect: naming an arrow
+    // after the bow that fired it would be wrong), the living families ("Animal", "Npc", "Npc_Townsfolk"), Kind
+    // Creature or Npc outside concrete non-living prop families (a wild animal, an NPC with no family, or a future
+    // renamed living family), and PLACEMENT_HELPER_* animal spawners outside concrete non-living prop families. A game
+    // update that changes what the record says must not rename an arrow after its bow. Any thread (Spawn.Template is
+    // any thread).
+    internal static bool IsPlacedProp(Guid? template)
+    {
+        if (template is not { } g || g == System.Guid.Empty) return false;
+        TemplateInfo? t;
+        try { t = Template(g); }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return false;  // kiln.spawn is off or the build changed: the template chain names the entity
+        }
+        return IsPlacedProp(t);
+    }
+
+    // The gate over the record itself (the tests' fake template lists answer through it).
+    internal static bool IsPlacedProp(TemplateInfo? t)
+    {
+        if (t is null) return false;                                                // the template list does not know it
+        if (t.Family.Length == 0) return false;                                     // the build does not name the family
+        if (t.NeverSaved is not false) return false;                                // null: unknown; true: DoNotSave (projectile, bait)
+        if (t.Expires) return false;                                                // LifeTime: the game removes it (projectile, timed effect)
+        if (t.Family is "Animal" or "Npc" or "Npc_Townsfolk") return false;         // a creature or villager, however it was placed
+        if (t.Kind is TemplateKind.Creature or TemplateKind.Npc && !IsPropFamily(t.Family)) return false;
+        if (!IsPropFamily(t.Family) && IsPlacementHelper(t.Name)) return false;     // animal/pet placement helper if family is renamed
+        return true;
+    }
+
+    private static bool IsPropFamily(string family) => family is
+        "Altar" or "Container" or "Factory" or "Plant" or "Prop" or "Sign" or "Switch" or "Teleporter" or "Tombstone" or "Water";
+
+    private static bool IsPlacementHelper(string? name) =>
+        name is not null && (name.StartsWith("PLACEMENT_HELPER_", StringComparison.OrdinalIgnoreCase) ||
+                             name.StartsWith("Z_PLACEMENT_HELPER_", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A template by name, display name or GUID text; null if unknown.</summary>
     [AnyThread]
@@ -839,10 +943,15 @@ public static unsafe partial class Spawn
         return rc == Ok ? ToInfo(&info, ref families) : null;
     }
 
+    // Tests: what Template answers for a GUID in place of the build's template list (null: the real list).
+    // Since 0.2.0-dev.33.7.
+    internal static Func<Guid, TemplateInfo?>? TemplateOverride;
+
     /// <summary>A template by GUID; null if unknown.</summary>
     [AnyThread]
     public static TemplateInfo? Template(Guid id)
     {
+        if (TemplateOverride is { } f) return f(id);  // tests stand in for the build's template list
         var t = T;
         if (t == null) return null;
         var g = default(GuidBytes);
