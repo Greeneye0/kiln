@@ -15,12 +15,13 @@ import { formatLocale, t, useT } from "../i18n";
 /** A reason or note as a sentence: one final period (the backend writes none). */
 export function sentence(s: string): string {
   const x = s.trim();
-  return !x || /[.!?。！？…]$/.test(x) ? x : `${x}.`;
+  return !x || /[.!?。！？…][\s)"'”’」』）】»]*$/.test(x) ? x : `${x}.`;
 }
 
 /** The file or folder name of a path (a zip entry shows as `<zip>/<entry>`). */
 export function baseName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  const trimmed = path.trim();
+  return trimmed.split(/[\\/]/).map((part) => part.trim()).filter(Boolean).pop() ?? trimmed;
 }
 
 /** "Night Owl", "Night Owl and Dawn Lamp", "3 mods". */
@@ -37,12 +38,20 @@ export interface ImportSummary {
   notes: string[];
 }
 
+function visibleNotes(notes: readonly string[]): string[] {
+  return notes.map((n) => n.trim()).filter(Boolean);
+}
+
+function hasDetails(s: ImportSummary): boolean {
+  return s.left.length > 0 || visibleNotes(s.notes).length > 0;
+}
+
 export function summarize(r: ImportReport): ImportSummary {
-  const nameOf = (x: LibraryRef) => r.names?.[`${x.kind}/${x.id}`] ?? x.id;
+  const nameOf = (x: LibraryRef) => r.names?.[`${x.kind}/${x.id}`]?.trim() || x.id;
   return {
     taken: [...r.imported, ...r.existing].map(nameOf),
     left: r.skipped.map((s) => ({ file: baseName(s.path), why: sentence(s.reason) })),
-    notes: (r.notes ?? []).map((n) => sentence(n.text)),
+    notes: visibleNotes((r.notes ?? []).map((n) => sentence(n.text))),
   };
 }
 
@@ -55,10 +64,12 @@ export function leftOutLine(s: ImportSummary): string | undefined {
     const why = s.left[0].why.trim();
     if (why) return file ? t("shell.importResult.fileWhy", { file, why }) : why;
     if (file) return t("shell.importResult.fileLeftOut", { file });
+    return t("shell.importResult.nLeftOut", { count: 1 });
   }
   if (s.left.length > 1) return t("shell.importResult.filesLeftOut", { count: s.left.length });
-  if (s.notes.length === 1) return s.notes[0].trim() || undefined;
-  if (s.notes.length > 1) return t("shell.importResult.notNeededCount", { count: s.notes.length });
+  const notes = visibleNotes(s.notes);
+  if (notes.length === 1) return notes[0];
+  if (notes.length > 1) return t("shell.importResult.notNeededCount", { count: notes.length });
   return undefined;
 }
 
@@ -84,10 +95,21 @@ export interface RecentAdd extends DetailsData {
 const RECENT_KEY = "kiln.recentAdds";
 const RECENT_MAX = 10;
 
-function loadRecent(): RecentAdd[] {
+function isRecentAdd(x: unknown): x is RecentAdd {
+  if (!x || typeof x !== "object") return false;
+  const r = x as Partial<RecentAdd>;
+  if (typeof r.when !== "string" || typeof r.heading !== "string" || !r.summary || typeof r.summary !== "object") return false;
+  const s = r.summary as Partial<ImportSummary>;
+  return Array.isArray(s.taken) && Array.isArray(s.left) && Array.isArray(s.notes)
+    && s.taken.every((item) => typeof item === "string")
+    && s.left.every((item) => !!item && typeof item === "object" && typeof item.file === "string" && typeof item.why === "string")
+    && s.notes.every((item) => typeof item === "string");
+}
+
+export function loadRecent(): RecentAdd[] {
   try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as RecentAdd[];
-    return Array.isArray(v) ? v.filter((x) => x && typeof x.when === "string" && x.summary).slice(0, RECENT_MAX) : [];
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter(isRecentAdd).slice(0, RECENT_MAX) : [];
   } catch { return []; }
 }
 
@@ -105,13 +127,13 @@ export function rememberAdd(d: DetailsData) {
  *  either way: every add's toast is made through here. */
 export function detailsAction(d: DetailsData): { label: string; onClick: () => void }[] {
   rememberAdd(d);
-  return d.summary.left.length || d.summary.notes.length ? [{ label: t("shell.importResult.details"), onClick: () => showImportDetails(d) }] : [];
+  return hasDetails(d.summary) ? [{ label: t("shell.importResult.details"), onClick: () => showImportDetails(d) }] : [];
 }
 
 /** Toast options for an add's toast: one with something left out or not needed stays until the player closes it (a toast
  *  with actions went after 8 s, before its reasons were read: inbox 42). */
 export function staysIfDetails(d: DetailsData): { ms?: number } {
-  return d.summary.left.length || d.summary.notes.length ? { ms: 0 } : {};
+  return hasDetails(d.summary) ? { ms: 0 } : {};
 }
 
 /** "Last adds" for the main list's bar: what the last adds took, left out and did not need, with each one's details.
@@ -131,22 +153,26 @@ export function RecentAddsButton() {
         {t("shell.importResult.lastAdds")}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t("shell.importResult.lastAdds")} width={640} footer={<Button onClick={() => setOpen(false)}>{t("common.done")}</Button>}>
-        <div className="k-stack">
+        <div className="k-stack" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           <p className="k-hint">{t("shell.importResult.lastAddsHint", { count: RECENT_MAX })}</p>
-          {adds.map((a, i) => (
-            <div key={a.when + i} className="k-list-item" style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 2 }}>
-              <span className="k-muted">{when(a.when)}</span>
-              <span style={{ flex: 1, minWidth: 0 }} className="k-ellipsis">
-                {a.summary.taken.length ? t("shell.importResult.headingList", { heading: a.heading, list: a.summary.taken.join(", ") }) : a.heading}
-              </span>
-              {(a.summary.left.length > 0 || a.summary.notes.length > 0) && (
-                <span className="k-hint">
-                  {[a.summary.left.length ? t("shell.importResult.nLeftOut", { count: a.summary.left.length }) : "", a.summary.notes.length ? t("shell.importResult.nNotNeeded", { count: a.summary.notes.length }) : ""].filter(Boolean).join(", ")}
+          {adds.map((a, i) => {
+            const label = a.summary.taken.length ? t("shell.importResult.headingList", { heading: a.heading, list: a.summary.taken.join(", ") }) : a.heading;
+            const noteCount = visibleNotes(a.summary.notes).length;
+            return (
+              <div key={`${a.when}-${i}`} className="k-list-item" style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 2, padding: "6px 8px" }}>
+                <span className="k-muted">{when(a.when)}</span>
+                <span style={{ flex: "1 1 180px", minWidth: 0 }} className="k-ellipsis" title={label}>
+                  {label}
                 </span>
-              )}
-              <Button variant="ghost" onClick={() => { setOpen(false); showImportDetails(a); }}>{t("shell.importResult.details")}</Button>
-            </div>
-          ))}
+                {(a.summary.left.length > 0 || noteCount > 0) && (
+                  <span className="k-hint">
+                    {[a.summary.left.length ? t("shell.importResult.nLeftOut", { count: a.summary.left.length }) : "", noteCount ? t("shell.importResult.nNotNeeded", { count: noteCount }) : ""].filter(Boolean).join(", ")}
+                  </span>
+                )}
+                <Button variant="ghost" onClick={() => { setOpen(false); showImportDetails(a); }}>{t("shell.importResult.details")}</Button>
+              </div>
+            );
+          })}
         </div>
       </Modal>
     </>
@@ -162,30 +188,36 @@ export function ImportDetails() {
 
 export function ImportDetailsModal({ data, onClose }: { data: DetailsData | null; onClose: () => void }) {
   const t = useT();
+  const notes = data ? visibleNotes(data.summary.notes) : [];
   return (
     <Modal open={!!data} onClose={onClose} title={t("shell.importResult.whatAdded")} width={560} footer={<Button onClick={onClose}>{t("common.ok")}</Button>}>
       {data && (
-        <div className="k-stack">
-          <div>
+        <div className="k-stack" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <div style={{ minWidth: 0 }}>
             <div className="k-hint">{data.heading}</div>
-            {data.summary.taken.length ? <div>{data.summary.taken.join(", ")}</div> : <div className="k-muted">{t("shell.importResult.nothing")}</div>}
+            {data.summary.taken.length ? <div style={{ overflowWrap: "anywhere" }}>{data.summary.taken.join(", ")}</div> : <div className="k-muted">{t("shell.importResult.nothing")}</div>}
           </div>
-          {data.libraryOnly && <span className="k-hint">{sentence(data.libraryOnly)}</span>}
+          {data.libraryOnly?.trim() && <span className="k-hint" style={{ overflowWrap: "anywhere" }}>{sentence(data.libraryOnly)}</span>}
           {data.summary.left.length > 0 && (
-            <div className="k-stack" style={{ gap: 4 }}>
+            <div className="k-stack" style={{ gap: 4, minWidth: 0 }}>
               <div className="k-hint">{t("shell.importResult.leftOut")}</div>
-              {data.summary.left.map((l, i) => (
-                <div key={`${l.file}-${i}`} className="k-list-item" style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 0 }}>
-                  <span className="k-mono k-ellipsis" title={l.file}>{l.file}</span>
-                  {l.why.trim() && <span className="k-muted" style={{ flexBasis: "100%", overflowWrap: "anywhere" }}>{l.why}</span>}
-                </div>
-              ))}
+              {data.summary.left.map((l, i) => {
+                const file = l.file.trim();
+                const why = l.why.trim();
+                return (
+                  <div key={`${l.file}-${i}`} className="k-list-item" style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 2, padding: "6px 8px" }}>
+                    {file && <span className="k-mono" style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere" }} title={file}>{file}</span>}
+                    {why && <span className="k-muted" style={{ flexBasis: "100%", minWidth: 0, overflowWrap: "anywhere" }}>{why}</span>}
+                    {!file && !why && <span className="k-muted">{t("shell.importResult.nLeftOut", { count: 1 })}</span>}
+                  </div>
+                );
+              })}
             </div>
           )}
-          {data.summary.notes.length > 0 && (
-            <div className="k-stack" style={{ gap: 4 }}>
+          {notes.length > 0 && (
+            <div className="k-stack" style={{ gap: 4, minWidth: 0 }}>
               <div className="k-hint">{t("shell.importResult.notNeeded")}</div>
-              {data.summary.notes.map((n, i) => <span key={`${n}-${i}`} className="k-muted" style={{ overflowWrap: "anywhere" }}>{n}</span>)}
+              {notes.map((n, i) => <span key={`${n}-${i}`} className="k-muted" style={{ minWidth: 0, overflowWrap: "anywhere" }}>{n}</span>)}
             </div>
           )}
         </div>
