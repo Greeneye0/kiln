@@ -11,12 +11,20 @@ tools/ui-preview/preview.sh --font ~/fonts/Some.ttf          # another TTF for t
 tools/ui-preview/preview.sh --check-z                        # a window opened over the page (SET's tools) stays in front
                                                              # when the page is clicked, and the menu opened over a mod's
                                                              # full-screen screen is in front of it; exit 1 otherwise
+tools/ui-preview/preview.sh --check-nav                      # the shell and Tools with keyboard and gamepad, always offline
 tools/ui-preview/preview.sh --check-text                     # types 3 KB into a ShroudForge text and text-area setting;
                                                              # exit 1 when ImGui is given a buffer size its own copy of the
                                                              # active text does not have (it would write past it)
 ```
 Output: `$KILN_OUT/preview/<scene>-<size>[@scale].png` (and a text summary of the mod list for some scenes);
-`KILN_OUT` defaults to `<repo>/.out`. Needs g++, python3 and the .NET SDK.
+`KILN_OUT` defaults to `<repo>/.out`. Needs g++, zlib, binutils (nm and readelf), python3 and the .NET SDK.
+
+Run `tools/ui-preview/preview.sh --check-nav` for a standalone regression check at 1920×1080. Each input
+device gets a fresh process, scratch catalog and placeholder art. The check reports where Right and Down
+lead on a two-mod list. It sends Enter or A only after verifying that the Tools rail item has live, visible
+focus and no popup or active control. It then checks focus on the tabs, level filter and log rows with an
+empty log and as entries arrive. A missing widget service, wrong controller button state, failed focus
+check or ImGui assertion fails the run.
 
 How it works:
 - `shim.cpp` is kiln.ui without the game: a shared library that hands Kiln.Ui the same `KilnUiApi` table the game does.
@@ -128,18 +136,15 @@ the first branch already has it; no branch, index or other worktree is touched, 
 nm, the .NET SDK, python3 with numpy and Pillow.
 
 How it works:
-- `theme_shim.cpp` and the kiln.ui sources: preview.sh picks them by rule, no list to keep up to date. Drawn and linked
-  whole: `style.cpp`, `theme.cpp`, `game_art.cpp`, `ui_scale.cpp`, `render.cpp` and every `widgets*.cpp` the tree has
-  (one that does not build stops the preview). Every other `native/services/ui/*.cpp` that builds without the game goes
-  into an archive the linker takes a file from only when the drawn code calls into it; the ones that do not build here
-  (Win32, Vulkan, hooks: `input.cpp`, `ui.cpp`, `vk.cpp`, ...) are left out, and shim.cpp / theme_shim.cpp stand in for
-  what the drawn code needs from them: the `KilnUiApi` table (shim.cpp), the widgets' input snapshot
-  (`kui::input_widgets_input` / `input_set_glyphs`, built with D1's `input_device.h` as input.cpp builds it: the device
-  and glyph family the plate asks for, nothing held, live) and the theme's pad family (`kui::theme_set_pad_family`, when
-  the tree has it). The link uses `-Wl,--no-undefined`: a symbol nothing defines stops the build with its name and the
-  sources left out (their errors in `$KILN_OUT/ui-preview/extra-<name>.log`); the fix is a stand-in in theme_shim.cpp,
-  never a scene that draws less. `preview.sh --build-only` checks just that. theme_shim.cpp serves `kiln.ui.theme` and
-  `kiln.ui.widgets` from the linked code (shim.cpp asks it first). Their game comes from the offline render harness
+- `preview.sh` compiles the drawing code directly from `native/services/ui`. It links `style.cpp`, `theme.cpp`,
+  `game_art.cpp`, `ui_scale.cpp`, `render.cpp` (styled text), `window_skin.cpp` (window chrome) and every
+  `widgets*.cpp` present. The renderer headers use the bundled Vulkan declarations with `VK_NO_PROTOTYPES`.
+  The build checks that the shared library has no Vulkan runtime dependency. It leaves out game hooks, device
+  implementations and Win32 input. `shim.cpp` supplies the UI table. `theme_shim.cpp` supplies typed stand-ins
+  for GPU-only operations referenced by the renderer table and builds the widget input snapshot with
+  `input_device.h`. Missing definitions fail the link (`-Wl,--no-undefined`). Use `preview.sh --no-game --build-only`
+  to check the link and the managed app. The shim serves the real theme, widget and chrome tables.
+  Their game comes from the offline render harness
   (`native/services/ui/tests/render_harness`, used as is): `fake_game.h` serves kiln.types, kiln.assets (with
   `texture_rgba`) and kiln.audio from what the harness's `game_ui_data.py` read from the local game into
   `$KILN_OUT/ui-preview/game/` (never the tree), or from its `placeholders.h` (grey art, the system's serif faces) when
