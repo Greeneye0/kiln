@@ -89,6 +89,7 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
     [Fact]
     public void Fast_callbacks_stay_quiet_and_preserve_order_and_context()
     {
+        var outer = ModContext.CurrentMod;
         var a = AddMod("fast-a");
         var b = AddMod("fast-b");
         var seen = new List<string>();
@@ -98,7 +99,7 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
         Content.Dispatch(42, reload: true);
 
         Assert.Equal(["a:42:True:fast-a", "b:42:True:fast-b"], seen);
-        Assert.Null(ModContext.CurrentMod);
+        Assert.Same(outer, ModContext.CurrentMod);
         Assert.Empty(_recording.Entries.Where(e => e.Level is LogLevel.Warn or LogLevel.Error));
     }
 
@@ -128,6 +129,7 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
     [Fact]
     public void Slow_throwing_callback_is_attributed_to_its_owner_without_affecting_order_or_later_handlers()
     {
+        var outer = ModContext.CurrentMod;
         var first = AddMod("before-mod");
         var bad = AddMod("throwing-slow");
         var after = AddMod("after-mod");
@@ -148,7 +150,7 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
         Content.Dispatch(7, reload: false);
 
         Assert.Equal(["first", "bad", "after"], order);
-        Assert.Null(ModContext.CurrentMod);
+        Assert.Same(outer, ModContext.CurrentMod);
 
         var errors = _recording.Entries.Where(e => e.Level == LogLevel.Error).ToList();
         var err = Assert.Single(errors);

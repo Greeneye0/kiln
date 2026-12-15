@@ -34,6 +34,7 @@ def load_module(name, path):
 
 
 mcp_health = load_module("mcp_health", HERE / "lib/mcp_health.py")
+resume_mod = load_module("kiln_resume_mcp_test", HERE / "lib/resume.py")
 test_beta = load_module("test_beta_fixture", HERE / "test_beta.py")
 
 
@@ -251,21 +252,88 @@ class McpHealthUnit(unittest.TestCase):
             health_json("0.2.0-dev.33.5\n", "0.2.0-dev.33.5"),
             health_json("0.2.0-dev.33.5", "0.2.0-dev.33.5+beta.x"),
             json.dumps({"ok": True, "kiln": 335, "bundle": "0.2.0-dev.33.5"}).encode(),
+            b'{"ok":true,"kiln":"0.2.0-dev.33.5","bundle":"0.2.0-dev.33.5","extra":NaN}',
+            b'{"ok":true,"kiln":"0.2.0-dev.33.5","bundle":"0.2.0-dev.33.5","extra":Infinity}',
             b" " * (mcp_health.MAX_BODY_BYTES + 1),
         ]
         for raw in bad_payloads:
             with self.subTest(raw=raw[:60]):
                 with self.assertRaises(mcp_health.MalformedHealthError):
                     mcp_health.parse_health_payload(raw)
+        huge_ver = json.dumps({"ok": True, "kiln": "x" * 2000, "bundle": "0.2.0-dev.33.5"}).encode()
+        with self.assertRaises(mcp_health.MalformedHealthError) as ctx:
+            mcp_health.parse_health_payload(huge_ver)
+        self.assertLess(len(str(ctx.exception)), 200)
 
     def test_invalid_timeout_and_unsupported_scheme(self):
-        for bad in ("0", "-1", "abc", "inf", "nan", "61"):
+        for bad in ("0", "-1", "-inf", "abc", "inf", "nan", "61", True, False):
             with self.subTest(timeout=bad):
                 with self.assertRaises(ValueError):
                     mcp_health.validate_timeout(bad)
-        ok, msg = mcp_health.check_health("file:///etc/passwd", timeout=1)
-        self.assertFalse(ok)
-        self.assertIn("unsupported health URL", msg)
+        for bad_url in ("file:///etc/passwd", "http://[::1", "http://127.0.0.1/health\n"):
+            for dry_run in (False, True):
+                with self.subTest(url=bad_url, dry_run=dry_run):
+                    ok, msg = mcp_health.check_health(bad_url, timeout=1, dry_run=dry_run)
+                    self.assertFalse(ok)
+                    self.assertIn("unsupported health URL", msg)
+
+    def test_deploy_guidance_messages_and_semver_edge_cases(self):
+        self.assertEqual(mcp_health.compare_versions("0.2.0-dev.33.5+beta.1", "0.2.0-dev.33.5"), -1)
+        self.assertEqual(mcp_health.compare_versions("0.2.0-dev.33.5+20261215.abc", "0.2.0-dev.33.5"), 0)
+        self.assertEqual(mcp_health.compare_versions("0.2.0-dev.33", "0.2.0-dev.33.1"), -1)
+
+        with tempfile.TemporaryDirectory(prefix="kiln-mcp-msg-") as tmp:
+            spaced = Path(tmp) / "my releases"
+            spaced.mkdir()
+            d335 = make_sdk_dir(spaced, "0.2.0-dev.33.5")
+            # Unconfirmed failure (timeout/503/malformed) with expected_bundle must say Inspect ... if behind, not unconditional Redeploy
+            msg_unconfirmed = mcp_health.deploy_guidance(
+                "0.2.0-dev.33.5",
+                release_version="0.2.0-dev.33.5",
+                release_dir=str(d335),
+                host="loothing-vps",
+                url="https://frostdev.io/kiln/mcp/health",
+                confirmed_behind=False,
+            )
+            self.assertIn("Inspect https://frostdev.io/kiln/mcp/health; if the hosted MCP program is behind 0.2.0-dev.33.5", msg_unconfirmed)
+            self.assertIn(f"tools/mcp-host/deploy.sh '{d335}' --host loothing-vps", msg_unconfirmed)
+
+            # Without release_dir, do not falsely assert release_version lacks an SDK
+            msg_nodir = mcp_health.deploy_guidance(
+                None,
+                release_version="0.2.0-dev.33.5",
+                release_dir=None,
+                host="loothing-vps",
+                confirmed_behind=False,
+            )
+            self.assertNotIn("does not carry an SDK", msg_nodir)
+            self.assertIn("tools/mcp-host/deploy.sh ~/Kiln-release/kiln-<sdk-release> --host loothing-vps", msg_nodir)
+
+            # Incomplete same-version release dir (missing sdk/kiln) must not point deploy.sh at the broken dir
+            incomplete = make_sdk_dir(tmp, "0.2.0-dev.33.5", include_kiln=False, include_zip=True)
+            msg_incomplete = mcp_health.deploy_guidance(
+                "0.2.0-dev.33.5",
+                release_version="0.2.0-dev.33.5",
+                release_dir=str(incomplete),
+                host="loothing-vps",
+                confirmed_behind=True,
+            )
+            self.assertIn("lacks sdk/kiln or sdk/kiln-mcp-data-0.2.0-dev.33.5.zip", msg_incomplete)
+            self.assertIn("tools/mcp-host/deploy.sh ~/Kiln-release/kiln-0.2.0-dev.33.5 --host loothing-vps", msg_incomplete)
+
+        # HTTPS -> HTTP downgrade redirect is refused
+        import urllib.request
+        handler = mcp_health._HttpOnlyRedirectHandler(time.monotonic() + 5.0, 5.0)
+        req = urllib.request.Request("https://frostdev.io/kiln/mcp/health", method="GET")
+        with self.assertRaises(mcp_health.HealthRequestError) as ctx:
+            handler.redirect_request(req, None, 302, "Found", {}, "http://frostdev.io/kiln/mcp/health")
+        self.assertIn("redirected from HTTPS", str(ctx.exception))
+
+    def test_resume_py_classifies_mcp_health_as_release_only(self):
+        folder_stage = resume_mod.NAMES.index("folder")
+        for path in ("tools/release/lib/mcp_health.py", "tools/release/publish.sh", "tools/release/test_mcp_health.py"):
+            with self.subTest(path=path):
+                self.assertEqual(resume_mod.first_stage(path), folder_stage)
 
 
 class McpHealthHttp(unittest.TestCase):
@@ -394,6 +462,48 @@ class McpHealthHttp(unittest.TestCase):
                 self.assertEqual(r.returncode, 1)
                 self.assertIn("MALFORMED", r.stderr)
 
+        # Non-200 2xx (204) is treated as a request failure
+        srv204 = self.start_server(static_responder(b"", status=204))
+        r = self.run_cli("--url", srv204.url, "--timeout", "2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("HTTP 204", r.stderr)
+
+    def test_redirect_honors_overall_timeout_and_truncated_body_fails(self):
+        # Redirect after 0.15s to a slow endpoint must still honor overall 0.25s timeout
+        def redir_then_stall(req, stop):
+            if req.path == "/kiln/mcp/health":
+                stop.wait(0.15)
+                req.send_response(302)
+                req.send_header("Location", "/kiln/mcp/health-next")
+                req.send_header("Content-Length", "0")
+                req.end_headers()
+            else:
+                stop.wait(5.0)
+
+        srv_redir = self.start_server(redir_then_stall)
+        t0 = time.monotonic()
+        r = self.run_cli("--url", srv_redir.url, "--timeout", "0.25")
+        elapsed = time.monotonic() - t0
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertLess(elapsed, 2.0, f"redirect did not honor bounded timeout ({elapsed:.2f}s)")
+        self.assertIn("timed out", r.stderr)
+
+        # Truncated Content-Length even when partial bytes parse as JSON must fail
+        def truncated_json(req, _stop):
+            body = health_json("0.2.0-dev.33.5", "0.2.0-dev.33.5")
+            req.send_response(200)
+            req.send_header("Content-Type", "application/json")
+            req.send_header("Content-Length", str(len(body) + 50))
+            req.end_headers()
+            req.wfile.write(body)
+            req.wfile.flush()
+            req.close_connection = True
+
+        srv_trunc = self.start_server(truncated_json)
+        r2 = self.run_cli("--url", srv_trunc.url, "--timeout", "2")
+        self.assertEqual(r2.returncode, 1, r2.stdout + r2.stderr)
+        self.assertIn("incomplete HTTP response", r2.stderr)
+
 
 class PublishShMcpCheck(unittest.TestCase):
     """End-to-end tools/release/publish.sh against stubbed remote commands and a real loopback MCP health server."""
@@ -415,7 +525,14 @@ class PublishShMcpCheck(unittest.TestCase):
 
         # Stub roadmap.py inside the scratch copy so publish.sh never touches ~/Work/frostdev.io.
         roadmap = self.repo / "tools/release/roadmap.py"
-        roadmap.write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
+        roadmap.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "if os.environ.get('STUB_FAIL_ROADMAP') == '1':\n"
+            "    print('stub roadmap failure', file=sys.stderr)\n"
+            "    sys.exit(1)\n"
+            "sys.exit(0)\n"
+        )
         roadmap.chmod(0o755)
 
         self.key = test_beta.Key()
@@ -452,6 +569,10 @@ echo "ssh $*" >> '{self.cmd_log}'
 if [[ $2 == readlink && $3 == */mcp/current.zip ]]; then
   printf '%s' "${{STUB_CURRENT_MCP:-}}"
   exit 0
+fi
+if [[ ${{STUB_FAIL_MCP_MOVE:-0}} == 1 && $2 == *"/mcp/"* && $2 == *"mv -T"* ]]; then
+  echo "stub ssh mcp move failed" >&2
+  exit 1
 fi
 if [[ $2 == *"test -f"*feed.json* ]]; then
   exit 44
@@ -571,13 +692,26 @@ esac
         self.assertEqual(r.returncode, 0, r.stderr)
         return d
 
-    def run_publish(self, release_dir, *, health_url, timeout="2", current_mcp="", extra_args=()):
+    def run_publish(
+        self,
+        release_dir,
+        *,
+        health_url,
+        timeout="2",
+        current_mcp="",
+        extra_args=(),
+        stdin_text=None,
+        fail_mcp_move=False,
+        fail_roadmap=False,
+    ):
         if self.cmd_log.exists():
             self.cmd_log.unlink()
         env = dict(self.base_env)
         env["PATH"] = f"{self.stub_bin}:{os.environ['PATH']}"
         env["STUB_RELEASE_DIR"] = str(release_dir)
         env["STUB_CURRENT_MCP"] = current_mcp
+        env["STUB_FAIL_MCP_MOVE"] = "1" if fail_mcp_move else "0"
+        env["STUB_FAIL_ROADMAP"] = "1" if fail_roadmap else "0"
         env["KILN_MCP_HEALTH_URL"] = health_url
         env["KILN_MCP_HEALTH_TIMEOUT"] = str(timeout)
         env["KILN_SITE_DIR"] = str(self.tmp / "site")
@@ -585,6 +719,7 @@ esac
             ["bash", str(self.repo / "tools/release/publish.sh"), str(release_dir), "--host", "example-host", *extra_args],
             cwd=self.repo,
             env=env,
+            input=stdin_text,
             capture_output=True,
             text=True,
             timeout=30,
@@ -714,6 +849,7 @@ esac
         self.assertLess(elapsed, 4.0)
         self.assertIn("WARNING: HOSTED MCP HEALTH CHECK FAILED", r.stderr)
         self.assertIn("timed out", r.stderr)
+        self.assertIn(f"Inspect {srv_slow.url}; if the hosted MCP program is behind 0.2.0-dev.33.5", r.stderr)
         self.assertIn(f"tools/mcp-host/deploy.sh {d335} --host example-host", r.stderr)
 
         # Malformed JSON
@@ -721,12 +857,118 @@ esac
         r2 = self.run_publish(d335, health_url=srv_bad.url, extra_args=("--yes",))
         self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
         self.assertIn("WARNING: HOSTED MCP HEALTH RESPONSE MALFORMED", r2.stderr)
+        self.assertIn(f"Inspect {srv_bad.url}; if the hosted MCP program is behind 0.2.0-dev.33.5", r2.stderr)
         self.assertIn("== Hosted MCP server version check", r2.stderr)
 
-        # Invalid timeout config still warns without breaking player release
-        r3 = self.run_publish(d335, health_url=srv_bad.url, timeout="not-a-number", extra_args=("--yes",))
+        # Invalid timeout config (including leading-dash value and dry-run) warns cleanly without breaking player release
+        for bad_timeout in ("not-a-number", "-inf"):
+            for flags in (("--yes",), ("--dry-run",)):
+                with self.subTest(timeout=bad_timeout, flags=flags):
+                    r3 = self.run_publish(d335, health_url=srv_bad.url, timeout=bad_timeout, extra_args=flags)
+                    self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+                    self.assertIn("WARNING: HOSTED MCP HEALTH CHECK FAILED", r3.stderr)
+                    self.assertIn("The player release itself is unaffected.", r3.stderr)
+                    self.assertIn("timeout must be a positive number", r3.stderr)
+
+        # Unsupported URL warns in dry-run too without failing publish.sh
+        r4 = self.run_publish(d335, health_url="file:///etc/passwd", extra_args=("--dry-run",))
+        self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+        self.assertIn("WARNING: HOSTED MCP HEALTH CHECK FAILED", r4.stderr)
+        self.assertIn("unsupported health URL", r4.stderr)
+
+    def test_resumed_publication_runs_health_check_once(self):
+        d335 = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)
+
+        # Interactive resume: frostdev.io already done (n), GitHub now published (y) -> still checks MCP health
+        srv_old = self.start_server(static_responder(health_json("0.2.0-dev.31.31", "0.2.0-dev.33.5")))
+        r = self.run_publish(d335, health_url=srv_old.url, stdin_text="n\ny\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(srv_old.requests, [("GET", "/kiln/mcp/health")])
+        self.assertIn("WARNING: HOSTED MCP PROGRAM IS OLDER THAN DATA BUNDLE", r.stderr)
+        self.assertIn(f"tools/mcp-host/deploy.sh {d335} --host example-host", r.stderr)
+
+        srv_ok = self.start_server(static_responder(health_json("0.2.0-dev.33.5", "0.2.0-dev.33.5")))
+        r_ok = self.run_publish(d335, health_url=srv_ok.url, stdin_text="n\ny\n")
+        self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+        self.assertEqual(srv_ok.requests, [("GET", "/kiln/mcp/health")])
+        self.assertIn("hosted MCP health OK", r_ok.stdout)
+        self.assertNotIn("HOSTED MCP", r_ok.stderr)
+
+        # Resumed launcher-only 33.6 hotfix retaining 33.5 program and data
+        d336 = self.make_release_dir("0.2.0-dev.33.6", with_sdk=False)
+        srv_336_ok = self.start_server(static_responder(health_json("0.2.0-dev.33.5", "0.2.0-dev.33.5")))
+        r_336_ok = self.run_publish(d336, health_url=srv_336_ok.url, stdin_text="n\ny\n")
+        self.assertEqual(r_336_ok.returncode, 0, r_336_ok.stdout + r_336_ok.stderr)
+        self.assertEqual(srv_336_ok.requests, [("GET", "/kiln/mcp/health")])
+        self.assertNotIn("HOSTED MCP", r_336_ok.stderr)
+
+        srv_336_old = self.start_server(static_responder(health_json("0.2.0-dev.31.31", "0.2.0-dev.33.5")))
+        r_336_old = self.run_publish(d336, health_url=srv_336_old.url, stdin_text="n\ny\n")
+        self.assertEqual(r_336_old.returncode, 0, r_336_old.stdout + r_336_old.stderr)
+        self.assertIn(f"tools/mcp-host/deploy.sh {d335} --host example-host", r_336_old.stderr)
+        self.assertNotIn(str(d336), r_336_old.stderr)
+
+        # Declining both frostdev.io and GitHub makes no MCP health request
+        srv_none = self.start_server(static_responder(health_json("0.2.0-dev.31.31", "0.2.0-dev.33.5")))
+        r_none = self.run_publish(d335, health_url=srv_none.url, stdin_text="n\nn\n")
+        self.assertEqual(r_none.returncode, 0, r_none.stdout + r_none.stderr)
+        self.assertEqual(srv_none.requests, [])
+        self.assertNotIn("HOSTED MCP", r_none.stderr)
+
+        # Idempotent full rerun when current.zip already points to 33.5 checks once and passes/warns accurately
+        srv_rerun = self.start_server(static_responder(health_json("0.2.0-dev.33.5", "0.2.0-dev.33.5")))
+        r_rerun = self.run_publish(d335, health_url=srv_rerun.url, current_mcp="kiln-mcp-data-0.2.0-dev.33.5.zip", extra_args=("--yes",))
+        self.assertEqual(r_rerun.returncode, 0, r_rerun.stdout + r_rerun.stderr)
+        self.assertEqual(srv_rerun.requests, [("GET", "/kiln/mcp/health")])
+        self.assertIn("hosted MCP health OK", r_rerun.stdout)
+        self.assertNotIn("HOSTED MCP", r_rerun.stderr)
+
+    def test_optional_mcp_move_and_roadmap_failures_keep_release_exit_zero(self):
+        d335 = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)
+
+        # If latest_mcp ssh move fails, check_mcp_health still compares active live versions truthfully
+        srv_same = self.start_server(static_responder(health_json("0.2.0-dev.33.4", "0.2.0-dev.33.4")))
+        r = self.run_publish(
+            d335,
+            health_url=srv_same.url,
+            current_mcp="kiln-mcp-data-0.2.0-dev.33.4.zip",
+            extra_args=("--yes",),
+            fail_mcp_move=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("WARNING: the hosted MCP server's data was not moved to 0.2.0-dev.33.5", r.stderr)
+        self.assertIn("program 0.2.0-dev.33.4 matches active data bundle 0.2.0-dev.33.4", r.stdout)
+        self.assertNotIn("HOSTED MCP PROGRAM IS OLDER", r.stderr)
+
+        # Even if latest_mcp move AND roadmap fail, a stale live MCP program is still warned and release exits 0
+        srv_stale = self.start_server(static_responder(health_json("0.2.0-dev.31.31", "0.2.0-dev.33.4")))
+        r2 = self.run_publish(
+            d335,
+            health_url=srv_stale.url,
+            current_mcp="kiln-mcp-data-0.2.0-dev.33.4.zip",
+            extra_args=("--yes",),
+            fail_mcp_move=True,
+            fail_roadmap=True,
+        )
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("WARNING: HOSTED MCP PROGRAM IS OLDER THAN DATA BUNDLE", r2.stderr)
+        self.assertIn("== Hosted MCP server version check", r2.stderr)
+        self.assertIn("WARNING: ROADMAP NOT UPDATED", r2.stderr)
+        self.assertIn("tools/mcp-host/deploy.sh ~/Kiln-release/kiln-0.2.0-dev.33.4 --host example-host", r2.stderr)
+
+        # readlink output with CR/whitespace when an older hotfix keeps a newer bundle
+        d3240 = self.make_release_dir("0.2.0-dev.32.40", with_sdk=True)
+        srv_335_old = self.start_server(static_responder(health_json("0.2.0-dev.31.31", "0.2.0-dev.33.5")))
+        r3 = self.run_publish(
+            d3240,
+            health_url=srv_335_old.url,
+            current_mcp=" kiln-mcp-data-0.2.0-dev.33.5.zip\r\n",
+            extra_args=("--yes",),
+        )
         self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
-        self.assertIn("timeout must be a positive number", r3.stderr)
+        self.assertIn("the hosted MCP server keeps the newer 0.2.0-dev.33.5", r3.stdout)
+        self.assertIn(f"tools/mcp-host/deploy.sh {d335} --host example-host", r3.stderr)
+        self.assertNotIn(str(d3240), r3.stderr)
 
 
 if __name__ == "__main__":
