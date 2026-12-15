@@ -5,7 +5,10 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include "services/kiln_gate_functions.h"
+
+namespace kiln::hooks::timing { struct Counter; }
 
 namespace kiln::gate {
 class CommunitySite {
@@ -54,8 +57,12 @@ public:
         Override replace = nullptr;
     };
 
-    CommunitySite(void* context, Action original, Fault fault);
-    CommunitySite(void* context, Function original, Fault fault, uint32_t modes);
+    // Optional host accounting, resolved at registration from v1's owner and target
+    // labels. The host keeps each returned counter alive until the site has drained.
+    // This isolated fixture records steady-clock nanoseconds in its own counters.
+    using Account = hooks::timing::Counter* (*)(void*, std::string_view, std::string_view) noexcept;
+    CommunitySite(void* context, Action original, Fault fault, Account account = nullptr);
+    CommunitySite(void* context, Function original, Fault fault, uint32_t modes, Account account = nullptr);
     ~CommunitySite();
     CommunitySite(const CommunitySite&) = delete;
     CommunitySite& operator=(const CommunitySite&) = delete;

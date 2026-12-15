@@ -2,6 +2,7 @@
 // Synthetic action and owner numbers. The transport reuses the existing v1 dispatch engine.
 // A committed view must outlive every admitted callback even when the last alias disappears.
 #include "services/community_site.h"
+#include "services/hooks_timing.h"
 
 #include <array>
 #include <atomic>
@@ -42,7 +43,21 @@ struct Mock {
         m.also_disabled += others;
         ++m.faults;
     }
-    CommunitySite site{this, action, fault};
+    struct Accounts {
+        kiln::hooks::timing::Counter bad, peer;
+        unsigned lookups = 0;
+        static kiln::hooks::timing::Counter* find(void* ctx, std::string_view owner, std::string_view label) noexcept {
+            auto& totals = *static_cast<Mock*>(ctx)->accounts;
+            ++totals.lookups;
+            expect(label == "fixture.observation", "the timer belongs to the physical observation");
+            if (owner == "owner:44") return &totals.bad;
+            if (owner == "owner:45") return &totals.peer;
+            std::abort();
+        }
+    };
+    Accounts* accounts;
+    CommunitySite site;
+    explicit Mock(Accounts* a = nullptr) : accounts(a), site(this, action, fault, a ? Accounts::find : nullptr) {}
 };
 
 struct Observer {
@@ -138,9 +153,10 @@ void paused_admission(bool fallback) {
     expect(replacement.closed == 1, "fresh owner drain");
 }
 
-void fault_and_unwind(bool throws, bool pinned) {
+void fault_and_unwind(bool throws, bool pinned, bool timed) {
     Observer bad, sibling, peer;
-    Mock m;
+    Mock::Accounts totals;
+    Mock m(timed ? &totals : nullptr);
     bad.fail = !throws;
     bad.throws = throws;
     bad.stage(m, 44, 100);
@@ -160,6 +176,12 @@ void fault_and_unwind(bool throws, bool pinned) {
     peer.self_retire = true;
     m.site.dispatch(10);
     expect(peer.hits == 3 && peer.closed == 1 && bad.closed == 1 && sibling.closed == 1, "retirement after reentrant removal");
+    expect(totals.lookups == (timed ? 3u : 0u), "no name lookup at dispatch");
+    if (timed) {
+        const auto bad_time = totals.bad.read(), peer_time = totals.peer.read();
+        expect(bad_time.calls == 1 && bad_time.ticks > 0, "time the fault and skip its disabled sibling");
+        expect(peer_time.calls == 3 && peer_time.ticks > 0, "attribute surviving calls after retirement");
+    }
 }
 
 void cross_site_ownership() {
@@ -210,7 +232,8 @@ void community_actions();
 int main() {
     for (bool flag : {false, true}) { alias_lifetime(flag); paused_admission(flag); }
     for (bool throws : {false, true})
-        for (bool pinned : {false, true}) fault_and_unwind(throws, pinned);
+        for (bool pinned : {false, true})
+            for (bool timed : {false, true}) fault_and_unwind(throws, pinned, timed);
     cross_site_ownership();
     stress();
     community_actions();

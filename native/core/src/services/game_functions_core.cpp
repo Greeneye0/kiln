@@ -3,10 +3,12 @@
 // Portable C++20 core multiplexer for kiln.gate.functions v1 (game_functions_core.h).
 #include "game_functions_core.h"
 #include "community_site.h"
+#include "hooks_timing.h"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -3878,6 +3880,7 @@ struct CommunitySite::State {
     Action action = nullptr;
     Function function = nullptr;
     Fault fault;
+    Account account;
     GameFunctionsCore core;
     std::mutex writer;
     std::vector<std::shared_ptr<Caller>> callers;
@@ -3992,31 +3995,59 @@ struct CommunitySite::State {
         const auto& handler = link.handler;
         if (handler.disabled) handler.disabled(handler.lease.context);
     }
+    static KilnResult forward(void* ctx, KilnCallFrame* frame) {
+        auto& s = *static_cast<State*>(ctx);
+        if (s.function)
+            frame->rax = s.function(s.context, {static_cast<uint32_t>(frame->gpr[0]), static_cast<uint32_t>(frame->gpr[1])});
+        else if (s.action) s.action(s.context, static_cast<uint32_t>(frame->gpr[0]));
+        return KILN_OK;
+    }
+    static bool guarded(void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
+        // Consume the reverse callback's checked result without converting
+        // a reported managed fault into a C++ exception.
+        try {
+            if (fn == observe) return notify(static_cast<uint32_t>(call->frame->gpr[0]), user);
+            fn(call, user);
+            return true;
+        } catch (...) { return false; }
+    }
+    static bool guarded_tap(void*, KilnGameTapFn fn, KilnRegisters* sample, uintptr_t caller, void* user) {
+        try { fn(sample, caller, user); return true; }
+        catch (...) { return false; }
+    }
+    struct Clock {
+        static uint64_t now() noexcept {
+            using namespace std::chrono;
+            return static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
+        }
+    };
     GameFunctionsEnv environment() {
         GameFunctionsEnv env{};
         env.ctx = this;
         env.owner_access = [](void*, KilnOwner owner) { return OwnerAccess{owner != 0, true}; };
-        env.call_original_frame = [](void* ctx, KilnCallFrame* frame) -> KilnResult {
-            auto& s = *static_cast<State*>(ctx);
-            if (s.function)
-                frame->rax = s.function(s.context, {static_cast<uint32_t>(frame->gpr[0]), static_cast<uint32_t>(frame->gpr[1])});
-            else if (s.action) s.action(s.context, static_cast<uint32_t>(frame->gpr[0]));
-            return KILN_OK;
-        };
-        env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
-            // The reverse observation callback already returns checked status.
-            // Consume it inside the guard, without a second indirect call or
-            // converting a reported managed fault into a C++ exception.
-            try {
-                if (fn == observe) return notify(static_cast<uint32_t>(call->frame->gpr[0]), user);
-                fn(call, user);
-                return true;
-            } catch (...) { return false; }
-        };
-        env.guarded_invoke_tap = [](void*, KilnGameTapFn fn, KilnRegisters* sample, uintptr_t caller, void* user) {
-            try { fn(sample, caller, user); return true; }
-            catch (...) { return false; }
-        };
+        env.call_original_frame = forward;
+        env.guarded_invoke_sub = guarded;
+        env.guarded_invoke_tap = guarded_tap;
+        if (account) {
+            env.subscriber_account = [](void* ctx, KilnHandle, std::string_view owner, std::string_view label) -> void* {
+                auto& s = *static_cast<State*>(ctx);
+                return s.account(s.context, owner, label);
+            };
+            env.timed_invoke_sub = [](void* ctx, void* counter, KilnGameFuncFn fn, KilnGameFuncCall* call,
+                                      void* user, volatile const bool* in_original) {
+                hooks::timing::Scope<Clock> timer(static_cast<hooks::timing::Counter*>(counter));
+                return guarded(ctx, fn, call, user, in_original);
+            };
+            env.timed_invoke_tap = [](void* ctx, void* counter, KilnGameTapFn fn, KilnRegisters* sample,
+                                      uintptr_t caller, void* user) {
+                hooks::timing::Scope<Clock> timer(static_cast<hooks::timing::Counter*>(counter));
+                return guarded_tap(ctx, fn, sample, caller, user);
+            };
+            env.call_original_frame = [](void* ctx, KilnCallFrame* frame) {
+                hooks::timing::Pause<Clock> pause; // exclude the original from an override's own time
+                return forward(ctx, frame);
+            };
+        }
         env.report_fault = [](void* ctx, const GameFunctionFault& detail) {
             auto& s = *static_cast<State*>(ctx);
             {
@@ -4028,19 +4059,20 @@ struct CommunitySite::State {
         };
         return env;
     }
-    State(void* ctx, Action original, Fault report)
-        : descriptor(observation), context(ctx), action(original), fault(report), core(environment(), &descriptor, 1) {}
-    State(void* ctx, Function original, Fault report, uint32_t modes)
+    State(void* ctx, Action original, Fault report, Account lookup)
+        : descriptor(observation), context(ctx), action(original), fault(report), account(lookup),
+          core(environment(), &descriptor, 1) {}
+    State(void* ctx, Function original, Fault report, uint32_t modes, Account lookup)
         : descriptor(direct(original, modes)), editable((modes & edit_arguments) != 0), context(ctx), function(original),
-          fault(report), core(environment(), &descriptor, 1) {}
+          fault(report), account(lookup), core(environment(), &descriptor, 1) {}
 };
 
-CommunitySite::CommunitySite(void* context, Action original, Fault fault)
-    : state_(std::make_unique<State>(context, original, fault)) {
+CommunitySite::CommunitySite(void* context, Action original, Fault fault, Account account)
+    : state_(std::make_unique<State>(context, original, fault, account)) {
     publish(); // permanent inert forwarding view
 }
-CommunitySite::CommunitySite(void* context, Function original, Fault fault, uint32_t modes)
-    : state_(std::make_unique<State>(context, original, fault, modes)) {
+CommunitySite::CommunitySite(void* context, Function original, Fault fault, uint32_t modes, Account account)
+    : state_(std::make_unique<State>(context, original, fault, modes, account)) {
     publish();
 }
 CommunitySite::~CommunitySite() = default;

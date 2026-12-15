@@ -2,6 +2,7 @@
 // Controlled action fixtures only. The private loader issues a separate checked
 // permission for each binding, even when both aliases refer to the same action.
 #include "services/community_site.h"
+#include "services/hooks_timing.h"
 #include <array>
 #include <atomic>
 #include <cstdio>
@@ -55,6 +56,21 @@ struct Block {
 };
 
 struct Host {
+    struct Accounts {
+        kiln::hooks::timing::Counter normal, caller, broken, tap;
+        unsigned lookups = 0;
+        static kiln::hooks::timing::Counter* find(void* ctx, std::string_view owner, std::string_view label) noexcept {
+            auto& a = *static_cast<Host*>(ctx)->accounts;
+            ++a.lookups;
+            if (label == "fixture.action#amount" && owner == "owner:6") return &a.tap;
+            expect(label == "fixture.action", "use the existing function account label");
+            if (owner == "owner:6") return &a.normal;
+            if (owner == "owner:4") return &a.caller;
+            if (owner == "owner:7") return &a.broken;
+            std::abort();
+        }
+    };
+    Accounts* accounts;
     unsigned original{}, notifications{}, faults{};
     Block* block = nullptr;
     bool unwind = false;
@@ -69,8 +85,8 @@ struct Host {
         return args.item + args.amount;
     }
     static void fault(void* ctx, KilnOwner, unsigned) { ++static_cast<Host*>(ctx)->faults; }
-    explicit Host(uint32_t modes = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE)
-        : site(this, action, fault, modes) {}
+    explicit Host(uint32_t modes = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, Accounts* totals = nullptr)
+        : accounts(totals), site(this, action, fault, modes, totals ? Accounts::find : nullptr) {}
     Site site;
 };
 
@@ -491,6 +507,32 @@ struct TapProbe {
     }
 };
 
+void owner_timing(bool fallback) {
+    unsigned serial = 0;
+    Host::Accounts totals;
+    Phase before{Phase::Pass, 0, &serial}, after{Phase::After, 0, &serial}, broken{Phase::Throw, 0, &serial};
+    Right caller;
+    TapProbe tap;
+    Host host(editing | KILN_GF_MODE_OVERRIDE | Site::observe_amount, &totals);
+    auto& site = host.site;
+    Replacement replacement{Replacement::Use, host, 4};
+    caller.stage(site, 1);
+    expect(before.attach(site, 6, 10) && after.attach(site, 6, 0) && broken.attach(site, 7, 5) &&
+           tap.stage(site, 6, 0) && replacement.stage(-1), "stage with optional timing");
+    site.publish();
+    expect(totals.lookups == 5 && !totals.normal.read().calls, "resolve at setup, count only dispatch");
+    for (unsigned i = 0; i < 2; ++i) {
+        auto result = site.call(1, caller.token, {12, 7}, fallback);
+        expect(result.status == Code::Ok && result.value == 24 && host.original == i + 1, "timed original called once");
+        expect(site.sample({12, 7}, fallback).value == 7, "timed read-only tap");
+    }
+    expect(totals.normal.read().calls == 4 && totals.normal.read().ticks, "same target and owner share one account");
+    expect(totals.broken.read().calls == 1 && host.faults == 1 && broken.disabled, "attribute handler throw once");
+    expect(totals.caller.read().calls == 2 && totals.caller.read().ticks, "time the overriding owner");
+    expect(totals.tap.read().calls == 2 && totals.tap.read().ticks && tap.hits == 2, "separate tap and entry accounts");
+    expect(totals.lookups == 5, "no timing name lookups during dispatch");
+}
+
 void tap_rollback() {
     TapProbe seen, bad, good, sibling, denied;
     Right faulted;
@@ -565,6 +607,7 @@ void community_actions() {
     for (bool fail : {true, false}) original_unwind(fail);
     pair_cancellation();
     tap_rollback();
+    for (bool fallback : {true, false}) owner_timing(fallback);
     for (bool fallback : {true, false}) tap_replace(fallback);
     for (bool flag : {true, false}) {
         pair_fault(flag);
