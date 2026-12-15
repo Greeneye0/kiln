@@ -440,6 +440,55 @@ public sealed class DetailTests
         return ModDetail.For(row, facts.About(m), new ModDetailFacts("client", s, entries ?? [], settings, switchOn, raw));
     }
 
+    /// <summary>"Copy path" puts the mod's whole place on the clipboard (a folder; the file of a mod that is one DLL),
+    /// says "Copied" for a moment for that mod only, "Could not copy" when the clipboard refused, and nothing when no
+    /// place is known.</summary>
+    [Fact]
+    public void CopyPathPutsTheWholePathOnTheClipboard()
+    {
+        var folder = @"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\kiln\mods\a-mod-with-a-long-folder-name-that-wraps";
+        var m = Fixture.Mod("kiln", "flame-altars", "Flame Altars", folder: folder);
+        var dll = Fixture.Mod("xhl", "orchard", "Orchard", folder: @"C:\game\xhl\mods\Orchard.dll");
+        var none = Fixture.Mod("kiln", "nowhere", "Nowhere");
+        var lib = new ModsLibrary();
+        lib.Update(Fixture.Snap(m, dll, none), new FakeFacts());
+        ModsRow row = lib.Rows.First(r => r.Mod.Id == m.Id), dllRow = lib.Rows.First(r => r.Mod.Id == dll.Id), noneRow = lib.Rows.First(r => r.Mod.Id == none.Id);
+        var copied = new List<string>();
+        var ok = true;
+        long now = 10_000;
+        var page = new PageMods { CopyText = t => { copied.Add(t); return ok; }, NowMs = () => now };
+
+        Assert.Equal(folder, For(m).Path);
+        Assert.False(page.CopiedLately(row));
+        Assert.True(page.CopyPath(row, For(m)));
+        Assert.Equal([folder], copied);
+        Assert.True(page.CopiedLately(row));
+        Assert.False(page.CopiedLately(dllRow));  // the other mod's line still offers the copy
+        now += PageMods.CopiedMs;
+        Assert.False(page.CopiedLately(row));
+
+        Assert.True(page.CopyPath(dllRow, For(dll)));  // one DLL: the file's name with it
+        Assert.EndsWith("Orchard.dll", copied[^1]);
+
+        Assert.Null(For(none).Path);
+        Assert.False(page.CopyPath(noneRow, For(none)));
+        Assert.Equal(2, copied.Count);
+
+        ok = false;  // the clipboard refused: the line says so for a moment, and never "Copied"
+        now += 60_000;
+        Assert.False(page.CopyFailedLately(row));
+        Assert.False(page.CopyPath(row, For(m)));
+        Assert.False(page.CopiedLately(row));
+        Assert.True(page.CopyFailedLately(row));
+        Assert.False(page.CopyFailedLately(dllRow));
+        now += PageMods.CopiedMs;
+        Assert.False(page.CopyFailedLately(row));
+        ok = true;  // and a copy that works after it says "Copied" again
+        Assert.True(page.CopyPath(row, For(m)));
+        Assert.True(page.CopiedLately(row));
+        Assert.False(page.CopyFailedLately(row));
+    }
+
     [Fact]
     public void AKilnModWithItsAuthorDescriptionAndLoadOrder()
     {
