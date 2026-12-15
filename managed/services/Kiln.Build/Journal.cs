@@ -218,6 +218,22 @@ internal static class Journal
         Entries.Add(e); Trim(e.Owner);
         return e.Id;
     }
+    // A synchronous site transaction reserves before its first mutation. Nothing can re-enter
+    // managed mod code between this check and commit. Account for every other owner's newest
+    // entry, which TrimServer cannot evict, including those on the redo stack.
+    internal static bool CanRetainSite(string owner, long cells)
+    {
+        var depth = Depth(owner);
+        if (depth.Entries == 0 || cells > depth.Cells) return false;
+        var available = Build.JobSettings.HistoryCells;
+        foreach (var group in Entries.Concat(Redos).Where(e => e.Owner != owner).GroupBy(e => e.Owner))
+        {
+            available -= group.MaxBy(e => e.Id)!.CellCount;
+            if (available < cells) return false;
+        }
+        return available >= cells;
+    }
+
     public static void Configure(string owner, BuildHistoryDepth depth)
     {
         if (depth.Entries < 0 || depth.Cells < 0) throw new ArgumentOutOfRangeException(nameof(depth));

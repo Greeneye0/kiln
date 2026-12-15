@@ -69,7 +69,7 @@ internal sealed class BuildWaterWorld : IWaterWorld
         }
         return "";
     }
-    private static unsafe IReadOnlyList<PlayerBase>? ReadBases()
+    internal static unsafe IReadOnlyList<PlayerBase>? ReadBases()
     {
         // Unlike the shipped Build.Bases convenience view, do not truncate at 64 or mistake an unavailable read for no bases.
         var t = BuildNative.T;

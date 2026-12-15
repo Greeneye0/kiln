@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: MIT
+// Site placement runs synchronously on the server tick. The preview carries observations, never a grant.
+namespace Kiln;
+
+public static partial class Build
+{
+    // Like OfflineOverlap, used only by the managed harness, which has no kiln.gameplay zone table.
+    internal static Func<EntityId, WorldPosition, double, GameplayActions, bool>? OfflineSiteDenial;
+
+    /// <summary>Preview an anchored site against the current server world. No loading wait, writes or journal
+    /// entry. Check conflicts and present the plan's Id before confirming this same plan with ApplySite.</summary>
+    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build")]
+    public static SchematicSitePlan PlanSite(Schematic schematic, CellPos target, SchematicSiteOptions options)
+    {
+        Ensure("Build.PlanSite");
+        ArgumentNullException.ThrowIfNull(schematic);
+        ArgumentNullException.ThrowIfNull(options);
+        var session = Lifecycle.ServerSession;
+        var grid = G;
+        var height = SiteHeight(grid);
+        // Cache small reads, including off-box probes. Never read to the configured maximum depth
+        // just to size an allocation. A column can stop immediately even with an enormous limit.
+        var blocks = new Dictionary<CellPos, BuildSnapshot?>();
+        Voxel? ReadSite(CellPos p)
+        {
+            var edge = Math.Clamp(grid.BlockEdge, 1, 128);
+            var low = new CellPos(p.X / edge * edge, p.Y / edge * edge, p.Z / edge * edge);
+            if (!blocks.TryGetValue(low, out var snapshot))
+            {
+                var box = new CellBox(low.X, low.Y, low.Z, Math.Min(edge, grid.CellsX - low.X),
+                    Math.Min(edge, height - low.Y), Math.Min(edge, grid.CellsZ - low.Z));
+                blocks[low] = snapshot = TryRead(box, out var cells) ? new BuildSnapshot(box, grid, cells) : null;
+            }
+            return snapshot?.At(p);
+        }
+
+        var plan = SchematicSitePlan.Create(schematic, target, options, grid, height, ReadSite);
+        if (!plan.Ok) return plan;
+        try
+        {
+            var player = PlayerRef.Of(plan.Actor);
+            if (CheckSite(plan, session, player, out _) is { } conflict)
+                plan.Block(conflict.Code, conflict.Reason, conflict.Cell, conflict.Prop);
+            else plan.Binding = (Caller, ModContext.CurrentMod, session, player);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { plan.Block("Unavailable", e.Message); }
+        return plan;
+    }
+
+    // VoxelGrid predates the Y extent. Read the actual server limits, and reject a stale cached grid.
+    private static unsafe int SiteHeight(VoxelGrid grid)
+    {
+        var t = Require("Build.PlanSite");
+        var g = new BuildNative.Grid { Size = (uint)sizeof(BuildNative.Grid) };
+        Check(t->GetGrid(&g), "site grid");
+        return g.CellsMin[0] == 0 && g.CellsMin[1] == 0 && g.CellsMin[2] == 0 &&
+            g.CellsMax[0] == grid.CellsX && g.CellsMax[2] == grid.CellsZ &&
+            g.CellSize == grid.CellSize && g.Origin.ToPosition() == grid.Origin && g.Level == grid.Level
+            ? g.CellsMax[1] : 0;
+    }
+
+    private static BuildOptions SiteOptions(SchematicSitePlan plan, bool dry = false) => new()
+    {
+        Actor = plan.Actor, Label = "schematic site",
+        Flags = BuildFlags.RespectZones | (plan.InBases ? BuildFlags.InBases : 0) | (dry ? BuildFlags.DryRun : 0),
+    };
+
+    // A single masked write. Before/After outside the mask are identical, so undo never claims a hole.
+    private sealed class SiteWrite(SchematicSitePlan plan)
+    {
+        public readonly CellBox Box = plan.WriteBox;
+        public readonly Voxel[] Before = new Voxel[plan.WriteBox.Count];
+        public readonly Voxel[] After = new Voxel[plan.WriteBox.Count];
+        public readonly bool[] Mask = new bool[plan.WriteBox.Count];
+        public int Index(CellPos p) => Box.Index(p.X - Box.X, p.Y - Box.Y, p.Z - Box.Z);
+    }
+
+    private static unsafe SiteConflict? CheckSite(SchematicSitePlan plan, long session, PlayerRef player, out SiteWrite? write)
+    {
+        write = null;
+        if (!Lifecycle.IsServerRunning || session != Lifecycle.ServerSession)
+            return new("Session", "The original server world is no longer running.");
+        if (!plan.Actor.IsNone && (!plan.Actor.IsPlayer || player.Entity.Id != plan.Actor ||
+            !player.IsSamePerson(PlayerRef.Of(plan.Actor))))
+            return new("Actor", "The original player is no longer present.");
+
+        // The final mod callback runs before *all* the live checks. A handler can edit the destination,
+        // revoke permission, disable history or close the world while the preview is on screen.
+        if (plan.Authorize?.Invoke(plan) is { } reason)
+            return new("Denied", string.IsNullOrWhiteSpace(reason) ? "Server policy denied the site." : reason);
+        if (!Lifecycle.IsServerRunning || session != Lifecycle.ServerSession || G != plan.Grid || SiteHeight(G) != plan.CellsY)
+            return new("Session", "The server world or voxel grid changed.");
+        if (!plan.Actor.IsNone && PlayerRef.Of(plan.Actor) != player)
+            return new("Actor", "The player changed after preview.");
+
+        var area = plan.Footprint;
+        var min = CornerOf(area.Min); var max = CornerOf(area.End);
+        var zones = CheckPlacementZones(min, max, min, max);
+        if (zones != PlacementZones.None) return new("Protected", $"Placement zone refused the footprint ({zones}).", area.Min);
+        if (!plan.InBases)
+        {
+            var bases = BuildWaterWorld.ReadBases();
+            if (bases is null) return new("Protected", "Player-base coverage is unavailable.");
+            foreach (var b in bases)
+                if (max.X >= b.Center.X - b.Half.X && min.X <= b.Center.X + b.Half.X &&
+                    max.Y >= b.Center.Y - b.Half.Y && min.Y <= b.Center.Y + b.Half.Y &&
+                    max.Z >= b.Center.Z - b.Half.Z && min.Z <= b.Center.Z + b.Half.Z)
+                    return new("Protected", $"The site touches base {b.Altar}.", CellOf(b.Center));
+        }
+        if (DeniedAt(area, plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor) is { } denied)
+            return new("Protected", $"Protected site at {denied}.", denied);
+
+        if (!TryRead(area, out var current)) return new("Unloaded", "The full site is not loaded.", area.Min);
+        Voxel At(CellPos p) => current[area.Index(p.X - area.X, p.Y - area.Y, p.Z - area.Z)];
+        foreach (var c in plan.Cells)
+            if (c.Before is { } before && At(c.Cell) != before)
+                return new("Changed", $"Destination changed at {c.Cell}.", c.Cell);
+        foreach (var c in plan.Columns)
+            if (At(c.End) != c.Ground) return new("Changed", $"Support changed at {c.End}.", c.End);
+        foreach (var (p, expected) in plan.PropCells)
+            if (At(p) != expected) return new("Changed", $"Furniture clearance changed at {p}.", p);
+
+        // Collider extents catch a chest reaching in from outside the box. A known-empty shape
+        // can still have an origin here. Neither an incomplete read nor unknown geometry proves clearance.
+        var overlap = PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All);
+        foreach (var hit in overlap.Matches)
+            if (Obstruction(plan, hit.Collider!) is { } p)
+                return new("Occupied", $"Prop {hit.Prop.Entity} reaches {p}.", p, hit.Prop.Entity);
+        if (!overlap.Complete) return new("Coverage", $"Prop coverage is incomplete. {overlap.Reason}");
+        foreach (var prop in Props(min, max, PropFilter.All))
+            if (Obstruction(plan, new(prop.Position, prop.Position)) is { } p)
+                return new("Occupied", $"Prop {prop.Entity} occupies {p}.", p, prop.Entity);
+
+        var dry = SiteOptions(plan, dry: true);
+        foreach (var prop in plan.Props)
+        {
+            var (rc, _) = SubmitProp(Require("Build.PlanSite"), prop.Template, null, prop.Position, prop.Rotation, prop.ItemId, dry);
+            if (rc != BuildNative.Ok) return new("Prop", $"Prop {prop.Template} failed preflight ({rc}).", CellOf(prop.Position));
+        }
+        if (plan.Writes.Count != 0)
+        {
+            write = new(plan);
+            foreach (var c in plan.Writes)
+            {
+                var i = write.Index(c.Cell);
+                write.Mask[i] = true;
+                write.Before[i] = c.Before!.Value;
+                write.After[i] = c.After!.Value;
+            }
+            var check = WriteCore(write.Box, write.After, write.Mask, dry, null, write.Before);
+            if (check.Refused) return new(check.Refusal.ToString(), check.Reason!, write.Box.Min);
+            if (check.Refusal != BuildRefusal.DryRun || check.CellsChanged != plan.Writes.Count)
+                return new("Changed", "The writer could not confirm the planned changes.");
+        }
+        if (!plan.Bounds.IsEmpty && !Journal.CanRetainSite(Journal.OwnerOf(dry), plan.WriteBox.Count))
+            return new("History", $"History cannot reserve one entry with {plan.WriteBox.Count} cells.");
+        return null;
+    }
+
+    // Sphere coverage includes small zones missed by the native box's sampling. Split on a possible
+    // hit so that a distant protected cellar outside the box doesn't block the entire site.
+    private static CellPos? DeniedAt(CellBox box, EntityId actor)
+    {
+        var min = CornerOf(box.Min); var max = CornerOf(box.End);
+        var center = new WorldAabb(min, max).Center;
+        var radius = center.DistanceTo(max);
+        bool Denied(GameplayActions action) => OfflineSiteDenial?.Invoke(actor, center, radius, action)
+            ?? Gameplay.IsDeniedInSphere(actor, center, radius, action, out _);
+        if (!Denied(GameplayActions.Build) && !Denied(GameplayActions.Terraform)) return null;
+        if (box.Count == 1) return box.Min;
+        int x = box.SizeX / 2, y = box.SizeY / 2, z = box.SizeZ / 2;
+        if (x >= y && x >= z)
+            return DeniedAt(box with { SizeX = x }, actor) ?? DeniedAt(box with { X = box.X + x, SizeX = box.SizeX - x }, actor);
+        if (y >= z)
+            return DeniedAt(box with { SizeY = y }, actor) ?? DeniedAt(box with { Y = box.Y + y, SizeY = box.SizeY - y }, actor);
+        return DeniedAt(box with { SizeZ = z }, actor) ?? DeniedAt(box with { Z = box.Z + z, SizeZ = box.SizeZ - z }, actor);
+    }
+
+    private static CellPos? Obstruction(SchematicSitePlan plan, WorldAabb bounds)
+    {
+        foreach (var c in plan.Cells)
+            if (c.Before.HasValue && bounds.Intersects(new(CornerOf(c.Cell), CornerOf(c.Cell + new CellPos(1, 1, 1)))))
+                return c.Cell;
+        foreach (var p in plan.Props)
+            if (bounds.Intersects(p.Bounds)) return CellOf(p.Position);
+        return null;
+    }
+
+    /// <summary>Apply the confirmed server preview as one reversible edit. Revalidates after editing
+    /// handlers. On interruption inspect Applied, Props, Unverified and JournalId before retrying.</summary>
+    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build")]
+    public static SchematicSiteResult ApplySite(SchematicSitePlan plan)
+    {
+        Ensure("Build.ApplySite");
+        ArgumentNullException.ThrowIfNull(plan);
+        static SchematicSiteResult Stop(SiteConflict why) => new([], [], 0, why, []);
+        if (!plan.Ok) return Stop(plan.Conflicts[0]);
+        if (plan.Binding is not { } binding || binding.Caller != Caller || binding.Mod != ModContext.CurrentMod ||
+            binding.Session != Lifecycle.ServerSession || !Lifecycle.IsServerRunning)
+            return Stop(new("Session", "Confirm a server plan from this caller and world."));
+        if (plan.Applying) return Stop(new("Busy", "This site is already being applied."));
+        plan.Applying = true;
+        try
+        {
+            var options = SiteOptions(plan);
+            SiteWrite? write;
+            try
+            {
+                if (!Editing(BuildEditKind.Paste, plan.Footprint, options))
+                    return Stop(new("Canceled", "The editing event canceled the site."));
+                if (CheckSite(plan, binding.Session, binding.Player, out write) is { } conflict)
+                    return Stop(conflict);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { return Stop(new("Unavailable", e.Message)); }
+            return CommitSite(plan, options, write);
+        }
+        finally { plan.Applying = false; }
+    }
+
+    private static SchematicSiteResult CommitSite(SchematicSitePlan plan, BuildOptions options, SiteWrite? write)
+    {
+        var applied = new List<SiteCell>(plan.Writes.Count);
+        var observed = new Voxel[plan.WriteBox.Count];
+        IReadOnlyList<SiteCell> unknown = [];
+        BuildResult? result = null;
+        SiteConflict? failure = null;
+        using var tx = BeginTransaction(options);
+        var entry = tx.Entry;
+        entry.Cells.EnsureCapacity(1);
+        entry.Placed.EnsureCapacity(plan.Props.Count);
+        entry.PlacedState.EnsureCapacity(plan.Props.Count);
+        try
+        {
+            if (write != null)
+            {
+                try { result = WriteCore(write.Box, write.After, write.Mask, tx.Options, null, write.Before); }
+                catch (BuildException e) when (e.Code == BuildNative.Internal)
+                { failure = new("Write", e.Message); }
+
+                if (result is { Refused: true }) failure = new(result.Refusal.ToString(), result.Reason!);
+                else
+                {
+                    // Even on a writer fault recover what actually changed. If tiles disappeared, keep a
+                    // guarded inverse for the attempts and report uncertainty separately from applied cells.
+                    bool read;
+                    try { read = ReadInto(write.Box, observed); }
+                    catch (Exception e) when (e is not OutOfMemoryException) { read = false; }
+                    if (!read)
+                    {
+                        unknown = plan.Writes;
+                        entry.AddCells(write.Box, write.Before, write.After);
+                        failure = new("Unverified", "Write readback unavailable. Undo will compare attempted values.");
+                    }
+                    else
+                    {
+                        foreach (var c in plan.Writes)
+                        {
+                            var i = write.Index(c.Cell);
+                            write.After[i] = observed[i];
+                            if (observed[i] != c.Before) applied.Add(c with { After = observed[i] });
+                            if (observed[i] != c.After) failure ??= new("Write", $"Write stopped at {c.Cell}.", c.Cell);
+                        }
+                        if (applied.Count != 0) entry.AddCells(write.Box, write.Before, write.After);
+                        // Native verification covers the entire aligned block, including neighbours
+                        // outside the requested mask. A successful masked read cannot clear its warning.
+                        if (result is { Verified: false })
+                            failure ??= new("Unverified", "The native writer could not verify the whole commit.");
+                        result = new(applied.Count, result?.BlocksWritten ?? 0, failure == null,
+                            result?.Kept ?? false, write.Box, result?.Milliseconds ?? 0);
+                    }
+                }
+            }
+            if (failure == null)
+                foreach (var prop in plan.Props)
+                {
+                    var id = PlacePropCore(prop.Template, null, prop.Position, prop.Rotation, prop.ItemId, tx.Options, entry);
+                    if (id.IsNone)
+                    {
+                        entry.Placed.Remove(EntityId.None);
+                        failure = new("Prop", $"Could not place {prop.Template}.", CellOf(prop.Position));
+                        break;
+                    }
+                }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { failure = new("Interrupted", e.Message); }
+        var journalId = tx.Commit();
+        var placed = entry.Placed.ToArray();
+        if (Events.HasSubscribers<BuildEditEvent>())
+            Events.Post(new BuildEditEvent(BuildEditKind.Paste, plan.Footprint, plan.Actor, Caller, options.Label,
+                result, Array.AsReadOnly(placed), [], journalId));
+        return new(applied.AsReadOnly(), Array.AsReadOnly(placed), journalId, failure, unknown);
+    }
+}
