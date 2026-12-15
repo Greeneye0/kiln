@@ -1187,6 +1187,32 @@ public sealed class ToolsModelTests
         Assert.Equal($"line {KilnLogTail.MaxRows + 9}", t.Rows[^1].Text);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("new")]
+    public void TruncatingTheLogClearsTheVisibleRowsEvenBeforeANewLineIsComplete(string replacement)
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-tail-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "kiln.log");
+            var tail = new KilnLogTail();
+            File.WriteAllText(path, "[I 10:00:00.000] [kiln] previous\n");
+            tail.Pass(path, Names);
+            Assert.Single(tail.Rows);
+            File.WriteAllText(path, replacement);
+            tail.Pass(path, Names);
+            Assert.Empty(tail.Rows);
+            File.AppendAllText(path, " line\n");
+            tail.Pass(path, Names);
+            Assert.Equal(replacement + " line", Assert.Single(tail.Rows).Text);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
     [Fact]
     public void ATailFarBehindJumpsToTheFilesEndInsteadOfReadingItAll()
     {
