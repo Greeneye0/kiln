@@ -64,8 +64,9 @@ constexpr uintptr_t kReach = 0x7F000000;
 struct Window { uintptr_t lo, hi; };  // hi is exclusive
 inline Window window_around(uintptr_t target, uintptr_t reach, Limits lim) {
     const uintptr_t lo = target > reach + lim.lowest ? target - reach : lim.lowest;
+    const uintptr_t top = lim.highest == ~uintptr_t(0) ? lim.highest : lim.highest + 1;
     const uintptr_t hi = target + reach;
-    return {lo, hi < target || hi > lim.highest + 1 ? lim.highest + 1 : hi};
+    return {lo, hi < target || hi > top ? top : hi};
 }
 
 struct Config {

@@ -360,15 +360,99 @@ static void test_buff_cold_start() {
     }
     // The fixed low arena can reach the nominal preceding rung at 3.5 GiB, yet still
     // come up short of a collection 2.8 GiB below the first high reservation.
-    SimSpace sp;
-    Logs lg;
-    Config cfg;
-    sp.front_hint = 7 * GB;
-    NearMemory nm = make(sp, lg, cfg);
-    nm.boot();
-    const uintptr_t coll = sp.front_hint - 2888 * MB;
-    sp.fill(coll - 2 * GB, coll + 2 * GB, 4 * MB);
-    check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "between the low arena and the first high one");
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        sp.front_hint = 7 * GB;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        const uintptr_t coll = sp.front_hint - 2888 * MB;
+        sp.fill(coll - 2 * GB, coll + 2 * GB, 4 * MB);
+        check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "between the low arena and the first high one");
+    }
+    // Boundary between the low arena and the first high rung: a gap just under 2*reach still
+    // fails an 832 KiB buff mirror because from_arena checks the far end of the chunk.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        sp.take(0x78000000, 0x10000);  // low arena lands at 0x70000000
+        sp.front_hint = 0x16DF80000ull;  // dist(low, start) = 0xFDF80000 < 2*reach (0xFE000000)
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        const uintptr_t coll = 0xEF000000ull;  // 0x7F000000 above low, 0x7EF80000 below start (+832 KB >= reach)
+        sp.fill(coll - 2 * GB, coll + 2 * GB, 4 * MB);
+        check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "boundary gap between low arena and first high rung");
+    }
+    // A missed rung blocked by a 1.4 GiB reservation pushes a single spare to one side;
+    // both sides of the blocker must remain within reach of a boot arena.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        sp.front_hint = high;
+        const uintptr_t rung1 = high + cfg.ladder_stride;
+        sp.take(rung1 - 700 * MB, 1400 * MB);
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        sp.fill(high + cfg.ladder_size, high + 2 * cfg.ladder_stride, 4 * MB);
+        const auto before = sp.queries;
+        const uintptr_t coll_lo = high + 2100 * MB;
+        const uintptr_t coll_hi = high + 2 * cfg.ladder_stride - 2100 * MB;
+        check_alloc(sp, cfg, nm.alloc(coll_lo, 804816), coll_lo, 804816, "missed rung with 1.4 GiB blocker (low side)");
+        check_alloc(sp, cfg, nm.alloc(coll_hi, 804816), coll_hi, 804816, "missed rung with 1.4 GiB blocker (high side)");
+        CHECK(sp.queries == before, "both sides of a 1.4 GiB missed-rung blocker are served from boot arenas");
+    }
+    // A missed rung blocked by a 2.2 GiB reservation (> 2*near_reach) must still be bridged from outside the blocker.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        sp.front_hint = high;
+        const uintptr_t rung1 = high + cfg.ladder_stride;
+        sp.take(rung1 - 1100 * MB, 2200 * MB);
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        sp.fill(high + cfg.ladder_size, high + 2 * cfg.ladder_stride, 4 * MB);
+        const auto before = sp.queries;
+        const uintptr_t coll = high + 2 * cfg.ladder_stride - 2700 * MB;
+        check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "missed rung with 2.2 GiB blocker");
+        CHECK(sp.queries == before, "2.2 GiB missed-rung blocker is bridged at boot");
+    }
+    // Pre-start spare pushed past 2*reach below start by a 1.7 GiB reservation must bridge the remaining gap to start.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        sp.front_hint = high;
+        sp.take(high - 4200 * MB, 1700 * MB);
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        sp.fill(high - 5 * GB, high, 4 * MB);
+        const auto before = sp.queries;
+        const uintptr_t coll = high - 2100 * MB;
+        check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "pre-start gap pushed past 2*reach");
+        CHECK(sp.queries == before, "bridged pre-start gap serves without a runtime scan");
+    }
+    // Fragmented pre-start space whose only free hole is 1.25 MiB (< 2 MiB arena_found, >= 1 MiB) still fits the full buff room.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        sp.front_hint = high;
+        sp.fill(high - 5 * GB, high, 4 * MB);
+        sp.punch(high - 3500 * MB, 1280 * KB);
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        sp.fill(high - 5 * GB, high, 4 * MB);
+        const auto before = sp.queries;
+        const uintptr_t coll = high - 2888 * MB;
+        check_alloc(sp, cfg, nm.alloc(coll + 110 * MB, 2112), coll + 110 * MB, 2112, "1.25 MiB hole early alloc");
+        check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "1.25 MiB hole expanded buff room");
+        check_alloc(sp, cfg, nm.alloc(coll, 101000), coll, 101000, "1.25 MiB hole buff header");
+        CHECK(sp.queries == before, "1.25 MiB pre-start hole reserved at boot");
+    }
 }
 
 // The Wine layout: the low 4 GB nearly full, the data in it; a clone served by kiln.assets above 4 GB.

@@ -2133,14 +2133,15 @@ void report_buff_room(const char* off = nullptr) {
 }
 
 // Report one actionable failure for the whole process. Keep the addresses in diagnostics,
-// separate from the public definition errors. The dedicated server can have no console.
+// separate from the public definition errors. Dedicated servers may have an interactive
+// console, redirected stderr/stdout (service/panel/log), or no console at all.
 void log_no_buff_room() {
     nearmem::Limits limits;
 #ifdef _WIN32
     limits = nearmem::WinSpace{}.limits();
 #endif
     const auto [lo, hi] = nearmem::window_around(BM.coll, nearmem::kReach, limits);
-    char line[320];
+    char line[512];
     std::snprintf(line, sizeof line, "gamedata: %s (no near memory, collection %016llX, window %016llX to %016llX)",
                   BM.why.c_str(), static_cast<unsigned long long>(BM.coll), static_cast<unsigned long long>(lo),
                   static_cast<unsigned long long>(hi));
@@ -2148,10 +2149,25 @@ void log_no_buff_room() {
 #ifdef _WIN32
     if (g_api && g_api->side() == KILN_SIDE_SERVER) {
         const std::string text = std::string("[Kiln] ERROR ") + line + "\r\n";
+        bool wrote = false;
         for (DWORD stream : {STD_ERROR_HANDLE, STD_OUTPUT_HANDLE}) {
             HANDLE h = GetStdHandle(stream);
             DWORD mode = 0, written = 0;
-            if (GetConsoleMode(h, &mode) && WriteConsoleA(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) break;
+            if (GetConsoleMode(h, &mode) && WriteConsoleA(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) {
+                wrote = true;
+                break;
+            }
+        }
+        if (!wrote) {
+            for (DWORD stream : {STD_ERROR_HANDLE, STD_OUTPUT_HANDLE}) {
+                HANDLE h = GetStdHandle(stream);
+                if (!h || h == INVALID_HANDLE_VALUE) continue;
+                const DWORD type = GetFileType(h);
+                DWORD written = 0;
+                if ((type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) &&
+                    WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr))
+                    break;
+            }
         }
     }
 #endif
@@ -3302,10 +3318,14 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
     }
     it->parse_notes = notes;
     it->warnings = notes;
-    const uintptr_t w = active_world();
-    if (w && g_api->on_world_thread(active_kind()) && res_ready()) {
-        register_def(*it, w);
-        if (!g_batch && retry_fields(w)) after_changes();
+    if (section == KILN_GD_BUFFS && BM.no_room) {
+        buff_refuse(*it, KILN_DEFINE_CAPACITY_EXCEEDED, BM.why);
+    } else {
+        const uintptr_t w = active_world();
+        if (w && g_api->on_world_thread(active_kind()) && res_ready()) {
+            register_def(*it, w);
+            if (!g_batch && retry_fields(w)) after_changes();
+        }
     }
     const bool err = it->state == "error";
     r["ok"] = !err;
@@ -3574,8 +3594,8 @@ KilnResult define_buff_result(KilnOwner owner, const std::string& json, uint32_t
         Receipt& r = g_receipts[id];
         r.code = code, r.reason = code ? why : std::string();
         // A repeat can share a receipt with a pre-world request. Keep its file for an
-        // actual restart, but never let that earlier acceptance mask the refusal now.
-        if (BM.no_room && code == KILN_DEFINE_CAPACITY_EXCEEDED) r.accepted = false;
+        // actual restart, but never let that earlier acceptance mask a capacity refusal now.
+        if (code == KILN_DEFINE_CAPACITY_EXCEEDED) r.accepted = false;
     }
     publish_budget();
     std::lock_guard rl(g_rc_mu);

@@ -360,7 +360,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   carries that id, never a record number, so the room changes nothing the game sends or saves. The records are
   reserved in one block next to the game's collection when the first world loads (804,816 bytes for 4,096 clones
   on a build with 278 game buffs, plus a header of about 100 KB once a clone exists). Kiln sets aside address space
-  at startup, including smaller holes near missed reservations and below the first large free region. It commits
+  at startup, including smaller holes (down to 1 MiB) near missed reservations and below the first large free region. It commits
   pages as it uses them. The registries keep reading the game's own collection until there is a clone.
   When the address space next to the collection cannot give that
   block (kiln.log "no memory near the buff collection for 4096 clones … trying the 1024-clone room"), the room is
@@ -373,7 +373,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   `Content.Buffs.Definitions()` shows state `error` and explains the missing room after world load.
   Once that failure is known, both registration timings return `CapacityExceeded` with the reason and zero slots.
   Kiln leaves any previously accepted file for the next start and does not queue new ones for a capacity failure.
-  Look for `no near memory` in kiln.log or the attached dedicated server console for the address window.
+  Look for `no near memory` in kiln.log or the dedicated server console (interactive or redirected) for the address window.
   The same refusal reason is in `clones.buffCopy.why` in the game data status.
 - **Headers** (since 0.2.0-dev.29): the map the game reads is rebuilt and published as a new header when clones are
   added, and an old header is never freed (a game thread may still be reading it). So clones are published in

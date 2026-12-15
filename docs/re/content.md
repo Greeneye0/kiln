@@ -754,10 +754,13 @@ them apart: a neighbourhood that is full, or a scan that gave up (it queried at 
   the server's image (preferred base 0x140000000, 31 MB) is `DYNAMICBASE | HIGH_ENTROPY_VA`, so Windows can load it anywhere and it says nothing of where the data lands.
 - **Gaps on Windows dedicated servers** (#292). On 12 failed starts the closest arena was 2.61–2.84 GiB above
   the buff collection. The scan reached both edges without finding a usable run. After placing the large arenas,
-  Kiln now searches within 1 GiB of any missed rung and one stride below the start if the low and high windows do not overlap.
-  Each search visits at most 4,096 regions per direction and can reserve 2–16 MiB before the game fills the holes.
-  These reservations also commit pages only when a caller needs them. The simulated maps in `near_test.cpp`
-  cover both explanations for the observed distances. The original report omitted absolute addresses and boot logs.
+  Kiln now checks the actual first high arena against the low arena (with a 16 MiB chunk-edge margin) and searches
+  within 1 GiB of any missed rung and below the first high arena when uncovered. Each search visits at most 4,096
+  regions per direction, preferring 2–16 MiB and falling back to 1 MiB when fragmented space holds no 2 MiB run.
+  If a large reservation pushes a spare past the overlap margin or straddles a missed rung wider than 2 GiB, Kiln
+  bridges the remaining flank as well. These reservations also commit pages only when a caller needs them. The
+  simulated maps in `near_test.cpp` cover both explanations for the observed distances as well as multi-gigabyte
+  blockers and 1.25 MiB fragmented holes. The original report omitted absolute addresses and boot logs.
 - **When nothing is in reach** `find` walks the window: both directions, the nearer side first, no limit of 4096 regions (the limit is now 262,144 regions
   a direction, which a 4 GB window of 64 KB regions never reaches), and reserves the first free run that holds the block (an arena of up to 2 MB
   of it, so one walk serves a neighbourhood). A scan that found nothing is remembered per 64 MB for 5 s, so a pack of hundreds of definitions does not walk the
