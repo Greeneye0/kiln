@@ -13,12 +13,16 @@ public sealed class LibraryFrameTests : LibraryHarness
     [InlineData("b")]
     [InlineData("c")]
     [InlineData("posted")]
+    [InlineData("d")]
     public void NestedCallsAndDeferredWorkChargeOnlyTheDirectOwnerAndRestoreTheOuterFrame(string fail)
     {
-        Plan(Package("a", uses: "b:quote"), Package("b", "quote", "c:total"), Package("c", "total"));
+        Plan(Package("a", uses: "b:quote"), Package("b", "quote", "c:total"),
+            Package("c", "total", "d:read"), Package("d", "read"));
         var quote = Key("b:api.quote");
         var total = Key("c:api.total");
-        LibraryBinding<int, int> ab = default, bc = default;
+        var read = Key("d:api.read");
+        LibraryBinding<int, int> ab = default, bc = default, cd = default;
+        LibraryResult<int> deferred = default;
         var seen = new List<string>();
         void Record(ModLibraries api, string where)
         {
@@ -26,18 +30,32 @@ public sealed class LibraryFrameTests : LibraryHarness
             seen.Add($"{where}:{api.Origin}:{api.Caller}:{current?.Info.Id}:{ModAttribution.FlowedMod?.Info.Id}:" +
                 $"{ReferenceEquals(current?.Scheduler.SynchronizationContext, SynchronizationContext.Current)}:{Events.DecidedBy}");
         }
-        Stage("c", api => api.Provide(total, value =>
+        Stage("d", api => api.Provide(read, value =>
         {
-            Record(api, "c");
-            Events.DecidedBy = 88;
-            if (fail == "c") throw new InvalidOperationException("secret");
-            api.Post(api.World, world =>
-            {
-                Record(api, "later");
-                if (fail == "posted") throw new InvalidOperationException("secret");
-            });
-            return LibraryAnswer<int>.Accept(value + 1);
+            Record(api, "d");
+            Events.DecidedBy = 100;
+            if (fail == "d") throw new InvalidOperationException("secret");
+            return LibraryAnswer<int>.Accept(value + 2);
         }));
+        Stage("c", api =>
+        {
+            cd = api.Bind(read);
+            api.Provide(total, value =>
+            {
+                Record(api, "c");
+                Events.DecidedBy = 88;
+                if (fail == "c") throw new InvalidOperationException("secret");
+                api.Post(api.World, world =>
+                {
+                    Record(api, "later");
+                    if (fail == "posted") throw new InvalidOperationException("secret");
+                    Events.DecidedBy = 99;
+                    deferred = cd.TryCall(world, value);
+                    Record(api, "returned");
+                });
+                return LibraryAnswer<int>.Accept(value + 1);
+            });
+        });
         Stage("b", api =>
         {
             bc = api.Bind(total);
@@ -65,15 +83,37 @@ public sealed class LibraryFrameTests : LibraryHarness
                 else if (fail == "c") Assert.Equal(LibraryStatus.Rejected, answer.Status);
                 else Assert.Equal(11, answer.Value);
             });
-            Step("c", _ => { });
+            var b = Assert.Single(Owner("b").Members.Values);
+            var c = Assert.Single(Owner("c").Members.Values);
+            var d = Assert.Single(Owner("d").Members.Values);
+            Assert.True(b.Elapsed > 0 && c.Elapsed > 0 && b.Elapsed >= c.Elapsed);
+            var earlier = (b.Elapsed, c.Elapsed);
+            Assert.Equal(0, d.Elapsed);
+            Step("c", api => Record(api, "fresh"));
+            Assert.Equal(earlier, (b.Elapsed, c.Elapsed));
             Assert.Equal(12UL, Events.DecidedBy);
             Assert.Same(old, SynchronizationContext.Current);
             Assert.Null(ModContext.CurrentMod);
             Assert.Null(ModAttribution.FlowedMod);
             Assert.Equal(["b:a:a:b:b:True:12", "c:a:b:c:c:True:77", "back:a:a:b:b:True:77", "a:a::a:a:True:12"], seen.Take(4));
             if (fail != "c") Assert.Equal("later:a::c:c:True:12", seen[4]);
+            if (fail is "posted" or "c")
+            {
+                Assert.Equal(0, d.Calls);
+                Assert.Equal(0, d.Elapsed);
+            }
+            else
+            {
+                Assert.Equal(["d:a:c:d:d:True:99", "returned:a::c:c:True:99"], seen.Skip(5).Take(2));
+                Assert.Equal(1, d.Calls);
+                Assert.True(d.Elapsed > 0);
+                Assert.Equal("c", d.LastCaller);
+                Assert.Equal(fail == "d" ? LibraryStatus.ProviderFault : LibraryStatus.Success, deferred.Status);
+                if (fail != "d") Assert.Equal(11, deferred.Value);
+            }
+            Assert.Equal("fresh:c::c:c:True:12", seen[^1]);
             if (fail == "none") Assert.Empty(Faults);
-            else Assert.Equal(fail == "b" ? "b" : "c", Assert.Single(Faults).Owner);
+            else Assert.Equal(fail == "posted" ? "c" : fail, Assert.Single(Faults).Owner);
         }
         finally { Events.DecidedBy = 0; }
     }
