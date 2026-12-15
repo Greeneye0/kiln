@@ -17,12 +17,16 @@ internal sealed partial class ModManager
 
     private string ReloadSource(string id, string fallback)
     {
-        var candidates = Discover();
-        // Folder precedence also applies when a folder arrived after the package was loaded.
-        if (candidates.Where(Directory.Exists).Select(ReadCandidate).FirstOrDefault(c => c.Manifest?.Id == id) is { } folder) return folder.Directory;
+        var candidates = EnabledCandidates();
+        // Preserve folder precedence. If there are duplicates, follow the resolved source including
+        // API, side and dependency checks. A rejected earlier copy never shadows the chosen one.
+        var matches = candidates.Where(c => c.Manifest?.Id == id).ToList();
+        if (matches.Count > 1)
+            return ResolveProcess(candidates).Order.FirstOrDefault(c => c.Id == id)?.Directory ?? fallback;
+        if (matches.Count == 1) return matches[0].Directory;
         if (_options.Profile.Folders.FirstOrDefault(f => f.Id == id) is { } profile) return profile.Directory;
         if (File.Exists(fallback) || Directory.Exists(fallback)) return fallback;
-        return candidates.Where(ModPackage.IsPackage).Select(ReadCandidate).FirstOrDefault(c => c.Manifest?.Id == id)?.Directory ?? fallback;
+        return fallback;
     }
 
     private Dictionary<string, ModCandidate> PackageReloadSnapshot(IEnumerable<string> directories, out string? error)

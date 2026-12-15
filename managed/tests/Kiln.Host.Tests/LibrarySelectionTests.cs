@@ -10,6 +10,100 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibrarySelectionTests : ModsFixture
 {
+    [Fact]
+    public void ProcessWideContentCannotHaveDifferentMenuAndHostedOwners()
+    {
+        WriteManifest("a", """{"id":"x","version":"1","apiVersion":"0.2","side":"server"}""");
+        WriteManifest("b", """{"id":"x","version":"2","apiVersion":"0.2","side":"client"}""");
+        WriteManifest("shop", """{"id":"shop","version":"1","apiVersion":"0.2","side":"both","dependencies":{"x":"*"}}""");
+        var safe = WriteManifest("safe", """{"id":"safe","version":"1","apiVersion":"0.2","side":"both"}""");
+        var host = new FakeHost();
+        using var manager = NewManager(host, new ModManagerOptions { Side = ManifestSide.Client, HostedServerMods = true });
+        manager.PreparePackageFiles();
+        var roles = manager.ResolveBootRoles(manager.BootCandidates(), out var reasons);
+        Assert.Equal(safe, Assert.Single(roles).Key);
+        Assert.Contains(reasons.Values, r => r.Contains("different sources"));
+        Assert.Equal(safe, Assert.Single(manager.RegistryCandidates()).Directory);
+        manager.LoadAll();
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Empty(manager.StartHosting());
+            Assert.Equal("safe", Assert.Single(manager.Mods).Id);
+            manager.StopHosting("end");
+        }
+        Assert.True(host.Has("different sources"), host.Dump());
+    }
+
+    [Fact]
+    public void ReloadDoesNotRejoinTheRejectedFolderById()
+    {
+        WriteManifest("a", """{"id":"x","version":"1","apiVersion":"999"}""");
+        var good = WriteManifest("b", """{"id":"x","version":"2","apiVersion":"0.2"}""");
+        using var manager = NewManager(new FakeHost());
+        manager.LoadAll();
+        Assert.Equal(good, manager.Find("x")?.Directory);
+        Assert.True(manager.Reload("x", out var why), why);
+        Assert.Equal(good, manager.Find("x")?.Directory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnavailableFolderCannotBeDiscoveredIndependentlyByNativeReaders(bool broken)
+    {
+        var folder = Install("Market", "market");
+        if (broken) File.Delete(Path.Combine(folder, "Market.dll"));
+        using var manager = NewManager(new FakeHost());
+        manager.PreparePackageFiles();
+        var path = ModFilesIndex.PathFor(Path.Combine(Root, "state"), Environment.ProcessId);
+        using var index = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Empty(index.RootElement.GetProperty("mods").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangingTheSelectedImageAfterPreflightCannotRunTheNewAuthor(bool packed)
+    {
+        var folder = Install("Market", "market");
+        void Pack()
+        {
+            if (!packed) return;
+            File.Delete(folder + ".kiln");
+            ZipFile.CreateFromDirectory(folder, folder + ".kiln");
+            Directory.Delete(folder, true);
+        }
+        Pack();
+        var host = new FakeHost();
+        using var manager = NewManager(host, new ModManagerOptions { Libraries = LibraryTarget.Fixture });
+        manager.PreparePackageFiles();
+        if (packed) Install("Market", "market");
+        var path = Path.Combine(folder, Manifest.FileName);
+        var manifest = JsonNode.Parse(File.ReadAllText(path))!;
+        manifest["version"] = "2.3.9";
+        File.WriteAllText(path, manifest.ToJsonString());
+        Pack();
+        manager.LoadAll();
+        Assert.DoesNotContain(manager.Mods, m => m.Manifest.Version == "2.3.9");
+        if (manager.Mods.Count == 0) Assert.True(host.Has("changed since preflight"), host.Dump());
+        var index = ModFilesIndex.PathFor(Path.Combine(Root, "state"), Environment.ProcessId);
+        using var rows = JsonDocument.Parse(File.ReadAllText(index));
+        Assert.Empty(rows.RootElement.GetProperty("mods").EnumerateArray());
+    }
+
+    [Fact]
+    public void RemovedWinnerCannotPromoteAPreviouslyRejectedCopyAfterPreflight()
+    {
+        var original = Install("Market", "a");
+        Install("Market", "b");
+        using var manager = NewManager(new FakeHost(), new ModManagerOptions { Libraries = LibraryTarget.Fixture });
+        manager.PreparePackageFiles();
+        Directory.Delete(original, true);
+        Assert.Empty(manager.RegistryCandidates());
+        manager.LoadAll();
+        Assert.Empty(manager.Mods);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

@@ -9,6 +9,7 @@ internal sealed class ModCandidate
     public Manifest? Manifest { get; init; }
     public ModPackage? Package { get; init; }
     public LibraryImage? LibraryImage { get; init; }
+    public string? LibraryDigest { get; init; }
     public string? Error { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
     public string Id => Manifest?.Id ?? Folder;
@@ -20,11 +21,15 @@ internal sealed class ModCandidate
         try
         {
             var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory, previous) : null;
-            var manifest = package is null ? Manifest.Read(directory) : Manifest.Parse(package.ReadText(Manifest.FileName));
+            var json = package is null ? File.ReadAllText(Path.Combine(directory, Manifest.FileName)) : package.ReadText(Manifest.FileName);
+            var manifest = Manifest.Parse(json);
             var image = manifest.Libraries is null ? null : package is null
                 ? LibraryImage.FromDirectory(manifest, directory)
                 : LibraryImage.Read(manifest, package.Names, package.ReadBytes);
-            return new ModCandidate { Directory = directory, Package = package, Manifest = manifest, LibraryImage = image };
+            var digest = image is null ? null : package?.Hash ?? Convert.ToHexStringLower(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))) + "/" + image.Hash;
+            return new ModCandidate { Directory = directory, Package = package, Manifest = manifest, LibraryImage = image,
+                LibraryDigest = digest };
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -61,6 +66,7 @@ internal sealed record ResolveEnvironment(
     /// too (docs/kiln/client.md, "Mods and sides"). Off by default (the launcher's Rust port and the parity fixtures
     /// resolve the menu state).</summary>
     public bool Hosting { get; init; }
+    public bool ShareHostedSources { get; init; }
     public LibraryTarget? Libraries { get; init; }
 
     /// <summary>The capability registry (<see cref="Kiln.Capabilities.Get"/> in the game): a manifest's <c>features</c>
@@ -91,6 +97,30 @@ internal static class Resolver
 
     public static ResolveResult Resolve(IReadOnlyList<ModCandidate> candidates, ResolveEnvironment env)
     {
+        if (!env.ShareHostedSources || env.Side != ManifestSide.Client ||
+            !candidates.Where(c => c.Manifest is not null).GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any()))
+            return ResolveOnce(candidates, env, null);
+
+        // Boot, collectors and registries have one process-wide owner. Never let a server source
+        // replace a different client's source behind those readers. Preserve ordinary duplicate
+        // precedence when the same candidate survives. Re-run the normal dependency fixpoint.
+        var split = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            var menu = ResolveOnce(candidates, env with { Hosting = false }, split);
+            var world = ResolveOnce(candidates, env with { Hosting = true }, split);
+            var selected = menu.Order.ToDictionary(c => c.Id, StringComparer.Ordinal);
+            var before = split.Count;
+            foreach (var c in world.Order)
+                if (selected.TryGetValue(c.Id, out var other) && other != c)
+                    split.Add(c.Id);
+            if (split.Count == before) return env.Hosting ? world : menu;
+        }
+    }
+
+    private static ResolveResult ResolveOnce(IReadOnlyList<ModCandidate> candidates, ResolveEnvironment env,
+        IReadOnlySet<string>? split)
+    {
         var result = new ResolveResult();
         var active = new Dictionary<string, ModCandidate>(StringComparer.Ordinal);
         var rejected = new Dictionary<string, Rejection>(StringComparer.Ordinal);
@@ -107,6 +137,11 @@ internal static class Resolver
             if (c.Manifest is not { } m)
             {
                 Reject(c, ModState.Failed, c.Error ?? "unreadable manifest");
+                continue;
+            }
+            if (split?.Contains(m.Id) == true)
+            {
+                Reject(c, ModState.Failed, $"duplicate mod id '{m.Id}': client and hosted server select different sources. Keep one compatible copy for this process.");
                 continue;
             }
             if (active.TryGetValue(m.Id, out var first))

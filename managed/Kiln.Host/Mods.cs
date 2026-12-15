@@ -416,7 +416,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _reportStart = true;
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
-        finally { _reportStart = false; }
+        finally { _reportStart = false; _packages.Preflight = null; _startComplete = true; }
         foreach (var d in clashes) SetRecord(d, ModState.Skipped, $"the profile lists {d.Manifest!.Id} too (the profile wins over kiln/mods)");
         foreach (var d in packageClashes) SetRecord(d, ModState.Skipped, PackageConflict(d.Id));
         foreach (var r in _records)  // say why a dependency is "missing" when the profile switched it off
@@ -489,17 +489,25 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return false;
     }
 
-    /// <summary>Resolves <paramref name="candidates"/> against the running mods and loads them in order.</summary>
-    private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates)
-    {
-        var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature,
-            _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal))
+    private ResolveEnvironment EnvironmentFor(bool hosting, IReadOnlyDictionary<string, Manifest>? loaded = null) =>
+        new(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, loaded ?? ResolveEnvironment.NoneLoaded)
         {
-            Hosting = Hosting && _options.HostedServerMods,
+            Hosting = hosting && _options.HostedServerMods,
+            ShareHostedSources = _options.HostedServerMods,
             Capability = _options.Capability,
             Libraries = _options.Libraries,
         };
-        var result = Resolver.Resolve(candidates, env);
+
+    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates) =>
+        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client));
+
+    private ResolveResult ResolveRuntime(IReadOnlyList<ModCandidate> candidates) =>
+        Resolver.Resolve(candidates, EnvironmentFor(Hosting, _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal)));
+
+    /// <summary>Resolves <paramref name="candidates"/> against the running mods and loads them in order.</summary>
+    private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates)
+    {
+        var result = ResolveRuntime(candidates);
         var publications = _libraries is null ? null : LibraryRuntime.Plan(result.Order);
         foreach (var (_, _, why) in result.OptionalLibraries) _host.Log(LogLevel.Warn, $"optional library: {why}");
         foreach (var c in candidates)

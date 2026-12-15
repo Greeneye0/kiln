@@ -5,7 +5,12 @@ namespace Kiln.Host;
 
 internal sealed partial class ModManager
 {
-    internal void PreparePackageFiles() => PublishContentSources();
+    internal void PreparePackageFiles() => PublishContentSources(preflight: true);
+
+    // A startup fingerprint is a refusal guard, never a grant. Resolve again with the actual host's
+    // capabilities. Keep the verified bytes used by the loader independent of a later open by path.
+    internal sealed record SourcePin(string Id, string Digest, ManifestSide Process, bool Hosted, string? Refusal);
+    private bool _startComplete;
 
     // This state moves from file-only preflight into the real manager. It has no reference to a mod
     // instance or load context. Keep just one compressed snapshot, not a second copy for native startup.
@@ -14,14 +19,27 @@ internal sealed partial class ModManager
         internal readonly Dictionary<string, ModFiles> Files = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, ModCandidate> Sources = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FileStream> Leases = new(StringComparer.Ordinal);
+        internal Dictionary<string, SourcePin>? Preflight;
     }
     private PreparedPackages _packages = new();
     internal PreparedPackages TakePackages() => Interlocked.Exchange(ref _packages, new());
 
     // Hash a previously accepted snapshot rather than repeatedly allocating and inflating the entire
     // archive in each boot/registry scan. Never use size/mtime as identity for a replacement.
-    private ModCandidate ReadCandidate(string path) => ModCandidate.Read(path,
-        ModPackage.IsPackage(path) ? _packages.Sources.Values.FirstOrDefault(c => SourceComparer.Equals(c.Directory, path))?.Package : null);
+    private ModCandidate ReadCandidate(string path)
+    {
+        var c = ModCandidate.Read(path, ModPackage.IsPackage(path)
+            ? _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package : null);
+        if (_packages.Preflight is not { } pins) return c;
+        var pin = pins.GetValueOrDefault(path);
+        if (pin is null && c.LibraryDigest is null && !pins.Values.Any(p => p.Id == c.Id)) return c;
+        if (pin is not null && pin.Id == c.Id && pin.Digest == c.LibraryDigest &&
+            pin.Process == _options.Side && pin.Hosted == _options.HostedServerMods)
+            return pin.Refusal is null ? c : new ModCandidate { Directory = path,
+                Error = $"libraries: {c.Id} was refused at preflight. {pin.Refusal}" };
+        return new ModCandidate { Directory = path,
+            Error = $"libraries: {pin?.Id ?? c.Id} changed since preflight. Restart with one consistent package and role." };
+    }
 
     private ModFiles ContentFiles(ModCandidate candidate)
     {
@@ -68,7 +86,7 @@ internal sealed partial class ModManager
     /// HostReady (the native program reservation pass), before boot collectors, and after source changes. No stale-process fallback.</summary>
     private sealed record NativeContentRow(string Id, string Directory, string Source);
 
-    private void PublishContentSources(IEnumerable<ModCandidate>? replacements = null)
+    private void PublishContentSources(IReadOnlyList<ModCandidate>? replacements = null, bool preflight = false)
     {
         var state = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state");
         var file = ModFilesIndex.PathFor(state, Environment.ProcessId);
@@ -78,12 +96,28 @@ internal sealed partial class ModManager
         if (pruned > 0) _host.Log(LogLevel.Info, $"mod file index: removed {pruned} file(s) left by earlier game starts");
         // Ordinary folder-only installations keep their discovery. Two folders for one id need the
         // process index as well, otherwise native readers can independently pick a rejected author.
+        var candidates = EnabledCandidates();
+        var resolved = ResolveProcess(candidates);
+        if (preflight && _packages.Preflight is null)
+        {
+            var pins = new Dictionary<string, SourcePin>(SourceComparer);
+            var reasons = resolved.Rejected.ToDictionary(r => r.Candidate, r => r.Reason);
+            foreach (var c in candidates)
+                if (c.LibraryDigest is { } digest) pins[c.Directory] = new(c.Id, digest, _options.Side,
+                    _options.HostedServerMods, reasons.GetValueOrDefault(c));
+            _packages.Preflight = pins;
+        }
         if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))
-            && !BootCandidates().GroupBy(c => c.Manifest.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())) return;
+            && !candidates.Any(c => c.Manifest?.Libraries is not null || c.Error?.Contains("libraries:", StringComparison.Ordinal) == true)
+            && !candidates.GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())) return;
         var rows = new List<NativeContentRow>();
-        foreach (var c in RegistryCandidates())
-            rows.Add(new(c.Manifest.Id, c.Directory,
-                _packages.Sources.TryGetValue(c.Directory, out var source) ? source.Directory : c.Directory));
+        foreach (var c in resolved.Order)
+        {
+            // A fresh disk scan after a refused load or a failed update cannot re-admit an opted-in
+            // source. Only a running owner or an explicitly vetted replacement can publish it now.
+            if (_startComplete && c.Manifest!.Libraries is not null) continue;
+            rows.Add(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory));
+        }
         void Set(NativeContentRow row)
         {
             var at = rows.FindIndex(r => r.Id == row.Id);
@@ -92,7 +126,7 @@ internal sealed partial class ModManager
         // Disk can already contain a later update. Active instances keep their snapshot until the accepted reload replaces them.
         foreach (var mod in _mods) Set(new(mod.Id, mod.ModContext.Files.PhysicalDirectory, mod.Directory));
         if (replacements is not null)
-            foreach (var c in replacements.Where(c => c.Manifest is not null))
+            foreach (var c in ResolveRuntime(replacements).Order)
             {
                 try { Set(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)

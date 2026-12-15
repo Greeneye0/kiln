@@ -110,3 +110,27 @@ fn ambiguous_transitive_exports_never_change_legacy_order() {
         inputs.reverse();
     }
 }
+
+#[test]
+fn shared_process_refuses_different_menu_and_world_sources() {
+    let mut server = candidate(r#"{"id":"x","version":"1","apiVersion":"0.2","side":"server"}"#);
+    server.dir = "a".into();
+    let mut client = candidate(r#"{"id":"x","version":"2","apiVersion":"0.2","side":"client"}"#);
+    client.dir = "b".into();
+    let shop = candidate(r#"{"id":"shop","version":"1","apiVersion":"0.2","side":"both","dependencies":{"x":"*"}}"#);
+    let safe = candidate(r#"{"id":"safe","version":"1","apiVersion":"0.2","side":"both"}"#);
+    let mut inputs = [server, client, shop, safe];
+    for hosting in [false, true] {
+        let env = Environment { side: RunSide::Client, hosting, ..environment() };
+        let result = kiln_manage::resolver::resolve_process(&inputs, &env, None, true).unwrap();
+        assert_eq!(result.order, ["safe"]);
+        assert!(result.rejected.iter().all(|r| r.reason.contains("different sources")));
+    }
+    let menu = Environment { side: RunSide::Client, ..environment() };
+    let standalone = kiln_manage::resolver::resolve_process(&inputs, &menu, None, false).unwrap();
+    assert!(standalone.order.iter().any(|id| id == "x"));
+    inputs.swap(0, 1);
+    let result = kiln_manage::resolver::resolve_process(&inputs, &menu, None, true).unwrap();
+    assert_eq!(result.selected_sources["x"], "b");
+    assert!(result.order.iter().any(|id| id == "shop"));
+}

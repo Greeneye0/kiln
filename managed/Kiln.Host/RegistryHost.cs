@@ -260,14 +260,8 @@ internal sealed partial class ModManager
 
     // Keep the candidate that actually survived the per-source checks. Joining by id against the discovery
     // list can run an earlier rejected copy of a mod under the selected copy's name and version.
-    internal List<(Manifest Manifest, string Directory)> RegistryCandidates()
-    {
-        var input = BootCandidates().Select(c => new ModCandidate { Manifest = c.Manifest, Directory = c.Directory }).ToList();
-        var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
-            { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability,
-                Libraries = _options.Libraries };
-        return Resolver.Resolve(input, env).Order.Select(c => (c.Manifest!, c.Directory)).ToList();
-    }
+    internal List<(Manifest Manifest, string Directory)> RegistryCandidates() =>
+        ResolveProcess(EnabledCandidates()).Order.Select(c => (c.Manifest!, ContentFiles(c).PhysicalDirectory)).ToList();
 
     /// <summary>Start speed (dev.32 round 3): what a mod's GameStart OnRegistry can depend on, as one SHA-256: every input file of its
     /// folder (its code included, by content; BootInputs' rules) and its configuration files (<c>&lt;configDir&gt;/&lt;id&gt;.json</c>, every

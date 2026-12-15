@@ -1235,7 +1235,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     let extra_dirs: std::collections::BTreeSet<String> = extra.iter().map(|c| c.dir.clone()).collect();
     let extra_ids: std::collections::BTreeSet<String> = extra.iter().map(Candidate::id).collect();
     candidates.extend(extra);
-    let mut kiln = crate::resolver::resolve(&candidates, &environment(side))?;
+    let mut kiln = crate::resolver::resolve_process(&candidates, &environment(side), None, hosted)?;
     let mut starts_with_world = Vec::new();
     if side == RunSide::Client {
         // Kiln.Host says when a server mod loads (ModManager.LoadSet); the resolver's "not loaded on a client" is not it
@@ -1245,9 +1245,11 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             // ModManager.StartHosting keeps the menu's mods running: ordering edges cannot reorder them. It resolves
             // the skipped server mods first, then retries failed dependents of the server mods that resolved.
             let mut env = Environment { hosting: true, ..environment(side) };
-            let manifests = |ids: &[String]| candidates.iter().filter_map(|c|
-                c.manifest.as_ref().filter(|m| ids.contains(&m.id)).cloned()).collect::<Vec<_>>();
-            env.loaded = manifests(&kiln.order);
+            let manifests = |result: &crate::resolver::Resolution| candidates.iter().filter_map(|c|
+                c.manifest.as_ref().filter(|m| result.order.contains(&m.id)
+                    && result.selected_sources.get(&m.id).is_none_or(|source| source == &c.dir)
+                    && !result.rejected.iter().any(|r| r.dir == c.dir)).cloned()).collect::<Vec<_>>();
+            env.loaded = manifests(&kiln);
             let servers: Vec<_> = candidates.iter().filter(|c| kiln.rejected.iter().any(|r|
                 r.dir == c.dir && r.state == ModState::Skipped && server_dirs.contains(&r.dir))).cloned().collect();
             let mut world = crate::resolver::resolve(&servers, &env)?;
@@ -1268,7 +1270,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
                 if !changed { break; }
             }
             let retry: Vec<_> = candidates.iter().filter(|c| retry_dirs.contains(&c.dir) && !servers.iter().any(|s| s.dir == c.dir)).cloned().collect();
-            env.loaded.extend(manifests(&world.order));
+            env.loaded.extend(manifests(&world));
             let retried = crate::resolver::resolve(&retry, &env)?;
             world.order.extend(retried.order);
             world.rejected.extend(retried.rejected);

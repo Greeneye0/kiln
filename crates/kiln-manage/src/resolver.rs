@@ -144,6 +144,31 @@ pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution
 
 /// The caller supplies evidence from the selected runtime, independently of the launcher's version.
 pub fn resolve_with_target(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>) -> Result<Resolution> {
+    resolve_once(candidates, env, target, None)
+}
+
+/// The menu and a hosted world share a process-wide content index. Do the same two-role
+/// check as Resolver.Resolve before predicting which mods start with the world.
+pub fn resolve_process(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>, hosted: bool) -> Result<Resolution> {
+    let mut seen = BTreeSet::new();
+    if env.side != RunSide::Client || !hosted || !candidates.iter().filter_map(|c| c.manifest.as_ref()).any(|m| !seen.insert(&m.id)) {
+        return resolve_with_target(candidates, env, target);
+    }
+    let mut split = BTreeSet::new();
+    loop {
+        let menu = resolve_once(candidates, &Environment { hosting: false, ..env.clone() }, target, Some(&split))?;
+        let world = resolve_once(candidates, &Environment { hosting: true, ..env.clone() }, target, Some(&split))?;
+        let before = split.len();
+        for (id, source) in &world.selected_sources {
+            if menu.selected_sources.get(id).is_some_and(|other| other != source) {
+                split.insert(id.clone());
+            }
+        }
+        if split.len() == before { return Ok(if env.hosting { world } else { menu }); }
+    }
+}
+
+fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>, split: Option<&BTreeSet<String>>) -> Result<Resolution> {
     let kiln = SemVersion::parse(&env.kiln).map_err(|e| Error::invalid(format!("env.kiln: {}", e.message)))?;
     let api = SemVersion::parse(&env.api).map_err(|e| Error::invalid(format!("env.api: {}", e.message)))?;
     let has_feature = |f: &str| !env.unavailable_features.iter().any(|u| u == f);
@@ -178,6 +203,11 @@ pub fn resolve_with_target(candidates: &[Candidate], env: &Environment, target: 
             continue;
         };
         let m = p.m;
+        if split.is_some_and(|ids| ids.contains(&m.id)) {
+            let why = format!("duplicate mod id '{}': client and hosted server select different sources. Keep one compatible copy for this process.", m.id);
+            reject(&mut out, &mut rejected, c, ModState::Failed, why);
+            continue;
+        }
         if let Some(&first) = active.get(&m.id) {
             let reason = format!("duplicate mod id '{}' (also in folder {}); only the first loads", m.id, candidates[first].folder());
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
@@ -230,7 +260,7 @@ pub fn resolve_with_target(candidates: &[Candidate], env: &Environment, target: 
         let edges = edges(&active, &parsed_of);
         let (order, leftover) = topological_order(&active, &edges);
         if leftover.is_empty() {
-            if active.values().any(|&i| candidates[i].manifest.as_ref().is_some_and(|m| m.libraries.is_some())) {
+            if split.is_some() || active.values().any(|&i| candidates[i].manifest.as_ref().is_some_and(|m| m.libraries.is_some())) {
                 for id in &order {
                     let candidate = &candidates[active[id]];
                     out.selected_sources.insert(id.clone(), candidate.dir.clone());
