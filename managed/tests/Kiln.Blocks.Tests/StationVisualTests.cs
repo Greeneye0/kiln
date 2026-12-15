@@ -776,5 +776,279 @@ public sealed class StationVisualTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Processing_part_validates_running_vfx_and_sound_at_define_time()
+    {
+        var mod = Ledger("proc-part-check");
+
+        Assert.Equal("running.vfx", Assert.Throws<BlockError>(() => Lower(mod, "blank-vfx", new ProcessingBlock
+        {
+            Running = new RunningBlock { Vfx = "" },
+        })).Field);
+        Assert.Equal("running.vfx", Assert.Throws<BlockError>(() => Lower(mod, "missing-vfx", new ProcessingBlock
+        {
+            Running = new RunningBlock { Vfx = "no-such-vfx" },
+        })).Field);
+        Assert.Equal("running.vfx.loop", Assert.Throws<BlockError>(() => Lower(mod, "loop-vfx", new ProcessingBlock
+        {
+            Running = new RunningBlock { Vfx = new VfxRef("game:T1_Forge_Factory") { Loop = true } },
+        })).Field);
+        Assert.Equal("running.sound", Assert.Throws<BlockError>(() => Lower(mod, "blank-sound", new ProcessingBlock
+        {
+            Running = new RunningBlock { Sound = "   " },
+        })).Field);
+
+        var kilnOnly = new ModBlocks("proc-kiln-only", 1) { ManifestClients = "kiln", OwnedByMod = true };
+        Assert.Equal("running.sound", Assert.Throws<BlockError>(() => Lower(kilnOnly, "own-sound", new ProcessingBlock
+        {
+            Running = new RunningBlock { Sound = "forge-hum" },
+        })).Field);
+        Assert.Equal("running.sound", Assert.Throws<BlockError>(() => Lower(mod, "missing-sound", new ProcessingBlock
+        {
+            Running = new RunningBlock { Sound = "no-such-cue" },
+        })).Field);
+        Assert.Equal("processing.running.sound", Assert.Throws<BlockError>(() => Lower(mod, "station-missing-sound", new StationBlock
+        {
+            Name = "Missing Sound", Kind = StationKind.Forge,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Sound = "unloaded-mod:hum" } },
+        })).Field);
+
+        // Valid reusable parts (GUID sound, defined SoundBlock cue with clients:mod, game:<template> VFX) still define cleanly.
+        mod.Handles["forge-hum"] = new BlockHandle<SoundBlock>(mod.Id, "forge-hum", RunningSoundGuid, "forge-hum",
+            new SoundBlock { Clips = ["audio/hum.wav"] });
+        Lower(kilnOnly, "guid-sound", new ProcessingBlock { Running = new RunningBlock { Sound = RunningSoundGuid } });
+        Lower(kilnOnly, "game-vfx", new ProcessingBlock { Running = new RunningBlock { Vfx = VfxRef.Game("T1_Forge_Factory") } });
+        Lower(mod, "named-sound", new ProcessingBlock { Running = new RunningBlock { Sound = "forge-hum" } });
+    }
+
+    [Fact]
+    public void Cross_mod_processing_and_visual_parts_resolve_owner_vfx_and_sound_and_preserve_conflicts()
+    {
+        var ownerId = $"part-owner-{Guid.NewGuid():N}";
+        var owner = TheBlocks.ModFor(ownerId, () => 8);
+        (owner.ManifestClients, owner.OwnedByMod) = ("mod", true);
+        var (ember, _) = Lower(owner, "ember", new VfxBlock { Light = new LightBlock { Color = "#ff8040", Radius = 6f, Brightness = 3f } });
+        owner.Handles["ember"] = ember;
+        var customSoundGuid = Guid.Parse("77777777-8888-4999-8aaa-bbbbbbbbbbbb");
+        owner.Handles["forge-hum"] = new BlockHandle<SoundBlock>(ownerId, "forge-hum", customSoundGuid, "forge-hum",
+            new SoundBlock { Clips = ["audio/hum.wav"] });
+
+        var (hotProc, _) = Lower(owner, "hot-proc", new ProcessingBlock
+        {
+            Slots = 10,
+            Running = new RunningBlock { Vfx = "ember", Sound = "forge-hum" },
+        });
+        var (humOnly, _) = Lower(owner, "hum-only", new ProcessingBlock
+        {
+            Slots = 8,
+            Running = new RunningBlock { Sound = "forge-hum" },
+        });
+        var (glowLook, _) = Lower(owner, "glow-look", new VisualBlock { Vfx = "ember" });
+        owner.Handles["hot-proc"] = hotProc;
+        owner.Handles["hum-only"] = humOnly;
+        owner.Handles["glow-look"] = glowLook;
+
+        var consumer = Ledger("part-consumer");
+
+        // Cross-mod Processing part on Loom resolves owner's local VfxBlock and SoundBlock GUIDs and adds Loom VFX components.
+        var (_, loomRun, _) = Compiler.Lower(consumer, "loom-run", new StationBlock
+        {
+            Name = "Loom Run", Kind = StationKind.Loom,
+            Processing = $"{ownerId}:hot-proc",
+        });
+        loomRun.RunAfterCommitForTests();
+        var loomTmpl = loomRun.Json["templates"]![0]!;
+        Assert.Equal(ember.Guid.ToString(), loomTmpl["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        Assert.Equal(customSoundGuid.ToString(), loomTmpl["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Contains("VfxComponent", loomTmpl["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Contains("VfxComponentResource", loomTmpl["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()));
+
+        // Cross-mod Sound-only Processing part on Loom adds no VFX components and emits no warnings.
+        var (_, loomSound, _) = Compiler.Lower(consumer, "loom-sound", new StationBlock
+        {
+            Name = "Loom Sound", Kind = StationKind.Loom,
+            Processing = $"{ownerId}:hum-only",
+        });
+        loomSound.RunAfterCommitForTests();
+        Assert.Equal(customSoundGuid.ToString(), loomSound.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Null(loomSound.Json["templates"]![0]!["addComponents"]);
+
+        // Cross-mod Visual part on manual Workbench resolves owner's local VfxBlock cleanly without warnings.
+        var (_, benchGlow, _) = Compiler.Lower(consumer, "bench-glow", new StationBlock
+        {
+            Name = "Bench Glow", Kind = StationKind.Workbench,
+            Visual = $"{ownerId}:glow-look",
+        });
+        benchGlow.RunAfterCommitForTests();
+        Assert.Equal(ember.Guid.ToString(), benchGlow.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        Assert.Empty(consumer.Warnings);
+
+        // Cross-mod conflict checks still refuse Processing.Running.Vfx + Light or Visual.Vfx.
+        Assert.Equal("light", Assert.Throws<BlockError>(() => Lower(consumer, "bad-1", new StationBlock
+        {
+            Name = "Bad 1", Kind = StationKind.Forge,
+            Processing = $"{ownerId}:hot-proc",
+            Light = LanternVfx.ToString(),
+        })).Field);
+        Assert.Equal("visual.vfx", Assert.Throws<BlockError>(() => Lower(consumer, "bad-2", new StationBlock
+        {
+            Name = "Bad 2", Kind = StationKind.Forge,
+            Processing = $"{ownerId}:hot-proc",
+            Visual = $"{ownerId}:glow-look",
+        })).Field);
+
+        // Cross-mod Sound-only Processing + Visual.Vfx keeps both and warns once for timed station.
+        var (_, humAndGlow, _) = Compiler.Lower(consumer, "hum-glow", new StationBlock
+        {
+            Name = "Hum Glow", Kind = StationKind.Forge,
+            Processing = $"{ownerId}:hum-only",
+            Visual = $"{ownerId}:glow-look",
+        });
+        humAndGlow.RunAfterCommitForTests();
+        Assert.Equal(customSoundGuid.ToString(), humAndGlow.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Equal(ember.Guid.ToString(), humAndGlow.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        var warn = Assert.Single(consumer.Warnings);
+        Assert.Contains("visual.vfx", warn, StringComparison.Ordinal);
+        Assert.Contains("forge", warn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Fireplace_strips_starter_vfx_parameters_when_replacing_vfx_and_keeps_them_otherwise()
+    {
+        var mod = Ledger("fireplace-vfx");
+
+        var plain = Lower(mod, "fp-plain", new StationBlock { Name = "FP Plain", Kind = StationKind.Fireplace }).Json;
+        var soundOnly = Lower(mod, "fp-sound", new StationBlock
+        {
+            Name = "FP Sound", Kind = StationKind.Fireplace,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Sound = RunningSoundGuid } },
+        }).Json;
+        Assert.Empty(Removed(plain));
+        Assert.Empty(Removed(soundOnly));
+
+        var running = Lower(mod, "fp-run", new StationBlock
+        {
+            Name = "FP Run", Kind = StationKind.Fireplace,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Vfx = ForgeVfx.ToString() } },
+        }).Json;
+        Assert.Contains(Vfx.TemplateParametersComponent, Removed(running));
+        Assert.DoesNotContain(Vfx.TemplateParametersComponent, running["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()));
+
+        var (_, litLow, _) = Compiler.Lower(mod, "fp-light", new StationBlock
+        {
+            Name = "FP Light", Kind = StationKind.Fireplace,
+            Light = LanternVfx.ToString(),
+        });
+        litLow.RunAfterCommitForTests();
+        Assert.Contains(Vfx.TemplateParametersComponent, Removed(litLow.Json));
+        Assert.Single(mod.Warnings);
+
+        var tinted = Lower(mod, "fp-tinted", new StationBlock
+        {
+            Name = "FP Tinted", Kind = StationKind.Fireplace,
+            Processing = new ProcessingBlock
+            {
+                Running = new RunningBlock { Vfx = new VfxRef(ForgeVfx.ToString()) { Tint = "#4080ff" } },
+            },
+        }).Json;
+        Assert.Contains(Vfx.TemplateParametersComponent, Removed(tinted));
+        var added = tinted["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Contains(Vfx.TemplateParametersComponent, added);
+        Assert.Contains(Vfx.EntityParametersComponent, added);
+    }
+
+    [Fact]
+    public void Loom_running_vfx_supports_game_template_and_parameterized_vfx_while_sound_only_adds_no_vfx()
+    {
+        var mod = Ledger("loom-vfx");
+        var (ember, _) = Lower(mod, "ember", new VfxBlock { Light = new LightBlock { Color = "#ff8040", Radius = 6f, Brightness = 3f } });
+        mod.Handles["ember"] = ember;
+
+        var (_, loomGame, _) = Compiler.Lower(mod, "loom-game", new StationBlock
+        {
+            Name = "Loom Game", Kind = StationKind.Loom,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Vfx = VfxRef.Game("T1_Forge_Factory") } },
+        });
+        loomGame.RunAfterCommitForTests();
+        var gameAdded = loomGame.Json["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Contains("VfxComponent", gameAdded);
+        Assert.Contains("VfxComponentResource", gameAdded);
+        Assert.Equal(1, loomGame.Json["templates"]![0]!["fields"]!["VfxComponent.attachmentOffset.orientationOffset.w"]!.GetValue<int>());
+        Assert.Equal("none", loomGame.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
+        Assert.Single(loomGame.VfxLates);
+
+        var (_, loomParam, _) = Compiler.Lower(mod, "loom-param", new StationBlock
+        {
+            Name = "Loom Param", Kind = StationKind.Loom,
+            Processing = new ProcessingBlock
+            {
+                Running = new RunningBlock { Vfx = new VfxRef("ember") { Tint = "#4080ff", Size = 1.5f } },
+            },
+        });
+        loomParam.RunAfterCommitForTests();
+        var paramAdded = loomParam.Json["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Contains("VfxComponent", paramAdded);
+        Assert.Contains("VfxComponentResource", paramAdded);
+        Assert.Contains(Vfx.TemplateParametersComponent, paramAdded);
+        Assert.Contains(Vfx.EntityParametersComponent, paramAdded);
+        Assert.False(loomParam.Json["templates"]![0]!["fields"]!["VfxParametersOverwriteComponent.useVfxDefaultParameters"]!.GetValue<bool>());
+
+        var (_, loomSound, _) = Compiler.Lower(mod, "loom-sound", new StationBlock
+        {
+            Name = "Loom Sound", Kind = StationKind.Loom,
+            Processing = new ProcessingBlock { Running = new RunningBlock { Sound = RunningSoundGuid } },
+        });
+        loomSound.RunAfterCommitForTests();
+        Assert.Null(loomSound.Json["templates"]![0]!["addComponents"]);
+        Assert.Equal(RunningSoundGuid.ToString(), loomSound.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
+        Assert.Empty(mod.Warnings);
+    }
+
+    [Fact]
+    public void Timed_station_warning_repeat_commit_does_not_redirty_report()
+    {
+        var mod = Ledger("warn-once");
+        var (_, low, _) = Compiler.Lower(mod, "lit-forge", new StationBlock
+        {
+            Name = "Lit Forge", Kind = StationKind.Forge, Light = LanternVfx.ToString(),
+        });
+        mod.ReportDirty = false;
+        low.RunAfterCommitForTests();
+        Assert.Single(mod.Warnings);
+        Assert.True(mod.ReportDirty);
+
+        mod.ReportDirty = false;
+        low.RunAfterCommitForTests();
+        Assert.Single(mod.Warnings);
+        Assert.False(mod.ReportDirty);
+    }
+
+    [Fact]
+    public void Station_visual_model_trims_item_prefix_and_refuses_blank_like_with_explicit_model()
+    {
+        const string brazier = "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier";
+        var mod = Ledger("visual-trim");
+
+        var trimmed = Lower(mod, "trim-forge", new StationBlock
+        {
+            Name = "Trim Forge", Kind = StationKind.Forge,
+            Visual = new VisualBlock { Model = $"item:  {brazier}  " },
+        }).Json;
+        Assert.Equal(ExpectedRemovedAnimation, Removed(trimmed));
+        Assert.Equal($"item:{brazier}.iconModel", trimmed["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+        Assert.Equal($"item:{brazier}.iconModel", trimmed["items"]![0]!["refs"]!["equipment.cursorModel"]!.GetValue<string>());
+        Assert.Equal("none", trimmed["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+
+        foreach (var blank in new[] { "", "   " })
+        {
+            var err = Assert.Throws<BlockError>(() => Lower(mod, "blank-like", new StationBlock
+            {
+                Name = "Blank Like", Kind = StationKind.Forge,
+                Visual = new VisualBlock { Like = blank, Model = "item:" + brazier },
+            }));
+            Assert.Equal("visual.like", err.Field);
+        }
+    }
+
     private static string SelfPath([CallerFilePath] string self = "") => self;
 }

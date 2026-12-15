@@ -23,7 +23,7 @@ internal static partial class Compiler
         PropBlock p => DefineProp(ctx, low, name, p),
         PlacementBlock p => Part(ctx, low, name, p, (x, b) => CheckPlacement(x, b, "")),
         ComfortBlock c => Part(ctx, low, name, c, (x, b) => CheckComfort(x, b, "")),
-        ProcessingBlock p => Part(ctx, low, name, p, (x, b) => CheckProcessing(x, b, "")),
+        ProcessingBlock p => Part(ctx, low, name, p, CheckProcessingPart),
         MenuBlock m => Part(ctx, low, name, m, (x, b) => CheckMenu(x, b, "")),
         _ => null,
     };
@@ -81,8 +81,9 @@ internal static partial class Compiler
         if ((b.Light ?? lookVfx) is { } light)
         {
             var field = b.Light != null ? "light" : "visual.vfx";
+            if (b.Light == null) light = QualifyVfx(light, PartOwner(b.Visual?.Name, p.Item.Ctx.Mod.Id), p.Item.Ctx.Mod.Id);
             // a station has these (except manual benches and Loom), a prop mostly doesn't. Added ones start zeroed, so the rotation is said.
-            EnsureVfxComponents(p);
+            EnsureVfxComponents(p, stationKind);
             foreach (var (k, v) in VfxData.Component(p.Item.Ctx, VfxData.Lower(p.Item.Ctx, light, field), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
             if (stationKind is { Timed: true })
             {
@@ -91,7 +92,10 @@ internal static partial class Compiler
                 p.Item.Low.AfterCommit(() =>
                 {
                     lock (mod.Warnings)
-                        if (!mod.Warnings.Contains(text)) mod.Warnings.Add(text);
+                    {
+                        if (mod.Warnings.Contains(text)) return;
+                        mod.Warnings.Add(text);
+                    }
                     mod.ReportDirty = true;
                     BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
                 });
@@ -99,11 +103,36 @@ internal static partial class Compiler
         }
     }
 
-    private static void EnsureVfxComponents(Placed p)
+    private static void EnsureVfxComponents(Placed p, StationKind? stationKind = null)
     {
+        // T2_Fireplace_Factory is the only station starter carrying VfxParametersTemplateComponent; strip its
+        // starter block before addComponents/fields so replacement VFX does not inherit Fireplace parameter bytes.
+        if (stationKind == StationKind.Fireplace && !p.Remove.Contains(Vfx.TemplateParametersComponent))
+            p.Remove.Add(Vfx.TemplateParametersComponent);
         if (!p.Add.Contains("VfxComponent")) p.Add.Add("VfxComponent");
         if (!p.Add.Contains("VfxComponentResource")) p.Add.Add("VfxComponentResource");
         p.Fields["VfxComponent.attachmentOffset.orientationOffset.w"] = 1;
+    }
+
+    private static string PartOwner(string? partName, string fallback) =>
+        partName is { } n && n.IndexOf(':') is > 0 and var colon ? n[..colon] : fallback;
+
+    private static VfxRef QualifyVfx(VfxRef vfx, string owner, string currentMod)
+    {
+        if (owner == currentMod) return vfx;
+        var name = vfx.Name?.Trim();
+        return string.IsNullOrEmpty(name) || name.Contains(':') || Guid.TryParse(name, out _)
+            ? vfx
+            : vfx with { Name = $"{owner}:{name}" };
+    }
+
+    private static SoundRef QualifySound(SoundRef sound, string owner, string currentMod)
+    {
+        if (owner == currentMod) return sound;
+        var s = sound.Value?.Trim();
+        return string.IsNullOrEmpty(s) || s.Contains(':') || Guid.TryParse(s, out _)
+            ? sound
+            : new SoundRef($"{owner}:{s}");
     }
 
     private static void CommitPlaced(BlockContext ctx, Lowered low, Placed p, PropBlock b, string name, string key)
@@ -152,6 +181,8 @@ internal static partial class Compiler
         string? from = null;
         if (v.Like is { } like)
         {
+            if (station && string.IsNullOrWhiteSpace(like.Value))
+                throw v.Model == null ? StationModels.Invalid(ctx, like.Value) : new BlockError(ctx.Block, "visual.like", "a look's like needs an item's name");
             var n = ctx.ItemName(like, "visual.like");
             d.Icon = "item:" + n;
             if (station && v.Model == null)
@@ -200,8 +231,8 @@ internal static partial class Compiler
             }
             else if (model.StartsWith("item:", StringComparison.Ordinal))
             {
-                from = model[5..];
-                if (string.IsNullOrWhiteSpace(from))
+                from = model[5..].Trim();
+                if (from.Length == 0)
                     throw new BlockError(ctx.Block, "visual.model", "\"item:\" needs an item's name");
             }
             else if (Guid.TryParse(model, out _))
@@ -231,8 +262,7 @@ internal static partial class Compiler
         if (v.Icon is { } icon)
         {
             if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, "visual.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            var owner = part.Name is { } n && n.IndexOf(':') is > 0 and var colon ? n[..colon] : ctx.Mod.Id;
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "visual.icon", owner);
+            d.Icon = BlockIcons.ItemIcon(ctx, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));
         }
         if (v.Dropped is { } dropped) d.Refs["iconModel"] = "item:" + ctx.ItemName(dropped, "visual.dropped");
         if (v.Tint is { } t)
@@ -375,6 +405,14 @@ internal static partial class Compiler
     private static void CheckProcessing(BlockContext ctx, ProcessingBlock p, string path)
     {
         if (p.Slots is < 1 or > MaxSlots) throw new BlockError(ctx.Block, $"{path}slots", $"{p.Slots} is outside 1..{MaxSlots}");
+    }
+
+    private static void CheckProcessingPart(BlockContext ctx, ProcessingBlock p)
+    {
+        CheckProcessing(ctx, p, "");
+        if (p.Running is not { } running) return;
+        if (running.Vfx is { } vfx) VfxData.Lower(ctx, vfx, "running.vfx");
+        if (running.Sound is { } sound) RunningSound(ctx, sound, "running.sound");
     }
 
     private static void ApplyPlacement(Draft d, PlacementBlock p)
@@ -527,7 +565,7 @@ internal static partial class Compiler
                 throw new BlockError(ctx.Block, "visual.vfx",
                     "it has processing.running.vfx already: a station carries one VFX component, so visual.vfx would overwrite processing.running.vfx (and a timed station's crafting toggle drives that slot). Keep processing.running.vfx alone, or remove it if you only want one effect");
         }
-        if (processing != null) ApplyProcessing(p, processing);
+        if (processing != null) ApplyProcessing(p, processing, kind, PartOwner(s.Processing!.Name, mod));
         PlacedParts(p, s, starterIsLook: false, stationKind: kind);
         CommitPlaced(ctx, low, p, s, name, key);
 
@@ -562,7 +600,7 @@ internal static partial class Compiler
         return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null) { MenuStation = menuStation };
     }
 
-    private static void ApplyProcessing(Placed p, ProcessingBlock b)
+    private static void ApplyProcessing(Placed p, ProcessingBlock b, StationKind kind, string owner)
     {
         var ctx = p.Item.Ctx;
         if (b.Slots is { } slots)
@@ -576,29 +614,30 @@ internal static partial class Compiler
         {
             // Most timed starters carry VfxComponent + VfxComponentResource (with IgnoreToggle), while Loom
             // (T4_Loom_Factory) has neither. addComponents is idempotent and leaves existing starter components intact.
-            EnsureVfxComponents(p);
-            foreach (var (k, v) in VfxData.Component(ctx, VfxData.Lower(ctx, vfx, "processing.running.vfx"), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+            EnsureVfxComponents(p, kind);
+            foreach (var (k, v) in VfxData.Component(ctx, VfxData.Lower(ctx, QualifyVfx(vfx, owner, ctx.Mod.Id), "processing.running.vfx"), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
         }
-        if (running.Sound is { } sound) p.Fields["FactoryStationClient.soundLoopRunning"] = RunningSound(ctx, sound).ToString();
+        if (running.Sound is { } sound) p.Fields["FactoryStationClient.soundLoopRunning"] = RunningSound(ctx, QualifySound(sound, owner, ctx.Mod.Id)).ToString();
     }
 
-    private static Guid RunningSound(BlockContext ctx, SoundRef sound)
+    private static Guid RunningSound(BlockContext ctx, SoundRef sound, string path = "processing.running.sound")
     {
-        const string Path = "processing.running.sound";
         var s = sound.Value;
         if (Guid.TryParse(s, out var guid)) return guid;
-        if (string.IsNullOrWhiteSpace(s)) throw new BlockError(ctx.Block, Path, "a sound needs a name: a cue of this mod, \"other-mod:name\", or a cue's GUID");
-        ctx.Need(ClientsLevel.Mod, Path, "a cue of a mod has to be on every player's game: nothing can send it");
-        // a sound block of this mod: its GUID is known without the cooked index, which a server doesn't have
-        if (!s.Contains(':') && ctx.Find(s, Path) is BlockHandle<SoundBlock> block) return block.Guid;
+        if (string.IsNullOrWhiteSpace(s)) throw new BlockError(ctx.Block, path, "a sound needs a name: a cue of this mod, \"other-mod:name\", or a cue's GUID");
+        ctx.Need(ClientsLevel.Mod, path, "a cue of a mod has to be on every player's game: nothing can send it");
+        // a sound block of this mod or another loaded mod: its GUID is known without the cooked index, which a server doesn't have
         var colon = s.IndexOf(':');
+        if (colon > 0 && Blocks.AllMods.FirstOrDefault(m => m.Id == s[..colon])?.Handles.TryGetValue(s[(colon + 1)..], out var cross) == true && cross is BlockHandle<SoundBlock> crossBlock)
+            return crossBlock.Guid;
+        if (colon < 0 && ctx.Find(s, path) is BlockHandle<SoundBlock> block) return block.Guid;
         try
         {
             return (colon > 0 ? SoundId.Named(s[..colon], s[(colon + 1)..]) : SoundId.Named(ctx.Mod.Id, s)).Cue;
         }
-        catch (InvalidOperationException e)
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
         {
-            throw new BlockError(ctx.Block, Path, e.Message);
+            throw new BlockError(ctx.Block, path, e.Message);
         }
     }
 
