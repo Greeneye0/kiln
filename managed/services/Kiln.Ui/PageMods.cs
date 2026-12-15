@@ -25,7 +25,8 @@ internal sealed partial class PageMods : IKilnPage
 {
     // ---- what it reads (the preview and tests set these) ----
     /// <summary>The catalog (the worker's snapshot; never a file read on the render thread).</summary>
-    internal Func<CatalogSnapshot> Source = () => ModCatalog.Snapshot(TimeSpan.FromSeconds(2));
+    internal Func<CatalogSnapshot> Source = CurrentCatalog;
+    private static CatalogSnapshot CurrentCatalog() => ModCatalog.Snapshot(TimeSpan.FromSeconds(2));
     /// <summary>The mods' entries in the menu the player can open where they are.</summary>
     internal Func<IReadOnlyList<GameMenuRow>> MenuSource = () => GameMenuEntries.Listed(GameMenuEntries.List(), GameMenuEntries.Here());
     /// <summary>A Kiln mod has a settings form (its Settings action).</summary>
@@ -123,7 +124,7 @@ internal sealed partial class PageMods : IKilnPage
 
     // focus and keys this frame
     private bool _focusRow, _focusSort, _focusEngine, _focusTabs, _focusEntries;
-    private bool _searchFocused, _searchTyping, _selectorOpen;
+    private bool _searchFocused, _searchTyping, _selectorOpen, _navWasVisible, _detailFocused;
 
     internal const double DoubleClickMs = 500;
     private string? _lastClickKey;
@@ -191,10 +192,12 @@ internal sealed partial class PageMods : IKilnPage
         _inDirectory = ctx.Route == EntriesRoute;
         _t = UiGameLook.Tokens;
         _s = ctx.Scale > 0 ? ctx.Scale : 1;
+        var opening = ctx.Entry is ShellEntry.Opened or ShellEntry.Switched or ShellEntry.Requested;
+        if (opening && Source == CurrentCatalog) ModCatalog.Invalidate();
         var snap = Source();
         // Authors and descriptions, read on a worker: every manifest by its content when the page opens (the engines without
         // a reload event have no other moment for it), a new mod's as it comes, and every two seconds those that changed.
-        if (ctx.Entry is ShellEntry.Opened or ShellEntry.Switched or ShellEntry.Requested) AboutCache.InvalidateAll();
+        if (opening) AboutCache.InvalidateAll();
         if (snap.Version != _wantedVersion)
         {
             _wantedVersion = snap.Version;
@@ -221,9 +224,19 @@ internal sealed partial class PageMods : IKilnPage
         var listW = MathF.Floor((c.Width - U(Gutter)) * ListShare);
         var list = new PageRect(c.X, c.Y, listW, c.Height);
         var detail = new PageRect(c.X + listW + U(Gutter), c.Y, c.Width - listW - U(Gutter), c.Height);
-        _searchFocused = false;
+        // ImGui restores the current item's child when it is submitted, cancelling any earlier
+        // focus request in the other pane. Submit the departure pane first in either direction.
+        var returning = _detailFocused && ctx.Entry == ShellEntry.None && CanMoveBetweenPanes(ctx) &&
+            (ui.KeyPressed(UiKey.Left) || ui.KeyPressed(UiKey.GamepadDpadLeft));
+        _detailFocused = _searchFocused = false;
+        if (returning)
+        {
+            DrawDetail(ui, ctx, detail, snap);
+            if (_detailFocused) _focusRow = true;
+        }
         DrawLibrary(ui, ctx, list, snap);
-        DrawDetail(ui, ctx, detail, snap);
+        if (!returning) DrawDetail(ui, ctx, detail, snap);
+        _navWasVisible = ctx.NavVisible;
         // a ShroudForge setting's text field or shortcut capture in the detail has the keyboard: Esc / B, Q / E, LB / RB and
         // X wait (today's page asks the same: ModManagerPage.Typing)
         if (ShroudForgeUi.FieldActive(ui.FrameNumber)) ctx.HoldKeys();
@@ -239,6 +252,7 @@ internal sealed partial class PageMods : IKilnPage
     public void Hidden()
     {
         ClearClick();
+        _navWasVisible = _detailFocused = false;
         _copiedKey = null;
     }
 
@@ -307,6 +321,18 @@ internal sealed partial class PageMods : IKilnPage
     private static string DetailOf(CatalogMod m) => "engine:" + m.Engine + ";mod:" + m.Id;
 
     // ---- focus ----
+
+    // On a short list ImGui can score a rail item closer than the detail's action at the foot
+    // of the opposite pane. Link the two focus targets without activating either of them.
+    private bool CanMoveBetweenPanes(ShellPageContext ctx) =>
+        ctx.Nav.IsOpen && ctx.Section == ShellSection.Mods && ctx.Route.Length == 0 &&
+        !ctx.ModalUp && !ctx.HoldsKeys && !_searchFocused && !_selectorOpen && !UiWidgets.Input.TextActive;
+
+    private void DetailFocused(ShellPageContext ctx)
+    {
+        _detailFocused = true;
+        ctx.Focused(FocusPrimary);
+    }
 
     private void TakeFocus(ShellPageContext ctx)
     {
@@ -609,6 +635,11 @@ internal sealed partial class PageMods : IKilnPage
             ClearClick();
         if (_list.SelectionMoved || _list.Selected != _lib.SelectedIndex) _lib.SelectIndex(_list.Selected);
         if (focused || _list.Focused) ctx.Focused(FocusList);
+        // Let ImGui reveal its cursor on the first direction after pointer input. A focus request
+        // replaces the move and deliberately preserves a hidden cursor.
+        if (focused && _navWasVisible && !rowClicked && CanMoveBetweenPanes(ctx) &&
+            (ui.KeyPressed(UiKey.Right, claim: true) || ui.KeyPressed(UiKey.GamepadDpadRight, claim: true)))
+            _focusPrimary = true;
     }
 
     /// <summary>A mod's picture for Kiln's own pages: its icon, or its engine's emblem (null without an overlay).</summary>

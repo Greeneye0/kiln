@@ -61,10 +61,15 @@ tools does).
 
 With a local world running, call `kiln_refresh_metadata` with `{"mod":"my-mod"}` or `{"all":true}`.
 The optional `server` selects a game folder, lab or server instance. The result lists changed, unchanged,
-failed and missing IDs. A first successful read counts as a change. When several engines list the same ID,
-a single-ID request reports `AmbiguousId`. An all-mods request refreshes each copy and labels it with its
-engine, such as `emf:sample`. A failed read keeps the last usable details. The [command](cli.md) leaves mod
-code, settings and load order in place. The hosted server offers only the knowledge tools.
+failed and missing IDs. A first successful read, a change to the manifest bytes (even with the same size
+and timestamp), and recovery from a failed read each count as a change. If more than one row has the ID,
+a single-ID request reports `AmbiguousId`. An all-mods request labels those rows by engine, such as
+`emf:sample`. Two copies in the same engine get numbers in catalog order, such as `kiln:sample#1` and
+`kiln:sample#2`. These labels are for the report only.
+
+A failed read keeps the last usable details. Check the partial results even if the tool reports an error.
+The [command](cli.md) leaves mod code, enabled states, settings and load order in place. The hosted server
+offers only the knowledge tools.
 
 Also: the prompt `new_kiln_mod` (plan a new mod: side, clients, blocks first) and the resource `kiln://skill/SKILL.md`.
 

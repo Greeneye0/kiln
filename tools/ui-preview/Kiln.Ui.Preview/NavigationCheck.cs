@@ -73,15 +73,36 @@ internal static unsafe class NavigationCheck
         Require(UiWidgets.Available && UiWidgets.Input.Live && UiWidgets.Input.PadConnected == pad, "widgets or input missing");
         Require(mods.Library.Rows.Count == 2 && mods.Library.Selected?.Mod.Id == "second", "short list did not open");
 
-        // Observe the short list separately. Do not require the current directional scoring to stay broken.
-        string Target() => Focused(mods.Library.Rows[1].Key) ? "second row" : Focused(rail) ? "Tools rail" :
-            Focused("###kiln.mods.primary") ? "primary action" : Focused("##kiln.mods.details") ? "installation details" : "other";
-        Press(PadButtons.Right);  // reveal the navigation cursor
-        Require(!CanOpenTools(), "unexpected activation target on the mod list");
-        Press(PadButtons.Right);
-        var right = Target();
+        const string primary = "###kiln.mods.primary";
+        void RoundTrip(int index, string target)
+        {
+            var row = mods.Library.Rows[index];
+            Require(Focused(row.Key) && mods.Library.Selected == row, $"expected focused {row.Mod.Engine} row {index} before {target}");
+            Press(PadButtons.Right, target);
+            Require(mods.Library.Selected == row && KilnShell.Shows(ShellSection.Mods), "Right changed the mod or page");
+            Press(PadButtons.Left, row.Key);
+            Require(mods.Library.Selected == row, "Left changed the selection");
+        }
+        Press(PadButtons.Right);  // the first press can just reveal the navigation cursor
+        if (Focused(primary)) Press(PadButtons.Left, mods.Library.Rows[1].Key);
+        RoundTrip(1, primary);
+        Press(PadButtons.Up, mods.Library.Rows[0].Key);
+        RoundTrip(0, primary);
+        // Swap the unfocused row, then navigate to it. An EMF mod switched off in the profile
+        // has a disabled primary and an enabled details link.
+        var off = Mod("second") with { Engine = "emf", Emf = new EmfFacts(work, false, true, []) };
+        snap = snap with { Mods = [Mod("first"), off], Version = 2 };
+        for (var i = 0; i < 4; i++) r.Frame();
+        Press(PadButtons.Down, mods.Library.Rows[1].Key);
+        Require(mods.Library.Selected?.Mod == off, "disabled mod did not open");
+        RoundTrip(mods.Library.SelectedIndex, "##kiln.mods.details");
+        Console.WriteLine($"short list ({input}): both rows and disabled action passed");
+        // Return to the original two chain entries and the original departure point for Tools.
+        Press(PadButtons.Up, mods.Library.Rows[0].Key);
+        snap = snap with { Mods = [Mod("first"), Mod("second")], Version = 3 };
+        for (var i = 0; i < 4; i++) r.Frame();
+        Press(PadButtons.Down, mods.Library.Rows[1].Key);
         Press(PadButtons.Down);
-        Console.WriteLine($"short list ({input}): Right -> {right}, then Down -> {Target()}");
         for (var i = 0; i < 2 && !CanOpenTools(); i++) Press(PadButtons.Left);
         for (var i = 0; i < 7 && !CanOpenTools(); i++) Press(PadButtons.Down);
 

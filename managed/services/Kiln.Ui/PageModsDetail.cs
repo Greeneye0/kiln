@@ -314,7 +314,16 @@ internal sealed partial class PageMods
             // INSTALLATION: where it runs, its load order or the missing requirement; the ids and paths on demand
             ui.SectionDivider(KilnText.T("modspage.detail.installation"));
             foreach (var (key, value) in d.Pairs) ui.ValueRow(key, value);
-            if (d.InstallationAction) DetailsToggle(ui, ctx, row, w);
+            if (d.InstallationAction)
+            {
+                // A profile-disabled EMF mod cannot be enabled here. Its installation link is still usable.
+                if (_focusPrimary && d.PrimaryDisabled)
+                {
+                    ui.FocusKeyboardHere();
+                    _focusPrimary = false;
+                }
+                DetailsToggle(ui, ctx, row, w);
+            }
             if (_rawKey == row.Key) Raw(ui, ctx, row, d, w);
             if (d.MoreEntries.Count > 0)
             {
@@ -425,7 +434,7 @@ internal sealed partial class PageMods
         using (ui.PushColor(UiColorSlot.HeaderActive, _t[UiToken.Selected]))
             if (ui.Selectable("##kiln.mods.details", false, width, h)) ToggleRaw(row);
         var it = ui.LastItem;
-        if (it.Focused) ctx.Focused(FocusPrimary);
+        if (it.Focused) DetailFocused(ctx);
         Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
     }
 
@@ -638,18 +647,15 @@ internal sealed partial class PageMods
         var settings = d.Settings ? KilnText.T("modspage.detail.settings") : "";
         // the square-ended stone fits its label (.action padding), not the widget's 170-unit least width
         var sw = d.Settings ? Measure(ui, settings, GameTextStyle.UiButton).W / _s + 44 : 0;
-        if (_focusPrimary)
-        {
-            ui.FocusKeyboardHere();
-            _focusPrimary = false;
-        }
+        if (_focusPrimary && !d.PrimaryDisabled) ui.FocusKeyboardHere();
+        _focusPrimary = false;
         // a mod's own entry names the main action: its words on one line that leaves room for Settings in the pane, and
         // never ImGui's id syntax (the id is the page's own, "###": the focus stays on the button when its words change)
         var room = r.Width - U(2 * ActionsX) - (d.Settings ? U(sw + ActionGap) : 0) - U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
         if (ui.ActionButton(PrimaryText(ui, d.PrimaryLabel, room) + "###kiln.mods.primary", UiButtonKind.Primary,
                 new UiWidgetOptions { Disabled = d.PrimaryDisabled }) && !d.PrimaryDisabled)
             Primary(ctx, row, d);
-        if (ui.LastWidget.Focused) ctx.Focused(FocusPrimary);
+        if (ui.LastWidget.Focused) DetailFocused(ctx);
         if (d.Settings)
         {
             ui.SameLine(0, U(ActionGap));

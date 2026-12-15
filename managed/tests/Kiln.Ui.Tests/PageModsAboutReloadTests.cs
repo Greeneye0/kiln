@@ -763,7 +763,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
 /// <summary>Verifies PageMods.Draw performs zero synchronous file I/O on the render thread and refreshes open
 /// rows and details after reload invalidation even when the snapshot version has not bumped yet.</summary>
 [Collection(UiSerial.Name)]
-public unsafe sealed class PageModsDrawNoIoTests : IDisposable
+public unsafe sealed partial class PageModsDrawNoIoTests : IDisposable
 {
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Place(float x0, float y0, float x1, float y1) { }
@@ -1049,5 +1049,42 @@ public unsafe sealed class PageModsDrawNoIoTests : IDisposable
         DrawFrame();
         Assert.Equal(0, probesOnRenderThread);
         Assert.Equal("Author Two · Kiln", page.Library.Selected!.Subtitle);
+    }
+}
+
+public sealed partial class PageModsDrawNoIoTests
+{
+    [Fact]
+    public async Task CommandUpdatesTheSelectedModAndItsLinkInPlaceWhenTheAuthorSortMovesIt()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "second")).FullName;
+        var other = Fixture.Mod("kiln", "first", "First", folder: _root);
+        var selected = Fixture.Mod("kiln", "second", "Second", folder: dir);
+        var snap = Fixture.Snap(other, selected);
+        var cache = new ModAboutCache();
+        var (page, draw, _) = Open(cache, () => snap, () => 5000);
+        page.Library.SetSort(ModsSort.AuthorAz);
+        File.WriteAllText(Path.Combine(_root, "kiln.mod.json"), """{"author":"Middle"}""");
+        var path = Path.Combine(dir, "kiln.mod.json");
+        var stamp = DateTime.UtcNow.AddHours(-1);
+        void Write(string word)
+        {
+            File.WriteAllText(path, $$"""{"author":"{{word}}","description":"{{word}}","url":"https://example.org/{{word}}"}""");
+            File.SetLastWriteTimeUtc(path, stamp);
+        }
+        Write("Zulu");
+        draw();
+        cache.WaitForReads();
+        draw();
+        page.Library.SelectIndex(1);
+        draw();
+        Assert.Equal(selected, page.Library.Selected?.Mod);
+        Write("Able");
+        Assert.Equal(["second"], (await cache.RefreshForCommand(snap.Mods, "second")).Changed);
+        draw();
+        Assert.Equal(0, page.Library.SelectedIndex);
+        Assert.Equal(selected, page.Library.Selected?.Mod);
+        Assert.Equal("Able · Kiln", page.Library.Selected!.Subtitle);
+        Assert.Equal(new ModAbout("Able", "Able", "https://example.org/Able"), cache.Get(selected));
     }
 }

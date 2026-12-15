@@ -206,6 +206,14 @@ fn refresh_metadata_stdio_uses_the_control_folder_without_reload() {
     let (text, error) = c.call("kiln_refresh_metadata", json!({"mod":"my-mod","server":scratch.0}));
     assert!(!error && text.contains("changed") && text.contains("my-mod"), "{text}");
     thread.join().unwrap();
+    let reply = json!({"ok":false,"message":"partial","data":{"changed":["edited"],"unchanged":["same"],
+        "failed":[{"id":"broken","reason":"InvalidJson"}],"missing":["gone"]}});
+    let thread = reply_to_refresh(&scratch, "--all", reply.clone());
+    let (text, error) = c.call("kiln_refresh_metadata", json!({"all":true,"server":scratch.0}));
+    assert!(error, "{text}");
+    let (_, body) = text.split_once('\n').unwrap();
+    assert_eq!(serde_json::from_str::<Value>(body).unwrap(), reply);
+    thread.join().unwrap();
     drop(c.stdin.take());
     assert!(c.child.wait().unwrap().success());
 }
