@@ -256,7 +256,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _apiVersion = _options.Libraries?.Api ?? SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
         if (_options.Libraries is not null)
             _libraries = new LibraryRuntime((mod, id, status) =>
-                Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status))),
+                Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status)), libraryReport: true),
                 _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost);
         Events.HandlerFaulted += OnHandlerFaulted;
     }
@@ -1814,7 +1814,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     // ---- fault policy ----
 
-    private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false)
+    private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false, bool libraryReport = false)
     {
         var policy = _options.Faults;
         mod.Faults++;
@@ -1826,9 +1826,16 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         mod.LastFault = DateTime.UtcNow;
         mod.LastFaultMessage = $"{e.GetType().Name}: {e.Message} (in {where})";
         var recent = mod.FaultTimes.Count;
-        _host.Log(LogLevel.Error, alreadyLogged
-            ? $"mod {mod.Id} fault in {where} ({recent}/{policy.Limit}): {e.GetType().Name}: {e.Message}"
-            : $"mod {mod.Id} threw in {where} ({recent}/{policy.Limit}): {e}");
+        try
+        {
+            _host.Log(LogLevel.Error, alreadyLogged
+                ? $"mod {mod.Id} fault in {where} ({recent}/{policy.Limit}): {e.GetType().Name}: {e.Message}"
+                : $"mod {mod.Id} threw in {where} ({recent}/{policy.Limit}): {e}");
+        }
+        catch (Exception) when (libraryReport)
+        {
+            // Keep the original charge and apply the policy even if the report cannot be written.
+        }
         // A Kiln member this runtime lacks (the runtime throws when it compiles the method that uses it): said once, plainly.
         if (mod.NeedsNewerRuntime == null && NewerRuntime.MissingKilnMember(e) is { } member)
         {

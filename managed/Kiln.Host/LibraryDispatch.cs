@@ -302,6 +302,15 @@ internal sealed partial class LibraryRuntime
         return answer;
     }
 
+    private void ReportManagedFault(LoadedMod owner, string id, LibraryStatus status)
+    {
+        // A reporter can run synchronously under the failed callback. It is
+        // neither an action initiator nor a new failure of the enclosing mod.
+        using var suspended = new LibraryExecution.Suspension();
+        try { fault(owner, id, status); }
+        catch (Exception) { /* The endpoint failure is already recorded. Never retry the report. */ }
+    }
+
     private void Fail(Member member, LibraryStatus status)
     {
         lock (_gate)
@@ -310,7 +319,7 @@ internal sealed partial class LibraryRuntime
             CancelCaptures(member);
             member.Release();
         }
-        fault(member.Provider.Mod, member.Declaration.Id, status);
+        ReportManagedFault(member.Provider.Mod, member.Declaration.Id, status);
     }
 
     private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial, ref bool entered)
@@ -375,7 +384,7 @@ internal sealed partial class LibraryRuntime
                     CancelCaptures(link);
                     Changed();
                 }
-                fault(link.User.Mod, member.Declaration.Id, failed);
+                ReportManagedFault(link.User.Mod, member.Declaration.Id, failed);
                 if (member.Decision) return Verdict<R>(member.FaultAllow);
             }
             finally { lock (_gate) link.User.Inside--; }

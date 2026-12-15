@@ -23,6 +23,7 @@ public abstract class LibraryHarness : ModsFixture
 
     internal readonly FakeHost Host = new();
     internal readonly List<(string Owner, string Id, LibraryStatus Status)> Faults = [];
+    internal Action? ReportingFault;
     internal readonly LibraryRuntime Runtime;
     private readonly List<LoadedMod> _created = [];
     private readonly Dictionary<string, LibraryRuntime.Participant> _active = new();
@@ -38,7 +39,11 @@ public abstract class LibraryHarness : ModsFixture
     {
         _observations = observations is not null;
         _numbers = numbers is not null;
-        Runtime = new((owner, id, status) => Faults.Add((owner.Id, id, status)), observations, numbers,
+        Runtime = new((owner, id, status) =>
+        {
+            Faults.Add((owner.Id, id, status));
+            ReportingFault?.Invoke();
+        }, observations, numbers,
             id => _active.GetValueOrDefault(id)?.Mod);
         Runtime.WorldChanged(LibraryRole.Authority, 1, "world-a");
     }

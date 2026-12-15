@@ -287,7 +287,7 @@ internal sealed partial class LibraryRuntime
                 Origin = work.Origin, ReadOnly = work.ReadOnly, Path = work.Path, Inputs = work.Inputs,
             });
             try { work.Run(work.World); }
-            catch (Exception) { fault(owner.Mod, "scoped work", LibraryStatus.ProviderFault); }
+            catch (Exception) { ReportManagedFault(owner.Mod, "scoped work", LibraryStatus.ProviderFault); }
             finally { lock (_gate) work.Path.Exit(); }
         }
     }
