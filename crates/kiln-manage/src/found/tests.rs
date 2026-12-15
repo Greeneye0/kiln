@@ -375,10 +375,16 @@ fn ember_and_unknown_cannot_run() {
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0, true);
     put(&g.path, "ember/mods/chests/chests.dll", &build_test_dll(&["init"], b""));
-    put(&g.path, "mods/stuff/notes.txt", b"");
+    put(&g.path, "mods/stuff/broken.lua", b"return {}");
+    put(&g.path, "mods/docs/notes.txt", b"");
+    put(&g.path, "greeneye/linux/LINUX.txt", b"Linux setup guide");
+    put(&g.path, "greeneye/linux/dinput8-chain.ini.example", b"[chain]\ndbgcore.dll\n");
     let r = scan(&dirs, &g, &profile(&ModKind::ALL, true));
     assert_eq!(one(&r, "ember/mods/chests").state, FoundState::CannotRun);
     assert_eq!(one(&r, "mods/stuff").state, FoundState::CannotRun);
+    assert!(!r.mods.iter().any(|m| m.path == "mods/docs" || m.path == "greeneye/linux"), "{r:#?}");
+    assert!(g.path.join("greeneye/linux/LINUX.txt").is_file());
+    assert!(g.path.join("greeneye/linux/dinput8-chain.ini.example").is_file());
 }
 
 #[test]

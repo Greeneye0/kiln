@@ -516,6 +516,8 @@ mod tests {
         put("kiln/mods/thing/data.bin");
         put("greeneye/withdll/extra.dll");
         put("greeneye/docs-only/readme.txt");
+        put("greeneye/linux/LINUX.txt");
+        put("greeneye/linux/dinput8-chain.ini.example");
         put("mods/written/logs/creative.log");
         put("mods/written/notice.txt");
         put("greeneye/manifest/mod.json");
@@ -531,7 +533,7 @@ mod tests {
         assert_eq!((d.kind, d.id.as_deref()), (DetectKind::Addon, Some("unlock-map-markers")));
         assert_eq!(detect(&t.path().join("mods/creative")).map(|d| d.kind), Some(DetectKind::Addon), "Flame's mods/<id>");
         assert_eq!(detect(&t.path().join("Mods/EnshroudedModLoader/pak-mod")).map(|d| d.kind), Some(DetectKind::Addon));
-        for no in ["kiln/mods/thing", "mods/written", "greeneye/withdll", "greeneye/docs-only", "greeneye/manifest", "somewhere/else",
+        for no in ["kiln/mods/thing", "mods/written", "greeneye/withdll", "greeneye/docs-only", "greeneye/linux", "greeneye/manifest", "somewhere/else",
                    "Mods/EnshroudedModLoader/worlds", "greeneye/written", "kiln/kept-mod-files/greeneye/unlock-map-markers"] {
             assert!(detect(&t.path().join(no)).is_none(), "{no}");
         }
