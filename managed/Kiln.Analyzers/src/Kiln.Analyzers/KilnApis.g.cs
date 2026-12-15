@@ -189,6 +189,7 @@ internal static partial class KilnApis
         "M:Kiln.Boss.get_Killed", // Boss.Killed.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.Build.Add(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Add(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.ApplyPatches(Kiln.BuildPatchSet,System.Int32,Kiln.BuildOptions)", // Build.ApplyPatches(BuildPatchSet, int, BuildOptions?): via Build.Ensure(string)
+        "M:Kiln.Build.ApplySite(Kiln.SchematicSitePlan)", // Build.ApplySite(SchematicSitePlan): via Build.Ensure(string)
         "M:Kiln.Build.BeginTransaction(Kiln.BuildOptions)", // Build.BeginTransaction(BuildOptions?): via Build.Ensure(string)
         "M:Kiln.Build.BlockAt(Kiln.WorldPosition)", // Build.BlockAt(WorldPosition): Services.RequireTickThread
         "M:Kiln.Build.BoxAround(Kiln.WorldPosition,System.Double,System.Double,System.Double)", // Build.BoxAround(WorldPosition, double, double, double): via Build.BoxBetween(WorldPosition, WorldPosition)
@@ -215,6 +216,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.PlaceProp(System.Guid,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(Guid, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceProp(System.String,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(string, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceStructure(System.String,Kiln.PlaceStructureOptions)", // Build.PlaceStructure(string, PlaceStructureOptions?): via BuildStructures.Require(string)
+        "M:Kiln.Build.PlanSite(Kiln.Schematic,Kiln.CellPos,Kiln.SchematicSiteOptions)", // Build.PlanSite(Schematic, CellPos, SchematicSiteOptions): via Build.Ensure(string)
         "M:Kiln.Build.Prop(Kiln.EntityId)", // Build.Prop(EntityId): via Build.Require(string)
         "M:Kiln.Build.PropBounds(Kiln.EntityId)", // Build.PropBounds(EntityId): via Build.ReadPropBounds(EntityId, PropExtent)
         "M:Kiln.Build.PropColliderBounds(Kiln.EntityId)", // Build.PropColliderBounds(EntityId): via Build.ReadPropBounds(EntityId, PropExtent)
@@ -1179,7 +1181,10 @@ internal static partial class KilnApis
         "M:Kiln.Water.Column(System.Int32,System.Int32,System.Int32,System.Int32)", // Water.Column(int, int, int, int): via Water.Ensure()
         "M:Kiln.Water.Draw(Kiln.WorldPosition,System.Double,System.Double,Kiln.WaterOptions)", // Water.Draw(WorldPosition, double, double, WaterOptions?): via Water.Point(WorldPosition, double, double, WaterOptions?, bool)
         "M:Kiln.Water.Fill(Kiln.CellBox,Kiln.WaterOptions)", // Water.Fill(CellBox, WaterOptions?): via Water.Ensure()
+        "M:Kiln.Water.Lakes", // Water.Lakes(): Services.RequireTickThread
         "M:Kiln.Water.Pour(Kiln.WorldPosition,System.Double,System.Double,Kiln.WaterOptions)", // Water.Pour(WorldPosition, double, double, WaterOptions?): via Water.Point(WorldPosition, double, double, WaterOptions?, bool)
+        "M:Kiln.Water.ReleaseLakeLevel(Kiln.WaterLake,Kiln.BuildFlags,Kiln.EntityId)", // Water.ReleaseLakeLevel(WaterLake, BuildFlags, EntityId): via Water.ChangeLakeLevel(WaterLake, double?, BuildFlags, EntityId)
+        "M:Kiln.Water.SetLakeLevel(Kiln.WaterLake,System.Double,Kiln.BuildFlags,Kiln.EntityId)", // Water.SetLakeLevel(WaterLake, double, BuildFlags, EntityId): via Water.ChangeLakeLevel(WaterLake, double?, BuildFlags, EntityId)
         "M:Kiln.World.ComponentSize(Kiln.EntityId,System.String)", // World.ComponentSize(EntityId, string): via World.Tick(string)
         "M:Kiln.World.Exists(Kiln.EntityId)", // World.Exists(EntityId): via World.Tick(string)
         "M:Kiln.World.Find(System.String)", // World.Find(string): via World.Tick(string)
@@ -1317,12 +1322,12 @@ internal static partial class KilnApis
         "P:Kiln.Items.Available=kiln.items", // Can("kiln.items")
         "P:Kiln.Items.CheckedMovesAvailable=items.move", // Can("items.move")
         "P:Kiln.Items.CheckedTakesAvailable=kiln.items", // Can("kiln.items")
-        "P:Kiln.Items.ConfigWriteAvailable=items.gear.read,kiln.items", // table != null: Services.Get("kiln.items"); via Kiln.Items.GearReadAvailable
+        "P:Kiln.Items.ConfigWriteAvailable=items.gear,items.gear.read,kiln.items", // table != null: Services.Get("kiln.items"); Can("items.gear"); via Kiln.Items.GearReadAvailable
         "P:Kiln.Items.ContainerNamesAvailable=items.names", // Can("items.names")
         "P:Kiln.Items.ContainerRenameAvailable=items.rename", // Can("items.rename")
         "P:Kiln.Items.Fuel.Available=items.fuel", // Can("items.fuel")
         "P:Kiln.Items.GearOptionsAvailable=items.pide_options,kiln.items", // Can("items.pide_options"); via Kiln.Items.Available
-        "P:Kiln.Items.GearReadAvailable=items.gear.read", // Can("items.gear.read")
+        "P:Kiln.Items.GearReadAvailable=items.gear.read,kiln.items", // Can("items.gear.read"); V8 != null: Services.Get("kiln.items")
         "P:Kiln.Items.GearWriteAvailable=items.gear.write", // Can("items.gear.write")
         "P:Kiln.Items.GiveEquipAvailable=items.give_equip", // Can("items.give_equip")
         "P:Kiln.Items.InPlaceEquipsAvailable=items.equip", // Can("items.equip")
@@ -1429,6 +1434,7 @@ internal static partial class KilnApis
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
         "P:Kiln.Water.Available=build.read,build.water,kiln.build,kiln.queries,queries.water", // [CapabilityGuard("build.water")]; via Kiln.Water.RawAvailable; via Kiln.Build.Available; via Kiln.Queries.WaterAvailable
+        "P:Kiln.Water.LakesAvailable=kiln.queries,queries.water_lakes", // [CapabilityGuard("queries.water_lakes")]; via Kiln.QueriesNative.LakesAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")
         "P:Kiln.World.KeepAreaAvailable=world.keep_area", // Is("world.keep_area")
         "P:Kiln.World.SupportsTrackedWrites=world.tracked_writes", // Is("world.tracked_writes")

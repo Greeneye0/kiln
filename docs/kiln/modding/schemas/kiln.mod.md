@@ -33,7 +33,7 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 | `incompatible` | array of [id](#id) or object |  | This mod does not load when one of these is present (in the given range). |
 | `joinEffects` | object \| null |  | (since 0.2.0-dev.32.27) Declares that the mod changes characters or the world when players join, so the launcher's server Mods page and the asks before a mod is added to a server (or switched on) say so, in the mod's own words, instead of leaving the owner to find out at the next join. Without it Kiln knows only a short built-in list (kiln-kindred-flame). Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103). Docs: docs/kiln/modding/manifest.md, "joinEffects". Kiln warns (not refused). |
 | `kilnBuild` |  |  | Written by Kiln.Sdk when it builds the mod: {"version", "created"}, the Kiln build of the Kiln.Api it compiled against. Kiln and the launcher compare it with the game's runtime and name a mod built against a newer Kiln (update Kiln on the Runtime page). Leave it out of a hand-written manifest: the build adds it. Never a reason to refuse a mod: a stamp Kiln can't read is ignored with a warning (KL103). |
-| `libraries` | object |  | Experimental, offline C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files. |
+| `libraries` | object |  | Experimental C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files. |
 | `license` | string |  | SPDX expression, e.g. MIT. |
 | `loadAfter` | array of [id](#id) |  | Load after these mods when they are present (no requirement). |
 | `loadBefore` | array of [id](#id) |  | Load before these mods when they are present (no requirement). |
@@ -49,6 +49,8 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 | `version` | string | yes | Semantic version (MAJOR.MINOR.PATCH[-pre][+build]); 1 and 1.2 are read as 1.0.0 and 1.2.0. |
 | `views` | `"prepare"` \| `"advanced"` |  | Registry views (since 0.2.0-dev.32): "prepare" (the default) has the registry prepare its values while the game loads when the mod's code uses RegistryViews, so its first stable read is ready; "advanced": the mod reads only advanced views (the game's own data by type), which never need the registry's values, so the start skips that preparation for it (docs/kiln/modding/registries/views.md). Default `"prepare"`. |
 | `writes` | array of string |  | Component types the mod writes through the game's write tracking (World.Write, World.Update, World.WriteField, World.WriteAt): short names such as Fuel. At most 64 entries, a repeated name counted each time and read once. A value that breaks these rules is not read: the mod still loads (a warning), and each of its tracked writes is refused with what is wrong with the list. kiln.world reads the list when the server starts, because the game fixes a program's access then; a write to a type that is not listed is refused. Kiln.Sdk adds the types the mod's code passes to World.Write<T> and World.Update<T>; list by hand what the code names only as a string. max items 64 |
+
+## catalogMember
 
 ## dll
 
