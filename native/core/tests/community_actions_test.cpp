@@ -639,6 +639,40 @@ void tap_replace(bool fallback) {
     expect(site.sample({12, 7}).value == 28 && current.hits == 1 && !site.ready(3, old.ticket), "next tap uses replacement");
 }
 
+void caller_slots(bool pin) {
+    std::array<Right, 256> rights;
+    Right overflow, replacement, foreign;
+    Host host, second;
+    auto& site = host.site;
+    for (unsigned i = 0; i < rights.size(); ++i) rights[i].stage(site, 1 + i % 3);
+    expect(!site.stage_call(1, overflow.lease()) && !overflow.releases, "full caller table retains rejected input");
+    expect(site.publish(), "publish caller table");
+    constexpr Site::Input in{12, 7};
+    for (unsigned i = 0; i < rights.size(); ++i) {
+        auto& right = rights[i];
+        expect(site.ready(1 + i % 3, right.token) && site.call(1 + i % 3, right.token, in, pin).value == 19 &&
+               right.entered == 1 && right.left == 1, "each ticket selects its own caller even for the same owner");
+    }
+    auto& middle = rights[126];
+    expect(site.close(1, middle.token) && site.publish() && middle.releases == 1, "leave one empty slot");
+    expect(!site.ready(1, middle.token) && site.call(1, middle.token, in, pin).status == Code::Closed,
+           "hole cannot enter its previous lease");
+    replacement.stage(site, 1);
+    expect(replacement.token != middle.token && site.call(1, replacement.token, in, pin).status == Code::Closed,
+           "replacement stays private until publication");
+    expect(site.publish() && site.call(1, middle.token, in, pin).status == Code::Closed &&
+           !site.close(1, middle.token) && !site.ready(1, middle.token), "stale generation cannot touch the replacement");
+    foreign.stage(second.site, 1);
+    second.site.publish();
+    expect(site.call(1, foreign.token, in, pin).status == Code::Closed &&
+           second.site.call(1, rights.front().token, in, pin).status == Code::Closed, "same slot on another site grants nothing");
+    expect(site.call(1, replacement.token ^ 1u, in, pin).status == Code::Closed &&
+           site.call(1, replacement.token, in, pin).value == 19 && replacement.entered == 1,
+           "a changed slot cannot select a neighbor");
+    expect(site.call(1, rights.back().token, in, pin).value == 19 && rights.back().entered == 2,
+           "other callers do not move on close");
+}
+
 void churn() {
     Host host;
     for (unsigned i = 0; i < 1000; ++i) {
@@ -657,6 +691,7 @@ void community_actions() {
     for (bool reverse : {true, false})
         for (bool fallback : {true, false}) { direct(reverse, fallback); retire(reverse, fallback); }
     churn();
+    for (bool pin : {true, false}) caller_slots(pin);
     for (bool flag : {true, false}) { transactional_edits(flag); cancellation(flag); }
     explicit_permissions();
     separate_ingress();

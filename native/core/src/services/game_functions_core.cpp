@@ -3775,12 +3775,16 @@ const KilnGateFunctionsApi* GameFunctionsCore::table() noexcept {
 struct CommunitySite::State {
     // Each private core numbers its own v1 subscriptions from one. Those numbers
     // must never authenticate a registration in a different or recreated view.
-    static KilnHandle issue() noexcept {
-        static std::atomic<KilnHandle> next{1};
+    // The low byte locates one of 256 caller slots. It grants no authority.
+    // The upper 56 bits are unique across all sites, modes and slot lifetimes.
+    static constexpr KilnHandle caller_limit = 256;
+    static KilnHandle issue(size_t slot = 0) noexcept {
+        static std::atomic<KilnHandle> next{caller_limit};
         KilnHandle id = next.load(std::memory_order_relaxed);
-        while (id && !next.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) {}
-        return id; // Permanent refusal on wraparound.
+        while (id && !next.compare_exchange_weak(id, id + caller_limit, std::memory_order_relaxed)) {}
+        return id ? id | slot : 0; // Permanent refusal on wraparound, including nonzero slots.
     }
+    static size_t caller_slot(KilnHandle ticket) noexcept { return ticket & (caller_limit - 1); }
     struct Pair {
         Lease before, cleanup;
         void (*disabled)(void*);
@@ -3852,6 +3856,12 @@ struct CommunitySite::State {
         std::shared_ptr<const TapPlan> tap;
         std::vector<std::shared_ptr<Caller>> callers;
         std::vector<uint32_t> pair_before;
+        Caller* caller(KilnOwner owner, KilnHandle ticket) const noexcept {
+            const auto slot = caller_slot(ticket);
+            if (slot >= callers.size()) return nullptr;
+            auto* link = callers[slot].get();
+            return link && link->ticket == ticket && link->owner == owner ? link : nullptr;
+        }
         void index_pairs() {
             for (uint32_t ai = 0; ai < plan->after_n; ++ai) {
                 const auto& pair = static_cast<Subscription*>(plan->after_subs()[ai].user)->pair;
@@ -4078,7 +4088,7 @@ struct CommunitySite::State {
             {
                 std::lock_guard lock(s.writer);
                 for (const auto& link : s.callers)
-                    if (link->owner == detail.owner) link->active.store(false, std::memory_order_release);
+                    if (link && link->owner == detail.owner) link->active.store(false, std::memory_order_release);
             }
             if (s.fault) s.fault(s.context, detail.owner, detail.also_disabled);
         };
@@ -4217,12 +4227,16 @@ KilnHandle CommunitySite::stage_tap(KilnOwner owner, int32_t priority, Lease lea
 
 KilnHandle CommunitySite::stage_call(KilnOwner owner, Lease lease) {
     if (!owner || !lease.enter || !lease.exit || !(state_->descriptor.modes & KILN_GF_MODE_CALL)) return 0;
-    const auto ticket = State::issue();
+    std::lock_guard lock(state_->writer);
+    auto& list = state_->callers;
+    size_t slot = 0;
+    while (slot < list.size() && list[slot]) ++slot;
+    if (slot >= State::caller_limit) return 0;
+    const auto ticket = State::issue(slot);
     if (!ticket) return 0;
     auto link = std::make_shared<State::Caller>(owner, ticket);
-    std::lock_guard lock(state_->writer);
-    if (state_->callers.size() >= 256) return 0;
-    state_->callers.push_back(link);
+    if (slot == list.size()) list.push_back(link);
+    else list[slot] = link;
     link->lease = lease;
     return ticket;
 }
@@ -4233,11 +4247,11 @@ bool CommunitySite::close(KilnOwner owner, KilnHandle ticket) {
     {
         std::lock_guard lock(state_->writer);
         auto& list = state_->callers;
-        for (auto it = list.begin(); it != list.end(); ++it) {
-            if ((*it)->owner != owner || (*it)->ticket != ticket) continue;
-            retired = std::move(*it);
+        const auto slot = State::caller_slot(ticket);
+        if (slot < list.size() && list[slot] && list[slot]->owner == owner && list[slot]->ticket == ticket) {
+            retired = std::move(list[slot]);
             retired->active.store(false, std::memory_order_release);
-            list.erase(it);
+            while (!list.empty() && !list.back()) list.pop_back();
             return true;
         }
     }
@@ -4289,8 +4303,7 @@ uint64_t CommunitySite::publish() {
 
 bool CommunitySite::ready(KilnOwner owner, KilnHandle ticket) const {
     std::lock_guard lock(state_->writer);
-    for (const auto& link : state_->published->callers)
-        if (link->owner == owner && link->ticket == ticket) return link->active.load(std::memory_order_acquire);
+    if (const auto* link = state_->published->caller(owner, ticket)) return link->active.load(std::memory_order_acquire);
     if (state_->published->tap) {
         for (const auto& sub : state_->published->tap->keep)
             if (sub->owner == owner && static_cast<State::Subscription*>(sub->user)->ticket == ticket)
@@ -4381,15 +4394,11 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
         ~Exit() { if (caller) caller->lease.exit(caller->lease.context); }
     } exit;
     if (ticket) {
-        for (const auto& link : captured->callers) {
-            if (link->ticket != ticket || link->owner != owner) continue;
-            if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
-            if (!link->lease.enter(link->lease.context)) return {Status::Denied};
-            exit.caller = link.get();
-            if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
-            break;
-        }
-        if (!exit.caller) return {Status::Closed};
+        auto* link = captured->caller(owner, ticket);
+        if (!link || !link->active.load(std::memory_order_acquire)) return {Status::Closed};
+        if (!link->lease.enter(link->lease.context)) return {Status::Denied};
+        exit.caller = link;
+        if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
     }
     KilnCallFrame frame{};
     frame.gpr[0] = input.item;
