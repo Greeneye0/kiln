@@ -41,6 +41,8 @@
     <!-- ModServicesTargetsTests evaluates the mod targets on a stub project (KilnServices, side and clients defaults) -->
     <None Include="../../Kiln.Sdk/Sdk/Kiln.Mod.targets" Link="Kiln.Mod.targets" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Kiln.Sdk/Sdk/Kiln.Analyzers.targets" Link="Kiln.Analyzers.targets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Kiln.Sdk/Sdk/Kiln.Libraries.targets" Link="Kiln.Libraries.targets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Kiln.TestKit/pack/build/Kiln.TestKit.targets" Link="Kiln.TestKit.targets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="WriteBakeModPath" AfterTargets="Build">
     <MSBuild Projects="@(KilnBakeMod)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
