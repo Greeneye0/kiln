@@ -185,7 +185,7 @@ public static unsafe partial class Ui
     /// or changed client binding ends the preview. Older runtimes, servers and missing subjects return an unavailable
     /// preview. Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.8.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
-    public static UiCharacterPreview CreateCharacterPreview(EntityId subject, int width, int height)
+    public static UiCharacterPreview CreateEntityPreview(EntityId subject, int width, int height)
     {
         if (subject.Value == 0) throw new ArgumentOutOfRangeException(nameof(subject), "a live client entity is required");
         return CreatePreview(subject, width, height);
