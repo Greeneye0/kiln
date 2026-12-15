@@ -142,6 +142,38 @@ public sealed class LibraryOwnershipTests : LibraryHarness
     }
 
     [Fact]
+    public void AQuoteThatCrossesWorldsIsDifferentFromAnAttemptWithAnExpiredToken()
+    {
+        Plan(Package("market", "quote"), Package("shop", uses: "market:quote"));
+        var key = Key("market:api.quote");
+        var calls = 0;
+        Stage("market", api => api.Provide(key, value =>
+        {
+            if (++calls == 1) Runtime.WorldChanged(LibraryRole.Authority, 2, "other-save");
+            return LibraryAnswer<int>.Accept(value + 1);
+        }));
+        LibraryBinding<int, int> quote = default;
+        Stage("shop", api => quote = api.Bind(key));
+        Publish();
+        Step("shop", api =>
+        {
+            var old = api.World;
+            var pending = quote.TryCall(old, 5);
+            Assert.Equal(LibraryStatus.StaleGeneration, pending.Status);
+            Assert.Equal(LibraryOutcome.Uncertain, pending.Outcome);
+            Assert.Contains("Do not replay", pending.Remedy);
+            Assert.DoesNotContain("other-save", pending.Reason);
+            var expired = quote.TryCall(old, 6);
+            Assert.Equal(LibraryStatus.StaleGeneration, expired.Status);
+            Assert.Equal(LibraryOutcome.NeverEntered, expired.Outcome);
+        });
+        Assert.Equal(1, calls);
+        Step("shop", api => Assert.Equal(8, quote.TryCall(api.World, 7).Value));
+        Assert.Equal(2, calls);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
     public void ClosingDuringACallBlocksNewAdmissionAndRetainsStorageUntilReturn()
     {
         Plan(Package("market", "quote"), Package("shop", uses: "market:quote"));

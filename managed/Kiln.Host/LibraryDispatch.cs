@@ -193,6 +193,7 @@ internal sealed partial class LibraryRuntime
 
         var start = Stopwatch.GetTimestamp();
         var answer = new LibraryResult<R>(LibraryStatus.ProviderFault);
+        var entered = false;
         try
         {
             using var entry = new FrameScope(t_frame with
@@ -203,6 +204,7 @@ internal sealed partial class LibraryRuntime
             if (inputs is { Current: false }) return answer = new(LibraryStatus.Unavailable);
             if (implementation is not null || numberCall is not null)
             {
+                entered = true;
                 LibraryAnswer<R> reply;
                 try { reply = numberCall is not null ? numberCall(input, inputs!.Stamp.Value) : implementation!(input); }
                 catch (Exception)
@@ -219,14 +221,19 @@ internal sealed partial class LibraryRuntime
                     Fail(member, answer.Status);
                 }
             }
-            else answer = RunLinks(member, snapshot, input, initial);
-            if (answer.Succeeded && inputs is { Current: false }) answer = new(LibraryStatus.Unavailable);
-            return answer;
+            else answer = RunLinks(member, snapshot, input, initial, ref entered);
+            if (answer.Succeeded && inputs is { Current: false })
+                answer = new(LibraryStatus.Unavailable, interrupted: entered);
         }
         finally
         {
             lock (_gate)
             {
+                // Commit the reply under the same gate as world transitions. A
+                // previously admitted callback may finish. Its value belongs
+                // only to the world and applied inputs that authorized it.
+                if (answer.Succeeded && WorldFor(world.Role).Epoch != world.Epoch)
+                    answer = new(LibraryStatus.StaleGeneration, interrupted: entered);
                 if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
@@ -236,6 +243,7 @@ internal sealed partial class LibraryRuntime
                 right.User.Inside--;
             }
         }
+        return answer;
     }
 
     private void Fail(Member member, LibraryStatus status)
@@ -249,7 +257,7 @@ internal sealed partial class LibraryRuntime
         fault(member.Provider.Mod, member.Declaration.Id, status);
     }
 
-    private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial)
+    private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial, ref bool entered)
     {
         var current = initial;
         foreach (var link in snapshot)
@@ -257,9 +265,9 @@ internal sealed partial class LibraryRuntime
             Delegate? handler;
             lock (_gate)
             {
-                if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable);
+                if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable, interrupted: entered);
                 if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch)
-                    return new(LibraryStatus.Rejected);
+                    return new(LibraryStatus.StaleGeneration, interrupted: entered);
                 if (link.Removed || !link.User.Ready) continue;
                 handler = link.Handler;
                 if (handler is null)
@@ -269,6 +277,7 @@ internal sealed partial class LibraryRuntime
                 }
                 link.Calls++;
                 link.User.Inside++;
+                entered = true;
             }
             try
             {

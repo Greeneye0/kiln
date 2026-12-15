@@ -34,8 +34,17 @@ public enum LibraryStatus
     InvalidRequest = 11, InvalidResponse = 12, ProviderFault = 13, ContractMismatch = 14, QueueFull = 15,
 }
 
+/// <summary>Whether this attempt reached an implementation and produced a conclusive reply.</summary>
 [Experimental("KILNX036")]
-public enum LibraryOutcome { NeverEntered, Completed, Uncertain }
+public enum LibraryOutcome
+{
+    /// <summary>The broker refused entry before calling any author code for this request.</summary>
+    NeverEntered,
+    /// <summary>The operation returned an answer or a deliberate domain refusal.</summary>
+    Completed,
+    /// <summary>A callback ran, but its reply cannot be used. Verify effects before taking further action.</summary>
+    Uncertain,
+}
 
 /// <summary>A provider can answer a request or refuse it. Only the broker can report a transport or lifecycle failure.</summary>
 [Experimental("KILNX036")]
@@ -53,22 +62,33 @@ public readonly struct LibraryAnswer<T>
 public readonly struct LibraryResult<T>
 {
     private readonly T _value;
-    internal LibraryResult(LibraryStatus status, T value = default!) { Status = status; _value = value; }
+    private readonly bool _interrupted;
+    internal LibraryResult(LibraryStatus status, T value = default!, bool interrupted = false)
+    {
+        Status = status;
+        _value = value;
+        _interrupted = interrupted;
+    }
     public LibraryStatus Status { get; }
     public bool Succeeded => Status == LibraryStatus.Success;
     public T Value => Succeeded ? _value : throw new InvalidOperationException(Reason);
-    public LibraryOutcome Outcome => Status switch
+    /// <summary>Check this before deciding how to handle an unavailable or stale result.
+    /// Losing the required proof during execution differs from a failed admission.</summary>
+    public LibraryOutcome Outcome => _interrupted ? LibraryOutcome.Uncertain : Status switch
     {
         LibraryStatus.Success or LibraryStatus.Rejected => LibraryOutcome.Completed,
         LibraryStatus.InvalidResponse or LibraryStatus.ProviderFault => LibraryOutcome.Uncertain,
         _ => LibraryOutcome.NeverEntered,
     };
-    public string Reason => LibraryReasons.Text(Status);
-    public string Remedy => LibraryReasons.Remedy(Status);
+    public string Reason => !_interrupted ? LibraryReasons.Text(Status) :
+        Status == LibraryStatus.StaleGeneration ? "The world or registration changed during this request." :
+        "A required input changed during this request.";
+    public string Remedy => _interrupted ? LibraryReasons.UncertainRemedy : LibraryReasons.Remedy(Status);
 }
 
 internal static class LibraryReasons
 {
+    internal const string UncertainRemedy = "Verify the effect before taking further action. Do not replay.";
     internal static string Text(LibraryStatus status) => status switch
     {
         LibraryStatus.Success => "Completed.",
@@ -92,7 +112,7 @@ internal static class LibraryReasons
     internal static string Remedy(LibraryStatus status) => status switch
     {
         LibraryStatus.Success => "",
-        LibraryStatus.InvalidResponse or LibraryStatus.ProviderFault => "Verify the effect before taking further action. Do not replay.",
+        LibraryStatus.InvalidResponse or LibraryStatus.ProviderFault => UncertainRemedy,
         LibraryStatus.InvalidRequest or LibraryStatus.Rejected => "Check the input and provider policy.",
         LibraryStatus.ContractMismatch or LibraryStatus.Unavailable => "Check the dependency, member range and pinned contract.",
         LibraryStatus.Reentrant or LibraryStatus.DepthExceeded => "Remove the call cycle or shorten the chain.",

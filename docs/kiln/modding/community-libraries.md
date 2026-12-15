@@ -66,6 +66,18 @@ Remove Loyalty and Guild still runs. The quote becomes 95 gold. The [host snapsh
 
 The advanced prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
 
+## Handle a failed reply
+
+Read `Succeeded` before using `Value`. On failure, inspect `Outcome` along with `Status`, `Reason` and `Remedy`.
+
+| Outcome | What happened | How to handle it |
+|---|---|---|
+| `NeverEntered` | The broker refused the call before a callback ran. | Check the binding, current world and request. |
+| `Completed` | The provider answered or deliberately declined. | Respect a refusal. Use the value only on success. |
+| `Uncertain` | A callback ran and the answer could not be used. | Check what happened before taking further action. Never replay automatically. |
+
+For example, losing the active price before a quote can give `Unavailable` with `NeverEntered`. Losing it while Market calculates the quote gives `Unavailable` with `Uncertain`. A world change can likewise produce `StaleGeneration` before or during a call. Start a fresh action in the new world.
+
 ## Carry work to the next tick
 
 Call `Context.Libraries.Post(world, callback)` from an admitted local entry. Check the returned status.

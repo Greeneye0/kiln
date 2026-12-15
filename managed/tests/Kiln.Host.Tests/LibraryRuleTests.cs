@@ -76,6 +76,45 @@ public sealed class LibraryRuleTests : LibraryHarness
     }
 
     [Fact]
+    public void AWorldTransitionDuringAChainCannotReturnADomainRefusalOrPublishAnOldValue()
+    {
+        Plan(Package("market", "price/modifier"), Package("member", uses: "market:price/modifier"));
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        Stage("market", owner => source = owner.Define(key));
+        int first = 0, next = 0;
+        Stage("member", api =>
+        {
+            api.Subscribe(key, (_, _, _) =>
+            {
+                if (++first == 1) Runtime.WorldChanged(LibraryRole.Authority, 2, "new-world");
+                return LibraryChange<int>.Pass();
+            });
+            api.Subscribe(key, (_, _, value) =>
+            {
+                if (++next == 1) Runtime.WorldChanged(LibraryRole.Authority, 3, "last-world");
+                return LibraryChange<int>.Replace(value + 1);
+            });
+        });
+        Publish();
+        for (int call = 1; call <= 2; ++call)
+        {
+            Step("market", api =>
+            {
+                var result = source.Apply(api.World, 1, 5);
+                Assert.Equal(LibraryStatus.StaleGeneration, result.Status);
+                Assert.Equal(LibraryOutcome.Uncertain, result.Outcome);
+                Assert.Contains("Do not replay", result.Remedy);
+                Assert.Throws<InvalidOperationException>(() => result.Value);
+            });
+            Assert.Equal((call, call - 1), (first, next));
+        }
+        Step("market", api => Assert.Equal(6, source.Apply(api.World, 1, 5).Value));
+        Assert.Equal((3, 2), (first, next));
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
     public void BrokenProposalsKeepTheLastValueAndRefusalStopsTheChain()
     {
         Plan(Package("market", "price/modifier"), Package("member", uses: "market:price/modifier"));

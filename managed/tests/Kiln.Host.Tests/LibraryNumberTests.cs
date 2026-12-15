@@ -169,7 +169,15 @@ public sealed class LibraryNumberTests : LibraryHarness
             _source.State = _source.State with { Revision = 3, Accepted = false, Effective = false };
             second = lib.Post(lib.World, _ => runs++);
         };
-        Assert.Equal(LibraryStatus.Unavailable, Call().Status);
+        var interrupted = Call();
+        Assert.Equal(LibraryStatus.Unavailable, interrupted.Status);
+        Assert.Equal(LibraryOutcome.Uncertain, interrupted.Outcome);
+        Assert.Contains("Do not replay", interrupted.Remedy);
+        Assert.Throws<InvalidOperationException>(() => interrupted.Value);
+        var refused = Call();
+        Assert.Equal(LibraryStatus.Unavailable, refused.Status);
+        Assert.Equal(LibraryOutcome.NeverEntered, refused.Outcome);
+        Assert.Equal(1, _reached);
         Assert.Equal(LibraryStatus.Success, first);
         Assert.Equal(LibraryStatus.Unavailable, second);
         _source.State = _source.State with { Revision = 4, Accepted = true, Effective = true };
