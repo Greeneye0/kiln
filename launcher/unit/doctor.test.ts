@@ -156,4 +156,47 @@ describe("Kiln Doctor", () => {
     expect(fallback.text).toBe(table["doctor.finding.community-libraries.text"]);
     expect(fallback.text).not.toContain("{");
   });
+
+  test("stale-backup repeat-Verify loop game-data findings surface backend loader and backup guidance cleanly", () => {
+    const table = flatten(en);
+    const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], "en");
+    const stateA = doctorWords(t, {
+      id: "game-data-not-steam",
+      check: "game-data",
+      level: "problem",
+      title: "The game's data files differ from Steam's files, and a stale backup with a separate loader can repeat a Steam Verify loop.",
+      text: "Stale backup on disk: enshrouded.kfc_resources.bak. Confirmed separate data-writing loaders: winmm.dll (ShroudForge), dbghelp.dll (EML). Affected mods: some-eml-mod.",
+      args: {
+        reason: "size",
+        file: "enshrouded.kfc_resources",
+        size: "218697728",
+        steamSize: "217018368",
+        staleBackupLoaders: "winmm.dll (ShroudForge), dbghelp.dll (EML)",
+        staleBackupFiles: "enshrouded.kfc.bak, enshrouded.kfc_resources.bak",
+        mods: "some-eml-mod",
+      },
+    });
+    expect(stateA.title).toContain("Steam Verify loop");
+    expect(stateA.text).toContain("winmm.dll (ShroudForge)");
+    expect(stateA.text).toContain("enshrouded.kfc_resources.bak");
+    expect(stateA.text).toContain("some-eml-mod");
+    expect(stateA.text).not.toContain("{");
+
+    const stateB = doctorWords(t, {
+      id: "game-data-not-steam",
+      check: "game-data",
+      level: "warning",
+      title: "Steam's game data is clean now, but a stale backup and separate loader can re-break it on the next start.",
+      text: "enshrouded.kfc and enshrouded.kfc_resources currently match Steam's files, but stale backup files remain alongside winmm.dll (ShroudForge).",
+      args: {
+        reason: "staleBackupAfterVerify",
+        staleBackupLoaders: "winmm.dll (ShroudForge)",
+        staleBackupFiles: "enshrouded.kfc.bak, enshrouded.kfc_resources.bak",
+        mods: "some-eml-mod",
+      },
+    });
+    expect(stateB.title).toContain("clean now");
+    expect(stateB.text).toContain("winmm.dll (ShroudForge)");
+    expect(stateB.text).not.toContain("{");
+  });
 });

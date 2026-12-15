@@ -6495,3 +6495,319 @@ fn ual_startup_failed_report_finding_is_conditional_and_clean_on_healthy_runs() 
         assert!(r.summary.contains("Overlay guard: complete, stage first frame presented"), "{}", r.summary);
     }
 }
+
+#[test]
+fn loaded_proxy_incomplete_boot_distinguishes_proxy_ran_old_logs_and_later_failures() {
+    let sf_dll = crate::pe::build_test_dll(&["ShroudforgeSetDinput8Provider"], b"");
+    let eml_dll = crate::pe::build_test_dll(&[], b"eml_log_file_path");
+    let set_dll = crate::pe::build_test_dll(&[], b"shrouded_engine_tweaks");
+    let unknown_dll = crate::pe::build_test_dll(&["GetFileVersionInfoW"], b"unrelated dll");
+
+    let proxy_line = |pid: u32, t: i64| {
+        let (y, mo, d, h, mi, s) = crate::util::utc_secs(t);
+        format!("Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid {pid}) {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}\r\n")
+    };
+    let at = |secs: i64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64);
+    let now = crate::util::unix(SystemTime::now());
+
+    // 1. Launcher start + current proxy.log ("entry gate installed") + older kiln.log/boot.json + confirmed loaders:
+    //    emits proxy-boot-incomplete (NOT not-loaded), no antivirus/missing-proxy blame, lists confirmed loaders without causation.
+    {
+        let f = Fx::healthy("proxy-incomplete-launch");
+        f.w("winmm.dll", &sf_dll);
+        f.w("dbghelp.dll", &eml_dll);
+        f.w("powrprof.dll", &set_dll);
+        f.w("version.dll", &unknown_dll);
+        set_mtime(&f.game.join("kiln/state/boot.json"), at(now - 7200));
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 7200));
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\n", proxy_line(9120, now - 5)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 4));
+        let dirs = DataDirs::at(f.root.join("data"));
+        std::fs::create_dir_all(dirs.installs()).unwrap();
+        std::fs::write(
+            dirs.installs().join("c7a3e1f0-2b4d-4e6f-8a9b-0c1d2e3f4a5b.launch.json"),
+            format!(r#"{{"fingerprint":"kms1:x","mode":"profile","launched":"{}"}}"#, crate::util::rfc3339(now - 6)),
+        ).unwrap();
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "not-loaded"), "{:?}", r.findings);
+        let n = finding(&r, "proxy-boot-incomplete");
+        assert_eq!(n.level, Level::Problem);
+        assert!(n.text.contains("entry gate installed"), "{}", n.text);
+        assert!(n.text.contains("winmm.dll (ShroudForge)"), "{}", n.text);
+        assert!(n.text.contains("dbghelp.dll (EML"), "{}", n.text);
+        assert!(n.text.contains("powrprof.dll (Shrouded Engine Tweaks)"), "{}", n.text);
+        assert!(!n.text.contains("version.dll"), "unconfirmed DLL must not be listed as confirmed loader: {}", n.text);
+        assert!(n.text.contains("presence alone does not identify"), "{}", n.text);
+        assert!(n.text.contains("kiln.log is older") && n.text.contains("boot.json is older"), "{}", n.text);
+        assert!(n.text.contains("shroudforge/logs/shroudforge-client.log") && n.text.contains("Kiln Doctor"), "{}", n.text);
+        assert!(!n.text.to_ascii_lowercase().contains("antivirus"), "{}", n.text);
+        assert!(r.summary.contains("proxy.log:     Kiln proxy 0.2.0-dev.33.5 (pid 9120"), "{}", r.summary);
+    }
+
+    // 2. Direct Steam start (no last_launch) with fresh proxy.log ("entry gate installed") and no matching kiln.log/boot.json:
+    //    emits proxy-boot-incomplete, updates boot.json none wording when boot.json is missing.
+    {
+        let f = Fx::healthy("proxy-incomplete-direct-steam");
+        f.rm("kiln/state/boot.json");
+        f.rm("kiln/logs/kiln.log");
+        f.w("winmm.dll", &sf_dll);
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\n", proxy_line(9200, now - 10)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 9));
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "not-loaded"), "{:?}", r.findings);
+        let n = finding(&r, "proxy-boot-incomplete");
+        assert_eq!(n.level, Level::Problem);
+        assert!(n.text.contains("entry gate installed") && n.text.contains("winmm.dll (ShroudForge)"), "{}", n.text);
+        assert!(r.summary.contains("Kiln's proxy ran in proxy.log, but Kiln's core did not write boot.json"), "{}", r.summary);
+        assert!(r.short.contains("proxy ran (pid 9200, entry gate installed); no boot.json"), "{}", r.short);
+    }
+
+    // 3. Later failure after Kiln's core started (matching proxy.log + matching kiln.log pid 9300, no boot.json):
+    //    distinguished from pre-core proxy stop and never blames missing proxy/antivirus.
+    {
+        let f = Fx::healthy("proxy-later-core-failure");
+        f.rm("kiln/state/boot.json");
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\nchain: 0 chained DLL(s) handled\r\n", proxy_line(9300, now - 10)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 9));
+        f.w("kiln/logs/kiln.log", "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.5 starting (pid 9300)\r\n[E 12:00:01.000] [kiln] fatal init error\r\n");
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 8));
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "not-loaded"), "{:?}", r.findings);
+        let n = finding(&r, "proxy-boot-incomplete");
+        assert!(n.text.contains("started Kiln's core") && n.text.contains("kiln.log"), "{}", n.text);
+        assert!(!n.text.to_ascii_lowercase().contains("antivirus"), "{}", n.text);
+    }
+
+    // 4. Healthy control: matching proxy.log + matching boot.json + matching kiln.log beside standalone ShroudForge winmm.dll.
+    {
+        let f = Fx::healthy("proxy-healthy-control");
+        f.w("winmm.dll", &sf_dll);
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\nchain: 0 chained DLL(s) handled\r\n", proxy_line(412, now - 20)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 19));
+        set_mtime(&f.game.join("kiln/state/boot.json"), at(now - 18));
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 18));
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| matches!(x.id.as_str(), "proxy-boot-incomplete" | "proxy-starting" | "not-loaded")), "{:?}", r.findings);
+    }
+
+    // 5. Stale proxy.log control: old proxy.log (1h ago) before a newer launcher launch that wrote nothing -> still not-loaded!
+    {
+        let f = Fx::healthy("proxy-stale-before-launch");
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\n", proxy_line(5000, now - 3600)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 3599));
+        set_mtime(&f.game.join("kiln/state/boot.json"), at(now - 3600));
+        let dirs = DataDirs::at(f.root.join("data"));
+        std::fs::create_dir_all(dirs.installs()).unwrap();
+        std::fs::write(
+            dirs.installs().join("c7a3e1f0-2b4d-4e6f-8a9b-0c1d2e3f4a5b.launch.json"),
+            format!(r#"{{"fingerprint":"kms1:x","mode":"profile","launched":"{}"}}"#, crate::util::rfc3339(now - 5)),
+        ).unwrap();
+        let r = build(&f.input());
+        assert!(r.findings.iter().any(|x| x.id == "not-loaded"), "{:?}", r.findings);
+        assert!(!r.findings.iter().any(|x| x.id == "proxy-boot-incomplete"), "{:?}", r.findings);
+    }
+
+    // 6. Stale proxy.log control without launcher launch: old proxy.log (1h ago) + fresh enshrouded.log now -> no proxy-boot-incomplete.
+    {
+        let f = Fx::healthy("proxy-stale-before-game-log");
+        f.rm("kiln/state/boot.json");
+        f.rm("kiln/logs/kiln.log");
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\n", proxy_line(5001, now - 3600)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 3599));
+        f.w("enshrouded.log", "[I 00:00:01,000] fresh run without proxy\n");
+        set_mtime(&f.game.join("enshrouded.log"), at(now));
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "proxy-boot-incomplete"), "{:?}", r.findings);
+    }
+
+    // 7. Play-once vanilla proxy.log after a launcher launch: clean (no proxy-boot-incomplete or not-loaded).
+    {
+        let f = Fx::healthy("proxy-play-once-vanilla");
+        f.rm("kiln/state/boot.json");
+        f.w("kiln/logs/proxy.log", format!("{}play-once vanilla: no chained DLL, no Kiln for this start\r\n", proxy_line(5002, now - 5)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 4));
+        let dirs = DataDirs::at(f.root.join("data"));
+        std::fs::create_dir_all(dirs.installs()).unwrap();
+        std::fs::write(
+            dirs.installs().join("c7a3e1f0-2b4d-4e6f-8a9b-0c1d2e3f4a5b.launch.json"),
+            format!(r#"{{"fingerprint":"kms1:x","mode":"profile","launched":"{}"}}"#, crate::util::rfc3339(now - 6)),
+        ).unwrap();
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| matches!(x.id.as_str(), "proxy-boot-incomplete" | "not-loaded")), "{:?}", r.findings);
+    }
+}
+
+#[test]
+fn shroudforge_client_log_collects_bounded_redacted_startup_evidence_with_privacy_and_consent() {
+    let f = Fx::healthy("sf-client-log-main");
+    // Seed a player name in kiln.log so the report's player dictionary catches it in shroudforge-client.log too.
+    f.w(
+        "kiln/logs/kiln.log",
+        "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.33.5 starting (pid 412)\r\n\
+         [I 11:00:01.000] [service:kiln-players.dll] players: joined slot 1 entity 7 'BobFriend' (steam 76561198012345678)\r\n\
+         [I 11:00:02.000] [kiln] boot complete; handing control to the game\r\n",
+    );
+    // Out-of-root modloader-config.json pointing paths.logs elsewhere MUST be ignored.
+    let external = f.root.join("outside-sf-logs");
+    std::fs::create_dir_all(&external).unwrap();
+    std::fs::write(external.join("shroudforge-client.log"), "[INFO] ShroudForge OUT_OF_ROOT_SENTINEL startup\n").unwrap();
+    f.w(
+        "shroudforge/config/modloader-config.json",
+        serde_json::json!({"paths": {"logs": external.display().to_string()}}).to_string(),
+    );
+
+    let huge_line = format!("[INFO] ShroudForge startup {}\n", "x".repeat(1200));
+    let log_content = format!(
+        "[INFO] ShroudForge bootstrap 1.8.0 starting at /var/home/frostling/Enshrouded for user frostling\r\n\
+         [INFO] Asset pregame prepare: backup enshrouded.kfc_resources.bak size mismatch (218697728 vs 217018368)\r\n\
+         [WARN] ShroudForge host BobFriend saw contact alice@example.com from 203.0.113.42 steam 76561198012345678\r\n\
+         [ERROR] ShroudForge pregame phase failed: restoring stale backup refused\r\n\
+         [CHAT] BobFriend: secret party chat message\r\n\
+         [ERROR] [CHAT] world chat: error keyword must still drop chat line\r\n\
+         [INFO] ShroudForge Authorization: Bearer super_secret_token_999\r\n\
+         [ERROR] ShroudForge failed webhook https://discord.com/api/webhooks/123456/secret_hook_val\r\n\
+         [INFO] ShroudForge password=hunter2_secret api_key=sk_live_never_emit\r\n\
+         -----BEGIN PRIVATE KEY-----\r\n\
+         [INFO] frame tick 999999 inventory sync idle\r\n\
+         {huge_line}\
+         [ERROR] UNTERMINATED_TRAILING_FRAGMENT_NO_NEWLINE"
+    );
+    f.w("shroudforge/logs/shroudforge-client.log", &log_content);
+
+    // 1. Default build: included as excludable FileGroup::Mods, startup lines kept & redacted, private/chat/out-of-root absent.
+    let r = build(&f.input());
+    assert_eq!(file_kind(SF_CLIENT_LOG_FILE), (FileGroup::Mods, "shroudforge-log"));
+    assert!(excludable(SF_CLIENT_LOG_FILE));
+    let sf_entry = file(&r, SF_CLIENT_LOG_FILE).expect("shroudforge-client.log must be in zip");
+    assert!(sf_entry.contains("ShroudForge bootstrap 1.8.0 starting"), "{sf_entry}");
+    assert!(sf_entry.contains("218697728 vs 217018368"), "{sf_entry}");
+    assert!(sf_entry.contains("pregame phase failed"), "{sf_entry}");
+    assert!(sf_entry.contains("<home>") && sf_entry.contains("<email>") && sf_entry.contains("<ip>") && sf_entry.contains("<steamid>") && sf_entry.contains("<player>"), "{sf_entry}");
+    assert!(r.summary.contains("ShroudForge log: 4 startup lines in game/shroudforge/logs/shroudforge-client.log"), "{}", r.summary);
+    assert!(r.summary.contains("pregame phase failed"), "{}", r.summary);
+
+    // Verify zero leaks across EVERY file in the report, summary.txt, and short summary.
+    let mut all_text = format!("{}\n{}\n", r.summary, r.short);
+    for (_, bytes) in &r.files {
+        all_text.push_str(&String::from_utf8_lossy(bytes));
+        all_text.push('\n');
+    }
+    for forbidden in [
+        "OUT_OF_ROOT_SENTINEL",
+        "secret party chat",
+        "must still drop chat",
+        "super_secret_token_999",
+        "secret_hook_val",
+        "hunter2_secret",
+        "sk_live_never_emit",
+        "BEGIN PRIVATE KEY",
+        "inventory sync idle",
+        "UNTERMINATED_TRAILING_FRAGMENT",
+        "alice@example.com",
+        "203.0.113.42",
+        "76561198012345678",
+        "BobFriend",
+        "/var/home/frostling",
+    ] {
+        assert!(!all_text.contains(forbidden), "leaked forbidden text {forbidden:?}");
+    }
+
+    // 2. Consent / exclusion: excluding by exact path or by other-mods removes it from zip AND summary.txt.
+    for excl in [SF_CLIENT_LOG_FILE, EXCLUDE_OTHER_MODS] {
+        let mut inp = f.input();
+        inp.exclude = vec![excl.into()];
+        let rx = build(&inp);
+        assert!(file(&rx, SF_CLIENT_LOG_FILE).is_none(), "excluded by {excl}");
+        assert!(rx.left_out.iter().any(|(n, _)| n == SF_CLIENT_LOG_FILE), "listed in left_out for {excl}");
+        assert!(!rx.summary.contains("ShroudForge log:"), "excluded log must not leak into summary.txt for {excl}: {}", rx.summary);
+        assert!(!rx.summary.contains("pregame phase failed"), "excluded content must not leak into summary.txt for {excl}");
+        let c = contents(&rx);
+        let cf = c.files.iter().find(|x| x.path == SF_CLIENT_LOG_FILE).expect("listed in contents");
+        assert!(cf.excludable && cf.excluded && cf.group == FileGroup::Mods);
+    }
+
+    // 3. Staleness: log older than last start by >120 s is marked in summary.txt.
+    let old = SystemTime::now() - std::time::Duration::from_secs(7200);
+    set_mtime(&f.game.join("shroudforge/logs/shroudforge-client.log"), old);
+    let r_old = build(&f.input());
+    assert!(r_old.summary.contains("[older than last start, modified "), "{}", r_old.summary);
+
+    // 4. Bounds: > SF_STARTUP_MAX_LINES keeps newest lines within caps.
+    let mut many = String::new();
+    for i in 0..(SF_STARTUP_MAX_LINES + 50) {
+        many.push_str(&format!("[INFO] ShroudForge startup line {i:04}\n"));
+    }
+    f.w("shroudforge/logs/shroudforge-client.log", &many);
+    let r_many = build(&f.input());
+    let capped = file(&r_many, SF_CLIENT_LOG_FILE).expect("capped log");
+    assert!(capped.contains(&format!("line {:04}", SF_STARTUP_MAX_LINES + 49)), "newest kept");
+    assert!(!capped.contains("line 0000"), "oldest dropped");
+    assert!(capped.lines().count() <= SF_STARTUP_MAX_LINES + 1, "note + at most SF_STARTUP_MAX_LINES lines");
+    assert!(capped.len() <= SF_STARTUP_MAX_BYTES + 256);
+
+    // 5. Healthy control without shroudforge-client.log: no file, no error, no summary line.
+    f.rm("shroudforge/logs/shroudforge-client.log");
+    let r_none = build(&f.input());
+    assert!(file(&r_none, SF_CLIENT_LOG_FILE).is_none());
+    assert!(!r_none.summary.contains("ShroudForge log:"));
+    assert!(!r_none.errors.iter().any(|e| e.contains("shroudforge-client.log")), "{:?}", r_none.errors);
+
+    // 6. Dedicated server never collects shroudforge-client.log.
+    f.w("shroudforge/logs/shroudforge-client.log", "[INFO] ShroudForge startup server test\n");
+    let mut srv_inp = f.input();
+    srv_inp.install.as_mut().unwrap().kind = GameKind::Server;
+    let r_srv = build(&srv_inp);
+    assert!(file(&r_srv, SF_CLIENT_LOG_FILE).is_none());
+    assert!(!r_srv.summary.contains("ShroudForge log:"));
+
+    // 7. Unix symlink, hard-link, case-variant, and ambiguous-case protections.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        // Case-variant directory/file names (Proton) work when unambiguous.
+        let fc = Fx::healthy("sf-client-log-case");
+        fc.w("ShroudForge/Logs/ShroudForge-Client.log", "[INFO] ShroudForge startup case variant\n");
+        let rc = build(&fc.input());
+        assert!(file(&rc, SF_CLIENT_LOG_FILE).is_some_and(|t| t.contains("case variant")));
+
+        // Ambiguous case collision refused cleanly.
+        fc.w("ShroudForge/logs/shroudforge-client.log", "[INFO] ShroudForge startup second dir\n");
+        let r_amb = build(&fc.input());
+        assert!(file(&r_amb, SF_CLIENT_LOG_FILE).is_none());
+        assert!(r_amb.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE) && e.contains("ambiguous")), "{:?}", r_amb.errors);
+
+        // Symlink file refused without leaking target content.
+        let fs_file = Fx::healthy("sf-client-log-symfile");
+        let secret = fs_file.root.join("secret-target.log");
+        std::fs::write(&secret, "[INFO] ShroudForge SYMLINK_FILE_SECRET\n").unwrap();
+        std::fs::create_dir_all(fs_file.game.join("shroudforge/logs")).unwrap();
+        symlink(&secret, fs_file.game.join("shroudforge/logs/shroudforge-client.log")).unwrap();
+        let r_sf = build(&fs_file.input());
+        assert!(file(&r_sf, SF_CLIENT_LOG_FILE).is_none());
+        assert!(!r_sf.summary.contains("SYMLINK_FILE_SECRET"));
+        assert!(r_sf.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE)), "{:?}", r_sf.errors);
+
+        // Symlink logs/ dir refused.
+        let fs_dir = Fx::healthy("sf-client-log-symdir");
+        let ext_dir = fs_dir.root.join("ext-logs");
+        std::fs::create_dir_all(&ext_dir).unwrap();
+        std::fs::write(ext_dir.join("shroudforge-client.log"), "[INFO] ShroudForge SYMLINK_DIR_SECRET\n").unwrap();
+        std::fs::create_dir_all(fs_dir.game.join("shroudforge")).unwrap();
+        symlink(&ext_dir, fs_dir.game.join("shroudforge/logs")).unwrap();
+        let r_sd = build(&fs_dir.input());
+        assert!(file(&r_sd, SF_CLIENT_LOG_FILE).is_none());
+        assert!(!r_sd.summary.contains("SYMLINK_DIR_SECRET"));
+        assert!(r_sd.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE)), "{:?}", r_sd.errors);
+
+        // Hard link refused.
+        let fh = Fx::healthy("sf-client-log-hardlink");
+        let outside = fh.root.join("hardlink-source.log");
+        std::fs::write(&outside, "[INFO] ShroudForge HARDLINK_SECRET\n").unwrap();
+        std::fs::create_dir_all(fh.game.join("shroudforge/logs")).unwrap();
+        std::fs::hard_link(&outside, fh.game.join("shroudforge/logs/shroudforge-client.log")).unwrap();
+        let r_hl = build(&fh.input());
+        assert!(file(&r_hl, SF_CLIENT_LOG_FILE).is_none());
+        assert!(!r_hl.summary.contains("HARDLINK_SECRET"));
+        assert!(r_hl.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE) && e.contains("hard link")), "{:?}", r_hl.errors);
+    }
+}

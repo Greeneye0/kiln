@@ -70,6 +70,20 @@ pub const STARTUP_GRAPHICS_MAX: usize = 16 * 1024;
 const STARTUP_GRAPHICS_LINE_MAX: usize = 1000;
 /// Where those lines are in the zip: not a file of the game folder, but what the game's log starts with.
 pub const STARTUP_GRAPHICS_FILE: &str = "game/enshrouded-startup-graphics.txt";
+/// Bounded, redacted startup evidence from ShroudForge's client log at its fixed in-root path
+/// (`<game>/shroudforge/logs/shroudforge-client.log`, client only, excludable under [`FileGroup::Mods`]).
+pub const SF_CLIENT_LOG_FILE: &str = "game/shroudforge/logs/shroudforge-client.log";
+/// Maximum tail bytes scanned from `shroudforge/logs/shroudforge-client.log` through one pinned handle.
+pub const SF_CLIENT_LOG_SCAN_MAX: u64 = 192 * 1024;
+/// Maximum filtered startup lines kept from `shroudforge/logs/shroudforge-client.log`.
+pub const SF_STARTUP_MAX_LINES: usize = 160;
+/// Maximum bytes of filtered startup lines kept from `shroudforge/logs/shroudforge-client.log`.
+pub const SF_STARTUP_MAX_BYTES: usize = 32 * 1024;
+/// A single ShroudForge client log line longer than this is left out whole (a cut line could split a path or secret).
+const SF_STARTUP_LINE_MAX: usize = 1000;
+/// While the game is running with a current `proxy.log` and no fresh `kiln.log`/`boot.json` yet, stay informational
+/// below this elapsed time so a healthy slow startup is never diagnosed as stalled or failed.
+const EARLY_PROXY_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Files of the game folder that matter for upscalers and are listed by name, size and time ([`upscaler_files`]).
 const UPSCALER_FILES_MAX: usize = 40;
 /// One Greeneye log or status file (Greeneye Loader's loader.log, a Greeneye mod's own log in its folder).
@@ -1386,6 +1400,8 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
         "game/enshrouded.log" | "game/logs/enshrouded_server.log" => return (Kiln, "game-log"),
         // (support-report-gfx) the start of the client's log, its graphics lines only
         STARTUP_GRAPHICS_FILE => return (Kiln, "game-graphics"),
+        // bounded, filtered startup lines from ShroudForge's client log (fixed in-root path only; player may leave it out)
+        SF_CLIENT_LOG_FILE => return (Mods, "shroudforge-log"),
         "game/kiln/profile.json" => return (Settings, "profile"),
         "game/kiln/chain.ini" | "game/dinput8-chain.ini" => return (Settings, "chain"),
         // (0.2.0-dev.33) the repairs Kiln Doctor ran (doctor::HISTORY)
@@ -1897,6 +1913,267 @@ fn startup_graphics(head: &str) -> StartupGraphics {
         out.kept += 1;
     }
     out
+}
+
+/// Filtered startup lines from `<game>/shroudforge/logs/shroudforge-client.log`.
+#[derive(Debug, Default)]
+struct SfClientStartupLog {
+    text: String,
+    kept: usize,
+    omitted: usize,
+    truncated_read: bool,
+    modified: Option<SystemTime>,
+    notable_line: Option<String>,
+}
+
+/// Finds a unique case-insensitive child name inside `dir` (so Proton case variants match without guessing on
+/// collisions).
+#[cfg(unix)]
+fn ci_single_entry(dir: &Path, want: &str) -> std::io::Result<Option<std::ffi::OsString>> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut found: Option<std::ffi::OsString> = None;
+    for entry in rd {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().eq_ignore_ascii_case(want) {
+            if found.is_some() {
+                return Err(std::io::Error::other("ambiguous case-variant path, not followed"));
+            }
+            found = Some(name);
+        }
+    }
+    Ok(found)
+}
+
+/// Opens only `<game>/shroudforge/logs/shroudforge-client.log` (never a configured out-of-root path), pinning every
+/// parent segment and refusing symlinks, junctions, and non-directories along the way.
+fn open_sf_client_log(game: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::{
+                ffi::OsStrExt,
+                fs::{MetadataExt, OpenOptionsExt},
+            },
+        };
+        fn child(dir: &std::fs::File, name: &std::ffi::OsStr, directory: bool) -> std::io::Result<std::fs::File> {
+            let cname = CString::new(name.as_bytes()).map_err(|_| std::io::Error::other("invalid file name"))?;
+            let flags = libc::O_RDONLY
+                | libc::O_CLOEXEC
+                | libc::O_NOFOLLOW
+                | libc::O_NONBLOCK
+                | if directory { libc::O_DIRECTORY } else { 0 };
+            // SAFETY: live directory handle, NUL-terminated single segment name, no create flag.
+            let fd = unsafe { libc::openat(dir.as_raw_fd(), cname.as_ptr(), flags) };
+            if fd < 0 {
+                let e = std::io::Error::last_os_error();
+                return Err(if matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) {
+                    std::io::Error::other("a link or non-directory, not followed")
+                } else {
+                    e
+                });
+            }
+            // SAFETY: openat returned a new owned fd.
+            Ok(unsafe { std::fs::File::from_raw_fd(fd) })
+        }
+        fn same_dir(pinned: &std::fs::File, path: &Path) -> std::io::Result<bool> {
+            let pm = pinned.metadata()?;
+            let lm = std::fs::symlink_metadata(path)?;
+            Ok(lm.is_dir() && !crate::quick::import_is_link(&lm) && pm.dev() == lm.dev() && pm.ino() == lm.ino())
+        }
+        let root = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC).open(game)?;
+        let Some(sf_name) = ci_single_entry(game, "shroudforge")? else {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        };
+        let sf_dir = child(&root, &sf_name, true)?;
+        let sf_path = game.join(&sf_name);
+        if !same_dir(&sf_dir, &sf_path)? {
+            return Err(std::io::Error::other("a link or non-directory, not followed"));
+        }
+        let Some(logs_name) = ci_single_entry(&sf_path, "logs")? else {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        };
+        let logs_dir = child(&sf_dir, &logs_name, true)?;
+        let logs_path = sf_path.join(&logs_name);
+        if !same_dir(&logs_dir, &logs_path)? {
+            return Err(std::io::Error::other("a link or non-directory, not followed"));
+        }
+        let Some(file_name) = ci_single_entry(&logs_path, "shroudforge-client.log")? else {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        };
+        child(&logs_dir, &file_name, false)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+            FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
+        fn pin(path: &Path) -> std::io::Result<std::fs::File> {
+            let f = std::fs::OpenOptions::new()
+                .access_mode(FILE_READ_ATTRIBUTES)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(path)?;
+            let m = f.metadata()?;
+            if crate::quick::import_is_link(&m) || !m.is_dir() {
+                return Err(std::io::Error::other("a link or non-directory, not followed"));
+            }
+            Ok(f)
+        }
+        let root = game.canonicalize()?;
+        let _root = pin(&root)?;
+        let sf_dir = root.join("shroudforge");
+        let _sf = pin(&sf_dir)?;
+        let logs_dir = sf_dir.join("logs");
+        let _logs = pin(&logs_dir)?;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(logs_dir.join("shroudforge-client.log"))
+    }
+    #[cfg(not(any(unix, windows)))]
+    Err(std::io::Error::other("safe ShroudForge log reads are not supported on this platform"))
+}
+
+/// Hard privacy denylist for `shroudforge/logs/shroudforge-client.log`: lines matching chat, credentials/auth/keys,
+/// webhooks, or player/account chatter are always dropped even if they also mention startup or errors.
+fn sf_line_private(low: &str) -> bool {
+    const DENY: &[&str] = &[
+        // chat / messaging
+        "[chat]", "chat:", "chat message", "world chat", "party chat", "global chat", "guild chat",
+        "player chat", "whisper", "[say]", "say:", "said:", "[dm]", "private message",
+        // credentials / auth / private keys / webhooks
+        "authorization:", "bearer ", "basic ", "x-api-key", "set-cookie", "cookie:",
+        "-----begin ", "ssh-rsa", "ssh-ed25519",
+        "discord.com/api/webhooks", "discordapp.com/api/webhooks", "webhook",
+        "ghp_", "gho_", "github_pat_", "sk-",
+        "password", "passwd", "passphrase", "apikey", "api_key", "api-key", "credential",
+        "access_token", "refresh_token", "auth_token", "session_token",
+        "client_secret", "api_secret", "secret=", "secret:", "token=", "token:",
+        // player / account session chatter
+        "player '", "logged in", "remove player", "character name", "character_name",
+        "steam account", "account name", "display name",
+    ];
+    DENY.iter().any(|k| low.contains(k))
+}
+
+/// Startup, loader, asset-prep, backup/restore, mod-discovery, and error/warning relevance filter for
+/// `shroudforge/logs/shroudforge-client.log`.
+fn sf_line_startup_relevant(low: &str) -> bool {
+    const ALLOW: &[&str] = &[
+        // severity / failures
+        "[error]", "[warn]", "[warning]", "[fatal]", "error:", "warn:", "warning:", "fatal",
+        "panic", "exception", "failed", "refused", "mismatch", "stale", "corrupt", "abort",
+        "timeout", "timed out", "blocked", "access denied", "os error", "permission denied",
+        // startup / loader / lifecycle
+        "shroudforge", "bootstrap", "runtime", "version", "starting", "initialized", "initialised",
+        "init", "shutdown", "exit", "entry", "hook", "loader", "winmm", "dbghelp", "dinput8",
+        "kiln", "host", "pid",
+        // game data / startup pass / backups / verify
+        "asset", "pregame", "startup", "prepare", "preparing", "applied", "baseline", "backup",
+        ".bak", "restore", "restoring", "recover", "recovery", "verify", "enshrouded.kfc", "kfc",
+        "eml", "patch", "patching", "fingerprint", "profile", "game build", "build",
+        // mod discovery / load
+        "modloader", "loading mod", "loaded mod", "skipping mod", "skipped mod", "enabled mod",
+        "discovered", "manifest", "mod.json", "extended.mod.json",
+    ];
+    ALLOW.iter().any(|k| low.contains(k))
+}
+
+fn sf_line_notable(low: &str) -> bool {
+    const NOTABLE: &[&str] = &[
+        "[error]", "[warn]", "[warning]", "[fatal]", "error:", "warn:", "warning:", "fatal",
+        "panic", "failed", "refused", "mismatch", "stale", "corrupt", "timeout", "timed out",
+        "backup", ".bak", "restore", "recover", "verify",
+    ];
+    NOTABLE.iter().any(|k| low.contains(k))
+}
+
+/// Distills complete lines of `shroudforge/logs/shroudforge-client.log` down to bounded startup evidence:
+/// drops chat/credential/private chatter first, retains only startup-relevant lines, and keeps the newest lines
+/// within [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`].
+fn distill_sf_startup_log(raw: &str, truncated_read: bool, modified: Option<SystemTime>) -> SfClientStartupLog {
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let mut matching: Vec<&str> = Vec::new();
+    let mut omitted = 0usize;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if line.len() > SF_STARTUP_LINE_MAX {
+            omitted += 1;
+            continue;
+        }
+        let low = line.to_ascii_lowercase();
+        if sf_line_private(&low) || !sf_line_startup_relevant(&low) {
+            omitted += 1;
+            continue;
+        }
+        matching.push(line);
+    }
+    let mut kept_rev: Vec<&str> = Vec::new();
+    let mut bytes = 0usize;
+    for &line in matching.iter().rev() {
+        let add = line.len() + 1;
+        if kept_rev.len() >= SF_STARTUP_MAX_LINES || bytes + add > SF_STARTUP_MAX_BYTES {
+            omitted += 1;
+            continue;
+        }
+        bytes += add;
+        kept_rev.push(line);
+    }
+    kept_rev.reverse();
+    let notable_line = kept_rev
+        .iter()
+        .rev()
+        .find(|l| sf_line_notable(&l.to_ascii_lowercase()))
+        .or_else(|| kept_rev.last())
+        .map(|l| l.trim().to_string());
+    let mut text = String::with_capacity(bytes);
+    for l in &kept_rev {
+        text.push_str(l);
+        text.push('\n');
+    }
+    SfClientStartupLog { text, kept: kept_rev.len(), omitted, truncated_read, modified, notable_line }
+}
+
+/// Reads bounded, filtered startup evidence from `<game>/shroudforge/logs/shroudforge-client.log` through one
+/// pinned, non-following handle (refusing links and hard links). Returns `Ok(None)` when absent or when no
+/// startup-relevant lines survive filtering.
+fn read_sf_client_startup_log(game: &Path) -> std::result::Result<Option<SfClientStartupLog>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = match open_sf_client_log(game) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let m = f.metadata().map_err(|e| e.to_string())?;
+    if crate::quick::import_is_link(&m) || link_count(&f, &m) != Some(1) {
+        return Err("a link or hard link, not followed".into());
+    }
+    if !m.is_file() {
+        return Err("not a file".into());
+    }
+    let len = m.len();
+    let start = len.saturating_sub(SF_CLIENT_LOG_SCAN_MAX);
+    if start > 0 {
+        f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    }
+    let mut bytes = Vec::new();
+    f.take(len - start).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let raw = game_log_text(&bytes, start > 0);
+    let distilled = distill_sf_startup_log(&raw, start > 0, m.modified().ok());
+    Ok((distilled.kept > 0).then_some(distilled))
 }
 
 /// The first `max` bytes of a file; (bytes, cut).
@@ -2573,11 +2850,21 @@ pub fn build(input: &ReportInput) -> Report {
     let game_logs = game_dir.as_deref().map(|g| GAME_LOGS.map(|name| GameLog { name, content: read_game_log(g, name) }));
     let kiln_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "kiln/logs/kiln.log"), KILN_LOG_MAX));
     let shroudlink_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "shroudlink.log"), SMALL_LOG_MAX));
+    let sf_log_excluded = input.exclude.iter().any(|e| e == SF_CLIENT_LOG_FILE || e == EXCLUDE_OTHER_MODS);
+    let sf_client_log_read = game_dir
+        .as_deref()
+        .filter(|_| install.as_ref().is_none_or(|i| i.kind != GameKind::Server))
+        .map(read_sf_client_startup_log);
     // other people's names: the players the logs in the report name (a co-op host's friends, a server's players)
     for read in [&kiln_log_read, &shroudlink_log_read].into_iter().flatten() {
         if let Ok(Some((t, _))) = read {
             red.add_players_from(t);
         }
+    }
+    if !sf_log_excluded
+        && let Some(Ok(Some(sf))) = &sf_client_log_read
+    {
+        red.add_players_from(&sf.text);
     }
     for log in game_logs.iter().flatten() {
         if let Ok(Some(t)) = &log.content {
@@ -2754,6 +3041,7 @@ pub fn build(input: &ReportInput) -> Report {
             facts.override_advice = lo.fallback_advice;
         }
         facts.running = running.is_some();
+        facts.running_pid = running.as_ref().map(|p| p.pid);
         facts.running_started = running.as_ref().and_then(|p| crate::proc::start_time(p.pid));
         facts.prefer_system32 = ps.clone();
         let _ = writeln!(g, "Running:       {}", match &running {
@@ -2970,6 +3258,25 @@ pub fn build(input: &ReportInput) -> Report {
 
     // ---- the last start
     let mut ls = String::new();
+    let proxy_log_path = rel(&game, crate::paths::game::PROXY_LOG);
+    let proxy_log_read = tail(&proxy_log_path, SMALL_LOG_MAX);
+    let proxy_time = std::fs::metadata(&proxy_log_path).and_then(|m| m.modified()).ok();
+    let proxy_started_at = proxy_start(&proxy_log_path);
+    let proxy_state = match &proxy_log_read {
+        Ok(Some((text, true))) => {
+            let head_line = head(&proxy_log_path, 512)
+                .ok()
+                .flatten()
+                .map(|(b, _)| String::from_utf8_lossy(&b).replace('\r', ""))
+                .and_then(|s| s.lines().next().map(str::to_string));
+            match head_line {
+                Some(first) => crate::logs::proxy_state(&format!("{first}\n{text}")),
+                None => crate::logs::proxy_state(text),
+            }
+        }
+        Ok(Some((text, false))) => crate::logs::proxy_state(text),
+        _ => crate::logs::ProxyState::default(),
+    };
     let boot = match crate::state::read_boot(&game) {
         Ok(b) => b,
         Err(e) => {
@@ -2979,6 +3286,12 @@ pub fn build(input: &ReportInput) -> Report {
     };
     let boot_time = std::fs::metadata(game.join(crate::paths::game::BOOT_JSON)).and_then(|m| m.modified()).ok();
     let boot_pack = boot.as_ref().and_then(|_| read_boot_build_pack(&game));
+    if proxy_state.started {
+        let ver = proxy_state.version.as_deref().unwrap_or("?");
+        let pid_part = proxy_state.pid.map(|p| format!("pid {p}")).unwrap_or_else(|| "pid ?".into());
+        let when = proxy_state.started_local.as_deref().map(|t| format!(", {t}")).unwrap_or_default();
+        let _ = writeln!(ls, "proxy.log:     Kiln proxy {ver} ({pid_part}{when}), {}", proxy_stage_short(&proxy_state));
+    }
     match &boot {
         Some(b) => {
             let _ = writeln!(ls, "boot.json:     Kiln {} ({}) at {}, pid {}, hooks {}, policy {}{}", b.kiln, format!("{:?}", b.side).to_lowercase(), b.written, b.pid,
@@ -3039,7 +3352,13 @@ pub fn build(input: &ReportInput) -> Report {
             facts.last_start = Some(format!("{}, hooks {}", b.written, if b.hooks { "on" } else { "off" }));
         }
         None => {
-            let _ = writeln!(ls, "boot.json:     none (Kiln has not started in this game, or this is not where it writes)");
+            if proxy_state.started {
+                let _ = writeln!(ls, "boot.json:     none (Kiln's proxy ran in proxy.log, but Kiln's core did not write boot.json)");
+                let pid_part = proxy_state.pid.map(|p| format!("pid {p}, ")).unwrap_or_default();
+                facts.last_start = Some(format!("proxy ran ({pid_part}{}); no boot.json", proxy_stage_short(&proxy_state)));
+            } else {
+                let _ = writeln!(ls, "boot.json:     none (Kiln has not started in this game, or this is not where it writes)");
+            }
         }
     }
     if let Ok(Some((bytes, cut))) = head(&rel(&game, OVERLAY_GUARD), 512) {
@@ -3559,12 +3878,50 @@ pub fn build(input: &ReportInput) -> Report {
     check_ioring_content(&mut cx, kiln_log_read.as_ref(), game_logs.as_ref().and_then(|logs| logs[0].content.as_ref().ok()?.as_ref()),
         receipt.as_ref().map(|r| r.runtime.version.as_str()));
     check_server_rights(&mut cx, game);
-    let proxy_log = cx.add_tail(crate::paths::game::PROXY_LOG, SMALL_LOG_MAX);
+    let proxy_log = cx.add_tail_result(&format!("game/{}", crate::paths::game::PROXY_LOG), &proxy_log_read, SMALL_LOG_MAX);
     let proxy_log_current = facts.running
-        && crate::launch::written_after_start(
-            std::fs::metadata(game.join(crate::paths::game::PROXY_LOG)).and_then(|m| m.modified()).ok(),
-            facts.running_started,
+        && crate::launch::written_after_start(proxy_time, facts.running_started);
+    let kiln_log_time = std::fs::metadata(rel(&game, "kiln/logs/kiln.log")).and_then(|m| m.modified()).ok();
+    let game_log_time = game_logs
+        .iter()
+        .flatten()
+        .filter_map(|l| l.content.as_ref().ok()?.as_ref()?.modified)
+        .max();
+    let sf_client_log_included = !sf_log_excluded
+        && facts.side != Some("server")
+        && matches!(&sf_client_log_read, Some(Ok(Some(_))));
+    if sf_client_log_included
+        && let Some(Ok(Some(sf))) = &sf_client_log_read
+    {
+        let start_ref = proxy_started_at.or(proxy_time).or(boot_time);
+        let stale_tag = match (sf.modified, start_ref) {
+            (Some(m), Some(r)) if m + std::time::Duration::from_secs(120) < r => {
+                format!(" [older than last start, modified {}]", rfc(m))
+            }
+            _ => String::new(),
+        };
+        let preview = sf
+            .notable_line
+            .as_deref()
+            .map(|l| {
+                let r = redact(l, cx.red);
+                let flat: String = r.split_whitespace().collect::<Vec<_>>().join(" ");
+                if flat.chars().count() > 200 {
+                    let cut: String = flat.chars().take(197).collect();
+                    format!("{cut}...")
+                } else {
+                    flat
+                }
+            })
+            .filter(|p| !p.is_empty())
+            .map(|p| format!("; last notable: {p}"))
+            .unwrap_or_default();
+        let _ = writeln!(
+            ls,
+            "ShroudForge log: {} in {SF_CLIENT_LOG_FILE}{stale_tag}{preview}",
+            plural(sf.kept, "startup line", "startup lines")
         );
+    }
     cx.add_tail("kiln/logs/eml.log", SMALL_LOG_MAX);
     // Kiln's per-minute step times of each world (core/src/tick.cpp; rewritten at every game start): whether a slow
     // session was slow inside the steps, between them (saves), or in Kiln's own Pre / Post (GitHub issue 39)
@@ -3573,8 +3930,21 @@ pub fn build(input: &ReportInput) -> Report {
     // distinguish them. Read only this bounded log, not the addon's key bindings or per-server mod settings.
     cx.add_tail("shroudlink_client.log", SMALL_LOG_MAX);
     xhl_core_logs(&mut cx, game);
+    let proxy_ctx = ProxyBootCtx {
+        proxy_log: proxy_log.is_some(),
+        proxy_log_current,
+        proxy_state: proxy_state.started.then_some(&proxy_state),
+        proxy_time,
+        proxy_started_at,
+        kiln_log_boot: kiln_log_boot.as_ref(),
+        kiln_log_time,
+        game_log_time,
+        proxies: &proxies,
+        sf_client_log_included,
+        now: Some(now),
+    };
     check_not_loaded(&mut cx, install.as_ref(), dirs.as_ref(), receipt.is_some() || dinput8.as_ref().is_some_and(|d| d.kind == ProxyKind::Kiln),
-        boot.as_ref(), boot_time, proxy_log.is_some(), proxy_log_current, &facts);
+        boot.as_ref(), boot_time, &proxy_ctx, &facts);
     if receipt.is_some() && facts.installed_build.as_ref().is_some_and(|b| !b.verified) {
         let short = facts.exe_sha.as_deref().map(|h| &h[..8.min(h.len())]).unwrap_or("?");
         cx.find("unknown-build", Level::Warning, crate::direct::unknown_build_sentence(short));
@@ -3608,6 +3978,27 @@ pub fn build(input: &ReportInput) -> Report {
         }
     }
     folder_mod_logs(&mut cx, game);
+    if facts.side != Some("server")
+        && let Some(sf_read) = &sf_client_log_read
+    {
+        match sf_read {
+            Ok(Some(sf)) => {
+                let scope = if sf.truncated_read {
+                    format!("the last {}", crate::util::human_size(SF_CLIENT_LOG_SCAN_MAX))
+                } else {
+                    "the file".into()
+                };
+                let note = format!(
+                    "Filtered startup lines from shroudforge/logs/shroudforge-client.log ({} kept from {scope}; {} non-startup or filtered lines omitted).",
+                    plural(sf.kept, "line", "lines"),
+                    sf.omitted,
+                );
+                cx.add_log_text(SF_CLIENT_LOG_FILE, &sf.text, Some(&note));
+            }
+            Ok(None) => {}
+            Err(e) => cx.err(SF_CLIENT_LOG_FILE, format!("could not read: {e}")),
+        }
+    }
     check_auto_loot_double(&mut cx, game, profile.as_ref());
     // the profile's Kiln mods that need a newer Kiln (game::newer_mods_for_receipt, as on Play)
     if let Some(d) = dirs.as_ref() {
@@ -3697,6 +4088,7 @@ struct Facts {
     /// The launcher starts this client directly (direct.rs), not through Steam.
     direct: bool,
     running: bool,
+    running_pid: Option<u32>,
     running_started: Option<SystemTime>,
     prefer_system32: PreferSystem32Report,
     profile: Option<String>,
@@ -5516,19 +5908,149 @@ fn prefer_system32_why(ps: &PreferSystem32Report, game_running: bool, via_steam:
     format!("{who}{action}")
 }
 
-/// The last start did not load Kiln: the game runs without a fresh boot.json, a launch from the launcher wrote none,
-/// or the game ran and Kiln's proxy never logged anything. Under Proton without the DLL override, or Windows
-/// PreferSystem32Images, why.
+#[derive(Default)]
+struct ProxyBootCtx<'a> {
+    proxy_log: bool,
+    proxy_log_current: bool,
+    proxy_state: Option<&'a crate::logs::ProxyState>,
+    proxy_time: Option<SystemTime>,
+    proxy_started_at: Option<SystemTime>,
+    kiln_log_boot: Option<&'a crate::logs::BootState>,
+    kiln_log_time: Option<SystemTime>,
+    game_log_time: Option<SystemTime>,
+    proxies: &'a [crate::engines::ProxySlot],
+    sf_client_log_included: bool,
+    now: Option<SystemTime>,
+}
+
+fn proxy_stage_short(ps: &crate::logs::ProxyState) -> &'static str {
+    if ps.play_once_vanilla {
+        "play-once vanilla"
+    } else if ps.entry_gate_failed {
+        "entry gate not installed; Kiln is off"
+    } else if ps.entry_gate_after_boot {
+        "entry gate installed; post-boot entry patch noted"
+    } else if ps.chain_handled {
+        "entry gate installed; chain handled"
+    } else if ps.entry_gate_installed {
+        "entry gate installed"
+    } else {
+        "opened proxy.log (before entry gate)"
+    }
+}
+
+fn proxy_stage_detail(ps: &crate::logs::ProxyState) -> &'static str {
+    if ps.entry_gate_failed {
+        "could not install its entry gate (\"entry gate not installed; Kiln is off\")"
+    } else if ps.entry_gate_after_boot {
+        "reached its post-boot entry gate handoff"
+    } else if ps.chain_handled {
+        "ran its entry gate and handled chained DLLs, before Kiln's core wrote kiln.log or boot.json"
+    } else if ps.entry_gate_installed {
+        "stopped after \"entry gate installed\" (before the game's entry point reached Kiln's core)"
+    } else {
+        "stopped right after opening kiln/logs/proxy.log (before installing its entry gate)"
+    }
+}
+
+/// Confirmed non-Kiln mod/DLL loaders found in the game folder (PE-verified, never by filename alone and excluding
+/// graphics tools like OptiScaler/ReShade).
+fn confirmed_other_loaders(proxies: &[crate::engines::ProxySlot]) -> Vec<String> {
+    use crate::engines::Engine;
+    proxies
+        .iter()
+        .filter(|p| !p.name.eq_ignore_ascii_case("dinput8.dll"))
+        .filter_map(|p| {
+            let engine = Engine::of_proxy(p.class.kind).filter(|e| *e != Engine::Kiln)?;
+            if matches!(engine, Engine::OptiScaler | Engine::ReShade | Engine::Aldrich | Engine::LiveMap | Engine::SharedXp) {
+                return None;
+            }
+            let label = match p.class.modified.as_deref().filter(|_| engine == Engine::Eml) {
+                Some(what) => format!("{} (modified EML: {what})", p.name),
+                None => format!("{} ({})", p.name, engine.name()),
+            };
+            Some(label)
+        })
+        .collect()
+}
+
+fn stale_logs_note(
+    boot: Option<&crate::state::BootJson>,
+    boot_time: Option<SystemTime>,
+    kiln_log_boot: Option<&crate::logs::BootState>,
+    kiln_log_time: Option<SystemTime>,
+) -> String {
+    let kiln_part = match kiln_log_boot.filter(|b| b.started) {
+        Some(k) => {
+            let mut details = Vec::new();
+            if let Some(t) = kiln_log_time {
+                details.push(rfc(t));
+            }
+            if let Some(p) = k.pid {
+                details.push(format!("pid {p}"));
+            }
+            if details.is_empty() {
+                "kiln.log is from an earlier start".into()
+            } else {
+                format!("kiln.log is older ({})", details.join(", "))
+            }
+        }
+        None => "kiln.log is missing".into(),
+    };
+    let boot_part = match boot {
+        Some(b) => {
+            let when = if !b.written.is_empty() {
+                Some(b.written.clone())
+            } else {
+                boot_time.map(rfc)
+            };
+            match when {
+                Some(w) => format!("boot.json is older ({w}, pid {})", b.pid),
+                None => format!("boot.json is older (pid {})", b.pid),
+            }
+        }
+        None => "boot.json is missing".into(),
+    };
+    format!("{kiln_part}; {boot_part}")
+}
+
+fn proxy_loaders_and_inspect(install: &GameInstall, ctx: &ProxyBootCtx<'_>) -> String {
+    let loaders = confirmed_other_loaders(ctx.proxies);
+    let mut out = String::new();
+    if !loaders.is_empty() {
+        let _ = write!(
+            out,
+            " Other confirmed loaders in the game folder: {}. Their presence alone does not identify which component held startup.",
+            loaders.join(", ")
+        );
+    }
+    let game_log_name = if install.kind == GameKind::Server { GAME_LOGS[1] } else { GAME_LOGS[0] };
+    let has_sf_loader = install.kind != GameKind::Server
+        && ctx.proxies.iter().any(|p| p.class.kind == ProxyKind::ShroudForge);
+    if ctx.sf_client_log_included || has_sf_loader {
+        let _ = write!(
+            out,
+            " Inspect kiln/logs/proxy.log, {game_log_name}, shroudforge/logs/shroudforge-client.log (if present), and Kiln Doctor."
+        );
+    } else {
+        let _ = write!(out, " Inspect kiln/logs/proxy.log, {game_log_name}, and Kiln Doctor.");
+    }
+    out
+}
+
+/// The last start did not load Kiln, or loaded Kiln's proxy without finishing Kiln's boot: the game runs without a
+/// fresh boot.json, a launch from the launcher wrote none, or proxy.log records an incomplete start. Under Proton
+/// without the DLL override, or Windows PreferSystem32Images, explains why only when the proxy did not run.
 #[allow(clippy::too_many_arguments)]
 fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&DataDirs>, kiln_there: bool,
-    boot: Option<&crate::state::BootJson>, boot_time: Option<SystemTime>, proxy_log: bool, proxy_log_current: bool, facts: &Facts) {
+    boot: Option<&crate::state::BootJson>, boot_time: Option<SystemTime>, ctx: &ProxyBootCtx<'_>, facts: &Facts) {
     let Some(i) = install else { return };
     if !kiln_there {
         return;
     }
     let ps = &facts.prefer_system32;
     let via_steam = i.kind == GameKind::Client && !facts.direct;
-    let ps_why = (ps.game == Some(true) && !proxy_log_current)
+    let ps_why = (ps.game == Some(true) && !ctx.proxy_log_current)
         .then(|| prefer_system32_why(ps, facts.running, via_steam, &i.exe))
         .or_else(|| (via_steam && !facts.running && ps.steam == Some(true)).then(|| prefer_system32_why(ps, false, true, &i.exe)));
     let proton = i.platform == Platform::Proton;
@@ -5545,38 +6067,240 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
     } else {
         " Check that dinput8.dll in the game folder is Kiln's and that no antivirus blocks it.".to_string()
     };
+
+    let proxy_state = ctx.proxy_state.filter(|p| p.started);
+    let proxy_event_sec = ctx.proxy_started_at.or(ctx.proxy_time).map(crate::util::unix);
+    let boot_at = boot_time.map(crate::util::unix);
+    let kiln_log_at = ctx.kiln_log_time.map(crate::util::unix);
+    let game_log_at = ctx.game_log_time.map(crate::util::unix);
+    let progress_path = rel(&i.path, crate::start_progress::PROGRESS_JSON);
+    let progress = std::fs::read_to_string(&progress_path)
+        .ok()
+        .and_then(|t| crate::start_progress::parse_progress(&t));
+    let progress_time = std::fs::metadata(&progress_path).and_then(|m| m.modified()).ok();
+    let progress_sec = progress
+        .as_ref()
+        .and_then(|p| crate::start_progress::parse_ms(&p.started).map(|m| m.div_euclid(1000)))
+        .or_else(|| progress_time.map(crate::util::unix));
+
+    let boot_matches_proxy = |p: &crate::logs::ProxyState| -> bool {
+        let Some(b) = boot else { return false };
+        let pid_ok = p.pid.is_none_or(|pp| pp == b.pid);
+        let time_ok = boot_at.zip(proxy_event_sec).is_none_or(|(ba, pa)| ba + 10 >= pa);
+        pid_ok && time_ok
+    };
+    let kiln_log_matches_proxy = |p: &crate::logs::ProxyState| -> bool {
+        let Some(k) = ctx.kiln_log_boot.filter(|b| b.started) else { return false };
+        let pid_ok = k.pid.zip(p.pid).is_none_or(|(kp, pp)| kp == pp);
+        let time_ok = kiln_log_at.zip(proxy_event_sec).is_none_or(|(ka, pa)| ka + 10 >= pa);
+        pid_ok && time_ok
+    };
+    let progress_matches_proxy = |p: &crate::logs::ProxyState| -> bool {
+        let Some(pr) = progress.as_ref() else { return false };
+        let pid_ok = p.pid.is_none_or(|pp| pr.pid == 0 || pr.pid == pp);
+        let time_ok = progress_sec.zip(proxy_event_sec).is_none_or(|(ps_sec, pa)| ps_sec + 10 >= pa);
+        pid_ok && time_ok
+    };
+    let pid_text = |p: &crate::logs::ProxyState| -> String {
+        p.pid.map(|pid| format!(", pid {pid}")).unwrap_or_default()
+    };
+    let game_log_name = if i.kind == GameKind::Server { GAME_LOGS[1] } else { GAME_LOGS[0] };
+
     let mut said = false;
     if facts.running {
         let current = boot.is_some_and(|b| crate::launch::boot_is_current(i, b));
         if !current {
-            cx.find("not-loaded", Level::Problem, format!("The game runs now, but Kiln did not start in it: there is no boot.json from this start.{why}"));
-            said = true;
+            let proxy_running_current = proxy_state.filter(|p| {
+                ctx.proxy_log_current
+                    && (i.platform != Platform::Windows
+                        || facts.running_pid.zip(p.pid).is_none_or(|(rp, pp)| rp == pp))
+            });
+            if let Some(p) = proxy_running_current {
+                if p.play_once_vanilla {
+                    said = true;
+                } else {
+                    let prog_running = progress.as_ref().filter(|pr| {
+                        crate::launch::written_after_start(progress_time, facts.running_started)
+                            && (i.platform != Platform::Windows || facts.running_pid.is_none_or(|rp| pr.pid == 0 || pr.pid == rp))
+                            && p.pid.is_none_or(|pp| pr.pid == 0 || pr.pid == pp)
+                    });
+                    let kiln_running = ctx.kiln_log_boot.is_some_and(|k| {
+                        k.started
+                            && crate::launch::written_after_start(ctx.kiln_log_time, facts.running_started)
+                            && (i.platform != Platform::Windows || facts.running_pid.zip(k.pid).is_none_or(|(rp, kp)| rp == kp))
+                            && p.pid.zip(k.pid).is_none_or(|(pp, kp)| pp == kp)
+                    });
+                    if let Some(pr) = prog_running.filter(|pr| pr.state == "failed") {
+                        let step = progress_step(pr).map(|s| format!(" at \"{s}\"")).unwrap_or_default();
+                        cx.find(
+                            "proxy-boot-incomplete",
+                            Level::Problem,
+                            format!(
+                                "The game is running and Kiln's proxy (dinput8.dll{}) loaded and started Kiln's core, but Kiln failed during startup{step} before writing boot.json ({}). Because kiln/logs/proxy.log is from this start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name}.",
+                                pid_text(p),
+                                crate::start_progress::PROGRESS_JSON,
+                            ),
+                        );
+                        said = true;
+                    } else if prog_running.is_some_and(|pr| !pr.is_final()) || kiln_running {
+                        cx.find(
+                            "proxy-starting",
+                            Level::Info,
+                            format!(
+                                "The game is still starting: Kiln's proxy (dinput8.dll{}) loaded and Kiln's core has started, with no boot.json yet. Wait for startup to finish before treating this as a failure.",
+                                pid_text(p),
+                            ),
+                        );
+                        said = true;
+                    } else if p.entry_gate_failed {
+                        let stale = stale_logs_note(boot, boot_time, ctx.kiln_log_boot, ctx.kiln_log_time);
+                        let tail = proxy_loaders_and_inspect(i, ctx);
+                        cx.find(
+                            "proxy-boot-incomplete",
+                            Level::Problem,
+                            format!(
+                                "The game is running and Kiln's proxy (dinput8.dll{}) loaded in this start, but {} so Kiln's core did not start ({stale}). Because kiln/logs/proxy.log is from this start, dinput8.dll was not missing or skipped.{tail}",
+                                pid_text(p),
+                                proxy_stage_detail(p),
+                            ),
+                        );
+                        said = true;
+                    } else {
+                        let now = ctx.now.unwrap_or_else(SystemTime::now);
+                        let started_at = facts.running_started.or(ctx.proxy_started_at).or(ctx.proxy_time);
+                        let elapsed = started_at.and_then(|s| now.duration_since(s).ok());
+                        if elapsed.is_none_or(|e| e < EARLY_PROXY_WAIT) {
+                            cx.find(
+                                "proxy-starting",
+                                Level::Info,
+                                format!(
+                                    "The game is starting now: Kiln's proxy (dinput8.dll{}) loaded and reached \"{}\", with no fresh kiln.log or boot.json yet. Early startup can still be running before Kiln's core starts; wait for startup to finish before treating this as a failure.",
+                                    pid_text(p),
+                                    proxy_stage_short(p),
+                                ),
+                            );
+                        } else {
+                            let secs = elapsed.unwrap().as_secs();
+                            let stale = stale_logs_note(boot, boot_time, ctx.kiln_log_boot, ctx.kiln_log_time);
+                            let tail = proxy_loaders_and_inspect(i, ctx);
+                            cx.find(
+                                "proxy-boot-incomplete",
+                                Level::Warning,
+                                format!(
+                                    "The game has been running for about {secs} s and Kiln's proxy (dinput8.dll{}) loaded in this start, reaching \"{}\", with no fresh kiln.log or boot.json yet ({stale}). Because kiln/logs/proxy.log is from this start, dinput8.dll was not missing or skipped. If another component is still preparing game data, startup may still be running slowly rather than hung.{tail}",
+                                    pid_text(p),
+                                    proxy_stage_short(p),
+                                ),
+                            );
+                        }
+                        said = true;
+                    }
+                }
+            } else {
+                cx.find("not-loaded", Level::Problem, format!("The game runs now, but Kiln did not start in it: there is no boot.json from this start.{why}"));
+                said = true;
+            }
         }
     } else if let Some(last) = dirs.and_then(|d| crate::launch::last_launch(d, i).ok().flatten())
         && let Some(launched) = crate::util::parse_rfc3339(&last.launched)
         && last.mode != crate::launch::LaunchMode::Vanilla
     {
-        let boot_at = boot_time.map(crate::util::unix);
         if boot_at.is_none_or(|b| b + 30 < launched) {
             let boot_is = boot_at.map(|b| format!("older ({})", crate::util::rfc3339(b))).unwrap_or_else(|| "missing".into());
             // Kiln loaded in that start when its progress.json is of it: the game ended while Kiln was starting (KR-YNQZ:
             // in ShroudForge's early step, 1.2 s in), which is no reason to doubt dinput8.dll
-            let text = match stopped_while_starting(&i.path, launched) {
-                Some(p) => {
-                    let secs = p.at_ms as f64 / 1000.0;
-                    let at = progress_step(&p).map(|s| format!("its last step, {secs:.1} s in, was \"{s}\""))
-                        .unwrap_or_else(|| format!("{secs:.1} s in, before its first step"));
-                    format!("The last start from the launcher ({}) loaded Kiln (pid {}), but the game ended before Kiln finished starting: \
-                        {at} ({}), and boot.json is {boot_is}.", last.launched, p.pid, crate::start_progress::PROGRESS_JSON)
+            if let Some(p) = stopped_while_starting(&i.path, launched) {
+                let secs = p.at_ms as f64 / 1000.0;
+                let at = progress_step(&p).map(|s| format!("its last step, {secs:.1} s in, was \"{s}\""))
+                    .unwrap_or_else(|| format!("{secs:.1} s in, before its first step"));
+                cx.find("not-loaded", Level::Problem, format!("The last start from the launcher ({}) loaded Kiln (pid {}), but the game ended before Kiln finished starting: \
+                    {at} ({}), and boot.json is {boot_is}.", last.launched, p.pid, crate::start_progress::PROGRESS_JSON));
+                said = true;
+            } else if let Some(p) = proxy_state.filter(|_| proxy_event_sec.is_some_and(|t| t + 30 >= launched)) {
+                if p.play_once_vanilla {
+                    said = true;
+                } else if kiln_log_matches_proxy(p) || progress_matches_proxy(p) {
+                    let core_src = match (kiln_log_matches_proxy(p), progress_matches_proxy(p)) {
+                        (true, true) => "kiln.log and progress.json are from that start",
+                        (true, false) => "kiln.log is from that start",
+                        _ => "progress.json is from that start",
+                    };
+                    cx.find(
+                        "proxy-boot-incomplete",
+                        Level::Problem,
+                        format!(
+                            "The last start from the launcher ({}) loaded Kiln's proxy (dinput8.dll{}) and started Kiln's core ({core_src}), but ended without writing a fresh boot.json (boot.json is {boot_is}). Because kiln/logs/proxy.log is from that start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name} for the later startup failure.",
+                            last.launched,
+                            pid_text(p),
+                        ),
+                    );
+                    said = true;
+                } else {
+                    let stale = stale_logs_note(boot, boot_time, ctx.kiln_log_boot, ctx.kiln_log_time);
+                    let tail = proxy_loaders_and_inspect(i, ctx);
+                    cx.find(
+                        "proxy-boot-incomplete",
+                        Level::Problem,
+                        format!(
+                            "The last start from the launcher ({}) ran Kiln's proxy (dinput8.dll{}), which {}, and wrote no fresh kiln.log or boot.json ({stale}). Because kiln/logs/proxy.log is from that start, Kiln's proxy loaded (dinput8.dll was not missing or skipped).{tail}",
+                            last.launched,
+                            pid_text(p),
+                            proxy_stage_detail(p),
+                        ),
+                    );
+                    said = true;
                 }
-                None => format!("The last start from the launcher ({}) did not load Kiln: boot.json is {boot_is}.{why}", last.launched),
-            };
-            cx.find("not-loaded", Level::Problem, text);
+            } else {
+                cx.find("not-loaded", Level::Problem, format!("The last start from the launcher ({}) did not load Kiln: boot.json is {boot_is}.{why}", last.launched));
+                said = true;
+            }
+        }
+    }
+    if !said && !facts.running
+        && let Some(p) = proxy_state
+        && !p.play_once_vanilla
+        && facts.override_not_loaded.is_none()
+        && !boot_matches_proxy(p)
+    {
+        let boot_is_newer = boot_at.zip(proxy_event_sec).is_some_and(|(ba, pa)| ba > pa + 10);
+        let kiln_log_is_newer = kiln_log_at.zip(proxy_event_sec).is_some_and(|(ka, pa)| ka > pa + 10);
+        let game_log_much_newer = game_log_at.zip(proxy_event_sec).is_some_and(|(ga, pa)| ga > pa + 600);
+        if !boot_is_newer && !kiln_log_is_newer && !game_log_much_newer {
+            if kiln_log_matches_proxy(p) || progress_matches_proxy(p) {
+                let core_src = match (kiln_log_matches_proxy(p), progress_matches_proxy(p)) {
+                    (true, true) => "kiln.log and progress.json match that proxy start",
+                    (true, false) => "kiln.log matches that proxy start",
+                    _ => "progress.json matches that proxy start",
+                };
+                let boot_is = boot
+                    .map(|b| format!("older ({}, pid {})", if !b.written.is_empty() { b.written.clone() } else { boot_time.map(rfc).unwrap_or_else(|| "?".into()) }, b.pid))
+                    .unwrap_or_else(|| "missing".into());
+                cx.find(
+                    "proxy-boot-incomplete",
+                    Level::Problem,
+                    format!(
+                        "The last recorded start ran Kiln's proxy (dinput8.dll{}) and started Kiln's core ({core_src}), but ended without writing a matching boot.json (boot.json is {boot_is}). Because kiln/logs/proxy.log is from that start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name} for the later startup failure.",
+                        pid_text(p),
+                    ),
+                );
+            } else {
+                let stale = stale_logs_note(boot, boot_time, ctx.kiln_log_boot, ctx.kiln_log_time);
+                let tail = proxy_loaders_and_inspect(i, ctx);
+                cx.find(
+                    "proxy-boot-incomplete",
+                    Level::Problem,
+                    format!(
+                        "The last recorded start ran Kiln's proxy (dinput8.dll{}), which {}, and wrote no matching kiln.log or boot.json ({stale}). Because kiln/logs/proxy.log is from that start, Kiln's proxy loaded (dinput8.dll was not missing or skipped).{tail}",
+                        pid_text(p),
+                        proxy_stage_detail(p),
+                    ),
+                );
+            }
             said = true;
         }
     }
     let game_log = ["enshrouded.log", "logs/enshrouded_server.log"].iter().any(|l| rel(&i.path, l).is_file());
-    if !said && boot.is_none() && !proxy_log && game_log {
+    if !said && boot.is_none() && !ctx.proxy_log && game_log {
         cx.find("not-loaded", Level::Problem, format!("The game has run here, but Kiln never started: there is no kiln/logs/proxy.log and no boot.json.{why}"));
         said = true;
     }
@@ -6268,7 +6992,7 @@ mod prefer_system32_report_tests {
                 },
                 ..Default::default()
             };
-            check_not_loaded(&mut cx, Some(&inst), None, true, None, None, false, false, &facts);
+            check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ProxyBootCtx::default(), &facts);
             cx.findings
         };
         let f_steam = run_case(Some(true));
@@ -6301,8 +7025,153 @@ mod prefer_system32_report_tests {
             ..Default::default()
         };
         std::fs::write(dir.join("enshrouded.log"), "ok\n").unwrap();
-        check_not_loaded(&mut cx, Some(&srv), None, true, None, None, false, false, &stopped_steam_flag);
+        check_not_loaded(&mut cx, Some(&srv), None, true, None, None, &ProxyBootCtx::default(), &stopped_steam_flag);
         assert!(!cx.findings[0].text.contains("Steam > Exit"), "{:?}", cx.findings);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_not_loaded_running_proxy_distinguishes_slow_startup_and_incomplete_boot() {
+        let dir = std::env::temp_dir().join(format!("km-proxy-running-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("kiln/logs")).unwrap();
+        std::fs::create_dir_all(dir.join("kiln/state")).unwrap();
+        let inst = GameInstall {
+            id: "g-proxy-run".into(),
+            kind: GameKind::Client,
+            path: dir.clone(),
+            exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID,
+            library: None,
+            platform: Platform::Windows,
+            prefix: None,
+            build_id: None,
+            exe_sha256: None,
+            steam_flavor: None,
+            path_mode: crate::game::PathMode::Native,
+            source: "steam".into(),
+        };
+        let red = Redactor::new(None, None, None);
+        let now = SystemTime::now();
+        let ps = crate::logs::proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 9100) 2026-12-15 10:00:00\r\nentry gate installed\r\n",
+        );
+        let mk_class = |kind| ProxyClass {
+            kind,
+            version: None,
+            abi: None,
+            sha256: None,
+            size: None,
+            detail: None,
+            modified: None,
+        };
+        let proxies = vec![
+            crate::engines::ProxySlot { name: "dinput8.dll".into(), class: mk_class(ProxyKind::Kiln) },
+            crate::engines::ProxySlot { name: "winmm.dll".into(), class: mk_class(ProxyKind::ShroudForge) },
+            crate::engines::ProxySlot { name: "dbghelp.dll".into(), class: mk_class(ProxyKind::Eml) },
+            crate::engines::ProxySlot { name: "powrprof.dll".into(), class: mk_class(ProxyKind::Set) },
+        ];
+
+        // 1. Healthy slow startup (running 15 s < 60 s): informational note only, no hang or not-loaded.
+        let mut cx = Ctx {
+            game: Some(&dir), red: &red, exclude: &[],
+            files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(), findings: Vec::new(),
+        };
+        let facts_15s = Facts {
+            running: true,
+            running_pid: Some(9100),
+            running_started: Some(now - std::time::Duration::from_secs(15)),
+            ..Default::default()
+        };
+        let ctx_15s = ProxyBootCtx {
+            proxy_log: true,
+            proxy_log_current: true,
+            proxy_state: Some(&ps),
+            proxy_time: Some(now - std::time::Duration::from_secs(14)),
+            proxy_started_at: Some(now - std::time::Duration::from_secs(15)),
+            proxies: &proxies,
+            sf_client_log_included: true,
+            now: Some(now),
+            ..Default::default()
+        };
+        check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ctx_15s, &facts_15s);
+        assert_eq!(cx.findings.len(), 1, "{:?}", cx.findings);
+        assert_eq!(cx.findings[0].id, "proxy-starting");
+        assert_eq!(cx.findings[0].level, Level::Info);
+        assert!(!cx.findings[0].text.to_ascii_lowercase().contains("hung"));
+        assert!(!cx.findings[0].text.to_ascii_lowercase().contains("antivirus"));
+
+        // 2. Running >= 68 s with proxy entry gate installed and no fresh kiln.log/boot.json:
+        //    proxy-boot-incomplete Warning, never not-loaded, never blames missing proxy/antivirus, names loaders without causation.
+        let mut cx = Ctx {
+            game: Some(&dir), red: &red, exclude: &[],
+            files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(), findings: Vec::new(),
+        };
+        let facts_68s = Facts {
+            running: true,
+            running_pid: Some(9100),
+            running_started: Some(now - std::time::Duration::from_secs(68)),
+            ..Default::default()
+        };
+        let ctx_68s = ProxyBootCtx {
+            proxy_log: true,
+            proxy_log_current: true,
+            proxy_state: Some(&ps),
+            proxy_time: Some(now - std::time::Duration::from_secs(67)),
+            proxy_started_at: Some(now - std::time::Duration::from_secs(68)),
+            proxies: &proxies,
+            sf_client_log_included: true,
+            now: Some(now),
+            ..Default::default()
+        };
+        check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ctx_68s, &facts_68s);
+        assert_eq!(cx.findings.len(), 1, "{:?}", cx.findings);
+        let f = &cx.findings[0];
+        assert_eq!(f.id, "proxy-boot-incomplete");
+        assert_eq!(f.level, Level::Warning);
+        assert!(f.text.contains("entry gate installed"), "{}", f.text);
+        assert!(f.text.contains("winmm.dll (ShroudForge)"), "{}", f.text);
+        assert!(f.text.contains("dbghelp.dll (EML"), "{}", f.text);
+        assert!(f.text.contains("powrprof.dll (Shrouded Engine Tweaks)"), "{}", f.text);
+        assert!(f.text.contains("presence alone does not identify"), "{}", f.text);
+        assert!(f.text.contains("shroudforge/logs/shroudforge-client.log"), "{}", f.text);
+        assert!(f.text.contains("Kiln Doctor"), "{}", f.text);
+        assert!(!f.text.to_ascii_lowercase().contains("antivirus"), "{}", f.text);
+
+        // 3. Running with entry gate failed: Problem (not not-loaded).
+        let ps_fail = crate::logs::proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 9100) 2026-12-15 10:00:00\r\nentry gate not installed; Kiln is off\r\n",
+        );
+        let mut cx = Ctx {
+            game: Some(&dir), red: &red, exclude: &[],
+            files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(), findings: Vec::new(),
+        };
+        let ctx_fail = ProxyBootCtx { proxy_state: Some(&ps_fail), ..ctx_15s };
+        check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ctx_fail, &facts_15s);
+        assert_eq!(cx.findings[0].id, "proxy-boot-incomplete");
+        assert_eq!(cx.findings[0].level, Level::Problem);
+
+        // 4. Running with play-once vanilla: silent.
+        let ps_van = crate::logs::proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 9100) 2026-12-15 10:00:00\r\nplay-once vanilla: no chained DLL, no Kiln for this start\r\n",
+        );
+        let mut cx = Ctx {
+            game: Some(&dir), red: &red, exclude: &[],
+            files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(), findings: Vec::new(),
+        };
+        let ctx_van = ProxyBootCtx { proxy_state: Some(&ps_van), ..ctx_68s };
+        check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ctx_van, &facts_68s);
+        assert!(cx.findings.is_empty(), "{:?}", cx.findings);
+
+        // 5. Running on Windows with different PID than proxy.log: falls back to not-loaded.
+        let mut cx = Ctx {
+            game: Some(&dir), red: &red, exclude: &[],
+            files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(), findings: Vec::new(),
+        };
+        let facts_other_pid = Facts { running_pid: Some(7777), ..facts_68s };
+        check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ctx_68s, &facts_other_pid);
+        assert_eq!(cx.findings[0].id, "not-loaded");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -550,6 +550,82 @@ pub fn boot_state(text: &str) -> BootState {
     s
 }
 
+/// What `kiln/logs/proxy.log` records for the start that wrote it (`native/proxy/dinput8.cpp`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyState {
+    /// Line 1 matched `Kiln proxy <version> (<dll>, pid <n>) <YYYY-MM-DD HH:MM:SS>`.
+    pub started: bool,
+    pub version: Option<String>,
+    pub pid: Option<u32>,
+    /// Local timestamp as written on line 1 (`YYYY-MM-DD HH:MM:SS`).
+    pub started_local: Option<String>,
+    /// `play-once vanilla: ...`
+    pub play_once_vanilla: bool,
+    /// `entry gate installed`
+    pub entry_gate_installed: bool,
+    /// `entry gate not installed; Kiln is off`
+    pub entry_gate_failed: bool,
+    /// `chain: <N> chained DLL(s) handled`
+    pub chain_handled: bool,
+    /// `entry gate: a DLL ...` (logged after `boot_core` returned)
+    pub entry_gate_after_boot: bool,
+}
+
+fn valid_proxy_stamp(stamp: &str) -> bool {
+    let b = stamp.as_bytes();
+    if b.len() != 19 || (b[4], b[7], b[10], b[13], b[16]) != (b'-', b'-', b' ', b':', b':') {
+        return false;
+    }
+    let num = |a: usize, e: usize| -> Option<u32> {
+        b.get(a..e)?
+            .iter()
+            .try_fold(0u32, |n, c| c.is_ascii_digit().then(|| n * 10 + u32::from(c - b'0')))
+    };
+    let (Some(_y), Some(mo), Some(d), Some(h), Some(mi), Some(s)) =
+        (num(0, 4), num(5, 7), num(8, 10), num(11, 13), num(14, 16), num(17, 19))
+    else {
+        return false;
+    };
+    (1..=12).contains(&mo) && (1..=31).contains(&d) && h <= 23 && mi <= 59 && s <= 60
+}
+
+/// Parses `kiln/logs/proxy.log` as written by Kiln's `dinput8.dll` proxy.
+pub fn proxy_state(text: &str) -> ProxyState {
+    let mut s = ProxyState::default();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if let Some(first) = text.lines().next().map(str::trim_end)
+        && let Some(rest) = first.strip_prefix("Kiln proxy ")
+        && let Some((ver, after_ver)) = rest.split_once(" (")
+        && !ver.is_empty()
+        && let Some((paren, stamp)) = after_ver.split_once(") ")
+        && valid_proxy_stamp(stamp)
+        && let Some((_, pid_str)) = paren.rsplit_once(", pid ")
+        && let Ok(pid) = pid_str.trim().parse::<u32>()
+        && pid > 0
+    {
+        s.started = true;
+        s.version = Some(ver.to_string());
+        s.pid = Some(pid);
+        s.started_local = Some(stamp.to_string());
+    }
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with("play-once vanilla:") {
+            s.play_once_vanilla = true;
+        } else if l == "entry gate installed" {
+            s.entry_gate_installed = true;
+        } else if l == "entry gate not installed; Kiln is off" {
+            s.entry_gate_failed = true;
+        } else if l.starts_with("chain: ") && l.contains(" chained DLL(s) handled") {
+            s.chain_handled = true;
+        } else if l.starts_with("entry gate:") {
+            s.entry_gate_after_boot = true;
+        }
+    }
+    s
+}
+
 /// p50 / p99 / max of a tick-stats timing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Percentiles {
@@ -1184,5 +1260,43 @@ mod tests {
         assert_eq!(recovered.pid, Some(202));
         assert!(recovered.clr_started);
         assert!(recovered.clr_errors.is_empty(), "{:?}", recovered.clr_errors);
+    }
+
+    #[test]
+    fn proxy_state_parses_real_proxy_log_and_ignores_synthetic_headers() {
+        let gate = proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5+20261214.abc (dinput8.dll, pid 9120) 2026-12-15 10:15:22\r\n\
+             entry gate installed\r\n",
+        );
+        assert!(gate.started);
+        assert_eq!(gate.version.as_deref(), Some("0.2.0-dev.33.5+20261214.abc"));
+        assert_eq!(gate.pid, Some(9120));
+        assert_eq!(gate.started_local.as_deref(), Some("2026-12-15 10:15:22"));
+        assert!(gate.entry_gate_installed);
+        assert!(!gate.entry_gate_failed && !gate.chain_handled && !gate.play_once_vanilla && !gate.entry_gate_after_boot);
+
+        let full = proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 4444) 2026-12-15 10:20:00\n\
+             entry gate installed\n\
+             chain: 2 chained DLL(s) handled\n\
+             entry gate: a DLL loaded during Kiln boot patched the game's entry point; its patch runs now, before the game's own entry\n",
+        );
+        assert!(full.started && full.entry_gate_installed && full.chain_handled && full.entry_gate_after_boot);
+
+        let vanilla = proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 5555) 2026-12-15 10:25:00\n\
+             play-once vanilla: no chained DLL, no Kiln for this start\n",
+        );
+        assert!(vanilla.started && vanilla.play_once_vanilla && !vanilla.entry_gate_installed);
+
+        let failed = proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 6666) 2026-12-15 10:30:00\n\
+             entry gate not installed; Kiln is off\n",
+        );
+        assert!(failed.started && failed.entry_gate_failed && !failed.entry_gate_installed);
+
+        // Synthetic non-proxy header must not be treated as a real Kiln proxy log.
+        let fake = proxy_state("proxy: Kiln dinput8 0.2.0-dev.22\n");
+        assert!(!fake.started && fake.pid.is_none());
     }
 }

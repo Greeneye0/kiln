@@ -2367,3 +2367,222 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
         assert_eq!(f.args.get("reason").map(String::as_str), Some("standaloneEml"));
     }
 }
+
+// ---------------------------------------------------------------- stale backup + separate loader repeat-Verify loop
+
+fn shroudforge_loader() -> Vec<u8> {
+    crate::pe::build_test_dll(&["ShroudforgeSetDinput8Provider"], b"")
+}
+
+fn set_loader() -> Vec<u8> {
+    crate::pe::build_test_dll(&[], b"shrouded_engine_tweaks")
+}
+
+#[test]
+fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_guarantees() {
+    let clean_kfc = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
+    let stale_kfc = kfc4_header(128, b"1321983|release_1.0|2026-12-08");
+    let modded_kfc = kfc4_header(192, b"1321983|release_1.0|2026-12-08");
+
+    // 1. State A (exact INTAKE stale-resource sizes: 218,697,728 stale .bak vs 217,018,368 Steam clean):
+    //    live differs + stale .bak + confirmed ShroudForge winmm.dll + EML dbghelp.dll + unrelated SET powrprof.dll.
+    {
+        let fx = Fx::new("stale-bak-loop-state-a", Platform::Windows);
+        fx.profile_with_eml();
+        fx.write("mods/custom-sf-mod/mod.json", br#"{"id":"custom-sf-mod","name":"Custom SF","version":"1.0.0"}"#);
+        fx.write("mods/off-sf-mod/mod.json", br#"{"id":"off-sf-mod","name":"Off SF","version":"1.0.0"}"#);
+        fx.write("mods/off-sf-mod/extended.mod.json", br#"{"enabled":false}"#);
+        fx.steam_lists(&clean_kfc, 217_018_368);
+        fx.write(DATA_FILES[0], &modded_kfc);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write(DATA_FILES[1], b"");
+        fx.write(BACKUP_FILES[1], b"");
+        std::fs::OpenOptions::new().write(true).open(fx.game.join(DATA_FILES[1])).unwrap().set_len(218_697_728).unwrap();
+        std::fs::OpenOptions::new().write(true).open(fx.game.join(BACKUP_FILES[1])).unwrap().set_len(218_697_728).unwrap();
+        fx.write("winmm.dll", &shroudforge_loader());
+        fx.write("dbghelp.dll", &eml_loader());
+        fx.write("powrprof.dll", &set_loader());
+
+        let s = fx.scan();
+        let f = s.findings.iter().find(|f| f.id == MIXED_ID).expect("State A finding");
+        assert_eq!(f.level, Level::Problem);
+        let fix = f.fix.as_ref().expect("steam-verify fix");
+        assert_eq!(fix.kind, FixKind::Doctor);
+        assert_eq!(fix.action.as_deref(), Some("steam-verify"));
+        assert!(f.title.contains("Steam Verify loop"), "{}", f.title);
+        assert!(f.text.contains("winmm.dll (ShroudForge)"), "{}", f.text);
+        assert!(f.text.contains("dbghelp.dll (EML)"), "{}", f.text);
+        assert!(!f.text.contains("powrprof.dll"), "unrelated SET loader must not be named as data writer: {}", f.text);
+        assert!(f.text.contains("enshrouded.kfc.bak") && f.text.contains("enshrouded.kfc_resources.bak"), "{}", f.text);
+        assert!(f.text.contains("218697728") && f.text.contains("217018368"), "{}", f.text);
+        assert!(f.text.contains("some-eml-mod") && f.text.contains("custom-sf-mod"), "{}", f.text);
+        assert!(!f.text.contains("off-sf-mod"), "{}", f.text);
+        assert!(f.text.contains("never deletes backups or third-party loaders"), "{}", f.text);
+        assert!(f.args["staleBackupLoaders"].contains("winmm.dll (ShroudForge)"));
+        assert!(f.args["staleBackupLoaders"].contains("dbghelp.dll (EML)"));
+        assert!(f.args["staleBackupFiles"].contains("enshrouded.kfc_resources.bak"));
+
+        // Pre-Play quick check stays light and does not run the full-scan loader/mods sweep.
+        let q = quick::check(&fx.input(), quick::BUDGET);
+        assert!(!q.timed_out, "{} ms", q.ms);
+        let qf = q.findings.iter().find(|f| f.id == MIXED_ID).expect("quick check still flags mismatch");
+        assert_eq!(qf.fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
+        assert!(!qf.args.contains_key("staleBackupLoaders"));
+
+        // Running steam-verify leaves .bak and all third-party loaders untouched and records Waiting.
+        let opened = std::cell::RefCell::new(None);
+        let rec = repair(&fx.input(), MIXED_ID, &token(f), By::Launcher, &|uri| {
+            *opened.borrow_mut() = Some(uri.to_string());
+            Ok(())
+        }).unwrap();
+        assert_eq!(rec.state, RecordState::Waiting);
+        assert_eq!(opened.borrow().as_deref(), Some("steam://validate/1203620"));
+        assert!(fx.game.join(BACKUP_FILES[0]).is_file() && fx.game.join(BACKUP_FILES[1]).is_file());
+        assert!(fx.game.join("winmm.dll").is_file() && fx.game.join("dbghelp.dll").is_file());
+
+        // Changing the stale backup invalidates the previous preview token.
+        std::fs::remove_file(fx.game.join(BACKUP_FILES[1])).unwrap();
+        let err = repair(&fx.input(), MIXED_ID, &token(f), By::Launcher, &no_open).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+    }
+
+    // 2. State B (right after Steam Verify restores clean live files, stale .bak + winmm.dll still on disk):
+    //    Waiting steam-verify record flips to Done, full scan emits non-blocking Warning/Advice, quick check stays clean/light.
+    {
+        let fx = Fx::new("stale-bak-loop-state-b", Platform::Windows);
+        fx.profile_with_eml();
+        let clean_res = b"clean-steam-resources-build-27410447";
+        let stale_res = b"stale-pre-update-resources-build-27234833-longer";
+        list_pair(&fx, &clean_kfc, clean_res);
+        // Start with mismatched live files to record a Waiting steam-verify history item.
+        fx.write(DATA_FILES[0], &modded_kfc);
+        fx.write(DATA_FILES[1], stale_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write(BACKUP_FILES[1], stale_res);
+        fx.write("winmm.dll", &shroudforge_loader());
+        fx.write("dbghelp.dll", &modified_eml_loader_dll());
+        let pre = fx.finding(MIXED_ID).expect("pre-verify State A");
+        assert!(pre.text.contains("built-in feature"), "modified EML note in State A: {}", pre.text);
+        let rec = repair(&fx.input(), MIXED_ID, &token(&pre), By::Launcher, &|_| Ok(())).unwrap();
+        assert_eq!(rec.state, RecordState::Waiting);
+
+        // Simulate Steam Verify restoring the clean live files while leaving stale .bak and loaders behind.
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        let s = fx.scan();
+        assert_eq!(s.history[0].state, RecordState::Done, "waiting steam-verify must still complete once live files match Steam");
+        let f = s.findings.iter().find(|f| f.id == MIXED_ID).expect("State B post-verify warning");
+        assert_eq!(f.level, Level::Warning);
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("staleBackupAfterVerify"));
+        assert!(f.text.contains("winmm.dll (ShroudForge)") && f.text.contains("dbghelp.dll (modified EML:"), "{}", f.text);
+        assert!(f.text.contains("built-in feature"), "{}", f.text);
+        assert!(f.text.contains("enshrouded.kfc.bak") && f.text.contains("enshrouded.kfc_resources.bak"), "{}", f.text);
+        let fix = f.fix.as_ref().expect("Advice fix");
+        assert_eq!(fix.kind, FixKind::Advice);
+        assert!(fix.action.is_none() && fix.changes.is_empty() && !fix.steps.is_empty());
+        assert!(report_finding(&s).is_none_or(|rf| !rf.text.contains("verify game files")));
+        assert!(report_game_data(&s).is_some_and(|rgd| rgd.level == Level::Warning && rgd.text.contains("winmm.dll")));
+        // Files untouched by scan.
+        assert!(fx.game.join(BACKUP_FILES[0]).is_file() && fx.game.join(BACKUP_FILES[1]).is_file());
+        // Pre-Play quick check stays light and skips staleBackupAfterVerify.
+        let q = quick::check(&fx.input(), quick::BUDGET);
+        assert!(!q.timed_out, "{} ms", q.ms);
+        assert!(q.findings.iter().all(|x| x.id != MIXED_ID), "quick check must stay clean when live files match Steam: {:?}", q.findings);
+    }
+
+    // 3. Healthy & negative controls:
+    //    (a) Healthy standalone ShroudForge with clean live files and NO .bak -> clean.
+    {
+        let fx = Fx::new("stale-bak-healthy-no-bak", Platform::Windows);
+        let clean_res = b"clean-steam-resources";
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write("winmm.dll", &shroudforge_loader());
+        assert!(fx.finding(MIXED_ID).is_none());
+    }
+    //    (b) Healthy standalone ShroudForge with modded live files and clean Steam-matching .bak pair -> clean.
+    {
+        let fx = Fx::new("stale-bak-healthy-clean-bak", Platform::Windows);
+        let clean_res = b"clean-steam-resources";
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &modded_kfc);
+        fx.write(DATA_FILES[1], b"modded-live-resources-longer");
+        fx.write(BACKUP_FILES[0], &clean_kfc);
+        fx.write(BACKUP_FILES[1], clean_res);
+        fx.write("winmm.dll", &shroudforge_loader());
+        assert!(fx.finding(MIXED_ID).is_none());
+    }
+    //    (c) Filename-only non-PE winmm.dll / dbghelp.dll + stale .bak -> no loader attribution.
+    {
+        let fx = Fx::new("stale-bak-non-pe", Platform::Windows);
+        let clean_res = b"clean-steam-resources";
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write(BACKUP_FILES[1], b"stale-res-diff-len");
+        fx.write("winmm.dll", &crate::pe::build_test_dll(&["timeGetTime"], b"not shroudforge"));
+        fx.write("dbghelp.dll", &crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"not eml"));
+        assert!(fx.finding(MIXED_ID).is_none(), "non-PE lookalikes must not trigger staleBackupAfterVerify");
+        fx.write(DATA_FILES[0], &modded_kfc);
+        let f = fx.finding(MIXED_ID).expect("ordinary steam-verify");
+        assert_eq!(f.fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
+        assert!(!f.args.contains_key("staleBackupLoaders"), "{:?}", f.args);
+    }
+    //    (d) Unrelated powrprof.dll (SET) alone + stale .bak -> no loader attribution.
+    {
+        let fx = Fx::new("stale-bak-set-only", Platform::Windows);
+        let clean_res = b"clean-steam-resources";
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write("powrprof.dll", &set_loader());
+        assert!(fx.finding(MIXED_ID).is_none());
+    }
+    //    (e) Proton: root winmm.dll without override/stood_aside is NOT attributed; WITH user.reg override IS attributed;
+    //        chained kiln/chain/sf.dll IS attributed on Proton too.
+    {
+        let mut fx = Fx::new("stale-bak-proton", Platform::Proton);
+        let clean_res = b"clean-steam-resources";
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write("winmm.dll", &shroudforge_loader());
+        assert!(fx.finding(MIXED_ID).is_none(), "Proton without winmm override must not attribute root winmm.dll");
+
+        let pfx = fx.root.join("pfx");
+        std::fs::create_dir_all(&pfx).unwrap();
+        std::fs::write(pfx.join("user.reg"), "[Software\\\\Wine\\\\DllOverrides]\n\"winmm\"=\"native,builtin\"\n").unwrap();
+        fx.install.prefix = Some(pfx);
+        let f = fx.finding(MIXED_ID).expect("Proton with winmm override warns");
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("staleBackupAfterVerify"));
+        assert!(f.args["staleBackupLoaders"].contains("winmm.dll (ShroudForge)"));
+
+        // Chained loader under kiln/chain/ works on Proton even without user.reg override.
+        fx.install.prefix = None;
+        std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
+        fx.write("kiln/chain/sf-winmm.dll", &shroudforge_loader());
+        fx.write("kiln/chain.ini", b"[chain]\nchain\\sf-winmm.dll\n");
+        let fc = fx.finding(MIXED_ID).expect("chained ShroudForge warns on Proton");
+        assert!(fc.text.contains("kiln/chain/sf-winmm.dll") && fc.text.contains("kiln/chain.ini"), "{}", fc.text);
+    }
+    //    (f) #306 ownership guarantees preserved:
+    //        - with standalone EML dbghelp.dll beside a Kiln-receipt-owned mixed pair, repair-eml still takes precedence;
+    //        - with standalone ShroudForge winmm.dll present, #306's shroudforge_writes guard declines repair-eml and
+    //          falls through to steam-verify enriched with the stale-backup loop guidance.
+    {
+        let fx = mixed("stale-bak-preserves-306-eml");
+        fx.write("dbghelp.dll", &eml_loader());
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("repair-eml"));
+    }
+    {
+        let fx = mixed("stale-bak-preserves-306-sf-guard");
+        fx.write("winmm.dll", &shroudforge_loader());
+        let f = fx.finding(MIXED_ID).unwrap();
+        assert_eq!(f.fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
+        assert!(f.args.get("staleBackupLoaders").is_some_and(|l| l.contains("winmm.dll (ShroudForge)")), "{:?}", f.args);
+    }
+}

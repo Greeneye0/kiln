@@ -30,6 +30,7 @@ mod libraries;
 pub mod quick;
 pub mod server;
 mod mixed;
+mod stale_backup;
 mod transaction;
 pub use transaction::{repair, undo};
 use transaction::read_history;
@@ -314,8 +315,12 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
         skipped.push("Wait for Steam to finish before checking the game data.".into());
     } else if unavailable.is_none() {
         match check_game_data(input, log_boot.as_ref()) {
-            Ok(Some(f)) => findings.push(f),
-            Ok(None) => verified = install.kind == GameKind::Client,
+            Ok((finding, live_ok)) => {
+                if let Some(f) = finding {
+                    findings.push(f);
+                }
+                verified = live_ok;
+            }
             Err(why) => skipped.push(why),
         }
     }
@@ -433,15 +438,17 @@ fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option
     Ok(Some((meta.len(), digest)))
 }
 
-fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<Option<DoctorFinding>, String> {
+fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
     game_data(input, true, log_boot)
 }
 
 /// [`check_game_data`]. Before Play only the stale-header case needs a digest. Never hash resources there.
-fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<Option<DoctorFinding>, String> {
+/// Returns `(finding, live_verified)` so a post-verify stale-backup warning can still let a waiting
+/// `steam-verify` history record flip to `Done`.
+fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
     let install = input.install;
     if install.kind != GameKind::Client {
-        return Ok(None);
+        return Ok((None, false));
     }
     let game = install.path.as_path();
     let Some(library) = install.library.as_deref() else {
@@ -477,7 +484,7 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
             f.title = "EML could not make a clean backup at the last start.".into();
             f.args.insert("reason".into(), "emlBackup".into());
             mixed::add_mods(game, &mut f);
-            return Ok(Some(f));
+            return Ok((Some(f), false));
         }
         let sf_stale = backup.is_none() || backup_resources.is_none() || mixed::stale_version(game, None) == Some(true);
         if hash && sf_stale && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
@@ -487,11 +494,12 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
                 "ShroudForge could not use a clean copy at the last start because the backup is of another game build"
             };
             let mut f = game_data_finding(input, what, None, &serde_json::to_string(&facts).unwrap());
+            mixed::add_mods(game, &mut f);
             if backup.is_some() && backup_resources.is_some() {
                 f.args.insert("reason".into(), "sfStale".into());
+                stale_backup::enrich_sf_stale(input, roots, &mut f);
             }
-            mixed::add_mods(game, &mut f);
-            return Ok(Some(f));
+            return Ok((Some(f), false));
         }
         return Err("Steam's file list is unavailable. Kiln could not check the game data.".into());
     };
@@ -499,22 +507,29 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
     if (backup, backup_resources) == wanted {
         // A patched pair normally has a perfectly good backup. Only when the live resources differ and
         // both headers could be Steam's by size, look for a build change (two tiny version reads).
-        if hash || header != wanted.0 || resources == wanted.1 { return Ok(None); }
+        if hash || header != wanted.0 || resources == wanted.1 { return Ok((None, true)); }
         let stale = match mixed::stale_version(game, kfc.sha1) {
             Some(older) => older,
             None => kfc.size <= 16 << 20 && read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
         };
-        if !stale { return Ok(None); }
+        if !stale { return Ok((None, true)); }
     } else if (header, resources) == wanted {
-        // Changed bytes need not change length. Hash only on the full page with a stale backup header.
-        if !hash || backup.is_none() || backup == wanted.0 || res.sha1.is_none()
+        let backup_stale = backup.is_some_and(|b| Some(b) != wanted.0)
+            || backup_resources.is_some_and(|b| Some(b) != wanted.1);
+        // Changed bytes need not change length. Hash only on the full page with a stale backup.
+        if !hash || !backup_stale || res.sha1.is_none()
             || read(DATA_FILES[1], true)? == Some((res.size, res.sha1))
         {
-            return Ok(None);
+            let warn = if hash && backup_stale {
+                stale_backup::after_verify_finding(input, roots, backup, backup_resources, (kfc.size, kfc.sha1), res.size)
+            } else {
+                None
+            };
+            return Ok((warn, true));
         }
     }
     if hash && let Ok(plan) = mixed::Plan::read(input, usize::from(header == wanted.0)) {
-        return Ok(Some(plan.finding()));
+        return Ok((Some(plan.finding()), false));
     }
     let live_header_matches = header == wanted.0;
     let live_resources_matches = resources == wanted.1;
@@ -558,7 +573,7 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
                     None
                 };
                 let evidence = serde_json::to_string(&(facts, wanted)).expect("file facts serialize");
-                return Ok(Some(mixed::standalone_eml_finding(&writer, &changed_files, missing_backup, &evidence)));
+                return Ok((Some(mixed::standalone_eml_finding(&writer, &changed_files, missing_backup, &evidence)), false));
             }
         }
     }
@@ -592,7 +607,10 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
         f.args.insert("steamSize".into(), if resource { res.size } else { kfc.size }.to_string());
     }
     mixed::add_mods(game, &mut f);
-    Ok(Some(f))
+    if hash {
+        stale_backup::enrich_steam_verify(input, roots, backup, backup_resources, (kfc.size, kfc.sha1), res.size, &what, &mut f);
+    }
+    Ok((Some(f), false))
 }
 
 fn sf_clean_copy_failure(game: &Path, wine: bool) -> bool {
