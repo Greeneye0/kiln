@@ -1442,9 +1442,11 @@ files.
 ## 9. Tauri commands
 
 `InstallState.greeneye?` reports `off`, `missing`, `modified` or `unverified` for an installed runtime that
-needs attention. A confirmed `runtime_install` can pass that value alone as `InstallOptions.greeneye`.
-The installer refuses `unverified`, stale offers and combinations with other part changes. It checks the
-installed bundle version, SHA-256 and Greeneye file against the receipt under the install lock.
+needs attention. `InstallState.greeneyeCanApply?` is true only when the installed bundle matches the receipt
+(version, SHA-256, side and inventory) and no unrelated files are modified. A confirmed `runtime_install`
+can pass `InstallState.greeneye` alone as `InstallOptions.greeneye`. The installer refuses `unverified`,
+stale offers and combinations with other part changes, rechecking under the install lock and staging only
+the GreenEye file(s) without touching user configs or other runtime components.
 
 `LibraryVersion.settingsFor?` carries a validated `{engine, id}` from that exact Kiln version. An all-kinds
 `library_list` can include `LibraryVersion.companion?: LibraryRef` for a first add. Check the profile for

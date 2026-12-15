@@ -584,6 +584,7 @@ export interface InstallOptions {
 }
 export interface InstallState {
   greeneye?: GreeneyeIssue;
+  greeneyeCanApply?: boolean;
   installed: boolean;
   receipt: InstallReceipt | null;
   proxy: ProxyClass | null;

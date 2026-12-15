@@ -47,7 +47,13 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
       // until the fresh status names one: the backend decides it (a release build offers only the Kiln it ships, never a
       // newer test build's left in the Library; src-tauri state.rs runtime_policy), and the newest bundle here made Play's
       // Update game banner offer that one for a moment (0.2.0-dev.31.12)
-      const fix = (s: InstallState | undefined) => s && { ...s, installed: true, receipt: r, greeneye: undefined, modified: [], missingFiles: [], repairBlocked: undefined, upgradeAvailable: null, missingParts: [] };
+      const hasGreeneye = r.runtime.components.includes("greeneye") || r.files.some((f) => f.path.toLowerCase() === "kiln/plugins/kiln-greeneye.dll");
+      const fix = (s: InstallState | undefined): InstallState | undefined => s && {
+        ...s, installed: true, receipt: r,
+        greeneye: hasGreeneye ? undefined : s.greeneye === "off" ? "off" : undefined,
+        greeneyeCanApply: hasGreeneye ? undefined : s.greeneye === "off" ? s.greeneyeCanApply : undefined,
+        modified: [], missingFiles: [], repairBlocked: undefined, upgradeAvailable: null, missingParts: [],
+      };
       qc.setQueryData<InstallState>(qk.runtimeStatus(gid), fix);
       qc.setQueryData<api.GameStatus>(qk.gameStatus(gid), (s) => s && { ...s, runtime: fix(s.runtime)! });
     }
@@ -58,6 +64,8 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
     put(gid, { ...(useRuntimeChanges.getState().last[gid] ?? base), state: "failed", error: err });
   }
   invalidateGame(qc, gid);
+  qc.invalidateQueries({ queryKey: ["engine_status", gid] });
+  qc.invalidateQueries({ queryKey: ["doctor_scan", gid] });
   return ok;
 }
 

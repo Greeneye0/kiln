@@ -226,17 +226,20 @@ export default function Mods() {
               a={r.found.fix === "dropins" && r.found.kind ? t("deck.mods.loadKind", { kind: KIND_SHORT[r.found.kind] }) : r.found.fix === "add" ? t("common.add") : "-"}
               disabled={!r.found.fix || !loaded || !!busy} onFocus={() => setFocus(r)} onClick={() => void fix(r)}
               aria-label={sel.keys.includes(r.key) ? t("deck.mods.foundAriaSelected", { name: r.name, note: r.note?.text ?? "" }) : t("deck.mods.foundAria", { name: r.name, note: r.note?.text ?? "" })} />
-          ) : (
-            <Row key={r.key} id={`mod-${r.kind}-${r.id}`} autoFocus={i === first} lit={r.on} a={r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")} title={sel.keys.includes(r.key) ? `✓ ${r.name}` : r.name} sub={sub(r)} end={word(r)}
-              disabled={!loaded} onFocus={() => setFocus(r)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: r.name }) : t("deck.mods.ariaOffSelected", { name: r.name })) : r.on ? t("deck.mods.ariaOn", { name: r.name }) : t("deck.mods.ariaOff", { name: r.name })} />
-          ))}
+          ) : (() => {
+            const label = r.settingsFor ? t("companions.label", { name: r.name }) : r.name;
+            return (
+            <Row key={r.key} id={`mod-${r.kind}-${r.id}`} autoFocus={i === first} lit={r.on} a={r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={word(r)}
+              disabled={!loaded} onFocus={() => setFocus(r)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
+            );
+          })())}
         </div>
         </>
       )}
       {selMenu && (
         <Dialog name="selected" title={t("deck.mods.selected", { count: picked.length })} onClose={() => setSelMenu(false)} backLabel={t("common.close")}>
           <div className="deck-list" role="group" aria-label={t("deck.mods.selectedAria")}>
-            <Row id="sel-on" title={t("deck.mods.switchOn")} sub={selOn.left.length ? t("deck.mods.ofSkipped", { n: selOn.change.length, total: picked.length, skipped: selOn.left.length, why: selOn.left[0].why }) : t("deck.mods.of", { n: selOn.change.length, total: picked.length })} a={t("deck.mods.switchOn")}
+            <Row id="sel-on" title={t("deck.mods.switchOn")} sub={selOn.left.length ? t("deck.mods.ofSkipped", { n: selOn.change.filter((c) => !c.companion).length, total: picked.length, skipped: selOn.left.length, why: selOn.left[0].why }) : t("deck.mods.of", { n: selOn.change.filter((c) => !c.companion).length, total: picked.length })} a={t("deck.mods.switchOn")}
               disabled={!loaded || !selOn.change.length} onClick={() => switchPicked(true)} />
             <Row id="sel-off" title={t("deck.mods.switchOff")} sub={selOff.left.length ? t("deck.mods.ofSkipped", { n: selOff.change.length, total: picked.length, skipped: selOff.left.length, why: selOff.left[0].why }) : t("deck.mods.of", { n: selOff.change.length, total: picked.length })} a={t("deck.mods.switchOff")}
               disabled={!loaded || !selOff.change.length} onClick={() => switchPicked(false)} />

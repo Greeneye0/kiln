@@ -16,14 +16,15 @@ export function greeneyeBatch(items: Item[]) {
 }
 
 export function greeneyeOffer(status: api.GameStatus, names: string[]) {
-  const { greeneye, receipt, repairBlocked } = status.runtime;
+  const { greeneye, greeneyeCanApply, receipt, repairBlocked } = status.runtime;
   if (!greeneye || !receipt || !names.length) return null;
   const action = greeneye === "off" ? t("companions.install") : t("companions.repair");
   const waiting = status.running || status.steamUpdating;
+  const canApply = greeneye !== "unverified" && greeneyeCanApply === true && !waiting && !repairBlocked;
+  const checkRuntime = greeneye !== "unverified" && greeneyeCanApply !== true && !waiting && !repairBlocked ? t("companions.unverified") : "";
   const detail = [t("companions.affected", { mods: names.join(", ") }), greeneyeText(greeneye),
-    greeneye === "missing" ? t("companions.quarantine") : "", waiting ? t("companions.wait") : repairBlocked].filter(Boolean).join(" ");
-  return { issue: greeneye, version: receipt.runtime.version, detail, action,
-    canApply: greeneye !== "unverified" && !waiting && !repairBlocked };
+    greeneye === "missing" ? t("companions.quarantine") : "", waiting ? t("companions.wait") : repairBlocked || checkRuntime].filter(Boolean).join(" ");
+  return { issue: greeneye, version: receipt.runtime.version, detail, action, canApply };
 }
 
 export async function offerGreeneye(qc: QueryClient, game: api.GameInstall, items: Item[]) {

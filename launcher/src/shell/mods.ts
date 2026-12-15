@@ -419,8 +419,11 @@ export function buildRows(x: ModInputs): ModRow[] {
     const ready = installed && installed.side !== "server" && installed.source?.packagedFor !== "server" && !installed.addonFor
       && game?.on && !game.settingsFor && !game.wontRun && !game.changed && !game.staysOff;
     if (r.on && !ready) {
-      r.wontRun ??= t("companions.inactive", { id });
-      if (!r.changed) r.note = { text: r.wontRun, tone: "warn", title: game?.wontRun ?? r.wontRun };
+      const inactive = t("companions.inactive", { id });
+      if (!r.wontRun) {
+        r.wontRun = inactive;
+        if (!r.changed && r.note?.tone !== "err") r.note = { text: inactive, tone: "warn", title: game?.wontRun ?? inactive };
+      }
     } else r.note ??= { text: t("companions.controls", { id }), tone: "info" };
     if (game?.settingsFor) delete r.firstAdd;
   }
@@ -447,9 +450,10 @@ export function buildRows(x: ModInputs): ModRow[] {
 }
 
 export function groupMods(rows: ModRow[]): ModRow[][] {
-  const games = new Set(rows.filter((r) => !r.settingsFor && !r.found && r.lib).map((r) => r.key));
+  const targeted = new Set(rows.map((r) => r.settingsFor).filter(Boolean));
+  const games = new Set(rows.filter((r) => !r.settingsFor && !r.found && r.lib && r.kind !== "ember").map((r) => r.key));
   const controls = new Map<string, ModRow | null>();
-  for (const row of rows) if (row.settingsFor && games.has(row.settingsFor)) {
+  for (const row of rows) if (row.settingsFor && !targeted.has(row.key) && games.has(row.settingsFor)) {
     controls.set(row.settingsFor, controls.has(row.settingsFor) ? null : row);
   }
   return rows.filter((r) => !r.settingsFor || controls.get(r.settingsFor) !== r).map((r) => {

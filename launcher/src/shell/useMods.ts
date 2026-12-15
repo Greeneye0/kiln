@@ -80,8 +80,9 @@ export function useMods(game: GameInstall | null) {
   const hasGreeneye = !!profile?.mods.greeneye?.some((m) => m.enabled);
   const engines = useQuery({ queryKey: engineStatusKey(gameId ?? ""), queryFn: () => api.engineStatus(gameId!), enabled: !!gameId && installed && (hasXhl || hasEmf || hasGreeneye) });
   const xhl = engines.data?.find((s) => s.kind === "xhl")?.prerequisite;
-  const greeneye = status.data?.runtime.greeneye;
-  const greeneyeOff = !status.data?.runtime.receipt && engines.data?.find((s) => s.kind === "greeneye")?.prerequisite?.available === false;
+  const engineGreeneye = engines.data?.find((s) => s.kind === "greeneye")?.prerequisite;
+  const greeneye = status.data?.runtime.greeneye ?? (!status.data ? engineGreeneye?.greeneye : undefined);
+  const greeneyeOff = !status.data && !greeneye && engineGreeneye?.available === false;
   const emfState = engines.data?.find((s) => s.kind === "emf")?.state ?? null;
   // a new start wrote boot.json: read the engines' state files again (kiln-emf writes emf.json in the same run)
   const bootWritten = launch.data?.boot?.written;

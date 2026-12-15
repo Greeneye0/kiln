@@ -143,11 +143,12 @@ import * as runtimeChange from "../src/shell/runtimeChange";
 import { useToasts } from "../src/ui/Toast";
 import { greeneyeBatch, greeneyeOffer, offerGreeneye } from "../src/shell/greeneye";
 import { applyBulk, bulkPlan, groupMods, revertBulk } from "../src/shell/mods";
-import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
+import { doctorWords } from "../src/pages/doctor/words";
 import de from "../src/i18n/de.json";
 
-const status = (greeneye?: GreeneyeIssue, running = false) => ({
-  running, runtime: { greeneye, receipt: receipt(["core", "sigdb-client"]) },
+const status = (greeneye?: GreeneyeIssue, running = false, greeneyeCanApply = !!greeneye && greeneye !== "unverified") => ({
+  running, runtime: { greeneye, greeneyeCanApply, receipt: receipt(["core", "sigdb-client"]) },
 }) as GameStatus;
 
 test("one offer per batch, only with matching runtime evidence, and no scheduled repair", () => {
@@ -159,6 +160,10 @@ test("one offer per batch, only with matching runtime evidence, and no scheduled
   expect(greeneyeOffer(status("off"), names)).toMatchObject({ action: "Install GreenEye support", canApply: true, version: bundle.version });
   expect(greeneyeOffer(status("modified"), names)).toMatchObject({ action: "Repair GreenEye support", canApply: true });
   expect(greeneyeOffer(status("unverified"), names)?.canApply).toBe(false);
+  expect(greeneyeOffer(status("missing", false, false), names)).toMatchObject({ canApply: false });
+  expect(greeneyeOffer(status("missing", false, false), names)?.detail).toContain("kiln-greeneye.dll is missing");
+  expect(greeneyeOffer(status("missing", false, false), names)?.detail).toContain("quarantined");
+  expect(greeneyeOffer(status("missing", false, false), names)?.detail).toContain("Runtime");
   expect(greeneyeOffer(status("missing", true), names)?.canApply).toBe(false);
   expect(greeneyeOffer(status("missing", true), names)?.detail).toContain("next start");
   const retry = greeneyeOffer(status("missing"), names)!;
@@ -254,4 +259,33 @@ test("one confirmed action per batch, cancel writes nothing and retry rechecks t
     useToasts.setState({ items: [] });
     qc.clear();
   }
+});
+
+test("chains stay ungrouped, companion errors stay visible and Doctor words separate mod names cleanly", () => {
+  const a = lib("kiln", "chain-a", "A");
+  const b = lib("kiln", "chain-b", "B");
+  const c = lib("greeneye", "gameplay-c", "C");
+  a.versions[0].settingsFor = { engine: "kiln", id: "chain-b" };
+  b.versions[0].settingsFor = { engine: "greeneye", id: "gameplay-c" };
+  const chainRows = buildRows(inputs({ library: [a, b, c], profile: profile({}) }));
+  expect(groupMods(chainRows).map((g) => g.map((r) => r.id))).toEqual([["chain-a"], ["chain-b"], ["gameplay-c"]]);
+
+  const controls = lib("kiln", "radiance-controls", "Radiance");
+  controls.versions[0].settingsFor = { engine: "greeneye", id: "radiance" };
+  const failed = buildRows(inputs({
+    library: [controls],
+    profile: profile({ kiln: [pm("radiance-controls")] }),
+    launch: {
+      boot: { pid: 1, written: "2026-12-15T12:00:00Z", side: "client", bootId: "b1" } as never,
+      mods: { pid: 1, written: "2026-12-15T12:00:01Z", side: "client", bootId: "b1", mods: [{ id: "radiance-controls", state: "failed", reason: "boom" }] } as never,
+    } as never,
+  }));
+  expect(failed[0].note?.tone).toBe("err");
+  expect(failed[0].note?.title).toBe("boom");
+
+  const offWords = doctorWords(t, { id: "greeneye-support", check: "kiln-files", level: "warning", title: "", text: "", args: { mods: "radiance", support: "off" }, fix: null });
+  expect(offWords.text).toContain("radiance · ");
+  const missingWords = doctorWords(t, { id: "kiln-files", check: "kiln-files", level: "problem", title: "", text: "", args: { version: "0.2.0", missing: "1", changed: "0", files: GREENEYE_DLL, greeneye: "radiance", greeneyeMissing: "true" }, fix: null });
+  expect(missingWords.text).toContain("radiance · ");
+  expect(missingWords.text).toContain("quarantined");
 });

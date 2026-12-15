@@ -14,7 +14,7 @@ export function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "change
 export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; text: string } {
   if (f.id === "greeneye-support") return {
     title: f.args.support === "off" ? t("companions.off") : t("companions.unverified"),
-    text: [t("companions.affected", { mods: f.args.mods }), f.args.support === "off" ? t("companions.install") : t("common.openRuntime")].join(" "),
+    text: [t("companions.affected", { mods: f.args.mods }), f.args.support === "off" ? t("companions.install") : t("common.openRuntime")].join(" · "),
   };
   const base = f.check === "kiln-files" ? `doctor.finding.kiln-files.${kilnFilesCase(f)}` : `doctor.finding.${f.check}`;
   if (!hasKey(`${base}.title`)) return { title: f.title, text: f.text };
@@ -23,7 +23,8 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   const title = t(`${base}.title`, args);
   const text = t(`${base}.text`, args);
   if (f.check === "kiln-files" && f.args.greeneye) {
-    return { title, text: [text, t("companions.affected", { mods: f.args.greeneye }), f.args.greeneyeMissing ? t("companions.quarantine") : ""].filter(Boolean).join(" ") };
+    const ge = [t("companions.affected", { mods: f.args.greeneye }), f.args.greeneyeMissing ? t("companions.quarantine") : ""].filter(Boolean).join(" · ");
+    return { title, text: [text, ge].join(" ") };
   }
   if (f.check === "startup-loader") {
     const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";
