@@ -79,9 +79,9 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
 
    *Extra* means a client mod with side `both` that the server does not have.
 3. Policy (`modSync`):
-   - not set (the default): as `warn`, except that a client without a mod that **states** `clients: "mod"` is refused, the same way as under
+   - not set (the default): as `warn`, except that a client without a currently loaded `side: both` mod that **states** `clients: "mod"` is refused, the same way as under
      `refuse`, with a message naming those mods. A value that only comes from `side` doesn't count, nor does `clients: "kiln"` (the server
-     sends what's needed), nor a mod in `optionalMods`. Only `side: both` Kiln mods can be checked: the handshake doesn't list others.
+     sends what's needed), nor a mod in `optionalMods`, nor a mod that is fault-disabled or unloaded (reloading a mod re-enables the check immediately on the next HELLO). Only `side: both` Kiln mods can be checked: the handshake doesn't list others.
    - `off`: no check.
    - `warn`, set in `network.json`: accept, with the differences as warnings in WELCOME.
    - `refuse`: if anything is missing, send **REJECT** (reason and list), then about 1.5 s later the game's own login
@@ -757,8 +757,8 @@ Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive liv
 A server tells joining players what they need and where to get it; the launcher turns that into a consent modal
 (docs/kiln/launcher/modpacks.md). Nothing here downloads anything.
 
-**What players need** (`Network.Advertised.Required`): every mod in `Mods.All` with a folder whose manifest says
-`clients: "mod"` (default from `side`: `server` -> none, else mod), not switched off with `.disabled`, not failed; plus
+**What players need** (`Network.Advertised.Required`): every loaded, temporarily fault-disabled, or server-skipped client-side mod in `Mods.All` with a folder whose manifest says
+`clients: "mod"` (default from `side`: `server` -> none, else mod), not switched off with `.disabled`, not failed, unloaded, pending, or skipped for profile/package reasons (transient faults keep stable vanilla-client protection and modpack advertisement intact while the handshake's stated-mod check follows loaded mods only); plus
 `kiln/native/<id>/native.json` folders with `clients: "mod"` (default from side: client -> mod). Each one with the kdh1
 of its folder (`DirHash`, the C# port of `schema/fixtures/dirhash/dirhash.py`; NFC through the OS's
 `NormalizeString` because the host runs with invariant globalization). A Kiln mod is advertised by its identity

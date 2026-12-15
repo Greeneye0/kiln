@@ -9,9 +9,10 @@ namespace Kiln;
 internal static partial class NetRefusal
 {
     // The server writes one detail per missing mod as "<id> <version> (missing)" or "<id> <version> (client has <v>)"
-    // (NetEngine.HandleHello). Channels ("channel <name> v<n> (...)"), the protocol and other reasons don't match: their
-    // second word is no version, or their first is no mod id (kiln.mod.json's id rule).
-    [GeneratedRegex(@"^(?<id>[a-z0-9][a-z0-9._-]{0,63}) (?<ver>v?[0-9][0-9A-Za-z.+-]*) \((?<state>missing|client has [^)]*)\)$")]
+    // (NetEngine.HandleHello), or "<id> (missing)" when a version is unavailable. Channels ("channel <name> v<n> (...)"),
+    // the protocol and other reasons don't match: their second word is no version, or their first is no mod id
+    // (kiln.mod.json's id rule).
+    [GeneratedRegex(@"^(?<id>[a-z0-9][a-z0-9._-]{0,63})(?: (?<ver>v?[0-9][0-9A-Za-z.+-]*))? \((?<state>missing|client has [^)]*)\)$")]
     private static partial Regex ModDetail();
 
     /// <summary>The mods a REJECT's details name, in the server's order, without duplicates.</summary>
@@ -21,9 +22,12 @@ internal static partial class NetRefusal
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var d in details)
         {
-            if (d is null || ModDetail().Match(d) is not { Success: true } m || !seen.Add(m.Groups["id"].Value)) continue;
+            if (d is null || ModDetail().Match(d) is not { Success: true } m) continue;
             var state = m.Groups["state"].Value;
-            list.Add((m.Groups["id"].Value, m.Groups["ver"].Value, state == "missing" ? null : state["client has ".Length..]));
+            var ver = m.Groups["ver"].Value;
+            if (ver.Length == 0 && state != "missing") continue;
+            if (!seen.Add(m.Groups["id"].Value)) continue;
+            list.Add((m.Groups["id"].Value, ver, state == "missing" ? null : state["client has ".Length..]));
         }
         return list;
     }
@@ -46,14 +50,22 @@ internal static partial class NetRefusal
         if (mods.Count > 0)
         {
             sb.Append('\n').Append(mods.Count == 1 ? KilnText.T("refusal.needs_one") : KilnText.T("refusal.needs_many"));
-            var shown = mods.Take(8).Select(m => m.ClientHas is { } has ? KilnText.T("refusal.you_have", ("mod", m.Id), ("version", m.Version), ("have", has)) : $"{m.Id} {m.Version}").ToList();
+            var shown = mods.Take(8).Select(m =>
+                m.ClientHas is { } has ? KilnText.T("refusal.you_have", ("mod", m.Id), ("version", m.Version), ("have", has))
+                : m.Version.Length > 0 ? $"{m.Id} {m.Version}" : m.Id).ToList();
             if (mods.Count > shown.Count) shown.Add(KilnText.T("refusal.more", ("count", mods.Count - shown.Count)));
             foreach (var line in Lines(shown, 80)) sb.Append("\n  ").Append(line);
             sb.Append('\n').Append(modpack ? KilnText.T("refusal.modpack") : KilnText.T("refusal.add"));
         }
         else
         {
-            foreach (var line in Wrap(string.IsNullOrWhiteSpace(reason) ? KilnText.T("refusal.no_reason") : reason.Trim(), 80)) sb.Append('\n').Append(line);
+            var trimmed = reason?.Trim() ?? "";
+            var emptyModList = string.Equals(trimmed, NetEngine.MissingModsPrefix.TrimEnd(), StringComparison.Ordinal);
+            var fallback = trimmed.Length == 0
+                || emptyModList
+                || string.Equals(trimmed, NetEngine.DefaultRefusalReason, StringComparison.Ordinal);
+            foreach (var line in Wrap(fallback ? KilnText.T("refusal.no_reason") : trimmed, 80)) sb.Append('\n').Append(line);
+            if (emptyModList && modpack) sb.Append('\n').Append(KilnText.T("refusal.modpack"));
         }
         return sb.ToString();
     }

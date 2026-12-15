@@ -29,9 +29,35 @@ public sealed class AdvertiseCountsTests
         var dir = Folder(false);
         Assert.True(NetAdvertise.Counts(ModState.Loaded, null, dir));
         Assert.True(NetAdvertise.Counts(ModState.Skipped, "side 'client': not loaded on a server", dir), "players need a client mod a server skips");
-        Assert.True(NetAdvertise.Counts(ModState.Disabled, "fault policy", dir), "switched off by faults: unchanged");
+        Assert.True(NetAdvertise.Counts(ModState.Disabled, "fault policy", dir), "fault-disabled keeps stable vanilla/modpack declarations");
         Assert.False(NetAdvertise.Counts(ModState.Failed, "bad manifest", dir));
         Assert.False(NetAdvertise.Counts(ModState.Loaded, null, Folder(true)), "a .disabled file");
         Assert.False(NetAdvertise.Counts(ModState.Loaded, null, ""));
+    }
+
+    [Fact]
+    public void Unloaded_pending_and_non_client_skipped_mods_do_not_count()
+    {
+        var dir = Folder(false);
+        Assert.False(NetAdvertise.Counts(ModState.Unloaded, null, dir));
+        Assert.False(NetAdvertise.Counts(ModState.Pending, null, dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, null, dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, "duplicate id", dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, "server mod: waiting for a hosted world", dir));
+    }
+
+    [Fact]
+    public void Stated_client_handshake_counts_only_loaded_mods()
+    {
+        var dir = Folder(false);
+        Assert.True(NetAdvertise.CountsStatedClient(ModState.Loaded, null, dir));
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Disabled, "fault policy", dir), "disabled mod is absent from LocalMods and must not refuse self");
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Skipped, "side 'client': not loaded on a server", dir));
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Skipped, NetAdvertise.DisabledInProfile, dir));
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Unloaded, null, dir));
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Pending, null, dir));
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Failed, "bad manifest", dir));
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Loaded, null, Folder(true)), "a .disabled file");
+        Assert.False(NetAdvertise.CountsStatedClient(ModState.Loaded, null, ""));
     }
 }
