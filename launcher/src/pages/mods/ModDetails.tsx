@@ -10,6 +10,7 @@ import { UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, toast } from "../../ui";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
 import type { FolderOffer } from "./openFolder";
+import { IntegrationDetails } from "./IntegrationDetails";
 
 /** The panel's own actions for the mod, as the row's switch and More menu have them: absent when the row cannot do it. */
 export interface ModDetailsActions {
@@ -22,6 +23,7 @@ export const MOD_DETAILS_ID = "k-mod-details";
 
 export interface ModDetailsProps {
   row: ModRow;
+  rows?: readonly ModRow[];
   updateStatus: ModUpdateStatus | undefined;
   nexusEnabled: boolean;
   actions?: ModDetailsActions;
@@ -41,6 +43,7 @@ function sideLabel(t: ReturnType<typeof useT>, side: string | null): string | nu
 
 export function ModDetails({
   row,
+  rows,
   updateStatus,
   nexusEnabled,
   actions,
@@ -198,15 +201,7 @@ export function ModDetails({
         </section>
       )}
       {info.declarations.length > 0 && (
-        <details className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-declared">
-          <summary>{t("mods.details.declaredLibraries")}</summary>
-          <ul>
-            {info.declarations.map((m, i) => (
-              <li key={i}>{t(m.direction === "provides" ? "mods.details.libraryProvides" : "mods.details.libraryUses",
-                { member: m.id, version: m.version })}</li>
-            ))}
-          </ul>
-        </details>
+        <IntegrationDetails row={row} rows={rows} declarations={info.declarations} />
       )}
 
       {(info.homepage || info.releases) && (

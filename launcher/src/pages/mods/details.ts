@@ -2,7 +2,7 @@ import type { ModKind } from "../../api/commands";
 import { isSafeHttpsUrl } from "../../api/statusFeed";
 import { pageOf, type ModUpdateStatus, type UpdateProviderName } from "../../api/updates";
 import { t } from "../../i18n";
-import { activeVersionForRow, type ModRow } from "../../shell/mods";
+import { activeVersionForRow, integrationCopy, type ModRow } from "../../shell/mods";
 
 export { activeVersionForRow };
 
@@ -39,7 +39,7 @@ export interface ModDetailsInfo {
   folder: string | null;
   found: boolean;
   foundReason: string | null;
-  declarations: { id: string; direction: "provides" | "uses"; version: string }[];
+  declarations: LibraryDeclaration[];
   changelog: ModChangelogEntry[];
 }
 
@@ -245,8 +245,33 @@ function readChangelog(manifest: Record<string, unknown> | null): ModChangelogEn
   return entries;
 }
 
-function declaredLibraries(owner: string, raw: unknown): ModDetailsInfo["declarations"] {
-  const section = asRecord(raw);
+export type LibraryDeclaration = {
+  id: string; direction: "provides" | "uses"; version: string;
+  dependency?: { range: string; optional: boolean };
+};
+
+// Describe what the exact imported copy requests. Resolution and version matching
+// stay in kiln-manage. Never infer availability from these unverified declarations.
+function dependency(raw: unknown, owner: string): LibraryDeclaration["dependency"] {
+  const entries = Array.isArray(raw) ? raw.filter(item => asRecord(item)?.id === owner) : null;
+  const spec = entries ? (entries.length === 1 ? entries[0] : null) : asRecord(raw)?.[owner];
+  const object = asRecord(spec);
+  if (!object && typeof spec !== "string") return;
+  const version = object ? object.version ?? "*" : spec;
+  if (typeof version !== "string" || (object?.optional != null && typeof object.optional !== "boolean")) return;
+  const range = version.trim() || "*";
+  return validRange(range) ? { range, optional: object?.optional === true } : undefined;
+}
+
+function validRange(range: string): boolean {
+  return range.length <= 128 && /^[a-zA-Z0-9+^~><|=_*.,! -]+$/.test(range);
+}
+
+export function declaredLibraries(row: ModRow): LibraryDeclaration[] {
+  const owner = row.id;
+  const manifest = asRecord(integrationCopy(row)?.manifest);
+  if (!manifest || manifest.id !== owner || manifest.version !== row.version) return [];
+  const section = asRecord(manifest.libraries);
   if (section?.format !== 1 || section.binding !== 1) return [];
   const result: ModDetailsInfo["declarations"] = [];
   for (const direction of ["provides", "uses"] as const) {
@@ -256,10 +281,11 @@ function declaredLibraries(owner: string, raw: unknown): ModDetailsInfo["declara
       const m = asRecord(item);
       const name = cleanString(direction === "provides" ? m?.name : m?.id);
       const version = cleanString(direction === "provides" ? m?.version : m?.range);
-      if (!name || !version || version.length > 128 || CONTROL_CHARS_RE.test(version)) continue;
+      if (!name || !version || !validRange(version)) continue;
       const id = direction === "provides" ? `${owner}:${name}` : name;
       if (id.length <= 193 && /^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(id))
-        result.push({ id, direction, version });
+        result.push({ id, direction, version,
+          ...(direction === "uses" && { dependency: dependency(manifest.dependencies, id.split(":")[0]) }) });
     }
   }
   return result;
@@ -297,7 +323,7 @@ export function extractModDetails(
     folder: activeVersion?.folder ?? row.found?.path ?? null,
     found: Boolean(row.found),
     foundReason,
-    declarations: row.kind === "kiln" ? declaredLibraries(row.id, manifest?.libraries) : [],
+    declarations: declaredLibraries(row),
     changelog: readChangelog(manifest),
   };
 }

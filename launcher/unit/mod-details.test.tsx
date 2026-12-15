@@ -70,12 +70,13 @@ function makeRow(opts: {
   };
 }
 
-function renderDetails(row: ModRow, opts: { updateStatus?: ModUpdateStatus; nexusEnabled?: boolean; actions?: ModDetailsActions } = {}): string {
+function renderDetails(row: ModRow, opts: { updateStatus?: ModUpdateStatus; nexusEnabled?: boolean; actions?: ModDetailsActions; rows?: ModRow[] } = {}): string {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <ModDetails
         row={row}
+        rows={opts.rows}
         updateStatus={opts.updateStatus}
         nexusEnabled={opts.nexusEnabled ?? true}
         actions={opts.actions}
@@ -564,6 +565,7 @@ import unmatched from "../../schema/fixtures/libraries/state/unmatched.json";
 import recursion from "../../schema/fixtures/libraries/state/recursion.json";
 import repacked from "../../schema/fixtures/libraries/state/repacked.json";
 import shop from "../../schema/fixtures/libraries/shop.json";
+import market from "../../schema/fixtures/libraries/market.json";
 import type { LibraryReport } from "../src/api/commands";
 
 test("a successful outer call keeps a separate bounded refusal path", () => {
@@ -604,7 +606,7 @@ test("order reports count unmatched requests without exporting target names", ()
 });
 
 test("details keep static declarations separate from a recorded refusal and include the remedy", () => {
-  const row = makeRow({ id: "shop", version: "1.0.0", lib: {
+  const row = makeRow({ id: "shop", version: "1.0.0", entry: { id: "shop", version: "1.0.0", hash: "sha256:abc", enabled: true }, lib: {
     id: "shop", name: "Shop", kind: "kiln", versions: [makeVersion({ version: "1.0.0", manifest: shop })],
   } });
   const staticOnly = renderDetails(row);
@@ -629,4 +631,71 @@ test("details keep static declarations separate from a recorded refusal and incl
   expect(blocked).toContain("shop → market → catalog → price-index");
   expect(blocked).toContain("Check price-index and its version");
   expect(blocked).not.toContain("private-catalog-folder");
+});
+
+const marketHash = "kdh1:" + "b".repeat(64);
+function integrationRow(manifest: typeof market | typeof shop, hash: string) {
+  const { id, version } = manifest;
+  return makeRow({ id, version, entry: { id, version, hash, enabled: true }, lib: {
+    id, kind: "kiln", name: id, versions: [makeVersion({ version, hash, manifest,
+      source: { type: "modpack", from: "/private/secret-pack-name" } })],
+  } });
+}
+
+test("the static panel uses the profile pin and lists matching consumers before launch", () => {
+  const customer = integrationRow(shop, "kdh1:" + "a".repeat(64));
+  const provider = integrationRow(market, marketHash);
+  const other = makeVersion({ version: provider.version!, hash: "kdh1:" + "c".repeat(64),
+    manifest: { ...market, libraries: { ...market.libraries, provides: [] } } });
+  provider.lib!.versions.unshift(other);
+  const rows = [customer, provider];
+  const info = renderDetails(customer, { rows });
+  expect(info).toContain("Needs market ^2.3");
+  expect(info).toContain("Profile copy · market 2.3.1");
+  expect(info).toContain("Declares market:api.quote 1.1.0");
+  expect(info).toContain("Mod pack");
+  expect(info).toContain(marketHash);
+  expect(info).not.toContain(other.hash);
+  expect(info).not.toContain("secret-pack-name");
+  expect(info).toContain("Restart");
+  expect(info).not.toContain("Last start");
+  const reverse = renderDetails(provider, { rows });
+  expect(reverse).toContain("Used by shop 1.0.0");
+  expect(reverse).toContain("market:api.quote ^1.0");
+  expect(reverse).toContain("market ^2.3");
+});
+
+test("a missing or changed exact copy cannot borrow another build's declarations", () => {
+  const customer = integrationRow(shop, "kdh1:" + "a".repeat(64));
+  const provider = integrationRow(market, marketHash);
+  const rows = [provider, customer];
+  provider.entry!.hash = "kdh1:" + "c".repeat(64);
+  expect(renderDetails(provider, { rows })).not.toContain("Declared integrations");
+  expect(renderDetails(customer, { rows })).toContain("Pinned copy missing");
+  provider.entry!.hash = marketHash;
+  provider.lib!.versions[0].changed = true;
+  expect(renderDetails(provider, { rows })).not.toContain("Declared integrations");
+  expect(renderDetails(customer, { rows })).toContain("Files changed since import");
+  expect(renderDetails(customer, { rows })).not.toContain("Declares market:api.quote");
+});
+
+test("optional intent, disabled, missing and ambiguous sources stay separate", () => {
+  const customer = integrationRow(shop, "kdh1:" + "a".repeat(64));
+  customer.lib!.versions[0].manifest = { ...shop, dependencies: [{ id: "market", optional: true, version: "^2.3" }] };
+  const provider = integrationRow(market, marketHash);
+  const missing = renderDetails(customer, { rows: [customer] });
+  expect(missing).toContain("Optional · market ^2.3");
+  expect(missing).toContain("No local copy");
+  provider.entry!.enabled = provider.on = false;
+  expect(renderDetails(customer, { rows: [customer, provider] })).toContain("Off in this profile");
+  provider.entry!.enabled = provider.on = true;
+  const folder = makeRow({ id: "market", lib: null, entry: null, found: {
+    id: "market", kind: "kiln", path: "mods/private-folder", name: "other", version: "2.3.1", state: "loads", reason: "",
+  } });
+  for (const rows of [[customer, provider, folder], [folder, provider, customer]]) {
+    const detail = renderDetails(customer, { rows });
+    expect(detail).toContain("Multiple local sources");
+    expect(detail).not.toContain("Declares market:api.quote");
+    expect(detail).not.toContain("private-folder");
+  }
 });

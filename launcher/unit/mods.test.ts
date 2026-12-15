@@ -331,3 +331,20 @@ test("a recorded optional failure explains an integration without marking the ba
   expect(row.wontRun).toBeNull();
   expect(countLine([row]).text).toBe("1 mod on.");
 });
+
+test("a matching boot cannot lend a report to missing, disabled or duplicate local copies", () => {
+  const boot = { pid: 42, written: ordered.written, side: "server" };
+  const launch = { boot, stale: true, mods: ordered, native: null } as unknown as BootState;
+  const library = [lib("kiln", "market", "Market", ["2.3.1"])];
+  const entry = pm("market", true, "2.3.1");
+  for (const e of [{ ...entry, hash: hash("absent") }, { ...entry, enabled: false }]) {
+    const [row] = buildRows(inputs({ library, profile: profile({ kiln: [e] }), launch }));
+    expect(row.lastLibrary).toBeUndefined();
+  }
+  const dropin = { ...ordered.mods[0], source: "dropin" };
+  const f = { ...found("market", "loads", "kiln"), version: "2.3.1" };
+  const rows = buildRows(inputs({ launch: { ...launch, mods: { ...ordered, mods: [dropin] } } as unknown as BootState,
+    found: [f, { ...f, path: "other/market" }] }));
+  expect(rows.length).toBe(2);
+  expect(rows.every(row => !row.lastLibrary)).toBe(true);
+});

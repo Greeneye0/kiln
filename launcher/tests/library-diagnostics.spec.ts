@@ -28,20 +28,28 @@ for (const { name, manifest, state, stale } of [
     await page.goto("/#/about");
     await page.locator(".k-splash").waitFor({ state: "detached" });
     await page.waitForFunction(() => "__kilnMock" in window);
-    await page.evaluate(({ title, mod }) => {
+    await page.evaluate(({ title, mod, consumer }) => {
       const mock = (window as unknown as { __kilnMock: {
         addLibraryMod(kind: string, m: Record<string, unknown>): unknown;
         profileMod(profile: string, mod: unknown): void;
       } }).__kilnMock;
       const ref = mock.addLibraryMod("kiln", { ...mod, name: title, side: "both" });
       mock.profileMod("ember-run", ref);
+      if (title === "Market") {
+        const shopRef = mock.addLibraryMod("kiln", { ...consumer, name: "Shop", side: "both" });
+        mock.profileMod("ember-run", shopRef);
+      }
       location.hash = "#/";
-    }, { title: name, mod: manifest });
+    }, { title: name, mod: manifest, consumer: shop });
     await page.locator(".k-hero .k-mod-name").filter({ hasText: new RegExp(`^${name}$`) }).click();
     const recorded = page.getByTestId("mod-library-snapshot");
     const declared = page.getByTestId("mod-library-declared");
     await declared.locator("summary").click();
     await expect(declared).toContainText("market:api.quote");
+    await expect(declared).toContainText(name === "Market" ? "Used by shop 1.0.0" : "No local copy");
+    await expect(declared).toContainText("market ^2.3");
+    await expect(declared).toContainText("Restart");
+    expect(await declared.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
     if (stale) {
       await expect(recorded).toHaveCount(0);
       return;

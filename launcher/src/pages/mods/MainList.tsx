@@ -723,6 +723,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           {detailMod && (
             <ModDetails
               row={detailMod}
+              rows={mods.rows}
               updateStatus={statusOf(updates.data, detailMod.kind, detailMod.id)}
               nexusEnabled={nexus}
               actions={detailActions(detailMod)}

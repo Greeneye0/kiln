@@ -153,6 +153,7 @@ function libraryReports(st: BootState | null, profile: Profile | null) {
 
 function addLibraryReport(row: ModRow, report?: LibraryReport) {
   if (!report || report.version !== row.version || row.changed) return;
+  if (row.found ? row.found.state !== "loads" : !row.on || !row.entry || !integrationCopy(row)) return;
   row.lastLibrary = report;
   const problem = report.members.find(m => m.cycle || (m.status !== "Ready" && m.status !== "Pending"));
   if (problem) row.note ??= {
@@ -386,6 +387,11 @@ export function buildRows(x: ModInputs): ModRow[] {
   }
   rows.sort(byName);
 
+  // A previous boot reports the source class, but no game-folder path. Never
+  // assign that observation to two local copies with the same owner.
+  const folders = new Map<string, number>();
+  for (const f of x.found)
+    if (f.kind === "kiln" && f.id && f.state === "loads") folders.set(f.id, (folders.get(f.id) ?? 0) + 1);
   const folder: ModRow[] = x.found.map((f) => {
     // a game-folder row's note is its state; the age note goes beside it
     const age = ages.find((a) => a.path === f.path);
@@ -395,7 +401,7 @@ export function buildRows(x: ModInputs): ModRow[] {
       key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
       note, wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
     };
-    if (f.kind === "kiln" && f.id) addLibraryReport(row, libraries.get(`dropin/${f.id}`));
+    if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`));
     return row;
   });
   folder.sort(byName);
@@ -575,6 +581,16 @@ export function activeVersionForRow(row: ModRow): LibraryVersion | null {
     if (exact) return exact;
   }
   return defaultVersion(row.lib) ?? versions[0] ?? null;
+}
+
+/** A library declaration or recorded integration belongs to the pinned artifact.
+ * The generic fallback used to browse other versions must never supply it. */
+export function integrationCopy(row: ModRow): LibraryVersion | null {
+  if (row.kind !== "kiln" || row.found || row.changed) return null;
+  const v = activeVersionForRow(row);
+  if (!v || v.changed || v.version !== row.version ||
+      (row.entry && (row.entry.id !== row.id || row.entry.hash !== v.hash || row.entry.version !== v.version))) return null;
+  return v;
 }
 
 const isSide = (x: unknown): x is Side => x === "server" || x === "client" || x === "both";
