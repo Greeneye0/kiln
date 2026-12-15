@@ -38,7 +38,7 @@ internal static unsafe class ShellScenes
         // the HUD editor (HudScenes.cs): the page in a world with nothing changed, with entries moved, scaled and hidden, with a controller,
         // with the pause menu open, with the overlay off, with a mod's editor holding the lease, on a game build without the HUD parts
         // or without scaling; and the arrange mode over a stand-in HUD: a drag near the middle of the screen (the snap's guide), an
-        // inner part selected, the question about unsaved changes, a controller with a hidden part selected
+        // inner part selected, the question about unsaved changes, a controller with a hidden part selected, a player's bar dragged
         ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
         ["hud-edited"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true })),
         ["hud-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Downs = 2 })) { Input = "xbox" },
@@ -64,6 +64,7 @@ internal static unsafe class ShellScenes
         ["hud-arrange-inner"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.InnerPart)),
         ["hud-arrange-discard"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.Discard)),
         ["hud-arrange-controller"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.PadHidden)) { Input = "xbox" },
+        ["hud-arrange-bar"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.BarDrag)),
         // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
         ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
         ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },

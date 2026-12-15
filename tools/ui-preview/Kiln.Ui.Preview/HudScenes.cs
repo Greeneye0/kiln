@@ -2,7 +2,7 @@
 // The HUD editor's shell scenes (preview.sh --shell-scene hud...; ShellScenes.cs lists them): the HUD page of the Kiln menu in a
 // world (available, with edited entries, on a controller, with the pause menu open, with the overlay off, with a mod's editor
 // holding the lease, on a game build without the HUD parts) and the arrange mode over a stand-in HUD (a drag with the snap's
-// guide, a controller, the inner part's hint, the discard question). The HUD is a made-up set of the game's parts and three mods'
+// guide, a controller, the inner part's hint, the discard question, a player's bar dragged). The HUD is a made-up set of the game's parts and three mods'
 // panels at 1920x1080; the lease is an in-memory one that moves them the way the real one's draft would. The gamepad is not
 // simulated by the preview: the controller scenes show the controller's glyphs and the selection a D-pad press would make. Not
 // scored. Output: $KILN_OUT/preview/shell/<scene>.png.
@@ -237,6 +237,44 @@ internal static unsafe class HudScenes
         Discard,
         /// <summary>The controller's glyphs, the hidden hotbar selected (dashed on the screen).</summary>
         PadHidden,
+        /// <summary>Pick the mana bar (inside the vitals) and drag it up and to the right, the button still held: the bar follows.</summary>
+        BarDrag,
+    }
+
+    // The player's bars of the arrange scene: where the game would draw them (inside the vitals, 300 x 18, the layout's offset added)
+    // and what the arrange mode previewed or saved; the preview has no game, so the stand-in HUD draws them from this.
+    private sealed class ArrangeBars : IBarsBackend
+    {
+        public BarsLayout Saved = BarsLayout.None;
+        public BarsLayout? Previewed;
+        public ulong Frame = 100;
+
+        public BarsLayout ReadSaved() => Saved;
+        public void WriteSaved(BarsLayout layout) => Saved = layout;
+        public void Preview(BarsLayout? layout) => Previewed = layout;
+        public BarEditsSupport Support() => new(true, true, "", "");
+
+        public UiRect Rect(HudBar bar)
+        {
+            var e = (Previewed ?? Saved).Of(bar);
+            return new UiRect(56 + e.X, 950 + 26 * (int)bar + e.Y, 300, 18);
+        }
+
+        public (PlayerBarAnchor[]? Anchors, ulong Frame) Anchors()
+        {
+            var a = new PlayerBarAnchor[4];
+            foreach (var bar in BarColors.Bars)
+            {
+                var r = Rect(bar);
+                a[(int)bar] = new PlayerBarAnchor
+                {
+                    Bar = (PlayerBar)(int)bar, IsVisible = true, WasSeen = true, HasScreenRect = true, Frame = ++Frame,
+                    ScreenPosition = new System.Numerics.Vector2(r.X, r.Y), ScreenSize = new System.Numerics.Vector2(r.Width, r.Height),
+                    CanvasPosition = new System.Numerics.Vector2(r.X, r.Y), CanvasSize = new System.Numerics.Vector2(r.Width, r.Height),
+                };
+            }
+            return (a, Frame);
+        }
     }
 
     public static void Arrange(PlateRun r, Act act)
@@ -245,6 +283,13 @@ internal static unsafe class HudScenes
         var lease = new Lease(World(setup.Edited, false, false));
         var data = () => new HudPageData(lease.Entries, Inputs(setup));
         var (avail, world, screen, read, begin) = (HudArrange.HudAvailable, HudArrange.InWorld, HudArrange.ScreenNow, HudArrange.ReadNow, HudArrange.BeginLease);
+        var (barsBackend, barAnchors) = (HudArrange.BarsBackend, HudArrange.BarAnchors);
+        var bars = act is Act.BarDrag ? new ArrangeBars() : null;
+        if (bars is not null)
+        {
+            HudArrange.BarsBackend = () => bars;
+            HudArrange.BarAnchors = bars.Anchors;
+        }
         HudArrange.HudAvailable = () => true;
         HudArrange.InWorld = () => true;
         HudArrange.ScreenNow = () => ScreenKind.InGame;
@@ -260,6 +305,13 @@ internal static unsafe class HudScenes
                 if (!e.HasRect || e.Layout.Hidden) continue;
                 ui.DrawRect(UiLayer.Background, e.Rect.X, e.Rect.Y, e.Rect.X + e.Rect.Width, e.Rect.Y + e.Rect.Height, Color.FromRgba(0x101418c8), 6);
             }
+            if (bars is null) return;
+            uint[] fills = [0xc03030ff, 0x3c6ec8ff, 0x6eb43cff];
+            foreach (var bar in BarColors.Bars)
+            {
+                var r = bars.Rect(bar);
+                ui.DrawRect(UiLayer.Background, r.X, r.Y, r.X + r.Width, r.Y + r.Height, Color.FromRgba(fills[(int)bar]), 3);
+            }
         };
         HudArrange.Underlay = sky;
         r.Owned.Add(new Undo(() =>
@@ -267,6 +319,7 @@ internal static unsafe class HudScenes
             HudArrange.Underlay = null;
             HudArrange.CloseForTests();
             (HudArrange.HudAvailable, HudArrange.InWorld, HudArrange.ScreenNow, HudArrange.ReadNow, HudArrange.BeginLease) = (avail, world, screen, read, begin);
+            (HudArrange.BarsBackend, HudArrange.BarAnchors) = (barsBackend, barAnchors);
         }));
         r.Menu = false;
         Plates.Mouse(-1000, -1000, 0);
@@ -316,6 +369,22 @@ internal static unsafe class HudScenes
                 c.Select(c.Entries.First(e => e.Part == GameHudPart.Hotbar).Key);
                 r.Settle(3);
                 break;
+            case Act.BarDrag:
+            {
+                var mana = c.Entries.First(e => HudBarItems.BarOf(e) == HudBar.Mana).Rect;
+                float px = mana.X + 100, py = mana.Y + 9;
+                Plates.Mouse(px, py, 0);
+                r.Frame();
+                Plates.Mouse(px, py, 1);  // the press picks the mana bar (the smallest outline under it) and takes hold
+                r.Frame();
+                for (var i = 1; i <= 8; i++)
+                {
+                    Plates.Mouse(px + 12 * i, py - 20 * i, 1);
+                    r.Frame();
+                }
+                r.Settle(1);
+                break;
+            }
         }
     }
 
