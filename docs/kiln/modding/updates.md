@@ -6,13 +6,20 @@ the player switches that on; [../launcher/catalog.md](../launcher/catalog.md), "
 `kiln updates check` ([cli.md](cli.md)). Nothing in the game makes a request.
 
 ## Making your mod checkable
-Publish releases on GitHub and name the repository in the manifest ([manifest.md](manifest.md), "updates"):
+Publish releases on GitHub and name the repository in the mod's root manifest (`kiln.mod.json`, `native.json`, or a
+Greeneye mod's `mod.json`; [manifest.md](manifest.md), "updates", and
+[../engines/greeneye.md](../engines/greeneye.md#update-checks-updates-in-modjson)):
 
 ```jsonc
 "updates": { "provider": "github", "repository": "you/your-mod", "asset": "your-mod-{version}.zip" }
 ```
-or in the project: `<KilnUpdatesRepository>you/your-mod</KilnUpdatesRepository>`.
+or in a Kiln C# project: `<KilnUpdatesRepository>you/your-mod</KilnUpdatesRepository>`.
 The sample `mods/samples/Hello` has the key (with a made-up repository).
+
+- **Source precedence.** A player's manual mapping wins first, then a Nexus Mods Catalog install receipt, then the
+  author's `updates` declaration in the mod's own root manifest. Releases without `updates` still use a manual mapping
+  or Catalog receipt; Kiln never infers a repository from a homepage, URL, mod name or ID, and never reads `updates`
+  from Kiln-generated manifests or unrelated engines' `mod.json` files.
 
 - Tag each release `v<version>` (or set `tagPattern`; in a repository of several mods give each its own prefix, such
   as `mods/your-mod/v{version}`). The version in the tag is the manifest's `version`.

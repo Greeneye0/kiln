@@ -197,6 +197,37 @@ int main() {
         v = oo::off_entry(client, "town-portals", {"portals"});
         show("greeneye: one off, one on", v);
         EXPECT(v.found && v.runs && v.where == gd / "b-on");
+
+        // Kiln "updates" block in Greeneye mod.json (GitHub or Nexus, before or after Greeneye's keys) is ignored
+        // cleanly by Greeneye Loader's flat key reader without colliding with id/name/version/dll/side/api/enabled.
+        const std::string gh_before = R"({
+            "updates": {"provider":"github","repository":"Greeneye0/worst-map-mod-enshrouded","tagPattern":"v{version}","asset":"wmm-{version}.zip","channel":"stable"},
+            "id":"unlock-map-markers","name":"The Worst Map Mod","version":"1.3.72","dll":"unlock-map-markers.dll","side":"client","api":2,"enabled":true
+        })";
+        EXPECT(kgreeneye::JsonString(gh_before, "id", "") == "unlock-map-markers");
+        EXPECT(kgreeneye::JsonString(gh_before, "name", "") == "The Worst Map Mod");
+        EXPECT(kgreeneye::JsonString(gh_before, "version", "") == "1.3.72");
+        EXPECT(kgreeneye::JsonString(gh_before, "dll", "") == "unlock-map-markers.dll");
+        EXPECT(kgreeneye::JsonString(gh_before, "side", "") == "client");
+        EXPECT(kgreeneye::JsonInt(gh_before, "api", 0) == 2);
+        EXPECT(kgreeneye::JsonBool(gh_before, "enabled", false));
+        write(gd / "wmm-updates" / "mod.json", gh_before);
+        write(gd / "wmm-updates" / "unlock-map-markers.dll", "MZ");
+        v = oo::off_entry(client, "unlock-map-markers", {"unlock-map-markers"});
+        EXPECT(v.found && v.runs && v.where == gd / "wmm-updates");
+
+        const std::string nx_before = R"({
+            "updates": {"provider":"nexus","gameId":5811,"modId":220,"fileChainId":"90220"},
+            "id":"wmm-nx","name":"WMM NX","version":"1.3.72","dll":"wmm-nx.dll","side":"client","api":2,"enabled":false
+        })";
+        EXPECT(kgreeneye::JsonString(nx_before, "id", "") == "wmm-nx");
+        EXPECT(kgreeneye::JsonString(nx_before, "version", "") == "1.3.72");
+        EXPECT(kgreeneye::JsonInt(nx_before, "api", 0) == 2);
+        EXPECT(!kgreeneye::JsonBool(nx_before, "enabled", true));
+        write(gd / "wmm-nx" / "mod.json", nx_before);
+        write(gd / "wmm-nx" / "wmm-nx.dll", "MZ");
+        v = oo::off_entry(client, "wmm-nx", {"wmm-nx"});
+        EXPECT(v.found && !v.runs && has(v.reason, "\"enabled\": false"));
     }
 
     // ---- Shroudtopia's own loader -----------------------------------------------------------------------------
