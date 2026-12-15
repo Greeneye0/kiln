@@ -100,7 +100,7 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
 
         Assert.Equal(["a:42:True:fast-a", "b:42:True:fast-b"], seen);
         Assert.Same(outer, ModContext.CurrentMod);
-        Assert.Empty(_recording.Entries.Where(e => e.Level is LogLevel.Warn or LogLevel.Error));
+        Assert.DoesNotContain(_recording.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
         var mod = AddMod("edge-mod");
         RegisterReady(mod, _ => Spend(249));
         Content.Dispatch(1, reload: false);
-        Assert.Empty(_recording.Entries.Where(e => e.Level == LogLevel.Warn));
+        Assert.DoesNotContain(_recording.Entries, e => e.Level == LogLevel.Warn);
 
         var slow = AddMod("slow-mod");
         var fast = AddMod("fast-mod");
@@ -179,8 +179,8 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
         Content.Dispatch(3, reload: false);
 
         Assert.True(ranAfter);
-        Assert.Single(_recording.Entries.Where(e => e.Level == LogLevel.Error && e.Owner == bad.Owner));
-        Assert.Empty(_recording.Entries.Where(e => e.Level == LogLevel.Warn));
+        Assert.Single(_recording.Entries, e => e.Level == LogLevel.Error && e.Owner == bad.Owner);
+        Assert.DoesNotContain(_recording.Entries, e => e.Level == LogLevel.Warn);
     }
 
     [Fact]
