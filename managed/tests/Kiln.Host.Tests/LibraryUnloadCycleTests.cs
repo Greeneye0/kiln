@@ -11,6 +11,58 @@ public sealed partial class LibraryIntegrationTests
         LibraryBinding<(string, long), long> Quote, LibrarySubscription Listener);
 
     [Fact]
+    public void ASurvivingOptionalConsumerNeitherPinsNorSilentlyFollowsItsUnloadedProvider()
+    {
+        var market = Sample("Market", true);
+        Sample("Ledger", true);
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        var ledger = manager.Find("ledger")!;
+        var (old, retired) = StopOptionalProvider(manager);
+        Assert.Same(ledger, Assert.Single(manager.Mods));
+        Assert.True(ledger.Library!.Ready);
+        Assert.Empty(ledger.Library.Rights);
+        Assert.True(manager.CollectAndCountLeaks(out var leaks) == 0, string.Join(", ", leaks));
+        Assert.All(retired, reference => Assert.False(reference.IsAlive));
+
+        Assert.True(manager.TryLoad(market, out var why), why);
+        Assert.True(manager.TryLoad(Sample("Guild", true), out why), why);
+        Assert.True(manager.TryLoad(Sample("Shop", true), out why), why);
+        var current = manager.Find("market")!.Library!.Members["market:api.quoted"];
+        manager.Pre(Tick(1), []);
+        Assert.True(host.Has("Ledger tick active"), host.Dump());
+        Assert.False(host.Has("Ledger saw"), host.Dump());
+        Assert.Equal("guild", Assert.Single(current.Chain).User.Id);
+        Assert.Same(ledger, manager.Find("ledger"));
+
+        Assert.True(manager.Reload("ledger", out why), why);
+        Assert.NotSame(ledger, manager.Find("ledger"));
+        old.Dispose();
+        old.Dispose();
+        Assert.Equal(LibrarySubscriptionState.Stale, old.Readiness.State);
+        manager.Pre(Tick(2), []);
+        Assert.Single(host.Lines, line => line.Contains("Ledger saw 95 gold"));
+        Assert.Equal([("guild", 2L), ("ledger", 1L)], current.Chain.Select(link => (link.User.Id, link.Calls)));
+        Assert.All(manager.Mods, mod => Assert.Equal(0, mod.Faults));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (LibrarySubscription, WeakReference[]) StopOptionalProvider(ModManager manager)
+    {
+        var provider = manager.Find("market")!;
+        var registration = Assert.Single(manager.Find("ledger")!.Library!.Rights.OfType<ILibraryRegistration>());
+        var handle = new LibrarySubscription(registration);
+        Assert.Equal(LibraryStatus.Success, handle.Status);
+        WeakReference[] retired = [new(provider.Context), new(provider.Library), new(provider.Instance), new(registration)];
+        var result = manager.Execute(ModOperation.Unload, "market");
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(LibraryStatus.StaleGeneration, handle.Status);
+        return (handle, retired);
+    }
+
+    [Fact]
     public void OneHundredPackedGenerationsReleaseOwnersRightsAndCollectibleCode()
     {
         foreach (var name in new[] { "Market", "Shop", "Guild", "Loyalty", "Ledger" }) Sample(name, true);
