@@ -155,7 +155,7 @@ internal sealed class PageTools : IKilnPage
                 _raw = false;
             }
             var y = top + d.U(44);
-            if (_tab == 0) Log(d, b, x0, x1, y);
+            if (_tab == 0) Log(d, x0, x1, y);
             else
             {
                 d.At(b.X + d.U(1), y);
@@ -194,7 +194,7 @@ internal sealed class PageTools : IKilnPage
     private (LogRow[] All, int Level, List<LogRow> Rows) _rowsOf = ([], -1, []);
     private string[] _rowIds = [];
 
-    private void Log(SystemDraw d, PageRect b, float x0, float x1, float y)
+    private void Log(SystemDraw d, float x0, float x1, float y)
     {
         var ui = d.Ui;
         if (_levels is null || _levelsGen != KilnText.Generation)
@@ -204,21 +204,33 @@ internal sealed class PageTools : IKilnPage
         }
         var boxW = d.U(170);
         var bottom = d.Divider(x0, x1 - boxW - d.U(14), y, KilnText.T("toolspage.session_log"));
-        ui.PlaceNextWidget(x1 - boxW, y + d.U(4), x1, y + d.U(51));
+        var rowsY = Math.Max(bottom, y + d.U(58)) + d.U(6);
         // ImGui can score a rail item closer than the filter or log. Link their adjoining
         // edges explicitly, leaving the list in charge of movement between rows.
         var interactive = Interactive(d.Ctx);
-        if (interactive && _logShown > 0 && _log.Focused && _log.Selected == 0 &&
-            (ui.KeyPressed(UiKey.Up, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadUp, repeat: true)))
-            ui.FocusKeyboardHere();
+        var leaveLog = interactive && _logShown > 0 && _log.Focused && _log.Selected == 0 &&
+            (ui.KeyPressed(UiKey.Up, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadUp, repeat: true));
+        // On the way out, submit the focused row first. Otherwise ImGui restores the list's
+        // child window when it sees that row and cancels the focus request in the parent.
+        if (leaveLog) LogRows(d, x0, x1, rowsY, enterLog: false);
+        ui.PlaceNextWidget(x1 - boxW, y + d.U(4), x1, y + d.U(51));
+        if (leaveLog) ui.FocusKeyboardHere();
         var level = _level;
         if (ui.Dropdown("##kiln.tools.level", ref level, _levels) && level != _level)
         {
             _level = level;
             _log.ScrollToTop();
         }
+        if (leaveLog) return;
         var filter = ui.LastWidget;
-        y = Math.Max(bottom, y + d.U(58)) + d.U(6);
+        var enterLog = interactive && filter.Focused && !filter.Active &&
+            (ui.KeyPressed(UiKey.Down, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadDown, repeat: true));
+        LogRows(d, x0, x1, rowsY, enterLog);
+    }
+
+    private void LogRows(SystemDraw d, float x0, float x1, float y, bool enterLog)
+    {
+        var ui = d.Ui;
         // in the order written (plate 06); the level filter keeps that level and the ones above it (filtered again only when
         // the tail has new rows or the level changed)
         var all = _tail.Rows;
@@ -243,8 +255,6 @@ internal sealed class PageTools : IKilnPage
             d.Paragraph(x0, y + d.U(8), x1 - x0, words, GameTextStyle.UiBody, 22, UiToken.Sub, maxLines: 3);
             return;
         }
-        var enterLog = interactive && filter.Focused && !filter.Active &&
-            (ui.KeyPressed(UiKey.Down, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadDown, repeat: true));
         // The empty message draws at absolute coordinates. Only the list submits an item at the cursor.
         d.At(x0, y);
         if (!_log.Begin(ui, "##kiln.tools.log", rows.Count, 83)) return;
