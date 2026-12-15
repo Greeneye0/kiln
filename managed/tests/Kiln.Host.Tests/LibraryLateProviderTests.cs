@@ -9,6 +9,31 @@ namespace Kiln.Host.Tests;
 
 public sealed partial class LibraryIntegrationTests
 {
+    [Fact]
+    public void AnUnboundRunningConsumerStillProtectsItsOwnRangeWhenTheDiskCopyChanges()
+    {
+        var ledger = Sample("Ledger", true);
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var original = Assert.Single(manager.Mods);
+        var market = Sample("Market", true);
+        Assert.True(manager.TryLoad(market, out var why), why);
+        var provider = manager.Find("market");
+        Assert.NotNull(provider);
+        Assert.DoesNotContain("market", original.ResolvedDependencies);
+
+        // On disk these two changes agree. The active Ledger still requires ^2.3.
+        Change(ledger, m => m["dependencies"]!["market"]!["version"] = "^3");
+        Change(market, m => m["version"] = "3.0.0");
+        Assert.False(manager.Reload("market", out why));
+        Assert.Contains("ledger 1.0.0", why);
+        Assert.Contains("market ^2.3", why);
+        Assert.Same(original, manager.Find("ledger"));
+        Assert.Same(provider, manager.Find("market"));
+        Assert.Empty(host.Revoked);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

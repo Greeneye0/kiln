@@ -334,45 +334,70 @@ internal static class Resolver
         Dictionary<string, Rejection> rejected, ResolveEnvironment env, out string? blockedBy)
     {
         blockedBy = null;
+        // Library authors can fix all incompatible imports in one edit. Keep
+        // ordinary manifests' first-error behavior and wording unchanged.
+        List<(string? Dependency, string Text)>? failures = null;
         foreach (var d in m.Dependencies)
         {
+            string problem;
             if (d.Id == Manifest.KilnId)
             {
-                if (!d.Range.SatisfiesKiln(env.KilnVersion))
-                    return $"needs Kiln {d.RangeText}; this is Kiln {env.KilnVersion}";
-                continue;
+                if (d.Range.SatisfiesKiln(env.KilnVersion)) continue;
+                problem = $"needs Kiln {d.RangeText}; this is Kiln {env.KilnVersion}";
             }
-            var provider = active.TryGetValue(d.Id, out var c) ? c.Manifest : env.Loaded.GetValueOrDefault(d.Id);
-            if (provider is null)
+            else if ((active.GetValueOrDefault(d.Id)?.Manifest ?? env.Loaded.GetValueOrDefault(d.Id)) is { } provider)
+            {
+                if (d.Range.Satisfies(provider.ParsedVersion)) continue;
+                problem = $"needs {d.Id} {d.RangeText}, found {provider.Id} {provider.Version}" +
+                    (d.Optional ? " (an optional dependency must match when present)" : "");
+            }
+            else
             {
                 if (d.Optional) continue;
-                blockedBy = d.Id;
-                return rejected.TryGetValue(d.Id, out var r)
-                    ? $"dependency {d.Id} {d.RangeText} did not load ({(r.State == ModState.Skipped ? "skipped" : "failed")}: {r.Reason})"
-                    : $"missing dependency {d.Id} {d.RangeText}";
+                // Retain each direct edge. Copying every dependency's entire
+                // explanation here would multiply the text across diamonds.
+                if (rejected.TryGetValue(d.Id, out var r))
+                {
+                    var state = r.State == ModState.Skipped ? "skipped" : "failed";
+                    problem = m.Libraries is null
+                        ? $"dependency {d.Id} {d.RangeText} did not load ({state}: {r.Reason})"
+                        : $"needs {d.Id} {d.RangeText}. Check the load report for {d.Id} ({state}).";
+                }
+                else problem = $"missing dependency {d.Id} {d.RangeText}";
             }
-            if (!d.Range.Satisfies(provider.ParsedVersion))
+            var dependency = d.Id == Manifest.KilnId ? null : d.Id;
+            if (m.Libraries is null)
             {
-                blockedBy = d.Id;
-                return $"needs {d.Id} {d.RangeText}, found {provider.Id} {provider.Version}" +
-                       (d.Optional ? " (an optional dependency must match when present)" : "");
+                blockedBy = dependency;
+                return problem;
             }
+            (failures ??= []).Add((dependency, $"{m.Id} {m.Version} {problem}"));
         }
         foreach (var x in m.Incompatible)
         {
             var other = active.TryGetValue(x.Id, out var c) ? c.Manifest : env.Loaded.GetValueOrDefault(x.Id);
-            if (other is not null && x.Range.Satisfies(other.ParsedVersion))
-                return $"incompatible with {other.Id} {other.Version} (declared in its incompatible list)";
+            if (other is null || !x.Range.Satisfies(other.ParsedVersion)) continue;
+            if (m.Libraries is null) return $"incompatible with {other.Id} {other.Version} (declared in its incompatible list)";
+            (failures ??= []).Add((null, $"{m.Id} {m.Version} is incompatible with {other.Id} {x.RangeText}, found {other.Version}"));
         }
         if (m.Libraries is { } libraries)
         {
-            if (AmbiguousExport(m, active, env) is { } conflict) return conflict;
-            var failures = libraries.Uses.Values.Where(u => !u.Optional).OrderBy(u => u.Id, StringComparer.Ordinal)
-                .Select(u => u.Mismatch(m, active.GetValueOrDefault(u.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(u.Owner)))
-                .OfType<string>().ToArray();
-            if (failures.Length > 0) return string.Join("; ", failures);
+            if (AmbiguousExport(m, active, env) is { } conflict) (failures ??= []).Add((null, conflict));
+            foreach (var use in libraries.Uses.Values)
+            {
+                if (use.Optional) continue;
+                var provider = active.GetValueOrDefault(use.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(use.Owner);
+                if (provider is not null && use.Mismatch(m, provider) is { } reason)
+                    (failures ??= []).Add((use.Owner, reason));
+            }
         }
-        return null;
+        if (failures is null) return null;
+        // The state report follows one actual edge. Choose it independently
+        // of manifest order, including when the failed edge is a contract.
+        var ordered = failures.OrderBy(f => f.Dependency, StringComparer.Ordinal)
+            .ThenBy(f => f.Text, StringComparer.Ordinal).ToArray();
+        blockedBy = ordered.FirstOrDefault(f => f.Dependency is not null).Dependency;
+        return string.Join(" | ", ordered.Select(f => f.Text));
     }
 
     /// <summary>before → after edges among the active mods: dependencies (required and optional), loadAfter, loadBefore.</summary>

@@ -99,6 +99,11 @@ is active. If the provider appeared after your mod loaded, or was unloaded and
 loaded again, `Subscribe` returns `Unavailable` and names the mod to reload.
 Reloading the consumer selects the new provider even if its version is unchanged.
 
+When several dependencies conflict, the host lists the incompatible package
+ranges and required member mismatches together. Start with the named versions
+and fields. For an indirect failure, follow the dependency chain in the state
+report to the last provider. Check that provider's own report for the mismatch.
+
 ## Choose the right kind
 
 | Kind | Provider | Consumer | How multiple authors interact |
