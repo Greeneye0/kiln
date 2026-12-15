@@ -2016,8 +2016,8 @@ itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 
 ## The Kiln menu (the mod manager)
 **Since 0.2.0-dev.32.2** the Kiln menu is one full-screen page in the game's look for every way in (Insert, the main and
-pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
-**Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
+pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **HUD** in a world,
+**Server**, **Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
 [the command browser](#commands-the-command-browser-since-020-dev324)), the section's page, and a hint bar for the device
 used last. Q / E or LB / RB switch sections, Esc or B closes one open thing per press (a question, a list, a sub-page)
 and with nothing open the menu itself, wherever the focus is (since 0.2.0-dev.32.14: the focus is never a step of its
@@ -3419,7 +3419,7 @@ Since dev.32.38 (mod API 0.2.57), a client mod can register a rectangle for a HU
 out the pixels each frame and remembers the player's layout. Panels work without an editor installed. A separate
 editor mod can arrange panels from several mods together. It supplies its own screen, commands and controls.
 
-Since dev.32.40 Kiln has an editor of its own, no mod needed: the **HUD** page of [the Kiln menu](kiln-menu.md#hud-in-a-world)
+Kiln also has an editor of its own, no mod needed: the **HUD** page of [the Kiln menu](kiln-menu.md#hud-in-a-world)
 and its arrange mode (the key binding `kiln.hud`, "Arrange the HUD", unbound by default). It arranges the game's own parts, every
 mod's panels and the shared line boxes, and holds the same exclusive lease as `Hud.BeginArrangement`: while a mod's editor holds
 it, Kiln's page and arrange mode say "Another HUD editor is open" and change nothing, and while Kiln's arrange mode is open
@@ -3438,9 +3438,10 @@ in play; in the confirmation, Enter after a mouse drag takes the choice with the
 hints are not drawn under it; the "Arrange the HUD" button at the end of Settings, Kiln opens the HUD page. With the mode open,
 moving the pointer, dragging, the wheel and keys did not turn the camera (the game's picture was identical before and after).
 
-Not seen in a real game yet: Alt (no snap), a controller (the sticks and triggers are read with `PadInput`, and Dear ImGui's own
-navigation may also react to a button the mode uses), the Settings button outside a world (off, with its reason), and a mod's
-editor holding the lease. The pause menu cannot be left by
+Not seen in a real game yet: Hotfix 9 client 27410447 (where `ui.game_hud_parts` and `ui.game_hud_scale` resolve offline and pass
+`ui_game_hud_parts_sigdb_test.py` with identical layout constants, not yet run in a live game), Alt (no snap), a controller (the
+sticks and triggers are read with `PadInput` and the arrange mode claims its gamepad keys; still unverified on hardware), the
+Settings button outside a world (off, with its reason), and a mod's editor holding the lease. The pause menu cannot be left by
 Kiln (no call closes it), so from there the page only says how to start from play.
 
 ### Draw a panel

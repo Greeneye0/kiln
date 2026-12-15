@@ -117,7 +117,7 @@ Open one to change its settings:
   is typed as a key name (for example `F3`), not pressed. A value EMF would refuse is refused here first, with the reason. A setting that EMF says applies at the next start says so
   under its name.
 
-**Settings > Kiln** also ends with a **HUD** row (since 0.2.0-dev.32.40): its **Arrange the HUD** button opens the
+**Settings > Kiln** also ends with a **HUD** row: its **Arrange the HUD** button opens the
 [HUD page](#hud-in-a-world). The page is only there in a world, so outside one the button is greyed and says "Start or join a world
 to arrange the HUD."
 
@@ -180,12 +180,12 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
 
 ### HUD (in a world)
 
-Since Kiln 0.2.0-dev.32.40, while you are in a world, **HUD** follows Keys: one list of everything Kiln can arrange on your
-screen. **The game's HUD** (health, mana and stamina, buffs, the hotbar, the compass, the shroud timer, the quests, oxygen,
-the chat, notifications, and the boss bar and loot log when the game shows them), then **each mod's own panels** under the
-mod's name, then **Line boxes**, the boxes Kiln keeps for the lines mods show at one place of the screen. Each row says
-where it stands: *Where the game puts it*, or *Moved*, *Scaled x1.25*, and a **Hidden** badge. A part the game has not shown
-yet (the boss bar) is greyed with the reason.
+While you are in a world, **HUD** follows Keys: one list of everything Kiln can arrange on your
+screen. **The game's HUD** (Vitals, Buffs, Hotbar, Compass, Shroud timer, Quest tracker, Oxygen,
+Chat, Notifications, and the Boss bar, Loot log and Multitool when the game shows them), then **each mod's own panels** under the
+mod's name, then **Line boxes**, the boxes Kiln keeps for the lines mods show at one place of the screen. Changed rows show
+their state (*Moved*, *Scaled x1.25*, and a **Hidden** badge); untouched ones show *As it belongs* in the side panel. A part the
+game has not shown yet (such as the boss bar) is greyed with the reason.
 
 - **Hide** / **Show** (**H**, or **X** / Square on a controller) and **Reset** work on the chosen row and apply at once. **Reset
   all** puts every entry back where it belongs. They need no screen of their own, so they work in the pause menu too.
