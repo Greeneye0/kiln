@@ -48,6 +48,26 @@ class MalformedHealthError(Exception):
     """The health endpoint returned an unusable or invalid payload."""
 
 
+def _preview(value, limit=80):
+    text = repr(value)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3] + "..."
+
+
+def _validate_url(url):
+    if not isinstance(url, str) or not url or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        raise HealthRequestError(f"unsupported health URL {_preview(url)}")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise HealthRequestError(f"unsupported health URL {_preview(url)}: {exc}") from exc
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HealthRequestError(f"unsupported health URL {_preview(url)}")
+    return parsed
+
+
 class _HttpOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = MAX_REDIRECTS
     max_repeats = 1
@@ -62,16 +82,26 @@ class _HttpOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         if remaining <= 0:
             raise HealthRequestError(f"request timed out after {self._timeout:g}s")
         target = urllib.parse.urljoin(req.full_url, newurl)
-        parsed = urllib.parse.urlsplit(target)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise HealthRequestError(f"redirected to unsupported URL {target!r}")
+        try:
+            parsed = _validate_url(target)
+        except HealthRequestError as exc:
+            raise HealthRequestError(f"redirected to unsupported URL {_preview(target)}") from exc
+        orig = urllib.parse.urlsplit(req.full_url)
+        if orig.scheme == "https" and parsed.scheme != "https":
+            raise HealthRequestError(f"redirected from HTTPS to unsupported URL {_preview(target)}")
+        bounded = max(remaining, 0.001)
+        _set_response_timeout(fp, bounded)
+        # urllib's http_error_302 passes timeout=req.timeout (not new_req.timeout) to parent.open().
+        req.timeout = bounded
         new_req = super().redirect_request(req, fp, code, msg, headers, target)
         if new_req is not None:
-            new_req.timeout = max(remaining, 0.001)
+            new_req.timeout = bounded
         return new_req
 
 
 def validate_timeout(timeout):
+    if isinstance(timeout, bool):
+        raise ValueError(f"timeout must be a positive number <= {MAX_TIMEOUT:g}s, got {timeout!r}")
     try:
         value = float(timeout)
     except (TypeError, ValueError) as exc:
@@ -90,6 +120,10 @@ def compare_versions(program, bundle):
     return build_order(program, bundle)
 
 
+def _reject_json_constant(token):
+    raise ValueError(f"unexpected JSON constant {token!r}")
+
+
 def parse_health_payload(raw_bytes):
     """Validate and extract (program_version, bundle_version) from /kiln/mcp/health JSON bytes."""
     if not isinstance(raw_bytes, (bytes, bytearray)):
@@ -101,7 +135,7 @@ def parse_health_payload(raw_bytes):
     except UnicodeDecodeError as exc:
         raise MalformedHealthError(f"health response is not valid UTF-8 ({exc})") from exc
     try:
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=_reject_json_constant)
     except ValueError as exc:
         raise MalformedHealthError(f"health response is not valid JSON ({exc})") from exc
     if not isinstance(data, dict):
@@ -111,17 +145,17 @@ def parse_health_payload(raw_bytes):
     if data["ok"] is not True:
         if data["ok"] is False:
             raise MalformedHealthError("health response reported ok=false")
-        raise MalformedHealthError(f"health response field 'ok' must be true, got {data['ok']!r}")
+        raise MalformedHealthError(f"health response field 'ok' must be true, got {_preview(data['ok'])}")
     program = data.get("kiln")
     if not isinstance(program, str) or not program:
         raise MalformedHealthError("health response is missing a string 'kiln' version")
     if not valid_version(program):
-        raise MalformedHealthError(f"health response has invalid 'kiln' version {program!r}")
+        raise MalformedHealthError(f"health response has invalid 'kiln' version {_preview(program)}")
     bundle = data.get("bundle")
     if not isinstance(bundle, str) or not bundle:
         raise MalformedHealthError("health response is missing a string 'bundle' version")
     if not valid_version(bundle):
-        raise MalformedHealthError(f"health response has invalid 'bundle' version {bundle!r}")
+        raise MalformedHealthError(f"health response has invalid 'bundle' version {_preview(bundle)}")
     return program, bundle
 
 
@@ -139,9 +173,7 @@ def _set_response_timeout(resp, remaining):
 def fetch_health(url, timeout=DEFAULT_TIMEOUT):
     """Read-only HTTP(S) GET with a bounded wall-clock timeout and response-size cap."""
     timeout = validate_timeout(timeout)
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise HealthRequestError(f"unsupported health URL {url!r}")
+    parsed = _validate_url(url)
     deadline = time.monotonic() + timeout
     handlers = [_HttpOnlyRedirectHandler(deadline, timeout)]
     if parsed.hostname in ("127.0.0.1", "localhost", "::1"):
@@ -174,11 +206,17 @@ def fetch_health(url, timeout=DEFAULT_TIMEOUT):
                 if total > MAX_BODY_BYTES:
                     raise MalformedHealthError(f"health response exceeded {MAX_BODY_BYTES} bytes")
                 chunks.append(chunk)
+            if getattr(resp, "length", None):
+                raise HealthRequestError("incomplete HTTP response")
             return b"".join(chunks)
     except (HealthRequestError, MalformedHealthError):
         raise
     except urllib.error.HTTPError as exc:
         reason = f" {exc.reason}" if exc.reason else ""
+        try:
+            exc.close()
+        except Exception:  # noqa: BLE001
+            pass
         raise HealthRequestError(f"HTTP {exc.code}{reason}") from exc
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, (TimeoutError, socket.timeout)) or "timed out" in str(exc.reason).lower():
@@ -187,6 +225,8 @@ def fetch_health(url, timeout=DEFAULT_TIMEOUT):
     except (TimeoutError, socket.timeout) as exc:
         raise HealthRequestError(f"request timed out after {timeout:g}s") from exc
     except (http.client.HTTPException, OSError) as exc:
+        if "timed out" in str(exc).lower():
+            raise HealthRequestError(f"request timed out after {timeout:g}s") from exc
         raise HealthRequestError(f"request failed: {exc}") from exc
 
 
@@ -196,43 +236,73 @@ def has_mcp_sdk(folder, version):
         return False
     base_version = version.split("+", 1)[0]
     root = Path(folder)
-    return (root / "sdk" / "kiln").is_file() and (root / "sdk" / f"kiln-mcp-data-{base_version}.zip").is_file()
+    try:
+        return (root / "sdk" / "kiln").is_file() and (root / "sdk" / f"kiln-mcp-data-{base_version}.zip").is_file()
+    except OSError:
+        return False
 
 
-def _format_deploy_command(target_dir, host=None):
-    dir_arg = target_dir if target_dir.startswith("~/") else shlex.quote(target_dir)
+def _format_deploy_command(target_dir, host=None, *, quote_dir=True):
+    if not quote_dir:
+        dir_arg = target_dir
+    elif target_dir.startswith("~/"):
+        dir_arg = "~/" + shlex.quote(target_dir[2:])
+    else:
+        dir_arg = shlex.quote(target_dir)
     host_arg = f" --host {shlex.quote(host)}" if host else ""
     return f"{DEPLOY_SCRIPT} {dir_arg}{host_arg}"
 
 
-def deploy_guidance(target_version, *, release_version=None, release_dir=None, host=None, url=DEFAULT_HEALTH_URL):
+def deploy_guidance(
+    target_version,
+    *,
+    release_version=None,
+    release_dir=None,
+    host=None,
+    url=DEFAULT_HEALTH_URL,
+    confirmed_behind=True,
+):
     """Point the operator at tools/mcp-host/deploy.sh for the release that actually carries that SDK."""
+    release_base = release_version.split("+", 1)[0] if release_version else None
     if target_version:
         base_version = target_version.split("+", 1)[0]
-        if release_dir and release_version == base_version and has_mcp_sdk(release_dir, base_version):
+        if release_dir and (not release_base or release_base == base_version) and has_mcp_sdk(release_dir, base_version):
             cmd = _format_deploy_command(str(release_dir), host)
-            return f"Redeploy the hosted MCP program from {base_version}: {cmd}"
+            if confirmed_behind:
+                return f"Redeploy the hosted MCP program from {base_version}: {cmd}"
+            return f"Inspect {url}; if the hosted MCP program is behind {base_version}, redeploy from {base_version}: {cmd}"
         if release_dir:
             sibling = Path(release_dir).parent / f"kiln-{base_version}"
             if has_mcp_sdk(sibling, base_version):
                 cmd = _format_deploy_command(str(sibling), host)
-                extra = f" (not {release_version})" if release_version and release_version != base_version else ""
-                return f"Redeploy the hosted MCP program from the {base_version} release folder that carries that SDK{extra}: {cmd}"
+                extra = f" (not {release_base})" if release_base and release_base != base_version else ""
+                if confirmed_behind:
+                    return f"Redeploy the hosted MCP program from the {base_version} release folder that carries that SDK{extra}: {cmd}"
+                return (
+                    f"Inspect {url}; if the hosted MCP program is behind {base_version}, "
+                    f"redeploy from the {base_version} release folder that carries that SDK{extra}: {cmd}"
+                )
         cmd = _format_deploy_command(f"~/Kiln-release/kiln-{base_version}", host)
-        if release_version and release_version != base_version:
-            return (
-                f"Redeploy the hosted MCP program from the {base_version} release folder that carries that SDK "
-                f"(not {release_version}): {cmd}"
-            )
-        return f"Redeploy the hosted MCP program from the {base_version} release folder that carries that SDK: {cmd}"
-
-    if release_dir and release_version and has_mcp_sdk(release_dir, release_version):
-        cmd = _format_deploy_command(str(release_dir), host)
-        return f"Inspect {url}; if the hosted MCP program needs updating for {release_version}, run: {cmd}"
-    cmd = _format_deploy_command("~/Kiln-release/kiln-<sdk-release>", host)
-    if release_version:
+        if release_base and release_base != base_version:
+            extra = f" (not {release_base})"
+        elif release_dir and release_base == base_version:
+            extra = f" ({release_dir} lacks sdk/kiln or sdk/kiln-mcp-data-{base_version}.zip)"
+        else:
+            extra = ""
+        if confirmed_behind:
+            return f"Redeploy the hosted MCP program from the {base_version} release folder that carries that SDK{extra}: {cmd}"
         return (
-            f"Inspect {url}; {release_version} does not carry an SDK, so if the hosted MCP program is behind, "
+            f"Inspect {url}; if the hosted MCP program is behind {base_version}, "
+            f"redeploy from the {base_version} release folder that carries that SDK{extra}: {cmd}"
+        )
+
+    if release_dir and release_base and has_mcp_sdk(release_dir, release_base):
+        cmd = _format_deploy_command(str(release_dir), host)
+        return f"Inspect {url}; if the hosted MCP program needs updating for {release_base}, run: {cmd}"
+    cmd = _format_deploy_command("~/Kiln-release/kiln-<sdk-release>", host, quote_dir=False)
+    if release_dir and release_base:
+        return (
+            f"Inspect {url}; {release_base} does not carry an SDK, so if the hosted MCP program is behind, "
             f"redeploy from the release folder that carries the active SDK: {cmd}"
         )
     return f"Inspect {url}; if the hosted MCP program is behind, redeploy from the release folder that carries the active SDK: {cmd}"
@@ -268,6 +338,7 @@ def evaluate_health(
             release_dir=release_dir,
             host=host,
             url=url,
+            confirmed_behind=True,
         )
         if cmp_active < 0:
             if target_bundle != bundle:
@@ -290,12 +361,12 @@ def evaluate_health(
             return (
                 True,
                 f"hosted MCP health OK ({url}): program {program} matches hosted data bundle {target_bundle} "
-                f"(active bundle {bundle} reloads within a minute)",
+                f"(active bundle is currently {bundle}; reloads within a minute)",
             )
         return (
             True,
             f"hosted MCP health OK ({url}): program {program} is newer than hosted data bundle {target_bundle} "
-            f"(active bundle {bundle})",
+            f"(active bundle is currently {bundle}; reloads within a minute)",
         )
     if cmp_active == 0:
         return True, f"hosted MCP health OK ({url}): program {program} matches active data bundle {bundle}"
@@ -319,6 +390,23 @@ def check_health(
     if expected_bundle is not None and not valid_version(expected_bundle):
         raise ValueError(f"invalid expected bundle version: {expected_bundle!r}")
 
+    try:
+        _validate_url(url)
+    except HealthRequestError as exc:
+        guidance = deploy_guidance(
+            expected_bundle,
+            release_version=release_version,
+            release_dir=release_dir,
+            host=host,
+            url=url,
+            confirmed_behind=False,
+        )
+        return (
+            False,
+            f"WARNING: HOSTED MCP HEALTH CHECK FAILED ({url}): {exc}. "
+            f"The player release itself is unaffected. {guidance}",
+        )
+
     if dry_run:
         return (
             True,
@@ -335,6 +423,7 @@ def check_health(
             release_dir=release_dir,
             host=host,
             url=url,
+            confirmed_behind=False,
         )
         return (
             False,
@@ -348,6 +437,7 @@ def check_health(
             release_dir=release_dir,
             host=host,
             url=url,
+            confirmed_behind=False,
         )
         return (
             False,

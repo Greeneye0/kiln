@@ -37,10 +37,10 @@
 #    and deploys the frostdev.io checkout in KILN_SITE_DIR (default ~/Work/frostdev.io). A roadmap failure never fails or
 #    undoes the release: a loud warning names the retry, and the exit status is the release's.
 # 2b. The hosted MCP server (a release, never a test build): sdk/kiln-mcp-data-<version>.zip into $KILN_RELEASE_DIR/mcp/,
-#    and its current.zip link moves forward (latest_mcp below; docs/kiln/modding/mcp.md, tools/mcp-host). Afterwards,
-#    check_mcp_health (lib/mcp_health.py) reads https://frostdev.io/kiln/mcp/health (read-only, bounded timeout) and
-#    warns without failing the release when the deployed MCP program is older than the active data bundle, the request
-#    fails, or the response is malformed.
+#    and its current.zip link moves forward (latest_mcp below; docs/kiln/modding/mcp.md, tools/mcp-host). Afterwards
+#    (or after GitHub/Nexus/Docker in a resumed run that skipped frostdev.io), check_mcp_health (lib/mcp_health.py) reads
+#    https://frostdev.io/kiln/mcp/health (read-only, bounded timeout) and warns without failing the release when the
+#    deployed MCP program is older than the active data bundle, the request fails, or the response is malformed.
 # The nginx locations for /kiln/updates/ and /kiln/downloads/ must be live on the host first (releasing.md).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -118,7 +118,7 @@ fi
 
 # the channels this folder moves: a test build only beta; a release its own, dev for a stable one (unless
 # --no-dev-channel), and beta unless --no-beta-channel or the beta channel names a newer test build already
-beta_move=1 beta_warning="" mcp_expected_bundle="" mcp_warning=""
+beta_move=1 beta_warning="" mcp_expected_bundle="" mcp_warning="" mcp_health_checked=0 nexus_published=0 docker_published=0
 if [[ $channel != beta ]]; then
   beta_move=0
   if ((beta_channel)); then
@@ -182,6 +182,9 @@ latest_mcp() {
   [[ -f $dir/sdk/$z ]] || { echo "no sdk/$z in $dir: the hosted MCP server keeps its data"; return 0; }
   if ((dry)); then echo "would read which release $host:$remote/mcp/current.zip names, and move it only to this one or a newer one"
   else current=$(ssh "$host" readlink "$remote/mcp/current.zip" 2>/dev/null || true); fi
+  current=${current//$'\r'/}
+  current=${current#"${current%%[![:space:]]*}"}
+  current=${current%"${current##*[![:space:]]}"}
   current=${current##*/}; current=${current#kiln-mcp-data-}; current=${current%.zip}
   python3 -I "$repo_dir/tools/docs-site/latest.py" newer "$name" "$current" >/dev/null || rc=$?
   if ((rc == 1)); then mcp_expected_bundle=$current; echo "the hosted MCP server keeps the newer $current"; return 0; fi
@@ -198,20 +201,22 @@ latest_mcp() {
 # read-only post-publication check of the hosted MCP server's program and active data bundle versions (lib/mcp_health.py):
 # never redeploys and never changes the player release's exit status.
 check_mcp_health() {
+  mcp_health_checked=1
   local url=${KILN_MCP_HEALTH_URL:-https://frostdev.io/kiln/mcp/health}
   local timeout=${KILN_MCP_HEALTH_TIMEOUT:-10}
-  if ((dry)); then
-    echo "would check $url (read-only, timeout ${timeout}s) that the hosted MCP program is not older than its active data bundle"
-    return 0
-  fi
   local out="" rc=0
-  local args=(--url "$url" --timeout "$timeout" --release-version "$name" --release-dir "$dir" --host "$host")
-  [[ -n ${mcp_expected_bundle:-} ]] && args+=(--expected-bundle "$mcp_expected_bundle")
-  out=$(python3 -I "$here/lib/mcp_health.py" "${args[@]}" 2>&1) || rc=$?
+  local args=("--url=$url" "--timeout=$timeout" "--release-version=$name" "--release-dir=$dir" "--host=$host")
+  [[ -n ${mcp_expected_bundle:-} ]] && args+=("--expected-bundle=$mcp_expected_bundle")
+  ((dry)) && args+=(--dry-run)
+  out=$(python3 -I "$here/lib/mcp_health.py" "${args[@]}" </dev/null 2>&1) || rc=$?
   if ((rc == 0)); then
     echo "$out"
   else
-    mcp_warning=${out:-"WARNING: HOSTED MCP HEALTH CHECK FAILED ($url): helper exited $rc. The player release itself is unaffected."}
+    if [[ $out == WARNING:* ]]; then
+      mcp_warning=$out
+    else
+      mcp_warning="WARNING: HOSTED MCP HEALTH CHECK FAILED ($url): ${out:-helper exited $rc}. The player release itself is unaffected."
+    fi
     echo "$mcp_warning" >&2
   fi
   return 0
@@ -328,6 +333,9 @@ if ask "Publish the draft $tag and point the GitHub ${channels[*]} channels at i
     echo "the beta channel stays where it was"
   fi
 fi
+if [[ $channel != beta ]] && ((gh_published && !mcp_health_checked)); then
+  check_mcp_health
+fi
 
 # 4. the roadmap: the version as released on frostdev.io/kiln/roadmap. Its failure is a warning, never the release's
 roadmap_warning=""
@@ -370,6 +378,7 @@ if ((nexus)); then
   python3 -I "$here/nexus.py" "$dir"
   if ask "Upload these files to Nexus Mods and post the changelog?"; then
     python3 -I "$here/nexus.py" "$dir" --publish
+    nexus_published=1
   fi
 fi
 
@@ -388,7 +397,12 @@ if ((docker_img)); then
     ((docker_ghcr)) && docker_push_args+=(--ghcr)
     ((dry)) && docker_push_args+=(--dry-run)
     "$repo_dir/docker/server/push.sh" "${docker_push_args[@]}"
+    docker_published=1
   fi
+fi
+
+if [[ $channel != beta ]] && (((nexus_published || docker_published) && !mcp_health_checked)); then
+  check_mcp_health
 fi
 
 if [[ -n $beta_warning ]]; then
