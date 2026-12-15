@@ -124,6 +124,7 @@ internal sealed partial class LibraryRuntime
         if (right.Availability != LibraryStatus.Success) return right.Availability;
         // Preserve the stronger effect restriction even in a public callback nested inside a query.
         if (!target.Query && t_frame.ReadOnly) return LibraryStatus.EffectViolation;
+        if (LibraryExecution.InObservation) return LibraryStatus.WrongThread;
         var status = CheckWorld(right.User, world);
         if (status != LibraryStatus.Success) return status;
         if (target.Role != world.Role) return LibraryStatus.WrongRole;

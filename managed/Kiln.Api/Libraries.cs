@@ -195,6 +195,29 @@ internal readonly struct LibraryToken<T, R>
 internal static class LibraryExecution
 {
     [ThreadStatic] internal static bool Verified;
+    [ThreadStatic] internal static bool InObservation;
+
+    // A synchronous notification may run in the middle of a world action. Keep this phase
+    // independent of the current owner and public event authority, nested until full return.
+    internal readonly struct Observation : IDisposable
+    {
+        private readonly SynchronizationContext? _previous;
+        private readonly bool _outer;
+
+        public Observation()
+        {
+            _previous = SynchronizationContext.Current;
+            _outer = InObservation;
+            InObservation = true;
+            SynchronizationContext.SetSynchronizationContext(null);
+        }
+
+        public void Dispose()
+        {
+            InObservation = _outer;
+            SynchronizationContext.SetSynchronizationContext(_previous);
+        }
+    }
 
     internal readonly struct Suspension : IDisposable
     {

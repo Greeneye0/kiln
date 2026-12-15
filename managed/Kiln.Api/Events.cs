@@ -396,7 +396,10 @@ public static class Events
     {
         ArgumentNullException.ThrowIfNull(ev);
         RequireTickDispatch(ev);
-        Game.AssertTickThread();
+        // Observations can deliver ordinary local facts on the physical tick thread. No
+        // handler regains access to the interrupted world step or a tick scheduler.
+        if (!LibraryExecution.InObservation || !Backend.Current.IsTickThread || TaskExecutionScope.InMenuHop || SliceGuard.Depth > 0)
+            Game.AssertTickThread();
         var handlers = HandlersFor(ev.GetType());
         if (handlers.Length == 0) return ev;
         using var restricted = new LibraryExecution.Suspension();
@@ -422,7 +425,7 @@ public static class Events
                 if (mod is { Alive: false }) continue;
                 ModContext.CurrentMod = mod;
                 ModAttribution.Within(outerFlow, mod);
-                SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext ?? outerSync);
+                SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : mod?.Scheduler.SynchronizationContext ?? outerSync);
                 var start = Stopwatch.GetTimestamp();
                 try
                 {

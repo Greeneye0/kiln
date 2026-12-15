@@ -36,7 +36,7 @@ internal sealed partial class LibraryRuntime
             _sync = SynchronizationContext.Current;
             _decision = Events.DecidedBy;
             ModContext.CurrentMod = mod;
-            SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+            SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : mod.Scheduler.SynchronizationContext);
         }
 
         public void Dispose()

@@ -92,6 +92,8 @@ internal static unsafe class Services
     /// <see cref="Mod.OnBoot"/> (before the game's first tick) the message says to call <paramref name="api"/> in OnLoad.</summary>
     public static void RequireTickThread(string api)
     {
+        if (LibraryExecution.InObservation)
+            throw new InvalidOperationException($"{api} cannot run during an observation. Use Libraries.Post for a later tick.");
         if (SliceGuard.Depth > 0)
             throw new InvalidOperationException($"{api} cannot be called from a program wrap's handler (it runs inside the world's step, maybe on a worker); use slice.Post");
         if (TaskExecutionScope.InMenuHop) throw new InvalidOperationException(TaskExecutionScope.MenuHopRefusal(api));
