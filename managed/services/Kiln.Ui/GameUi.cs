@@ -560,6 +560,8 @@ public static class Screens
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf hud import: {e}"); }
             try { EmfHudLines.Tick(); }  // kiln-emf's hud_set lines in the three line boxes (kiln.emf.hud)
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf hud lines: {e}"); }
+            try { EmfCanvases.Tick(); }  // kiln-emf's canvases (kiln.emf.canvas): the copy, and the frame handler while one exists
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf canvases: {e}"); }
             try { GameScreenRowsRuntime.Tick(cur); }  // Ui.GameScreenRows: presses, then the rows on the game's screen
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game screen rows: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");

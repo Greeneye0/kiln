@@ -6,8 +6,8 @@
 # the static proofs of kiln.map v2's control on the measured clients (map_control_sigdb_test.py) and of its read of the
 # game's marker under the cursor (map_hover_sigdb_test.py; both skipped without them); kiln.map v4's layers: the pure
 # parts (map_layers_test.cpp, also under TSan) and the static proofs of their sites (map_layers_sigdb_test.py).
-# kiln.map v5's canvases and pan limits: the host tests in ui_map_test.cpp and the static proofs of their sites
-# (map_canvas_pan_sigdb_test.py).
+# kiln.map v5's canvases and pan limits: the host tests in ui_map_test.cpp (with kiln-emf's canvas adapter as their user) and
+# the static proofs of their sites (map_canvas_pan_sigdb_test.py).
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +20,15 @@ printf '#include "services/kiln_map.h"\nint kiln_map_header_ok;\n' |
 echo "kiln_map.h: compiles as C11"
 flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined
        -I"$here/stubs" -I"$here/../abi" -I"$here/../src/services")
-"$cxx" "${flags[@]}" -o "$out/ui_map_test" "$here/ui_map_test.cpp"
+# the EMF canvas contract (ui_map_emf_contract_test.inc) runs kiln-emf's own canvas adapter over the producer
+emf=$here/../../plugins/emf
+emf_flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined
+           -I"$emf/tests/host" -I"$emf/include" -I"$emf/src" -I"$here/../abi" -I"$here/../../services/players")
+"$cxx" "${emf_flags[@]}" -I"$here" -c -o "$out/ui_map_emf_adapter.o" "$here/ui_map_emf_adapter.cpp"
+"$cxx" "${emf_flags[@]}" -c -o "$out/ui_map_emf_host.o" "$emf/src/canvas_host.cpp"
+"$cxx" "${emf_flags[@]}" -c -o "$out/ui_map_emf_model.o" "$emf/src/canvas_model.cpp"
+"$cxx" "${flags[@]}" -o "$out/ui_map_test" "$here/ui_map_test.cpp" "$out/ui_map_emf_adapter.o" "$out/ui_map_emf_host.o" \
+  "$out/ui_map_emf_model.o"
 timeout 300 "$out/ui_map_test"
 # kiln.map v3's pure parts (the explored map's texels, the zoom steps' window; lane gel-native-map)
 "$cxx" "${flags[@]}" -o "$out/map_native_test" "$here/map_native_test.cpp"

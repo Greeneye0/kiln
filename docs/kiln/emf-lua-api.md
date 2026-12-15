@@ -615,7 +615,12 @@ pauses or unloads; your click functions stop then too.
 ## Canvases and the minimap (1.27)
 
 A canvas is a drawing panel your mod owns. You place it, then hand EMF a list of shapes, and EMF draws it over the HUD
-every frame. These functions are for the game your mod runs in (the client); on a dedicated server they do nothing.
+every frame. These functions are for the game your mod runs in (the client); on a dedicated server they do nothing. On Kiln
+(not released yet; seen in a game once with EMF's Minimap) the game draws `"map"` and Kiln.Ui draws the rest: see
+[Canvases](emf.md#canvases-the-minimap-mod) for what differs (of a text that crosses the canvas's edge only the characters
+that fit whole are drawn, `"markers"` shows only the markers made with `emf.marker`).
+Both functions answer true when the canvas or the drawing was taken. That does not mean it is on the screen: when the game
+cannot draw the map yet, the rest of the list is drawn and the map comes by itself.
 Details: [reference.md](https://github.com/matenm/emf-enshrouded/blob/v0.6.23/docs/modding/reference.md), "v35". The sample minimap in `mods/minimap/` is the full example.
 
 | Function | What |
@@ -647,11 +652,11 @@ the game's own world map, drawn by the game, so it looks like the map screen (re
 up: turn your own arrow and icons.
 
 Draw order: the game draws `"map"` before EMF draws anything else. Items before your last `"map"` are under it and are
-drawn only when the game cannot draw the map. Put the background first, then `"map"`, then the rest. Canvases that
+drawn only while the game does not draw this canvas's map. Put the background first, then `"map"`, then the rest. Canvases that
 overlap: the maps of all of them come first, then the rest of each canvas (in the order they were made), so one canvas's
 shapes show over another canvas's map even where that canvas lies on top. The game clips its
-map to the canvas's rectangle, also for a round canvas. Canvases are hidden where markers are: on the map screen, in
-menus and in the console.
+map to the canvas's rectangle, also for a round canvas. Canvases are hidden where markers are: on the map screen and in
+the game's menus (EMF hides them in its console too; on Kiln a window of Kiln's own does not hide them).
 
 ```lua
 emf.canvas("mini", {corner = "bottom_right", x = 16, y = 64, w = 200, h = 200})

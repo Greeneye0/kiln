@@ -44,6 +44,8 @@ kiln_plugin(emf
     src/api_text.cpp
     src/api_buffs.cpp
     src/api_view.cpp
+    src/canvas_host.cpp
+    src/canvas_model.cpp
     src/api_map.cpp
     src/api_actions.cpp
     src/buffs_model.cpp
@@ -112,8 +114,8 @@ target_include_directories(emf-orders-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/
 set_target_properties(emf-orders-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
 # v32 buffs and v35 player_view (0.2.0-dev.31.13): the production adapters with fake services and kiln.abilities' own
 # program verifier; headless native Windows test (also tests/run.sh on Linux).
-add_executable(emf-buffs-test tests/buffs_test.cpp src/buffs_model.cpp src/api_buffs.cpp src/api_view.cpp src/api_v40.cpp
-    src/api_terrain.cpp "${CMAKE_SOURCE_DIR}/services/abilities/verify.cpp")
+add_executable(emf-buffs-test tests/buffs_test.cpp src/buffs_model.cpp src/api_buffs.cpp src/api_view.cpp
+    src/canvas_host.cpp src/canvas_model.cpp src/api_v40.cpp src/api_terrain.cpp "${CMAKE_SOURCE_DIR}/services/abilities/verify.cpp")
 target_include_directories(emf-buffs-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players"
     "${CMAKE_SOURCE_DIR}/services/abilities")

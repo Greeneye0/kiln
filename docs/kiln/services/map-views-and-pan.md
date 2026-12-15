@@ -122,42 +122,42 @@ they see the map menu's.
 
 ## EMF canvases (the contract for the EMF adapter)
 
-EMF v35's `canvas_set` / `canvas_draw` (the last two EMF functions Kiln reports as unsupported) can be built on map
-canvases. The adapter is the EMF plugin owner's to write (`native/plugins/emf`, #215 step 10); Kiln supplies the
-producer and this contract. The acceptance fixture is `native/core/tests/ui_map_emf_contract_test.inc`: a **test
-double** of the adapter on EMF's own public types (`emf_api.h`, read only) that runs against the real producer over a
-fake game UI. The real adapter passes when it behaves as the double:
+EMF v35's `canvas_set` / `canvas_draw` are built on map canvases (not released yet). The adapter is kiln-emf's
+(`native/plugins/emf/src/canvas_host.cpp` on the game-free `canvas_model.cpp`; [emf.md](../emf.md#canvases-the-minimap-mod)); Kiln supplies
+the producer and this contract. The acceptance fixture, `native/core/tests/ui_map_emf_contract_test.inc`, runs that
+adapter itself over the real producer and a fake game UI. (Until the adapter existed the fixture had a test double,
+which answered false for a MAP it could not draw. EMF does not, so the contract changed with the adapter.)
+
+**Taken is not drawn.** `canvas_draw` answers true when the mod's drawing is accepted and kept. It says nothing about
+the screen: the map may not be there yet, or not at all on this client. False is only for a request that is wrong: an
+unknown canvas or another mod's, and both calls on a dedicated server. A refused request changes nothing.
 
 | EMF | kiln.map v5 |
 |---|---|
-| backend | `header.version >= 4`, `header.size >= KILN_MAP_V5_SIZE` and all four canvas slots present (else no call); a drawing with a MAP command answers false (unsupported) without v5 or when `canvas_create` / `canvas_update` answers `UNAVAILABLE` (`map.canvas` off: `canvas_info(0)` says why) |
-| one canvas per (EMF mod, canvas id) whose drawing has a usable MAP command | one Kiln canvas, owned by the EMF plugin's own `KilnOwner`; name e.g. `"EMF <mod>:<id>"` |
+| backend | `header.version >= 4`, `header.size >= KILN_MAP_V5_SIZE` and all four canvas slots present, else nothing of it is called. Without one, or while `canvas_create` / `canvas_update` refuses (`map.canvas` off: `canvas_info(0)` says why), the drawing is still taken (true), everything but the map is drawn, kiln.log has one line, and the map comes by itself when kiln.map can draw it: no new call of the mod is needed |
+| one canvas per canvas id that is not hidden and whose drawing has a usable MAP command | one Kiln canvas, owned by the EMF plugin's own `KilnOwner`, named `"EMF <mod>:<id>"`. The client step makes, changes and ends it, never the mod's call |
+| canvas ids | global, as in EMF: an id another mod has is refused. 32 canvases of all mods together |
 | `EmfCanvas` x, y, w, h (units of a 1080-high screen, from `corner`) | UI units: `k = UI canvas height / 1080`, the EMF screen is `UI canvas width / k` wide; `TOP_RIGHT`/`BOTTOM_RIGHT`: `x0 = width - x - w`; `BOTTOM_*`: `y0 = 1080 - y - h`; `clip = (x0, y0, w, h) * k` |
-| the UI canvas's size | Use finite positive `canvas_width` and `canvas_height` from a complete, currently `DRAWN` reply. Recompute placement on resize. A waiting or hidden panel can still report dimensions from a previous frame or world. The fixture defaults to 1920 x 1080 without a live sample. |
-| MAP `a[0]`, `a[1]` (world x, z at the canvas centre), `a[2]` (metres per canvas unit, > 0) | `world = (a[0], a[1]) ± (w, h) * a[2] / 2`: the canvas's own aspect, so the contain scale fills it exactly (`units_per_metre = k / a[2]`) |
-| `hidden` | Set `KILN_MAP_CANVAS_HIDDEN` and hide the overlay as well. Synchronize both with EMF marker visibility on the map, in menus and at the console. |
-| `canvas_set` again with the same id | `canvas_update` of the same Kiln canvas |
-| `canvas_set(..., NULL)`, or a `canvas_draw` list with no usable MAP command | `canvas_destroy` |
-| `shape = CIRCLE` | drawn as its rectangle (Kiln clips to rectangles only; EMF paints the corners itself) |
-| other command kinds | EMF's own overlay; Kiln is not involved |
-| an EMF mod unloaded | its Kiln canvases destroyed; the plugin's owner retiring ends every canvas it made |
-| invalid id or rectangle, more than 32 distinct ids per mod, missing handle or refused producer change | return false and keep the last accepted snapshot. A destroy that reports an already missing handle is complete |
-| command replacement | copy up to 2048 commands, skipping bad numbers. The last usable MAP wins. Preserve overlay order and copy UTF-8 text and image references for the full snapshot lifetime |
-| client world exit | destroy all producer handles and drop all EMF snapshots before the next world |
+| the UI canvas's size | `canvas_width` and `canvas_height` of a canvas that is `DRAWN` now, 1920 x 1080 until there is one; laid out again when it changes. A waiting, hidden or skipped canvas can still report the size of an earlier frame, so its numbers are not used. When kiln.map calls a rectangle `OFF_SCREEN` that the believed size has on the screen (a smaller window), the adapter tries smaller sizes until a canvas is drawn |
+| MAP `a[0]`, `a[1]` (world x, z at the canvas centre), `a[2]` (metres per canvas unit, 0.01 to 1000) | `world = (a[0], a[1]) ± (w, h) * a[2] / 2`: the canvas's own aspect, so the contain scale fills it exactly (`units_per_metre = k / a[2]`) |
+| `hidden` | `canvas_destroy`; the overlay is not drawn either. The drawing stays and is back when the canvas is shown |
+| `canvas_set` again with the same id, a new MAP | `canvas_update` of the same Kiln canvas. One that is refused would show the old place, so the canvas is destroyed and made again |
+| `canvas_set(..., NULL)`, or a list with no usable MAP command (an empty list, or NULL commands) | `canvas_destroy` |
+| `shape = CIRCLE` | drawn as its rectangle (Kiln clips to rectangles only; the mod paints the corners, as in EMF) |
+| other command kinds | Kiln.Ui's overlay; kiln.map is not involved |
+| a command list | at most 2048 commands, the rest cut; a command with bad numbers is left out; the last usable MAP wins; the texts and image ids are copied |
+| an answer that the handle is unknown | made again; `canvas_destroy` of one is complete |
+| a refusal | asked again when the map changes and every five seconds; one mod's trouble never holds up another's map |
+| the client's world stops | every Kiln canvas is destroyed. The mods' canvases and drawings stay, as in EMF (a mod may set them once), and are drawn in the next world |
+| the plugin unloads | its Kiln canvases destroyed, later calls refused; the owner's retirement ends whatever is left |
 
-The fixture exercises a test table, copied command values and point-inclusion examples. It copies image ids.
-The adapter must serialize replacement and retirement across threads and publish a consistent copy for drawing.
-The fixture drives these changes sequentially.
-The adapter must retain the actual image resources until the snapshot is retired. The shipping plugin still returns unsupported for
-both canvas calls. Its overlay must mask FOG and MARKERS to the inscribed circle on a circular panel, including
-geometry crossing the edge. MAP and ordinary shapes can paint the corners. A rectangular scissor alone cannot do this.
+Skipped canvases do not tell the UI canvas's size. Until kiln.map reports it for them, the adapter's search can show a
+map at a wrong place for a moment after the window became smaller.
 
-MARKERS needs a copied snapshot of effective client markers for the current world, after recipient selection,
-suppression, visibility and entity tracking. Include only `EMF_MARKER_MINIMAP` (stored as
-`KILN_MARKER_APPEAR_MINIMAP`). The game's `map_markers` list cannot supply this snapshot. The marker service still
-needs to expose it. Use the current world's fog samples and the drawn canvas's live world size. Project each command
-using its own centre and metres per unit, with +Z up. Keep overlay and MAP availability separate. Lua forwarding,
-effective markers, circular rendering and the production table still need adapter tests.
+The overlay's side (fog cells, markers, the cut at a round canvas's circle, which canvas's map is on the screen) is the private
+service `kiln.emf.canvas` (`canvas_service.h`), tested by `canvas_test.cpp`, `canvas_host_test.cpp` (also under TSan) and
+`EmfCanvasesTests.cs`. The markers are the ones the mods here set with `marker_set`: kiln.markers does not tell the
+records another peer sent (`marker_send`), so those are not on a minimap.
 
 ## Pan limits
 

@@ -17,10 +17,11 @@
 //   KILN_MARKER_COMPASS (Kiln's strip: the direction and the distance), EMF_MARKER_GAME_MAP = KILN_MARKER_MAP with an
 //   icon of Kiln's catalog: `game_icon` when the catalog has it for the map, else one of the game's own pin types by
 //   `shape` (diamond, circle, square = the first, second, third custom-pin type by id); EMF_MARKER_NONE gets no map icon
-//   (Kiln's map has no text). DISTANCE adds a world-label line; MINIMAP is retained metadata.
+//   (Kiln's map has no text). DISTANCE adds a world-label line; MINIMAP puts a marker of marker_set on the canvases with a
+//   MARKERS command (g_mini below, canvas_host.cpp).
 // - The optional appearance tail carries local PNG glyphs, shape, world distance and graphical bars. Schema 3
 //   carries the non-image fields to receiving clients; old native hosts retain the ten-cell text-bar fallback.
-//   Minimap metadata is retained, but drawing it still needs a canvas renderer.
+//   A received marker (marker_send) is not on a canvas: kiln.markers does not tell this client's records of other publishers.
 // - `entity`: a lease from capture_anchor on that world (the server's for sends), released once the record holds its
 //   own reference. An entity the world does not know yet is drawn at x, y, z and tried again once a second (EMF: "where
 //   it is drawn until the game knows the entity"); a set from another thread than the client world's is placed at
@@ -50,6 +51,7 @@
 #include <utility>
 #include <vector>
 
+#include "canvas_host.h"
 #include "emf_internal.h"
 #include "map_services.h"
 #include "services/kiln_markers.h"
@@ -132,6 +134,40 @@ void remember_types() {  // g_mu held; native snapshot, never an engine read
     }
 }
 std::atomic<bool> g_work{false};     // retries or queued calls exist: markers_after_step has something to do
+
+// The minimap's copy of the client world's markers: those of marker_set flagged EMF_MARKER_MINIMAP, with where they are (a
+// canvas's MARKERS command draws them, canvas_host.cpp). Its own leaf mutex: kiln-emf's service snapshot reads it from the
+// UI thread and takes none of g_mu's, which is held across kiln.markers calls.
+struct Mini {
+    double x = 0, z = 0;
+    uint32_t rgba = 0, entity = 0;
+    uint8_t shape = 0;
+    std::string key;  // kiln.markers' name of it
+};
+std::mutex g_mini_mu;
+std::map<std::pair<std::string, Mod*>, Mini> g_mini;  // (EMF id, mod)
+
+void mini_set(Mod* m, const Want& w) {
+    std::lock_guard lock(g_mini_mu);
+    const auto key = std::make_pair(w.id, m);
+    if (!(w.flags & EMF_MARKER_MINIMAP)) {
+        g_mini.erase(key);
+        return;
+    }
+    g_mini[key] = Mini{w.x, w.z, w.rgba, w.entity, w.shape, w.key};
+}
+void mini_erase(Mod* m, const std::string& id) {
+    std::lock_guard lock(g_mini_mu);
+    g_mini.erase(std::make_pair(id, m));
+}
+void mini_clear(Mod* m) {
+    std::lock_guard lock(g_mini_mu);
+    std::erase_if(g_mini, [m](const auto& kv) { return kv.first.second == m; });
+}
+void mini_clear_all() {
+    std::lock_guard lock(g_mini_mu);
+    g_mini.clear();
+}
 
 // ---------------------------------------------------------------------------------------------- EMF's rules ----
 bool id_ok(const char* id) {
@@ -559,8 +595,16 @@ void drain_ops(const KilnMarkersApi* k) {  // g_mu held, on the server's tick th
 }
 
 void KILN_CALL on_changed(const KilnMarkerChange* c, void*) {
+    if (!c || c->size < sizeof(KilnMarkerChange)) return;
+    // the player removed a marker of marker_set on the game's map: kiln.markers has taken the record, so it is not on a minimap
+    // either until the mod sets it again. The leaf mutex alone: this comes from the game's UI
+    if (c->cause == KILN_MARKER_PLAYER_DELETED && c->audience == KILN_MARKER_LOCAL) {
+        std::lock_guard lock(g_mini_mu);
+        std::erase_if(g_mini, [c](const auto& kv) { return kv.second.key == c->key && ns_of(kv.first.second) == c->owner; });
+        return;
+    }
     // a player left: kiln.markers dropped what was sent to them only; their entries go here too
-    if (!c || c->size < sizeof(KilnMarkerChange) || c->cause != KILN_MARKER_PEER_LEFT || c->audience != KILN_MARKER_SERVER_TARGET ||
+    if (c->cause != KILN_MARKER_PEER_LEFT || c->audience != KILN_MARKER_SERVER_TARGET ||
         !c->recipient)
         return;
     std::lock_guard lock(g_mu);
@@ -595,6 +639,7 @@ bool api_marker_set(const EmfMarker* mk) {
     if (!st) return false;
     const Put p = put(k, *st, w, false, 0, "marker_set");
     if (p.o != Outcome::Ok) return false;
+    mini_set(m, w);
     Local& l = st->local[w.id];
     l.w = std::move(w);
     l.retry = p.retry;
@@ -619,6 +664,7 @@ bool api_marker_remove(const char* id) {
     KilnMarkerResult r = result();
     k->remove_local(m->owner, kstr(it->second.w.key), &r);
     st->local.erase(it);
+    mini_erase(m, id);
     return true;
 }
 
@@ -638,6 +684,7 @@ uint32_t api_marker_clear() {
     KilnMarkerResult r = result();
     k->clear_local(m->owner, &r);
     st->local.clear();
+    mini_clear(m);
     return n;
 }
 
@@ -798,12 +845,43 @@ void markers_world_stopping(uint8_t kind) {
         g_seen_types.clear();
         g_types_stopped = true;
     }
+    if (kind == EMF_WORLD_CLIENT) mini_clear_all();
     for (auto& [mod, st] : g_state) {
         if (kind == EMF_WORLD_CLIENT) st.local.clear();  // kiln.markers clears the client world's records itself
         if (kind == EMF_WORLD_SERVER) st.sent.clear();   // ... and the sent ones when the server world stops
     }
     if (kind == EMF_WORLD_SERVER) g_ops.clear();
     note_work();
+}
+
+void minimap_markers(std::vector<canvas::MiniMarker>* out) {
+    std::lock_guard lock(g_mini_mu);
+    for (const auto& [key, m] : g_mini) out->push_back(canvas::MiniMarker{m.x, m.z, m.rgba, m.shape});
+}
+
+bool minimap_markers_follow() {
+    std::lock_guard lock(g_mini_mu);
+    for (const auto& [key, m] : g_mini)
+        if (m.entity) return true;
+    return false;
+}
+
+void minimap_follow_step(const std::function<bool(uint32_t, double*, double*)>& where) {
+    std::vector<std::pair<std::pair<std::string, Mod*>, uint32_t>> follow;
+    {
+        std::lock_guard lock(g_mini_mu);
+        for (const auto& [key, m] : g_mini)
+            if (m.entity) follow.push_back({key, m.entity});
+    }
+    for (const auto& [key, entity] : follow) {
+        double x = 0, z = 0;
+        if (!where(entity, &x, &z)) continue;  // not known (yet): where it was
+        std::lock_guard lock(g_mini_mu);
+        if (const auto it = g_mini.find(key); it != g_mini.end() && it->second.entity == entity) {
+            it->second.x = x;
+            it->second.z = z;
+        }
+    }
 }
 
 void markers_shutdown() {
@@ -815,6 +893,7 @@ void markers_shutdown() {
         k = g_km;
         for (const auto& [mod, st] : g_state) owners.push_back(mod->owner);
         g_state.clear();
+        mini_clear_all();
         g_seen_types.clear();
         g_types_stopped = false;
         g_capture_types.store(false);
