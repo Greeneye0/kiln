@@ -91,6 +91,16 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `CameraPath(IReadOnlyList<CameraKey> Keys)`
 - `Keys { get; init; } -> IReadOnlyList<CameraKey>` — 1 to 256 keys with rising times, anywhere within +/-1,000,000 metres on each axis (no distance from the player).
 
+## CameraPickRay `upcoming` — A ray from a perspective camera through a pixel of the rendered frame.
+- `CameraPickRay(WorldPosition Origin, WorldPosition Direction, double NearMetres, double FarMetres, ulong Frame, uint SessionGeneration)`
+- `At(double metres) -> WorldPosition` — The world point `metres` along the ray from the camera, without clipping.
+- `Direction { get; init; } -> WorldPosition` — Unit offset in world axes per metre along the ray, kept in double precision.
+- `FarMetres { get; init; } -> double` — Distance from the origin along the ray to the far plane, inclusive.
+- `Frame { get; init; } -> ulong` — The visual snapshot's frame number.
+- `NearMetres { get; init; } -> double` — Distance from the origin along the ray to the near plane, exclusive.
+- `Origin { get; init; } -> WorldPosition` — The camera's position in world metres.
+- `SessionGeneration { get; init; } -> uint` — The snapshot's client world session.
+
 ## CameraPose `0.2.17` — Where a camera is and where it looks: +Z of `Rotation` is forward, +Y up.
 - `CameraPose(WorldPosition Position, Quaternion Rotation)`
 - `static LookAt(WorldPosition position, WorldPosition target, Vector3 up) -> CameraPose` — A camera at `position` looking at `target`, with `up` as the direction that is up on the screen (corrected to be...
@@ -112,9 +122,9 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `CameraProjection(bool WithinDepth, bool OnScreen, Vector2? Pixel, float DepthMetres, ulong Frame)`
 - `DepthMetres { get; init; } -> float` — Metres in front of the camera (negative: behind it).
 - `Frame { get; init; } -> ulong` — The snapshot's frame.
-- `OnScreen { get; init; } -> bool` — Inside the viewport.
+- `OnScreen { get; init; } -> bool` — Inside the viewport including all four edges, before pixel rounding.
 - `Pixel { get; init; } -> Vector2?` — Where; null when it is not within depth or the number does not fit a pixel.
-- `WithinDepth { get; init; } -> bool` — Between the near and the far plane.
+- `WithinDepth { get; init; } -> bool` — Past the near plane and at or before the far plane.
 
 ## CameraReason `0.2.17` — Why a request was refused.
 enum: None, Busy, AlreadyOwned, UnknownLease, ForeignOwner, WrongEndpoint, InputPolicyUnsupported, RequiresKilnClient, PeerUnavailable, Negotiation, TargetUnavailable, NoCameraFrame, StaleWorld, ExpiredUpdate, Collision, TransportTimeout, MalformedRemote, ResourceBusy, FrameFault, SnapshotBusy, SnapshotStale, Bounds, RateLimit, LeaseKind, Cancelled, ClientCapability, InsufficientLifetime, BodyTooLarge
@@ -161,7 +171,8 @@ enum: Preserve, Restart
 - `FieldOfViewDegrees { get; init; } -> float` — The frame's vertical field of view, in degrees.
 - `Frame { get; init; } -> ulong` — Counts the frames this was taken from.
 - `NearPlane { get; init; } -> float` — The distance of the near clipping plane in front of the camera, in metres.
+- `PickRay(Vector2 pixel, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraPickRay?` `upcoming` — The world ray through a pixel of this frame's logical perspective view, the inverse of `CameraVisualSnapshot.Project`.
 - `Pose { get; init; } -> CameraPose` — Where the drawn camera was and where it looked.
-- `Project(WorldPosition point, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraProjection` — Where `point` is on the screen of this frame's camera: the logical view the frame was drawn with (no anti-aliasing...
+- `Project(WorldPosition point, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraProjection` — Where `point` appears in this frame's logical view, without jitter or lens distortion.
 - `SessionGeneration { get; init; } -> uint` — The client world it belongs to.
 - `TargetSampleStep { get; init; } -> ulong` — The client step whose positions the frame's camera was built from.

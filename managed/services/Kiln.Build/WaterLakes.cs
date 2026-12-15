@@ -44,7 +44,9 @@ public sealed class WaterLakeList : IKilnResult
 
     public bool Ok => Reason == null;
     public string? Reason { get; }
+    /// <summary>The read-only snapshot of tracked lakes. Check <see cref="Ok"/> to distinguish an empty result from a refusal.</summary>
     public IReadOnlyList<WaterLake> Lakes { get; }
+    /// <summary>A label with the lake count on success or an availability message on refusal.</summary>
     public string DisplayName => Ok ? $"Lakes ({Lakes.Count})" : "Lakes unavailable";
 }
 
@@ -54,7 +56,9 @@ public sealed class WaterLakeChange : IKilnResult
     internal WaterLakeChange(string? reason, WaterLake? lake = null) => (Reason, Lake) = (reason, lake);
     public bool Ok => Lake != null;
     public string? Reason { get; }
+    /// <summary>The lake as read back after the target change, or <see langword="null"/> on refusal. The water can still be settling.</summary>
     public WaterLake? Lake { get; }
+    /// <summary>The updated lake’s label or a message that the change was refused.</summary>
     public string DisplayName => Lake?.DisplayName ?? "Lake edit refused";
 }
 

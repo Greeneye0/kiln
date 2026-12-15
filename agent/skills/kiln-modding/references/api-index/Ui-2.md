@@ -1,5 +1,23 @@
 # Ui (Kiln.Ui): part 2 of 4
 
+## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
+- `KeyChord()`
+- `KeyChord(uint VirtualKey, KeyMods Mods)`
+- `IsNone { get; } -> bool` — True for `KeyChord.None`: no key.
+- `IsPad { get; } -> bool` `0.2.14` — A game controller's button (optionally with shoulders, triggers or stick clicks held).
+- `Mods { get; init; } -> KeyMods` — The modifiers held with it.
+- `static readonly None -> KeyChord` — No key (the default value); written "None".
+- `static Parse(string text) -> KeyChord` — Parses "Ctrl+Shift+F8" like `KeyChord.TryParse`.
+- `static TryParse(string? text, out KeyChord chord) -> bool` — Parses "Ctrl+Shift+F8"; false for an unknown key name.
+- `VirtualKey { get; init; } -> uint` — The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.
+
+## KeyContext `upcoming` — One mutually exclusive choice, such as which map tool is active.
+- `Active { get; set; } -> string?` — Which value can fire now, or null to activate none.
+
+## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
+- `static Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse) -> KeyListener` — Calls `onKey` for every key press and release Kiln's overlay gets, and with `KeyListenFlags.Mouse` (the default) for...
+- `static PressCode(uint virtualKey, uint scanCode) -> uint` — The code a binding stores for a press of `virtualKey` with `scanCode`, as the Kiln menu's Keys page saves it: a...
+
 ## KeyListener `0.2.11` — A listener made by `KeyInput.Listen`.
 - `Disown(uint virtualKey = 0, int controller = 0) -> int` `0.2.22` — Gives up the press of `virtualKey` (0: every press the listener owns), without a call: its repeats and release reach...
 - `Dispose() -> void` — Stops the listener: once it returns, no new press reaches it.
@@ -15,7 +33,7 @@
 enum: None, Mouse, Pad `0.2.14`, Own `0.2.22`, Pointer `0.2.22`
 
 ## KeyMods — Modifier keys of a binding.
-enum: None, Ctrl, Shift, Alt, PadLB `0.2.14`, PadRB `0.2.14`, PadLT `0.2.14`, PadRT `0.2.14`
+enum: None, Ctrl, Shift, Alt, PadLB `0.2.14`, PadRB `0.2.14`, PadLT `0.2.14`, PadRT `0.2.14`, PadLS `upcoming`, PadRS `upcoming`
 
 ## KeyOwnEnd `0.2.22` — Why a press a listener owned (`KeyListenFlags.Own`) ended without its release (`KeyPress.Ended`).
 enum: None, Focus, World, Lost
@@ -26,14 +44,14 @@ enum: None, Focus, World, Lost
 - `Captured { get; init; } -> bool` — Kiln's overlay has the input now (the Kiln menu or a Kiln screen is open).
 - `Chord { get; } -> KeyChord` — The press as the Kiln menu's Keys page saves it: `KeyPress.Code` with `KeyPress.Mods`.
 - `Code { get; } -> uint` — The code a binding stores for this press (`KeyInput.PressCode`): a punctuation key is the key at that place of a US...
-- `Controller { get; init; } -> int` `0.2.22` — For a game controller's button (`KeyPress.IsPad`) of an owning listener: the controller, 0 to 3 (XInput's user...
+- `Controller { get; init; } -> int` `0.2.22` — For a game controller's button (`KeyPress.IsPad`) the controller, 0 to 3 (XInput's user index).
 - `Down { get; init; } -> bool` — A press (true) or a release.
 - `Ended { get; init; } -> KeyOwnEnd` `0.2.22` — Not `KeyOwnEnd.None`: this is no real release but the end of ownership of a press the listener owned...
 - `IsMouse { get; } -> bool` — A mouse input: the middle or a side button, or a notch of the wheel.
 - `IsPad { get; } -> bool` `0.2.14` — A game controller's button (`KeyListenFlags.Pad`).
 - `IsPointer { get; } -> bool` `0.2.22` — The left (0x01) or right (0x02) mouse button, which only an owning listener gets (`KeyListenFlags.Pointer`).
 - `Leaked { get; init; } -> bool` `0.2.22` — The game saw this owned press go down after all (Alt+F4, which always reaches the game, or a mouse record Kiln could...
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the time.
+- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the time, or the held shoulders, triggers and stick clicks on a controller.
 - `Owned { get; init; } -> bool` `0.2.22` — This repeat or release (or `KeyPress.Ended`) belongs to a press the listener owns (`KeyListenFlags.Own`): nobody...
 - `Position { get; init; } -> Vector2?` `0.2.22` — For the left and right buttons (`KeyPress.IsPointer`): the cursor in the game window's client pixels at the press...
 - `Repeat { get; init; } -> bool` — The auto-repeat of a held key.
@@ -522,13 +540,3 @@ enum: None, Closed, GameMenu, Death, World, Unloaded
 - `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
 - `Ok { get; } -> bool` — The session began.
 - `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
-
-## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
-- `ToolInputWheel()`
-- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
-- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
-- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.
-
-## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
-enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted

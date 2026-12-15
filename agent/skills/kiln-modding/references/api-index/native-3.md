@@ -123,7 +123,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_preview.h `KilnPreviewApi.image` @40 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.status` @48 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.set_rotation` @56 `0.2.51` — Queues a yaw rotation in radians (0 = default front view); last value wins on the next frame. v2...
-- kiln_preview.h `KilnPreviewApi.create_entity` @64 `upcoming` — Optional v2 tail.
+- kiln_preview.h `KilnPreviewApi.create_entity` @64 `upcoming` — Optional v2 tail (0.2.0-dev.33.7).
 
 ## services/kiln_profile.h — service `kiln.profile`
 ### KilnProfileApi — 88 bytes
@@ -147,7 +147,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 200 bytes
+### KilnQueriesApi — 216 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -172,6 +172,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `0.2.58` — Since dev.33.
 - kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `0.2.58` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
 - kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
+- kiln_queries.h `KilnQueriesApi.water_lakes` @200 `upcoming` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
+- kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `upcoming`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes

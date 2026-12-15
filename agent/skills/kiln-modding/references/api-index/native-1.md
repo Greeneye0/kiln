@@ -481,7 +481,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.item_name` @296 `0.2.45` — item_name: the name of an item of the client world's item registry (its ItemInfo.name tag's text) as the...
 - kiln_content.h `KilnContentApi.own_text` @304 `0.2.56` — own_text: the text Kiln itself gives a loca tag id: the names and descriptions of new content...
 - kiln_content.h `KilnContentApi.replace_offer_texts` @312 `0.2.58` — dev.33: replace the active custom-offer text snapshot in the client process (thread-safe).
-- kiln_content.h `KilnContentApi.game_item_text` @320 `upcoming` — Stock item text overrides only.
+- kiln_content.h `KilnContentApi.game_item_text` @320 `upcoming` — Stock text overrides.
 - kiln_content.h `KilnContentApi.export_game_texts` @328 `upcoming` — Content sync.
 - kiln_content.h `KilnContentApi.replace_game_texts` @336 `upcoming`
 

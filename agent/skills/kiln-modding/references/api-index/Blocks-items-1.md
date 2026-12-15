@@ -312,6 +312,12 @@ enum: None, Female, Hat, Hood, Jaw01, Jaw02, Jaw03, Jaw04, Jaw05, Jaw06, Jaw07, 
 - `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
+## ItemConfigs `upcoming` — Equipment bonuses in the same units as an item block, on a single stamped copy.
+Extension members (C# 14): call them on the receiver (`GearState.X`, `Items.X`), not on `ItemConfigs`.
+- `GearState.BonusOverride(EquipBonus bonus) -> double?` — The explicit choice in the bonus's units, or null for an inherited or unread value.
+- `Items.SetBonus(ItemInstanceRef item, EquipBonus bonus, double? value) -> Task<GearResult>` — Set an absolute equipment bonus on a single copy.
+- `Items.SetBonuses(ItemInstanceRef item, IReadOnlyDictionary<EquipBonus, double?> changes) -> Task<GearResult>` — Patch several game bonuses in one confirmed write.
+
 ## ItemKind — What sort of item it is: one of these, each checked for the fields it uses.
 - `static readonly Ammo -> ItemKind` — An arrow, which adds to the bow that shoots it.
 - `static readonly Consumable -> ItemKind` — A potion or other consumable, used by whoever holds it.

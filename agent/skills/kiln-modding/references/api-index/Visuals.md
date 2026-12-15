@@ -67,6 +67,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static SetLocalPreview(VisualOverride entry) -> void` — Sets or clears a client-only local preview override for one slot on the local player.
 - `static SetLocalPreview(ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of client-only local preview overrides on the local player.
 - `const SyncCapability = "visuals.sync" -> string` — Capability row for server-to-client visual synchronization (`kiln:visuals` v1).
+- `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `upcoming` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
 
 ## VisualSlot `0.2.51` — Equipment or glider slot targeted by a visual override (`Visuals`).
 enum: Head, UpperBody, Arms, LowerBody, Feet, Shield, MainHand, Glider
