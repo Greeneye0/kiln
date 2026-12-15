@@ -7,6 +7,47 @@ namespace Kiln.Host.Tests;
 public sealed class LibraryRuleTests : LibraryHarness
 {
     [Theory]
+    [InlineData("all", LibraryStatus.Success, "alpha,beta,gamma")]
+    [InlineData("skip", LibraryStatus.Success, "alpha,gamma")]
+    [InlineData("refuse", LibraryStatus.Rejected, "alpha,beta")]
+    [InlineData("fault", LibraryStatus.Success, "alpha,beta,gamma")]
+    [InlineData("world", LibraryStatus.StaleGeneration, "alpha")]
+    public void RuleAdmissionIsHeldOnlyForTheActiveListenerAndDrainsOnEveryExit(
+        string mode, LibraryStatus status, string expected)
+    {
+        string[] users = ["alpha", "beta", "gamma"];
+        Plan([Package("market", "price/modifier"), .. users.Select(id => Package(id, uses: "market:price/modifier"))]);
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        var provider = Stage("market", api => source = api.Define(key));
+        var seen = new List<string>();
+        LibrarySubscription? second = null;
+        foreach (var id in users)
+            Stage(id, api =>
+            {
+                var registration = api.Subscribe(key, (_, _, _) =>
+                {
+                    seen.Add(string.Join("+", users.Where(user => Owner(user).Inside != 0)));
+                    if (id == "alpha" && mode == "skip") second!.Dispose();
+                    if (id == "alpha" && mode == "world") Runtime.WorldChanged(LibraryRole.Authority, 2, "next");
+                    if (id == "beta" && mode == "refuse") return LibraryChange<int>.Refuse();
+                    if (id == "beta" && mode == "fault") throw new InvalidOperationException("retire this link");
+                    return LibraryChange<int>.Pass();
+                });
+                if (id == "beta") second = registration;
+            });
+        Publish();
+        LibraryResult<int> result = default;
+        Step("market", api => result = source.Apply(api.World, 1, 10));
+        Assert.Equal(status, result.Status);
+        Assert.Equal(expected.Split(','), seen);
+        Assert.Equal(mode == "fault" ? 1 : 0, Faults.Count);
+        Assert.All(users, id => Assert.Equal(0, Owner(id).Inside));
+        Assert.Equal(0, provider.Inside);
+        Assert.Equal(0, provider.Members[key.Id].Inside);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void EvenADomainRefusalBelongsToTheWorldThatAdmittedIt(bool modifier)

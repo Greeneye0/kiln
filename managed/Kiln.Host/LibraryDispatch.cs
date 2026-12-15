@@ -341,34 +341,46 @@ internal sealed partial class LibraryRuntime
     private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial, ref bool entered)
     {
         var current = initial;
-        foreach (var link in snapshot)
+        Participant? admitted = null;
+        try
         {
-            Delegate? handler;
-            lock (_gate)
+            foreach (var link in snapshot)
             {
-                if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable, interrupted: entered);
-                if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch ||
-                    t_frame.Path is { Current: false } || t_frame.Depth > 1 && CheckCallPath() != LibraryStatus.Success)
-                    return new(LibraryStatus.StaleGeneration, interrupted: entered);
-                if (link.Removed || !link.User.Ready) continue;
-                handler = link.Handler;
-                if (handler is null)
+                Delegate? handler;
+                lock (_gate)
                 {
-                    if (member.Decision) return Verdict<R>(member.FaultAllow);
-                    continue;
+                    // Leave the previous listener and validate the next under one
+                    // lock. No callback or world check runs with a stale admission.
+                    if (admitted is not null)
+                    {
+                        admitted.Inside--;
+                        admitted = null;
+                    }
+                    if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable, interrupted: entered);
+                    if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch ||
+                        t_frame.Path is { Current: false } || t_frame.Depth > 1 && CheckCallPath() != LibraryStatus.Success)
+                        return new(LibraryStatus.StaleGeneration, interrupted: entered);
+                    if (link.Removed || !link.User.Ready) continue;
+                    handler = link.Handler;
+                    if (handler is null)
+                    {
+                        if (member.Decision) return Verdict<R>(member.FaultAllow);
+                        continue;
+                    }
+                    link.Calls++;
+                    admitted = link.User;
+                    admitted.Inside++;
+                    entered = true;
                 }
-                link.Calls++;
-                link.User.Inside++;
-                entered = true;
-            }
-            try
-            {
                 var visit = new Visit<T, R>(member, link, handler, input, initial, current);
                 OwnedWork<Visit<T, R>>.Invoke(link.User, ref visit);
                 if (visit.Result is { } answer) return answer;
                 current = visit.Current;
             }
-            finally { lock (_gate) link.User.Inside--; }
+        }
+        finally
+        {
+            if (admitted is not null) lock (_gate) admitted.Inside--;
         }
         return member.Decision ? Verdict<R>(member.DefaultAllow) : new(LibraryStatus.Success, current);
     }
