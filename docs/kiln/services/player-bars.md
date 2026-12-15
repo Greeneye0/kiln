@@ -7,13 +7,14 @@ and plays the HUD's own focus-full cue. Since 0.2.0-dev.32.37 (GitHub #259). `Ui
 health bars: the player's own and the over-head bars of other players and creatures ([below](#shields-on-health-bars-uishieldbars)).
 Since 0.2.0-dev.33.5 the C table can also move, reorder, hide and recolour the health, mana and stamina bars, tint the panel
 behind them and make the status list grow upward ([below](#moving-reordering-hiding-and-recolouring-the-bars-set_bar_edits)); that
-part has no managed side yet.
+part has no public managed side. Kiln.Ui itself uses it as owner 0: the HUD page's editor and the player's saved layout
+([ui.md](../ui.md#the-players-own-bars-in-the-hud-editor)).
 
 | Layer | Where |
 |---|---|
 | C table | `native/core/abi/services/kiln_ui_playerbars.h` (`kiln.ui.playerbars` v1) |
 | Core service | `native/core/src/services/ui_native_playerbars.cpp`, `ui_playerbars_core.h`; the bar edits' rules in `ui_playerbar_edits_core.h` |
-| Managed | `managed/services/Kiln.Ui/PlayerBars.cs` (`Ui.PlayerBars`, `PlayerBar`, `PlayerBarAnchor`); `ShieldBars.cs` (`Ui.ShieldBars`, the Kiln channel `kiln:shields`) |
+| Managed | `managed/services/Kiln.Ui/PlayerBars.cs` (`Ui.PlayerBars`, `PlayerBar`, `PlayerBarAnchor`); `ShieldBars.cs` (`Ui.ShieldBars`, the Kiln channel `kiln:shields`); `PlayerBarEdits.cs`, `HudBars.cs`, `HudBarsEditor.cs`, `PageHud.Bars.cs` (the player's saved layout and the HUD editor, internal: `set_bar_edits` as owner 0) |
 | TestKit | `managed/Kiln.TestKit/Fakes/UiPlayerBars/UiPlayerBarsFake.cs` (`KilnHarness.UiPlayerBars`) |
 | Sigdb | `sigdb/symbols/client.d/ui-player-bars.json` (features `ui.player_bars`, `ui.focus_full_cue`); `ui-shield-bars.json` (`ui.shield_bars`, `ui.shield_overhead`); `ui-player-bar-edits.json` (`ui.player_bar_edits`, `ui.player_bar_panel`) |
 | gameFunctions | `ui.resourceBar` (before/after), `ui.hudEventPost` (call), `ui.hudStatus` (the panel's tap), all internal; the bar edits also use `ui.uiScopeOpen` (after), `ui.uiScopeClose` (before, after) and `ui.uiPushTransform` / `ui.uiPopTransform` ([game-hud.md](game-hud.md)) |
@@ -174,8 +175,8 @@ At most 512 entities draw a shield at once; a server sends and a client keeps at
 
 ## Moving, reordering, hiding and recolouring the bars (`set_bar_edits`)
 
-Since 0.2.0-dev.33.5. Only the C table has it (no managed `Ui.PlayerBars` member yet; the debug bridge's `bars_state` and
-`bars_edit` drive it, [devbridge.md](../devbridge.md)). The table grew by one function, `set_bar_edits(owner, edits, count,
+Since 0.2.0-dev.33.5. The C table has it (no public managed `Ui.PlayerBars` member; Kiln.Ui's HUD editor calls it as owner 0, and the
+debug bridge's `bars_state` and `bars_edit` drive it, [devbridge.md](../devbridge.md)). The table grew by one function, `set_bar_edits(owner, edits, count,
 layout)` (88 bytes, was 80; callers check `header.size`):
 
 - **`KilnUiPlayerBarEdit`**, one per bar (health, mana or stamina; the focus bar cannot be edited): `bar`, `flags`, `dx`, `dy` and
@@ -257,7 +258,7 @@ the three bars.
   the gate functions the taps use (`ui.uiScopeClose`, `ui.uiPushTransform`) are held by those rows.
 
 ```c
-/* the C table, as a native mod or the debug bridge uses it (the managed side does not have it yet) */
+/* the C table, as a native mod or the debug bridge uses it (Kiln.Ui's own use of it is internal) */
 KilnUiPlayerBarEdit health = { .bar = KILN_UI_PLAYERBAR_HEALTH, .flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET, .dx = 0, .dy = 40, .fill = 0x2040a000 };
 KilnUiPlayerBarsLayout layout = { .order = {1, 0, 2}, .flags = KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, .panel = 0x20406080 };
 api->set_bar_edits(&health, 1, &layout);

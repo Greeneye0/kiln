@@ -193,6 +193,17 @@ yet (the boss bar) is greyed with the reason.
   works from the play view: when you opened Kiln's menu with **Insert** in play, it takes you straight there. In the pause
   menu Kiln cannot close the pause menu for you, so the button is off and the page says how to start from play instead:
   close the pause menu and press the key you gave **Arrange the HUD** on the **Keys** page.
+- **Player bars** is a group after the game's parts: the **Health bar**, **Mana bar** and **Stamina bar**, and **Panel and status
+  list**. For a bar you set how far it is moved right and down (the steppers; **Shift** steps ten, **Ctrl** a hundred), hide it, move
+  it up or down in the order of the three, and pick five colours (the fill, the empty part, the bright end, the part just lost, the
+  part just gained). A colour opens a picker in the panel: swatches, a square for saturation and brightness and a bar for the hue, with
+  the mouse, the arrow keys or the controller; **Game default** puts the game's own colour back. **Panel and status list** sets the
+  colour of the dark panel behind the bars and lets the buffs and debuffs grow upward. A change shows in the game at once but is not
+  kept until you press **Apply**; **Discard** puts the saved bars back, and **Esc** with unsaved changes asks first. While changes are
+  unsaved the other edits on the page and **Arrange on screen** wait, and leaving the page another way drops them. **Reset bar** and
+  **Reset all bars** stage the game's own look. Where Kiln cannot edit the bars (an older Kiln core, a game build it has not read) the
+  rows say **Not available** and the panel says why. The layout is saved per profile in `_hud-layout.json`
+  ([the format](ui.md#the-players-own-bars-in-the-hud-editor)).
 - The page says in plain words what is not available: Kiln's overlay does not draw (and why), a dedicated server, **Another
   HUD editor is open** (a mod's own editor holds the arrangement: close it first), the game's own parts on a game build Kiln
   has not read, or no resizing of the game's parts.
