@@ -49,6 +49,96 @@ public sealed class BadHandlers
 
 public sealed class EventsTests : KilnTest
 {
+    private sealed class FilterProbe(Action onMatch) : KilnEvent, IEntityEvent
+    {
+        public bool Involves(EntityId entity)
+        {
+            onMatch();
+            return true;
+        }
+    }
+
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("filter")]
+    [InlineData("handler")]
+    public void Disposal_before_and_after_a_filtered_handler_starts(string when)
+    {
+        var seen = new List<string>();
+        EventSubscription? first = null;
+        first = Events.On<FilterProbe>(_ =>
+        {
+            seen.Add("start");
+            if (when == "handler")
+            {
+                first!.Dispose();
+                Events.Post(new FilterProbe(() => { }));
+            }
+            seen.Add("finish");
+        }, EventFilter.ForEntity(new EntityId(17)));
+        using var observer = Events.On<FilterProbe>(_ => seen.Add("other"));
+        Events.Post(new FilterProbe(() => { if (when == "filter") first.Dispose(); }));
+        if (when == "filter") Assert.Equal(["other"], seen);
+        else if (when == "handler") Assert.Equal(["start", "other", "finish", "other"], seen);
+        else Assert.Equal(["start", "finish", "other"], seen);
+        Assert.Equal(when == "filter" ? 0 : 1, first.Stats.Calls);
+        Assert.Equal(when == "handler" ? 2 : 1, observer.Stats.Calls);
+    }
+
+    private sealed class DecisionProbe : KilnEvent, IResultEvent
+    {
+        internal Action? BeforeRead;
+        private EventResult _result;
+        public EventResult Result
+        {
+            get
+            {
+                var before = BeforeRead;
+                BeforeRead = null;
+                before?.Invoke();
+                return _result;
+            }
+            set => _result = value;
+        }
+    }
+
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("dispose")]
+    [InlineData("replace")]
+    [InlineData("retire")]
+    public void A_subscription_withdrawn_while_reading_the_current_decision_cannot_start(string change)
+    {
+        var mod = NewMod("pricing");
+        var seen = new List<string>();
+        EventSubscription? first = null;
+        As(mod, () => first = Events.On<DecisionProbe>(ev =>
+        {
+            seen.Add("first");
+            ev.Result = EventResult.Allow;
+        }, EventPriority.High));
+        using var observer = Events.On<DecisionProbe>(ev => seen.Add(ev.Result.ToString()), EventPriority.Monitor);
+        var decision = new DecisionProbe
+        {
+            BeforeRead = () =>
+            {
+                if (change == "keep") return;
+                if (change == "retire") mod.Retire();
+                else first!.Dispose();
+                if (change == "replace") Events.On<DecisionProbe>(_ => seen.Add("new"));
+            }
+        };
+        Events.Post(decision);
+        Assert.Equal(change == "keep" ? ["first", "Allow"] : ["Default"], seen);
+        Assert.Equal(change == "keep" ? 1 : 0, first!.Stats.Calls);
+        Assert.Equal(change == "keep", first.Active);
+        seen.Clear();
+        Events.Post(new DecisionProbe());
+        if (change == "replace") Assert.Equal(["new", "Default"], seen);
+        else Assert.Equal(change == "keep" ? ["first", "Allow"] : ["Default"], seen);
+        Assert.Equal(2, observer.Stats.Calls);
+    }
+
     private sealed class ServiceThreadEvent : KilnEvent
     {
         internal override bool TickDispatchAllowed => false;

@@ -195,7 +195,8 @@ public sealed class EventSubscription : IDisposable
     public EventHandlerStats Stats => new(Interlocked.Read(ref Calls), Interlocked.Read(ref TotalTicks) * 1000.0 / Stopwatch.Frequency,
         Interlocked.Read(ref MaxTicks) * 1000.0 / Stopwatch.Frequency, Volatile.Read(ref Faults));
 
-    /// <summary>Unsubscribes the handler.</summary>
+    /// <summary>Unsubscribes the handler. A call already admitted may finish. Disposing during
+    /// filtering or while reading the current decision prevents that handler from starting.</summary>
     public void Dispose() => Events.Remove(this);
 
     /// <summary>The event type, the owner, the handler and the priority, for logs.</summary>
@@ -424,7 +425,9 @@ public static class Events
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
                 using var admission = new ModLibraries.EventAdmission(mod?.Libraries);
-                if (admission.Refused) continue;
+                // An event's Involves or Result can run author code and
+                // dispose this subscription after the snapshot check.
+                if (admission.Refused || !sub.Active) continue;
                 ModContext.CurrentMod = mod;
                 ModAttribution.Within(outerFlow, mod);
                 SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : mod?.Scheduler.SynchronizationContext ?? outerSync);

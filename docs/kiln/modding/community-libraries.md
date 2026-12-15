@@ -200,6 +200,11 @@ If the owner starts unloading during an event or a tick, the current handler
 can finish and later handlers for that owner are skipped. Other packages
 continue receiving the event.
 
+For an ordinary event, keep the `EventSubscription` returned by `Events.On`.
+Disposing it during filtering or while reading a decision skips that
+handler. Disposing it inside the handler lets the current call finish and
+keeps it out of a nested post. A replacement joins the next post.
+
 The [FirstQuote example](../../../mods/samples/Community/FirstQuote/FirstQuoteMod.cs)
 logs one quote per subscription by keeping its handle in a field. Do any work
 that needs the subscription before disposing it. When the last listener was
