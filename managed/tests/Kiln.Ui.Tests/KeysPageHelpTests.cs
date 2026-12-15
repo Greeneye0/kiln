@@ -1,0 +1,962 @@
+// SPDX-License-Identifier: MIT
+// Optional shortcut help in the Keys page's Binding Inspector (kiln#297): KeyBinding.Help (UiText?, any thread),
+// direct and window registrations, live updates and clearing while the page is open, game-language fallback,
+// layout preservation when absent/empty/whitespace, capture precedence, clashes, raw ID, large UI scale wrapping/ellipsizing/omission,
+// and disposal followed by ID reuse without retaining disposed bindings or confusing owners.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Kiln.FakeUi;
+using Xunit;
+
+#pragma warning disable KILNX033 // Keys page and window key experimental surface
+
+namespace Kiln.KeysPageHelpTests;
+
+[Collection(UiSerial.Name)]
+public sealed unsafe class KeysPageHelpTests : IDisposable
+{
+    private const BindingFlags Static = BindingFlags.NonPublic | BindingFlags.Static;
+
+    private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken);
+
+    private static readonly List<DrawnText> Texts = [];
+    private static readonly List<string> ButtonIds = [];
+    private static readonly Stack<UiToken?> PushedTextColor = new();
+    private static float _scale = 1f, _textScale = 1f, _canvasW = 1920f, _canvasH = 1080f;
+    private static float _bodyX = 356f, _bodyY = 154f, _bodyW = 921f, _bodyH = 804f;
+    private static float _placedX0, _placedY0;
+    private static uint _screenLanguageId = 1;
+    private static string? _focusSelectableId;
+    private static bool _lastSelectableFocused;
+    private static string? _clickButtonId;
+
+    private readonly IKilnBackend _previousBackend = Backend.Current;
+    private readonly string _previousRoot = KilnPaths.Root;
+    private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "kiln-keys-help-" + Guid.NewGuid().ToString("N"));
+    private readonly object? _savedBindings = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", Static)!.GetValue(null);
+    private readonly object? _loadedBindings = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
+    private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
+    private readonly Dictionary<KeyBinding, KeySlots> _existingKeys = KeyBindings.All.ToDictionary(b => b, b => b.Keys);
+    private readonly List<KeyBinding> _bindings = [];
+    private readonly List<ModContext> _mods = [];
+    private readonly ModContext? _previousHost = HostAccess.Current;
+
+    private readonly ThemeNative.Table* _themeTable;
+    private readonly WidgetsNative.Table* _widgetsTable;
+
+    public KeysPageHelpTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_tempRoot, "config"));
+        KilnPaths.Root = _tempRoot;
+        KilnPaths.Config = null!;
+        ForgetSaved();
+
+        FakeUiTable.Install();
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &GetScreen;
+        FakeUiTable.Table->Base.GetCursor = &BodyCursor;
+        FakeUiTable.Table->Base.DrawRectIn = &DrawRectIn;
+        FakeUiTable.Table->Base.SelectableEx = &SelectableEx;
+        FakeUiTable.Table->Base.GetItem = &GetItem;
+        FakeUiTable.Table->Base.Base.Base.IsItemHovered = &IsItemHovered;
+        FakeUiTable.Table->Base.SetKeyboardFocusHere = &FocusHere;
+
+        _themeTable = (ThemeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ThemeNative.Table));
+        _themeTable->Header = new ServiceHeader { Size = (uint)sizeof(ThemeNative.Table), Version = 1 };
+        _themeTable->GetTokens = &GetTokens;
+        _themeTable->PushTokens = &PushTokens;
+        _themeTable->PushLook = &PushLook;
+        _themeTable->Pop = &Pop;
+        _themeTable->SetPlayer = &SetPlayer;
+        _themeTable->GetScale = &GetScale;
+        _themeTable->Text = &DrawStyledText;
+        _themeTable->TextSize = &TextSize;
+        _themeTable->GetArt = &GetArt;
+        _themeTable->GetArtPath = &GetArtPath;
+        _themeTable->DrawNineSlice = &DrawNineSlice;
+        _themeTable->Preload = &Preload;
+        _themeTable->PlaySound = &PlaySound;
+        _themeTable->GetStatus = &GetThemeStatus;
+        _themeTable->GetPadGlyph = &GetPadGlyph;
+        FakeUiTable.Other[ThemeNative.Service] = (nint)_themeTable;
+
+        _widgetsTable = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+        _widgetsTable->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+        _widgetsTable->Place = &WidgetPlace;
+        _widgetsTable->GetState = &GetWidgetState;
+        _widgetsTable->GetInput = &GetWidgetInput;
+        _widgetsTable->SetGlyphs = &SetGlyphs;
+        _widgetsTable->Button = &WidgetButton;
+        _widgetsTable->Toggle = &WidgetToggle;
+        _widgetsTable->Check = &WidgetCheck;
+        _widgetsTable->Slider = &WidgetSlider;
+        _widgetsTable->Dropdown = &WidgetDropdown;
+        _widgetsTable->TextField = &WidgetTextField;
+        _widgetsTable->Search = &WidgetSearch;
+        _widgetsTable->Tabs = &WidgetTabs;
+        _widgetsTable->Divider = &WidgetDivider;
+        _widgetsTable->ValueRow = &WidgetValueRow;
+        _widgetsTable->Badge = &WidgetBadge;
+        _widgetsTable->Hint = &WidgetHint;
+        _widgetsTable->InfoTip = &WidgetInfoTip;
+        _widgetsTable->FocusRing = &WidgetFocusRing;
+        _widgetsTable->PanelBegin = &PanelBegin;
+        _widgetsTable->PanelEnd = &PanelEnd;
+        _widgetsTable->ListBegin = &WidgetListBegin;
+        _widgetsTable->ListEnd = &WidgetListEnd;
+        _widgetsTable->ListRow = &WidgetListRow;
+        _widgetsTable->CardFn = &WidgetCard;
+        _widgetsTable->ItemSlot = &WidgetItemSlot;
+        _widgetsTable->Meter = &WidgetMeter;
+        _widgetsTable->HintBar = &WidgetHintBar;
+        FakeUiTable.Other[WidgetsNative.Service] = (nint)_widgetsTable;
+
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        KilnText.ResetForTests();
+        KilnShell.ResetForTests();
+        SetScreenLanguage(1); // en-us
+
+        Texts.Clear();
+        ButtonIds.Clear();
+        PushedTextColor.Clear();
+        _scale = 1f;
+        _textScale = 1f;
+        _canvasW = 1920f;
+        _canvasH = 1080f;
+        _focusSelectableId = null;
+        _lastSelectableFocused = false;
+        _clickButtonId = null;
+    }
+
+    public void Dispose()
+    {
+        UiEngine.ResetCaptureForTests();
+        FakeUiTable.MenuOpen = false;
+        HostAccess.Current = _previousHost;
+        foreach (var b in _bindings) b.Dispose();
+        foreach (var m in _mods) m.Retire();
+        foreach (var (b, keys) in _existingKeys) b.Keys = keys;
+        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
+        {
+            k.SearchForTests("");
+            k.RefreshForTests();
+        }
+        SetScreenLanguage(0);
+        KilnShell.ResetForTests();
+        KilnText.ResetForTests();
+        KilnPaths.Root = _previousRoot;
+        KilnPaths.Config = null!;
+        RestoreSaved();
+        Backend.Current = _previousBackend;
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        FakeUiTable.Free();
+        NativeMemory.Free(_themeTable);
+        NativeMemory.Free(_widgetsTable);
+        Texts.Clear();
+        ButtonIds.Clear();
+        PushedTextColor.Clear();
+        _focusSelectableId = null;
+        _lastSelectableFocused = false;
+        _clickButtonId = null;
+        try { Directory.Delete(_tempRoot, true); }
+        catch (IOException) { }
+    }
+
+    private void RestoreSaved()
+    {
+        typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loadedBindings);
+        typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _savedBindings);
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, _savedPadKeys);
+        typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
+    }
+
+    private static void ForgetSaved()
+    {
+        typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, false);
+        typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
+    }
+
+    private static void SetScreenLanguage(uint languageId)
+    {
+        _screenLanguageId = languageId;
+        var field = Type.GetType("Kiln.Ui+Screens, Kiln.Ui")!.GetField("_current", Static)!;
+        var screen = new GameScreen(GameUiState.Play, HudScreen.InGame, ScreenKind.InGame, 0, null, languageId, 1);
+        field.SetValue(null, new StrongBox<GameScreen>(screen));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetScreen(UiNative.Screen* s)
+    {
+        var size = s->Size;
+        *s = default;
+        s->Size = size;
+        s->UiState = (byte)GameUiState.PreGame;
+        s->Available = 1;
+        s->Language = _screenLanguageId;
+        return UiNative.Ok;
+    }
+
+    private KeyBinding Register(string id, string key, string description, string category)
+    {
+        var b = KeyBindings.Register(id, key, null, description, category);
+        _bindings.Add(b);
+        return b;
+    }
+
+    private ModContext NewMod(string id, string name, ulong owner)
+    {
+        var m = HostAccess.CreateContext(new ModInfo(id, name, "1.0.0", Path.GetTempPath()), owner, Path.GetTempPath());
+        _mods.Add(m);
+        return m;
+    }
+
+    private static string Str(NativeStr s) => s.Len == 0 || s.Ptr == null ? "" : Encoding.UTF8.GetString(s.Ptr, (int)s.Len);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void BodyCursor(UiNative.Cursor* c)
+    {
+        var size = c->Size;
+        *c = default;
+        c->Size = size;
+        c->WindowX = _bodyX;
+        c->WindowY = _bodyY;
+        c->WindowWidth = _bodyW;
+        c->WindowHeight = _bodyH;
+        c->AvailWidth = _bodyW;
+        c->AvailHeight = _bodyH;
+        c->FontSize = 16;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
+    {
+        var id = Str(label);
+        _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void GetItem(UiNative.Item* it)
+    {
+        var size = it->Size;
+        *it = default;
+        it->Size = size;
+        it->Focused = _lastSelectableFocused ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte IsItemHovered() => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void DrawRectIn(uint layer, float x0, float y0, float x1, float y1, uint c, float r, float t) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetTokens(ThemeNative.Tokens* t)
+    {
+        var d = UiGameLook.Defaults();
+        d.TextScale = _textScale;
+        *t = d;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PushTokens(ThemeNative.Override* o)
+    {
+        UiToken? ink = null;
+        if (o->TypeMask != 0)
+        {
+            var tt = (ThemeNative.TypeToken*)o->Type;
+            for (var i = 0; i < ThemeNative.TypeStyles; i++)
+            {
+                if ((o->TypeMask & (1u << i)) != 0)
+                {
+                    ink = (UiToken)tt[i].Color;
+                    break;
+                }
+            }
+        }
+        PushedTextColor.Push(ink);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte PushLook(uint flags)
+    {
+        PushedTextColor.Push(null);
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Pop()
+    {
+        if (PushedTextColor.Count > 0) PushedTextColor.Pop();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetScale(ThemeNative.Scale* s)
+    {
+        *s = new ThemeNative.Scale
+        {
+            Size = s->Size, Source = 1, Value = _scale, PixelsPerUnit = _scale, GameScale = 1, PlayerScale = _scale,
+            TextScale = _textScale, CanvasWidth = _canvasW, CanvasHeight = _canvasH, UiFrame = 1,
+        };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DrawStyledText(uint style, float x, float y, NativeStr text, float size, uint flags, uint layer)
+    {
+        var ink = PushedTextColor.Count > 0 && PushedTextColor.Peek() is { } ov
+            ? ov
+            : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Color;
+        lock (Texts) Texts.Add(new DrawnText(style, x, y, Str(text), ink));
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void TextSize(uint style, NativeStr text, float size, float* w, float* h)
+    {
+        var s = size > 0 ? size : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Size;
+        if (s <= 0) s = 18;
+        *w = text.Len * s * 0.45f * _scale;
+        *h = s * 1.2f * _scale;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetArt(uint id, ThemeNative.Art* a) { a->State = 0; return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetArtPath(NativeStr path, ThemeNative.Art* a) { a->State = 0; return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetPlayer(ThemeNative.Player* p) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DrawNineSlice(ulong image, ThemeNative.NineSlice* n) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Preload() { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlaySound(uint s) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetThemeStatus(ThemeNative.Status* s) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetPadGlyph(uint family, uint button, ThemeNative.Art* a) { a->State = 0; return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WidgetPlace(float x0, float y0, float x1, float y1)
+    {
+        _placedX0 = x0;
+        _placedY0 = y0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetWidgetState(WidgetsNative.State* s)
+    {
+        *s = new WidgetsNative.State { Size = s->Size };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FocusHere(int offset) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetWidgetInput(WidgetsNative.Input* i)
+    {
+        *i = new WidgetsNative.Input { Size = i->Size };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetGlyphs(uint family) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetButton(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error)
+    {
+        var s = Str(id);
+        lock (ButtonIds) ButtonIds.Add(s);
+        if (_clickButtonId is not null && s.Contains(_clickButtonId, StringComparison.Ordinal))
+        {
+            _clickButtonId = null;
+            return WidgetsNative.Clicked;
+        }
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetCheck(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetSlider(NativeStr id, NativeStr label, float* v, float min, float max, float step, NativeStr fmt, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetDropdown(NativeStr id, NativeStr label, int* idx, NativeStr* items, uint count, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetTextField(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr ph, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetSearch(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetTabs(NativeStr id, NativeStr* labels, uint count, int* sel, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WidgetDivider(NativeStr label, NativeStr error) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetValueRow(NativeStr label, NativeStr val, uint tone) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetBadge(NativeStr label, uint tone, uint flags)
+    {
+        lock (Texts) Texts.Add(new DrawnText((uint)GameTextStyle.UiControl, MathF.Max(_placedX0, _infoX + 1), _placedY0, Str(label), UiToken.Ink));
+        return 0;
+    }
+
+    private static float _infoX = 1299f;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetHint(uint action, NativeStr label) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetInfoTip(NativeStr text, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WidgetFocusRing(float x0, float y0, float x1, float y1) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte PanelBegin(NativeStr id, uint style, float w, float h) => 1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PanelEnd() { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte WidgetListBegin(NativeStr id, uint style, float h, WidgetsNative.ListState* state) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WidgetListEnd(WidgetsNative.ListState* state) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetListRow(NativeStr id, WidgetsNative.Row* row, uint flags) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetCard(NativeStr id, WidgetsNative.Card* card, uint flags) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetItemSlot(NativeStr id, ulong img, uint rarity, uint flags, NativeStr corner) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint WidgetMeter(NativeStr label, float frac, NativeStr val, uint flags, NativeStr error) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WidgetHintBar(WidgetsNative.Hint* hints, uint count) => 0;
+
+    private static (List<DrawnText> Book, List<DrawnText> Info, List<string> Buttons, PageRect InfoRect, float Scale) Draw(
+        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f)
+    {
+        _focusSelectableId = focusCell;
+        _textScale = textScale;
+        _scale = ShellLayout.Fit(width, height, scale);
+        _canvasW = width / _scale;
+        _canvasH = height / _scale;
+        var layout = ShellLayout.Compute(width, height, scale, UiGameLook.Tokens);
+        var split = SystemSplit.Of(layout.Content, layout.Scale);
+        var s = layout.Scale;
+        _infoX = split.Info.X;
+        _bodyX = split.Book.X + s;
+        _bodyY = split.Book.Y + 163f * s;
+        _bodyW = split.Book.Width - 2f * s;
+        _bodyH = Math.Max(40f * s, split.Book.Height - 221f * s);
+        Texts.Clear();
+        ButtonIds.Clear();
+        var ui = new UiDraw();
+        ui.Frame.Width = (int)width;
+        ui.Frame.Height = (int)height;
+        ui.Frame.DpiScale = 1;
+        ui.Frame.Number++;
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Keys);
+        var ctx = new ShellPageContext(nav)
+        {
+            Content = layout.Content,
+            Scale = layout.Scale,
+            NavVisible = true,
+            NowMs = 0,
+            Device = ShellDevice.Keyboard,
+        };
+        ctx.BeginFrame(nav.TakeEntry());
+        page.Draw(ui, ctx);
+        var book = Texts.Where(t => t.X < split.Info.X).ToList();
+        var info = Texts.Where(t => t.X >= split.Info.X).ToList();
+        return (book, info, [.. ButtonIds], split.Info, s);
+    }
+
+    private static string Join(IEnumerable<DrawnText> texts) => string.Join(" ", texts.Select(t => t.Text));
+
+    [Fact]
+    public void Public_register_and_window_key_signatures_remain_unchanged_and_support_optional_help()
+    {
+        var reg = typeof(KeyBindings).GetMethod(nameof(KeyBindings.Register), BindingFlags.Public | BindingFlags.Static)!;
+        Assert.Equal(typeof(KeyBinding), reg.ReturnType);
+        Assert.Equal([typeof(string), typeof(string), typeof(Action), typeof(string), typeof(string)],
+            reg.GetParameters().Select(p => p.ParameterType));
+        Assert.True(reg.GetParameters()[3].HasDefaultValue && reg.GetParameters()[3].DefaultValue is null);
+        Assert.True(reg.GetParameters()[4].HasDefaultValue && reg.GetParameters()[4].DefaultValue is null);
+
+        var win = typeof(KeyBindings).GetMethod(nameof(KeyBindings.RegisterWindowKey), BindingFlags.Public | BindingFlags.Static)!;
+        Assert.Equal(typeof(KeyBinding), win.ReturnType);
+        Assert.Equal([typeof(string), typeof(string), typeof(string), typeof(string)],
+            win.GetParameters().Select(p => p.ParameterType));
+        Assert.True(win.GetParameters()[2].HasDefaultValue && win.GetParameters()[2].DefaultValue is null);
+        Assert.True(win.GetParameters()[3].HasDefaultValue && win.GetParameters()[3].DefaultValue is null);
+
+        var helpProp = typeof(KeyBinding).GetProperty(nameof(KeyBinding.Help), BindingFlags.Public | BindingFlags.Instance);
+        Assert.NotNull(helpProp);
+        Assert.Equal(typeof(UiText), helpProp!.PropertyType);
+        Assert.True(helpProp.GetMethod is { IsPublic: true });
+        Assert.True(helpProp.SetMethod is { IsPublic: true });
+        Assert.NotNull(helpProp.GetCustomAttribute<AnyThreadAttribute>());
+
+        // Existing call shapes compile and run without specifying Help.
+        var direct = Register("help.compat." + Guid.NewGuid().ToString("N"), "F8", "Highlight nearby", "Worst Map Mod");
+        Assert.Null(direct.Help);
+        direct.Help = "Double-tap during gameplay to reveal nearby objects for 14 seconds.";
+        Assert.Equal("Double-tap during gameplay to reveal nearby objects for 14 seconds.", direct.Help!.ToString());
+        direct.Help = null;
+        Assert.Null(direct.Help);
+
+        var window = KeyBindings.RegisterWindowKey("help.win.compat." + Guid.NewGuid().ToString("N"), "R", "Refresh pins", "Worst Map Mod");
+        _bindings.Add(window);
+        Assert.Null(window.Help);
+        window.Help = UiText.Of(("en", "Refresh markers while the map window is open."), ("de", "Markierungen aktualisieren."));
+        Assert.Equal("Refresh markers while the map window is open.", window.Help!.For("en-us"));
+    }
+
+    [Fact]
+    public void Inspector_shows_help_while_keeping_short_label_and_supports_live_replace_and_clear()
+    {
+        var b = Register("help.live." + Guid.NewGuid().ToString("N"), "F", "Highlight nearby", "The Worst Map Mod");
+        b.Help = "Double-tap during gameplay to reveal nearby unopened chests, unread lore, and quest targets through walls for 14 seconds.";
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        var (book, info, _, _, _) = Draw(page, cell);
+        Assert.Contains(book, t => t.Text == "Highlight nearby");
+        Assert.DoesNotContain("Double-tap", Join(book));
+        Assert.Contains(info, t => t.Text == "Highlight nearby" && t.Style == (uint)GameTextStyle.UiWindowTitle);
+        Assert.Contains("The Worst Map Mod", Join(info));
+        Assert.Contains("Double-tap during gameplay", Join(info));
+        Assert.Contains("14 seconds.", Join(info));
+
+        // Live replacement when a mod setting changes (key, label, category and count unchanged; page stays open).
+        b.Help = "Double-tap during gameplay to reveal nearby objects for 20 seconds.";
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("20 seconds.", Join(info));
+        Assert.DoesNotContain("14 seconds.", Join(info));
+
+        // Clearing via null, empty string, and whitespace-only string immediately hides help.
+        foreach (var cleared in new UiText?[] { null, "", "   \t\r\n  " })
+        {
+            b.Help = cleared;
+            (_, info, _, _, _) = Draw(page, cell);
+            Assert.DoesNotContain("Double-tap", Join(info));
+            Assert.Contains(info, t => t.Text == "Highlight nearby" && t.Style == (uint)GameTextStyle.UiWindowTitle);
+        }
+
+        // Updating Help from a worker thread ([AnyThread]) shows up on the next frame.
+        var worker = new Thread(() => b.Help = "Updated from a background thread.");
+        worker.Start();
+        worker.Join();
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Updated from a background thread.", Join(info));
+    }
+
+    [Fact]
+    public void Inspector_follows_game_language_and_UiText_fallbacks_even_when_key_and_label_never_change()
+    {
+        var b = Register("help.lang." + Guid.NewGuid().ToString("N"), "F", "Highlight nearby", "Worst Map Mod");
+        b.Help = UiText.Of(
+            ("en", "Double-tap to reveal nearby objects for 14 seconds."),
+            ("de-de", "Doppelt tippen, um Objekte 14 Sekunden lang anzuzeigen."),
+            ("pt", "Toque duas vezes para revelar objetos por 14 segundos."));
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        SetScreenLanguage(1); // en-us -> en
+        var (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Double-tap to reveal nearby objects for 14 seconds.", Join(info));
+
+        SetScreenLanguage(3); // de-de -> exact match
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Doppelt tippen", Join(info));
+        Assert.DoesNotContain("Double-tap", Join(info));
+
+        SetScreenLanguage(16); // pt-br -> primary language "pt" fallback
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Toque duas vezes", Join(info));
+
+        SetScreenLanguage(5); // fr-fr -> "en" fallback
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Double-tap to reveal nearby objects for 14 seconds.", Join(info));
+
+        // Explicit blank translation for the active language omits help while leaving English intact.
+        b.Help = UiText.Of(("en", "English only help"), ("de", "   "));
+        SetScreenLanguage(3); // de-de -> "de" -> blank -> omitted
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.DoesNotContain("English only help", Join(info));
+        SetScreenLanguage(1); // en-us -> "en"
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("English only help", Join(info));
+    }
+
+    [Fact]
+    public void Window_key_shows_help_in_inspector_while_keeping_window_key_semantics()
+    {
+        var b = KeyBindings.RegisterWindowKey("help.win." + Guid.NewGuid().ToString("N"), "R", "Refresh pins", "Worst Map Mod");
+        _bindings.Add(b);
+        b.Help = "Refreshes nearby map markers while the mod window is open.";
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        var action = page.Action(b.Id);
+        Assert.NotNull(action);
+        Assert.Equal("kiln", action!.Window);
+        Assert.False(action.Accepts(KeyDevice.Controller));
+        Assert.Equal("Refreshes nearby map markers while the mod window is open.", action.Help);
+
+        var (book, info, _, _, _) = Draw(page, cell);
+        Assert.Contains(book, t => t.Text == "Refresh pins");
+        Assert.Contains("Refreshes nearby map markers", Join(info));
+    }
+
+    [Fact]
+    public void Absent_empty_and_whitespace_help_keep_existing_inspector_layout_and_labels()
+    {
+        var b = Register("help.layout." + Guid.NewGuid().ToString("N"), "F6", "Highlight nearby", "Worst Map Mod");
+        var other = Register("help.layout.other." + Guid.NewGuid().ToString("N"), "F6", "Other action", "Other Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:RT+RB"));
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        var (bookNone, infoNone, buttonsNone, _, _) = Draw(page, cell);
+
+        b.Help = "";
+        var (bookEmpty, infoEmpty, buttonsEmpty, _, _) = Draw(page, cell);
+        Assert.Equal(bookNone, bookEmpty);
+        Assert.Equal(infoNone, infoEmpty);
+        Assert.Equal(buttonsNone, buttonsEmpty);
+
+        b.Help = "  \t\n  ";
+        var (bookBlank, infoBlank, buttonsBlank, _, _) = Draw(page, cell);
+        Assert.Equal(bookNone, bookBlank);
+        Assert.Equal(infoNone, infoBlank);
+        Assert.Equal(buttonsNone, buttonsBlank);
+
+        // Toggle raw ID on and verify blank help still matches absent help pixel-for-pixel.
+        _clickButtonId = "kiln.keys.raw";
+        Draw(page, cell);
+        b.Help = null;
+        var (_, infoRawNone, _, _, _) = Draw(page, cell);
+        Assert.Contains(infoRawNone, t => t.Text == "# " + b.Id);
+        b.Help = "   ";
+        var (_, infoRawBlank, _, _, _) = Draw(page, cell);
+        Assert.Equal(infoRawNone, infoRawBlank);
+        Assert.NotNull(other);
+    }
+
+    [Fact]
+    public void Capture_prompts_and_refusals_take_precedence_over_help_on_keyboard_and_controller()
+    {
+        var b = Register("help.cap." + Guid.NewGuid().ToString("N"), "F", "Highlight nearby", "Worst Map Mod");
+        b.Help = "Double-tap during gameplay to reveal nearby objects for 14 seconds.";
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Draw(page, cell);
+        var action = page.Action(b.Id)!;
+        FakeUiTable.MenuOpen = true;
+
+        // Keyboard capture hides help and shows the keyboard prompt.
+        page.StartCapture(action, KeyDevice.Keyboard);
+        var (_, info, _, _, _) = Draw(page, cell);
+        Assert.DoesNotContain("Double-tap", Join(info));
+        Assert.Contains("press", Join(info), StringComparison.OrdinalIgnoreCase);
+
+        // A refused controller input shows the refusal reason while still hiding help.
+        UiEngine.Key(new UiNative.Key { Size = 24, Vk = PadKeys.A, Down = 1, Captured = 1 });
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.DoesNotContain("Double-tap", Join(info));
+        Assert.Contains(info, t => t.ColorToken == UiToken.Warn);
+
+        // Controller capture hides help and shows the controller prompt.
+        page.StartCapture(action, KeyDevice.Controller);
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.DoesNotContain("Double-tap", Join(info));
+        Assert.Contains("controller", Join(info), StringComparison.OrdinalIgnoreCase);
+
+        // Cancelling capture restores help immediately.
+        UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x1B, Down = 1, Captured = 1 });
+        (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Double-tap during gameplay", Join(info));
+    }
+
+    [Fact]
+    public void Long_help_preserves_owner_default_guidance_raw_id_clashes_and_buttons_and_ellipsizes_or_omits_first()
+    {
+        var b = Register("help.clash.a." + Guid.NewGuid().ToString("N"), "F6", "Highlight nearby", "Worst Map Mod");
+        var c1 = Register("help.clash.b." + Guid.NewGuid().ToString("N"), "F6", "Settlement ledger", "Hearth & Home");
+        var c2 = Register("help.clash.c." + Guid.NewGuid().ToString("N"), "F6", "Craft ledger", "Craft Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:RT+RB"));
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        var longHelp = string.Join(" ", Enumerable.Repeat(
+            "Doppelt tippen im Spiel, um nahegelegene ungeoeffnete Truhen, ungelesene Lore und Questziele 14 Sekunden lang durch Waende hindurch sichtbar zu machen.",
+            6));
+
+        // 1) Normal scale, raw ID off and on: all baseline elements stay visible and buttons stay intact.
+        foreach (var rawOn in new[] { false, true })
+        {
+            if (rawOn)
+            {
+                _clickButtonId = "kiln.keys.raw";
+                Draw(page, cell);
+            }
+            b.Help = null;
+            var (_, baseInfo, baseButtons, infoRect, scale) = Draw(page, cell, 1920, 1080, 1f, 1f);
+            var baseJoin = Join(baseInfo);
+            var baseHadRaw = baseInfo.Any(t => t.Text == "# " + b.Id);
+            var baseHadHow = baseJoin.Contains("hold RT, then press RB", StringComparison.Ordinal);
+            var baseClashRows = new[] { "Highlight nearby", "Settlement ledger", "Craft ledger" }
+                .Where(n => baseInfo.Any(t => t.Style == (uint)GameTextStyle.UiControl && t.Text.StartsWith(n[..8], StringComparison.Ordinal)))
+                .ToArray();
+
+            b.Help = longHelp;
+            var (_, withInfo, withButtons, _, _) = Draw(page, cell, 1920, 1080, 1f, 1f);
+            var withJoin = Join(withInfo);
+            Assert.Equal(baseButtons, withButtons);
+            Assert.Contains("Worst Map Mod", withJoin);
+            if (baseHadHow) Assert.Contains("hold RT, then press RB", withJoin);
+            if (baseHadRaw) Assert.Contains(withInfo, t => t.Text == "# " + b.Id);
+            foreach (var name in baseClashRows)
+                Assert.Contains(withInfo, t => t.Style == (uint)GameTextStyle.UiControl && t.Text.StartsWith(name[..8], StringComparison.Ordinal));
+            var bottomRoom = infoRect.Bottom - UiKit.InspectorFoot * scale - withButtons.Count * (49 + 15) * scale;
+            Assert.All(withInfo.Where(t => t.Y > 0), t => Assert.True(t.Y < bottomRoom, $"Text '{t.Text}' at y={t.Y} ran past bottomRoom={bottomRoom}"));
+            var helpDrawn = withInfo.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Ink).ToList();
+            if (helpDrawn.Count > 0) Assert.EndsWith("…", helpDrawn[^1].Text);
+        }
+
+        // 2) Tight large UI scales (1920x1080 at 1.25/1.4 and 1280x720 at 1.5/1.4) with raw ID on and clashes:
+        // help wraps and ellipsizes first or omits itself when no room remains, while keeping every baseline non-help
+        // element (owner, default, guidance, raw ID, conflicts, buttons) visible.
+        foreach (var (w, h, sc, ts) in new[] { (1920f, 1080f, 1.25f, 1.4f), (1280f, 720f, 1.5f, 1.4f) })
+        {
+            b.Help = null;
+            var (_, largeBaseInfo, largeBaseButtons, largeRect, largeScale) = Draw(page, cell, w, h, sc, ts);
+            var largeBaseJoin = Join(largeBaseInfo);
+            var largeBaseHadOwner = largeBaseJoin.Contains("Worst Map Mod", StringComparison.Ordinal);
+            var largeBaseHadHow = largeBaseJoin.Contains("hold RT, then press RB", StringComparison.Ordinal);
+            var largeBaseHadRaw = largeBaseInfo.Any(t => t.Text == "# " + b.Id);
+            var largeBaseHadConflicts = largeBaseInfo.Any(t => t.Style == (uint)GameTextStyle.UiCaption && t.Text.Contains("CONFLICT", StringComparison.OrdinalIgnoreCase));
+            var largeBaseClashCount = largeBaseInfo.Count(t => t.Style == (uint)GameTextStyle.UiControl &&
+                (t.Text.StartsWith("Highlight", StringComparison.Ordinal) || t.Text.StartsWith("Settlement", StringComparison.Ordinal) || t.Text.StartsWith("Craft", StringComparison.Ordinal)));
+
+            b.Help = longHelp;
+            var (_, largeWithInfo, largeWithButtons, _, _) = Draw(page, cell, w, h, sc, ts);
+            var largeWithJoin = Join(largeWithInfo);
+            Assert.Equal(largeBaseButtons, largeWithButtons);
+            if (largeBaseHadOwner) Assert.Contains("Worst Map Mod", largeWithJoin);
+            if (largeBaseHadHow) Assert.Contains("hold RT, then press RB", largeWithJoin);
+            if (largeBaseHadRaw) Assert.Contains(largeWithInfo, t => t.Text == "# " + b.Id);
+            if (largeBaseHadConflicts)
+                Assert.Contains(largeWithInfo, t => t.Style == (uint)GameTextStyle.UiCaption && t.Text.Contains("CONFLICT", StringComparison.OrdinalIgnoreCase));
+            var largeWithClashCount = largeWithInfo.Count(t => t.Style == (uint)GameTextStyle.UiControl &&
+                (t.Text.StartsWith("Highlight", StringComparison.Ordinal) || t.Text.StartsWith("Settlement", StringComparison.Ordinal) || t.Text.StartsWith("Craft", StringComparison.Ordinal)));
+            Assert.Equal(largeBaseClashCount, largeWithClashCount);
+            var largeBottomRoom = largeRect.Bottom - UiKit.InspectorFoot * largeScale - largeWithButtons.Count * (49 + 15) * largeScale;
+            var largeHelpLines = largeWithInfo.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Ink).ToList();
+            if (largeHelpLines.Count > 0)
+            {
+                Assert.EndsWith("…", largeHelpLines[^1].Text);
+                Assert.All(largeHelpLines, t => Assert.True(t.Y < largeBottomRoom, $"Large-scale ({w}x{h}@{sc}/{ts}) help '{t.Text}' at y={t.Y} ran past bottomRoom={largeBottomRoom}"));
+            }
+            else
+            {
+                Assert.Equal(largeBaseInfo, largeWithInfo);
+            }
+        }
+
+        // 3) Reset-owner confirmation prompt active: long help stays strictly above the confirmation text.
+        Draw(page, cell, 1920, 1080, 1f, 1f);
+        _clickButtonId = "kiln.keys.resetowner";
+        Draw(page, cell, 1920, 1080, 1f, 1f);
+        b.Help = longHelp;
+        var (_, confirmInfo, confirmButtons, _, _) = Draw(page, cell, 1920, 1080, 1f, 1f);
+        Assert.Contains(confirmButtons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+        var confirmAsk = confirmInfo.Where(t => t.Text.Contains("Worst Map Mod", StringComparison.Ordinal) && t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Ink && !t.Text.Contains("Doppelt", StringComparison.Ordinal)).ToList();
+        var confirmHelp = confirmInfo.Where(t => t.Text.Contains("Doppelt", StringComparison.Ordinal) || t.Text.Contains("Truhen", StringComparison.Ordinal)).ToList();
+        if (confirmAsk.Count > 0 && confirmHelp.Count > 0)
+            Assert.True(confirmHelp.Max(t => t.Y) < confirmAsk.Min(t => t.Y));
+
+        // 4) Large UI scale (2560x1440 at scale 1.5 / textScale 1.4) with raw ID on and no global clashes:
+        // verify the long German translation wraps into multiple lines and ellipsizes its last line while keeping
+        // owner/default, raw ID, Conflicts + No conflicts badge, and foot buttons visible and above bottomRoom.
+        b.Dispose();
+        c1.Dispose();
+        c2.Dispose();
+        var wrapBinding = Register("help.wrap." + Guid.NewGuid().ToString("N"), "G", "Highlight nearby", "Wrap Mod");
+        wrapBinding.Help = longHelp;
+        var wrapPage = new PageKeys();
+        wrapPage.SearchForTests("Wrap Mod");
+        var wrapCell = "##kiln.keys." + wrapBinding.Id + ".k";
+        Draw(wrapPage, wrapCell, 2560, 1440, 1.5f, 1.4f);
+        _clickButtonId = "kiln.keys.raw";
+        Draw(wrapPage, wrapCell, 2560, 1440, 1.5f, 1.4f);
+        var (_, wrapInfo, wrapButtons, wrapRect, wrapScale) = Draw(wrapPage, wrapCell, 2560, 1440, 1.5f, 1.4f);
+        Assert.Contains("Wrap Mod", Join(wrapInfo));
+        Assert.Contains(wrapInfo, t => t.Text == "# " + wrapBinding.Id);
+        Assert.Contains(wrapInfo, t => t.Style == (uint)GameTextStyle.UiCaption && t.Text.Contains("CONFLICT", StringComparison.OrdinalIgnoreCase));
+        var wrappedHelp = wrapInfo.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Ink).ToList();
+        Assert.True(wrappedHelp.Count >= 2, $"Expected multi-line wrapped help, got {wrappedHelp.Count} line(s)");
+        Assert.EndsWith("…", wrappedHelp[^1].Text);
+        var wrapBottomRoom = wrapRect.Bottom - UiKit.InspectorFoot * wrapScale - wrapButtons.Count * (49 + 15) * wrapScale;
+        Assert.All(wrapInfo.Where(t => t.Y > 0), t => Assert.True(t.Y < wrapBottomRoom));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsAlive(WeakReference<KeyBinding> weak) => weak.TryGetTarget(out _);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<KeyBinding> RegisterAndDrawThenDispose(PageKeys page, string id, out string cell)
+    {
+        var b = KeyBindings.Register(id, "F9", null, "Temp highlight", "Temp Mod");
+        b.Help = "Temporary binding help.";
+        cell = "##kiln.keys." + id + ".k";
+        page.SearchForTests("Temp Mod");
+        var (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Temporary binding help.", Join(info));
+        var weak = new WeakReference<KeyBinding>(b);
+        b.Dispose();
+        return weak;
+    }
+
+    [Fact]
+    public void Disposing_a_binding_and_reusing_its_id_never_retains_disposed_binding_or_confuses_owners()
+    {
+        var page = new PageKeys();
+        var tempId = "help.gc." + Guid.NewGuid().ToString("N");
+        var weak = RegisterAndDrawThenDispose(page, tempId, out var tempCell);
+
+        // Next draw drops the disposed binding and clears its help.
+        var (_, afterDispose, _, _, _) = Draw(page, tempCell);
+        Assert.DoesNotContain("Temporary binding help.", Join(afterDispose));
+        Assert.Null(page.Action(tempId));
+
+        for (var i = 0; i < 4; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            if (!IsAlive(weak)) break;
+        }
+        Assert.False(IsAlive(weak), "PageKeys retained a disposed KeyBinding instance.");
+
+        // Reuse the exact same ID across two owners (with identical label, key, and category) while the page is open.
+        var sharedId = "help.reuse." + Guid.NewGuid().ToString("N");
+        var modA = NewMod("mod-a", "Shared Group", 701);
+        var modB = NewMod("mod-b", "Shared Group", 702);
+        KeyBinding first;
+        HostAccess.Current = modA;
+        try
+        {
+            first = KeyBindings.RegisterWindowKey(sharedId, "J", "Highlight nearby", "Shared Group");
+            first.Help = "Owner A help text.";
+        }
+        finally { HostAccess.Current = _previousHost; }
+
+        page.SearchForTests("Shared Group");
+        var cell = "##kiln.keys." + sharedId + ".k";
+        var (_, infoA, _, _, _) = Draw(page, cell);
+        Assert.Contains("Owner A help text.", Join(infoA));
+        var actionA = page.Action(sharedId)!;
+        Assert.Equal("mod-a", actionA.Window);
+
+        // Arm capture on owner A's binding, then dispose A and immediately register B under the same ID.
+        FakeUiTable.MenuOpen = true;
+        page.StartCapture(actionA, KeyDevice.Keyboard);
+        first.Dispose();
+
+        KeyBinding second;
+        HostAccess.Current = modB;
+        try
+        {
+            second = KeyBindings.RegisterWindowKey(sharedId, "J", "Highlight nearby", "Shared Group");
+            _bindings.Add(second);
+        }
+        finally { HostAccess.Current = _previousHost; }
+
+        // A late key press for owner A's capture must NOT rebind owner B's replacement.
+        UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x4B, Down = 1, Captured = 1 }); // K
+        Assert.Equal("J", second.Key.ToString());
+
+        // Drawing the open page must cancel any stale capture, reflect owner B, and omit owner A's help.
+        var (_, infoB, _, _, _) = Draw(page, cell);
+        Assert.False(page.Capture.Armed);
+        Assert.DoesNotContain("Owner A help text.", Join(infoB));
+        var actionB = page.Action(sharedId)!;
+        Assert.Equal("mod-b", actionB.Window);
+        Assert.Null(actionB.Help);
+
+        // Setting help on owner B now shows owner B's help.
+        second.Help = "Owner B replacement help.";
+        (_, infoB, _, _, _) = Draw(page, cell);
+        Assert.Contains("Owner B replacement help.", Join(infoB));
+    }
+
+    [Fact]
+    public void Help_preserves_menu_emf_sorting_clashes_rebinding_and_keybinds_json_format()
+    {
+        var alpha = Register("help.sort.a." + Guid.NewGuid().ToString("N"), "F7", "Alpha action", "Alpha Mod");
+        var zeta = Register("help.sort.z." + Guid.NewGuid().ToString("N"), "F7", "Zeta action", "Zeta Mod");
+        alpha.Help = "Alpha explanation.";
+        zeta.Help = "Zeta explanation.";
+
+        var page = new PageKeys();
+        page.SearchForTests("");
+        var groups = page.ShownForTests;
+        Assert.Equal("Kiln", groups[0].Name);
+        Assert.Equal(KeyBindings.MenuId, groups[0].Actions[0].Id);
+        Assert.Null(groups[0].Actions[0].Help);
+        var alphaIdx = groups.ToList().FindIndex(g => g.Name == "Alpha Mod");
+        var zetaIdx = groups.ToList().FindIndex(g => g.Name == "Zeta Mod");
+        Assert.True(alphaIdx > 0 && zetaIdx > alphaIdx);
+
+        Assert.True(page.AttentionDot); // F7 clashes
+        Assert.True(KeyBindings.Rebind(alpha.Id, "F9"));
+        var json = File.ReadAllText(KeyBindings.FilePath!);
+        Assert.Contains("\"bindings\"", json);
+        Assert.Contains(alpha.Id, json);
+        Assert.DoesNotContain("Alpha explanation", json);
+        Assert.DoesNotContain("\"help\"", json);
+    }
+}

@@ -60,6 +60,8 @@ internal sealed class PageKeys : IKilnPage
     private string? _captureCell;      // the cell that started the capture (focus goes back to it)
     private int _builtCount = -1;
     private long _builtStamp;
+    private string _builtLanguage = "";
+    private (long Token, UiText? Help)[] _builtBindings = [];
     // what each row draws every frame, made when the bindings change (no string building per frame): its controls' ids and
     // focus keys, its key's face in words, the actions it shares its key with
     private Dictionary<string, RowText> _text = new(StringComparer.Ordinal);
@@ -166,16 +168,23 @@ internal sealed class PageKeys : IKilnPage
         }
         var emf = EmfRows();
         var menuKey = KeyBindings.MenuKey;
+        var language = GameLanguage.Current;
         var stamp = 17L;
+        var sameBindings = all.Count == _builtBindings.Length && string.Equals(_builtLanguage, language, StringComparison.Ordinal);
         for (var i = 0; i < all.Count; i++)
         {
             var b = all[i];
+            var h = b.Help;
+            if (sameBindings && (_builtBindings[i].Token != b.Token || !ReferenceEquals(_builtBindings[i].Help, h)))
+                sameBindings = false;
+            stamp = stamp * 31 + b.Token.GetHashCode();
             stamp = stamp * 31 + b.Id.GetHashCode();
             stamp = stamp * 31 + b.Keys.GetHashCode();
             stamp = stamp * 31 + (b.Enabled ? 1 : 0);
             stamp = stamp * 31 + (b.WindowOnly ? 1 : 0);
             stamp = stamp * 31 + (b.Description?.GetHashCode() ?? 0);
             stamp = stamp * 31 + (b.Category?.GetHashCode() ?? 0);
+            stamp = stamp * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(h);
         }
         for (var i = 0; i < emf.Count; i++)
         {
@@ -184,12 +193,25 @@ internal sealed class PageKeys : IKilnPage
             stamp = stamp * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(r.Definition);
         }
         // the keyboard layout names punctuation keys (KeyLayout): a switch of layouts shows at once
-        stamp = ((stamp * 31 + menuKey.GetHashCode()) * 31 + KilnText.Generation) * 31 + KeyLayout.Stamp().GetHashCode();
-        if (all.Count + emf.Count == _builtCount && stamp == _builtStamp) return;
+        stamp = (((stamp * 31 + menuKey.GetHashCode()) * 31 + KilnText.Generation) * 31 + KeyLayout.Stamp().GetHashCode()) * 31 +
+                StringComparer.Ordinal.GetHashCode(language);
+        if (all.Count + emf.Count == _builtCount && stamp == _builtStamp && sameBindings) return;
         _builtCount = all.Count + emf.Count;
         _builtStamp = stamp;
-        _groups = KeysModel.Build(all, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
-        if (_confirmGroup is not null && !_groups.Any(g => g.Name == _confirmGroup && g.CanReset)) _confirmGroup = null;
+        _builtLanguage = language;
+        var builtBindings = new (long Token, UiText? Help)[all.Count];
+        var helps = new string?[all.Count];
+        for (var i = 0; i < all.Count; i++)
+        {
+            var b = all[i];
+            var h = b.Help;
+            builtBindings[i] = (b.Token, h);
+            helps[i] = KeysModel.HelpOf(h, language);
+        }
+        _builtBindings = builtBindings;
+        _groups = KeysModel.Build(all, helps, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
+        if (_confirmGroup is not null && (!_groups.Any(g => g.Name == _confirmGroup && g.CanReset) || GroupOf(_selected)?.Name != _confirmGroup))
+            _confirmGroup = null;
         _clashes = KeysModel.Clashes(_groups);
         _shown = KeysModel.Filter(_groups, _search);
         var text = new Dictionary<string, RowText>(StringComparer.Ordinal);
@@ -344,8 +366,9 @@ internal sealed class PageKeys : IKilnPage
     private bool CaptureAvailable()
     {
         if (_captureAction is not { } a) return false;
-        if (a.Emf is not { } row) return a.Menu || KeyBindings.Find(a.Id) is not null;
-        return Find(a.Id)?.Emf is { Locked: null } current && ReferenceEquals(row.Definition, current.Definition);
+        if (a.Emf is not { } row)
+            return a.Menu || (KeyBindings.Find(a.Id) is { } current && (a.BindingToken == 0 || current.Token == a.BindingToken));
+        return Find(a.Id)?.Emf is { Locked: null } currentEmf && ReferenceEquals(row.Definition, currentEmf.Definition);
     }
 
     private void StopCapture(bool restoreCell = true)
@@ -389,7 +412,11 @@ internal sealed class PageKeys : IKilnPage
             return;
         }
         var id = action.Id;
-        if (id != KeyBindings.MenuId && KeyBindings.Find(id) is null) return;
+        if (id != KeyBindings.MenuId)
+        {
+            if (KeyBindings.Find(id) is not { } current) return;
+            if (action.BindingToken != 0 && current.Token != action.BindingToken) return;
+        }
         var shown = chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
         if (KeyBindings.RebindSoon(id, chord))
             Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", action.Name), ("key", shown)), ToastKind.Success, 2.5);
@@ -863,9 +890,99 @@ internal sealed class PageKeys : IKilnPage
         }
     }
 
+    private const GameTextStyle HelpStyle = GameTextStyle.UiBody;
+    private const float HelpSize = 20f, HelpLineGap = 1.3f, HelpGap = 10f;
+
+    private static float ParagraphHeight(SystemDraw d, int lines, GameTextStyle style, float size, float lineGap)
+    {
+        if (lines <= 0) return 0;
+        var h = d.Line(style, size);
+        var step = (size > 0 ? d.U(size) : h) * lineGap;
+        return (lines - 1) * step + h;
+    }
+
+    private List<(KeyAction Action, KeyChord Key)> ClashRows(KeyAction? focus)
+    {
+        var rows = new List<(KeyAction Action, KeyChord Key)>();
+        if (focus is { } one && TextOf(one).Shared.Count > 0)
+        {
+            foreach (var column in (ReadOnlySpan<KeyDevice>)[KeyDevice.Keyboard, KeyDevice.Controller])
+            {
+                if (TextOf(one).SharedOn(column) is not { Count: > 0 } s) continue;
+                var k = one.On(column);
+                rows.Add((one, k));
+                foreach (var x in s) rows.Add((x, KeysModel.KeyOf(x, k)));
+            }
+        }
+        else
+            foreach (var (k, list) in _clashes)
+                foreach (var x in list)
+                    rows.Add((x, KeysModel.KeyOf(x, k)));
+        return rows;
+    }
+
+    // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts, reset confirmation
+    // or foot buttons out of the space they already occupy.
+    private static int HelpLines(SystemDraw d, float width, float y, float bottomRoom, float reserve, string? rawId, float rawH,
+        string? how, int clashRows, string? confirmGroup)
+    {
+        if (width <= 0) return 0;
+        var afterY = y;
+        var howGap = 0f;
+        var howShown = 0;
+        if (how is not null)
+        {
+            var howMax = Math.Min(2, d.LinesIn(bottomRoom - reserve - afterY, GameTextStyle.UiSecondary, 19, 1.3f));
+            howShown = Math.Min(howMax, d.Wrap(how, GameTextStyle.UiSecondary, 19, width).Length);
+            howGap = ParagraphHeight(d, howShown, GameTextStyle.UiSecondary, 19, 1.3f) + d.U(8);
+            afterY += howGap;
+        }
+        var sectionGap = d.U(SystemDraw.InfoSectionGap);
+        afterY += sectionGap;
+        var rawSection = rawId is not null ? rawH + d.U(8) : 0f;
+        var rawFitsWithoutHelp = rawId is not null && afterY + rawH <= bottomRoom;
+        if (rawId is not null) afterY += rawSection;
+
+        var dividerH = d.U(16 + 10) + d.Line(GameTextStyle.UiCaption, 16);
+        var clashRowH = d.U(42);
+        var conflictsNeeded = 0f;
+        if (afterY + dividerH + clashRowH <= bottomRoom)
+        {
+            if (clashRows == 0)
+            {
+                conflictsNeeded = dividerH + clashRowH;
+            }
+            else
+            {
+                var cy = afterY + dividerH;
+                var visible = 0;
+                while (visible < clashRows && cy + clashRowH <= bottomRoom)
+                {
+                    cy += clashRowH;
+                    visible++;
+                }
+                conflictsNeeded = dividerH + Math.Max(1, visible) * clashRowH;
+            }
+        }
+        var floor = bottomRoom;
+        if (confirmGroup is { } asked)
+        {
+            var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
+            var askLines = d.Wrap(KilnText.T("keyspage.reset_group_ask", ("owner", asked)), GameTextStyle.UiBody, 22, width).Length;
+            floor = Math.Min(floor, bottomRoom - askLines * th * 1.3f);
+        }
+        var maxAfterHelp = floor - howGap - sectionGap - rawSection - conflictsNeeded;
+        if (rawFitsWithoutHelp) maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - howGap - sectionGap - rawH);
+        if (howShown > 0)
+            maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - reserve - ParagraphHeight(d, howShown, GameTextStyle.UiSecondary, 19, 1.3f));
+        var avail = maxAfterHelp - y - d.U(HelpGap) - 0.5f;
+        return d.LinesIn(avail, HelpStyle, HelpSize, HelpLineGap);
+    }
+
     private void InfoBody(SystemDraw d, PageRect r)
     {
         float x0 = r.X + d.U(35), x1 = r.Right - d.U(35);
+        var width = x1 - x0;
         var a = Find(_selected);
         var listening = Capture.Armed ? Find(Capture.Id) : null;
         string heading, text;
@@ -896,28 +1013,38 @@ internal sealed class PageKeys : IKilnPage
         var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
-        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
+        y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
             lineGap: 1.36f) + d.U(12);
+        var how = listening is null && a is { Emf: null } ? KeysModel.PadHowTo(a.Pad) : null;
+        var rows = ClashRows(listening ?? a);
+        // optional binding help (kiln#297): wraps into remaining room above guidance, raw ID, conflicts and buttons, ellipsizes
+        // first, and omits itself when there is no room; capture prompts take precedence
+        if (listening is null && a is { Help: { } help })
+        {
+            var helpLines = HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count, _confirmGroup);
+            if (helpLines > 0)
+                y += d.Paragraph(x0, y, width, help, HelpStyle, HelpSize, UiToken.Ink, maxLines: helpLines, lineGap: HelpLineGap) + d.U(HelpGap);
+        }
         // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
         // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown
-        if (listening is null && a is { Emf: null } && KeysModel.PadHowTo(a.Pad) is { } how)
-            y += d.Paragraph(x0, y, x1 - x0, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) +
+        if (how is not null)
+            y += d.Paragraph(x0, y, width, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) +
                  d.U(8);
         // each column keeps its own key, but a one-key action (the chat log's: kiln.ui's chat router takes one key) gives up
         // the other column's when this one is bound: said before it happens
         var other = Capture.Device == KeyDevice.Keyboard ? KeyDevice.Controller : KeyDevice.Keyboard;
         if (listening is { OneKey: true } && !listening.On(other).IsNone)
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("keyspage.info.one_key", ("key", TextOf(listening).Face(other))), GameTextStyle.UiSecondary, 19,
+            y += d.Paragraph(x0, y, width, KilnText.T("keyspage.info.one_key", ("key", TextOf(listening).Face(other))), GameTextStyle.UiSecondary, 19,
                 UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         if (listening is not null && Capture.Refusal is { } why)
         {
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn,
+            y += d.Paragraph(x0, y, width, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn,
                 maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
         // an EMF key that cannot be changed now says why (no world of this player's, a guest), or why the last change was refused
         if ((listening ?? a)?.Emf is { } em && (em.Locked ?? em.Error ??
             (em.Definition?.RequiresRestart == true ? KilnText.T("settingspage.applies_next") : null)) is { } emWhy)
-            y += d.Paragraph(x0, y, x1 - x0, emWhy, GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
+            y += d.Paragraph(x0, y, width, emWhy, GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         y += d.U(SystemDraw.InfoSectionGap);
         if (rawId is not null)
         {
@@ -931,23 +1058,6 @@ internal sealed class PageKeys : IKilnPage
             return;
         }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
-        // the clashes of the action shown (each of its columns' keys with the actions on it), else every clash (both affected
-        // actions of each), each action with its key on that column
-        var rows = new List<(KeyAction Action, KeyChord Key)>();
-        if ((listening ?? a) is { } one && TextOf(one).Shared.Count > 0)
-        {
-            foreach (var column in (ReadOnlySpan<KeyDevice>)[KeyDevice.Keyboard, KeyDevice.Controller])
-            {
-                if (TextOf(one).SharedOn(column) is not { Count: > 0 } s) continue;
-                var k = one.On(column);
-                rows.Add((one, k));
-                foreach (var x in s) rows.Add((x, KeysModel.KeyOf(x, k)));
-            }
-        }
-        else
-            foreach (var (k, list) in _clashes)
-                foreach (var x in list)
-                    rows.Add((x, KeysModel.KeyOf(x, k)));
         if (rows.Count == 0)
         {
             var none = KilnText.T("keyspage.no_clash");

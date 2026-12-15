@@ -1121,6 +1121,90 @@ public sealed class UiBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_key_binding_block_reads_optional_plain_and_localized_help_in_C_sharp_and_JSON()
+    {
+        var csPlain = new KeyBindingBlock
+        {
+            Key = "F8", Description = "Highlight nearby",
+            Help = "Double-tap during gameplay to reveal nearby objects for 14 seconds.",
+            Does = new UiAction { Toast = "ping" },
+        };
+        Assert.Equal("Double-tap during gameplay to reveal nearby objects for 14 seconds.", csPlain.Help!.For("en-us"));
+
+        var csLocal = new KeyBindingBlock
+        {
+            Key = "F8", Description = "Highlight nearby",
+            Help = UiText.Of(("en", "Double-tap to highlight."), ("de", "Doppelt tippen zum Hervorheben.")),
+            Does = new UiAction { Toast = "ping" },
+        };
+        Assert.Equal("Doppelt tippen zum Hervorheben.", csLocal.Help!.For("de-de"));
+        Assert.Equal("Double-tap to highlight.", csLocal.Help.For("fr-fr"));
+
+        var jsonPlain = Json<KeyBindingBlock>("""
+            { "key": "F8", "description": "Highlight nearby",
+              "help": "Double-tap during gameplay to reveal nearby objects for 14 seconds.",
+              "does": { "toast": "ping" } }
+            """);
+        Assert.Equal("Double-tap during gameplay to reveal nearby objects for 14 seconds.", jsonPlain.Help!.For("en-us"));
+
+        var jsonLocal = Json<KeyBindingBlock>("""
+            { "key": "F8", "description": { "en": "Highlight nearby", "de": "In der Naehe hervorheben" },
+              "help": { "en": "Double-tap to highlight.", "de": "Doppelt tippen zum Hervorheben." },
+              "does": { "toast": "ping" } }
+            """);
+        Assert.Equal("Doppelt tippen zum Hervorheben.", jsonLocal.Help!.For("de-de"));
+        Assert.Equal("Double-tap to highlight.", jsonLocal.Help.For("es-es"));
+
+        var jsonNone = Json<KeyBindingBlock>("""{ "key": "F8", "does": { "toast": "ping" } }""");
+        Assert.Null(jsonNone.Help);
+
+        Assert.ThrowsAny<JsonException>(() => Json<KeyBindingBlock>("""{ "key": "F8", "help": 42, "does": { "toast": "ping" } }"""));
+        Assert.ThrowsAny<JsonException>(() => Json<KeyBindingBlock>("""{ "key": "F8", "help": {}, "does": { "toast": "ping" } }"""));
+    }
+
+    [Fact]
+    public void KilnUiBackend_BindKey_passes_block_help_through_for_C_sharp_and_JSON_blocks()
+    {
+        var backend = new KilnUiBackend();
+        var suffix = Guid.NewGuid().ToString("N");
+        var csBlock = new KeyBindingBlock
+        {
+            Key = "F8", Description = "Highlight nearby",
+            Help = UiText.Of(("en", "Double-tap to highlight."), ("de", "Doppelt tippen.")),
+            Does = new UiAction { Toast = "ping" },
+        };
+        var jsonBlock = Json<KeyBindingBlock>("""
+            { "key": "F9", "description": "Scan area",
+              "help": { "en": "Hold to scan.", "pt": "Segure para escanear." },
+              "does": { "toast": "scan" } }
+            """);
+        var plainBlock = new KeyBindingBlock { Key = "F10", Description = "No help", Does = new UiAction { Toast = "none" } };
+
+        var csPlan = new KeyPlan(Mod, "cs", $"{Mod}:cs-{suffix}", csBlock, KeyChord.Parse("F8"), new ToastPlan("ping"));
+        var jsonPlan = new KeyPlan(Mod, "json", $"{Mod}:json-{suffix}", jsonBlock, KeyChord.Parse("F9"), new ToastPlan("scan"));
+        var plainPlan = new KeyPlan(Mod, "plain", $"{Mod}:plain-{suffix}", plainBlock, KeyChord.Parse("F10"), new ToastPlan("none"));
+
+        using var csHandle = backend.BindKey(csPlan, "Test Mod", () => { });
+        using var jsonHandle = backend.BindKey(jsonPlan, "Test Mod", () => { });
+        using var plainHandle = backend.BindKey(plainPlan, "Test Mod", () => { });
+
+        var csBinding = KeyBindings.Find(csPlan.Id);
+        Assert.NotNull(csBinding);
+        Assert.Equal("Highlight nearby", csBinding!.Description);
+        Assert.Equal("Double-tap to highlight.", csBinding.Help!.For("en-us"));
+        Assert.Equal("Doppelt tippen.", csBinding.Help.For("de-de"));
+
+        var jsonBinding = KeyBindings.Find(jsonPlan.Id);
+        Assert.NotNull(jsonBinding);
+        Assert.Equal("Hold to scan.", jsonBinding!.Help!.For("en-us"));
+        Assert.Equal("Segure para escanear.", jsonBinding.Help.For("pt-br"));
+
+        var plainBinding = KeyBindings.Find(plainPlan.Id);
+        Assert.NotNull(plainBinding);
+        Assert.Null(plainBinding!.Help);
+    }
+
+    [Fact]
     public void A_key_that_toggles_a_config_value_writes_it_on_the_tick()
     {
         Define("flip", new KeyBindingBlock { Key = "Ctrl+K", Does = new UiAction { Toggle = "config.clock.show" } });

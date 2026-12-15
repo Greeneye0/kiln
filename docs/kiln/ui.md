@@ -1630,8 +1630,18 @@ The game's chat field keeps Up/Down (no modifiers) while it has typing focus whe
 ([chat-history.md](chat-history.md)): key subscribers do not get those presses then.
 ```csharp
 var b = KeyBindings.Register("mymod.toggle", "F8", () => w.Toggle(), "Toggle my window");
+b.Help = UiText.Of(("en", "Double-tap during gameplay to reveal nearby objects for 14 seconds."),
+                   ("de", "Im Spiel doppelt tippen, um Objekte 14 Sekunden lang anzuzeigen."));
 b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapturing = true;
 ```
+- **Inspector help (`KeyBinding.Help`)**: optional `UiText?` shown in the Keys page's Binding Inspector while the binding is
+  selected (works for both `KeyBindings.Register` and `KeyBindings.RegisterWindowKey` without changing their signatures).
+  The binding's `Description` remains the short list label and inspector heading. A plain string converts implicitly to
+  `UiText`; per-language `UiText.Of(...)` follows the game's current text language with the standard `UiText` fallback
+  order. Set `b.Help` again from any thread when settings change, or clear it with `null` / blank text to keep the
+  existing inspector layout unchanged. Help wraps into the remaining space above device guidance, raw ID, conflicts and
+  foot buttons, ellipsizes first when space is tight, omits itself when no room remains, and yields to keyboard and
+  controller capture prompts.
 - Keys are written like `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Insert`, `Numpad5`, `Backquote`, `None`.
 - **Every key has a name** (0.2.0-dev.28): what the Keys page shows and keybinds.json stores always reads back at the next
   start. Besides the names above: `PrintScreen`, `LeftWin`, `ContextMenu`, `LeftShift` … `RightAlt`, the media and browser

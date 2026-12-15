@@ -50,6 +50,12 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// <summary>One key for both columns (<see cref="KeyBindings.OneKey"/>): a key in one column replaces the other's.</summary>
     public bool OneKey { get; init; }
 
+    /// <summary>Optional help text for the inspector, resolved in the game's current text language; null when absent or blank.</summary>
+    public string? Help { get; init; }
+
+    /// <summary>The <see cref="KeyBinding"/> instance this action came from (0 for menu, EMF, or plain test rows), without retaining the binding.</summary>
+    internal long BindingToken { get; init; }
+
     /// <summary>A key differs from its default.</summary>
     public bool Changed => Emf is { } e ? e.Changed : Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
 
@@ -73,14 +79,32 @@ internal sealed record KeyGroup(string Name, IReadOnlyList<KeyAction> Actions)
 /// <summary>The Keys page's model.</summary>
 internal static partial class KeysModel
 {
+    /// <summary>Resolves optional binding help in <paramref name="language"/> (default: <see cref="GameLanguage.Current"/>);
+    /// null when absent, empty or whitespace-only.</summary>
+    internal static string? HelpOf(UiText? help, string? language = null)
+    {
+        if (help is null) return null;
+        var text = help.For(language ?? GameLanguage.Current);
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+
     /// <summary>The page's groups: Kiln's first with the menu's key on top, then the other owners by name; each owner's actions
     /// in the order they were registered.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<KeyBinding> bindings, KeyChord menuKey, string kiln, string menuName,
-        IEnumerable<EmfKeyRow>? emf = null)
+        IEnumerable<EmfKeyRow>? emf = null, string? language = null)
     {
         var all = bindings.ToArray();
-        return WithWindows(Build(all.Select(b => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled)), menuKey, kiln, menuName, emf), all);
+        var lang = language ?? GameLanguage.Current;
+        var helps = new string?[all.Length];
+        for (var i = 0; i < all.Length; i++) helps[i] = HelpOf(all[i].Help, lang);
+        return Build(all, helps, menuKey, kiln, menuName, emf);
     }
+
+    /// <summary>The page's groups from bindings paired with their already-resolved help texts (one snapshot per binding).</summary>
+    internal static IReadOnlyList<KeyGroup> Build(IReadOnlyList<KeyBinding> bindings, IReadOnlyList<string?> helps, KeyChord menuKey,
+        string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
+        BuildCore(bindings.Select((b, i) => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled,
+            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, helps[i], b.Token)), menuKey, kiln, menuName, emf);
 
     /// <summary>Build the same groups from plain rows for the tests: each row's one key on its device (the other column
     /// Unbound).</summary>
@@ -90,6 +114,12 @@ internal static partial class KeysModel
 
     /// <summary>Build the groups from plain rows with both columns' keys.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled)> rows,
+        KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
+        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, (string?)null, 0L)),
+            menuKey, kiln, menuName, emf);
+
+    private static IReadOnlyList<KeyGroup> BuildCore(
+        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, string? Help, long Token)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
@@ -104,10 +134,12 @@ internal static partial class KeysModel
                 groups.Add((group, []));
                 at = groups.Count - 1;
             }
-            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Keys.Keyboard, r.Default, false, r.Enabled)
+            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Keys.Keyboard, r.Default, false, r.Enabled, r.Window)
             {
                 Pad = r.Keys.Pad,
                 OneKey = KeyBindings.OneKey(r.Id),
+                Help = r.Help,
+                BindingToken = r.Token,
             });
         }
         // A mod can register any binding id, including an EMF row's preferred one. Give each cell a distinct identity.

@@ -5407,6 +5407,10 @@
           "$ref": "#/$defs/uiText",
           "description": "What the Keys tab says. Default: the block's name."
         },
+        "help": {
+          "$ref": "#/$defs/uiText",
+          "description": "Optional help text shown in the Keys page's Binding Inspector while this binding is selected."
+        },
         "category": {
           "type": "string",
           "minLength": 1,

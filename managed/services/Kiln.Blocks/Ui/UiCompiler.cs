@@ -948,7 +948,9 @@ internal static class UiCompile
         var does = Action(ctx, low, name, k.Does, "does");
         var id = $"{mod}:{k.Was ?? name}";
         var plan = new KeyPlan(mod, name, id, k, chord, does);
-        low.Json["keyBinding"] = new JsonObject { ["id"] = id, ["key"] = k.Key.Trim(), ["does"] = does.Describe(), ["onGameScreens"] = k.OnGameScreens, ["whileCapturing"] = k.WhileCapturing };
+        var keyJson = new JsonObject { ["id"] = id, ["key"] = k.Key.Trim(), ["does"] = does.Describe(), ["onGameScreens"] = k.OnGameScreens, ["whileCapturing"] = k.WhileCapturing };
+        if (k.Help != null && !string.IsNullOrWhiteSpace(k.Help.For("en"))) keyJson["help"] = k.Help.For("en");
+        low.Json["keyBinding"] = keyJson;
         low.AfterCommit(() => UiRuntime.Register(plan));
         return new BlockHandle<KeyBindingBlock>(mod, name, BlockIds.Derive(mod, "keybinding", k.Was ?? name), id, k);
     }
