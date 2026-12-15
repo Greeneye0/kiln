@@ -628,7 +628,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/ContentCapabilities.cs:28-30",
-        "managed/services/Kiln.Content/Content.cs:65"
+        "managed/services/Kiln.Content/Content.cs:67"
       ],
       "confidence": "checked",
       "note": "session row: the registries are loaded and the data packs applied (a status read)"
@@ -828,7 +828,7 @@
           "layouts": [
             "keen::ItemInfo.perkReferences"
           ],
-          "at": "managed/services/Kiln.Content/Content.cs:843-858"
+          "at": "managed/services/Kiln.Content/Content.cs:953-968"
         }
       ],
       "api": [
@@ -838,7 +838,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/ContentCapabilities.cs:20-21",
-        "managed/services/Kiln.Content/Content.cs:836-858"
+        "managed/services/Kiln.Content/Content.cs:946-968"
       ],
       "confidence": "checked"
     },

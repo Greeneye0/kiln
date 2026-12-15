@@ -619,8 +619,8 @@
       },
       "evidence": [
         "native/services/build/build.cpp:637-642",
-        "native/services/build/props.cpp:328-339",
-        "native/services/build/props.cpp:100"
+        "native/services/build/props.cpp:467-478",
+        "native/services/build/props.cpp:103"
       ],
       "confidence": "checked",
       "note": "ItemFind + reads at the item offsets (g38_items::ItemRegistry singleton by name); the template it yields feeds kiln.build's prop spawn (class 4 on kiln.build)"
@@ -767,7 +767,7 @@
             "keen::WorldTransform.scale",
             "keen::ecs::ScaleComponent.uniformScale"
           ],
-          "at": "native/services/build/props.cpp:411-449"
+          "at": "native/services/build/props.cpp:550-588"
         }
       ],
       "api": [
@@ -776,7 +776,7 @@
       ],
       "evidence": [
         "native/services/build/prop_scale.h:96-127",
-        "native/services/build/props.cpp:287-320",
+        "native/services/build/props.cpp:426-459",
         "docs/re/build.md:762-817"
       ],
       "confidence": "checked",
@@ -1144,9 +1144,9 @@
           ],
           "literals": [
             "native/services/build/props.cpp:40 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
-            "native/services/build/props.cpp:55 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
+            "native/services/build/props.cpp:58 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
           ],
-          "at": "native/services/build/props.cpp:416"
+          "at": "native/services/build/props.cpp:555"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -1179,7 +1179,7 @@
       "evidence": [
         "native/services/build/build.cpp:544-573",
         "native/services/build/build.cpp:685-706",
-        "native/services/build/props.cpp:343-454",
+        "native/services/build/props.cpp:482-593",
         "native/core/abi/services/kiln_build.h:48"
       ],
       "confidence": "checked",
@@ -1284,13 +1284,13 @@
         "KilnBuildApi.prop_geometry"
       ],
       "evidence": [
-        "native/services/build/props.cpp:720",
-        "native/services/build/props.cpp:769",
-        "native/services/build/props.cpp:565",
-        "native/services/build/props.cpp:587",
-        "native/services/build/props.cpp:820",
-        "native/services/build/props.cpp:921",
-        "native/services/build/props.cpp:1043",
+        "native/services/build/props.cpp:863",
+        "native/services/build/props.cpp:912",
+        "native/services/build/props.cpp:708",
+        "native/services/build/props.cpp:730",
+        "native/services/build/props.cpp:963",
+        "native/services/build/props.cpp:1064",
+        "native/services/build/props.cpp:1188",
         "native/services/build/prop_bounds_core.h:65",
         "native/services/build/prop_bounds_core.h:156"
       ],
@@ -1318,10 +1318,10 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:641",
-        "native/services/build/props.cpp:953",
-        "native/services/build/props.cpp:876",
-        "native/services/build/props.cpp:1020",
+        "native/services/build/props.cpp:784",
+        "native/services/build/props.cpp:1096",
+        "native/services/build/props.cpp:1019",
+        "native/services/build/props.cpp:1165",
         "native/services/build/prop_bounds_core.h:211"
       ],
       "confidence": "checked",
@@ -1352,11 +1352,11 @@
         "KilnBuildApi.prop_collider_bounds"
       ],
       "evidence": [
-        "native/services/build/props.cpp:580",
-        "native/services/build/props.cpp:798",
-        "native/services/build/props.cpp:820",
-        "native/services/build/props.cpp:921",
-        "native/services/build/props.cpp:1060",
+        "native/services/build/props.cpp:723",
+        "native/services/build/props.cpp:941",
+        "native/services/build/props.cpp:963",
+        "native/services/build/props.cpp:1064",
+        "native/services/build/props.cpp:1205",
         "native/services/build/prop_colliders.h:29",
         "native/services/build/prop_colliders.h:82",
         "native/services/build/prop_colliders.h:114"
@@ -1385,10 +1385,10 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:968",
-        "native/services/build/props.cpp:1018",
-        "native/services/build/props.cpp:1028",
-        "native/services/build/props.cpp:1066"
+        "native/services/build/props.cpp:1111",
+        "native/services/build/props.cpp:1163",
+        "native/services/build/props.cpp:1173",
+        "native/services/build/props.cpp:1211"
       ],
       "confidence": "checked",
       "note": "Compares the authored collider bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. A complete result requires known extents, an intact scan and resident query cells in one running session."

@@ -24,12 +24,12 @@
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2189"
+          "at": "native/services/skills/skills.cpp:2192"
         },
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2206"
+          "at": "native/services/skills/skills.cpp:2209"
         },
         {
           "symbol": "skills/IsUnlocked",
@@ -91,9 +91,9 @@
           ],
           "literals": [
             "native/services/skills/skills.cpp:120 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
-            "native/services/skills/skills.cpp:1192 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
+            "native/services/skills/skills.cpp:1195 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
           ],
-          "at": "native/services/skills/skills.cpp:1016-1054"
+          "at": "native/services/skills/skills.cpp:1019-1057"
         },
         {
           "what": "game_request: a player's PlayerInput unlockSkillAction written (skillId, unlearn, reset, version+1); lab ops poke UnlockedSkillNodes, PerkContainerNew, SlotSelection; every size and offset from the build's reflection (kiln.types, native/services/skills/game_request.h), the handler's skillId read (skills/input.unlock) must agree",
@@ -128,7 +128,7 @@
             "keen::InventorySlotId.slotIndex",
             "keen::ecs::PlayerState@size"
           ],
-          "at": "native/services/skills/skills.cpp:1794-1961"
+          "at": "native/services/skills/skills.cpp:1797-1964"
         },
         {
           "what": "after the screen hook, shadow-node records written only when their map and three byte captures resolve (record_layout.h); missing writer-only bytes leave shadow hooks and the read-only view unchanged",
@@ -159,7 +159,7 @@
         "GameTree.SetShadowLevels"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2166-2211",
+        "native/services/skills/skills.cpp:2169-2214",
         "native/services/skills/shadow.cpp:921-1003"
       ],
       "confidence": "checked",
@@ -444,9 +444,9 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1144 LoginCheck verdict at out[0] and out[8]"
+            "native/services/skills/skills.cpp:1147 LoginCheck verdict at out[0] and out[8]"
           ],
-          "at": "native/services/skills/skills.cpp:1139-1178"
+          "at": "native/services/skills/skills.cpp:1142-1181"
         }
       ],
       "api": [
@@ -454,9 +454,9 @@
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2182-2186",
-        "native/services/skills/skills.cpp:1569-1616",
-        "native/services/skills/skills.cpp:1139-1178"
+        "native/services/skills/skills.cpp:2185-2189",
+        "native/services/skills/skills.cpp:1572-1619",
+        "native/services/skills/skills.cpp:1142-1181"
       ],
       "confidence": "guess",
       "note": "mostly diagnostics: simulate() runs NodeSet/Reachable/PointsSpent on Kiln's own static scratch copies (reads). Class 3 because log_failed_check calls UiRebuild on the joining player's own PlayerSkillsUi; whether UiRebuild changes anything the game would not rebuild itself is not traced."
@@ -478,7 +478,7 @@
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2206"
+          "at": "native/services/skills/skills.cpp:2209"
         }
       ],
       "writes": [
@@ -496,7 +496,7 @@
           "literals": [
             "native/services/skills/skills.cpp:120 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20"
           ],
-          "at": "native/services/skills/skills.cpp:1016-1054"
+          "at": "native/services/skills/skills.cpp:1019-1057"
         },
         {
           "what": "the join check's result forged as 'not ready yet' while Kiln.Rules has not given the player's paid record",
@@ -504,18 +504,18 @@
             "skills/LoginCheck"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1192 out[0]=1, out+4=0, out[8]=0"
+            "native/services/skills/skills.cpp:1195 out[0]=1, out+4=0, out[8]=0"
           ],
-          "at": "native/services/skills/skills.cpp:1183-1198"
+          "at": "native/services/skills/skills.cpp:1186-1201"
         }
       ],
       "api": [
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2204-2219",
-        "native/services/skills/skills.cpp:1016-1054",
-        "native/services/skills/skills.cpp:1183-1243"
+        "native/services/skills/skills.cpp:2207-2222",
+        "native/services/skills/skills.cpp:1019-1057",
+        "native/services/skills/skills.cpp:1186-1246"
       ],
       "confidence": "checked"
     },
@@ -667,7 +667,7 @@
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2189"
+          "at": "native/services/skills/skills.cpp:2192"
         }
       ],
       "writes": [
@@ -686,7 +686,7 @@
             "native/services/skills/tree.cpp:1268 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
             "native/services/skills/skills.cpp:789 asset type hash 0xe4b6994f"
           ],
-          "at": "native/services/skills/skills.cpp:961-999"
+          "at": "native/services/skills/skills.cpp:964-1002"
         }
       ],
       "api": [
@@ -694,8 +694,8 @@
         "GameTree.DefineJson"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2188-2202",
-        "native/services/skills/skills.cpp:961-999",
+        "native/services/skills/skills.cpp:2191-2205",
+        "native/services/skills/skills.cpp:964-1002",
         "native/services/skills/tree.cpp:1-16"
       ],
       "confidence": "checked",
@@ -717,7 +717,7 @@
         {
           "symbol": "skills/ClassHints",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:622"
+          "at": "native/services/skills/look.cpp:640"
         }
       ],
       "writes": [
@@ -738,7 +738,7 @@
             "skills/hint.direction",
             "skills/hint.distance"
           ],
-          "at": "native/services/skills/look.cpp:332"
+          "at": "native/services/skills/look.cpp:343"
         }
       ],
       "api": [
@@ -746,8 +746,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:1-5",
-        "native/services/skills/look.cpp:278-336",
-        "native/services/skills/look_logic.h:528-592",
+        "native/services/skills/look.cpp:289-347",
+        "native/services/skills/look_logic.h:533-597",
         "native/services/skills/skills.cpp:395-439"
       ],
       "confidence": "checked",
@@ -769,12 +769,12 @@
         {
           "symbol": "skills/TreePageDrawNodeVisual",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:633"
+          "at": "native/services/skills/look.cpp:651"
         },
         {
           "symbol": "skills/TreePageDrawTooltip",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:634"
+          "at": "native/services/skills/look.cpp:652"
         }
       ],
       "writes": [
@@ -801,7 +801,7 @@
             "skills/page.entry_record",
             "skills/page.rec_class"
           ],
-          "at": "native/services/skills/look.cpp:448"
+          "at": "native/services/skills/look.cpp:463"
         }
       ],
       "api": [
@@ -810,7 +810,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:1-5",
-        "native/services/skills/look.cpp:389-476",
+        "native/services/skills/look.cpp:404-491",
         "native/services/skills/look_logic.h:150-176",
         "native/services/skills/skills.cpp:446-477"
       ],
@@ -833,7 +833,7 @@
         {
           "symbol": "skills/TreePageLinkStyle",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:599"
+          "at": "native/services/skills/look.cpp:617"
         }
       ],
       "writes": [
@@ -858,7 +858,7 @@
             "skills/ui.link_core",
             "skills/ui.link_glow"
           ],
-          "at": "native/services/skills/look_logic.h:248"
+          "at": "native/services/skills/look_logic.h:253"
         }
       ],
       "api": [
@@ -868,8 +868,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:57-79",
-        "native/services/skills/look.cpp:365-377",
-        "native/services/skills/look_logic.h:225-250",
+        "native/services/skills/look.cpp:380-392",
+        "native/services/skills/look_logic.h:230-255",
         "native/services/skills/skills.cpp:446-483"
       ],
       "confidence": "checked",
@@ -892,7 +892,7 @@
         {
           "symbol": "skills/TreePageDescriptionTag",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:575"
+          "at": "native/services/skills/look.cpp:591"
         }
       ],
       "writes": [
@@ -911,7 +911,7 @@
             "skills/ui.rec_low",
             "skills/ui.rec_unlocked"
           ],
-          "at": "native/services/skills/tooltip_values.h:129"
+          "at": "native/services/skills/tooltip_values.h:146"
         }
       ],
       "api": [
@@ -922,8 +922,8 @@
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:15-38",
         "native/services/skills/skills.cpp:708-712",
-        "native/services/skills/tooltip_values.h:106-130",
-        "native/services/skills/look.cpp:349-355"
+        "native/services/skills/tooltip_values.h:117-141",
+        "native/services/skills/look.cpp:361-367"
       ],
       "confidence": "checked",
       "note": "The client lookup is optional. Level one is the locked preview and fixed per-level line. Static checks and a simulated lookup cover the level choice. A client hover remains unobserved."
