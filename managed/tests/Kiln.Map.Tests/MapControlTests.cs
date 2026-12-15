@@ -49,6 +49,20 @@ public sealed class MapControlTests : MapTestBase
         return r;
     }
 
+    // GitHub kiln#294: the equipment panel follows the selected tab, and knows when no tab is read
+    [Fact]
+    public void TheCharacterTabQuestionIsNullWithoutATab()
+    {
+        static MapState S(MapMenuTab tab, bool closing = false) =>
+            new(false, MapScreenKind.None, tab, MapScreen.None) { Closing = closing };
+        Assert.Null(S(MapMenuTab.None).OnCharacterTab);
+        Assert.True(S(MapMenuTab.Character).OnCharacterTab);
+        Assert.False(S(MapMenuTab.Character, closing: true).OnCharacterTab);
+        Assert.False(S(MapMenuTab.Skills).OnCharacterTab);
+        Assert.False(S(MapMenuTab.Inventory).OnCharacterTab);
+        Assert.False(S(MapMenuTab.Other).OnCharacterTab);
+    }
+
     [Fact]
     public unsafe void TheV2MirrorsMatchTheHeader()
     {

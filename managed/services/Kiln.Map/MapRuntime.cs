@@ -308,6 +308,6 @@ internal static class MapStartup
     {
         MapCaps.Rows.Ensure();
         MapRuntime.EnsureStarted();
-        EquipmentPanel.CharacterTab = static () => Map.State is { Tab: MapMenuTab.Character, Closing: false };
+        EquipmentPanel.CharacterTab = static () => Map.State.OnCharacterTab;
     }
 }

@@ -149,6 +149,10 @@ public sealed record MapState(bool IsOpen, MapScreenKind Screen, MapMenuTab Tab,
     /// <summary>The map's menu is closing (Escape, its key, or <see cref="Map.Close()"/>) and fades out.</summary>
     public bool Closing { get; init; }
 
+    // The equipment panel's question (EquipmentPanel.CharacterTab): the tabbed menu's selected tab is Character and the menu
+    // is not fading out; null when no tab is read.
+    internal bool? OnCharacterTab => Tab == MapMenuTab.None ? null : Tab == MapMenuTab.Character && !Closing;
+
     /// <summary>The world position at the middle of the map (height 0), or null while it does not show.</summary>
     public WorldPosition? Center { get; init; }
 

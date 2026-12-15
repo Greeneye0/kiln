@@ -5,8 +5,9 @@ namespace Kiln;
 
 internal static class EquipmentPanel
 {
-    // Kiln.Map owns the tab reader and already references Kiln.Ui.
-    internal static Func<bool>? CharacterTab;
+    // Kiln.Map owns the tab reader and already references Kiln.Ui: whether the tabbed menu's selected tab is Character, null
+    // while it cannot say (no tabbed menu read, or no reader).
+    internal static Func<bool?>? CharacterTab;
     private static volatile bool _open, _focused;
     private static bool _stick;
     private static int _focusFrames;
@@ -15,9 +16,17 @@ internal static class EquipmentPanel
 
     internal static uint Demand => _open && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } ? 1u : 0u;
     internal static uint Capture => _focused ? Demand : 0;
-    internal static bool Shows(GameScreen screen, bool characterTab) =>
-        screen.State == GameUiState.Play && !screen.PopupOpen && screen.Crafting == null &&
-        (screen.Hud == HudScreen.Character || (screen.Hud == HudScreen.InGameMenu && characterTab));
+
+    // The screens the tabbed menu reports: the game keeps the one its key opened (N: Character, B: Backpack) while the player
+    // changes tabs, so the screen alone does not say which tab shows (GitHub kiln#294).
+    internal static bool TabbedMenu(HudScreen hud) =>
+        hud is HudScreen.InGameMenu or HudScreen.Map or HudScreen.Journal or HudScreen.Character or HudScreen.PlayerCrafting
+            or HudScreen.Backpack or HudScreen.SkillTree;
+
+    // The selected tab decides whichever key opened the menu; only when it is not known does the opening screen stand in.
+    internal static bool Shows(GameScreen screen, bool? characterTab) =>
+        screen.State == GameUiState.Play && !screen.PopupOpen && screen.Crafting == null && TabbedMenu(screen.Hud) &&
+        (characterTab ?? screen.Hud == HudScreen.Character);
 
     internal static void Install()
     {
@@ -35,8 +44,8 @@ internal static class EquipmentPanel
 
     private static void Tick(GameScreen screen)
     {
-        var open = Shows(screen, screen.Hud == HudScreen.InGameMenu && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } &&
-            CharacterTab?.Invoke() == true);
+        var open = Shows(screen, TabbedMenu(screen.Hud) && PlayerStorageMirror.Sheet is { Slots.Length: > 0 }
+            ? CharacterTab?.Invoke() : null);
         if (open == _open) return;
         _open = open;
         Refresh();

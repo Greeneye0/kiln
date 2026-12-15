@@ -10,13 +10,38 @@ public sealed class EquipmentPanelTests
     public void OnlyTheActualCharacterScreenOrTabTakesInput()
     {
         var screen = GameScreen.None with { State = GameUiState.Play, Hud = HudScreen.Character };
-        Assert.True(EquipmentPanel.Shows(screen, false));
+        Assert.True(EquipmentPanel.Shows(screen, null));
         Assert.False(EquipmentPanel.Shows(screen with { PopupOpen = true }, true));
         Assert.False(EquipmentPanel.Shows(GameScreen.None, true));
-        Assert.False(EquipmentPanel.Shows(screen with { Hud = HudScreen.Backpack }, true));
+        Assert.False(EquipmentPanel.Shows(screen with { Hud = HudScreen.Backpack }, null));
         screen = screen with { Hud = HudScreen.InGameMenu };
         Assert.False(EquipmentPanel.Shows(screen, false));
+        Assert.False(EquipmentPanel.Shows(screen, null));
         Assert.True(EquipmentPanel.Shows(screen, true));
+    }
+
+    // GitHub kiln#294: the game keeps the screen its key opened while the player changes tabs
+    [Theory]
+    [InlineData(HudScreen.Character)]
+    [InlineData(HudScreen.Backpack)]
+    [InlineData(HudScreen.SkillTree)]
+    [InlineData(HudScreen.Journal)]
+    [InlineData(HudScreen.Map)]
+    [InlineData(HudScreen.InGameMenu)]
+    public void TheSelectedTabDecidesWhicheverKeyOpenedTheMenu(HudScreen opened)
+    {
+        var screen = GameScreen.None with { State = GameUiState.Play, Hud = opened };
+        Assert.True(EquipmentPanel.Shows(screen, true));
+        Assert.False(EquipmentPanel.Shows(screen, false));
+        Assert.False(EquipmentPanel.Shows(screen with { PopupOpen = true }, true));
+    }
+
+    [Fact]
+    public void AScreenOutsideTheTabbedMenuNeverShowsThePanel()
+    {
+        var screen = GameScreen.None with { State = GameUiState.Play };
+        foreach (var hud in new[] { HudScreen.InGame, HudScreen.SystemMenu, HudScreen.StorageChest, HudScreen.NpcDialog, HudScreen.FlameAltar })
+            Assert.False(EquipmentPanel.Shows(screen with { Hud = hud }, true));
     }
 
     [Fact]
