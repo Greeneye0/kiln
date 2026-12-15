@@ -7,6 +7,21 @@ internal sealed partial class ModManager
     // owner. A fallible recovery runs normal activation again with new generations.
     private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next, Rejection[] Retry);
 
+    // From the start of retirement through publication or recovery, the
+    // approved archives own their ids and paths. Some have no live owner
+    // yet and others have already finished unloading.
+    private HashSet<LibraryReplacement>? _pendingLibraryUpdates;
+
+    private string? PendingLibraryUpdate(string id, string? directory)
+    {
+        if (_pendingLibraryUpdates is null) return null;
+        foreach (var plan in _pendingLibraryUpdates)
+            foreach (var candidate in plan.Next)
+                if (candidate.Id == id || SourceComparer.Equals(candidate.Directory, directory))
+                    return $"Unavailable: {candidate} is part of the pending update of {plan.Next[0]}. Wait for it to finish and retry.";
+        return null;
+    }
+
     private string? PrepareLibraryReplacement(LoadedMod root, List<LoadedMod> dependents, List<string> directories,
         IReadOnlyDictionary<string, ModCandidate> snapshots, out LibraryReplacement? plan)
     {
@@ -93,6 +108,8 @@ internal sealed partial class ModManager
         VerifyRole(false);
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods) VerifyRole(true);
         if (retry.Count > 0) next = [.. next, .. retry.Select(r => r.Candidate)];
+        foreach (var candidate in next)
+            if (PendingLibraryUpdate(candidate.Id, candidate.Directory) is { } pending) return pending;
 
         // The live graph may have different versions from disk. Check it as well before the
         // first revocation, then recheck at activation if a deferred drain let the graph change.

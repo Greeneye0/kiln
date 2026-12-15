@@ -478,6 +478,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         error = "";
         affected = [];
         var c = ReadCandidate(directory);
+        if (PendingLibraryUpdate(c.Id, directory) is { } pending)
+        {
+            error = pending;
+            return false;
+        }
         if (c.Manifest is null && ModPackage.IsPackage(directory) && _mods.Any(m => SourceComparer.Equals(m.Directory, directory)))
         { error = c.Error ?? "unreadable package"; ReportPackageFailure(directory, error); return false; }
         if (c.Package is not null && c.Manifest is { } packaged && Discover().Where(Directory.Exists)
@@ -530,6 +535,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// <summary>Resolves <paramref name="candidates"/> against the running mods and loads them in order.</summary>
     private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates, bool joint = false)
     {
+        // Automatic retries and a newly selected hosting role also run
+        // through here. Leave pending replacement rows and owners alone.
+        if (!joint && _pendingLibraryUpdates is { Count: > 0 })
+            candidates = candidates.Where(c => PendingLibraryUpdate(c.Id, c.Directory) is null).ToArray();
         // A profile can legitimately have no enabled candidates. Keep progress,
         // snapshots and registry servicing, without preparing an activation.
         if (candidates.Count == 0 && _libraries is null && !joint)
@@ -1249,6 +1258,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         ChangeNoticeQueue.FlushFinal(reason);
         _afterUnloads.Clear();  // shutdown must never resume a previously queued reload
+        _pendingLibraryUpdates?.Clear();
         EndAbandonedGateReloads();
         for (var i = _mods.Count - 1; i >= 0; i--)
             UnloadOne(_mods[i], ModState.Unloaded, reason);  // also upgrade a waiting disable to a full unload
@@ -1265,6 +1275,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                                       $"{WaitsFor(w.Mod, w.Mod.ModContext.UnloadWaitsFor()) ?? "a call"} after {sw.Elapsed.TotalSeconds:0.0} s");
         _waitingUnloads.Clear();
         _afterUnloads.Clear();
+        _pendingLibraryUpdates?.Clear();
         ChangeNoticeQueue.FlushFinal(reason);  // what the unloads' writes left waiting: no step follows for it either
         UnloadCaches.Clear(_host.Log);
         PublishSnapshot();
@@ -1282,6 +1293,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public ModOperationResult ReloadCore(string id)
     {
         var record = RecordById(id);
+        if (PendingLibraryUpdate(id, record?.Directory) is { } pending) return new(false, pending, []);
         var mod = Find(id);
         // a committed boot mod's boot content stays as committed until the process ends: reloading it needs a restart (before OnUnload)
         if (mod is { Manifest.Boot: not ManifestBoot.None } && BootGeneration.Report(id) is { State: BootModState.Committed })
@@ -1356,7 +1368,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // an unload's (RegistryHost.GateReload; the end comes with the new load, or when the reload is given up)
             GateReload([id, .. cascade], KilnRegistryHostApi.GateReloadBegin);
             begun = true;
-            Unload(id, ModState.Unloaded, "reloading", out _, out _);
+            if (replacement is not null) (_pendingLibraryUpdates ??= []).Add(replacement);
+            try { Unload(id, ModState.Unloaded, "reloading", out _, out _); }
+            catch
+            {
+                if (replacement is not null) _pendingLibraryUpdates!.Remove(replacement);
+                throw;
+            }
             var waiting = new HashSet<string>(cascade.Prepend(id).Where(UnloadWaiting), StringComparer.Ordinal);
             if (waiting.Count > 0)
             {
@@ -1503,6 +1521,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         finally
         {
             _registryReload = false;
+            if (replacement is not null) _pendingLibraryUpdates!.Remove(replacement);
             // the Gate: the reload is over (the new copies' owners exist now, or the load failed and the old values go)
             if (reloading)
             {

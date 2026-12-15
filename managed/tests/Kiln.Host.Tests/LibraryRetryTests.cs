@@ -7,6 +7,135 @@ namespace Kiln.Host.Tests;
 
 public sealed partial class LibraryIntegrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PendingProviderUpdateKeepsTheConsumerThroughSetupAndRecovery(bool rollback)
+    {
+        var market = Sample("Market", true);
+        Sample("Ledger", true);
+        Sample("Shop", true);
+        var last = Sample("LateFailure", true);
+        var travel = Sample("Travel", true);
+        Change(travel, m => m["dependencies"] = new JsonObject { ["market"] = "=2.3.2" });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        Assert.Equal("market", manager.Records.Single(r => r.Key == "travel").BlockedBy);
+        Change(market, m => m["version"] = "2.3.2");
+        if (rollback) Change(last, m => m["version"] = "1.0.1");
+        var attempts = new List<(bool Ok, string Reason)>();
+        host.OnLine = text =>
+        {
+            if (!text.Contains("mod market 2.3.") || !text.Contains(" loaded in ")) return;
+            var ok = manager.TryLoad(travel, out var error);
+            attempts.Add((ok, error));
+        };
+        ModOperationResult result;
+        try { result = manager.ReloadCore("market"); }
+        finally { host.OnLine = null; }
+        Assert.Equal(!rollback, result.Ok);
+        Assert.Equal(rollback ? 2 : 1, attempts.Count);
+        Assert.All(attempts, attempt =>
+        {
+            Assert.False(attempt.Ok);
+            Assert.Contains("travel 1.0.0", attempt.Reason);
+            Assert.Contains("market 2.3.2", attempt.Reason);
+        });
+        Assert.Equal(!rollback, manager.Find("travel") is not null);
+        Assert.Equal(rollback ? "2.3.1" : "2.3.2", manager.Find("market")!.Manifest.Version);
+        Change(travel, m => m.Remove("dependencies"));
+        Assert.True(manager.Reload("travel", out var why), why);
+        Assert.True(manager.Find("travel")!.Library!.Ready);
+    }
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("reload")]
+    [InlineData("other path")]
+    [InlineData("changed id")]
+    [InlineData("shutdown")]
+    [InlineData("no competing load")]
+    public void PendingProviderUpdateKeepsItsWaitingConsumerUntilTheCallbackReturns(string scenario)
+    {
+        var market = Sample("Market", true);
+        Sample("Ledger", true);
+        var travel = Sample("Travel", true);
+        Change(travel, m => m["dependencies"] = new JsonObject
+        {
+            ["market"] = "=2.3.2",
+            ["hello"] = new JsonObject { ["version"] = "*", ["optional"] = true },
+        });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var row = manager.Records.Single(r => r.Key == "travel");
+        Assert.Equal("market", row.BlockedBy);
+        var approved = ModCandidate.Read(travel).Package!.Hash;
+        var events = new List<ModReloadedEvent>();
+        using var listener = Events.On<ModReloadedEvent>(events.Add);
+        Change(market, m => m["version"] = "2.3.2");
+        ModOperationResult? request = null;
+        manager.Find("ledger")!.ModContext.Tick.Pre += (in TickInfo _) => request = manager.ReloadCore("market");
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.True(request?.Ok, request?.Message ?? host.Dump());
+        Assert.Empty(events);
+        Assert.Null(manager.Find("travel"));
+
+        if (scenario == "shutdown")
+        {
+            manager.UnloadAll("shutdown");
+            Assert.Empty(manager.Mods);
+            Assert.Empty(events);
+            return;
+        }
+
+        if (scenario != "no competing load")
+        {
+            // The new file can start independently. It must not occupy the
+            // approved id or replace the recorded blocker during the drain.
+            var competing = scenario == "other path" ? Sample("Travel", true, "other") : travel;
+            Change(competing, m =>
+            {
+                m.Remove("dependencies");
+                m["version"] = "1.0.1";
+                if (scenario != "changed id") return;
+                m["id"] = "new-travel";
+                m.Remove("entryAssembly");
+                m.Remove("libraries");
+            });
+            string reason;
+            var started = scenario == "reload" ? manager.Reload("travel", out reason) : manager.TryLoad(competing, out reason);
+            Assert.False(started, reason);
+            Assert.Contains("Unavailable", reason);
+            Assert.Contains("travel 1.0.0", reason);
+            Assert.Contains("market 2.3.2", reason);
+            Assert.Empty(events);
+            Assert.Null(manager.Find("travel"));
+            Assert.Null(manager.Find("new-travel"));
+            Assert.Equal("market", manager.Records.Single(r => r.Key == "travel").BlockedBy);
+        }
+        // Hello would usually retry its failed dependents. Travel is already
+        // in the Market update, so this load must leave its row intact.
+        Assert.True(manager.TryLoad(InstallHello(), out var error, out var loaded), error);
+        Assert.Equal(["hello"], loaded);
+        var hello = manager.Find("hello");
+        Assert.Null(manager.Find("travel"));
+        Assert.Null(manager.Find("new-travel"));
+        Assert.Equal("market", manager.Records.Single(r => r.Key == "travel").BlockedBy);
+        manager.Pre(Tick(2), []);
+        Assert.True(Assert.Single(events).Ok, host.Dump());
+        Assert.Same(hello, manager.Find("hello"));
+        Assert.Equal(approved, manager.Find("travel")!.PackageHash);
+        Assert.Equal("2.3.2", manager.Find("market")!.Manifest.Version);
+        if (scenario is "load" or "reload")
+        {
+            Assert.True(manager.Reload("travel", out var why), why);
+            Assert.Equal("1.0.1", manager.Find("travel")!.Manifest.Version);
+        }
+    }
+
     [Fact]
     public void UpdatingAProviderCannotStageAWaitingConsumerFromAFolder()
     {
