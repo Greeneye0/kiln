@@ -125,6 +125,27 @@ five seconds, kiln-emf draws no lines itself; its notes (`notify`) stay its own.
 none) kiln-emf draws the lines at fixed places as it did before. The layout EMF's own HUD editor saved can be read once into
 Kiln's ([ui.md](ui.md#the-emf-hud-layout-read-once)). Seen in a game once, see there.
 
+Two things differ from EMF. A line's place is the box's place (EMF drew the top right lines 24 % down the screen; the box
+stands where the player put it, or at Kiln's default). And the box is shared: lines a Kiln mod shows with `Hud.Show` at the same
+place stand in the same box as EMF mods' lines.
+
+### EMF's HUD editor commands
+EMF's HUD editor had eleven console commands. Kiln does not have them: its commands run on the server's tick, and the **HUD**
+page of Kiln's menu, the arrange mode and profiles do the same work ([Kiln menu](kiln-menu.md#hud-in-a-world)). No mod in EMF's
+repository calls one of them (they were typed by the player), so nothing a mod does is lost.
+
+| EMF command | In Kiln |
+|---|---|
+| `hud.list` | The **HUD** page: every part with where it stands (*Moved*, *Scaled*, **Hidden**). |
+| `hud.move <part> <x> <y>` | The arrange mode: drag, the arrow keys, or the **Left** and **Top** steppers. A bar also has **Right** and **Down** steppers on the HUD page. |
+| `hud.scale <part> <0.5-2>` | The arrange mode: the mouse wheel, **+** / **-**, or the **Size** stepper. |
+| `hud.hide <part>`, `hud.show <part>` | **Hide** / **Show** on the HUD page (**H**), or **H** in the arrange mode. |
+| `hud.reset [part]` | **Reset** and **Reset all** on the HUD page, **Reset selected** and **Reset all** in the arrange mode; **Reset bar** and **Reset all bars** for the bars. Kiln keeps no "Before reset" layout. |
+| `hud.layout [save\|load\|delete <name>]` | The layout is saved per profile: another layout is another profile, made and switched in the launcher. |
+| `hud.swap <bar> <bar>`, `hud.order <bar> <bar> <bar>` | **Player bars** on the HUD page: a bar's **Up** and **Down** in the order from the top. |
+| `hud.colour [bar] [part] [colour]` | **Player bars**: a bar's five colour rows and the **Panel colour**, each with **Game default**. |
+| `hud.grow up\|down` | **Player bars** > **Panel and status list**: **Status list grows upward**. |
+
 ### Which mods load
 - **Switch:** `enabled` in the ini decides. Without a value, `mod.json`'s `"enabled"` decides (default on) for a mod
   in `emf/mods`. A profile entry is switched by the launcher: with `enabled: false` it is always off, and without an
