@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.playerbars v1 set_bar_edits (features ui.player_bar_edits and ui.player_bar_panel; docs/kiln/services/player-bars.md \"Moving, reordering, hiding and recolouring the bars\"): the player's health, mana and stamina bars moved, reordered, hidden and recoloured, the panel behind them tinted, the status list grown upward. The method and the layout numbers are EMF's HUD editor (MIT; src/core/hud_editor/bars.cpp and docs/engine_parts/re_ui_scopes.md), measured on client 27234833 (enshrouded.exe 598f0973), static analysis only, nothing of it run in a game from this definition. The bars themselves need nothing new: the three ResourceBar calls (ui-player-bars.json) are hooked as before, and the translation is pushed on the drawing layer of the 'vitalBars' scope with the transform functions of ui-game-hud-parts.json. The panel behind the bars is one call: right after the 'vitalBars' scope closes, the HUD status pass (ui/HudStatus) opens a layer for the dark backing panel with UiLayerOpen(state, scope, unused, tint, enable, margins, rect), the tint (r9, an 8-byte UiColor passed by value) being health's frame colour (the u32 and the intensity float at the start of health's style block in the UI bundle, bundle + ui/pb.style_health). The panel call is the one that sets the enable byte [rsp+0x20] to 1 and the margins at [rsp+0x28] = rsp+0x40, then loads r9 from the bundle: mov r9, [rax+ui/pb.bundle]; ...; mov r9, [r9+ui/pb.style_health]; call. kiln-core's mid hook on the call replaces r9 with the player's colour (the UI bundle is read-only memory: nothing is written). EMF 0.6.24's Sig::PanelLayerOpen (the same bytes, with its own verification of the callee's prologue) matches once on this client, at the call 0xc7a2d4.",
+  "symbols": {
+    "ui/VitalPanelCall": {
+      "comment": "the call of UiLayerOpen that opens the dark panel behind the player's bars, in the HUD status pass right after the 'vitalBars' scope closes (client 0xc7a2d4): r9 holds the tint, health's frame colour (an 8-byte UiColor by value), [rsp+0x20] the enable byte (1), [rsp+0x30] the rectangle pointer (null) and r8 the unused argument (0). kiln-core's mid hook here replaces r9. The captured displacements are health's style offset in the UI bundle and the bundle's offset in the UI app: the tint is read from the same place the bars' styles are",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/HudStatus",
+            "size": 4096
+          },
+          "pattern": "4C 8B 88 {ui/pb.bundle:d32} 48 8D 44 24 ?? 48 89 44 24 28 C6 44 24 20 01 4D 8B 89 {ui/pb.style_health:d32} E8 {ui/UiLayerOpen:rel32}",
+          "offset": 29
+        }
+      ]
+    },
+    "@ui/UiLayerOpen.entry": {
+      "comment": "UiLayerOpen(state, scope, unused, tint, enable, margins, rect): the game's layer opener the panel call goes to. Its first bytes are EMF 0.6.24's check of the callee (Sig::PanelLayerOpen's target prologue); the call site above is what is hooked, not this function",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UiLayerOpen",
+            "size": 32
+          },
+          "pattern": "4C 8B DC 53 48 81 EC A0 00 00 00 33 C0 48 89 54 24 20"
+        }
+      ]
+    }
+  },
+  "sites": {
+    "ui/VitalPanelCall": {
+      "reads": {
+        "r9": ["mov r9, qword [r9+?]"],
+        "r8": ["xor r8d, r8d"],
+        "[rsp+0x20]": ["mov byte [rsp+0x20], 0x1"],
+        "[rsp+0x30]": ["mov qword [rsp+0x30], r12"]
+      },
+      "writes": {
+        "r9": ["use: call rel"]
+      }
+    }
+  },
+  "constants": {},
+  "features": {
+    "ui.player_bar_edits": {
+      "symbols": [
+        "ui/ResourceBar",
+        "ui/HudStatus",
+        "ui/GameUiFrame",
+        "ui/UiScopeOpen",
+        "ui/UiScopeClose",
+        "ui/UiPushTransform",
+        "ui/UiPopTransform",
+        "@ui/PbHudCalls",
+        "@ui/UiScopeOpen.hud",
+        "@ui/UiNodePos.store",
+        "@ui/ClipTest.clip"
+      ],
+      "constants": [
+        "ui/pb.style_health",
+        "ui/pb.style_mana",
+        "ui/pb.style_stamina",
+        "ui/pb.bundle",
+        "ui/scope.node",
+        "ui/scope.outline",
+        "ui/node.pos",
+        "ui/node.rect",
+        "ui/node.owner",
+        "ui/owner.ctx",
+        "ui/ctx.kind",
+        "ui/ctx.kind_draw",
+        "ui/ctx.draw_list",
+        "ui/ctx.clip",
+        "ui/ctx.xforms",
+        "ui/ctx.xform_index",
+        "ui/ctx.xform_count",
+        "ui/xform.entry_size",
+        "ui/dl.xform_index",
+        "ui/dl.xform_flag"
+      ]
+    },
+    "ui.player_bar_panel": {
+      "symbols": [
+        "ui/ResourceBar",
+        "ui/HudStatus",
+        "ui/UiScopeOpen",
+        "ui/UiScopeClose",
+        "ui/UiLayerOpen",
+        "ui/VitalPanelCall",
+        "@ui/UiLayerOpen.entry",
+        "@ui/PbHudCalls"
+      ],
+      "constants": [
+        "ui/pb.style_health",
+        "ui/pb.bundle",
+        "ui/scope.node"
+      ]
+    }
+  }
+}

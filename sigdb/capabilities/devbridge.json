@@ -113,7 +113,7 @@
         "state.character"
       ],
       "evidence": [
-        "native/spikes/devbridge/src/plugin.cpp:1014-1023",
+        "native/spikes/devbridge/src/plugin.cpp:1022-1031",
         "native/spikes/devbridge/src/game_menu.cpp:128-145",
         "native/spikes/devbridge/src/game_menu.cpp:240-255",
         "native/spikes/devbridge/src/menu_start.cpp:226-281",

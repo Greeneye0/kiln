@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.26, experimental (KILNX035)
+- Version: 0.1.27, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -612,6 +612,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `tools.rootIdentity` | Tools: Root Identity | client | clientMain | service | before, after, cancel | `tools.identity` | `tools/RootIdentity` | - |
 | `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | observe, before, after | `visuals.colors_preview` | `preview/AppearancePrefix` | - |
 | `ui.resourceBar` | Resource Bar Draw | client | clientMain | internal | before, after | `ui.player_bars` | `ui/ResourceBar` | - |
+| `ui.hudStatus` | HUD Status Pass | client | clientMain | internal | taps only | `ui.player_bar_panel` | `ui/HudStatus` | panelTint |
 | `ui.hudEventPost` | HUD Event Post | client | clientMain | internal | call | `ui.focus_full_cue` | `ui/HudEventPost` | - |
 | `abilities.specialAbilityUpdate` | Special Ability Update | both | jobWorker | service | taps only | `abilities.special_full` | `abilities/SpecialAbilityUpdate` | chargeCheck |
 | `build.voxelSaveRecord` | Save Voxel Region Record | both | any | internal | observe, after | `build.voxel_save` | `build/VoxelSaveRecord` | - |
@@ -7205,6 +7206,20 @@ The game's resource bar widget: draws one bar (the player's health, mana, stamin
 - Stability: internal; capability: `ui.player_bars`
 - Parameters: outRect: opaquePtr (rcx), bar: opaquePtr (rdx), style: constOpaquePtr (r8)
 - Returns: `opaquePtr`
+
+### `ui.hudStatus`
+
+Scope anchor for the HUD status pass (the player's health, mana and stamina bars and the dark panel behind them) mid-function tap(s). kiln.ui.playerbars tints the panel (native/core/src/services/ui_native_playerbars.cpp).
+
+- Stable id: `0x0036025e`
+- Symbol: `ui/HudStatus` (client, clientMain, win64)
+- Stability: internal; capability: `ui.player_bar_panel`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `panelTint` | `ui/VitalPanelCall` | modify | no | `ui.player_bar_panel` | stackPtr:opaquePtr (rsp), unused:u64 (r8), tint:u64 (r9) | tint:u64 (r9) |
 
 ### `ui.hudEventPost`
 

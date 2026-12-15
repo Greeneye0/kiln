@@ -1576,6 +1576,45 @@ the same on all five); nothing run. Features `ui.shield_bars` / `ui.shield_overh
   Overhead bars use their current `size.x` and the same scale when available. A world change invalidates a pending
   frame so it cannot restore an old shield or width after the snapshots are cleared.
 
+## The player's bars moved, hidden and recoloured; the panel's tint; the status list (client 27234833; 0.2.0-dev.33.5) [dis]
+
+Static analysis of client 27234833 (RVAs are its); nothing run in Kiln. The method and the first measurements are EMF's HUD
+editor (MIT; `docs/engine_parts/re_ui_scopes.md` in the EMF repository, "The vitals' bars and the status list", seen in a
+game on EMF's builds 1287369 and 1317040). Features `ui.player_bar_edits` / `ui.player_bar_panel`
+(`sigdb/symbols/client.d/ui-player-bar-edits.json`), service `kiln.ui.playerbars` `set_bar_edits`.
+
+- **The three bar calls.** In the HUD status pass `0xc79700`, between its `vitalBars` scope's open and close, the three
+  `ResourceBar` calls (EMF's `Sig::PlayerVitalBar`, one match, at `0xc7a1a9`) are health's, mana's and stamina's, in that
+  order, each with its style at `[UiApp]+0xc8` (the UI bundle) + `0xe1c8`, `0xe228` or `0xe1f8`. Kiln tells the bar by that
+  style (the existing `bar_of_style`), not by the widget's data pointer as EMF does.
+- **A translation, not a position.** The bar's own scopes (`resourceBarRange`, `resourceBarFill`) are clipped by the game to
+  their old slot, so moving their nodes does not work (EMF, live). A translation pushed with the game's `UiPushTransform` on the
+  layer of the `vitalBars` scope's node (`[[node + 0x50] + 0x18]`, the HUD parts' rules) around the whole call moves the bar,
+  its fill and its end mark; the same offset added to the rectangle the call returns moves the bar's piece of the panel.
+- **The colour block** the widget is passed by pointer (`style`) is six `UiColor {u32 ABGR; f32 intensity}`: frame, range,
+  fill, fill end, damage, heal, 0x30 bytes (the shields' rising colour is the last, at `+0x28`). The widget reads it by value
+  and keeps no pointer, so a private copy can stand in for it for one call.
+- **The panel call.** After the third bar call the pass closes two scopes (`UiScopeClose` calls at `0xc7a24a` and `0xc7a27e`; EMF's
+  notes make `vitalBars` the first, not re-derived here) and then opens the layer of the panel behind the bars; that is the only
+  `UiLayerOpen` call from the bar calls to the end of the panel call:
+  `UiLayerOpen(state, scope, unused, tint, enable, margins, rect)` `0xa43630` (prologue `4C 8B DC 53 48 81 EC A0 00 00 00 33 C0
+  48 89 54 24 20`), called at `0xc7a2d4` (`ui/VitalPanelCall`, `HudStatus+0xbd4`): `r8d` 0 (`xor r8d, r8d`), `r9` the 8-byte tint
+  `mov r9, [rax+0xc8]; ...; mov r9, [r9+0xe1c8]` (the first colour of health's block: health's frame colour, by value), the
+  enable byte `mov byte [rsp+0x20], 1`, the margins `[rsp+0x28] = rsp+0x40` and `mov [rsp+0x30], r12` (the rectangle pointer;
+  EMF's check requires it to be null). EMF's `Sig::PanelLayerOpen` matches the 30 bytes up to the call once (`0xc7a2b7`, the call 0x1d bytes
+  on). Kiln taps the call site (a mid link, `r9` read and written) and not the function `UiLayerOpen` itself (EMF hooks the
+  function and acts only while armed). The UI bundle is read-only memory: nothing is written.
+- **The status list.** `buffDebuffParent` (the Rested box and `buffDebuffListing`) beside the food column `foodIconParent` (3
+  icons, 120 units high in EMF's run), both inside `buffRow` (EMF's notes; not re-derived here). The list grows downward; a
+  translation of (food column height - list height) on `buffDebuffParent` puts its bottom on the column's. All three names have
+  their FNV-1a 64 hash as a constant in the code, followed by a `UiScopeOpen` call (`ui_player_bar_edits_sigdb_test.py`).
+
+Open (needs a real game): that every claim about the drawing above holds on this build as on EMF's (the bars, the panel's
+piece, the clipping of a bar moved far); whether the panel call is the same call in every HUD state (a mana bar the HUD
+leaves out, stamina while full); that the food column opens before the list in a frame (Kiln falls back to the frame before's
+height); the nesting of the three scopes; the older client builds (EMF's patterns are the same bytes there, but no record has
+them yet).
+
 ## The SKILLS page's spec labels and node colours (kiln#283; clients 27054636, 27063612, 27093864, 27234833; 0.2.0-dev.33.4) [dis]
 
 Read statically on 27093864 (addresses below are that build's unless a table gives all four). On the other three builds,
