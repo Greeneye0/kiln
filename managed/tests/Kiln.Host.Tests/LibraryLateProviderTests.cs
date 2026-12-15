@@ -9,6 +9,80 @@ namespace Kiln.Host.Tests;
 
 public sealed partial class LibraryIntegrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemovingAnOptionalProviderDropsOnlyTheTransitivePackagesReachedThroughIt(bool independentEdge)
+    {
+        var travel = Sample("Travel", true);
+        var market = Sample("Market", true);
+        var ledger = Sample("Ledger", true);
+        Change(market, m => m["dependencies"] = new JsonObject { ["travel"] = "^1" });
+        if (independentEdge) Change(ledger, m => m["dependencies"]!["travel"] = "^1");
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        Assert.Equal(3, manager.Mods.Count);
+        var original = manager.Find("ledger")!;
+        Assert.Equal(["market", "travel"], original.ResolvedDependencies.Order());
+        Assert.Equal(["market", "ledger"], manager.Dependents("travel").Select(m => m.Id));
+
+        Assert.True(manager.Execute(ModOperation.Unload, "market").Ok, host.Dump());
+        Assert.Same(original, manager.Find("ledger"));
+        Assert.DoesNotContain("market", original.ResolvedDependencies);
+        Assert.Equal(independentEdge, original.ResolvedDependencies.Contains("travel"));
+        Assert.Equal(independentEdge, manager.Dependents("travel").Contains(original));
+        Change(travel, m => m["version"] = "1.0.1");
+        Assert.True(manager.Reload("travel", out var why), why);
+        Assert.Equal(independentEdge, host.Revoked.Contains(original.Owner));
+        Assert.Equal(!independentEdge, ReferenceEquals(original, manager.Find("ledger")));
+        Assert.Null(manager.Find("market"));
+        Assert.All(manager.Mods, m => Assert.True(m.Library!.Ready));
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.True(host.Has("Ledger tick active"), host.Dump());
+        Assert.False(host.Has("Ledger saw"), host.Dump());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewlyLoadedDependentInheritsOnlyTheProvidersItsDependencyActuallySelected(bool selected)
+    {
+        Sample("Ledger", true);
+        var market = selected ? Sample("Market", true) : null;
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var ledger = manager.Find("ledger")!;
+        if (market is null)
+        {
+            market = Sample("Market", true);
+            Assert.True(manager.TryLoad(market, out var reason), reason);
+        }
+
+        // Ledger was never reactivated. Adding a later package that requires Ledger
+        // must not create a dependency on an unselected optional Market.
+        var travel = Sample("Travel", true);
+        Change(travel, m => m["dependencies"] = new JsonObject { ["ledger"] = "^1" });
+        Assert.True(manager.TryLoad(travel, out var why), why);
+        var traveler = manager.Find("travel")!;
+        Assert.Equal(selected, ledger.ResolvedDependencies.Contains("market"));
+        Assert.Contains("ledger", traveler.ResolvedDependencies);
+        Assert.Equal(selected, traveler.ResolvedDependencies.Contains("market"));
+        Assert.Equal(selected ? new[] { "ledger", "travel" } : [], manager.Dependents("market").Select(m => m.Id));
+        Change(market, m => m["version"] = "2.3.2");
+        Assert.True(manager.Reload("market", out why), why);
+        Assert.Equal(selected, host.Revoked.Contains(ledger.Owner));
+        Assert.Equal(selected, host.Revoked.Contains(traveler.Owner));
+        Assert.Equal(!selected, ReferenceEquals(traveler, manager.Find("travel")));
+        Assert.All(manager.Mods, m => Assert.True(m.Library!.Ready));
+
+        Assert.True(manager.Reload("ledger", out why), why);
+        Assert.Equal(["ledger", "travel"], manager.Dependents("market").Select(m => m.Id));
+        Assert.Contains("market", manager.Find("travel")!.ResolvedDependencies);
+    }
+
     [Fact]
     public void AnUnboundRunningConsumerStillProtectsItsOwnRangeWhenTheDiskCopyChanges()
     {

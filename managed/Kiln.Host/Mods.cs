@@ -177,8 +177,8 @@ internal sealed class LoadedMod
     public required ModContext ModContext { get; init; }
     public required ulong Owner { get; init; }
 
-    /// <summary>Loaded mods this one resolved against (required and present optional dependencies, transitively):
-    /// unloading any of them unloads this one first.</summary>
+    /// <summary>The required and present optional dependencies selected at load, including their dependencies.
+    /// A surviving library consumer drops paths through a withdrawn optional provider.</summary>
     public required HashSet<string> ResolvedDependencies { get; init; }
 
     public int Faults;
@@ -692,6 +692,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     private HashSet<string> DependencyClosure(Manifest manifest)
     {
+        if (manifest.Libraries is not null) return LibraryDependencies(manifest);
         var closure = new HashSet<string>(StringComparer.Ordinal);
         var queue = new Queue<Manifest>([manifest]);
         while (queue.Count > 0)

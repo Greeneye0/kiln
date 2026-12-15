@@ -108,6 +108,21 @@ internal sealed partial class ModManager
         return new(false, $"RestartRequired: library update of {id} failed and the previous set could not be restored. Stop and repair the packages before restarting.", ids);
     }
 
+    // Inherit the dependencies a running package selected when it loaded.
+    // Walking its manifest again would attach optional providers installed later.
+    private HashSet<string> LibraryDependencies(Manifest manifest, HashSet<string>? retained = null)
+    {
+        var closure = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dependency in manifest.Dependencies)
+        {
+            if (retained is not null && !retained.Contains(dependency.Id)) continue;
+            if (!_byId.TryGetValue(dependency.Id, out var selected)) continue;
+            closure.Add(selected.Id);
+            closure.UnionWith(selected.ResolvedDependencies);
+        }
+        return closure;
+    }
+
     private ModOperationResult? UnloadLibraryByRequest(string id)
     {
         if (Find(id) is not { } provider) return null;
@@ -119,7 +134,14 @@ internal sealed partial class ModManager
             return new(false, $"Cannot unload {id}. Required by {string.Join(", ", required)}. Remove the consumers first or install a compatible adapter.", []);
         // No CLR references in portable consumers. Closing the provider detaches their rights and
         // subscriptions. Their base functionality stays active until an explicit reactivation.
-        foreach (var consumer in dependents) consumer.ResolvedDependencies.Remove(id);
+        // Dependents are in load order. Recompute from surviving direct edges
+        // so a shared dependency remains while any selected path reaches it.
+        foreach (var consumer in dependents)
+        {
+            var retained = consumer.ResolvedDependencies;
+            retained.Remove(id);
+            retained.IntersectWith(LibraryDependencies(consumer.Manifest, retained));
+        }
         UnloadOne(provider, ModState.Unloaded, "unloaded by request");
         UnloadCaches.Clear(_host.Log);
         PublishSnapshot();

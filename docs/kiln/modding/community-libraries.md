@@ -99,6 +99,19 @@ is active. If the provider appeared after your mod loaded, or was unloaded and
 loaded again, `Subscribe` returns `Unavailable` and names the mod to reload.
 Reloading the consumer selects the new provider even if its version is unchanged.
 
+Suppose you use the reloadable archives and Ledger started without Market.
+You install Market and then load a report mod that depends on Ledger.
+Updating Market leaves both
+existing consumers alone. Once you reload Ledger, it selects Market and
+the report mod reloads with Ledger. From then on, updating Market reloads
+all three together. A report mod that needs its own prices must still declare
+its own Market dependency and import the pricing contract.
+
+If you unload an optional provider, consumers keep their other dependencies.
+Ledger can continue without Market. A mod that requires Market, such as Shop,
+must be removed first. A package needed only by Market no longer causes
+Ledger to reload once Market is gone.
+
 When several dependencies conflict, the host lists the incompatible package
 ranges and required member mismatches together. Start with the named versions
 and fields. For an indirect failure, follow the dependency chain in the state
