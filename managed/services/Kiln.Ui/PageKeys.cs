@@ -818,6 +818,19 @@ internal sealed class PageKeys : IKilnPage
         return item.Focused;
     }
 
+    // Long stick names can crowd out the actual button, especially at large text sizes.
+    // Prefer the translated words, then the short button codes. Keep the trigger at the end.
+    private static string PadFace(SystemDraw d, KeyChord key, string words, float room)
+    {
+        if (d.Measure(words, GameTextStyle.UiControl, 19).W <= room) return words;
+        var compact = key.ToString()[PadKeys.Prefix.Length..];
+        var split = compact.LastIndexOf('+');
+        if (split < 0) return d.Fit(compact, GameTextStyle.UiControl, 19, room);
+        var trigger = compact[split..];
+        var heldRoom = room - d.Measure(trigger, GameTextStyle.UiControl, 19).W;
+        return d.Fit(compact[..split], GameTextStyle.UiControl, 19, heldRoom) + trigger;
+    }
+
     // The face of a key (its words: face): a key cap, a controller glyph, words for a combination, or "Unbound".
     private static void KeyFace(SystemDraw d, KeyChord k, string face, float cx, float cy, float room, bool clashing = false, float pulse = 0f)
     {
@@ -842,8 +855,9 @@ internal sealed class PageKeys : IKilnPage
                 }
                 if (PadGlyph(d, g, cx - d.U(GlyphUnits / 2), cy - d.U(GlyphUnits / 2), d.U(GlyphUnits))) return;
             }
+            face = PadFace(d, k, face, room);
             var (_, th) = d.Measure(face, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, d.Fit(face, GameTextStyle.UiControl, 19, room), GameTextStyle.UiControl, 19,
+            d.Text(cx, cy - th / 2, face, GameTextStyle.UiControl, 19,
                 clashing ? UiToken.Ember : UiToken.Ink, TextAlign.Center);
             return;
         }
@@ -1132,7 +1146,7 @@ internal sealed class PageKeys : IKilnPage
             if (KeysModel.Glyph(key) is { } g && PadGlyph(d, g, right - d.U(30), cy - d.U(15), d.U(30))) right -= d.U(34);
             else
             {
-                var w = KeysModel.PadWords(key);
+                var w = PadFace(d, key, KeysModel.PadWords(key), (x1 - x0) * 0.55f);
                 var (ww, wh) = d.Measure(w, GameTextStyle.UiControl, 19);
                 d.Text(right, cy - wh / 2, w, GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Right);
                 right -= ww + d.U(8);

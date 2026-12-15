@@ -728,6 +728,27 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void Stick_shortcuts_keep_the_trigger_visible_in_narrow_cells_and_leave_room_for_conflict_names()
+    {
+        var id = "test.sticks." + Guid.NewGuid().ToString("N");
+        const string longChord = "Pad:LT+LB+LS+RS+Right";
+        using var zoom = KeyBindings.RegisterSlots(id, "RightBracket", new Dictionary<string, string>
+        {
+            ["controller"] = "Pad:RS+Up", ["controller.other"] = "Pad:LS+X", ["controller.long"] = longChord,
+        }, null, "Zoom", "Map");
+        Register("test.other." + Guid.NewGuid().ToString("N"), longChord, "Peer", "Home");
+        var page = new PageKeys();
+        page.SearchForTests("Map");
+        var cell = "##kiln.keys." + id + ".c.2";
+        var (book, _, _, _, _) = Draw(page, cell, 1280, 720, 1.5f, 1.4f);
+        Assert.Contains(book, t => t.Text is "RS+Up" or "Right stick press + D-pad up");
+        Assert.Contains(book, t => t.Text is "LS+X" or "Left stick press + X");
+        var (_, info, _, _, _) = Draw(page, cell);
+        Assert.Contains(info, t => t.Text == "Peer");
+        Assert.Contains(info, t => t.Text == "LB+LT+LS+RS+Right");
+    }
+
+    [Fact]
     public void Capture_prompts_and_refusals_take_precedence_over_help_on_keyboard_and_controller()
     {
         var b = Register("help.cap." + Guid.NewGuid().ToString("N"), "F", "Highlight nearby", "Worst Map Mod");

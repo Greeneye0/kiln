@@ -83,11 +83,17 @@ static void record_tests() {
               rec[0x62 + 6] == 8 && rec[0x62 + 12 + 6] == 13, "X after a left stick click");
     CHECK(gh::write_record(rec, l, hint(0, 0, 0x200, 256, "Zoom")) &&
               rec[0x62 + 6] == 3 && rec[0x62 + 12 + 6] == 14, "D-pad up after a right stick click");
+    auto missing_stick = l;
+    missing_stick.pad[6] = missing_stick.pad[7] = 0;
+    CHECK(gh::write_record(rec, missing_stick, hint('F', gh::kShift, 0x20E, gh::kPadLS, "Search")) &&
+              rec[0] == 1 && rec[0x62] == 0, "missing LS glyph: keep Shift+F and never show bare X");
+    CHECK(gh::write_record(rec, missing_stick, hint(0, 0, 0x200, gh::kPadRS, "Zoom")) &&
+              rec[0x62] == 0, "missing RS glyph: never show bare D-pad up");
     CHECK(!gh::key_ok(hint(0x01, 0, 0, 0, "x"), l), "the left mouse button: no key cap");
     CHECK(!gh::key_ok(hint(0x100, 0, 0, 0, "x"), l), "the wheel: no key cap");
     CHECK(!gh::key_ok(hint(0, 0, 0, 0, "x"), l) && !gh::pad_ok(hint(0, 0, 0, 0, "x"), l), "no key and no button");
     CHECK(!gh::key_ok(hint('G', gh::kPadLB, 0, 0, "x"), l), "a pad modifier on the keyboard half");
-    CHECK(!gh::pad_ok(hint(0, 0, 0x20C, gh::kPadMods, "x"), l), "four held buttons (three fit)");
+    CHECK(!gh::pad_ok(hint(0, 0, 0x20C, gh::kPadMods, "x"), l), "six held buttons (three fit)");
     CHECK(!gh::pad_ok(hint(0, 0, 0x20A, 0, "x"), l), "a pad code that is no button");
     CHECK(gh::key_ok(hint('G', gh::kCtrl | gh::kShift | gh::kAlt, 0, 0, "x"), l), "Ctrl+Shift+Alt+G: three modifiers fit");
     // a half the game cannot draw is left empty; the other half is still written
