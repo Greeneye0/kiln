@@ -123,7 +123,7 @@ they see the map menu's.
 ## EMF canvases (the contract for the EMF adapter)
 
 EMF v35's `canvas_set` / `canvas_draw` (the last two EMF functions Kiln reports as unsupported) can be built on map
-canvases. The adapter is the EMF plugin owner's to write (`native/plugins/emf`, #215 step 10); Kiln supplies the
+canvases. The adapter is kiln-emf's (`native/plugins/emf/src/canvas_host.cpp`; [emf.md](../emf.md#canvases-the-minimap-mod)); Kiln supplies the
 producer and this contract. The acceptance fixture is `native/core/tests/ui_map_emf_contract_test.inc`: a **test
 double** of the adapter on EMF's own public types (`emf_api.h`, read only) that runs against the real producer over a
 fake game UI. The real adapter passes when it behaves as the double:

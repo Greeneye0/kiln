@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // EMF v34 map cursor/clicks and v35 fog/game-map snapshots against native service fakes. No game.
+#include "canvas_host.h"
 #include "emf_internal.h"
 #include "services/kiln_map.h"
 #include "services/kiln_markers_map.h"
@@ -215,16 +216,22 @@ static void test_fog(const EmfApi& t) {
     fog_bytes[5] = 255;
     map_client_step();
     CHECK(fog_reads == 2 && t.fog_at(16, 48, &explored) && explored == 1);
+    // a canvas's FOG command samples the same copy of this moment (canvas_host.cpp), also after a newer copy replaced it
+    std::function<float(double, double)> sampler;
+    CHECK(fog_source(&sampler) && sampler(16, 48) == 1 && sampler(-1, 48) == 0 && sampler(0, 64) == 1);
     ++client.generation;
     ++client.client_session;
     explored = 8;
     CHECK(!t.fog_at(16, 48, &explored) && explored == 8);  // never sample a previous world
+    CHECK(sampler(16, 48) == 1);                           // a sampler already taken keeps its copy
+    std::function<float(double, double)> none;
+    CHECK(!fog_source(&none) && !none);
     fog.session = client.client_session;
     clock_ms += 500;
     map_client_step();
     CHECK(t.fog_at(16, 48, &explored) && explored == 1);
     g_side = KILN_SIDE_SERVER;
-    CHECK(!t.fog_at(16, 48, &explored));
+    CHECK(!t.fog_at(16, 48, &explored) && !fog_source(&none));
     g_side = KILN_SIDE_CLIENT;
 }
 

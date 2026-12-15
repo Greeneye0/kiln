@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
-// The v35 player_view adapter. The complete EmfApi table's fill_map (api_map.cpp) replaces this file's safe
-// fog_at/map_markers defaults with kiln.map / kiln.markers.map snapshots. Canvas functions remain unavailable:
-// kiln.ui has basic drawing, but no native service exposes the map picture needed by EMF_CANVAS_MAP.
+// The v35 player_view adapter and the canvas functions. The complete EmfApi table's fill_map (api_map.cpp) replaces this
+// file's safe fog_at/map_markers defaults with kiln.map / kiln.markers.map snapshots. canvas_set and canvas_draw keep the
+// calling mod's canvases in the store of canvas_host.cpp: the game draws a MAP command through kiln.map's canvases, Kiln.Ui
+// draws the rest through the private service kiln.emf.canvas (canvas_service.h). A dedicated server has no screen: both are
+// unavailable there.
 //
 // player_view: kiln.client's local player and CurrentTransform, on that world's thread, or the latest client-step
 // copy for other threads. Heading is the orientation's forward (0,0,1); camera yaw is kiln.render's camera.
@@ -12,6 +14,7 @@
 #include <atomic>
 
 #include "buffs_model.h"
+#include "canvas_host.h"
 #include "emf_internal.h"
 #include "services/kiln_render.h"
 
@@ -23,7 +26,7 @@ namespace {
 
 constexpr const char* kFogWhy = "kiln.map fog snapshots are unavailable";
 constexpr const char* kMarkersWhy = "kiln.markers.map snapshots are unavailable";
-constexpr const char* kCanvasWhy = "not available on Kiln yet: canvases are not drawn on Kiln";
+constexpr const char* kCanvasWhy = "canvases are drawn on a player's screen: a dedicated server has none";
 constexpr uint64_t kKeepMs = 10000;
 
 const KilnRenderApi* render() {
@@ -116,14 +119,24 @@ uint32_t api_map_markers(EmfGameMarker*, uint32_t) {
     return 0;
 }
 
-bool api_canvas_set(const char*, const EmfCanvas*) {
-    unsupported(caller_mod(_ReturnAddress()), "canvas_set", kCanvasWhy);
-    return false;
+bool api_canvas_set(const char* id, const EmfCanvas* c) {
+    Mod* m = caller_mod(_ReturnAddress());
+    note_call("canvas_set");
+    if (g_side == KILN_SIDE_SERVER) {
+        unsupported(m, "canvas_set", kCanvasWhy);
+        return false;
+    }
+    return canvas_api_set(m, id, c);
 }
 
-bool api_canvas_draw(const char*, const EmfCanvasCmd*, uint32_t) {
-    unsupported(caller_mod(_ReturnAddress()), "canvas_draw", kCanvasWhy);
-    return false;  // an unknown canvas
+bool api_canvas_draw(const char* id, const EmfCanvasCmd* cmds, uint32_t count) {
+    Mod* m = caller_mod(_ReturnAddress());
+    note_call("canvas_draw");
+    if (g_side == KILN_SIDE_SERVER) {
+        unsupported(m, "canvas_draw", kCanvasWhy);
+        return false;  // an unknown canvas
+    }
+    return canvas_api_draw(m, id, cmds, count);
 }
 
 }  // namespace
@@ -131,6 +144,15 @@ bool api_canvas_draw(const char*, const EmfCanvasCmd*, uint32_t) {
 // After each client step, on the main thread: the copy for other threads, while a mod asks.
 void view_client_step(EmfWorld* client) {
     if (g_side == KILN_SIDE_SERVER) return;
+    canvas_client_step();  // the kiln.map canvases of the canvases' MAP commands
+    if (minimap_markers_follow())  // a minimap marker that follows an entity is where that entity is now
+        minimap_follow_step([client](uint32_t entity, double* x, double* z) {
+            Snap s;
+            if (!read_transform(client, entity, &s)) return false;
+            *x = s.pos[0];
+            *z = s.pos[2];
+            return true;
+        });
     const uint64_t asked = g_asked_ms.load(std::memory_order_relaxed);
     if (!asked || now_ms() - asked > kKeepMs) return;
     KilnClientState st;

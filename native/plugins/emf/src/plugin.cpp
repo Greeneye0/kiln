@@ -18,6 +18,8 @@
 #include "game_functions/common.g.h"
 #include "../../../core/src/boot_with_chain.h"
 #include "../../../core/src/emf_loader.h"
+#include "canvas_host.h"
+#include "canvas_service.h"
 #include "mod_cost.h"
 #include "nlohmann/json.hpp"
 #include "hud_service.h"
@@ -264,6 +266,7 @@ void KILN_CALL on_unload(void*) {
     components_world_stopping();
     commands_world_stopping(KILN_WORLD_SERVER);
     map_shutdown();
+    canvas_shutdown();  // the kiln.map canvases of the canvases' MAP commands
     windows_shutdown();
     write_status();
     io_stop(2000);  // the last emf.json (on_unload's own limit is 3 s)
@@ -424,5 +427,15 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // the lines of hud_set for Kiln.Ui's line boxes (a private client table; without it kiln-emf draws the lines itself)
     if (g_side == KILN_SIDE_CLIENT && api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
         api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE), hud_service());
+    // the canvases of canvas_set / canvas_draw for Kiln.Ui's drawer (a private table; without it only the MAP command is drawn)
+    if (g_side == KILN_SIDE_CLIENT) {
+        CanvasSources sources;
+        sources.fog = &fog_source;
+        sources.markers = &minimap_markers;
+        sources.image = &image_native;
+        canvas_init(sources);
+        if (api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
+            api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE), canvas_service());
+    }
     return KILN_OK;
 }

@@ -45,6 +45,7 @@ internal static class ServiceNames
         "kiln.creature_control",
         "kiln.creatures",
         "kiln.decisions",
+        "kiln.emf.canvas",
         "kiln.emf.hud",
         "kiln.emf.settings",
         "kiln.eml",

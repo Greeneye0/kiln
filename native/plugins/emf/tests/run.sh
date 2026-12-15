@@ -238,8 +238,19 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -D__fa
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     -I"$here/../../../services/abilities" \
     "$here/buffs_test.cpp" "$here/../src/buffs_model.cpp" "$here/../src/api_buffs.cpp" "$here/../src/api_view.cpp" \
+    "$here/../src/canvas_host.cpp" "$here/../src/canvas_model.cpp" \
     "$here/../src/api_v40.cpp" "$here/../src/api_terrain.cpp" "$here/../../../services/abilities/verify.cpp" -o "$out/buffs_test"
 for mode in "" client server; do "$out/buffs_test" $mode; done
+# v35 canvases: the model without the game (src/canvas_model.*: the store, the layout, the fog cells, the kiln.map canvas of a
+# MAP command and the list as flat items), then canvas_host.cpp over a fake kiln.map v5 (the calling mod's canvases, the
+# private service kiln.emf.canvas and the kiln.map canvases)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../include" -I"$here/../src" \
+    "$here/canvas_test.cpp" "$here/../src/canvas_model.cpp" -o "$out/canvas_test"
+"$out/canvas_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/canvas_host_test.cpp" "$here/../src/canvas_host.cpp" "$here/../src/canvas_model.cpp" -o "$out/canvas_host_test"
+"$out/canvas_host_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -DKEMF_NET_CLIENT_TEST \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" -I"$here/../../../services/players" \
     "$here/net_test.cpp" "$here/../src/api_net.cpp" "$here/../src/api_net_client.cpp" \

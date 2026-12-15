@@ -50,6 +50,7 @@
 #include <utility>
 #include <vector>
 
+#include "canvas_host.h"
 #include "emf_internal.h"
 #include "map_services.h"
 #include "services/kiln_markers.h"
@@ -132,6 +133,39 @@ void remember_types() {  // g_mu held; native snapshot, never an engine read
     }
 }
 std::atomic<bool> g_work{false};     // retries or queued calls exist: markers_after_step has something to do
+
+// The minimap's copy of the client world's markers: those of marker_set flagged EMF_MARKER_MINIMAP, with where they are (a
+// canvas's MARKERS command draws them, canvas_host.cpp). Its own leaf mutex: kiln-emf's service snapshot reads it from the
+// UI thread and takes none of g_mu's, which is held across kiln.markers calls.
+struct Mini {
+    double x = 0, z = 0;
+    uint32_t rgba = 0, entity = 0;
+    uint8_t shape = 0;
+};
+std::mutex g_mini_mu;
+std::map<std::pair<std::string, Mod*>, Mini> g_mini;  // (EMF id, mod)
+
+void mini_set(Mod* m, const Want& w) {
+    std::lock_guard lock(g_mini_mu);
+    const auto key = std::make_pair(w.id, m);
+    if (!(w.flags & EMF_MARKER_MINIMAP)) {
+        g_mini.erase(key);
+        return;
+    }
+    g_mini[key] = Mini{w.x, w.z, w.rgba, w.entity, w.shape};
+}
+void mini_erase(Mod* m, const std::string& id) {
+    std::lock_guard lock(g_mini_mu);
+    g_mini.erase(std::make_pair(id, m));
+}
+void mini_clear(Mod* m) {
+    std::lock_guard lock(g_mini_mu);
+    std::erase_if(g_mini, [m](const auto& kv) { return kv.first.second == m; });
+}
+void mini_clear_all() {
+    std::lock_guard lock(g_mini_mu);
+    g_mini.clear();
+}
 
 // ---------------------------------------------------------------------------------------------- EMF's rules ----
 bool id_ok(const char* id) {
@@ -595,6 +629,7 @@ bool api_marker_set(const EmfMarker* mk) {
     if (!st) return false;
     const Put p = put(k, *st, w, false, 0, "marker_set");
     if (p.o != Outcome::Ok) return false;
+    mini_set(m, w);
     Local& l = st->local[w.id];
     l.w = std::move(w);
     l.retry = p.retry;
@@ -619,6 +654,7 @@ bool api_marker_remove(const char* id) {
     KilnMarkerResult r = result();
     k->remove_local(m->owner, kstr(it->second.w.key), &r);
     st->local.erase(it);
+    mini_erase(m, id);
     return true;
 }
 
@@ -638,6 +674,7 @@ uint32_t api_marker_clear() {
     KilnMarkerResult r = result();
     k->clear_local(m->owner, &r);
     st->local.clear();
+    mini_clear(m);
     return n;
 }
 
@@ -798,12 +835,43 @@ void markers_world_stopping(uint8_t kind) {
         g_seen_types.clear();
         g_types_stopped = true;
     }
+    if (kind == EMF_WORLD_CLIENT) mini_clear_all();
     for (auto& [mod, st] : g_state) {
         if (kind == EMF_WORLD_CLIENT) st.local.clear();  // kiln.markers clears the client world's records itself
         if (kind == EMF_WORLD_SERVER) st.sent.clear();   // ... and the sent ones when the server world stops
     }
     if (kind == EMF_WORLD_SERVER) g_ops.clear();
     note_work();
+}
+
+void minimap_markers(std::vector<canvas::MiniMarker>* out) {
+    std::lock_guard lock(g_mini_mu);
+    for (const auto& [key, m] : g_mini) out->push_back(canvas::MiniMarker{m.x, m.z, m.rgba, m.shape});
+}
+
+bool minimap_markers_follow() {
+    std::lock_guard lock(g_mini_mu);
+    for (const auto& [key, m] : g_mini)
+        if (m.entity) return true;
+    return false;
+}
+
+void minimap_follow_step(const std::function<bool(uint32_t, double*, double*)>& where) {
+    std::vector<std::pair<std::pair<std::string, Mod*>, uint32_t>> follow;
+    {
+        std::lock_guard lock(g_mini_mu);
+        for (const auto& [key, m] : g_mini)
+            if (m.entity) follow.push_back({key, m.entity});
+    }
+    for (const auto& [key, entity] : follow) {
+        double x = 0, z = 0;
+        if (!where(entity, &x, &z)) continue;  // not known (yet): where it was
+        std::lock_guard lock(g_mini_mu);
+        if (const auto it = g_mini.find(key); it != g_mini.end() && it->second.entity == entity) {
+            it->second.x = x;
+            it->second.z = z;
+        }
+    }
 }
 
 void markers_shutdown() {
@@ -815,6 +883,7 @@ void markers_shutdown() {
         k = g_km;
         for (const auto& [mod, st] : g_state) owners.push_back(mod->owner);
         g_state.clear();
+        mini_clear_all();
         g_seen_types.clear();
         g_types_stopped = false;
         g_capture_types.store(false);

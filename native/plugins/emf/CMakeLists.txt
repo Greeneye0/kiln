@@ -44,6 +44,8 @@ kiln_plugin(emf
     src/api_text.cpp
     src/api_buffs.cpp
     src/api_view.cpp
+    src/canvas_host.cpp
+    src/canvas_model.cpp
     src/api_map.cpp
     src/api_actions.cpp
     src/buffs_model.cpp
