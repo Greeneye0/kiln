@@ -26,6 +26,7 @@ code = r'''
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -33,9 +34,10 @@ code = r'''
 #include <vector>
 #include "chat_keys.h"
 using ChatPadFn = bool (*)(uint32_t, uint32_t, bool);
-constexpr uint32_t KILN_UI_KEYS_PAD = 2, KILN_UI_KEYS_MOUSE = 1;
-constexpr uint32_t KILN_UI_OWN_PAD = 4, KILN_UI_OWN_MOUSE = 2, KILN_UI_OWN_KEYS = 1;
-struct KilnUiKey { uint32_t size{}, vk{}, scan{}, mods{}, down{}, repeat{}, text_input{}, captured{}; };
+#include "services/kiln_ui.h"
+#include "services/kiln_ui_input.h"
+static_assert(sizeof(KilnUiKey) == 20 && sizeof(KilnUiPadKey) == 28);
+static_assert(offsetof(KilnUiPadKey, key) == 0);
 struct OwnInput { uint32_t vk{}, scan{}, mods{}, controller{}, time{}; bool text_input{}, captured{}; };
 struct CallbackLifetime {
     std::recursive_mutex gate;
@@ -43,7 +45,6 @@ struct CallbackLifetime {
     struct Invocation { explicit Invocation(CallbackLifetime*) {} };
 };
 struct KeySub : CallbackLifetime { uint32_t flags = KILN_UI_KEYS_PAD; uint64_t owner = 0; int fn = 0; void* user = nullptr; };
-using KilnOwner = uint64_t;
 void note_pad_keep(uint8_t, uint64_t, uint32_t) {}
 std::mutex g_mu;
 std::vector<std::shared_ptr<KeySub>> g_subs{std::make_shared<KeySub>()};
@@ -71,7 +72,11 @@ bool own_offer(const OwnInput& e) {
 int GetMessageTime() { return 0; }
 void set_error(const char*) { assert(false); }
 void count_mouse_locked() {}
-bool guarded_key(int, const KilnUiKey*, void*, bool* consumed) {
+KilnUiPadKey last{};
+bool guarded_key(int, const KilnUiKey* key, void*, bool* consumed) {
+    // Old listeners still receive scan zero. A size-aware listener can also read the tail.
+    assert(key->scan == 0 && key->size >= sizeof(KilnUiPadKey));
+    last = *reinterpret_cast<const KilnUiPadKey*>(key);
     seen.push_back(3); *consumed = false; return true;
 }
 bool chat(uint32_t vk, uint32_t mods, bool down) {
@@ -82,6 +87,8 @@ bool chat(uint32_t vk, uint32_t mods, bool down) {
 start = header.index('bool keys_dispatch_to(')
 code += header[start:header.index(';', start) + 1] + '\n'
 code += function(keys_cpp, 'bool keys_dispatch_to(') + '\n'
+start = header.index('bool pad_key(')
+code += header[start:header.index(';', start) + 1] + '\n'
 code += function(input_cpp, 'bool pad_key(') + '\n'
 code += r'''
 int main() {
@@ -126,13 +133,20 @@ int main() {
     seen.clear();
     assert(!pad_key(1, up, true, 0, false));
     assert((seen == std::vector<int>{1, 3}));
-    std::puts("chat_pad_dispatch: 7 scenarios passed");
+    g_chat_pad.store(&chat);
+    seen.clear();
+    assert(!pad_key(2, up, true, kui::pad::kModRS, false));
+    assert((seen == std::vector<int>{1, 2, 3}));
+    assert(last.key.mods == KILN_UI_MOD_PAD_RS && last.controller == 2 && !last.disconnected);
+    assert(!pad_key(2, up, false, 0, false, true));
+    assert(!last.key.down && last.controller == 2 && last.disconnected);
+    std::puts("chat_pad_dispatch: 8 scenarios passed");
 }
 '''
 cpp = out / 'chat_pad_dispatch_test.cpp'
 cpp.write_text(code)
 exe = out / 'chat_pad_dispatch_test'
 subprocess.run(['g++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-I' + str(here.parent), '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                '-I' + str(here.parent), '-I' + str(here.parents[2] / 'core/abi'), '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                 str(cpp), '-o', str(exe)], check=True)
 subprocess.run([str(exe)], check=True)

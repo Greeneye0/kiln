@@ -79,6 +79,10 @@ static void record_tests() {
     CHECK(rec[0] == 0 && rec[0x62 + 6] == 7 && rec[0x62 + 12 + 6] == 10 && rec[0x62 + 24 + 6] == 11,
           "Y, then the trigger before the shoulder (LT, RB); no keyboard half");
 
+    CHECK(gh::write_record(rec, l, hint(0, 0, 0x20E, 128, "Search")) &&
+              rec[0x62 + 6] == 8 && rec[0x62 + 12 + 6] == 13, "X after a left stick click");
+    CHECK(gh::write_record(rec, l, hint(0, 0, 0x200, 256, "Zoom")) &&
+              rec[0x62 + 6] == 3 && rec[0x62 + 12 + 6] == 14, "D-pad up after a right stick click");
     CHECK(!gh::key_ok(hint(0x01, 0, 0, 0, "x"), l), "the left mouse button: no key cap");
     CHECK(!gh::key_ok(hint(0x100, 0, 0, 0, "x"), l), "the wheel: no key cap");
     CHECK(!gh::key_ok(hint(0, 0, 0, 0, "x"), l) && !gh::pad_ok(hint(0, 0, 0, 0, "x"), l), "no key and no button");
