@@ -93,6 +93,19 @@ and 96 bindings. Breadth beyond either limit returns `DepthExceeded`. A public e
 or advanced action callback has no local scheduling grant. A checked observation can post a copied
 fact. It keeps its read-only restriction on the next tick.
 
+## Ask about a compiled block
+
+The [Camp Lights fixture](../../../mods/samples/Community/CampLights/README.md) imports
+[Wick's public query](libraries/wick.api.md). Its compiler supplies a typed key and an integer
+input to `PlanQuery`. The consumer binds the key in `OnLoad` and passes the binding, the
+block handle and the current world to `Blocks.Query` on an authority tick. The host checks
+the applied plan and its dependencies again before returning a result or running queued work.
+Existing `Plan` calls keep their original hashes and behavior.
+
+This requires the separate Blocks fixture and a client level of at least Kiln. The offline
+installer and ordinary TestKit harness refuse packages that require that service. The example
+estimates duration. It cannot charge a player or prove an item appeared in a live world.
+
 ## Inspect a change
 
 See the generated pages for [Market 2.3.1](libraries/market.api.md) and [Travel 1.0.0](libraries/travel.api.md). The example pack job compares these pages and the public pins against fresh SDK output.

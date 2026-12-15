@@ -28,6 +28,10 @@ public sealed class KilnHarnessOptions
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public bool CommunityLibraries { get; init; }
 
+    // Exclusive to the fixture that supplies a real Blocks application ledger
+    // and drives its fake content-ready passes. The stock harness lacks that service.
+    internal bool CommunityBlockQueries { get; init; }
+
     /// <summary>A harness call during which a mod faulted throws <see cref="ModFaultException"/> (default). Off for tests
     /// of the fault policy itself (five faults disable a mod, <see cref="ModDisabledEvent"/>).</summary>
     public bool ThrowOnModFault { get; init; } = true;

@@ -1,0 +1,10 @@
+<Project>
+  <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>wick</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../schema/fixtures/libraries/blocks/wick.json</KilnManifestSource>
+  </PropertyGroup>
+  <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

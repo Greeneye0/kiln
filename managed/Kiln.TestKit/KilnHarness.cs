@@ -92,7 +92,10 @@ public sealed partial class KilnHarness : IDisposable
             {
                 Side = _options.CommunityLibraries && _options.Side != HarnessSide.DedicatedServer
                     ? ManifestSide.Client : ManifestSide.Server,
-                Libraries = _options.CommunityLibraries ? LibraryTarget.Fixture : null,
+                Libraries = _options.CommunityLibraries ? LibraryTarget.Fixture with
+                {
+                    BlockService = _options.CommunityBlockQueries ? typeof(IBlock).Assembly : null,
+                } : null,
                 KilnVersion = KitBackend.KilnVersion,
                 KilnBuild = KilnBuild.Of(typeof(Mod).Assembly),
                 HasFeature = Game.HasFeature,

@@ -56,6 +56,7 @@ capabilities absent. The hosted fixture checks toast submission only. It has no 
 ## Extend it
 
 - [MarketPrices](MarketPrices/) and [Rates](Rates/) show a quote that depends on an applied declared number.
+- [Camp Lights](CampLights/README.md) uses [Wick](Wick/WickMod.cs) to estimate how long an applied lantern would burn.
 - [Observations](Observations/README.md) shows advanced providers sharing a controlled function and an ordinary consumer of a typed result.
 - [Companions](Companions/README.md) uses separate server and client packages for a private transport fixture.
 
