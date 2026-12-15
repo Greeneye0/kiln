@@ -16,6 +16,7 @@ KilnBaseRulesApi rules{};
 VoxelWorld grid{};
 Zone zones[2]{};
 Array<Zone> bzs{zones, 2, 2};
+Array<Zone>* active_bzs = &bzs;
 // Small synthetic VoxelWorld with colliding GUID keys and a wrapped probe chain.
 struct MaterialMap {
     uint64_t* bits;
@@ -103,7 +104,7 @@ int main(int argc, char** argv) {
     };
     api.singleton = [](uintptr_t, KilnStr name) {
         assert(sv(name) == "BuildZoneSystem");
-        return reinterpret_cast<uintptr_t>(&bzs);
+        return reinterpret_cast<uintptr_t>(active_bzs);
     };
     api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         const auto key = sv(name);
@@ -355,5 +356,41 @@ int main(int argc, char** argv) {
     prepare();
     save(false);
     assert(values[0] == 1); // changed inside the reader, caught by the second map check
+    remap_during_read = false;
+    values[0] = 2;
+
+    // Stock-size zones (160 m at levels 4-5), even when a world has > 16 bases, are never compacted
+    // and never trigger baked reads or warnings.
+    constexpr size_t many = 35;
+    std::array<Zone, many> stock_zones{};
+    std::array<Region, many> stock_regions{};
+    for (size_t i = 0; i < many; ++i) {
+        stock_regions[i].id = {uint8_t(i + 1)};
+        stock_zones[i].id = stock_regions[i].id;
+        stock_zones[i].altar = 10;
+        for (int a = 0; a < 3; ++a) {
+            stock_zones[i].lo[a] = -(80LL << 32);
+            stock_zones[i].hi[a] = 80LL << 32;
+            stock_regions[i].box.lo[a] = -80.f;
+            stock_regions[i].box.hi[a] = 80.f;
+        }
+    }
+    Array<Zone> stock_bzs{stock_zones.data(), many, many};
+    Array<Region> stock_list{stock_regions.data(), many, many};
+    active_bzs = &stock_bzs;
+    const int reads_before_stock = reads;
+    const int warnings_before_stock = warnings;
+    for (uint32_t lvl : {4u, 5u}) {
+        level.current = lvl;
+        voxel_save_begin(&stock_list, &stock_bzs);
+        for (size_t i = 0; i < many; ++i) {
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &stock_regions[i].box, materials);
+            assert(call.ok() && call.value == 1 && blob.count == original.size() && data == original);
+        }
+    }
+    assert(reads == reads_before_stock && warnings == warnings_before_stock);
+    active_bzs = &bzs;
     std::puts("voxel save: simulated world save, level selection, refusal paths and rollback passed");
 }
