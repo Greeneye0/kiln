@@ -179,7 +179,7 @@ fn local_chain_missing(game: &Path, start: Instant, budget: Duration) -> Option<
 
 /// Kiln's files by presence only: each file of the install receipt is there (config files aside) and `dinput8.dll` is
 /// Kiln's. The same finding as the page's [`super::check_kiln_files`], built without hashing any file. When the proxy
-/// slot is replaced, case-colliding, or chained-displaced, also runs a bounded mixed-component inventory check.
+/// slot is replaced or case-colliding, also runs a bounded mixed-component inventory check.
 fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<DoctorFinding> {
     let Some(receipt) = small_json::<crate::install::InstallReceipt>(game, crate::paths::game::RECEIPT) else {
         return Vec::new();

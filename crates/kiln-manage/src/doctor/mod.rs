@@ -1179,6 +1179,18 @@ fn check_mixed_components(inv: &crate::mixed_inventory::ComponentInventory) -> O
             if !missing_joined.is_empty() {
                 args.insert("missing".into(), missing_joined);
             }
+            let affected_only: Vec<&str> = issue
+                .files
+                .iter()
+                .map(String::as_str)
+                .filter(|f| !missing.iter().any(|m| m.eq_ignore_ascii_case(f)))
+                .collect();
+            if !affected_only.is_empty() {
+                args.insert("files".into(), affected_only.join(", "));
+            }
+            if inv.kiln_loader_healthy == Some(true) {
+                args.insert("kilnHealthy".into(), "true".into());
+            }
             (
                 Level::Warning,
                 "incomplete",

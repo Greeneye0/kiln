@@ -476,19 +476,72 @@ pub fn is_pe64_dll(bytes: &[u8]) -> bool {
 }
 
 pub(crate) fn contains(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || hay.len() < needle.len() {
+    let n = needle.len();
+    if n == 0 || hay.len() < n {
         return None;
     }
-    hay.windows(needle.len()).position(|w| w == needle)
+    let first = needle[0];
+    let tail = &needle[1..];
+    let end = hay.len() - n;
+    let mut i = 0;
+    while i <= end {
+        if hay[i] == first && &hay[i + 1..i + n] == tail {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Does `bytes` hold the ASCII text `s`, as 8-bit or as UTF-16LE text (Windows' wide strings), ASCII case ignored? A
 /// DLL's file names may be either: XHL-Core 1.x held its log file's name as 8-bit text, 2.x only as wide text.
 pub fn contains_text(bytes: &[u8], s: &str) -> bool {
     let a = s.as_bytes();
-    if a.is_empty() { return true; }
-    bytes.windows(a.len()).any(|w| w.eq_ignore_ascii_case(a))
-        || bytes.windows(a.len() * 2).any(|w| w.chunks_exact(2).zip(a).all(|(c, b)| c[1] == 0 && c[0].eq_ignore_ascii_case(b)))
+    let n = a.len();
+    if n == 0 {
+        return true;
+    }
+    if bytes.len() < n {
+        return false;
+    }
+    let f0 = a[0].to_ascii_lowercase();
+    let f1 = a[0].to_ascii_uppercase();
+    let tail = &a[1..];
+    let end_ascii = bytes.len() - n;
+    let mut i = 0;
+    while i <= end_ascii {
+        let b = bytes[i];
+        if (b == f0 || b == f1) && bytes[i + 1..i + n].eq_ignore_ascii_case(tail) {
+            return true;
+        }
+        i += 1;
+    }
+    let wide = match n.checked_mul(2) {
+        Some(w) if bytes.len() >= w => w,
+        _ => return false,
+    };
+    let end_wide = bytes.len() - wide;
+    let mut i = 0;
+    while i <= end_wide {
+        let b = bytes[i];
+        if (b == f0 || b == f1) && bytes[i + 1] == 0 {
+            let mut ok = true;
+            let mut j = 1;
+            while j < n {
+                let off = i + j * 2;
+                if bytes[off + 1] != 0 || !bytes[off].eq_ignore_ascii_case(&a[j]) {
+                    ok = false;
+                    break;
+                }
+                j += 1;
+            }
+            if ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 fn utf16le(s: &str) -> Vec<u8> {
@@ -846,6 +899,11 @@ mod tests {
         let span = export_module_name_span(&plain_ver).expect("export module name span");
         assert_eq!(&plain_ver[span.clone()], b"dinput8.dll");
         assert!(!contains_text(&plain_ver[..span.start], "dinput8.dll") && !contains_text(&plain_ver[span.end..], "dinput8.dll"));
+        assert!(contains_text(b"prefixAbC", "abc"));
+        assert!(contains_text(&utf16le("AbC"), "abc"));
+        assert!(!contains_text(&[b'a', 1, b'b', 0, b'c', 0], "abc"));
+        assert!(contains_text(b"", ""));
+        assert!(!contains_text(b"ab", "abc"));
         let m = code_facts(&build_test_import_dll(&[("mscoree.dll", &["_CorDllMain"])], true)).unwrap();
         assert!(m.managed);
         assert_eq!(code_facts(&build_test_dll(&["x"], b"")).unwrap(), CodeFacts::default());

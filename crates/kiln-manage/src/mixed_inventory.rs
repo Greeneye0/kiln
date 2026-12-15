@@ -178,7 +178,7 @@ pub struct ComponentInventory {
 }
 
 impl ComponentInventory {
-    /// Prefixes relative paths in `components`, `groups`, and `issues` when unwrapping a single folder.
+    /// Prefixes relative paths in `components` and `groups` when unwrapping a single folder.
     pub(crate) fn prefix_paths(&mut self, prefix: &str) {
         let join = |p: &str| {
             if p.is_empty() {
@@ -195,6 +195,38 @@ impl ComponentInventory {
         for g in &mut self.groups {
             for m in &mut g.members {
                 *m = join(m);
+            }
+        }
+    }
+
+    /// Merges a subfolder's inventory into a multi-folder archive's top-level inventory, prefixing relative paths.
+    pub(crate) fn merge_child(&mut self, prefix: &str, mut child: ComponentInventory) {
+        child.prefix_paths(prefix);
+        let rank = |l: DistributionLayout| match l {
+            DistributionLayout::Standard => 0,
+            DistributionLayout::SingleProxy => 1,
+            DistributionLayout::ChainedCompanion => 2,
+            DistributionLayout::Incomplete => 3,
+            DistributionLayout::MixedReplacement => 4,
+        };
+        if rank(child.layout) > rank(self.layout) {
+            self.layout = child.layout;
+        }
+        self.blocks_ready |= child.blocks_ready;
+        self.compatibility_unverified |= child.compatibility_unverified;
+        for c in child.components {
+            if !self.components.iter().any(|x| x.path.eq_ignore_ascii_case(&c.path)) {
+                self.components.push(c);
+            }
+        }
+        for g in child.groups {
+            if !self.groups.iter().any(|x| x.id == g.id && x.members == g.members) {
+                self.groups.push(g);
+            }
+        }
+        for i in child.issues {
+            if !self.issues.iter().any(|x| x.kind == i.kind && x.files == i.files && x.explanation == i.explanation) {
+                self.issues.push(i);
             }
         }
     }
@@ -270,7 +302,8 @@ pub fn is_input_proxy(filename: &str) -> bool {
     )
 }
 
-/// All regular files (non-links) directly in `dir` matching `wanted` case-insensitively, exact spelling first.
+/// All directory entries directly in `dir` matching `wanted` case-insensitively, exact spelling first.
+/// Includes links and directories so callers such as `install.rs` can refuse them rather than treating them as missing.
 pub(crate) fn find_proxy_variants(dir: &Path, wanted: &str) -> Vec<PathBuf> {
     let mut matches: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
@@ -343,49 +376,120 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "ntdll.dll"
             | "user32.dll"
             | "gdi32.dll"
+            | "gdiplus.dll"
+            | "msimg32.dll"
             | "advapi32.dll"
             | "shell32.dll"
+            | "shcore.dll"
+            | "shlwapi.dll"
             | "ole32.dll"
             | "oleaut32.dll"
+            | "oleacc.dll"
             | "ws2_32.dll"
-            | "shlwapi.dll"
+            | "mswsock.dll"
+            | "dnsapi.dll"
             | "combase.dll"
             | "comctl32.dll"
             | "comdlg32.dll"
             | "rpcrt4.dll"
             | "crypt32.dll"
             | "bcrypt.dll"
+            | "ncrypt.dll"
+            | "wintrust.dll"
+            | "secur32.dll"
+            | "sspicli.dll"
             | "imm32.dll"
             | "psapi.dll"
-            | "secur32.dll"
             | "setupapi.dll"
             | "dwmapi.dll"
             | "uxtheme.dll"
             | "avrt.dll"
             | "opengl32.dll"
+            | "glu32.dll"
             | "vulkan-1.dll"
+            | "d3d9.dll"
+            | "d3d10.dll"
+            | "d3d10_1.dll"
             | "d3d11.dll"
+            | "d3d11_1.dll"
             | "d3d12.dll"
-            | "d3dcompiler_47.dll"
+            | "d2d1.dll"
+            | "dwrite.dll"
+            | "dcomp.dll"
             | "dxguid.dll"
+            | "dinput.dll"
+            | "xinput1_3.dll"
             | "msvcrt.dll"
             | "ucrtbase.dll"
             | "mscoree.dll"
             | "winhttp.dll"
             | "wininet.dll"
+            | "urlmon.dll"
             | "wldap32.dll"
             | "normaliz.dll"
             | "netapi32.dll"
+            | "netutils.dll"
+            | "mpr.dll"
             | "userenv.dll"
+            | "profapi.dll"
             | "wtsapi32.dll"
             | "propsys.dll"
             | "hid.dll"
             | "dsound.dll"
-            | "xaudio2_9.dll"
+            | "mmdevapi.dll"
+            | "msacm32.dll"
+            | "winmmbase.dll"
+            | "winspool.drv"
+            | "imagehlp.dll"
+            | "pdh.dll"
+            | "wevtapi.dll"
+            | "wer.dll"
+            | "faultrep.dll"
+            | "mf.dll"
+            | "mfplat.dll"
+            | "mfreadwrite.dll"
+            | "mfuuid.dll"
+            | "cabinet.dll"
+            | "msi.dll"
+            | "credui.dll"
+            | "taskschd.dll"
+            | "wlanapi.dll"
+            | "sensapi.dll"
+            | "rasapi32.dll"
+            | "samcli.dll"
+            | "srvcli.dll"
+            | "wkscli.dll"
+            | "logoncli.dll"
+            | "authz.dll"
+            | "virtdisk.dll"
+            | "ktmw32.dll"
+            | "rstrtmgr.dll"
+            | "ntmarta.dll"
+            | "ntdsapi.dll"
+            | "slc.dll"
+            | "sppc.dll"
+            | "windowscodecs.dll"
+            | "wincodec.dll"
+            | "uiautomationcore.dll"
+            | "msctf.dll"
+            | "synchronization.dll"
+            | "onecore.dll"
+            | "onecoreuap.dll"
+            | "mincore.dll"
+            | "runtimeobject.dll"
+            | "windows.storage.dll"
+            | "twinapi.appcore.dll"
+            | "x3daudio1_7.dll"
+            | "xapofx1_5.dll"
     ) || lower.starts_with("vcruntime")
         || lower.starts_with("msvcp")
+        || lower.starts_with("msvcr")
+        || lower.starts_with("vccorlib")
         || lower.starts_with("concrt")
         || lower.starts_with("vcomp")
+        || lower.starts_with("d3dcompiler_")
+        || lower.starts_with("d3dx")
+        || lower.starts_with("xaudio2_")
         || lower.starts_with("api-ms-win-")
         || lower.starts_with("ext-ms-")
 }
@@ -418,6 +522,58 @@ fn is_standard_proxy_import(dll_lower: &str, sym: &str) -> bool {
                 .and_then(|n| n.parse::<u16>().ok())
                 .is_some_and(|ord| (1..=108).contains(&ord))
         }
+        "winmm.dll" => {
+            matches!(
+                sym,
+                "timeGetTime" | "timeBeginPeriod" | "timeEndPeriod" | "timeGetDevCaps" | "timeSetEvent" | "timeKillEvent"
+                    | "PlaySoundA" | "PlaySoundW" | "PlaySound" | "sndPlaySoundA" | "sndPlaySoundW"
+            ) || sym.starts_with("waveOut")
+                || sym.starts_with("waveIn")
+                || sym.starts_with("joyGet")
+                || sym.starts_with("mciSend")
+                || sym.starts_with("mmio")
+                || sym.starts_with("mixer")
+        }
+        "version.dll" => {
+            sym.starts_with("GetFileVersionInfo")
+                || sym.starts_with("VerQueryValue")
+                || sym.starts_with("VerFindFile")
+                || sym.starts_with("VerInstallFile")
+                || sym.starts_with("VerLanguageName")
+        }
+        "dxgi.dll" => matches!(
+            sym,
+            "CreateDXGIFactory" | "CreateDXGIFactory1" | "CreateDXGIFactory2"
+                | "DXGIGetDebugInterface" | "DXGIGetDebugInterface1" | "DXGIDeclareAdapterRemovalSupport"
+        ),
+        "iphlpapi.dll" => {
+            sym.starts_with("GetAdapters")
+                || sym.starts_with("GetIp")
+                || sym.starts_with("GetIf")
+                || sym.starts_with("GetTcp")
+                || sym.starts_with("GetUdp")
+                || sym.starts_with("GetExtended")
+                || sym.starts_with("GetBestInterface")
+                || sym.starts_with("GetNetworkParams")
+                || sym.starts_with("Notify")
+                || sym == "SendARP"
+        }
+        "powrprof.dll" => {
+            sym == "CallNtPowerInformation"
+                || sym == "GetPwrCapabilities"
+                || sym == "SetSuspendState"
+                || sym.starts_with("Power")
+        }
+        "dbghelp.dll" | "dbgcore.dll" => {
+            sym == "MiniDumpWriteDump"
+                || sym == "StackWalk64"
+                || sym == "StackWalkEx"
+                || sym == "UnDecorateSymbolName"
+                || sym == "ImageDirectoryEntryToData"
+                || sym.starts_with("Sym")
+        }
+        "cfgmgr32.dll" => sym.starts_with("CM_"),
+        "umpdc.dll" => sym.starts_with("Pdc"),
         _ => true,
     }
 }
@@ -432,7 +588,8 @@ pub(crate) struct DllDeps {
 pub(crate) fn analyze_dll_dependencies(
     self_name: &str,
     bytes: &[u8],
-    sibling_dlls: &[String],
+    import_siblings: &[String],
+    text_scan_siblings: &[String],
     stock_loader_names: &[String],
 ) -> DllDeps {
     let mut out = DllDeps::default();
@@ -441,12 +598,23 @@ pub(crate) fn analyze_dll_dependencies(
             list.push(item);
         }
     };
+    // Non-input Windows proxy DLLs (e.g. winmm.dll, version.dll, dxgi.dll) imported strictly for standard
+    // Win32 symbols are ordinary OS calls, not custom coupling to another mod sharing that filename.
+    let mut standard_non_input_imports: BTreeSet<String> = BTreeSet::new();
     if let Ok(facts) = pe::code_facts(bytes) {
         for (imp_lower, syms) in facts.imports {
             if imp_lower.eq_ignore_ascii_case(self_name) || imp_lower.eq_ignore_ascii_case("steam_api64.dll") {
                 continue;
             }
-            if let Some(local) = sibling_dlls.iter().find(|s| s.eq_ignore_ascii_case(&imp_lower)) {
+            let non_input_proxy = engines::is_proxy_name(&imp_lower) && !is_input_proxy(&imp_lower);
+            let only_standard_win32 = non_input_proxy
+                && !syms.is_empty()
+                && syms.iter().all(|s| is_standard_proxy_import(&imp_lower, s));
+            if only_standard_win32 {
+                standard_non_input_imports.insert(imp_lower);
+                continue;
+            }
+            if let Some(local) = import_siblings.iter().find(|s| s.eq_ignore_ascii_case(&imp_lower)) {
                 if !stock_loader_names.iter().any(|s| s.eq_ignore_ascii_case(local)) {
                     push_uniq(&mut out.local, local.clone());
                     push_uniq(&mut out.evidence, format!("imports {local}"));
@@ -464,21 +632,24 @@ pub(crate) fn analyze_dll_dependencies(
             }
         }
     }
-    let exp_span = pe::export_module_name_span(bytes);
-    let contains_ref = |needle: &str| match &exp_span {
-        Some(span) => pe::contains_text(&bytes[..span.start], needle) || pe::contains_text(&bytes[span.end..], needle),
-        None => pe::contains_text(bytes, needle),
-    };
-    for sibling in sibling_dlls {
-        if sibling.eq_ignore_ascii_case(self_name)
-            || sibling.eq_ignore_ascii_case("steam_api64.dll")
-            || stock_loader_names.iter().any(|s| s.eq_ignore_ascii_case(sibling))
-        {
-            continue;
-        }
-        if contains_ref(sibling) {
-            push_uniq(&mut out.local, sibling.clone());
-            push_uniq(&mut out.evidence, format!("references {sibling}"));
+    if !text_scan_siblings.is_empty() {
+        let exp_span = pe::export_module_name_span(bytes);
+        let contains_ref = |needle: &str| match &exp_span {
+            Some(span) => pe::contains_text(&bytes[..span.start], needle) || pe::contains_text(&bytes[span.end..], needle),
+            None => pe::contains_text(bytes, needle),
+        };
+        for sibling in text_scan_siblings {
+            if sibling.eq_ignore_ascii_case(self_name)
+                || sibling.eq_ignore_ascii_case("steam_api64.dll")
+                || stock_loader_names.iter().any(|s| s.eq_ignore_ascii_case(sibling))
+                || standard_non_input_imports.contains(&sibling.to_ascii_lowercase())
+            {
+                continue;
+            }
+            if contains_ref(sibling) {
+                push_uniq(&mut out.local, sibling.clone());
+                push_uniq(&mut out.evidence, format!("references {sibling}"));
+            }
         }
     }
     out
@@ -624,10 +795,38 @@ fn classify_dll(filename: &str, bytes: &[u8], quick: bool) -> ClassifiedDll {
     ClassifiedDll { role, engine: None, evidence, class }
 }
 
+/// Reads `kiln/state/game-files.json` (bounded 512 KiB) into `lower_rel_path -> expected_sha256`.
+/// Matches `game_files::Receipts` (`mods[*].files` JSON object map + top-level `ual.sha256`).
+fn read_game_files_receipts(game_dir: &Path) -> BTreeMap<String, String> {
+    let Some(bytes) = read_bounded(&game_dir.join(crate::game_files::RECEIPTS), 512 * 1024) else {
+        return BTreeMap::new();
+    };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return BTreeMap::new();
+    };
+    let mut map = BTreeMap::new();
+    if let Some(arr) = v.get("mods").and_then(|m| m.as_array()) {
+        for m in arr {
+            if let Some(files) = m.get("files").and_then(|f| f.as_object()) {
+                for (path, sha) in files {
+                    if let Some(s) = sha.as_str() {
+                        map.insert(path.replace('\\', "/").to_ascii_lowercase(), s.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(sha) = v.get("ual").and_then(|u| u.get("sha256")).and_then(|s| s.as_str()) {
+        map.insert(crate::game_files::UAL_FILE.to_ascii_lowercase(), sha.to_string());
+    }
+    map
+}
+
 /// Resolves installed ownership of `filename` in an optional target game folder + receipt.
 fn installed_owner_of(
     filename: &str,
     game: Option<(&Path, Option<&InstallReceipt>)>,
+    game_files_owned: &BTreeMap<String, String>,
 ) -> (FileOwner, String) {
     let Some((game_dir, receipt)) = game else {
         return (FileOwner::PackageOnly, "archive / package only".into());
@@ -645,7 +844,12 @@ fn installed_owner_of(
         }
         (Some(_), None) => (FileOwner::KilnReceiptReplaced, "Kiln (kiln/.install.json, missing on disk)".into()),
         (None, Some(path)) => {
-            if let Some(bytes) = read_bounded(&path, MAX_DLL_QUICK) {
+            if let Some(expected_sha) = game_files_owned.get(&filename.to_ascii_lowercase())
+                && crate::hash::sha256_file(&path).ok().is_some_and(|(h, _)| h.eq_ignore_ascii_case(expected_sha))
+            {
+                return (FileOwner::KilnGameFile, "Kiln (kiln/state/game-files.json)".into());
+            }
+            if let Some(bytes) = read_bounded(&path, MAX_DLL_FULL) {
                 let c = pe::inspect_bytes(&bytes);
                 if let Some(eng) = Engine::of_proxy(c.kind) {
                     return (FileOwner::ExternalLoader, format!("{} (installed in game folder)", eng.name()));
@@ -659,8 +863,8 @@ fn installed_owner_of(
 
 /// True when `dir` is a clean chained-companion native package: `dinput8-chain.ini` lists one or more
 /// companion DLLs present in `dir`, NO replacement `dinput8.dll` exists, NO missing companions exist,
-/// and NO unresolved/conflicting multi-proxy DLLs exist. Returns the primary chained DLL path.
-pub(crate) fn chained_companion_primary(dir: &Path) -> Option<PathBuf> {
+/// and NO unresolved/conflicting multi-proxy DLLs exist. Returns `(primary_path, grouped_member_paths_lower)`.
+pub(crate) fn chained_companion_bundle(dir: &Path) -> Option<(PathBuf, BTreeSet<String>)> {
     if crate::library::native_bundle_proxy(dir).is_some() {
         return None;
     }
@@ -672,6 +876,12 @@ pub(crate) fn chained_companion_primary(dir: &Path) -> Option<PathBuf> {
     if inv.layout != DistributionLayout::ChainedCompanion || inv.blocks_ready {
         return None;
     }
+    let members: BTreeSet<String> = inv
+        .groups
+        .iter()
+        .flat_map(|g| g.members.iter())
+        .map(|m| m.replace('\\', "/").to_ascii_lowercase())
+        .collect();
     for rel in &entries {
         let resolved = rel_ignoring_case(dir, rel)?;
         let full = dir.join(&resolved);
@@ -681,10 +891,15 @@ pub(crate) fn chained_companion_primary(dir: &Path) -> Option<PathBuf> {
         if matches!(cls.role, ComponentRole::NativeCompanion | ComponentRole::NativeProxy)
             && !name.eq_ignore_ascii_case(crate::install::PROXY)
         {
-            return Some(full);
+            return Some((full, members));
         }
     }
     None
+}
+
+/// Primary DLL path of a clean chained-companion native package ([`chained_companion_bundle`]).
+pub(crate) fn chained_companion_primary(dir: &Path) -> Option<PathBuf> {
+    chained_companion_bundle(dir).map(|(p, _)| p)
 }
 
 /// Inspects a single DLL file (not a directory) for missing custom companions or unresolved proxy names.
@@ -695,11 +910,12 @@ pub fn inspect_dll_file(
     let filename = path.file_name()?.to_str()?.to_string();
     let bytes = read_bounded(path, MAX_DLL_FULL)?;
     let cls = classify_dll(&filename, &bytes, false);
-    let (owner, owner_label) = installed_owner_of(&filename, game);
+    let game_files_owned = game.map(|(g, _)| read_game_files_receipts(g)).unwrap_or_default();
+    let (owner, owner_label) = installed_owner_of(&filename, game, &game_files_owned);
     let deps = if cls.class.kind == ProxyKind::NotDll {
         DllDeps::default()
     } else {
-        analyze_dll_dependencies(&filename, &bytes, &[], &[])
+        analyze_dll_dependencies(&filename, &bytes, &[], &[], &[])
     };
 
     if cls.role == ComponentRole::UnresolvedBinary && engines::is_proxy_name(&filename) {
@@ -865,6 +1081,7 @@ fn inspect_package_depth(
     let case_collisions: Vec<Vec<String>> = lower_seen.into_values().filter(|v| v.len() > 1).collect();
 
     // First pass: inspect all top-level DLLs and any non-DLL file occupying a proxy name.
+    let game_files_owned = game.map(|(g, _)| read_game_files_receipts(g)).unwrap_or_default();
     struct RawDll {
         filename: String,
         bytes: Vec<u8>,
@@ -885,7 +1102,7 @@ fn inspect_package_depth(
         }
         let Some(bytes) = read_bounded(p, MAX_DLL_FULL) else { continue };
         let cls = classify_dll(name, &bytes, false);
-        let (owner, owner_label) = installed_owner_of(name, game);
+        let (owner, owner_label) = installed_owner_of(name, game, &game_files_owned);
         raw_dlls.push(RawDll { filename: name.to_string(), bytes, cls, owner, owner_label });
     }
 
@@ -919,7 +1136,7 @@ fn inspect_package_depth(
         let deps = if d.cls.class.kind == ProxyKind::NotDll {
             DllDeps::default()
         } else {
-            analyze_dll_dependencies(&d.filename, &d.bytes, &sibling_dlls, &stock_loader_names)
+            analyze_dll_dependencies(&d.filename, &d.bytes, &sibling_dlls, &sibling_dlls, &stock_loader_names)
         };
         for m in &deps.missing {
             missing_from_imports.push((d.filename.clone(), m.clone()));
@@ -967,7 +1184,11 @@ fn inspect_package_depth(
                         }
                     }
                 }
-                let deps = analyze_dll_dependencies(&filename, &bytes, &sub_siblings, &stock_loader_names);
+                let deps = if cls.class.kind == ProxyKind::NotDll {
+                    DllDeps::default()
+                } else {
+                    analyze_dll_dependencies(&filename, &bytes, &sub_siblings, &sub_siblings, &stock_loader_names)
+                };
                 for m in &deps.missing {
                     missing_from_imports.push((rel.clone(), m.clone()));
                 }
@@ -993,8 +1214,9 @@ fn inspect_package_depth(
         }
     }
 
-    // Inspect subfolders: mod packages vs non-mod user data folders.
+    // Inspect subfolders in two passes so alphabetical order never hides UserData folders before `mods/`.
     let mut mod_indices: Vec<usize> = Vec::new();
+    let mut candidate_user_dirs: Vec<(PathBuf, String)> = Vec::new();
     for p in &entries {
         let Ok(meta) = std::fs::symlink_metadata(p) else { continue };
         if !meta.is_dir() || crate::quick::import_is_link(&meta) {
@@ -1071,22 +1293,9 @@ fn inspect_package_depth(
             && !chain_present.iter().any(|c| {
                 c.split('/').next().is_some_and(|first| first.eq_ignore_ascii_case(name))
             })
-            && (!raw_dlls.is_empty() || !mod_indices.is_empty() || chain_ini.is_some())
             && is_user_data_dir(p)
         {
-            components.push(InventoryComponent {
-                path: name.to_string(),
-                filename: name.to_string(),
-                role: ComponentRole::UserData,
-                owner: FileOwner::PackageOnly,
-                engine: None,
-                evidence: "non-mod user data folder (preserved, never imported as a mod)".into(),
-                group: None,
-                dependencies: Vec::new(),
-                independent: true,
-                incomplete: false,
-                owner_label: "archive / package only".into(),
-            });
+            candidate_user_dirs.push((p.clone(), name.to_string()));
         }
     }
 
@@ -1113,10 +1322,20 @@ fn inspect_package_depth(
         .filter(|(_, c)| c.role == ComponentRole::NativeCompanion)
         .map(|(i, _)| i)
         .collect();
-    let unresolved_indices: Vec<usize> = components
+    let unresolved_proxy_indices: Vec<usize> = components
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.role == ComponentRole::UnresolvedBinary)
+        .filter(|(_, c)| c.role == ComponentRole::UnresolvedBinary && engines::is_proxy_name(&c.filename))
+        .map(|(i, _)| i)
+        .collect();
+    let unresolved_chained_indices: Vec<usize> = components
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.role == ComponentRole::UnresolvedBinary
+                && !engines::is_proxy_name(&c.filename)
+                && chain_present.iter().any(|cp| cp.eq_ignore_ascii_case(&c.path))
+        })
         .map(|(i, _)| i)
         .collect();
 
@@ -1231,7 +1450,7 @@ fn inspect_package_depth(
             "skipping {dinput8_name} omits the required input DLL and leaves {others_joined} incomplete (features such as an editor menu will not open)"
         );
         let explanation = format!(
-            "{dinput8_name} conflicts with Kiln's own loader slot (owner: {owner_label}) and is packaged alongside {others_joined}{coupling_note}{stock_note}. Do not copy {dinput8_name} over Kiln's loader. Skipping {dinput8_name} leaves {others_joined} incomplete (its required input component is missing, so its menu will not open), so Kiln will not present a partial editor as ready and cannot confirm in-game coexistence through chaining. Look for a separate Kiln/EMF download without a replacement dinput8.dll."
+            "{dinput8_name} conflicts with Kiln's own loader slot (owner: {owner_label}) and is packaged alongside {others_joined}{coupling_note}{stock_note}. Do not copy {dinput8_name} over Kiln's loader. Skipping {dinput8_name} leaves {others_joined} incomplete (its required input component is missing, so its menu will not open), so Kiln will not present a partial editor as ready and cannot confirm in-game coexistence through chaining. Look for a separate Kiln/EMF download without a replacement dinput8.dll"
         );
         issues.push(InventoryIssue {
             kind: InventoryIssueKind::LoaderSlotCollision,
@@ -1410,12 +1629,12 @@ fn inspect_package_depth(
     }
 
     // 6. Unresolved binaries under known proxy/loader filenames (e.g. non-DLL or unrelated binary named dbghelp.dll).
-    if !unresolved_indices.is_empty() {
+    if !unresolved_proxy_indices.is_empty() {
         blocks_ready = true;
         if layout == DistributionLayout::Standard {
             layout = DistributionLayout::Incomplete;
         }
-        for &ui in &unresolved_indices {
+        for &ui in &unresolved_proxy_indices {
             components[ui].incomplete = true;
             components[ui].independent = false;
             let filename = components[ui].filename.clone();
@@ -1430,6 +1649,55 @@ fn inspect_package_depth(
                     "{filename} uses a known loader/proxy filename, but its bytes do not match a recognized loader ({ev}; owner: {owner_label}). Kiln does not mistake it for a stock loader"
                 ),
             });
+        }
+    }
+
+    // 7. Non-proxy files explicitly listed in dinput8-chain.ini that are not valid 64-bit Windows DLLs.
+    if !unresolved_chained_indices.is_empty() {
+        blocks_ready = true;
+        layout = DistributionLayout::Incomplete;
+        let ini_name = chain_ini.as_ref().map(|(n, _)| n.as_str()).unwrap_or("dinput8-chain.ini");
+        for &ui in &unresolved_chained_indices {
+            components[ui].incomplete = true;
+            components[ui].independent = false;
+            let path = components[ui].path.clone();
+            let ev = components[ui].evidence.clone();
+            issues.push(InventoryIssue {
+                kind: InventoryIssueKind::IncompleteComponent,
+                files: vec![path.clone()],
+                installed_owner: None,
+                missing_effect: Some(format!("{path} listed in {ini_name} is not a valid 64-bit Windows DLL")),
+                explanation: format!(
+                    "{path} listed in {ini_name} is not a valid 64-bit Windows DLL ({ev}); Kiln will not present this package as ready"
+                ),
+            });
+        }
+    }
+
+    // 8. Non-mod user data folders (second pass, after mod folders and native layout are known).
+    // Explicit user-creations folders (e.g. blueprints/) are always preserved as UserData. Arbitrary non-mod
+    // subfolders (e.g. config/, data/) next to a clean single-proxy or chained-companion native mod belong to
+    // that native mod as companion files, so only classify them as UserData when not absorbed by a native bundle.
+    let has_content = !raw_dlls.is_empty() || !mod_indices.is_empty() || chain_ini.is_some();
+    if has_content {
+        for (_p, name) in candidate_user_dirs {
+            let absorb_as_native_data =
+                !blocks_ready && matches!(layout, DistributionLayout::SingleProxy | DistributionLayout::ChainedCompanion);
+            if is_user_data_folder_name(&name) || !absorb_as_native_data {
+                components.push(InventoryComponent {
+                    path: name.clone(),
+                    filename: name,
+                    role: ComponentRole::UserData,
+                    owner: FileOwner::PackageOnly,
+                    engine: None,
+                    evidence: "non-mod user data folder (preserved, never imported as a mod)".into(),
+                    group: None,
+                    dependencies: Vec::new(),
+                    independent: true,
+                    incomplete: false,
+                    owner_label: "archive / package only".into(),
+                });
+            }
         }
     }
 
@@ -1475,25 +1743,8 @@ pub fn inspect_game(
     }
     let proxy_case_collisions: Vec<Vec<String>> = proxy_by_lower.into_values().filter(|v| v.len() > 1).collect();
 
-    // Read Kiln game-files placement receipt if present (bounded).
-    let game_files_owned: BTreeSet<String> = read_bounded(&game_dir.join(crate::game_files::RECEIPTS), 512 * 1024)
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .map(|v| {
-            let mut set = BTreeSet::new();
-            if let Some(arr) = v.get("mods").and_then(|m| m.as_array()) {
-                for m in arr {
-                    if let Some(files) = m.get("files").and_then(|f| f.as_array()) {
-                        for f in files {
-                            if let Some(path) = f.get("path").and_then(|p| p.as_str()) {
-                                set.insert(path.to_ascii_lowercase());
-                            }
-                        }
-                    }
-                }
-            }
-            set
-        })
-        .unwrap_or_default();
+    // Read Kiln game-files placement receipt if present (bounded; matches game_files::Receipts schema).
+    let game_files_owned = read_game_files_receipts(game_dir);
 
     struct GameDll {
         rel: String,
@@ -1550,8 +1801,16 @@ pub fn inspect_game(
                 }
                 (FileOwner::KilnReceiptReplaced, "Kiln (kiln/.install.json, replaced outside Kiln)".into())
             }
-        } else if game_files_owned.contains(&name.to_ascii_lowercase()) {
-            (FileOwner::KilnGameFile, "Kiln (kiln/state/game-files.json)".into())
+        } else if let Some(expected_sha) = game_files_owned.get(&name.to_ascii_lowercase()) {
+            let matches_gf = quick || cls.class.sha256.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(expected_sha));
+            if matches_gf {
+                (FileOwner::KilnGameFile, "Kiln (kiln/state/game-files.json)".into())
+            } else if matches!(cls.role, ComponentRole::StockLoader | ComponentRole::ModifiedLoader) {
+                let eng_name = cls.engine.map(Engine::name).unwrap_or("external loader");
+                (FileOwner::ExternalLoader, format!("{eng_name} (outside Kiln)"))
+            } else {
+                (FileOwner::ExternalFile, "outside Kiln (replaced a Kiln game file)".into())
+            }
         } else if matches!(cls.role, ComponentRole::StockLoader | ComponentRole::ModifiedLoader) {
             let eng_name = cls.engine.map(Engine::name).unwrap_or("external loader");
             (FileOwner::ExternalLoader, format!("{eng_name} (outside Kiln)"))
@@ -1579,13 +1838,16 @@ pub fn inspect_game(
         });
     }
 
-    // Inspect active displaced `dinput8.dll` entries recorded in `receipt.replaced` and listed in `kiln/chain.ini`.
+    // Inspect active displaced `dinput8.dll` entries recorded in `receipt.replaced` and listed in `kiln/chain.ini`
+    // (both [chain] and [late]).
     let active_chain_lines: Vec<String> = if !over_budget() {
         read_bounded(&game_dir.join(crate::paths::game::CHAIN), crate::chain::MAX_BYTES as u64)
             .map(|b| {
-                crate::chain::parse(&b)
+                let parsed = crate::chain::parse(&b);
+                parsed
                     .chain
                     .into_iter()
+                    .chain(parsed.late)
                     .filter(|e| e.status == crate::chain::EntryStatus::Ok && e.relative)
                     .map(|e| format!("kiln/{}", e.path.replace('\\', "/")))
                     .collect()
@@ -1609,6 +1871,9 @@ pub fn inspect_game(
                 continue;
             }
             let Some(resolved) = rel_ignoring_case(game_dir, &norm) else { continue };
+            if raw_dlls.iter().any(|d| d.rel.eq_ignore_ascii_case(&resolved)) {
+                continue;
+            }
             let full = game_dir.join(&resolved);
             let Some(bytes) = read_bounded(&full, max_dll) else { continue };
             let fname = full.file_name().and_then(|n| n.to_str()).unwrap_or(&resolved).to_string();
@@ -1659,7 +1924,8 @@ pub fn inspect_game(
         }
     }
 
-    let mut sibling_dlls: Vec<String> = raw_dlls.iter().map(|d| d.filename.clone()).collect();
+    let raw_dll_names: Vec<String> = raw_dlls.iter().map(|d| d.filename.clone()).collect();
+    let mut sibling_dlls: Vec<String> = raw_dll_names.clone();
     for p in &entries {
         if let Some(name) = p.file_name().and_then(|n| n.to_str())
             && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll"))
@@ -1674,12 +1940,18 @@ pub fn inspect_game(
         .filter(|d| matches!(d.cls.role, ComponentRole::StockLoader | ComponentRole::ModifiedLoader | ComponentRole::KilnLoader))
         .map(|d| d.filename.clone())
         .collect();
+    // In quick mode (100 ms pre-Play budget), rely on O(imports) PE IAT + is_input_proxy instead of raw multi-MiB
+    // byte scans. In full mode, scan only against inspected proxy/chained DLLs (never ~30 unrelated game engine DLLs).
+    let text_scan_siblings: &[String] = if quick { &[] } else { &raw_dll_names };
 
     let mut components: Vec<InventoryComponent> = Vec::new();
     let mut missing_from_imports: Vec<(String, String)> = Vec::new();
 
     for d in &raw_dlls {
-        let deps = if d.cls.class.kind == ProxyKind::NotDll
+        if over_budget() {
+            break;
+        }
+        let mut deps = if d.cls.class.kind == ProxyKind::NotDll
             || matches!(d.cls.role, ComponentRole::KilnLoader | ComponentRole::StockLoader | ComponentRole::ModifiedLoader | ComponentRole::GameRuntime)
         {
             DllDeps::default()
@@ -1694,15 +1966,10 @@ pub fn inspect_game(
                     }
                 }
             }
-            analyze_dll_dependencies(&d.filename, &d.bytes, &local_siblings, &stock_loader_names)
+            analyze_dll_dependencies(&d.filename, &d.bytes, &local_siblings, text_scan_siblings, &stock_loader_names)
         } else {
-            analyze_dll_dependencies(&d.filename, &d.bytes, &sibling_dlls, &stock_loader_names)
+            analyze_dll_dependencies(&d.filename, &d.bytes, &sibling_dlls, text_scan_siblings, &stock_loader_names)
         };
-        for m in &deps.missing {
-            // If Kiln's own dinput8.dll is installed and an orphaned root proxy imports a custom symbol from dinput8.dll,
-            // Kiln's dinput8.dll does NOT provide that editor-specific symbol!
-            missing_from_imports.push((d.rel.clone(), m.clone()));
-        }
         // Also check if a non-loader root proxy (like xinput1_4.dll) imports a custom non-Win32 symbol from dinput8.dll
         // while dinput8.dll is Kiln's own loader (so the required custom dinput8.dll is absent!).
         if d.cls.role == ComponentRole::NativeProxy
@@ -1714,10 +1981,15 @@ pub fn inspect_game(
             for (imp_lower, syms) in facts.imports {
                 if imp_lower == crate::install::PROXY
                     && syms.iter().any(|s| !is_standard_proxy_import(&imp_lower, s))
+                    && !deps.missing.iter().any(|x| x.eq_ignore_ascii_case(crate::install::PROXY))
                 {
-                    missing_from_imports.push((d.rel.clone(), crate::install::PROXY.into()));
+                    deps.missing.push(crate::install::PROXY.into());
+                    deps.evidence.push(format!("imports custom companion symbol from missing {}", crate::install::PROXY));
                 }
             }
+        }
+        for m in &deps.missing {
+            missing_from_imports.push((d.rel.clone(), m.clone()));
         }
 
         let mut evidence = d.cls.evidence.clone();
@@ -1780,7 +2052,7 @@ pub fn inspect_game(
     let unresolved_indices: Vec<usize> = components
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.role == ComponentRole::UnresolvedBinary)
+        .filter(|(_, c)| c.role == ComponentRole::UnresolvedBinary && engines::is_proxy_name(&c.filename))
         .map(|(i, _)| i)
         .collect();
 
@@ -1918,13 +2190,23 @@ pub fn inspect_game(
                 all_missing.push(m.clone());
             }
         }
-        let affected: Vec<String> = missing_from_imports
-            .iter()
-            .map(|(f, _)| f.clone())
-            .chain((!shared_chain_missing.is_empty()).then(|| {
+        let mut affected: Vec<String> = Vec::new();
+        for f in missing_from_imports.iter().map(|(f, _)| f.clone()).chain(
+            (!shared_chain_missing.is_empty()).then(|| {
                 shared_chain.as_ref().map(|(n, _)| n.clone()).unwrap_or_else(|| "dinput8-chain.ini".into())
-            }))
-            .collect();
+            }),
+        ) {
+            if !affected.iter().any(|x| x.eq_ignore_ascii_case(&f)) {
+                affected.push(f);
+            }
+        }
+        for c in &mut components {
+            if affected.iter().any(|a| a.eq_ignore_ascii_case(&c.path)) {
+                c.group = Some("incomplete:companion".into());
+                c.incomplete = true;
+                c.independent = false;
+            }
+        }
         for m in &all_missing {
             components.push(InventoryComponent {
                 path: m.clone(),
@@ -1947,7 +2229,7 @@ pub fn inspect_game(
         };
         issues.push(InventoryIssue {
             kind: InventoryIssueKind::IncompleteComponent,
-            files: affected.iter().cloned().chain(all_missing.iter().cloned()).collect(),
+            files: affected.clone(),
             installed_owner: kiln_loader_healthy.map(|ok| {
                 if ok { "Kiln (kiln/.install.json — dinput8.dll healthy)".into() } else { "Kiln (kiln/.install.json — repair needed)".into() }
             }),
@@ -1957,6 +2239,14 @@ pub fn inspect_game(
                 affected.join(", "),
                 all_missing.join(", ")
             ),
+        });
+        groups.push(ComponentGroup {
+            id: "incomplete:companion".into(),
+            label: affected.join(", "),
+            members: affected,
+            missing: all_missing,
+            clean: false,
+            incomplete: true,
         });
     } else if kiln_loader_healthy == Some(true) && !shared_chain_present.is_empty() {
         // Case 5: Clean chained companion in game folder without replacing Kiln's dinput8.dll!
@@ -2012,7 +2302,14 @@ fn is_junk_dir_name(name: &str) -> bool {
     )
 }
 
-fn is_user_data_dir(dir: &Path) -> bool {
+pub(crate) fn is_user_data_folder_name(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "blueprints" | "schematics" | "saves" | "builds" | "structures" | "prefabs" | "worlds" | "characters" | "userdata" | "user_data"
+    )
+}
+
+pub(crate) fn is_user_data_dir(dir: &Path) -> bool {
     fn walk(d: &Path, depth: usize, seen: &mut usize, has_file: &mut bool) -> bool {
         if depth > 8 || *seen > 512 {
             return false;

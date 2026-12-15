@@ -1027,6 +1027,7 @@ fn native_companion(path: &Path, proxy: &Path) -> bool {
     if name.starts_with('.') { return false; }
     if path.is_dir() {
         return !name.eq_ignore_ascii_case("mods") && !name.eq_ignore_ascii_case(crate::engine_mods::SHROUDLINK_MODS)
+            && !(crate::mixed_inventory::is_user_data_folder_name(&name) && crate::mixed_inventory::is_user_data_dir(path))
             && !crate::engines::is_container(path) && !has_mod_subfolder(path)
             && !has_mod_manifest(path)
             && !crate::engines::dlls_in(path).iter().any(|dll| detect_dll(dll).kind != DetectKind::BareDll);
@@ -1106,7 +1107,7 @@ fn detect_folder_at(
     }
     if dir.join(MODPACK_MANIFEST).is_file() {
         let mut d = mk(DetectKind::Modpack, None, None, None, "a server modpack (kiln-modpack.json)".into());
-        d.items = children(dir, depth, top_name, game);
+        d.items = children(dir, depth, top_name, game).0;
         return d;
     }
     if dir.join(crate::manifest::KILN_MANIFEST).is_file() {
@@ -1205,7 +1206,7 @@ fn detect_folder_at(
     if let Some(d) = crate::addons::detect(dir) {
         return d;
     }
-    let inv = crate::mixed_inventory::inspect_package(dir, game);
+    let mut inv = crate::mixed_inventory::inspect_package(dir, game);
     if !crate::engines::is_container(dir) {
         let dlls = survey_dlls(dir);
         // a tool's package (Aldrich's mod menu, ReShade): left out whole, its helper DLLs are no mods
@@ -1241,7 +1242,10 @@ fn detect_folder_at(
         }
     }
     // a folder of mods (an unpacked zip): what is inside
-    let mut items = children(dir, depth, top_name, game);
+    let (mut items, child_invs) = children(dir, depth, top_name, game);
+    for (sub_name, child_inv) in child_invs {
+        inv.merge_child(&sub_name, child_inv);
+    }
     // EMF's own download (EMF-<version>.zip): EMF installs what is in game/, never the Lua examples and the Lua starter
     // beside it (its scripts/package.ps1), so they are not added either
     if dir.join("game/emf/mods").is_dir() {
@@ -1475,11 +1479,13 @@ fn children(
     depth: usize,
     top_name: Option<&str>,
     game: Option<(&Path, Option<&crate::install::InstallReceipt>)>,
-) -> Vec<Detected> {
+) -> (Vec<Detected>, Vec<(String, crate::mixed_inventory::ComponentInventory)>) {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     entries.sort();
     let native = native_bundle_proxy(dir);
-    let chained_primary = if native.is_none() { crate::mixed_inventory::chained_companion_primary(dir) } else { None };
+    let chained_bundle = if native.is_none() { crate::mixed_inventory::chained_companion_bundle(dir) } else { None };
+    let chained_primary = chained_bundle.as_ref().map(|(p, _)| p.clone());
+    let chained_members = chained_bundle.as_ref().map(|(_, m)| m);
     let native_entry = native.clone().or_else(|| chained_primary.clone());
     let settings = if native_entry.is_some() { native_settings_dirs(dir) } else { Vec::new() };
     // `dir` is a package's `mods` folder: its settings-only folders belong to the package's native proxy (read once,
@@ -1495,6 +1501,7 @@ fn children(
         _ => file_name(dir),
     };
     let mut out = Vec::new();
+    let mut child_invs = Vec::new();
     for e in entries {
         let name = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if name.starts_with('.') {
@@ -1506,6 +1513,7 @@ fn children(
             continue;
         }
         if native_entry.as_ref().is_some_and(|p| &e != p && (native_companion(&e, p)
+            || chained_members.is_some_and(|m| m.contains(&name.to_ascii_lowercase()))
             || (name.eq_ignore_ascii_case("mods") && std::fs::read_dir(&e).is_ok_and(|mut entries| entries.all(|entry|
                 entry.is_ok_and(|entry| settings.contains(&entry.path()))))))) {
             continue; // kept with the native proxy or chained companion, never imported/executed as another mod
@@ -1514,8 +1522,11 @@ fn children(
             continue;
         }
         if e.is_dir() {
-            let d = detect_folder_at(&e, depth + 1, None, game);
+            let mut d = detect_folder_at(&e, depth + 1, None, game);
             if d.kind == DetectKind::Unknown && !d.items.is_empty() {
+                if let Some(child_inv) = d.inventory.take() {
+                    child_invs.push((name.clone(), child_inv));
+                }
                 out.extend(d.items);
             } else if d.kind != DetectKind::Unknown
                 || (!is_junk_folder(&name) && (d.reason.contains(SETTINGS_WORDS) || !is_helper_only_dir(&e)))
@@ -1553,7 +1564,7 @@ fn children(
         }
         out.push(d);
     }
-    out
+    (out, child_invs)
 }
 
 /// Is this a package file Kiln opens itself or with a tool: a zip, a 7z or a rar?
@@ -2675,7 +2686,7 @@ fn merge_emf_manifest(split: &EmfSplit, work: &Path, size: u64) -> Result<u64> {
 }
 
 /// Imports one detected item (folder or DLL) into the library.
-fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, report: &mut ImportReport) -> Result<()> {
+fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport) -> Result<()> {
     let staging_parent = dirs.library();
     std::fs::create_dir_all(&staging_parent).map_err(io(&staging_parent, "creating"))?;
     if d.kind == DetectKind::Kiln && src.is_file() && crate::mod_package::is_package(src) {
@@ -2791,22 +2802,29 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
             let work = tmp.path().join("m");
             std::fs::create_dir_all(&work).map_err(io(&work, "creating"))?;
             let file = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "mod.dll".into());
-            let bundle_root: Option<PathBuf> = if d.kind == DetectKind::BareDll {
-                if d.name.as_deref() != Some(file.as_str())
-                    && let Some(p) = src.parent()
-                    && native_bundle_proxy(p).as_deref() == Some(src)
-                {
-                    Some(p.to_path_buf())
+            let (bundle_root, chained_members): (Option<PathBuf>, Option<std::collections::BTreeSet<String>>) =
+                if d.kind == DetectKind::BareDll && base_real.is_dir() {
+                    if d.name.as_deref() != Some(file.as_str())
+                        && let Some(p) = src.parent()
+                        && p.starts_with(base_real)
+                        && native_bundle_proxy(p).as_deref() == Some(src)
+                    {
+                        (Some(p.to_path_buf()), None)
+                    } else {
+                        src.ancestors()
+                            .skip(1)
+                            .take(4)
+                            .take_while(|p| p.starts_with(base_real))
+                            .find_map(|p| {
+                                let (cp, members) = crate::mixed_inventory::chained_companion_bundle(p)?;
+                                (cp == src).then(|| (p.to_path_buf(), Some(members)))
+                            })
+                            .map(|(root, members)| (Some(root), members))
+                            .unwrap_or((None, None))
+                    }
                 } else {
-                    src.ancestors()
-                        .skip(1)
-                        .take(4)
-                        .find(|p| crate::mixed_inventory::chained_companion_primary(p).as_deref() == Some(src))
-                        .map(Path::to_path_buf)
-                }
-            } else {
-                None
-            };
+                    (None, None)
+                };
             let bundled = bundle_root.is_some();
             let primary_rel = bundle_root
                 .as_deref()
@@ -2817,7 +2835,10 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
                 let mut size = 0;
                 for e in std::fs::read_dir(parent).map_err(io(parent, "reading"))? {
                     let path = e?.path();
-                    if !native_companion(&path, src) { continue; }
+                    let in_chained_group = chained_members
+                        .as_ref()
+                        .is_some_and(|m| m.contains(&file_name(&path).to_ascii_lowercase()));
+                    if !native_companion(&path, src) && !in_chained_group { continue; }
                     if std::fs::symlink_metadata(&path)?.file_type().is_symlink() {
                         return Err(Error::new(ErrorCode::Refused, "links are not allowed in a native package"));
                     }
@@ -2935,7 +2956,7 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     if base_label == base_real && let Some(n) = base_real.file_name() { rel.push(n); }
     if let Ok(rest) = Path::new(&d.path).strip_prefix(base_label) { rel.push(rest); }
     let from = &ImportSource { packaged_for: packaged_for(&rel), ..from.clone() };
-    if let Err(e) = import_item(dirs, d, &real, from, report) {
+    if let Err(e) = import_item(dirs, d, &real, base_real, from, report) {
         report.skipped.push(Skipped { path: d.path.clone(), reason: e.message });
     }
     Ok(())
@@ -3004,6 +3025,9 @@ pub fn import(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -
 }
 
 fn note_user_data(d: &Detected, report: &mut ImportReport) {
+    if d.kind != DetectKind::Unknown {
+        return;
+    }
     let Some(inv) = &d.inventory else { return };
     for c in &inv.components {
         if c.role == crate::mixed_inventory::ComponentRole::UserData {

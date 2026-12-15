@@ -861,3 +861,470 @@ fn interrupted_import_preserves_existing_profile_blueprints_and_recovers_cleanly
     assert_eq!(p_final.mods.kiln.len(), 3, "existing + mod-a + mod-b after clean retry: {p_final:#?}");
     assert_eq!(std::fs::read(game.path.join("blueprints/my_keep.bp")).unwrap(), bp_bytes);
 }
+
+#[test]
+fn review_red_standalone_dll_import_never_escapes_to_ancestor_chain_dir() {
+    let t = tmp("no-ancestor-escape");
+    let host_dir = t.0.join("downloads");
+    put(&host_dir, "dinput8-chain.ini", b"[Chain]\nsub/lone_mod.dll\n");
+    put(&host_dir, "secret_host_note.txt", b"DO_NOT_COPY_OUTSIDE_DROP");
+    put(&host_dir, "sub/lone_mod.dll", &build_test_dll(&["LoneModInit"], b"lone-mod"));
+
+    let dirs = DataDirs::at(t.0.join("data"));
+    let report = library::import(&dirs, &[host_dir.join("sub/lone_mod.dll")], &mut NoProgress).unwrap();
+    assert_eq!(report.imported.len(), 1, "{report:#?}");
+    let folder = library::path_of(&dirs, &report.imported[0]).unwrap();
+    assert!(
+        !folder.join("secret_host_note.txt").exists() && !folder.join("dinput8-chain.ini").exists(),
+        "importing a standalone DLL must never walk above the dropped path and copy host files: {:?}",
+        std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>()
+    );
+
+    // Same for dropping only the subfolder `sub/` — must not escape to `downloads/`.
+    let dirs2 = DataDirs::at(t.0.join("data2"));
+    let report2 = library::import(&dirs2, &[host_dir.join("sub")], &mut NoProgress).unwrap();
+    assert_eq!(report2.imported.len(), 1, "{report2:#?}");
+    let folder2 = library::path_of(&dirs2, &report2.imported[0]).unwrap();
+    assert!(
+        !folder2.join("secret_host_note.txt").exists(),
+        "importing a subfolder must never escape above that folder"
+    );
+}
+
+#[test]
+fn review_red_game_files_json_object_receipt_and_large_eml_owner_are_recognized() {
+    let t = tmp("game-files-receipt");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = client_game(&t.0);
+    let bundle = make_runtime_bundle(&t.0, "0.2.0-dev.33.6");
+    install::install(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+    // Place a Kiln-managed proxy DLL recorded in game_files' real JSON object schema (`files: { path: sha256 }`).
+    let managed_xinput = build_test_dll(&["XInputGetState"], b"kiln-managed-xinput");
+    put(&game.path, "xinput1_4.dll", &managed_xinput);
+    let (sha, _) = kiln_manage::hash::sha256_file(&game.path.join("xinput1_4.dll")).unwrap();
+    let gf_receipt = serde_json::json!({
+        "format": 1,
+        "mods": [{
+            "id": "managed-xinput",
+            "version": "1.0.0",
+            "hash": "abc",
+            "shape": "loader",
+            "loader": "xinput1_4.dll",
+            "files": { "xinput1_4.dll": sha }
+        }]
+    });
+    put(&game.path, kiln_manage::game_files::RECEIPTS, serde_json::to_string(&gf_receipt).unwrap().as_bytes());
+
+    let receipt = install::read_receipt(&game.path).unwrap();
+    let inv = mixed_inventory::inspect_game(&game.path, receipt.as_ref(), None);
+    let xi = inv.components.iter().find(|c| c.filename == "xinput1_4.dll").expect("xinput component");
+    assert_eq!(
+        xi.owner,
+        FileOwner::KilnGameFile,
+        "kiln/state/game-files.json object map must be recognized as KilnGameFile: {xi:#?}"
+    );
+
+    // Also verify detect_for_game recognizes both KilnGameFile and a >8 MiB stock EML dbghelp.dll in the game folder.
+    let mut big_eml = stock_eml_dbghelp();
+    big_eml.resize((8 << 20) + 4096, 0);
+    put(&game.path, "dbghelp.dll", &big_eml);
+
+    let pkg = t.0.join("check-pkg");
+    put(&pkg, "dbghelp.dll", &stock_eml_dbghelp());
+    put(&pkg, "xinput1_4.dll", &managed_xinput);
+    let det = library::detect_for_game(&pkg, &game.path).unwrap();
+    let pinv = det.inventory.as_ref().expect("package inventory");
+    let p_xi = pinv.components.iter().find(|c| c.filename == "xinput1_4.dll").expect("pkg xinput");
+    assert_eq!(p_xi.owner, FileOwner::KilnGameFile, "detect_for_game must see KilnGameFile: {p_xi:#?}");
+    let p_eml = pinv.components.iter().find(|c| c.filename == "dbghelp.dll").expect("pkg dbghelp");
+    assert_eq!(
+        p_eml.owner,
+        FileOwner::ExternalLoader,
+        "detect_for_game must recognize >8 MiB stock EML dbghelp.dll in game folder as ExternalLoader: {p_eml:#?}"
+    );
+
+    // If xinput1_4.dll bytes are replaced outside Kiln, it must no longer claim KilnGameFile ownership.
+    put(&game.path, "xinput1_4.dll", &editor_native_xinput());
+    let inv_replaced = mixed_inventory::inspect_game(&game.path, receipt.as_ref(), None);
+    let xi_rep = inv_replaced.components.iter().find(|c| c.filename == "xinput1_4.dll").expect("replaced xinput");
+    assert_ne!(
+        xi_rep.owner,
+        FileOwner::KilnGameFile,
+        "overwritten game-files proxy must not claim KilnGameFile ownership: {xi_rep:#?}"
+    );
+}
+
+#[test]
+fn review_red_non_proxy_non_x64_dll_is_not_misreported_as_proxy_filename() {
+    let t = tmp("non-proxy-not-x64");
+    // Archive with a valid EML mod + a non-x64/managed/32-bit helper .dll under a non-proxy name.
+    let pkg = t.0.join("EmlWithManagedHelper");
+    eml_mod(&pkg, "mods/eml_ok", "eml_ok", "EML OK");
+    put(&pkg, "ManagedHelper.dll", b"not a 64-bit native PE dll");
+
+    let det = library::detect(&pkg).unwrap();
+    let inv = det.inventory.as_ref().expect("inventory");
+    assert!(
+        !inv.blocks_ready,
+        "non-proxy non-x64 .dll beside mods/ must not block archive as a proxy filename conflict: {inv:#?}"
+    );
+    assert!(
+        inv.issues.iter().all(|i| i.kind != InventoryIssueKind::UnresolvedProxyName),
+        "must not emit UnresolvedProxyName for non-proxy filename ManagedHelper.dll: {inv:#?}"
+    );
+
+    // Meanwhile, a broken non-DLL explicitly listed in dinput8-chain.ini MUST block as IncompleteComponent,
+    // not falsely claim it uses a known proxy/loader filename.
+    let bad_chain = t.0.join("BadChainNonDll");
+    put(&bad_chain, "dinput8-chain.ini", b"[Chain]\ncorrupt_helper.dll\n");
+    put(&bad_chain, "corrupt_helper.dll", b"corrupted non-pe bytes");
+    let det2 = library::detect(&bad_chain).unwrap();
+    let inv2 = det2.inventory.as_ref().expect("bad chain inventory");
+    assert!(inv2.blocks_ready, "broken chained DLL must still block ready: {inv2:#?}");
+    assert!(
+        inv2.issues.iter().any(|i| i.kind == InventoryIssueKind::IncompleteComponent),
+        "broken non-proxy chained DLL should be IncompleteComponent: {inv2:#?}"
+    );
+    assert!(
+        inv2.issues.iter().all(|i| i.kind != InventoryIssueKind::UnresolvedProxyName),
+        "must not claim corrupt_helper.dll uses a known loader/proxy filename: {inv2:#?}"
+    );
+}
+
+#[test]
+fn review_red_common_windows_system_imports_and_non_input_proxy_win32_calls_do_not_false_block() {
+    let t = tmp("windows-system-imports");
+    // 1. Standalone native DLL importing common Windows system DLLs (shcore.dll, d3d9.dll, wintrust.dll, mswsock.dll).
+    let sys_dll = build_test_dll_with_imports(
+        &["ModInit"],
+        &[
+            ("shcore.dll", &["GetDpiForMonitor"]),
+            ("d3d9.dll", &["Direct3DCreate9"]),
+            ("wintrust.dll", &["WinVerifyTrust"]),
+            ("mswsock.dll", &["AcceptEx"]),
+        ],
+        b"healthy-native-mod",
+    );
+    let dll_path = t.0.join("healthy_overlay.dll");
+    std::fs::write(&dll_path, &sys_dll).unwrap();
+    let det = library::detect(&dll_path).unwrap();
+    assert_eq!(
+        det.kind,
+        DetectKind::BareDll,
+        "common Windows system DLL imports must not block a healthy native DLL: {det:#?}"
+    );
+
+    // 2. A foreign dinput8.dll calling standard Win32 winmm.dll!timeGetTime next to an unrelated winmm.dll
+    // in a game folder must NOT falsely trigger MixedReplacement coupling.
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = client_game(&t.0);
+    let bundle = make_runtime_bundle(&t.0, "0.2.0-dev.33.6");
+    install::install(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+    let d8_using_winmm = build_test_dll_with_imports(
+        &["DirectInput8Create"],
+        &[("winmm.dll", &["timeGetTime"])],
+        b"ordinary-dinput8-proxy",
+    );
+    let plain_winmm = build_test_dll(&["timeGetTime"], b"ordinary-winmm-fps-mod");
+    put(&game.path, "dinput8.dll", &d8_using_winmm);
+    put(&game.path, "winmm.dll", &plain_winmm);
+    let receipt = install::read_receipt(&game.path).unwrap();
+    let inv = mixed_inventory::inspect_game(&game.path, receipt.as_ref(), None);
+    assert_ne!(
+        inv.layout,
+        DistributionLayout::MixedReplacement,
+        "standard Win32 winmm.dll!timeGetTime import must not couple unrelated dinput8.dll and winmm.dll: {inv:#?}"
+    );
+}
+
+#[test]
+fn review_red_clean_chained_companion_with_paired_xinput_imports_as_one_native_mod() {
+    let t = tmp("clean-chained-with-xinput");
+    let pkg = t.0.join("WorldEdit-0.1.2-Kiln");
+    let companion = build_test_dll_with_imports(
+        &["SynthCompanionInit"],
+        &[("xinput1_4.dll", &["XInputGetState"])],
+        b"synth-012-companion",
+    );
+    put(&pkg, "dinput8-chain.ini", b"[Chain]\neditor_input.dll\nxinput1_4.dll\n");
+    put(&pkg, "editor_input.dll", &companion);
+    put(&pkg, "xinput1_4.dll", &build_test_dll(&["XInputGetState", "XInputSetState"], b"synth-012-xinput"));
+    eml_mod(&pkg, "mods/synth_editor", "synth_editor", "Synth Editor");
+    let zip = t.0.join("WorldEdit-0.1.2-Kiln.zip");
+    zip_of(&pkg, &zip);
+
+    let det = library::detect(&zip).unwrap();
+    let inv = det.inventory.as_ref().expect("inventory");
+    assert_eq!(inv.layout, DistributionLayout::ChainedCompanion);
+    assert!(!inv.blocks_ready);
+
+    let dirs = DataDirs::at(t.0.join("data"));
+    let report = library::import(&dirs, &[zip], &mut NoProgress).unwrap();
+    assert!(report.skipped.is_empty(), "{report:#?}");
+    let natives: Vec<_> = report.imported.iter().filter(|r| r.kind == ModKind::Native).collect();
+    assert_eq!(
+        natives.len(),
+        1,
+        "clean 0.1.2 chained companion + paired xinput1_4.dll must import as ONE native mod, not split into two: {report:#?}"
+    );
+    let folder = library::path_of(&dirs, natives[0]).unwrap();
+    assert!(folder.join("editor_input.dll").is_file() && folder.join("xinput1_4.dll").is_file());
+    let manifest = kiln_manage::manifest::read_native(&folder).unwrap();
+    assert_eq!(manifest.dlls, vec!["editor_input.dll", "xinput1_4.dll"]);
+    assert!(
+        report.notes.iter().all(|n| !n.text.contains("is not in the native package")),
+        "must not lose xinput1_4.dll from package_chain: {report:#?}"
+    );
+}
+
+#[test]
+fn review_red_incomplete_doctor_finding_deduplicates_affected_and_separates_missing_from_files() {
+    let t = tmp("incomplete-doctor-args");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = client_game(&t.0);
+    let bundle = make_runtime_bundle(&t.0, "0.2.0-dev.33.6");
+    install::install(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+    let orphan_xinput = build_test_dll_with_imports(
+        &["XInputGetState"],
+        &[("dinput8.dll", &["SynthEditorOpenMenu"]), ("missing_core.dll", &["CoreInit"])],
+        b"orphaned-editor-proxy",
+    );
+    put(&game.path, "xinput1_4.dll", &orphan_xinput);
+    let scan = doctor::scan(&ScanInput {
+        dirs: &dirs,
+        install: &game,
+        roots: None,
+        install_state: None,
+        steam_prefers_system32: None,
+    });
+    let mc = scan.findings.iter().find(|f| f.id == "mixed-components").expect("mixed-components");
+    assert_eq!(mc.args.get("reason").map(String::as_str), Some("incomplete"));
+    assert_eq!(
+        mc.args.get("files").map(String::as_str),
+        Some("xinput1_4.dll"),
+        "args.files must name only deduplicated affected component(s), never repeat or include missing DLLs: {:?}",
+        mc.args
+    );
+    assert_eq!(
+        mc.args.get("missing").map(String::as_str),
+        Some("missing_core.dll, dinput8.dll"),
+        "args.missing must name the missing companion DLLs: {:?}",
+        mc.args
+    );
+    assert_eq!(
+        mc.args.get("kilnHealthy").map(String::as_str),
+        Some("true"),
+        "args.kilnHealthy must let localized UI distinguish Kiln loader health: {:?}",
+        mc.args
+    );
+    assert!(
+        !mc.text.contains("xinput1_4.dll, xinput1_4.dll"),
+        "backend text must not duplicate affected filename: {}",
+        mc.text
+    );
+    let inv = scan.inventory.as_ref().expect("scan inventory");
+    assert!(!inv.groups.is_empty(), "incomplete game inventory should populate ComponentGroup: {inv:#?}");
+    assert!(
+        inv.components.iter().any(|c| c.filename == "xinput1_4.dll" && c.incomplete),
+        "affected component must be marked incomplete: {inv:#?}"
+    );
+
+    // Also verify preview reason has no trailing period (avoids double period in Nexus/import UI).
+    let pkg = t.0.join("MixedPeriodCheck");
+    put(&pkg, "dinput8.dll", &editor_input_dinput8());
+    put(&pkg, "xinput1_4.dll", &editor_native_xinput());
+    let det = library::detect(&pkg).unwrap();
+    assert!(!det.reason.ends_with('.'), "preview reason must not end with a trailing period: {}", det.reason);
+}
+
+#[test]
+fn review_red_multi_folder_archive_preserves_blocking_inventory_and_conflict_reason() {
+    let t = tmp("multi-folder-mixed");
+    let pkg = t.0.join("BundleWithMixedSubdir");
+    kiln_mod(&pkg, "independent-mod", "independent-mod", "Independent Mod");
+    let ed = pkg.join("Editor");
+    put(&ed, "dbghelp.dll", &stock_eml_dbghelp());
+    put(&ed, "dinput8.dll", &editor_input_dinput8());
+    put(&ed, "xinput1_4.dll", &editor_native_xinput());
+    eml_mod(&ed, "mods/synth_editor", "synth_editor", "Synth Editor");
+    put(&ed, "blueprints/keep.bp", b"BP_SUBDIR_BYTES");
+    let zip = t.0.join("BundleWithMixedSubdir.zip");
+    zip_of(&pkg, &zip);
+
+    let det = library::detect(&zip).unwrap();
+    let inv = det.inventory.as_ref().expect("merged inventory");
+    assert!(inv.blocks_ready, "blocking child inventory must propagate to archive preview: {inv:#?}");
+    assert!(
+        det.reason.contains("dinput8.dll") && det.reason.contains("xinput1_4.dll") && det.reason.contains("incomplete"),
+        "archive preview reason must still explain mixed conflict inside subfolder: {}",
+        det.reason
+    );
+    let importable: Vec<_> = det.items.iter().filter(|i| i.kind.importable()).collect();
+    assert_eq!(importable.len(), 1);
+    assert_eq!(importable[0].id.as_deref(), Some("independent-mod"));
+
+    let dirs = DataDirs::at(t.0.join("data"));
+    let report = library::import(&dirs, &[zip], &mut NoProgress).unwrap();
+    assert_eq!(report.imported.len(), 1);
+    assert_eq!(report.imported[0].id, "independent-mod");
+    assert!(
+        report.notes.iter().any(|n| n.text.contains("Editor/blueprints") && n.text.contains("user data")),
+        "subdir blueprints user data must be noted on import: {report:#?}"
+    );
+}
+
+#[test]
+fn review_red_userdata_alphabetical_order_and_native_companion_data_consistency() {
+    let t = tmp("userdata-consistency");
+    // 1. No-DLL archive where `blueprints/` sorts alphabetically before `mods/`.
+    let eml_bp = t.0.join("EmlWithBlueprints");
+    put(&eml_bp, "blueprints/house.bp", b"BP_ALPHA_ORDER");
+    eml_mod(&eml_bp, "mods/eml_only", "eml_only", "EML Only");
+    let det1 = library::detect(&eml_bp).unwrap();
+    assert!(
+        det1.inventory.as_ref().is_some_and(|i| i.components.iter().any(|c| c.filename == "blueprints" && c.role == ComponentRole::UserData)),
+        "blueprints/ before mods/ must still be classified as UserData: {det1:#?}"
+    );
+
+    // 2. Single-proxy native mod with its own companion config/ data folder: must copy config/ and NOT emit
+    // a contradictory "never imported as a mod" UserData note.
+    let single = t.0.join("SingleWithConfig");
+    put(&single, "dinput8.dll", &build_test_dll(&["DirectInput8Create"], b"single-proxy"));
+    put(&single, "config/options.ini", b"enabled=1\n");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let report2 = library::import(&dirs, &[single], &mut NoProgress).unwrap();
+    assert_eq!(report2.imported.len(), 1);
+    let folder2 = library::path_of(&dirs, &report2.imported[0]).unwrap();
+    assert!(folder2.join("config/options.ini").is_file(), "native mod companion config must be imported");
+    assert!(
+        report2.notes.iter().all(|n| !n.text.contains("never imported as a mod")),
+        "must not emit contradictory UserData note for imported companion folder: {report2:#?}"
+    );
+
+    // 3. Clean 0.1.2 archive with blueprints/: blueprints must be noted as UserData and NOT copied into the native mod.
+    let clean = t.0.join("CleanWithBlueprints");
+    put(&clean, "dinput8-chain.ini", b"[Chain]\neditor_input.dll\n");
+    put(&clean, "editor_input.dll", &clean_companion_dll());
+    put(&clean, "editor_helper.dll", &helper_dll());
+    put(&clean, "blueprints/keep.bp", b"CLEAN_BP_BYTES");
+    eml_mod(&clean, "mods/synth_editor", "synth_editor", "Synth Editor");
+    let report3 = library::import(&dirs, &[clean], &mut NoProgress).unwrap();
+    let native_ref = report3.imported.iter().find(|r| r.kind == ModKind::Native).expect("native mod");
+    let folder3 = library::path_of(&dirs, native_ref).unwrap();
+    assert!(
+        !folder3.join("blueprints").exists(),
+        "player blueprints/ folder must not be copied into the native mod's library folder"
+    );
+    assert!(
+        report3.notes.iter().any(|n| n.text.contains("blueprints") && n.text.contains("user data")),
+        "blueprints/ must be noted as preserved user data: {report3:#?}"
+    );
+}
+
+#[test]
+fn review_red_late_chained_displaced_proxy_still_reports_unverified_chaining() {
+    let t = tmp("late-chained-displaced");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = client_game(&t.0);
+    let bundle = make_runtime_bundle(&t.0, "0.2.0-dev.33.6");
+    install::install(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+    put(&game.path, "dinput8.dll", &editor_input_dinput8());
+    put(&game.path, "xinput1_4.dll", &editor_native_xinput());
+    let (_rec, report) = install::install_report(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(report.warnings.iter().any(|w| w.contains("restored its own dinput8.dll")));
+
+    // Move the displaced proxy entry from [chain] to [late] in kiln/chain.ini.
+    let chain_path = game.path.join("kiln/chain.ini");
+    let chain_text = std::fs::read_to_string(&chain_path).unwrap();
+    let late_text = chain_text.replace("[chain]", "[late]");
+    assert!(late_text.contains("[late]") && late_text.contains("unknown-dinput8.dll"), "{late_text}");
+    std::fs::write(&chain_path, late_text).unwrap();
+
+    let scan = doctor::scan(&ScanInput {
+        dirs: &dirs,
+        install: &game,
+        roots: None,
+        install_state: None,
+        steam_prefers_system32: None,
+    });
+    let mc = scan.findings.iter().find(|f| f.id == "mixed-components").expect("[late] displaced proxy must still report unverifiedChaining");
+    assert_eq!(mc.args.get("reason").map(String::as_str), Some("unverifiedChaining"));
+}
+
+#[test]
+fn review_red_quick_scan_stays_fast_with_many_game_dlls_and_large_proxies() {
+    let t = tmp("quick-scan-speed");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = client_game(&t.0);
+    let bundle = make_runtime_bundle(&t.0, "0.2.0-dev.33.6");
+    install::install(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+    // Populate 30 typical game root DLLs plus multi-MiB replaced proxy DLLs and a 10 MiB EML dbghelp.dll.
+    for i in 0..30 {
+        put(&game.path, &format!("engine_lib_{i:02}.dll"), b"MZ");
+    }
+    let mut big_d8 = editor_input_dinput8();
+    big_d8.resize(4 << 20, 0);
+    let mut big_xi = editor_native_xinput();
+    big_xi.resize(4 << 20, 0);
+    let mut big_eml = stock_eml_dbghelp();
+    big_eml.resize(10 << 20, 0);
+    put(&game.path, "dinput8.dll", &big_d8);
+    put(&game.path, "xinput1_4.dll", &big_xi);
+    put(&game.path, "dbghelp.dll", &big_eml);
+
+    let q = doctor::quick::check(
+        &ScanInput {
+            dirs: &dirs,
+            install: &game,
+            roots: None,
+            install_state: None,
+            steam_prefers_system32: None,
+        },
+        std::time::Duration::from_millis(500),
+    );
+    assert!(!q.timed_out, "quick check must not time out with 30 root DLLs and 4 MiB proxies ({} ms)", q.ms);
+    assert!(q.findings.iter().any(|f| f.id == "kiln-files" && f.args.get("mixedPaired").map(String::as_str) == Some("xinput1_4.dll")));
+    assert!(q.findings.iter().any(|f| f.id == "mixed-components" && f.args.get("reason").map(String::as_str) == Some("mixedReplacement")));
+}
+
+#[cfg(unix)]
+#[test]
+fn review_red_uninstall_with_case_variant_proxy_preserves_file_without_collision() {
+    let t = tmp("uninstall-case-variant");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = client_game(&t.0);
+    let bundle = make_runtime_bundle(&t.0, "0.2.0-dev.33.6");
+
+    // Fresh install over mixed editor: warning should say "installed its own dinput8.dll", not "restored".
+    let d8_orig = editor_input_dinput8();
+    let xinput_bytes = editor_native_xinput();
+    put(&game.path, "dinput8.dll", &d8_orig);
+    put(&game.path, "xinput1_4.dll", &xinput_bytes);
+    let (_rec, report) = install::install_report(&dirs, &game, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(
+        report.warnings.iter().any(|w| w.contains("installed its own dinput8.dll") && !w.contains("restored its own dinput8.dll")),
+        "fresh install warning should say installed, not restored: {:?}",
+        report.warnings
+    );
+
+    // Replace lowercase dinput8.dll with a newer uppercase DINPUT8.DLL outside Kiln, then uninstall.
+    let newer_upper = build_test_dll(&["DirectInput8Create"], b"newer-player-dinput8");
+    std::fs::remove_file(game.path.join("dinput8.dll")).unwrap();
+    put(&game.path, "DINPUT8.DLL", &newer_upper);
+    let un = install::uninstall_report(&dirs, &game, &mut NoProgress).unwrap();
+    assert!(!un.warnings.is_empty(), "uninstall should warn that newer DINPUT8.DLL was kept: {un:#?}");
+    let dinput_entries: Vec<String> = std::fs::read_dir(&game.path)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.eq_ignore_ascii_case("dinput8.dll"))
+        .collect();
+    assert_eq!(dinput_entries, vec!["DINPUT8.DLL"], "uninstall must not create a dual-case collision beside DINPUT8.DLL");
+    assert_eq!(std::fs::read(game.path.join("DINPUT8.DLL")).unwrap(), newer_upper);
+    assert_eq!(std::fs::read(game.path.join("xinput1_4.dll")).unwrap(), xinput_bytes);
+}
