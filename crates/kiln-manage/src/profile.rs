@@ -1249,7 +1249,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     // and Play adds the runtime parts a switched-on mod needs: both provide dependencies, so both are candidates here,
     // and neither is a row of the preview (taken out again below)
     let (extra, runtime_parts) = match game {
-        Some(g) => game_candidates(dirs, profile, side, hosted, g, &candidates),
+        Some(g) => game_candidates(dirs, profile, side, hosted, g, &mut candidates, &mut disabled),
         None => (Vec::new(), Vec::new()),
     };
     let extra_dirs: std::collections::BTreeSet<String> = extra.iter().map(|c| c.dir.clone()).collect();
@@ -1408,15 +1408,66 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     Ok(ResolvePreview { side, kiln, native: ordered, warnings, with_world: starts_with_world, emf, runtime_parts })
 }
 
-/// The preview's candidates from the game folder: the Kiln mods of the runtime parts Play adds
-/// ([`crate::runtime_parts::needed`]), as the bundle holds them, and the `kiln/mods/<folder>` mods Kiln.Host loads
-/// with this profile (Kiln.Host's Mods.DropinFolders: a folder with kiln.mod.json, no `.disabled`, an id the profile
-/// does not list; every such folder while the profile has Kiln drop-ins on, else only the runtime's own, the folders the
-/// install receipt lists: [`crate::runtime_parts::owned`]). A folder with the id of a part's mod being added is left out:
-/// the part's install replaces it. `.kiln` packages in kiln/mods are not read here (their manifest is inside the zip).
-/// A client whose server mods do not start with its world (`hosted` false) needs no part for them. Also the parts.
-fn game_candidates(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, game: &Path, listed: &[Candidate]) -> (Vec<Candidate>, Vec<String>) {
+/// Kiln.Host checks folders before packages. Even a disabled folder reserves
+/// its id so a package with the same id cannot quietly take its place.
+#[derive(Default)]
+pub(crate) struct ManagedDropins {
+    pub folder_ids: std::collections::BTreeSet<String>,
+    pub sources: Vec<Candidate>,
+}
+
+pub(crate) fn managed_dropins(game: &Path, all: bool) -> ManagedDropins {
+    let mut result = ManagedDropins::default();
+    let owned = if all { Default::default() } else { crate::runtime_parts::owned(game) };
+    if !all && owned.is_empty() { return result; }
+    let mut folders = Vec::new();
+    let mut packages = Vec::new();
+    for entry in std::fs::read_dir(game.join(crate::paths::game::DROPIN_KILN)).into_iter().flatten().flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() && (all || owned.contains(&entry.file_name().to_string_lossy().to_ascii_lowercase())) {
+            folders.push(entry.path());
+        } else if all && kind.is_file() && crate::mod_package::is_package(&entry.path()) {
+            packages.push(entry.path());
+        }
+    }
+    folders.sort();
+    packages.sort();
+    for path in folders {
+        if !path.join(crate::manifest::KILN_MANIFEST).is_file() { continue; }
+        if let Ok(manifest) = crate::manifest::read_kiln(&path) {
+            result.folder_ids.insert(manifest.id.clone());
+            if !path.join(crate::paths::game::DISABLED_MARKER).is_file() {
+                result.sources.push(Candidate { dir: path.display().to_string(), manifest: Some(manifest), error: None });
+            }
+        }
+    }
+    for path in packages {
+        if let Ok(manifest) = crate::mod_package::manifest(&path)
+            && !result.folder_ids.contains(&manifest.id)
+        {
+            result.sources.push(Candidate { dir: path.display().to_string(), manifest: Some(manifest), error: None });
+        }
+    }
+    result
+}
+
+/// Include the parts Play adds and the drop-ins that the active profile will load.
+fn game_candidates(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, game: &Path,
+                   listed: &mut Vec<Candidate>, skipped: &mut Vec<Rejection>) -> (Vec<Candidate>, Vec<String>) {
     use crate::manifest::Side;
+    let dropins = managed_dropins(game, profile.dropins_file().names(ModKind::Kiln));
+    let shadowed: std::collections::BTreeSet<&str> = profile.mods.kiln.iter()
+        .filter(|m| dropins.folder_ids.contains(&m.id) &&
+            crate::library::record(dirs, &lref(ModKind::Kiln, m)).is_ok_and(|r| crate::mod_package::payload(&r).is_some()))
+        .map(|m| m.id.as_str()).collect();
+    if !shadowed.is_empty() {
+        listed.retain(|c| {
+            if !shadowed.contains(c.id().as_str()) { return true; }
+            skipped.push(Rejection { id: c.id(), dir: c.dir.clone(), state: ModState::Skipped,
+                reason: "A mod folder has the same id as this package. Keep one source before restarting.".into() });
+            false
+        });
+    }
     let on: Vec<&crate::manifest::KilnManifest> = listed.iter().filter_map(|c| c.manifest.as_ref())
         .filter(|m| side == RunSide::Server || hosted || m.side != Side::Server)
         .collect();
@@ -1426,28 +1477,9 @@ fn game_candidates(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bo
     let mut out: Vec<Candidate> = needed.iter()
         .map(|p| Candidate { dir: game.join(&p.folder).display().to_string(), manifest: Some(p.manifest.clone()), error: None })
         .collect();
-    let all = profile.dropins_file().names(ModKind::Kiln);
-    let owned = crate::runtime_parts::owned(game);
-    if all || !owned.is_empty() {
-        let ids: std::collections::BTreeSet<&str> = profile.mods.kiln.iter().map(|m| m.id.as_str())
-            .chain(needed.iter().map(|p| p.manifest.id.as_str())).collect();
-        let mods = game.join(crate::paths::game::KILN).join("mods");
-        let mut dirs_in: Vec<PathBuf> = std::fs::read_dir(&mods).into_iter().flatten().flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .filter(|e| all || owned.contains(&e.file_name().to_string_lossy().to_ascii_lowercase()))
-            .map(|e| e.path()).collect();
-        dirs_in.sort();
-        for d in dirs_in {
-            if !d.join(crate::manifest::KILN_MANIFEST).is_file() || d.join(".disabled").exists() {
-                continue;
-            }
-            if let Ok(m) = crate::manifest::read_kiln(&d)
-                && !ids.contains(m.id.as_str())
-            {
-                out.push(Candidate { dir: d.display().to_string(), manifest: Some(m), error: None });
-            }
-        }
-    }
+    let ids: std::collections::BTreeSet<&str> = profile.mods.kiln.iter().map(|m| m.id.as_str())
+        .filter(|id| !shadowed.contains(id)).chain(needed.iter().map(|p| p.manifest.id.as_str())).collect();
+    out.extend(dropins.sources.into_iter().filter(|c| !ids.contains(c.id().as_str())));
     (out, parts)
 }
 

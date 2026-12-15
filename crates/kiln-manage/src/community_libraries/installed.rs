@@ -11,25 +11,52 @@ use std::path::Path;
 
 const MARKER: &str = "kiln/host/Kiln.Libraries.json";
 
+/// Read-only evidence shared by the profile preview and Doctor. Only a
+/// complete successful check constructs a target. An issue grants nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstallIssue {
+    Off,
+    Settings,
+    Receipt,
+    Side,
+    Bundle,
+    Binding,
+    Files,
+}
+
 impl Target {
     pub(crate) fn installed(dirs: &DataDirs, game: &Path, side: RunSide) -> Option<Self> {
-        let text = std::fs::read_to_string(game.join("kiln/kiln.json")).ok()?;
-        let settings = crate::jsonc::parse_tree(&text).ok()?;
-        if !settings.get("mods")?.get("community_libraries")?.as_bool()? { return None; }
-        let receipt = crate::install::read_receipt(game).ok()??;
-        if receipt.side != side || receipt.format != 1 { return None; }
-        let bundle = crate::bundle::find(dirs, &receipt.runtime.version).ok()?;
-        if receipt.runtime.sha256.as_deref()? != bundle.sha256 { return None; }
-        let manifest = crate::bundle::read(&bundle.file).ok()?;
-        Self::matching_files(game, &receipt, &manifest)
+        Self::installation(dirs, game, side).ok()
+    }
+
+    pub(crate) fn installation(dirs: &DataDirs, game: &Path, side: RunSide) -> Result<Self, InstallIssue> {
+        use InstallIssue::*;
+        let text = std::fs::read_to_string(game.join("kiln/kiln.json")).map_err(|e|
+            if e.kind() == std::io::ErrorKind::NotFound { Off } else { Settings })?;
+        let settings = crate::jsonc::parse_tree(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|_| Settings)?;
+        if !settings.is_object() { return Err(Settings); }
+        let mods = settings.get("mods").ok_or(Off)?;
+        if !mods.is_object() { return Err(Settings); }
+        if !mods.get("community_libraries").ok_or(Off)?.as_bool().ok_or(Settings)? { return Err(Off); }
+        let receipt = crate::install::read_receipt(game).map_err(|_| Receipt)?.ok_or(Receipt)?;
+        if receipt.format != 1 { return Err(Receipt); }
+        if receipt.side != side { return Err(Side); }
+        let bundle = crate::bundle::find(dirs, &receipt.runtime.version).map_err(|_| Bundle)?;
+        if receipt.runtime.sha256.as_deref().ok_or(Receipt)? != bundle.sha256 { return Err(Bundle); }
+        let manifest = crate::bundle::read(&bundle.file).map_err(|_| Bundle)?;
+        if !Self::supported(&manifest) || !manifest.files.iter().any(|f| f.path == MARKER) { return Err(Binding); }
+        Self::matching_files(game, &receipt, &manifest).ok_or(Files)
+    }
+
+    fn supported(manifest: &RuntimeManifest) -> bool {
+        manifest.abi == 1 && manifest.api.as_deref().is_some_and(|api| SemVersion::try_parse(api)
+            .is_some_and(|actual| actual.release().to_string() == api && actual.major == 0 &&
+                SemVersion::try_parse(LOCAL_API).is_some_and(|floor| actual.compare(&floor).is_ge())))
     }
 
     fn matching_files(game: &Path, receipt: &InstallReceipt, manifest: &RuntimeManifest) -> Option<Self> {
         let api = manifest.api.as_deref()?;
-        let actual = SemVersion::try_parse(api)?;
-        if receipt.runtime.version != manifest.version || manifest.abi != 1 ||
-            actual.release().to_string() != api || actual.major != 0 ||
-            actual.compare(&SemVersion::try_parse(LOCAL_API)?).is_lt() { return None; }
+        if receipt.runtime.version != manifest.version || !Self::supported(manifest) { return None; }
         for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll", MARKER] {
             let mut files = manifest.files.iter().filter(|f| f.path.eq_ignore_ascii_case(name));
             let file = files.next()?;
@@ -101,15 +128,63 @@ mod tests {
         install::install(&dirs, &client, &selected.file, &install::InstallOptions::default(), &mut NoProgress).unwrap();
         let target = || Target::installed(&dirs, &game, RunSide::Client);
         assert!(target().is_none());
+        let issue = || Target::installation(&dirs, &game, RunSide::Client).unwrap_err();
+        assert_eq!(issue(), InstallIssue::Off);
         fs::write(game.join("kiln/kiln.json"), r#"{"mods":{"community_libraries":true}}"#).unwrap();
         assert_eq!(target().unwrap().api, LOCAL_API);
-        assert!(Target::installed(&dirs, &game, RunSide::Server).is_none());
+        assert_eq!(Target::installation(&dirs, &game, RunSide::Server), Err(InstallIssue::Side));
+        // Exercise the actual launch preview and Doctor over an archived drop-in.
+        // A healthy receipt alone is insufficient if the selected host later changes.
+        use std::io::Write;
+        let mods = game.join("kiln/mods");
+        fs::create_dir_all(&mods).unwrap();
+        let mut zip = zip::ZipWriter::new(fs::File::create(mods.join("clock.kiln")).unwrap());
+        let manifest = include_bytes!("../../../../mods/samples/Community/Local/Clockbook/kiln.mod.json");
+        for (name, data) in [("kiln.mod.json", &manifest[..]), ("Clockbook.dll", &b"managed fixture"[..])] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        drop(zip.finish().unwrap());
+        let mut profile = crate::profile::create(&dirs, "With archive", None).unwrap();
+        profile.dropins = vec![crate::manifest::ModKind::Kiln];
+        // Only profile rows appear in this preview. The drop-in must satisfy
+        // Chime's dependency without becoming a second managed profile row.
+        let chime = root.join("chime");
+        fs::create_dir(&chime).unwrap();
+        fs::write(chime.join("kiln.mod.json"),
+            include_bytes!("../../../../mods/samples/Community/Local/Chime/kiln.mod.json")).unwrap();
+        fs::write(chime.join("Chime.dll"), b"managed fixture").unwrap();
+        let imported = crate::library::import(&dirs, &[chime], &mut NoProgress).unwrap();
+        assert_eq!(imported.imported.len(), 1, "{imported:#?}");
+        let entry = &imported.imported[0];
+        profile.mods.kiln.push(crate::profile::ProfileMod {
+            id: entry.id.clone(), version: entry.version.clone(), hash: entry.hash.clone(), enabled: true,
+        });
+        let preview = || crate::profile::resolve_preview_in(&dirs, &profile, RunSide::Client, Some(&game)).unwrap().kiln;
+        let diagnostic = || crate::doctor::scan(&crate::doctor::ScanInput {
+            dirs: &dirs, install: &client, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+        }).findings.into_iter().find(|f| f.id == "community-libraries");
+        let ready = preview();
+        assert_eq!(ready.order, ["chime"], "{:?}", ready.rejected);
+        fs::create_dir(mods.join("clockbook")).unwrap();
+        fs::write(mods.join("clockbook/kiln.mod.json"), manifest).unwrap();
+        fs::write(mods.join("clockbook/Clockbook.dll"), b"managed fixture").unwrap();
+        fs::write(mods.join("clockbook/.disabled"), b"").unwrap();
+        assert!(preview().rejected.iter().any(|m| m.id == "chime"));
+        fs::remove_dir_all(mods.join("clockbook")).unwrap();
+        assert!(diagnostic().is_none());
         fs::write(game.join("kiln/host/Kiln.Api.dll"), b"older assembly").unwrap();
         assert!(target().is_none());
+        assert_eq!(issue(), InstallIssue::Files);
+        assert!(preview().rejected.iter().any(|m| m.id == "chime"));
+        assert_eq!(diagnostic().unwrap().args["reason"], "files");
         fs::write(game.join("kiln/host/Kiln.Api.dll"), b"kiln/host/Kiln.Api.dll").unwrap();
         assert!(target().is_some());
+        assert_eq!(preview().order, ["chime"]);
+        assert!(diagnostic().is_none());
         fs::rename(&selected.file, root.join("retired.zip")).unwrap();
         assert!(target().is_none());
+        assert_eq!(issue(), InstallIssue::Bundle);
     }
 
     #[test]

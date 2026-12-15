@@ -25,6 +25,7 @@
 
 pub mod admin;
 pub mod depot;
+mod libraries;
 pub mod quick;
 pub mod server;
 mod transaction;
@@ -71,6 +72,8 @@ pub enum Check {
     UnlistedMods,
     /// Mods of the profile that need a newer Kiln.
     KilnUpdate,
+    /// A selected community library cannot use the binding in this installation.
+    CommunityLibraries,
     /// Steam runs with Windows' "prefer System32 images" (kiln#241).
     SteamSystem32,
 }
@@ -160,7 +163,7 @@ pub struct Fix {
 #[serde(rename_all = "camelCase")]
 pub struct DoctorFinding {
     /// Stable: `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `unlisted-mods`,
-    /// `kiln-update-needed`, `steam-prefers-system32`.
+    /// `kiln-update-needed`, `community-libraries` (also -dedicated and -fixture), `steam-prefers-system32`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -281,7 +284,11 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     let steam_updating = matches!(steam, Ok(true));
     let mut skipped = Vec::new();
     let mut findings = Vec::new();
-    let profile_file = crate::profile::read_game_profile(game).unwrap_or_else(|_| {
+    let profile = crate::profile::read_game_profile(game);
+    if let Ok(file) = &profile {
+        findings.extend(libraries::check(input, file.as_ref()));
+    }
+    let profile_file = profile.unwrap_or_else(|_| {
         skipped.push("Kiln could not read the active profile to check its mods.".into());
         None
     });
@@ -1151,6 +1158,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::KilnFiles => "repair Kiln",
                 Check::UnlistedMods => "review unlisted mods",
                 Check::KilnUpdate => "update Kiln",
+                Check::CommunityLibraries => "check the installed community libraries",
                 Check::SteamSystem32 => "restart Steam",
             };
             format!("{label} ({})", f.id)

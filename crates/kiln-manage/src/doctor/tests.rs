@@ -133,6 +133,98 @@ fn depot_manifest_round_trips_and_lists_files_by_key() {
     assert!(depot::parse(&bytes[..bytes.len() - 6]).is_err());
 }
 
+const CHIME: &str = include_str!("../../../../mods/samples/Community/Local/Chime/kiln.mod.json");
+
+#[test]
+fn library_installation_follows_the_active_profile_and_offers_read_only_advice() {
+    let f = Fx::new("library-installation-advice", Platform::Proton);
+    let check = || f.finding("community-libraries");
+    assert!(check().is_none());
+    f.write("kiln/mods/clock/kiln.mod.json", CHIME.as_bytes());
+    f.write("kiln/mods/clock/Chime.dll", b"managed fixture");
+    f.write("kiln/kiln.json", b"{}");
+    let finding = check().expect("a selected drop-in needs the installed binding");
+    assert_eq!(finding.args["mods"], "chime");
+    assert_eq!(finding.args["reason"], "off");
+    let fix = finding.fix.unwrap();
+    assert_eq!(fix.kind, FixKind::Advice);
+    assert!(fix.action.is_none() && !fix.undo && fix.changes.is_empty());
+    assert!(fix.steps.iter().any(|s| s.contains("mods.community_libraries")));
+    assert_eq!(f.read("kiln/kiln.json"), "{}");
+    f.write("kiln/mods/clock/.disabled", b"");
+    assert!(check().is_none());
+    std::fs::remove_file(f.game.join("kiln/mods/clock/.disabled")).unwrap();
+    f.profile_with_eml();
+    assert!(check().is_none());
+    let profile = |enabled: bool| f.write(crate::paths::game::PROFILE, serde_json::json!({
+        "format":1,"id":"p","generation":2,"dropins":true,
+        "mods":{"kiln":[{"id":"chime","path":"mods/clock","enabled":enabled}]}
+    }).to_string().as_bytes());
+    profile(false);
+    assert!(check().is_none(), "disabled profile ids suppress matching drop-ins");
+    profile(true);
+    f.write("kiln/kiln.json", br#"{"mods":{"community_libraries":"yes"}}"#);
+    assert_eq!(check().unwrap().args["reason"], "settings");
+    f.write("kiln/kiln.json", br#"{"mods":{"community_libraries":true}}"#);
+    let missing = check().unwrap();
+    assert_eq!(missing.args["reason"], "receipt");
+    assert!(!missing.text.contains(&f.game.display().to_string()));
+    assert!(f.scan().history.is_empty());
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn library_installation_reads_real_packages_on_the_selected_side_only() {
+    use std::io::Write;
+    let mut f = Fx::new("library-archive", Platform::Proton);
+    let dir = f.game.join("kiln/mods");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("alarm.kiln")).unwrap());
+    for (file, bytes) in [("kiln.mod.json", CHIME.as_bytes()), ("Chime.dll", &b"fixture"[..])] {
+        zip.start_file(file, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    drop(zip.finish().unwrap());
+    assert_eq!(f.finding("community-libraries").unwrap().args["mods"], "chime");
+    // Even a disabled folder reserves the package id in the host.
+    f.write("kiln/mods/shadow/kiln.mod.json", CHIME.as_bytes());
+    f.write("kiln/mods/shadow/Chime.dll", b"managed fixture");
+    f.write("kiln/mods/shadow/.disabled", b"");
+    assert!(f.finding("community-libraries").is_none());
+    std::fs::remove_dir_all(dir.join("shadow")).unwrap();
+    f.install.kind = GameKind::Server;
+    assert!(f.finding("community-libraries").is_none());
+    f.install.kind = GameKind::Client;
+    f.write(crate::paths::game::PROFILE, br#"{"format":1,"id":"p","generation":1,"dropins":false,
+        "mods":{"kiln":[{"id":"chime","path":"mods/alarm.kiln"}]}}"#);
+    assert_eq!(f.finding("community-libraries").unwrap().args["mods"], "chime");
+    f.write(crate::paths::game::PROFILE, b"{");
+    assert!(f.finding("community-libraries").is_none(), "a broken profile cannot activate drop-ins");
+}
+
+#[test]
+fn library_installation_distinguishes_a_hosted_client_from_a_dedicated_server_and_an_old_binding() {
+    let mut f = Fx::new("library-role", Platform::Proton);
+    let sky = include_str!("../../../../mods/samples/Community/Local/Skytime/kiln.mod.json");
+    let map = include_bytes!("../../../../mods/samples/Community/Local/Skytime/gameFunctions.json");
+    f.write("kiln/mods/sky/kiln.mod.json", sky.as_bytes());
+    f.write("kiln/mods/sky/Skytime.dll", b"managed fixture");
+    f.write("kiln/mods/sky/gameFunctions.json", map);
+    assert_eq!(f.finding("community-libraries-dedicated").unwrap().args["reason"], "dedicated");
+    f.write("kiln/kiln.json", br#"{"mods":{"hosted":false}}"#);
+    assert!(f.finding("community-libraries-dedicated").is_none());
+    f.install.kind = GameKind::Server;
+    assert_eq!(f.finding("community-libraries").unwrap().args["reason"], "off");
+    f.install.kind = GameKind::Client;
+    let fixture = CHIME.replace("0.2.63", "=0.2.63-libraries.1");
+    f.write("kiln/mods/clock/kiln.mod.json", fixture.as_bytes());
+    f.write("kiln/mods/clock/Chime.dll", b"managed fixture");
+    let warning = f.finding("community-libraries-fixture").unwrap();
+    assert_eq!(warning.args["mods"], "chime");
+    assert_eq!(warning.args["reason"], "fixture");
+    assert!(warning.fix.unwrap().changes.is_empty());
+}
+
 #[test]
 fn installed_depots_reads_the_appmanifest() {
     let acf = "\"AppState\"\n{\n\"appid\" \"1203620\"\n\"InstalledDepots\"\n{\n\"1203621\"\n{\n\"manifest\" \"42\"\n}\n\"1203622\"\n{\n\"manifest\" \"x9\"\n}\n}\n}\n";
