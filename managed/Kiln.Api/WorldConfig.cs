@@ -65,8 +65,9 @@ public static partial class Config
         file.ReportTagWarnings();
         try
         {
-            file.BindWorld(WorldConfigs.Current());
-            WorldConfigs.Watch(file.WorldDirectory);
+            var directory = WorldConfigs.Current();
+            WorldConfigs.Watch(directory);
+            file.BindWorld(directory);
             if (ServerValuesFor?.Invoke(file) is { } server) file.ApplyServerValues(server.Values, initial: true, all: server.All);
         }
         catch (Exception e)
@@ -77,9 +78,6 @@ public static partial class Config
         RegistryChanged?.Invoke();
         return file;
     }
-
-    /// <summary>Wakes the file poll (a watcher saw a change in a world's config folder): the next look comes soon.</summary>
-    internal static void Signal() => WatcherSignal();
 }
 
 /// <summary>The seam between per-world configs and Kiln.Saves, which knows which world is open.</summary>
@@ -89,6 +87,8 @@ internal static class WorldConfigs
     private static string? _directory, _watching;
     private static bool _tried;
     private static FileSystemWatcher? _watcher;
+
+    internal static bool IsWatcher(object sender) => ReferenceEquals(sender, Volatile.Read(ref _watcher));
 
     /// <summary>Kiln.Saves: the open world's sidecar folder (null: none yet). Opening it is what makes
     /// <c>kiln/data/worlds/&lt;id&gt;</c> exist, so it is asked for when a config registers, not before.</summary>
@@ -116,11 +116,17 @@ internal static class WorldConfigs
     internal static void Announce(string? directory)
     {
         _directory = directory;
-        var any = false;
+        var watching = false;
         foreach (var f in Config.All)
         {
             if (!f.PerWorld) continue;
-            any = true;
+            // BindWorld can notify mods immediately. Watch the incoming directory before the
+            // first read so a same-stamp replacement during those callbacks cannot be lost.
+            if (!watching)
+            {
+                Watch(directory);
+                watching = true;
+            }
             try
             {
                 f.BindWorld(directory);
@@ -130,7 +136,6 @@ internal static class WorldConfigs
                 Backend.Current.Log(0, LogLevel.Error, $"config {f.Id}: could not follow the world change: {e}");
             }
         }
-        if (any) Watch(directory);
         // Registry dispatch is an observer, not a reason for a save open/adoption to fail.
         try { RegistryRuntime.WorldChanged?.Invoke(directory); }
         catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, $"registry: world settings notification failed: {e.Message}"); }
@@ -158,8 +163,7 @@ internal static class WorldConfigs
         lock (Lock)
         {
             if (string.Equals(directory, _watching, StringComparison.Ordinal) && (_watcher is not null || directory is null)) return;
-            _watcher?.Dispose();
-            _watcher = null;
+            Interlocked.Exchange(ref _watcher, null)?.Dispose();
             _watching = directory;
             if (directory is null) return;
             try
@@ -171,14 +175,15 @@ internal static class WorldConfigs
                     NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
                     IncludeSubdirectories = false,
                 };
-                w.Changed += (_, _) => Config.Signal();
-                w.Created += (_, _) => Config.Signal();
-                w.Renamed += (_, _) => Config.Signal();
+                w.Changed += Config.WatcherSignal;
+                w.Created += Config.WatcherSignal;
+                w.Renamed += Config.WatcherSignal;
+                Volatile.Write(ref _watcher, w);
                 w.EnableRaisingEvents = true;
-                _watcher = w;
             }
             catch (Exception)
             {
+                Interlocked.Exchange(ref _watcher, null)?.Dispose();
                 // the five-second poll still finds edits
             }
         }
@@ -189,8 +194,7 @@ internal static class WorldConfigs
     {
         lock (Lock)
         {
-            _watcher?.Dispose();
-            _watcher = null;
+            Interlocked.Exchange(ref _watcher, null)?.Dispose();
             _watching = null;
         }
         DirectoryProvider = null;

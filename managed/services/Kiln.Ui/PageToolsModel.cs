@@ -110,6 +110,7 @@ internal sealed class KilnLogTail
             _partial.Clear();
             _utf8.Reset();
             _rows.Clear();
+            if (len == 0) Rows = [];
         }
         if (len == _offset) return;
         fs.Seek(_offset, SeekOrigin.Begin);
@@ -136,7 +137,12 @@ internal sealed class KilnLogTail
         var last = s.LastIndexOf('\n');
         if (last < 0)
         {
-            if (_partial.Length <= MaxPartial) return;
+            if (_partial.Length <= MaxPartial)
+            {
+                // A replacement with only a partial first line has no visible rows yet.
+                if (_rows.Count == 0) Rows = [];
+                return;
+            }
             _partial.Clear();  // a runaway line: shown cut
             last = s.Length;
             s += "\n";

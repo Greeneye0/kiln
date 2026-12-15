@@ -151,7 +151,8 @@ Commented JSONC, written from the schema: each entry has its comment and a meta 
 "Requires a restart", "Synced to clients"). On every load Kiln keeps the user's values, clamps out-of-range numbers
 (warning in kiln.log, file corrected; a value past a soft side is in range), replaces unusable values with the default (warning), adds missing entries,
 keeps unknown keys (marked "Unknown key"), and rewrites the file in canonical form only when that changes it. A file
-that is not valid JSON is left alone and the previous values stay (`LastError`).
+that is not valid JSON is left alone and the previous values stay (`LastError`). Restoring the last accepted text
+or saving successfully clears the read error. `LastWriteError` reports write failures separately.
 
 ## Offline schema snapshots
 `Config.Register` also writes `<configDir>/.schema/<id>.json`: the config's schema without values (format
@@ -162,11 +163,18 @@ requiresRestart, synced, min, max, step, softMin, softMax, options, personal), `
 a reload of the same mod version with the same class keeps the file; a changed class or mod version rewrites it.
 `ConfigFile.SchemaSnapshot()` / `SnapshotPath` give the same in code.
 
-Reload: a `FileSystemWatcher` on the config folder (works under Wine; reacts within ~2 steps) and, as a fallback, an
-mtime/size poll every 5 s (every 1 s when the watcher could not start), both on the service tick. Kiln's own writes are not taken for edits.
-After a reload with changes: `ConfigFile.Changed` (in the context of the mod that added the handler) and
-`ConfigChangedEvent` on the bus (tick thread; `Changed`, `PendingRestart`, `Source` File/Api). Entries marked
-`[RequiresRestart]` keep their running value: they show in `PendingRestart` and apply at the next load of the mod.
+## Reloading edits
+Kiln watches the config folder and the open world's config folder. A worker checks modification times and sizes
+every five seconds (every second if the global watcher could not start). A watcher notification brings the check
+forward. If both values match, the worker compares the affected file with the last text Kiln read or wrote,
+including an edit it refused. Without a notification, the fallback poll can miss an edit that preserves both
+values. Call `ConfigFile.Reload()` on the tick thread to read the file explicitly.
+
+The service tick applies detected changes. Kiln calls `ConfigFile.Changed` in the context of the mod that added
+the handler and posts `ConfigChangedEvent` on the bus. `Changed` lists the updated running values and `Source`
+identifies the cause, such as `File` for an edit or `Api` for `Set`. Entries marked `[RequiresRestart]` keep their running
+value until the mod reloads. The event's `PendingRestart` lists newly changed settings that need a restart.
+Restoring the same saved value after a rejected edit does not repeat that notification.
 
 ## In `Mod.OnBoot`
 A boot mod (`"boot"` in kiln.mod.json, `KilnBoot` in the SDK) can read its settings in `OnBoot`, before the game's first tick,

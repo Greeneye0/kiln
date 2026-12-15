@@ -32,9 +32,10 @@ internal sealed class PageTools : IKilnPage
     public ShellSection Section => ShellSection.Tools;
 
     /// <summary>Tests and the preview: these log rows (oldest first), and kiln.log no longer read.</summary>
-    internal void SetLogForTests(LogRow[] rows)
+    internal void SetLogForTests(LogRow[] rows, LogRowLevel? minimum = null)
     {
         _tail.Rows = rows;
+        _level = minimum is { } level ? (int)level + 1 : 0;
         _logAt = long.MaxValue / 2;
     }
 
@@ -193,6 +194,7 @@ internal sealed class PageTools : IKilnPage
     private int _levelsGen = -1;
     private (LogRow[] All, int Level, List<LogRow> Rows) _rowsOf = ([], -1, []);
     private string[] _rowIds = [];
+    private ulong _logFrame;
 
     private void Log(SystemDraw d, float x0, float x1, float y)
     {
@@ -205,11 +207,19 @@ internal sealed class PageTools : IKilnPage
         var boxW = d.U(170);
         var bottom = d.Divider(x0, x1 - boxW - d.U(14), y, KilnText.T("toolspage.session_log"));
         var rowsY = Math.Max(bottom, y + d.U(58)) + d.U(6);
+        // Take one snapshot for both navigation and drawing. Rotation may remove even the
+        // last matching row. Only move focus if the log had it on the preceding frame.
+        var all = _tail.Rows;
+        FilterRows(all);
+        var interactive = Interactive(d.Ctx);
+        var fromLog = interactive && _logFrame + 1 == ui.FrameNumber && _logShown > 0 && _log.Focused;
+        _logFrame = ui.FrameNumber;
+        var count = _rowsOf.Rows.Count;
+        if (fromLog && count > 0 && _log.Selected >= count) _log.Reveal(); // the list clamps to its new last row
         // ImGui can score a rail item closer than the filter or log. Link their adjoining
         // edges explicitly, leaving the list in charge of movement between rows.
-        var interactive = Interactive(d.Ctx);
-        var leaveLog = interactive && _logShown > 0 && _log.Focused && _log.Selected == 0 &&
-            (ui.KeyPressed(UiKey.Up, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadUp, repeat: true));
+        var leaveLog = fromLog && (count == 0 || (_log.Selected == 0 &&
+            (ui.KeyPressed(UiKey.Up, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadUp, repeat: true))));
         // On the way out, submit the focused row first. Otherwise ImGui restores the list's
         // child window when it sees that row and cancels the focus request in the parent.
         if (leaveLog) LogRows(d, x0, x1, rowsY, enterLog: false);
@@ -220,6 +230,7 @@ internal sealed class PageTools : IKilnPage
         {
             _level = level;
             _log.ScrollToTop();
+            FilterRows(all);
         }
         if (leaveLog) return;
         var filter = ui.LastWidget;
@@ -228,12 +239,10 @@ internal sealed class PageTools : IKilnPage
         LogRows(d, x0, x1, rowsY, enterLog);
     }
 
-    private void LogRows(SystemDraw d, float x0, float x1, float y, bool enterLog)
+    private void FilterRows(LogRow[] all)
     {
-        var ui = d.Ui;
         // in the order written (plate 06); the level filter keeps that level and the ones above it (filtered again only when
         // the tail has new rows or the level changed)
-        var all = _tail.Rows;
         if (!ReferenceEquals(all, _rowsOf.All) || _rowsOf.Level != _level)
         {
             var list = new List<LogRow>(all.Length);
@@ -241,6 +250,11 @@ internal sealed class PageTools : IKilnPage
                 if (_level == 0 || (int)r0.Level >= _level - 1) list.Add(r0);
             _rowsOf = (all, _level, list);
         }
+    }
+
+    private void LogRows(SystemDraw d, float x0, float x1, float y, bool enterLog)
+    {
+        var ui = d.Ui;
         var rows = _rowsOf.Rows;
         // new lines while the list shows its end (and does not fit): it follows them, the newest selected
         if (rows.Count > _logShown && _logShown > 0 && !_log.Fits && (_log.AtBottom || _log.Selected == _logShown - 1))
@@ -251,7 +265,7 @@ internal sealed class PageTools : IKilnPage
         _logShown = rows.Count;
         if (rows.Count == 0)
         {
-            var words = KilnText.T(all.Length == 0 ? "toolspage.log_empty" : "toolspage.log_none_level");
+            var words = KilnText.T(_rowsOf.All.Length == 0 ? "toolspage.log_empty" : "toolspage.log_none_level");
             d.Paragraph(x0, y + d.U(8), x1 - x0, words, GameTextStyle.UiBody, 22, UiToken.Sub, maxLines: 3);
             return;
         }

@@ -97,5 +97,24 @@ internal static unsafe class NavigationCheck
         Press(PadButtons.Up, "##kiln.tools.l0");
         Press(PadButtons.Up, level);
         Press(PadButtons.Up, tabs);
+
+        // Rotation can remove the focused row even when the underlying log still contains lines.
+        foreach (var filtered in new[] { false, true })
+        {
+            var minimum = filtered ? LogRowLevel.Warning : (LogRowLevel?)null;
+            var first = new LogRow("00:02", LogRowLevel.Warning, "test", "Before rotation");
+            tools.SetLogForTests([first, new("00:03", LogRowLevel.Error, "test", "Last")], minimum);
+            for (var i = 0; i < 4; i++) r.Frame();
+            Press(PadButtons.Down, level);
+            Press(PadButtons.Down, "##kiln.tools.l0");
+            Press(PadButtons.Down, "##kiln.tools.l1");
+            tools.SetLogForTests([first], minimum);
+            for (var i = 0; i < 4; i++) r.Frame();
+            Require(Focused("##kiln.tools.l0"), "lost focus when the log shrank");
+            tools.SetLogForTests(filtered ? [new("00:03", LogRowLevel.Info, "test", "Filtered out")] : [], minimum);
+            for (var i = 0; i < 4; i++) r.Frame();
+            Require(Focused(level), $"lost focus when the log became {(filtered ? "fully filtered" : "empty")}");
+            Press(PadButtons.Up, tabs);
+        }
     }
 }

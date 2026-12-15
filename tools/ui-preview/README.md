@@ -23,8 +23,9 @@ Run `tools/ui-preview/preview.sh --check-nav` for a standalone regression check 
 device gets a fresh process, scratch catalog and placeholder art. The check reports where Right and Down
 lead on a two-mod list. It sends Enter or A only after verifying that the Tools rail item has live, visible
 focus and no popup or active control. It then checks focus on the tabs, level filter and log rows with an
-empty log and as entries arrive. A missing widget service, wrong controller button state, failed focus
-check or ImGui assertion fails the run.
+empty log and as entries arrive. When rotation removes the focused row, focus follows the last remaining
+row or returns to the filter if the log is empty or fully filtered. A missing widget service, wrong
+controller button state, failed focus check or ImGui assertion fails the run.
 
 How it works:
 - `shim.cpp` is kiln.ui without the game: a shared library that hands Kiln.Ui the same `KilnUiApi` table the game does.
@@ -74,7 +75,8 @@ from the sample states in `CheckSamples.cs`: `checks-list` (a check running), `c
 its yes), `checks-note` (the fail note being typed, with a guard warning).
 
 Limits: the backdrop is not the game's picture; ImGui is rasterised on the CPU (close to the GPU result, not equal); the
-game's own menu entries and transitions are not drawn; the gamepad is not simulated (keys are: `Scene.Keys`).
+game's own menu entries and transitions are absent. `--check-nav` injects digital gamepad and keyboard events.
+It does not exercise physical devices, analog sticks or triggers.
 
 ## Plates: the visual gate of the in-game UI redesign
 
