@@ -4,7 +4,7 @@
     <KilnModId>rates</KilnModId>
     <Version>1.0.0</Version>
     <KilnServices>Registry</KilnServices>
-    <NoWarn>$(NoWarn);KILNX031;KILNX036</NoWarn>
+    <NoWarn>$(NoWarn);KILNX031</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Rates/*.cs" Link="%(Filename)%(Extension)" />

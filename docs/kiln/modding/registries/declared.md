@@ -56,6 +56,26 @@ registry goes through `Registries.ChangeDeclared` (it stays your layer until `Re
 `Registries.Change` and the later entry points of `OnRegistry` refuse declared registries, and so does kiln.registry.live
 (its refusal names kiln.registry.declared `change`). `RevertDeclared` takes back only your own change.
 
+### Naming an integer edit
+
+Use `Registries.SetDeclaredNumber` when another mod needs to check that **your particular edit** took effect.
+This is a Registry operation under `KILNX031`. The contributor can be an ordinary C# mod.
+The [Rates example](../../../../mods/samples/Community/Rates/RatesMod.cs) submits the following price during
+an independent server tick, after the schema has been declared.
+
+```csharp
+var price = new DeclaredNumberField("market:prices", "market:torch", "price",
+    "0.3.2", 1, 1000, 100, AllowRelativeChanges: true, RegistryApplies.Now);
+var change = Registries.SetDeclaredNumber("starter", price, 120);
+```
+
+Import `Kiln` and `Kiln.Registry`. Match the declared type, compatible version, range, default, allowed operations
+and application time. Choose a lower camel case key unique to this mod. Inspect `change.Accepted`, `change.Refused`
+and `change.Handle`. Keep that handle if you need to revert the edit before reusing the key.
+Acceptance records a submitted change. Another writer can still supersede it. A [data-backed library
+query](../community-libraries.md) can require the named change at the current applied revision.
+Do not submit from a query or an observation callback.
+
 ## Reading one
 
 `Registries.Declared("<mod>:<name>")` gives a snapshot of the resolved values (`Get<T>(id, field)`), `WatchDeclared` calls
