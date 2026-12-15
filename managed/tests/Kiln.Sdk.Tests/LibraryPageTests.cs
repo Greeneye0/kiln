@@ -12,10 +12,22 @@ public sealed partial class LibraryKeysTests
     [Theory]
     [InlineData("market", false)]
     [InlineData("travel", false)]
+    [InlineData("mint", false)]
+    [InlineData("wick", false)]
+    [InlineData("mod", false)]
+    [InlineData("demo", false)]
     [InlineData("market", true)]
     public void PublicExamplesCompileFromTheDocumentedImports(string owner, bool collide)
     {
-        var provider = Fixture(owner);
+        // A public owner can have the same spelling as the consumer's class
+        // or as Kiln's ordinary base class.
+        var provider = owner switch
+        {
+            "mod" or "demo" => Fixture("market").Replace("\"market\"", $"\"{owner}\""),
+            "mint" => Fixture("data/mint"),
+            "wick" => Fixture("blocks/wick"),
+            _ => Fixture(owner),
+        };
         if (collide)
         {
             var source = JsonNode.Parse(provider)!;
@@ -34,9 +46,11 @@ public sealed partial class LibraryKeysTests
         var page = File.ReadAllText(Path.Combine(_dir, owner + ".api.md"));
         if (collide)
         {
-            Assert.Contains("Subscribe(Market.Api.GetType,", page);
-            Assert.Contains("Subscribe(Market.Details.ToString.Changed,", page);
+            Assert.Contains("Subscribe(global::Kiln.Contracts.Market.Api.GetType,", page);
+            Assert.Contains("Subscribe(global::Kiln.Contracts.Market.Details.ToString.Changed,", page);
         }
+        else if (owner is not ("mod" or "demo"))
+            Assert.Equal(CheckedInPage(owner), page);
         string[] Examples(string language) => page.Split("```" + language + "\n").Skip(1)
             .Select(part => part[..part.IndexOf("\n```", StringComparison.Ordinal)]).ToArray();
         var imports = new JsonArray();
@@ -52,7 +66,6 @@ public sealed partial class LibraryKeysTests
         var statements = string.Join("\n", snippets.Select(s => "{ " + s + " }"));
         File.WriteAllText(Path.Combine(_dir, "Demo.cs"), $$"""
             using Kiln;
-            using Kiln.Contracts;
 
             public sealed class Demo : Mod
             {
@@ -83,4 +96,8 @@ public sealed partial class LibraryKeysTests
         var compile = StubMsBuild.Run(project, "-restore", "-t:Build");
         Assert.True(compile.Code == 0, compile.Output);
     }
+
+    private static string CheckedInPage(string owner, [System.Runtime.CompilerServices.CallerFilePath] string self = "") =>
+        File.ReadAllText(Path.Combine(Path.GetDirectoryName(self)!, "../../../docs/kiln/modding/libraries", owner + ".api.md"))
+            .ReplaceLineEndings("\n");
 }

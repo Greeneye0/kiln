@@ -36,7 +36,7 @@ public sealed partial class LibraryKeysTests : IDisposable
         Assert.True(code == 0, output);
         var page = File.ReadAllText(Path.Combine(_dir, "market.api.md"));
         Assert.Contains("market:api.quote", page);
-        Assert.Contains("Context.Libraries.Bind(Market.Api.Quote)", page);
+        Assert.Contains("Context.Libraries.Bind(global::Kiln.Contracts.Market.Api.Quote)", page);
         Assert.Contains("LibraryChange<long>.Pass()", page);
         Assert.Contains("1.1.0", page);
         Assert.Contains("goldMinor", page);

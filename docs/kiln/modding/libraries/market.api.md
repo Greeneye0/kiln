@@ -6,7 +6,9 @@ This experimental API requires a qualified host. C and Lua adapters are unavaila
 
 Pin `market.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `market`
 using a compatible package range such as `=2.3.1`. Declare each member you use
-in `libraries.uses`. The examples below pin exact member versions. Import `Kiln` and `Kiln.Contracts`.
+in `libraries.uses`. The examples below pin exact member versions. Add `using Kiln;`.
+Use the full key in `OnLoad`. When the owner name is unambiguous, you can import
+`Kiln.Contracts` and use the short name shown in each heading.
 
 | Member | Kind | Version | Role | Units |
 | --- | --- | --- | --- | --- |
@@ -23,7 +25,7 @@ The input type is `string`. The output type is `long`.
 Each listener receives the subject, the original value and the current value. Passing keeps the current value.
 
 ```csharp
-Context.Libraries.Subscribe(Market.Api.Discount, (_, _, _) => LibraryChange<long>.Pass());
+Context.Libraries.Subscribe(global::Kiln.Contracts.Market.Api.Discount, (_, _, _) => LibraryChange<long>.Pass());
 ```
 
 Add this object to the consumer’s `libraries.uses` array.
@@ -60,7 +62,7 @@ The input type is `(string @currency, long @amount)`. The output type is `long`.
 Bind during setup and retain the binding. Call it on the indicated tick with the current world and a validated input.
 
 ```csharp
-var binding = Context.Libraries.Bind(Market.Api.Quote);
+var binding = Context.Libraries.Bind(global::Kiln.Contracts.Market.Api.Quote);
 ```
 
 Add this object to the consumer’s `libraries.uses` array.
@@ -107,7 +109,7 @@ The input type is `long`.
 Observe the final fact once. A notice cannot change a completed result.
 
 ```csharp
-Context.Libraries.Subscribe(Market.Api.Quoted, value => { });
+Context.Libraries.Subscribe(global::Kiln.Contracts.Market.Api.Quoted, value => { });
 ```
 
 Add this object to the consumer’s `libraries.uses` array.

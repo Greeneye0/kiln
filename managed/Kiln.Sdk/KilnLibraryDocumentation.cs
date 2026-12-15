@@ -23,7 +23,9 @@ public sealed partial class KilnLibraryKeys
         page.AppendLine();
         page.AppendLine($"Pin `{owner}.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `{owner}`");
         page.AppendLine($"using a compatible package range such as `={manifest.ParsedVersion}`. Declare each member you use");
-        page.AppendLine("in `libraries.uses`. The examples below pin exact member versions. Import `Kiln` and `Kiln.Contracts`.");
+        page.AppendLine("in `libraries.uses`. The examples below pin exact member versions. Add `using Kiln;`.");
+        page.AppendLine("Use the full key in `OnLoad`. When the owner name is unambiguous, you can import");
+        page.AppendLine("`Kiln.Contracts` and use the short name shown in each heading.");
         page.AppendLine();
         page.AppendLine("| Member | Kind | Version | Role | Units |");
         page.AppendLine("| --- | --- | --- | --- | --- |");
@@ -71,6 +73,9 @@ public sealed partial class KilnLibraryKeys
                     break;
             }
             page.AppendLine();
+            // A valid owner can shadow Mod, a name from the consumer's assembly,
+            // or an implicitly imported class. Keep the public key unambiguous.
+            key = "global::Kiln.Contracts." + key;
             page.AppendLine("```csharp");
             page.AppendLine(m.Kind switch
             {

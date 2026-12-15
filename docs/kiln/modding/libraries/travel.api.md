@@ -6,7 +6,9 @@ This experimental API requires a qualified host. C and Lua adapters are unavaila
 
 Pin `travel.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `travel`
 using a compatible package range such as `=1.0.0`. Declare each member you use
-in `libraries.uses`. The examples below pin exact member versions. Import `Kiln` and `Kiln.Contracts`.
+in `libraries.uses`. The examples below pin exact member versions. Add `using Kiln;`.
+Use the full key in `OnLoad`. When the owner name is unambiguous, you can import
+`Kiln.Contracts` and use the short name shown in each heading.
 
 | Member | Kind | Version | Role | Units |
 | --- | --- | --- | --- | --- |
@@ -24,7 +26,7 @@ The input type is `string`.
 Observe the final fact once. A notice cannot change a completed result.
 
 ```csharp
-Context.Libraries.Subscribe(Travel.Api.Arrived, value => { });
+Context.Libraries.Subscribe(global::Kiln.Contracts.Travel.Api.Arrived, value => { });
 ```
 
 Add this object to the consumer’s `libraries.uses` array.
@@ -57,7 +59,7 @@ The input type is `string`.
 The first decisive vote wins. All pass means `allow`. A voter fault produces `deny`.
 
 ```csharp
-Context.Libraries.Subscribe(Travel.Api.Board, _ => LibraryVote.Pass);
+Context.Libraries.Subscribe(global::Kiln.Contracts.Travel.Api.Board, _ => LibraryVote.Pass);
 ```
 
 Add this object to the consumer’s `libraries.uses` array.
@@ -91,7 +93,7 @@ The input type is `string`. The output type is `bool`.
 Bind during setup and retain the binding. Call it on the indicated tick with the current world and a validated input.
 
 ```csharp
-var binding = Context.Libraries.Bind(Travel.Api.CanBoard);
+var binding = Context.Libraries.Bind(global::Kiln.Contracts.Travel.Api.CanBoard);
 ```
 
 Add this object to the consumer’s `libraries.uses` array.
@@ -123,7 +125,7 @@ The input type is `string`. The output type is `(bool @root, bool @ground)`.
 Bind during setup and retain the binding. Call it on the indicated tick with the current world and a validated input.
 
 ```csharp
-var binding = Context.Libraries.Bind(Travel.Api.MountPrerequisites);
+var binding = Context.Libraries.Bind(global::Kiln.Contracts.Travel.Api.MountPrerequisites);
 ```
 
 Add this object to the consumer’s `libraries.uses` array.

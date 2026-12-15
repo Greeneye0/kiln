@@ -6,7 +6,9 @@ This experimental API requires a qualified host. C and Lua adapters are unavaila
 
 Pin `wick.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `wick`
 using a compatible package range such as `=1.0.0`. Declare each member you use
-in `libraries.uses`. The examples below pin exact member versions. Import `Kiln` and `Kiln.Contracts`.
+in `libraries.uses`. The examples below pin exact member versions. Add `using Kiln;`.
+Use the full key in `OnLoad`. When the owner name is unambiguous, you can import
+`Kiln.Contracts` and use the short name shown in each heading.
 
 | Member | Kind | Version | Role | Units |
 | --- | --- | --- | --- | --- |
@@ -21,7 +23,7 @@ The input type is `int`. The output type is `int`.
 Bind during setup and retain the binding. Call it on the indicated tick with the current world and a validated input.
 
 ```csharp
-var binding = Context.Libraries.Bind(Wick.Api.Duration);
+var binding = Context.Libraries.Bind(global::Kiln.Contracts.Wick.Api.Duration);
 ```
 
 Add this object to the consumer’s `libraries.uses` array.

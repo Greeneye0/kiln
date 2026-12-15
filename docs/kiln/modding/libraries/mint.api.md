@@ -6,7 +6,9 @@ This experimental API requires a qualified host. C and Lua adapters are unavaila
 
 Pin `mint.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `mint`
 using a compatible package range such as `=1.0.0`. Declare each member you use
-in `libraries.uses`. The examples below pin exact member versions. Import `Kiln` and `Kiln.Contracts`.
+in `libraries.uses`. The examples below pin exact member versions. Add `using Kiln;`.
+Use the full key in `OnLoad`. When the owner name is unambiguous, you can import
+`Kiln.Contracts` and use the short name shown in each heading.
 
 | Member | Kind | Version | Role | Units |
 | --- | --- | --- | --- | --- |
@@ -21,7 +23,7 @@ The input type is `(string @currency, long @amount)`. The output type is `long`.
 Bind during setup and retain the binding. Call it on the indicated tick with the current world and a validated input.
 
 ```csharp
-var binding = Context.Libraries.Bind(Mint.Api.Quote);
+var binding = Context.Libraries.Bind(global::Kiln.Contracts.Mint.Api.Quote);
 ```
 
 Add this object to the consumer’s `libraries.uses` array.
