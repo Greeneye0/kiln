@@ -10034,12 +10034,20 @@
         "incompleteTitle": "A native component in the game folder is missing a required companion DLL",
         "incomplete": "{files} is missing required companion DLL(s) ({missing}), leaving that component incomplete. Install the complete download or remove the incomplete files while keeping Kiln's files and your blueprints.",
         "unresolvedBinaryTitle": "An unrecognized file uses a loader or proxy filename",
-        "unresolvedBinary": "{files} (owner: {owner}) uses a known loader or proxy filename without matching a recognized loader. Kiln leaves the file untouched rather than treating it as a stock loader."
+        "unresolvedBinary": "{files} (owner: {owner}) uses a known loader or proxy filename without matching a recognized loader. Kiln leaves the file untouched rather than treating it as a stock loader.",
+        "kilnHealthyNote": "Kiln's own loader (dinput8.dll) is healthy."
       }
     },
     "steps": {
       "steam-system32": "Close the game.\nIn Steam, open the Steam menu and pick Exit.\nStart Steam again.\nPress Play in the Kiln Launcher.",
-      "kiln-update": "Update the Kiln Launcher: the update brings the newer Kiln these mods need."
+      "kiln-update": "Update the Kiln Launcher: the update brings the newer Kiln these mods need.",
+      "mixed-components": {
+        "mixedReplacement": "Repair Kiln on the Runtime page to restore Kiln's own dinput8.dll (Kiln leaves your blueprints and other installers' files intact).\nRepair alone does not establish that an editor works through chaining. Remove the conflicting editor files per its own uninstall steps, or use a separate Kiln/EMF download without a replacement dinput8.dll.",
+        "unverifiedChaining": "Kiln's own dinput8.dll is restored and healthy; only the displaced chained DLL and its paired proxy remain unverified.\nRemove the conflicting editor files per its own uninstall steps (keeping Kiln's files and your blueprints), or switch to a separate Kiln/EMF download without a replacement dinput8.dll.",
+        "caseCollision": "With the game closed, move or remove the extra copy among {files} so only one file occupies that slot.\nIf Kiln's dinput8.dll was replaced, run Repair on the Runtime page afterward.",
+        "incomplete": "Install the complete package that matches your setup, or remove the incomplete component's files (keeping Kiln's files and your blueprints).",
+        "unresolvedBinary": "Kiln left {files} untouched because its bytes do not match a recognized loader.\nCheck which installer placed it before removing or replacing it."
+      }
     },
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",

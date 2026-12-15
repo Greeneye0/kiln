@@ -9751,12 +9751,20 @@
         "incompleteTitle": "A un componente nativo nella cartella del gioco manca una DLL companion richiesta",
         "incomplete": "A {files} mancano DLL companion richieste ({missing}), lasciando il componente incompleto. Installa il download completo o rimuovi i file incompleti mantenendo i file di Kiln e i tuoi progetti.",
         "unresolvedBinaryTitle": "Un file non riconosciuto usa un nome di loader o proxy",
-        "unresolvedBinary": "{files} (proprietario: {owner}) usa un nome noto di loader o proxy senza corrispondere a un loader riconosciuto. Kiln lascia il file intatto invece di trattarlo come un loader standard."
+        "unresolvedBinary": "{files} (proprietario: {owner}) usa un nome noto di loader o proxy senza corrispondere a un loader riconosciuto. Kiln lascia il file intatto invece di trattarlo come un loader standard.",
+        "kilnHealthyNote": "Il loader di Kiln (dinput8.dll) è sano."
       }
     },
     "steps": {
       "steam-system32": "Chiudi il gioco.\nIn Steam, apri il menu Steam e scegli Esci.\nAvvia di nuovo Steam.\nPremi Gioca nel Kiln Launcher.",
-      "kiln-update": "Aggiorna il Kiln Launcher: l'aggiornamento porta il Kiln più recente di cui queste mod hanno bisogno."
+      "kiln-update": "Aggiorna il Kiln Launcher: l'aggiornamento porta il Kiln più recente di cui queste mod hanno bisogno.",
+      "mixed-components": {
+        "mixedReplacement": "Ripara Kiln nella pagina Runtime per ripristinare il dinput8.dll di Kiln (Kiln lascia intatti i tuoi progetti e i file di altri installer).\nLa sola riparazione non dimostra che un editor funzioni tramite chaining. Rimuovi i file in conflitto dell'editor seguendo la sua disinstallazione oppure usa un download Kiln/EMF separato senza dinput8.dll sostitutivo.",
+        "unverifiedChaining": "Il dinput8.dll di Kiln è ripristinato e sano; restano non verificati solo la DLL spostata concatenata e la sua DLL proxy abbinata.\nRimuovi i file in conflitto dell'editor seguendo la sua disinstallazione (mantenendo i file di Kiln e i tuoi progetti) oppure passa a un download Kiln/EMF separato senza dinput8.dll sostitutivo.",
+        "caseCollision": "A gioco chiuso, sposta o rimuovi la copia extra tra {files} così che un solo file occupi quello slot.\nSe il dinput8.dll di Kiln è stato sostituito, esegui Ripara nella pagina Runtime subito dopo.",
+        "incomplete": "Installa il pacchetto completo adatto alla tua configurazione oppure rimuovi i file del componente incompleto (mantenendo i file di Kiln e i tuoi progetti).",
+        "unresolvedBinary": "Kiln ha lasciato intatto {files} perché i suoi byte non corrispondono a un loader riconosciuto.\nVerifica quale installer lo ha inserito prima di rimuoverlo o sostituirlo."
+      }
     },
     "change": {
       "move": "Sposta {file} nei backup di Kiln Doctor.",

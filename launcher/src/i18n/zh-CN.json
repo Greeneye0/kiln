@@ -8748,12 +8748,20 @@
         "incompleteTitle": "游戏文件夹中的原生组件缺少必需的配套 DLL",
         "incomplete": "{files} 缺少必需的配套 DLL（{missing}），导致该组件不完整。请安装完整下载包，或在保留 Kiln 文件和你的蓝图的前提下移除不完整的文件。",
         "unresolvedBinaryTitle": "未识别的文件使用了加载器或代理文件名",
-        "unresolvedBinary": "{files}（归属：{owner}）使用了已知的加载器或代理文件名，但内容不匹配任何已识别的加载器。Kiln 会保留该文件不动，不会将其误认为标准加载器。"
+        "unresolvedBinary": "{files}（归属：{owner}）使用了已知的加载器或代理文件名，但内容不匹配任何已识别的加载器。Kiln 会保留该文件不动，不会将其误认为标准加载器。",
+        "kilnHealthyNote": "Kiln 自身的加载器（dinput8.dll）正常。"
       }
     },
     "steps": {
       "steam-system32": "关闭游戏。\n在 Steam 中打开 Steam 菜单，选择“退出”。\n重新启动 Steam。\n在 Kiln Launcher 中点击「开始游戏」。",
-      "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。"
+      "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。",
+      "mixed-components": {
+        "mixedReplacement": "在「运行时」页面修复 Kiln 以恢复 Kiln 自身的 dinput8.dll（Kiln 会完整保留你的蓝图以及其他安装程序的文件）。\n仅修复并不能证明编辑器可以通过链式加载正常工作。请按该编辑器的卸载步骤移除冲突文件，或改用不替换 dinput8.dll 的独立 Kiln/EMF 下载版本。",
+        "unverifiedChaining": "Kiln 自身的 dinput8.dll 已恢复且正常；尚未验证的只是移出的链式 DLL 及其配对代理。\n请按该编辑器的卸载步骤移除冲突文件（保留 Kiln 文件和你的蓝图），或改用不替换 dinput8.dll 的独立 Kiln/EMF 下载版本。",
+        "caseCollision": "请先关闭游戏，然后移走或删除 {files} 中多余的副本，让该槽位只保留一个文件。\n如果 Kiln 的 dinput8.dll 曾被替换，随后请在「运行时」页面运行修复。",
+        "incomplete": "请安装匹配你环境的完整下载包，或在保留 Kiln 文件和你的蓝图的前提下移除不完整组件的文件。",
+        "unresolvedBinary": "Kiln 保留了 {files} 未作改动，因为其内容不匹配任何已识别的加载器。\n在删除或替换前，请先确认是哪个安装程序放入了该文件。"
+      }
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",

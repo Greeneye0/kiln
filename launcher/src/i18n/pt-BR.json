@@ -8391,12 +8391,20 @@
         "incompleteTitle": "Falta uma DLL complementar obrigatória para um componente nativo na pasta do jogo",
         "incomplete": "{files} está sem DLL(s) complementar(es) obrigatória(s) ({missing}), deixando o componente incompleto. Instale o download completo ou remova os arquivos incompletos mantendo os arquivos do Kiln e seus projetos.",
         "unresolvedBinaryTitle": "Um arquivo não reconhecido usa nome de carregador ou proxy",
-        "unresolvedBinary": "{files} (proprietário: {owner}) usa um nome conhecido de carregador ou proxy sem corresponder a um carregador reconhecido. O Kiln deixa o arquivo intacto em vez de tratá-lo como um carregador padrão."
+        "unresolvedBinary": "{files} (proprietário: {owner}) usa um nome conhecido de carregador ou proxy sem corresponder a um carregador reconhecido. O Kiln deixa o arquivo intacto em vez de tratá-lo como um carregador padrão.",
+        "kilnHealthyNote": "O próprio carregador do Kiln (dinput8.dll) está íntegro."
       }
     },
     "steps": {
       "steam-system32": "Feche o jogo.\nNo Steam, abra o menu Steam e escolha Sair.\nInicie o Steam de novo.\nClique em Jogar no Kiln Launcher.",
-      "kiln-update": "Atualize o Kiln Launcher: a atualização traz o Kiln mais novo que esses mods precisam."
+      "kiln-update": "Atualize o Kiln Launcher: a atualização traz o Kiln mais novo que esses mods precisam.",
+      "mixed-components": {
+        "mixedReplacement": "Repare o Kiln na página Runtime para restaurar o dinput8.dll do Kiln (o Kiln mantém suas plantas e arquivos de outros instaladores intactos).\nO reparo sozinho não comprova que um editor funcione por encadeamento. Remova os arquivos conflitantes do editor seguindo seus passos de desinstalação ou use um download separado para Kiln/EMF sem dinput8.dll substituto.",
+        "unverifiedChaining": "O dinput8.dll do Kiln foi restaurado e está íntegro; apenas a DLL deslocada encadeada e seu proxy pareado seguem sem verificação.\nRemova os arquivos conflitantes do editor seguindo seus passos de desinstalação (mantendo os arquivos do Kiln e suas plantas) ou mude para um download separado para Kiln/EMF sem dinput8.dll substituto.",
+        "caseCollision": "Com o jogo fechado, mova ou remova a cópia extra entre {files} para que apenas um arquivo ocupe esse slot.\nSe o dinput8.dll do Kiln foi substituído, execute Reparar na página Runtime em seguida.",
+        "incomplete": "Instale o pacote completo compatível com sua instalação ou remova os arquivos do componente incompleto (mantendo os arquivos do Kiln e suas plantas).",
+        "unresolvedBinary": "O Kiln deixou {files} intacto porque seus bytes não correspondem a um carregador reconhecido.\nVerifique qual instalador colocou esse arquivo antes de removê-lo ou substituí-lo."
+      }
     },
     "change": {
       "move": "Move {file} para os backups do Kiln Doctor.",

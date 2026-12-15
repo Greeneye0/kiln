@@ -16,7 +16,7 @@ import { useGame, usePoll } from "../api/hooks";
 import { useT, hasKey, type TFunction } from "../i18n";
 import { RestoreDataSection } from "./doctor/RestoreDataSection";
 import { WindowsSection } from "./doctor/WindowsSection";
-import { doctorWords as words } from "./doctor/words";
+import { doctorSteps, doctorWords as words } from "./doctor/words";
 
 // the servers part loads with the server flows it runs (as the server pages do): a failure there stays there
 const ServersSection = lazy(() => import("./doctor/ServersSection").then((m) => ({ default: m.ServersSection })));
@@ -159,7 +159,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
                 <p style={{ margin: 0, overflowWrap: "anywhere" }}>{w.text}</p>
                 {f.fix?.kind === "advice" && f.fix.steps.length > 0 && (
                   <ol className="k-doctor-steps" style={{ margin: "10px 0 0", paddingLeft: 22 }}>
-                    {(hasKey(`doctor.steps.${f.check}`) ? t(`doctor.steps.${f.check}`).split("\n") : f.fix.steps).map((s, i) => <li key={i}>{s}</li>)}
+                    {doctorSteps(t, f).map((s, i) => <li key={i}>{s}</li>)}
                   </ol>
                 )}
                 {f.fix?.blocked && <p className="k-muted" style={{ margin: "8px 0 0" }}>{t("doctor.blocked", { why: f.fix.blocked })}</p>}

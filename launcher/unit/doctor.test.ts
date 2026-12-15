@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fill, flatten, placeholders } from "../src/i18n/format";
 import en from "../src/i18n/en.json";
-import { doctorWords } from "../src/pages/doctor/words";
+import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
 const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "mixed-components"];
@@ -97,28 +97,52 @@ describe("Kiln Doctor", () => {
       expect(kfMixed.text, name + " kiln-files mixedPaired").not.toContain("{");
 
       for (const reason of ["mixedReplacement", "unverifiedChaining", "caseCollision", "incomplete", "unresolvedBinary"]) {
-        const mc = doctorWords((key, ...values) => fill(table[key], values, tag), {
+        const finding = {
           id: "mixed-components",
-          check: "mixed-components",
-          level: reason === "mixedReplacement" || reason === "caseCollision" ? "problem" : "warning",
+          check: "mixed-components" as const,
+          level: (reason === "mixedReplacement" || reason === "caseCollision" ? "problem" : "warning") as "problem" | "warning",
           title: "Backend title",
           text: "Backend English",
           args: {
             reason,
-            files: "dinput8.dll, xinput1_4.dll",
+            files: reason === "incomplete" ? "xinput1_4.dll" : "dinput8.dll, xinput1_4.dll",
             owner: "Kiln (kiln/.install.json, replaced outside Kiln)",
             missing: "missing_input.dll",
+            ...(reason === "incomplete" ? { kilnHealthy: "true" } : {}),
           },
-        });
+          fix: {
+            kind: "advice" as const,
+            changes: [],
+            lines: [],
+            undo: false,
+            gameClosed: false,
+            steps: ["Backend English step"],
+            token: "tok",
+          },
+        };
+        const tLocal = (key: string, ...values: unknown[]) => fill(table[key], values, tag);
+        const mc = doctorWords(tLocal, finding);
         expect(mc.title, name + " mc " + reason).toBe(table[`doctor.finding.mixed-components.${reason}Title`]);
         expect(mc.title, name + " mc " + reason).not.toContain("Backend title");
         expect(mc.title, name + " mc " + reason).not.toContain("{");
-        expect(mc.text, name + " mc " + reason).toContain("dinput8.dll, xinput1_4.dll");
+        expect(mc.text, name + " mc " + reason).toContain(reason === "incomplete" ? "xinput1_4.dll" : "dinput8.dll, xinput1_4.dll");
         expect(mc.text, name + " mc " + reason).not.toContain("Backend English");
         expect(mc.text, name + " mc " + reason).not.toContain("{");
-        if (reason === "incomplete") expect(mc.text, name + " mc incomplete").toContain("missing_input.dll");
+        if (reason === "incomplete") {
+          expect(mc.text, name + " mc incomplete").toContain("missing_input.dll");
+          expect(mc.text, name + " mc incomplete kilnHealthy").toContain(table["doctor.finding.mixed-components.kilnHealthyNote"]);
+        }
         if (reason === "mixedReplacement" || reason === "unresolvedBinary") {
           expect(mc.text, name + " mc " + reason).toContain("Kiln (kiln/.install.json, replaced outside Kiln)");
+        }
+        const steps = doctorSteps(tLocal, finding);
+        expect(steps.length, name + " mc steps " + reason).toBeGreaterThan(0);
+        for (const s of steps) {
+          expect(s, name + " mc step " + reason).not.toContain("Backend English step");
+          expect(s, name + " mc step " + reason).not.toContain("{");
+        }
+        if (reason === "caseCollision" || reason === "unresolvedBinary") {
+          expect(steps.join("\n"), name + " mc step files " + reason).toContain("dinput8.dll, xinput1_4.dll");
         }
       }
 

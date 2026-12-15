@@ -8463,12 +8463,20 @@
         "incompleteTitle": "게임 폴더의 네이티브 구성 요소에 필수 동반 DLL이 없습니다",
         "incomplete": "{files}에 필수 동반 DLL({missing})이 없어 구성 요소가 불완전합니다. 완전한 다운로드를 설치하거나 Kiln 파일과 설계도를 유지한 채 불완전한 파일을 제거하세요.",
         "unresolvedBinaryTitle": "인식되지 않은 파일이 로더 또는 프록시 파일 이름을 사용합니다",
-        "unresolvedBinary": "{files}(소유자: {owner})가 알려진 로더 또는 프록시 파일 이름을 사용하지만 인식된 로더와 일치하지 않습니다. Kiln은 이를 기본 로더로 취급하지 않고 그대로 둡니다."
+        "unresolvedBinary": "{files}(소유자: {owner})가 알려진 로더 또는 프록시 파일 이름을 사용하지만 인식된 로더와 일치하지 않습니다. Kiln은 이를 기본 로더로 취급하지 않고 그대로 둡니다.",
+        "kilnHealthyNote": "Kiln 자체 로더(dinput8.dll)는 정상입니다."
       }
     },
     "steps": {
       "steam-system32": "게임을 닫습니다.\nSteam에서 Steam 메뉴를 열고 종료를 선택합니다.\nSteam을 다시 시작합니다.\nKiln Launcher에서 플레이를 누릅니다.",
-      "kiln-update": "Kiln Launcher를 업데이트하세요. 업데이트하면 이 모드들에 필요한 더 새로운 Kiln이 들어옵니다."
+      "kiln-update": "Kiln Launcher를 업데이트하세요. 업데이트하면 이 모드들에 필요한 더 새로운 Kiln이 들어옵니다.",
+      "mixed-components": {
+        "mixedReplacement": "런타임 페이지에서 Kiln을 복구해 Kiln 자체 dinput8.dll을 복원하세요(블루프린트와 다른 설치 프로그램의 파일은 그대로 유지됩니다).\n복구만으로는 에디터가 체이닝으로 작동하는지 확인되지 않습니다. 에디터의 제거 절차에 따라 충돌 파일을 제거하거나, dinput8.dll을 교체하지 않는 별도의 Kiln/EMF 다운로드를 사용하세요.",
+        "unverifiedChaining": "Kiln 자체 dinput8.dll은 복원되어 정상이며, 옮겨진 체인 DLL과 짝을 이룬 프록시만 미확인 상태입니다.\n에디터의 제거 절차에 따라 충돌 파일을 제거하거나(Kiln 파일과 블루프린트는 유지), dinput8.dll을 교체하지 않는 별도의 Kiln/EMF 다운로드로 전환하세요.",
+        "caseCollision": "게임을 닫은 상태에서 {files} 중 여분의 사본을 옮기거나 제거해 슬롯에 파일이 하나만 남도록 하세요.\nKiln의 dinput8.dll이 교체되었다면 이후 런타임 페이지에서 복구를 실행하세요.",
+        "incomplete": "설정에 맞는 완전한 패키지를 설치하거나, Kiln 파일과 블루프린트를 유지한 채 불완전한 구성 요소의 파일을 제거하세요.",
+        "unresolvedBinary": "바이트가 인식된 로더와 일치하지 않아 Kiln이 {files} 파일을 변경하지 않고 그대로 두었습니다.\n제거하거나 교체하기 전에 어떤 설치 프로그램이 배치한 파일인지 확인하세요."
+      }
     },
     "change": {
       "move": "{file} 파일을 Kiln Doctor 백업으로 옮깁니다.",
