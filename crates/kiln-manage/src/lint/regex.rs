@@ -1,7 +1,8 @@
 //! A small backtracking matcher for the ECMA-262 `pattern`s in schema/*.schema.json (JSON Schema patterns are
-//! unanchored searches). It covers what Kiln's schemas use: classes, \d \w \s and their negations, groups
-//! (capturing, `(?:`, lookahead `(?=` / `(?!`, lookbehind `(?<=` / `(?<!` of any length), alternation, `* + ? {n} {n,} {n,m}` (lazy forms parse as greedy:
-//! the same strings match), `^ $ .`. Unsupported syntax is an error, so a schema cannot silently mean something else.
+//! unanchored searches). It covers what Kiln's schemas use: classes, \d \w \s and their negations, \xHH and \uHHHH
+//! escapes, groups (capturing, `(?:`, lookahead `(?=` / `(?!`, lookbehind `(?<=` / `(?<!` of any length),
+//! alternation, `* + ? {n} {n,} {n,m}` (lazy forms parse as greedy: the same strings match), `^ $ .`. Unsupported
+//! syntax is an error, so a schema cannot silently mean something else.
 //!
 //! A repetition of one character (`.*`, `[a-z]+`, `\s{0,64}`) runs as a loop: no recursion per character, so a long
 //! value is checked whole. A repetition of a group still recurses once per round, and some patterns take exponential
@@ -260,14 +261,20 @@ impl P<'_> {
             'v' => Re::Char('\u{b}'),
             '0' => Re::Char('\0'),
             'b' if in_class => Re::Char('\u{8}'),
-            'u' => {
-                let h: String = self.c.get(self.i..self.i + 4).ok_or("bad \\u")?.iter().collect();
-                self.i += 4;
-                Re::Char(char::from_u32(u32::from_str_radix(&h, 16).map_err(|_| "bad \\u")?).ok_or("bad \\u")?)
-            }
+            'x' => Re::Char(self.hex_char(2, "bad \\x")?),
+            'u' => Re::Char(self.hex_char(4, "bad \\u")?),
             c if c.is_ascii_alphanumeric() => return Err(format!("unsupported escape \\{c}")),
             c => Re::Char(c),
         })
+    }
+    fn hex_char(&mut self, n: usize, err: &'static str) -> Result<char, String> {
+        let slice = self.i.checked_add(n).and_then(|end| self.c.get(self.i..end)).ok_or(err)?;
+        let mut val = 0u32;
+        for &c in slice {
+            val = (val << 4) | c.to_digit(16).ok_or(err)?;
+        }
+        self.i += n;
+        char::from_u32(val).ok_or_else(|| err.into())
     }
     fn class(&mut self) -> Result<Re, String> {
         let mut neg = false;
@@ -581,6 +588,103 @@ mod tests {
         assert_eq!(Regex::new("^(ab)*$").unwrap().is_match(&"ab".repeat(400_000)), Err(super::TooCostly));
         // past the caller's stack bound, within the deep thread's: checked there
         assert_eq!(Regex::new("^(ab)*$").unwrap().is_match(&"ab".repeat(5_000)), Ok(true));
+    }
+
+    #[test]
+    fn hex_escapes() {
+        assert!(m("^\\x41\\x7a$", "Az"));
+        assert!(!m("^\\x41\\x7a$", "AZ"));
+        assert!(m("^\\x00\\x7f\\xa0\\xFF$", "\u{00}\u{7f}\u{a0}\u{ff}"));
+        assert!(m("^[\\x00-\\x20]+$", "\0\t\n\r \u{1f}"));
+        assert!(!m("^[\\x00-\\x20]+$", "!"));
+        assert!(m("^[^\\x00-\\x20\\x7f-\\xa0]+$", "!~\u{a1}a"));
+        for bad in ["\0", "\u{1f}", " ", "\u{7f}", "\u{85}", "\u{9f}", "\u{a0}"] {
+            assert!(!m("^[^\\x00-\\x20\\x7f-\\xa0]+$", bad), "{bad:?}");
+        }
+        for bad_pat in ["\\x", "\\x1", "[\\x1]", "\\xzz", "\\x+1", "\\x-1", "\\u+001", "\\u123", "\\uD800", "[\\x20-\\x10]"] {
+            assert!(Regex::new(bad_pat).is_err(), "{bad_pat}");
+        }
+    }
+
+    #[test]
+    fn vfx_model_key_pattern() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/kiln-vfx.schema.json");
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let pat = doc["$defs"]["particle"]["properties"]["model"]["pattern"].as_str().unwrap();
+        let re = Regex::new(pat).unwrap();
+        let long_ok = format!("prop:{}", "a".repeat(127));
+        let long_bad = format!("prop:{}", "a".repeat(128));
+        for ok in [
+            "item:0x1234abcd",
+            "item:0xABCD",
+            "item:0x0000abcd",
+            "item:0X1",
+            "item:0x00000001",
+            "item:0xffffffff",
+            "item:305441741",
+            "item:1",
+            "item:00001",
+            "item:4294967295",
+            "prop:P",
+            "prop:AB",
+            "prop:Prop_Lantern_01",
+            "prop:a b",
+            "prop:a\u{00a0}b",
+            "prop:a\u{3000}b",
+            "prop:\u{feff}Lantern",
+            "prop:Lantern\u{00e9}",
+            "prop:a\u{1f600}b",
+            "prop:!",
+            "prop:~",
+            "prop:\u{00a1}",
+            "prop:\u{200b}x",
+            long_ok.as_str(),
+        ] {
+            assert_eq!(re.is_match(ok), Ok(true), "expected match for {ok:?}");
+        }
+        for bad in [
+            "",
+            "Prop_Lantern_01",
+            "live",
+            "none",
+            "item:",
+            "item:0",
+            "item:0000",
+            "item:0x",
+            "item:0x0",
+            "item:0x00000000",
+            "item:0x123456789",
+            "item:0x1234g",
+            "item:-1",
+            "item: 1",
+            "item:1 ",
+            "prop:",
+            "prop: ",
+            "prop: Lantern",
+            "prop:Lantern ",
+            "prop:\tLantern",
+            "prop:Lantern\n",
+            "prop:Lantern\r",
+            "prop:a\u{0000}b",
+            "prop:a\u{0001}b",
+            "prop:a\u{001f}b",
+            "prop:a\u{007f}b",
+            "prop:a\u{0085}b",
+            "prop:a\u{009f}b",
+            "prop:\u{00a0}Lantern",
+            "prop:Lantern\u{00a0}",
+            "prop:\u{1680}Lantern",
+            "prop:Lantern\u{2000}",
+            "prop:Lantern\u{200a}",
+            "prop:Lantern\u{2028}",
+            "prop:Lantern\u{2029}",
+            "prop:Lantern\u{202f}",
+            "prop:Lantern\u{205f}",
+            "prop:Lantern\u{3000}",
+            long_bad.as_str(),
+        ] {
+            assert_eq!(re.is_match(bad), Ok(false), "expected mismatch for {bad:?}");
+        }
     }
 
     #[test]
