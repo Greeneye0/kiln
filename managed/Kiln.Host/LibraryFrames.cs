@@ -57,6 +57,7 @@ internal sealed partial class LibraryRuntime
 
     private sealed class World
     {
+        public readonly HashSet<ulong> Retired = [];
         public long Epoch, Turn;
         public ulong Token;
         public string? Id;
@@ -72,10 +73,15 @@ internal sealed partial class LibraryRuntime
         lock (_gate)
         {
             var world = WorldFor(role);
-            if (token == 0 || string.IsNullOrWhiteSpace(id)) id = null;
+            if (token == 0 || string.IsNullOrWhiteSpace(id) || world.Retired.Contains(token)) id = null;
             if (world.Id == id && world.Token == token) return;
-            // A changed identity under the same proof is loss of evidence. Require a new proof.
-            if (world.Token == token && world.Id is not null && world.Id != id) id = null;
+            // Closing a proven world consumes its admission token. A later identity signal for that
+            // token cannot re-authorize the old action tree, even after another world intervened.
+            if (world.Id is not null)
+            {
+                world.Retired.Add(world.Token);
+                if (world.Token == token) id = null;
+            }
             world.Token = token;
             world.Id = id;
             world.Thread = 0;
