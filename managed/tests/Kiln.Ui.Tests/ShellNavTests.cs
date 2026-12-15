@@ -681,4 +681,42 @@ public sealed class MenuHistoryAndReopenTests
         n.Open();
         Assert.Equal((ShellSection.Mods, ""), (n.Section, n.Route));
     }
+
+    [Fact]
+    public void SyncDetailAndAnchorDetailAreIgnoredWhileClosedDuringFadeOut()
+    {
+        var n = Opened(ShellSection.Mods);
+        n.SyncDetail("engine:kiln;mod:alpha");
+        n.Close(fromBack: false);
+
+        // Closing-fade draw must not overwrite remembered detail or active history entry
+        n.SyncDetail("engine:kiln;mod:beta");
+        n.AnchorDetail("engine:kiln;mod:gamma");
+        Assert.Equal("engine:kiln;mod:alpha", n.Detail);
+        Assert.Equal("engine:kiln;mod:alpha", n.History[n.HistoryIndex].Detail);
+    }
+
+    [Fact]
+    public void EnsureHistoryCurrentRecordsOutOfSyncOpenAndPreservesForwardWhenAlreadyCurrent()
+    {
+        var n = Opened(ShellSection.Mods);
+        n.Go(ShellSection.Settings);
+        n.Push("owner:kiln");
+        Assert.True(n.HistoryBack());  // at Settings directory; Forward = [Settings/owner:kiln]
+        Assert.True(n.CanGoForward());
+
+        // Already at active history entry: EnsureHistoryCurrent must keep Forward intact and add no duplicate
+        var countBefore = n.HistoryCount;
+        n.EnsureHistoryCurrent();
+        Assert.Equal(countBefore, n.HistoryCount);
+        Assert.True(n.CanGoForward());
+
+        // Reopen with deferred history recording onto Keys without pushing a route -> EnsureHistoryCurrent records Keys
+        n.Close(fromBack: false);
+        n.Open(ShellSection.Keys, recordHistory: false);
+        n.EnsureHistoryCurrent();
+        Assert.Equal(ShellSection.Keys, n.Section);
+        Assert.True(n.HistoryBack());
+        Assert.Equal((ShellSection.Settings, ""), (n.Section, n.Route));
+    }
 }

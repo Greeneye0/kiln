@@ -1947,8 +1947,15 @@ void replay_screen_opens() {
     post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_UP));
     post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_MIDDLE_BUTTON_DOWN));
     post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_MIDDLE_BUTTON_UP));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_4_DOWN));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_4_UP));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_DOWN));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_UP));
     kui::input_replay();
     check(imgui_presses(2) == 1, "before any button messages: the raw-only middle button keeps its existing fallback");
+    check(imgui_presses(3) == 1 && imgui_presses(4) == 1,
+          "before any button messages: raw-only Mouse4 and Mouse5 keep their fallback presses (x1=%d x2=%d)",
+          imgui_presses(3), imgui_presses(4));
     const int first_raw = imgui_presses(0);
     post_pump(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100));
     post_pump(WM_LBUTTONUP, 0, MAKELPARAM(100, 100));

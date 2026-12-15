@@ -327,10 +327,14 @@ internal sealed class ShellNav
         }
     }
 
-    /// <summary>Seeds history with the current location if empty (e.g. after an explicit open whose target did not resolve).</summary>
-    internal void EnsureHistorySeeded()
+    /// <summary>Records the current location if history is empty or out of sync with it (e.g. after an explicit open whose
+    /// target kept the section's existing route or did not push a route).</summary>
+    internal void EnsureHistoryCurrent()
     {
-        if (IsOpen && _history.Count == 0) RecordVisit(CurrentLocation);
+        if (!IsOpen) return;
+        var cur = CurrentLocation;
+        if (_history.Count == 0 || _historyIndex < 0 || !_history[_historyIndex].Equals(cur))
+            RecordVisit(cur);
     }
 
     /// <summary>True when <paramref name="loc"/> is currently reachable in this shell: its section is listed, a mod section
@@ -537,6 +541,7 @@ internal sealed class ShellNav
     /// (never adds a history entry or invalidates Forward).</summary>
     public void SyncDetail(string? detail)
     {
+        if (!IsOpen) return;
         var d = string.IsNullOrEmpty(detail) ? null : detail;
         if (d is null) return;
         _details[(Section, Route)] = d;
@@ -552,6 +557,7 @@ internal sealed class ShellNav
     /// arrow-selecting a mod in Mods and opening its Settings), so Back returns to that detail.</summary>
     public void AnchorDetail(string? detail)
     {
+        if (!IsOpen) return;
         var d = string.IsNullOrEmpty(detail) ? null : detail;
         if (d is null) _details.Remove((Section, Route));
         else _details[(Section, Route)] = d;
