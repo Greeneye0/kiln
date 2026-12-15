@@ -949,22 +949,48 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     // check. A different package in the same slot needs its own load.
     private void AddFailedDependents(List<ModCandidate> candidates, string[] ids)
     {
+        Dictionary<string, ModCandidate>? selected = null;
         foreach (var row in FailedDependents(ids))
         {
             if (candidates.Exists(c => SourceComparer.Equals(c.Directory, row.Directory)) ||
                 PendingLibraryUpdate(row.Key, row.Directory) is not null) continue;
-            var candidate = ReadCandidate(row.Directory);
-            if (row.Manifest?.Libraries is not null || candidate.Manifest?.Libraries is not null)
+            if (row.Manifest is not { Libraries: not null } prior)
             {
-                if (row.Manifest is not { Libraries: not null } prior ||
-                    candidate.Manifest is not { Libraries: not null } current ||
-                    row.Key != current.Id || prior.Side != current.Side ||
-                    GateGeneration.Of(prior) != GateGeneration.Of(current)) continue;
-                // Every link must still lead to a package admitted above.
-                // Skipping a changed parent also skips its former children.
-                if (!current.Dependencies.Any(d => (row.BlockedBy is null || row.BlockedBy == d.Id) &&
-                    prior.Dependencies.Any(old => old.Id == d.Id && old.Optional == d.Optional) &&
-                    candidates.Exists(c => c.Id == d.Id))) continue;
+                var legacy = ReadCandidate(row.Directory);
+                if (legacy.Manifest?.Libraries is null) candidates.Add(legacy);
+                continue;
+            }
+
+            // A profile change, .disabled marker or a winning folder can
+            // remove a previously admitted source from the enabled selection.
+            if (selected is null)
+            {
+                var inventory = Resolver.Resolve(EnabledCandidates(), EnvironmentFor(Hosting));
+                selected = inventory.Order.ToDictionary(c => c.Id, StringComparer.Ordinal);
+                // A selected consumer may still lack a second provider.
+                // Let the running resolver update that package's refusal.
+                foreach (var failure in inventory.Rejected)
+                    if (failure.BlockedBy is not null) selected.TryAdd(failure.Candidate.Id, failure.Candidate);
+            }
+            if (!selected.TryGetValue(row.Key, out var candidate) ||
+                !SourceComparer.Equals(candidate.Directory, row.Directory) ||
+                candidate.Manifest is not { Libraries: not null } current || prior.Side != current.Side ||
+                GateGeneration.Of(prior) != GateGeneration.Of(current))
+            {
+                LogLibraryDiagnostic(LogLevel.Warn, $"Skipped automatic retry of {prior.Id} {prior.Version} while loading {candidates[0]}. " +
+                    "The enabled selection no longer matches the waiting package. Review the profile and load the intended consumer explicitly.");
+                continue;
+            }
+            // Every link must still lead to a package admitted above.
+            // Skipping a changed parent also skips its former children.
+            if (!candidates.Exists(c => SameDependencyMode(prior, current, c.Id))) continue;
+            if (row.BlockedBy is { } dependency)
+            {
+                if (!SameDependencyMode(prior, current, dependency)) continue;
+                // While another required provider is still missing the
+                // resolver can refresh the error, but cannot start the mod.
+                if (!candidates.Exists(c => c.Id == dependency) && (_byId.ContainsKey(dependency) ||
+                    current.Dependencies.Any(d => d.Id == dependency && d.Optional))) continue;
             }
             candidates.Add(candidate);
         }
@@ -979,9 +1005,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             changed = false;
             foreach (var r in _records)
-                if (r.State == ModState.Failed && r.Manifest is { } m && !found.Contains(r) &&
-                    (m.Libraries is not null && r.BlockedBy is { } blocker
-                        ? set.Contains(blocker) : m.Dependencies.Any(d => set.Contains(d.Id))))
+                if (r.State == ModState.Failed && r.Manifest is { } m && !found.Contains(r) && m.Dependencies.Any(d => set.Contains(d.Id)))
                 {
                     found.Add(r);
                     set.Add(m.Id);

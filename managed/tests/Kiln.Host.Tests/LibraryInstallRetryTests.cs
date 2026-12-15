@@ -8,6 +8,107 @@ namespace Kiln.Host.Tests;
 public sealed partial class LibraryIntegrationTests
 {
     [Theory]
+    [InlineData("market")]
+    [InlineData("travel")]
+    public void InstallingAProviderRemovesOnlyItsOwnMissingRequirementFromTheReport(string first)
+    {
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var shop = Sample("Shop", true);
+        Change(shop, m => m["dependencies"]!["travel"] = "^1");
+        Assert.False(manager.TryLoad(shop, out var error));
+        Assert.Contains("missing dependency market", error);
+        Assert.Contains("missing dependency travel", error);
+        var second = first == "market" ? "travel" : "market";
+        string Add(string id) => Sample(id == "market" ? "Market" : "Travel", true);
+        Assert.True(manager.TryLoad(Add(first), out var why), why);
+        Assert.Null(manager.Find("shop"));
+        var waiting = manager.Records.Single(r => r.Key == "shop");
+        Assert.Equal(second, waiting.BlockedBy);
+        Assert.Contains($"missing dependency {second}", waiting.Error);
+        Assert.DoesNotContain($"missing dependency {first}", waiting.Error);
+        Assert.True(manager.TryLoad(Add(second), out var done), done);
+        Assert.True(manager.Find("shop")!.Library!.Ready);
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.Single(host.Lines, line => line.Contains("Shop quote = 100 gold"));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AWaitingConsumerChangingWhetherItRequiresTheProviderNeedsAnExplicitRequest(bool oldOptional, bool newOptional)
+    {
+        var market = Sample("Market", true);
+        var travel = Sample("Travel", true);
+        void RequireMarket(bool optional) => Change(travel, m => m["dependencies"] = new JsonObject
+        {
+            ["market"] = new JsonObject { ["version"] = "=2.3.2", ["optional"] = optional },
+        });
+        RequireMarket(oldOptional);
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        Assert.Equal("market", manager.Records.Single(r => r.Key == "travel").BlockedBy);
+        RequireMarket(newOptional);
+        Change(market, m => m["version"] = "2.3.2");
+        Assert.True(manager.Reload("market", out var why), why);
+        Assert.Equal(oldOptional == newOptional, manager.Find("travel") is not null);
+        if (oldOptional != newOptional) Assert.True(manager.TryLoad(travel, out var requested), requested);
+        Assert.True(manager.Find("travel")!.Library!.Ready);
+    }
+
+    [Theory]
+    [InlineData("folder wins", false)]
+    [InlineData("earlier archive", false)]
+    [InlineData("later archive", true)]
+    [InlineData("earlier incompatible", true)]
+    [InlineData("disabled folder", false)]
+    [InlineData("enabled folder", true)]
+    public void InstallingAProviderHonorsWhichConsumerIsStillSelected(string scenario, bool retry)
+    {
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var shop = Sample("Shop", !scenario.EndsWith("folder", StringComparison.Ordinal), "mid");
+        Assert.False(manager.TryLoad(shop, out _));
+        Assert.Equal("market", manager.Records.Single(r => r.Key == "shop").BlockedBy);
+        switch (scenario)
+        {
+            case "folder wins": Sample("Shop", false, "override"); break;
+            case "earlier archive": Sample("Shop", true, "aaa"); break;
+            case "later archive": Sample("Shop", true, "zzz"); break;
+            case "earlier incompatible":
+                Change(Sample("Shop", true, "aaa"), m => m["apiVersion"] = "=99.0.0");
+                break;
+            case "disabled folder": File.WriteAllText(Path.Combine(shop, ".disabled"), ""); break;
+        }
+        if (scenario == "disabled folder")
+            host.OnLine = text =>
+            {
+                if (text.Contains("Skipped automatic retry")) throw new InvalidOperationException("logging unavailable");
+            };
+        Assert.True(manager.TryLoad(Sample("Market", true), out var why, out var loaded), why);
+        Assert.Equal(retry ? ["market", "shop"] : ["market"], loaded);
+        Assert.Equal(retry ? shop : null, manager.Find("shop")?.Directory);
+        var notices = host.Lines.Where(line => line.Contains("Skipped automatic retry of shop 1.0.0")).ToArray();
+        if (retry) Assert.Empty(notices);
+        else
+        {
+            var notice = Assert.Single(notices);
+            Assert.Contains("market 2.3.1", notice);
+            Assert.Contains("explicitly", notice);
+            Assert.DoesNotContain(ModsDir, notice);
+        }
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.Equal(retry, host.Has("Shop quote = 100 gold"));
+    }
+
+    [Theory]
     [InlineData("same")]
     [InlineData("missing parent")]
     [InlineData("optional child")]

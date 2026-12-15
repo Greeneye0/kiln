@@ -8,6 +8,10 @@ internal sealed partial class ModManager
     private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next, Rejection[] Retry, WaitingConsumer[] Waiting);
     private sealed record WaitingConsumer(Rejection Previous, string NextBlocker);
 
+    private static bool SameDependencyMode(Manifest prior, Manifest current, string id) =>
+        prior.Dependencies.Any(old => old.Id == id &&
+            current.Dependencies.Any(d => d.Id == id && d.Optional == old.Optional));
+
     private bool StillWaiting(Rejection prior) =>
         prior.BlockedBy is not null &&
         RecordById(prior.Candidate.Id) is { State: ModState.Failed, Mod: null, Manifest.Libraries: not null } row &&
@@ -124,8 +128,10 @@ internal sealed partial class ModManager
         if (rows.Count == 0) return ([], []);
         var candidates = enabled.Where(c => c.Manifest?.Libraries is not null && rows.TryGetValue(c.Id, out var row)
             && SourceComparer.Equals(c.Directory, row.Directory)).ToArray();
-        var blocked = ResolveRuntime(candidates).Rejected
-            .Where(r => r.BlockedBy == rows[r.Candidate.Id].BlockedBy).ToDictionary(r => r.Candidate);
+        var blocked = ResolveRuntime(candidates).Rejected.Where(r =>
+            r.BlockedBy is { } dependency && dependency == rows[r.Candidate.Id].BlockedBy &&
+            SameDependencyMode(rows[r.Candidate.Id].Manifest!, r.Candidate.Manifest!, dependency))
+            .ToDictionary(r => r.Candidate);
         if (blocked.Count == 0) return ([], []);
 
         var running = _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal);
