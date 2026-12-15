@@ -488,6 +488,9 @@ internal sealed record ModDetail
     public bool Settings { get; init; }
     /// <summary>The ids and paths shown on demand (key, value), the dependencies after them.</summary>
     public IReadOnlyList<(string Key, string Value)> Raw { get; init; } = [];
+    /// <summary>The mod's place on disk as the catalog has it, whole (its folder; the file of a mod that is one DLL): what
+    /// "Copy path" puts on the clipboard, whatever the pane wraps. Null: no place known, no action.</summary>
+    public string? Path { get; init; }
     public IReadOnlyList<(string Text, UiTone Tone)> Needs { get; init; } = [];
     /// <summary>What the engine is and what it says about itself this start (shown with the ids and paths).</summary>
     public string EngineNotes { get; init; } = "";
@@ -618,6 +621,7 @@ internal sealed record ModDetail
             InstallationLabel = installLabel,
             Settings = f.HasSettings,
             Raw = raw,
+            Path = m.Folder is { Length: > 0 } ? m.Folder : null,
             Needs = needs,
             EngineNotes = notes,
             DoNotSave = row.DoNotSave,
