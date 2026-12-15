@@ -13,6 +13,12 @@ build() {
 }
 build LateFailure -p:KilnPackageOutputPath="$out"
 build Compass -p:KilnPackageOutputPath="$out"
+# The optional-CLR control needs the ordinary exporting provider to load
+# on the same prerelease as Market. The SDK's current floor is newer. Build
+# this copy independently so the normal SampleLib keeps its real SDK floor.
+dotnet build "$root/mods/samples/SampleLib/SampleLib.csproj" -c Release -v quiet -nologo -m:4 \
+    -t:KilnPack -p:KilnApiVersion==0.2.63-libraries.1 -p:KilnPackageOutputPath="$out/controls" \
+    --artifacts-path "${KILN_OUT:?}/fixture-sample-lib"
 for name in MarketNext ChangedQuote; do
     build "$name" -p:KilnPackageOutputPath="$out/updates"
 done
@@ -51,6 +57,8 @@ done
     sha256sum -c checksums.sha256
     sha256sum ./*.kiln updates/*.kiln controls/*.kiln > all.sha256
 )
-dotnet test "$root/managed/tests/Kiln.Host.Tests" -c Release -m:4 --nologo --verbosity quiet \
-    --filter 'FullyQualifiedName~LibraryIntegrationTests' --logger "console;verbosity=normal"
+cd "$root"
+source "$here/require-groups.sh"
+require_library_groups Kiln.Host.Tests \
+    'FullyQualifiedName~LibraryIntegrationTests|FullyQualifiedName~TheOptionalClrGetterInAMethodBodyIsRefusedEvenWithTheProviderInstalled'
 (cd "$out" && sha256sum -c all.sha256)
