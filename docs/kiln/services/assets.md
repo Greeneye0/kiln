@@ -159,32 +159,46 @@ public override void OnLoad()
 
 ## Water textures
 
-A client can replace one texture for **all water**. The server has no renderer. This changes appearance only.
-It leaves water volumes, flow speed, surface sounds and character splash effects alone.
+A mod can replace any of nine shared textures for **all water on that client**. Each slot affects
+appearance only. Water volumes, flow speed, surface sounds and character splash effects stay the same.
 
-For a file mod, put the PNG under `assets/` and include this entry in the `entries` array of
-`assets/assets.json`. This example replaces the flow mask on client build 27234833. Use `"clients": "mod"`
-for clients that should see the change.
+For a local texture pack, put this `kiln.mod.json` at the root of the mod folder or `.kiln` package.
+The `side` field lets the client load it. The [clients field](../modding/manifest.md#clients) describes
+what joining players need. A server cannot send these pixels through content sync.
+
+```json
+{ "id": "water-look", "version": "1.0.0", "apiVersion": "0.2", "side": "client", "clients": "mod" }
+```
+
+Put the PNG at `assets/water/flow-mask.png`. This `assets/assets.json` replaces the flow mask on client
+builds 27234833 and 27410447 (Hotfix 9). The file path is relative to `assets/`. Add one entry per slot.
 
 ```json
 {
-  "kind": "texture",
-  "guid": "4ae2414d-c834-49b5-9321-0d45ae5a9b83",
-  "type": "keen::RenderTextureResource",
-  "part": 4,
-  "file": "water/flow-mask.png"
+  "format": 1,
+  "entries": [
+    {
+      "kind": "texture",
+      "guid": "4ae2414d-c834-49b5-9321-0d45ae5a9b83",
+      "type": "keen::RenderTextureResource",
+      "part": 4,
+      "file": "water/flow-mask.png"
+    }
+  ]
 }
 ```
 
-The boot loader queues the file until game resources are ready. For a choice made in C# after resources
-are available, use the named slot. Kiln looks up the renderer and texture part on the running client.
+The boot loader queues the texture until game resources are ready. A dedicated server skips texture entries.
+For a choice made in C#, use the named slot instead of the manifest entry. Call from client mod code
+after resources are ready. The capability reports hook availability and can be on before the renderer
+list is readable. `Context.Files` reads from the mod root in both folders and packages.
 
 ```csharp
 if (Capabilities.Is("assets.textures"))
-    Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, File.ReadAllBytes(pngPath));
+    Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, Context.Files.ReadAllBytes("assets/water/flow-mask.png"));
 ```
 
-| `WaterTextureSlot` | Manifest part on 27234833 | Square side | PNG channels |
+| `WaterTextureSlot` | Manifest part on both builds | Square side (px) | PNG channels |
 |---|---:|---:|---|
 | `Caustics` | 1 | 512 | Red |
 | `WaveNormal` | 2 | 1024 | Red and green |
@@ -196,11 +210,16 @@ if (Capabilities.Is("assets.textures"))
 | `ShorelineMask` | 8 | 1024 | Red |
 | `ShorelineWave` | 9 | 1024 | Red |
 
-The client resizes the PNG and rebuilds the original mip chain. Masks and intensity use BC4.
+Supply a PNG up to 64 MiB with each dimension at most 4096 pixels. Kiln resizes it to the slot's
+dimensions and rebuilds the original mip chain. Masks and intensity use BC4.
 Normals use BC5. Supply the two normal components in red and green. A colour photograph will give
-unexpected normals. Use the table's part numbers only for the matching build. The managed method
-refuses an unknown slot, ambiguous owner or missing reflection. A successful registration can take
-until the next start to appear if the renderer already cached the texture. The same applies to unloading.
+unexpected normals. Use the table's part numbers only on the two listed builds.
+
+The managed method looks up the renderer and part by name on the running client. Missing reflection,
+an unreadable or ambiguous renderer list, or a missing texture raises `KilnUnavailableException`.
+An undefined slot raises `ArgumentOutOfRangeException` and a rejected PNG raises `ArgumentException`.
+Registration ends when the mod unloads. A texture already in the renderer cache can persist until
+restart, so prefer the boot manifest for a fixed replacement.
 The client renderer and the texture keys were checked offline. The visible result still needs a game check.
 
 ## The asset registry (0.2.0-dev.32 round 3, the Gate)

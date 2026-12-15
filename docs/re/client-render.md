@@ -303,10 +303,10 @@ collision exclusion was tested. Full configuration layouts, scratch signatures (
 `camera/RenderPoseGetter`) and proposed profile/transport designs remain in dossier chapter 03.
 
 
-## Shared water textures (client 27234833)
+## Shared water textures (clients 27234833 and 27410447)
 
-Static client image `598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6` and its
-unmodified KFC. These addresses are RVAs for this client. There was no visual observation.
+Static client 27234833 image `598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6` and its
+unmodified KFC. The RVAs below refer to this build. There was no visual observation.
 
 - `WaterVoxelMaterialResolvedList` describes a 16-byte GUID with no standalone entries in this archive.
   `MaterialFeedbackCollectionResource` fields at +88 and +104 point to the two
@@ -328,10 +328,17 @@ unmodified KFC. These addresses are RVAs for this client. There was no visual ob
   The renderer keeps a shared set, so a replacement affects all users of the slot. The request sequence
   gives no per-lake selector or cache refresh guarantee.
 
+Hotfix 9 client 27410447 (`189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478`)
+loads the GUID from `0x15480b0` and calls `0x10a91f0` at `0x1eeb38`. The nine request sites, acquire
+target, reflected names and part numbers match 27234833. The KFC indices differ, but the water record
+and nine texture records are byte-identical. Each texture's content hash occurs once across all 92,960
+resource payloads on each build. The archived copies lack the streamed pixel data.
+
 [Asset guide](../kiln/services/assets.md#water-textures) lists the slots and formats. For a port, run
-`native/services/assets/tests/water_texture_test.py` with the client image and archive directory. It
-checks the setup, all nine acquire sites, reflected values, texture keys, content sizes and mip ranges.
-The numeric parts and owner above are evidence for this build. Managed code resolves both on the running client.
+`python3 -I native/services/assets/tests/water_texture_test.py --exe <archived-client> --game <archive-directory>`
+for each matching pair. It checks the setup, all nine acquire sites, reflected values, texture keys,
+encoder format numbers, channel mappings, content sizes and mip ranges. The part numbers and owner above
+are evidence for these builds. Managed code resolves both on the running client.
 
 ## Highlight groups (outlines)
 

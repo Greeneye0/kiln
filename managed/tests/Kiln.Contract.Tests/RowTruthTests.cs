@@ -111,6 +111,8 @@ public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
     private static AssetKey _textureKey;
     private static byte[] _textureBytes = [];
     private static int _textureCalls;
+    private static ulong _textureOwner, _revertedOwner;
+    private static int _textureResult, _listResult, _listCalls;
     private static Guid _waterOwner;
     private static int _waterCount;
     private static uint _waterPart;
@@ -118,15 +120,23 @@ public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ResourceList(uint type, AssetsNative.Key* keys, nuint cap, nuint* count)
     {
+        ++_listCalls;
         *count = type == 0x3d429775u ? (nuint)_waterCount : 0;
-        if (cap < *count) return 5;
+        if (_listResult == AssetsNative.Unavailable)
+        {
+            *count = 0;
+            return _listResult;
+        }
+        // A second mod adds a resource between a size probe and a fill.
+        if (_listResult == AssetsNative.BufferTooSmall && cap > 0) *count += 1;
+        if (cap < *count) return AssetsNative.BufferTooSmall;
         for (nuint i = 0; i < *count; i++)
         {
             keys[i].Type = type;
             keys[i].Part = _waterPart;
             _waterOwner.TryWriteBytes(new Span<byte>(keys[i].Guid, 16));
         }
-        return 0;
+        return AssetsNative.Ok;
     }
 
     // native texture_override_img: client only, and both the resource and the content hooks
@@ -134,13 +144,24 @@ public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
     private static int FakeTexture(ulong owner, AssetsNative.Key* key, void* png, nuint len)
     {
         ++_textureCalls;
-        if (!_client || !_resources || !_content) return 3;
+        if (!_client || !_resources || !_content) return AssetsNative.Unavailable;
+        if (_textureResult != AssetsNative.Ok) return _textureResult;
+        _textureOwner = owner;
         _textureKey = new AssetKey(new Guid(new ReadOnlySpan<byte>(key->Guid, 16)), key->Type, key->Part);
         _textureBytes = new ReadOnlySpan<byte>(png, (int)len).ToArray();
-        return 0;
+        return AssetsNative.Ok;
     }
 
-    private void UseTable(ModSide side, bool resources, bool content, string why = "")
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Revert(ulong owner) => _revertedOwner = owner;
+
+    public override void Dispose()
+    {
+        Mod.Retire();
+        base.Dispose();
+    }
+
+    private AssetsNative.Table* UseTable(ModSide side, bool resources, bool content, string why = "")
     {
         _client = side == ModSide.Client;
         _resources = resources;
@@ -151,14 +172,19 @@ public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
         t->Status = &FakeStatus;
         t->TextureOverridePng = &FakeTexture;
         t->ResourceList = &ResourceList;
+        t->RevertOwner = &Revert;
+        _revertedOwner = 0;
         _waterOwner = Guid.Parse("4ae2414d-c834-49b5-9321-0d45ae5a9b83");
         _waterCount = 1;
         _waterPart = 0;
+        _listResult = _textureResult = AssetsNative.Ok;
+        _listCalls = 0;
         Serve("kiln.assets", t, typeof(Assets), "_table");
         Swap(typeof(ModsBackend), "<Current>k__BackingField", new OnSide(side));
         // Refresh, not Ensure: the first read of Assets' table field above may have run its static constructor, which
         // reports the rows before the table was served (when no earlier test in this process touched Assets)
         Assets.Rows.Refresh();
+        return t;
     }
 
     private static void OverrideTexture() => Assets.OverrideTexture(new AssetKey(Guid.NewGuid(), AssetKey.UiTextureType), [1, 2, 3]);
@@ -182,11 +208,86 @@ public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
             byte[] bytes = [137, 80, 78, 71, (byte)i];
             Assets.OverrideWaterTexture(slots[i], bytes);
             Assert.Equal(before + i + 1, _textureCalls);
+            Assert.Equal(Mod.Owner, _textureOwner);
             Assert.Equal(Guid.Parse("4ae2414d-c834-49b5-9321-0d45ae5a9b83"), _textureKey.Guid);
             Assert.Equal(0x3002d39du, _textureKey.Type);
             Assert.Equal((uint)i + 1, _textureKey.Part);
             Assert.Equal(bytes, _textureBytes);
         }
+        Mod.Retire();
+        Assert.Equal(Mod.Owner, _revertedOwner);
+    }
+
+    [Theory]
+    [InlineData(nameof(AssetsNative.Table.ResourceList))]
+    [InlineData(nameof(AssetsNative.Table.TextureOverridePng))]
+    [InlineData(nameof(AssetsNative.Table.RevertOwner))]
+    public void Water_requires_lookup_registration_and_cleanup_even_with_hooks_on(string missing)
+    {
+        var table = UseTable(ModSide.Client, resources: true, content: true);
+        if (missing == nameof(AssetsNative.Table.ResourceList)) table->ResourceList = null;
+        else if (missing == nameof(AssetsNative.Table.TextureOverridePng)) table->TextureOverridePng = null;
+        else table->RevertOwner = null;
+        EnumType("keen::RenderWaterTexture", 1, ("Caustics", 1));
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1]));
+        Assert.Equal(0, _listCalls);
+    }
+
+    [Fact]
+    public void Water_does_not_register_without_a_calling_mod()
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        EnumType("keen::RenderWaterTexture", 1, ("Caustics", 1));
+        HostAccess.Current = null;
+        var before = _textureCalls;
+        Assert.Throws<InvalidOperationException>(() => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1]));
+        Assert.Equal(before, _textureCalls);
+    }
+
+    [Theory]
+    [InlineData(AssetsNative.Unavailable)]
+    [InlineData(AssetsNative.BufferTooSmall)]
+    public void Water_refuses_unreadable_or_growing_renderer_lists_without_registering(int result)
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        EnumType("keen::RenderWaterTexture", 1, ("Caustics", 1));
+        _listResult = result;
+        var before = _textureCalls;
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1]));
+        Assert.Equal(1, _listCalls);
+        Assert.Equal(before, _textureCalls);
+    }
+
+    [Fact]
+    public void Water_reports_a_missing_cooked_texture_as_unavailable_and_preserves_other_encoder_errors()
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        EnumType("keen::RenderWaterTexture", 1, ("WaterflowMask", 4));
+        void Override() => Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, [1]);
+        _textureResult = AssetsNative.NotFound;
+        var missing = AssertUnavailable("assets.textures", Override);
+        Assert.Contains("FlowMask", missing.Reason);
+        _textureResult = AssetsNative.InvalidArgument;
+        Assert.Throws<ArgumentException>(Override);
+        _textureResult = AssetsNative.Unavailable;
+        AssertUnavailable("assets.textures", Override);
+        _textureResult = 6; // KILN_ERR_REVOKED
+        Assert.Throws<InvalidOperationException>(Override);
+    }
+
+    [Theory]
+    [InlineData(ModSide.Server, true, true)]
+    [InlineData(ModSide.Client, true, false)]
+    [InlineData(ModSide.Client, false, true)]
+    public void Water_checks_side_and_both_hooks_before_resolving_the_renderer(ModSide side, bool resources, bool content)
+    {
+        UseTable(side, resources, content);
+        EnumType("keen::RenderWaterTexture", 1, ("Caustics", 1));
+        var before = _textureCalls;
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1]));
+        Assert.Equal(0, Lookups);
+        Assert.Equal(0, _listCalls);
+        Assert.Equal(before, _textureCalls);
     }
 
     [Fact]
@@ -218,6 +319,7 @@ public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
     [InlineData("Caustics", 2, "Caustics", 3)]
     [InlineData("Caustics", 1, "Alias", 1)]
     [InlineData("Caustics", 0, "Other", 1)]
+    [InlineData("Caustics", -1, "Other", 1)]
     [InlineData("Caustics", 256, "Other", 1)]
     public void Water_refuses_missing_duplicate_aliased_or_invalid_parts(string first, long value, string other, long second)
     {
