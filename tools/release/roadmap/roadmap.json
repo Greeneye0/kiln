@@ -7447,7 +7447,7 @@
           "kind": "fix"
         },
         {
-          "title": "HUD editor",
+          "title": "Arrange your HUD",
           "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Thanks to Maskinen for the editor and player bar controls.",
           "area": "content"
         },
