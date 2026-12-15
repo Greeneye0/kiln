@@ -1,8 +1,8 @@
 # Writing a community library
 
-**Private C# fixture.** The projects on this branch target an artificial host with `apiVersion` set to `=0.2.63-libraries.1`. The feature stays off on ordinary hosts. Keep these packages in a disposable workspace. A successful build, static check or profile update does not establish that a game session can use them.
+This experimental C# binding lets separate Kiln packages publish typed calls, rules and observations. Start with a matching SDK, host, API and CLI. The installed examples use `"apiVersion": "0.2.63"`, `"libraries": { "format": 1, "binding": 1, ... }` and an explicit Gate generation. The API version is a compilation floor. The SDK also pins the binding in the assembly, so changing a manifest cannot retarget an old build.
 
-Start with [the five-mod pricing example](../../../mods/samples/Community/README.md). Market publishes an API, Shop calls it, Loyalty and Guild modify a price, and Guild and Ledger observe the answer. The consumer builds from a JSON pin without a copy of the provider's DLL. A second provider can independently publish its own `api.quote`.
+Start with [the local packages and testing checklist](../../../mods/samples/Community/Local/README.md). Market publishes an API, Shop calls it, Loyalty and Guild modify a price, and Guild and Ledger observe the answer. The consumer builds from a JSON pin without a copy of the provider's DLL. A second provider can independently publish its own `api.quote`.
 
 ## How the pieces fit
 
@@ -14,16 +14,46 @@ Market decides where other mods can participate. In the sample, Shop asks for a 
 takes 10 off, then Guild takes another 5 off. Ledger hears the final quote of 85. Remove Loyalty and the next
 quote is 95. A quote alone never spends any gold.
 
-The same pattern lets one mod tell others about something the game did. In the observation example, Voyager
-describes a single game event and the host checks the mapping. A listener receives a copy of one integer.
-The example uses a simulated target. It does not establish that the event works in a live game.
+For a dedicated server example, Skytime publishes a copy of the signed timestamp from a weather sample.
+Barometer and Weatherlog can listen to that event. The offline tests exercise the dispatcher with a simulated
+world. They cannot establish that a particular server produces samples in play.
 
 ## Try the C# examples
 
-The examples use the experimental API. In the fixture projects alone, add
+For an installed test profile, close the client or server and set `mods.community_libraries` to `true` in `kiln/kiln.json`, preserving other options. This switch belongs to the host operator. Each mod lists only its dependencies and contracts. Run Doctor to check the installation. The host still checks the role, owner, operation, world and thread on entry. For a package using `=0.2.63-libraries.1`, return to its source and rebuild with the matching SDK. That exact prerelease is reserved for isolated compatibility tests.
+
+To acknowledge the experimental API in a project using these contracts, add
 `<NoWarn>$(NoWarn);KILNX036</NoWarn>` to a property group, as in
-[Shop.csproj](../../../mods/samples/Community/Shop/Shop.csproj).
+[Shop.csproj](../../../mods/samples/Community/Local/Shop/Shop.csproj).
 Import `Kiln` and `Kiln.Contracts` for the mod snippets.
+
+## Build your first provider
+
+Use .NET 10 with the matching `Kiln.Api`, `Kiln.Sdk` and `Kiln.Templates` packages in a local `sdk` directory. In Bash, start next to that directory. Keep a single version of each package in this feed.
+
+```sh
+dotnet new install ./sdk/Kiln.Templates.*.nupkg
+dotnet new kiln-library -n AcmeMarket -o AcmeMarket --feed "$PWD/sdk"
+dotnet build AcmeMarket/AcmeMarket.csproj -c Release -t:KilnPack -p:KilnPackageOutputPath="$PWD/packs"
+```
+
+The template gives the provider the ID `acme-market`. Its public operation is `acme-market:api.quote`. The generated key uses `Acme_2Dmarket` to preserve the hyphen. Use the spelling in the generated page. Share `acme-market.contract.json` and `acme-market.api.md` from `AcmeMarket/obj/Release/net10.0` with the consumer author. Testers need the built `.kiln` from `packs`.
+
+For a complete dependency group, extract the matching `kiln-library-examples` source ZIP beside `sdk`. Inside `examples`, run `python3 -I selection.py build quotes ./quote-packages`. Follow the [offline installation guide](library-install.md) to review the five packages. The sample ID `market` belongs to a separate provider. Its consumers cannot bind to `acme-market` without changing their references and rebuilding.
+
+## Find a contract to import
+
+Choose the example that matches your process. Each generated page gives the exact package version, the member's JSON declaration for `libraries.uses` and C# code for `OnLoad`. Copy the matching `.contract.json` into the consumer project. The [sample guide](../../../mods/samples/Community/Local/README.md) explains how to run each group.
+
+| Group for `selection.py build` | Public contracts | What to try |
+| --- | --- | --- |
+| `quotes`, `listeners` | [Market 2.3.1](libraries/market.api.md) | Modify a price in order, publish a final notice and dispose a subscription. |
+| `travel` | [Travel](libraries/travel.api.md) | Compose a decision, query prerequisites and receive a notice. |
+| `clock` | [Clockbook](libraries/clockbook.api.md) | Bind a client-only call in a joined client. |
+| `prices` | [Market 2.5.0](libraries/market-prices.api.md) | Require an applied price edit. This selection supplies its own version of Market. |
+| `mint` | [Mint](libraries/mint.api.md) and [Market 2.3.1](libraries/market.api.md) | Combine a data-only currency declaration with another provider's quote. |
+| `weather` | [Skytime](libraries/skytime.api.md), [Barometer](libraries/barometer.api.md) and [Weatherlog](libraries/weatherlog.api.md) | Observe one qualified dedicated-server operation under two names, then query the latest timestamp. |
+| `blocks` | [Wick](libraries/wick.api.md) | Resolve a typed query against an applied block plan. |
 
 ## Publish an API for EMF Lua
 
@@ -44,7 +74,7 @@ The SDK marks this surface with `KILNX036`. No Advanced or Native flag is needed
    A listener runs later in its own Lua environment. It cannot alter a decision in progress.
 
 The default role is `LibraryRole.Authority` on a dedicated server or a host. Use `LibraryRole.Client` for
-a joined client's local integration; a `side: "client"` mod exports only `LibraryRole.Client`, and an ordinary
+a joined client's local integration. A `side: "client"` mod exports only `LibraryRole.Client`, and an ordinary
 `side: "server"` mod exports only `LibraryRole.Authority`. When Kiln's bundled Lua host is not active, registration
 still succeeds and `Publish` returns `false`. There is no remote call or automatic export of C# members. If the
 handler calls another C# library, declare its import and bind during setup as usual. Kiln attributes
@@ -52,7 +82,7 @@ the library call to the C# adapter. See [Lua limits and failure handling](../emf
 
 ## Give a package a public name
 
-The loader takes the owner from the selected manifest. In [Market's manifest](../../../schema/fixtures/libraries/market.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
+The loader takes the owner from the selected manifest. In [Market's manifest](../../../mods/samples/Community/Local/Market/kiln.mod.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
 
 Direct observers and providers use the same manifest rules as other C# mods. Omit the legacy `advanced` and `native` flags. The host still checks the contract, the game build and which mod owns the registration.
 
@@ -81,7 +111,7 @@ Bind in `OnLoad`, then start world-dependent work on an eligible tick.
 
 1. Choose a local provider archive. Inspect it with `kiln library list market-2.3.1.kiln` and `kiln library show market-2.3.1.kiln market:api.quote`.
 2. Save its public contract with `kiln library add market-2.3.1.kiln --out contracts/market.contract.json`. Create the parent directory first. Use `--sha256` with a separately verified archive hash to enforce the exact source. The tool refuses an existing destination. Commit the JSON pin alongside your project.
-3. Add `<KilnLibraryReference Include="contracts/market.contract.json" />` in an MSBuild `ItemGroup`. Add a direct package dependency and the precise members in your manifest. The [Shop project](../../../mods/samples/Community/Shop/Shop.csproj) and [Shop manifest](../../../schema/fixtures/libraries/shop.json) show both declarations. The project item alone never supplies a grant.
+3. Add `<KilnLibraryReference Include="contracts/market.contract.json" />` in an MSBuild `ItemGroup`. Add a direct package dependency and the precise members in your manifest. The [Shop project](../../../mods/samples/Community/Local/Shop/Shop.csproj) and [Shop manifest](../../../mods/samples/Community/Local/Shop/kiln.mod.json) show both declarations. The project item alone never supplies a grant.
 4. Import `Kiln` and `Kiln.Contracts`. Bind once during setup, then use the current world on the authorized tick. See [ShopMod.cs](../../../mods/samples/Community/Shop/ShopMod.cs) for the complete code.
 
 ```csharp
@@ -199,7 +229,7 @@ report to the last provider. Check that provider's own report for the mismatch.
 | Modifier | `Define` then `Apply` | `Subscribe` | Each listener sees the subject, original value and current value. Pass, replace or refuse. The provider validates the final result. |
 | Decision | `Define` then `Decide` | `Subscribe` | The first decisive vote wins. The declared default applies when everyone passes. The declared fault policy handles a broken voter. Mandatory provider checks still run. |
 | Notice | `Define` then `Publish` | `Subscribe` | Each reached observer sees one immutable final fact. A failed listener cannot undo the result. |
-| Function | Private host fixture and approved mapping | `Observe` | The host verifies the site and the declared subscription. Equivalent declarations share one physical site. Their owners retire independently. |
+| Function | Dedicated server with the verified catalog operation | `Observe` | Each observer receives a copied value. Compatible declarations share a physical site and retire independently. |
 
 Package dependencies determine readiness. The Points order controls callbacks. Before and after constraints precede numeric priority. Remaining ties use ordinal owner ID and registration order. A cycle produces a diagnostic and the deterministic base order. The [Guild example](../../../mods/samples/Community/Guild/GuildMod.cs) requests priority 0 after Loyalty at priority 10. That yields 100 → 90 → 85. Reversing file discovery produces the same answer.
 
@@ -217,7 +247,7 @@ registration is removed. With deny on failure, a later allow voter cannot
 override the failure. After removal the allow vote can win, and the provider
 still checks whether the account is eligible.
 
-The game function prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
+The host refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
 
 ## Handle a failed reply
 
@@ -349,10 +379,25 @@ If two quotes arrive before the next tick, the first delivered callback
 removes the listener and cancels the second reminder. If the caller, provider
 or listener reloads before delivery, only a fresh quote can start a new reminder.
 
+## Observe a shared game operation
+
+[Skytime](../../../mods/samples/Community/Local/Skytime/kiln.mod.json) declares `skytime:api.sample` as a server-tick observation. Its [mapping](../../../mods/samples/Community/Local/Skytime/gameFunctions.json) selects the `now` argument of `weather.sampleAt`. The host accepts this precise read-only projection on a qualified dedicated build. A package cannot choose a target address, request a different argument, invoke the operation, or change its result.
+
+[Weatherlog](../../../mods/samples/Community/Local/Weatherlog/WeatherlogMod.cs) imports that member, keeps the subscription and publishes a query that requires the subscription to remain ready.
+
+```csharp
+_source = Context.Libraries.Observe(Skytime.Api.Sample, Record, priority: 10);
+Context.Libraries.Provide(Weatherlog.Api.Last, Last, _source);
+```
+
+`Record(long timestamp)` receives only the copied timestamp. Treat it as an opaque signed value in `sampleTimestamp` units. Keep callbacks short. Record the current `LibraryWorld` with the value and reject a lookup in a different world. Equality compares the issuing owner, epoch, role and status. Only a fresh host check establishes current authority. A ready subscription may still be waiting for its first sample.
+
+[Barometer](../../../mods/samples/Community/Local/Barometer/gameFunctions.json) maps the same argument under a different public ID. [Cloudwatch](../../../mods/samples/Community/Local/Cloudwatch/CloudwatchMod.cs) posts its first notification to the next eligible tick. [Almanac](../../../mods/samples/Community/Local/Almanac/AlmanacMod.cs) reads the latest value from Weatherlog. If several samples arrive before that tick the two readings can differ. Removing Barometer retires its consumer while Weatherlog can continue. If the build, operation or world cannot be verified, check the subscription's `Readiness` and skip dependent work. No sample is synthesized.
+
 ## Quote from a verified data source
 
-The [Mint sample](../../../mods/samples/Community/Mint/README.md) puts a currency
-rate in a two-file [Amber archive](../../../mods/samples/Community/Amber/kiln.mod.json).
+The [Mint sample](../../../mods/samples/Community/Local/Mint/kiln.mod.json) puts a currency
+rate in a two-file [Amber archive](../../../mods/samples/Community/Local/Amber/kiln.mod.json).
 Mint declares the required package and the exact field it needs, then registers
 `ProvideFromNumber(Mint.Api.Quote, Quote)`. Kiln passes the verified rate to the
 handler. Mint calls the existing Market API to apply the ordinary discount rules.
@@ -361,20 +406,20 @@ Mint Shop only needs the [Mint contract](libraries/mint.api.md).
 The host must have the applied registry reader. A file or a generated default alone
 cannot authorize a price. A changed cold source needs a restart. For a quote that
 specifically requires a live edit to survive composition, use the separate
-[Market Prices example](../../../mods/samples/Community/MarketPrices/README.md).
+[Market Prices example](../../../mods/samples/Community/Local/MarketPrices/kiln.mod.json).
 
 ## Ask about a compiled block
 
-The [Camp Lights fixture](../../../mods/samples/Community/CampLights/README.md) imports
+The [Camp Lights example](../../../mods/samples/Community/Local/CampLights/kiln.mod.json) imports
 [Wick's public query](libraries/wick.api.md). Its compiler supplies a typed key and an integer
 input to `PlanQuery`. The consumer binds the key in `OnLoad` and passes the binding, the
 block handle and the current world to `Blocks.Query` on an authority tick. The host checks
 the applied plan and its dependencies again before returning a result or running queued work.
 Existing `Plan` calls keep their original hashes and behavior.
 
-This requires the separate Blocks fixture and a client level of at least Kiln. The offline
-installer and ordinary TestKit harness refuse packages that require that service. The example
-estimates duration. It cannot charge a player or prove an item appeared in a live world.
+This requires a matching host Blocks service, qualified content services and a client level of at least Kiln.
+The ordinary TestKit harness cannot establish an applied block. The example estimates duration.
+It cannot charge a player or prove an item appeared in a live world.
 
 ## Inspect a change
 
@@ -428,6 +473,20 @@ Each `ModHandle` follows its package through reloads in that harness only.
 In a fresh harness, get the new handle from `LoadLibraryPackage` or
 `kiln.Mod("market")` before using it.
 
+The starter's root `mod-icon.png` is menu metadata. Keep it there if
+you plan to reload a stateless query library. Replacement checks both
+the old and new packages and the required dependents. Extra assets,
+including images in a content folder, can require a restart even if the
+manifest calls the image an icon. If you see `RestartRequired`, keep the
+working set, check the whole selection and restart with verified packages.
+
+On a dedicated server, a reload also requires an idle updater at startup
+and through retirement. A pending update, rollback, interrupted transaction
+or unreadable staging directory blocks it. Finish the normal recovery process
+and start cleanly. Never delete probation or rollback files to force a reload.
+Restoring a running set after a failed replacement does not repair the archives
+on disk. Check those files before starting again.
+
 When a required provider is missing, check where the failure happened.
 
 * **First step.** If `kiln.Step()` reports a preflight refusal, keep the
@@ -451,4 +510,4 @@ Unconfigured queries reject the request. To supply answers, implement `partial v
 
 The double accepts one role and local queries, decisions, notices and modifiers only. It cannot simulate a verified registry, peer, native mapping or mutation grant. It stays in a loose TestKit folder. The SDK blocks packaging and deployment, and the loader rejects a manually zipped double. Test again with the actual provider to verify its behavior.
 
-[Offline profile review](library-install.md) covers selecting, confirming and recovering a local closure. Lua access uses the explicit exports above. There is no automatic download or public C adapter.
+[Offline profile review](library-install.md) covers selecting, confirming and recovering local packages. The portable JSON describes the contracts. Language adapters, coordinated runtime upgrades and mandatory peer admission require their own support checks. For EMF Lua, use [the explicit exports above](#publish-an-api-for-emf-lua). There is no automatic download or public C adapter.
