@@ -910,12 +910,13 @@ lake types still have no rows. The two KeepLakeLevel templates both start with z
 
 The server's simulation maintains its own vector of lake pointers. The game uses the target
 directly during refill, so no message interception is required. These are Hotfix 9 RVAs.
-The client column covers its hosting server. The same nine routines, including the worker
-batch and server update, matched on 27235125 and 27234833 after normalizing RIP-relative
+The client column covers its hosting server. The same eleven routines, including the worker
+batch, job-queue enqueue/wait and server update, matched on 27235125 and 27234833 after normalizing RIP-relative
 references and external branch destinations. Their measured field offsets and cell size also match.
 
 | Role | Dedicated | Host |
 |---|---|---|
+| Wait for water job queue quiescence | 0x5df3c0 | 0x8f7420 |
 | Allocate 96 bytes and assign a 16-bit id | 0x899110 | 0x11315d0 |
 | Test bounds, then membership | 0x8b3fd0 | 0x114c190 |
 | Iterate occupied dispenser slots | 0x9167f0 | 0x11ad840 |
@@ -934,16 +935,27 @@ cell. Convert back to world Y with `(units / 256.0 - originY) * cellSize`.
 The type-2 path skips a disabled device (+0x30) and reuses its linked lake (+0x28).
 An unkept lake takes the sampled or average height via +0x14, then the routine writes
 the target and sets +0x40. The step clears the volume delta (+0x28) before calling the
-kept-lake calculation. The calculation samples at maxY + 1, checks base intersections
-and compares the sampled surface with the target. On the dedicated image a difference
-over 16 units takes the correction path through 0x874890. A readback of a target cannot
-prove that a column has settled or that another player has seen a change.
+kept-lake calculation. The calculation passes `maxY + 1` to the column sampler, which
+increments that 16-bit coordinate once more (`maxY + 2`, so Kiln caps `maxY` at `UINT16_MAX - 2`),
+checks base intersections and compares the sampled surface with the target. On the dedicated
+image a difference over 16 units takes the correction path through 0x874890. When a lake is
+removed, the game's lake-unlink routine (`0x8a3b90` on server 27410843) skips scanning dispensers
+whenever `keep == 0`, so releasing a lake must pause and clear `disp->lake` (`+0x28`) before
+clearing `lake->keep` to avoid a dangling pointer after lake reallocation. A readback of a target
+cannot prove that a column has settled or that another player has seen a change.
+
+Because `GameServer::update` enqueues the early water worker batch onto `sim->jobs->queue`
+(`sim+0x08 -> +0x08`) before Kiln's server tick runs, and `lake_busy` (`+0x3e5d8`) is only set
+inside the worker and cleared before the worker's trailing completion job finishes, runtime lake
+reads and writes also verify that the water job queue (`job_lock` +0x148, `job_queued` +0x1a0,
+`job_active` +0x1c0) is quiescent before and after walking or before committing stores.
 
 `native/services/queries/tests/water_lakes_sigdb_test.py` checks the composed definition
 against eleven build records and each pattern independently against an in-memory mutation.
-Runtime access checks the exact build qualification, the server tick thread and the early
-batch busy flag. Writes also wait out a suspended lake calculation. A release clears the
-keep flag and pauses only occupied type-2 entries linked to the selected pointer.
+Runtime access checks the exact build qualification, the server tick thread, the early batch
+busy flag and water job-queue quiescence. Writes also wait out a suspended lake calculation.
+A set updates enabled type-2 entries linked to the selected pointer without re-enabling disabled
+ones; a release pauses and unlinks linked type-2 entries before clearing the keep flag.
 Kiln edits no lake message, chunk file or save record.
 
 On a fresh Windows dedicated server 27235125, the disposable water-patches-test probe

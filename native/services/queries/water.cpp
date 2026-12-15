@@ -65,6 +65,7 @@ std::atomic<bool> g_write_on{false};  // latched off: never back on in this proc
 // runtime lakes (since 0.2.0-dev.33.7)
 WaterLakeOffsets g_lakes{};
 const char* g_lakes_off_why = nullptr;
+uint32_t g_lakes_off_reason = KILN_CAP_REASON_POLICY;
 std::atomic<bool> g_lakes_on{false};  // latched off: never back on in this process
 
 void report(const char* feature, uint32_t state, uint32_t reason, const char* why) {
@@ -218,12 +219,15 @@ KilnResult open_write(KilnOwner owner, KilnQueryWaterWriteResult* out, void** ha
     return KILN_OK;
 }
 
-// The simulation's area as InArea, its test and ClearBox read it. False: a read faulted.
-bool read_area(void* handle, WaterArea* area) {
-    uintptr_t sim = 0;
+bool valid_sim_ptr(uintptr_t p) {
+    return p >= 0x10000 && p <= UINTPTR_MAX - 0x100010 && (p % alignof(uintptr_t)) == 0;  // kiln-game-value: not a game value: prevent pointer wrap for sim_offset captures
+}
+
+// The simulation's area as InArea, its test and ClearBox read it. False: a read faulted or pointer invalid.
+bool read_area_sim(uintptr_t sim, WaterArea* area) {
+    if (!valid_sim_ptr(sim)) return false;
     int32_t origin[2] = {};  // each pair read as the game's own movsd reads it: x, then y
     uint32_t size[2] = {};
-    if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &sim, sizeof sim) || !sim) return false;
     if (!seh_copy(sim + static_cast<uintptr_t>(g_origin), origin, sizeof origin) ||
         !seh_copy(sim + static_cast<uintptr_t>(g_origin_z), &area->origin[2], sizeof area->origin[2]) ||
         !seh_copy(sim + static_cast<uintptr_t>(g_size), size, sizeof size) ||
@@ -233,6 +237,12 @@ bool read_area(void* handle, WaterArea* area) {
     area->size[0] = size[0], area->size[1] = size[1];
     area->cell = g_cell;
     return true;
+}
+
+bool read_area(void* handle, WaterArea* area) {
+    uintptr_t sim = 0;
+    if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &sim, sizeof sim) || !sim) return false;
+    return read_area_sim(sim, area);
 }
 
 // InArea for an Add or a Remove: 1 inside, 0 outside, -1 faulted (*code).
@@ -257,6 +267,7 @@ bool read_lake_record(uintptr_t lake_ptr, const WaterArea& area, KilnQueryWaterL
         !seh_copy(lake_ptr + static_cast<uintptr_t>(g_lakes.extent), &extent, sizeof extent) ||
         !seh_copy(lake_ptr + static_cast<uintptr_t>(g_lakes.columns), &columns, sizeof columns))
         return false;
+    if (deleted > 1) return false;
     if (deleted != 0 || (extent & 0xffffffffu) == 0 || (extent >> 32) == 0 || columns == 0) return true;
 
     uint32_t min_xz[2] = {}, max_xz[2] = {};
@@ -355,22 +366,57 @@ bool stage_lake_dispensers(LakeEdit& edit, uintptr_t sim, uintptr_t lake_ptr, bo
             const uint64_t idx = w * 64u + bit;
             if (idx >= cap) break;
             const uintptr_t entry = values_ptr + static_cast<uintptr_t>(idx) * stride;
-            uint8_t type = 0;
+            uint8_t type = 0, disabled = 0;
             uintptr_t linked = 0;
             if (!seh_copy(entry + static_cast<uintptr_t>(g_lakes.disp_type), &type, sizeof type) ||
                 !seh_copy(entry + static_cast<uintptr_t>(g_lakes.disp_lake), &linked, sizeof linked))
                 return false;
             if (type != kKeepLakeDispenserType || linked != lake_ptr) continue;
-            if (keep_level && !edit.stage(entry + g_lakes.disp_volume, target_units)) return false;
-            if (!edit.stage(entry + g_lakes.disp_disabled, static_cast<uint8_t>(!keep_level))) return false;
+            if (!seh_copy(entry + static_cast<uintptr_t>(g_lakes.disp_disabled), &disabled, sizeof disabled) ||
+                disabled > 1)
+                return false;
+            if (keep_level) {
+                // Only update enabled keep-level dispensers; never force-enable one disabled by the game or a prior release.
+                if (disabled == 0 && !edit.stage(entry + static_cast<uintptr_t>(g_lakes.disp_volume), target_units))
+                    return false;
+            } else {
+                // Pause and unlink disp->lake before clearing lake->keep: the game's lake-unlink routine skips
+                // dispenser scanning when keep == 0, so leaving disp->lake set would dangle once the lake is freed.
+                if (!edit.stage(entry + static_cast<uintptr_t>(g_lakes.disp_disabled), uint8_t{1}) ||
+                    !edit.stage(entry + static_cast<uintptr_t>(g_lakes.disp_lake), uintptr_t{0}))
+                    return false;
+            }
         }
     }
     return true;
 }
 
+// Confirm no water worker job is queued, active, or holding the job-queue lock, and lake_busy is clear.
+// Double-checked across a full fence in reverse transition order; false means SEH fault or corrupt busy byte.
+bool water_sim_idle(uintptr_t sim, uintptr_t queue, bool* idle) {
+    *idle = false;
+    uint8_t busy = 0;
+    uint32_t lock = 0, active = 0;
+    uint64_t queued = 0;
+    if (!seh_copy(sim + static_cast<uintptr_t>(g_lakes.busy), &busy, sizeof busy) || busy > 1 ||
+        !seh_copy(queue + static_cast<uintptr_t>(g_lakes.job_lock), &lock, sizeof lock) ||
+        !seh_copy(queue + static_cast<uintptr_t>(g_lakes.job_queued), &queued, sizeof queued) ||
+        !seh_copy(queue + static_cast<uintptr_t>(g_lakes.job_active), &active, sizeof active))
+        return false;
+    if (busy != 0 || lock != 0 || queued != 0 || active != 0) return true;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (!seh_copy(queue + static_cast<uintptr_t>(g_lakes.job_active), &active, sizeof active) ||
+        !seh_copy(queue + static_cast<uintptr_t>(g_lakes.job_queued), &queued, sizeof queued) ||
+        !seh_copy(queue + static_cast<uintptr_t>(g_lakes.job_lock), &lock, sizeof lock) ||
+        !seh_copy(sim + static_cast<uintptr_t>(g_lakes.busy), &busy, sizeof busy) || busy > 1)
+        return false;
+    *idle = (busy == 0 && lock == 0 && queued == 0 && active == 0);
+    return true;
+}
+
 struct LakeTable {
     WaterArea area{};
-    uintptr_t sim = 0, data = 0;
+    uintptr_t sim = 0, queue = 0, data = 0;
     uint64_t count = 0;
 };
 
@@ -389,7 +435,7 @@ KilnResult lake_fault(Result* out, const char* what) {
     return lake_status(out, KILN_QUERY_WATER_LAKE_FAULT);
 }
 
-// An empty table is success. A pending worker batch or an interrupted lake calculation is a temporary refusal.
+// An empty table is success. Any queued/active water worker batch or an interrupted lake calculation is a temporary refusal.
 template<class Result, class Visit>
 KilnResult with_lakes(KilnOwner owner, Result* out, bool writing, Visit visit) {
     switch (gate_thread()) {
@@ -408,21 +454,32 @@ KilnResult with_lakes(KilnOwner owner, Result* out, bool writing, Visit visit) {
     }
     if (!frame_charge(owner, 1)) return lake_status(out, KILN_QUERY_WATER_LAKE_BUDGET);
     LakeTable table;
-    if (!read_area(handle, &table.area)) return lake_fault(out, "reading the water area faulted");
+    if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &table.sim, sizeof table.sim))
+        return lake_fault(out, "reading the water simulation handle faulted");
+    if (!table.sim) return lake_status(out, KILN_QUERY_WATER_LAKE_NOT_READY);
+    if (!read_area_sim(table.sim, &table.area)) return lake_fault(out, "reading the water area faulted");
     if (!water_area_ok(table.area)) return lake_status(out, KILN_QUERY_WATER_LAKE_NOT_READY);
-    uintptr_t state = 0;
-    uint8_t busy = 0, resume = 0;
-    if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &table.sim, sizeof table.sim) ||
-        table.sim < 0x10000 || table.sim > UINTPTR_MAX - 0x100000 ||  // kiln-game-value: not a game value: prevent pointer wrap for sim_offset captures
-        !seh_copy(table.sim + g_lakes.busy, &busy, sizeof busy) ||
-        !seh_copy(table.sim + g_lakes.resume, &resume, sizeof resume))
+    uintptr_t jobs = 0, queue = 0, state = 0;
+    if (!seh_copy(table.sim + static_cast<uintptr_t>(g_lakes.sim_jobs), &jobs, sizeof jobs))
+        return lake_fault(out, "reading the water job runner faulted");
+    if (!jobs) return lake_status(out, KILN_QUERY_WATER_LAKE_NOT_READY);
+    if (!valid_sim_ptr(jobs) || !seh_copy(jobs + static_cast<uintptr_t>(g_lakes.jobs_queue), &queue, sizeof queue))
+        return lake_fault(out, "reading the water job queue faulted");
+    if (!queue) return lake_status(out, KILN_QUERY_WATER_LAKE_NOT_READY);
+    if (!valid_sim_ptr(queue)) return lake_fault(out, "reading the water job queue faulted");
+    table.queue = queue;
+    uint8_t resume = 0;
+    bool idle = false;
+    if (!water_sim_idle(table.sim, table.queue, &idle) ||
+        !seh_copy(table.sim + static_cast<uintptr_t>(g_lakes.resume), &resume, sizeof resume) || resume > 1)
         return lake_fault(out, "reading the water simulation state faulted");
-    if (busy || (writing && resume)) return lake_status(out, KILN_QUERY_WATER_LAKE_BUSY);
-    if (!seh_copy(table.sim + g_lakes.sim_state, &state, sizeof state)) return lake_fault(out, "reading lake state faulted");
+    if (!idle || (writing && resume)) return lake_status(out, KILN_QUERY_WATER_LAKE_BUSY);
+    if (!seh_copy(table.sim + static_cast<uintptr_t>(g_lakes.sim_state), &state, sizeof state))
+        return lake_fault(out, "reading lake state faulted");
     if (!state) return lake_status(out, KILN_QUERY_WATER_LAKE_NOT_READY);
-    if (state < 0x10000 || state > UINTPTR_MAX - 0x100000 ||  // kiln-game-value: not a game value: prevent pointer wrap for sim_offset captures
-        !seh_copy(state + g_lakes.lakes_data, &table.data, sizeof table.data) ||
-        !seh_copy(state + g_lakes.lakes_count, &table.count, sizeof table.count) ||
+    if (!valid_sim_ptr(state) ||
+        !seh_copy(state + static_cast<uintptr_t>(g_lakes.lakes_data), &table.data, sizeof table.data) ||
+        !seh_copy(state + static_cast<uintptr_t>(g_lakes.lakes_count), &table.count, sizeof table.count) ||
         table.count > kMaxSanityLakes || (table.count && (table.data < 0x10000 ||
         table.data > UINTPTR_MAX - table.count * sizeof(uintptr_t) || table.data % alignof(uintptr_t))))
         return lake_fault(out, "reading the water simulation's lake table faulted");
@@ -474,15 +531,20 @@ void water_resolve() {
 
     g_lakes = WaterLakeOffsets{};
     g_lakes_off_why = nullptr;
+    g_lakes_off_reason = KILN_CAP_REASON_POLICY;
     g_lakes_on.store(false, std::memory_order_release);
     if (!g_api->feature || !g_api->feature(KQW_STR(kLakesFeature))) {
         g_lakes_off_why = "the feature did not resolve on this game build";
+        g_lakes_off_reason = KILN_CAP_REASON_SYMBOL_MISSING;
     } else if (!g_api->feature(KQW_STR("qualified/queries.water_lakes"))) {
         g_lakes_off_why = "the lake layout is not qualified on this build";
+        g_lakes_off_reason = KILN_CAP_REASON_POLICY;
     } else if (!resolve_update_site(&site)) {
         g_lakes_off_why = site;
+        g_lakes_off_reason = KILN_CAP_REASON_SYMBOL_MISSING;
     } else if (!resolve_area_site(&site)) {
         g_lakes_off_why = site;
+        g_lakes_off_reason = KILN_CAP_REASON_SYMBOL_MISSING;
     } else {
         struct Capture {
             const char* name;
@@ -491,6 +553,11 @@ void water_resolve() {
         const Capture caps[] = {
             {"queries/water.lake_busy", &g_lakes.busy},
             {"queries/water.lake_resume", &g_lakes.resume},
+            {"queries/water.sim_jobs", &g_lakes.sim_jobs},
+            {"queries/water.jobs_queue", &g_lakes.jobs_queue},
+            {"queries/water.job_lock", &g_lakes.job_lock},
+            {"queries/water.job_queued", &g_lakes.job_queued},
+            {"queries/water.job_active", &g_lakes.job_active},
             {"queries/water.lake_sim_state", &g_lakes.sim_state},
             {"queries/water.lakes_data", &g_lakes.lakes_data},
             {"queries/water.lakes_count", &g_lakes.lakes_count},
@@ -517,11 +584,14 @@ void water_resolve() {
         for (const auto& c : caps) {
             if (!sim_offset(c.name, c.dst)) {
                 g_lakes_off_why = "a constant of queries.water_lakes is missing or not an offset";
+                g_lakes_off_reason = KILN_CAP_REASON_SYMBOL_MISSING;
                 break;
             }
         }
-        if (!g_lakes_off_why && !water_lake_offsets_ok(g_lakes))
+        if (!g_lakes_off_why && !water_lake_offsets_ok(g_lakes)) {
             g_lakes_off_why = "a constant of queries.water_lakes is out of range";
+            g_lakes_off_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+        }
     }
     if (g_lakes_off_why) logf(KILN_LOG_WARN, "queries: %s: water lakes are unavailable", g_lakes_off_why);
 }
@@ -530,7 +600,7 @@ void water_resolve() {
 // question is "WorldNotReady" and writes/lakes answer NOT_READY.
 void water_ready() {
     if (g_lakes_off_why && g_api->feature && g_api->feature(KQW_STR(kLakesFeature)))
-        report(kLakesFeature, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, g_lakes_off_why);
+        report(kLakesFeature, KILN_CAP_UNAVAILABLE, g_lakes_off_reason, g_lakes_off_why);
     if (g_off_why && g_write_off_why && g_lakes_off_why) return;
     gf::Subscription after_sub =
         gf::queries::waterServerUpdate::after(g_owner, &on_update_after, 0, 0, "queries/WaterServerUpdate.after");
@@ -710,6 +780,10 @@ KilnResult KILN_CALL t_water_lakes(KilnOwner owner, KilnQueryWaterLake* out, uin
             if (written < capacity) out[written++] = lake;
             ++total;
         }
+        bool idle = false;
+        if (!water_sim_idle(table.sim, table.queue, &idle))
+            return lake_fault(result, "rechecking the water simulation state faulted");
+        if (!idle) return lake_status(result, KILN_QUERY_WATER_LAKE_BUSY);
         result->written = written;
         result->total = total;
         return lake_status(result, KILN_QUERY_WATER_LAKE_DONE);
@@ -747,7 +821,9 @@ KilnResult KILN_CALL t_water_lake_set(KilnOwner owner, const KilnQueryWaterLakeS
                 if (target <= static_cast<uint32_t>(bottom) * KILN_QUERY_WATER_UNITS_PER_CELL)
                     return KILN_ERR_INVALID_ARGUMENT;
                 const uint16_t next_top = water_lake_raised_max_y(top, target);
-                if (static_cast<uint32_t>(next_top) + 1 >= table.area.size[1]) return KILN_ERR_INVALID_ARGUMENT;
+                if (static_cast<uint32_t>(next_top) + 1 >= table.area.size[1] ||
+                    next_top >= static_cast<uint16_t>(UINT16_MAX - 1u))
+                    return KILN_ERR_INVALID_ARGUMENT;
                 if (!edit.stage(match + g_lakes.keep_height, target) || !edit.stage(match + g_lakes.delta, uint64_t{0}) ||
                     !edit.stage(match + g_lakes.max_y, next_top)) return lake_fault(out, "preparing a lake height faulted");
             }
@@ -757,6 +833,12 @@ KilnResult KILN_CALL t_water_lake_set(KilnOwner owner, const KilnQueryWaterLakeS
         } catch (const std::bad_alloc&) {
             return lake_fault(out, "allocating the lake edit failed");
         }
+        uint8_t resume = 0;
+        bool idle = false;
+        if (!water_sim_idle(table.sim, table.queue, &idle) ||
+            !seh_copy(table.sim + static_cast<uintptr_t>(g_lakes.resume), &resume, sizeof resume) || resume > 1)
+            return lake_fault(out, "rechecking the water simulation state faulted");
+        if (!idle || resume != 0) return lake_status(out, KILN_QUERY_WATER_LAKE_BUSY);
         if (!edit.commit()) return lake_fault(out, "applying a lake edit faulted");
         KilnQueryWaterLake updated{};
         bool live = false;

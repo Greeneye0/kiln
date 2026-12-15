@@ -19,7 +19,8 @@ public sealed partial class WaterTests
 
     private static int lakeCalls, listCalls;
     private static uint lakeCount;
-    private static bool shrinkLakeList;
+    private static bool shrinkLakeList, duplicateId17, corruptLakeRow;
+    private static int listReturnCode, setReturnCode;
     private static QueriesNative.Lake changedLake;
     private static QueriesNative.LakeRequest lastLakeRequest;
     private static unsafe QueriesNative.Lake LakeRow(uint id) => new()
@@ -32,12 +33,26 @@ public sealed partial class WaterTests
     private static unsafe int ReadLakeRows(ulong owner, QueriesNative.Lake* rows, uint capacity, QueriesNative.LakeListResult* result)
     {
         ++listCalls;
+        if (listReturnCode != QueriesNative.Ok) return listReturnCode;
         if (result->Size != sizeof(QueriesNative.LakeListResult)) return QueriesNative.InvalidArgument;
         result->Ok = 1;
         result->Written = Math.Min(lakeCount, capacity);
         result->Total = lakeCount;
         if (shrinkLakeList) --lakeCount;
-        for (var i = 0u; i < result->Written; ++i) rows[i] = changedLake.Id == i + 1 ? changedLake : LakeRow(i + 1);
+        for (var i = 0u; i < result->Written; ++i)
+        {
+            if (duplicateId17 && i == 0)
+            {
+                var other = LakeRow(17);
+                other.Columns = 99;
+                rows[i] = other;
+            }
+            else
+            {
+                rows[i] = changedLake.Id == i + 1 ? changedLake : LakeRow(i + 1);
+            }
+        }
+        if (corruptLakeRow && result->Written > 0) rows[0].Min = new(new(double.NaN, 51, 32));
         return QueriesNative.Ok;
     }
 
@@ -46,6 +61,7 @@ public sealed partial class WaterTests
     {
         ++lakeCalls;
         lastLakeRequest = *request;
+        if (setReturnCode != QueriesNative.Ok) return setReturnCode;
         if (result->Size != sizeof(QueriesNative.LakeSetResult) || request->Size != sizeof(QueriesNative.LakeRequest))
             return QueriesNative.InvalidArgument;
         result->Ok = 1;
@@ -73,7 +89,8 @@ public sealed partial class WaterTests
         prefix->Header = new() { Size = 200, Version = QueriesNative.Version };
         lakeCalls = listCalls = 0;
         changedLake = default;
-        shrinkLakeList = false;
+        shrinkLakeList = duplicateId17 = corruptLakeRow = false;
+        listReturnCode = setReturnCode = QueriesNative.Ok;
         try
         {
             Backend.Current = new LakeBackend(previous, (nint)prefix);
@@ -134,7 +151,49 @@ public sealed partial class WaterTests
             shrinkLakeList = false;
             lakeCount = uint.MaxValue;
             Assert.Equal("IncompleteLakeList", kiln.Run(Water.Lakes).Reason);
+
+            // Red-to-green regressions:
+            // 1. Corrupt native row (NaN bounds) refused as InvalidLakeRecord
+            lakeCount = 1;
+            corruptLakeRow = true;
+            Assert.Equal("InvalidLakeRecord", kiln.Run(Water.Lakes).Reason);
+            corruptLakeRow = false;
+
+            // 2. Duplicate lake id with another first match reports AmbiguousLake, not StaleLake
+            lakeCount = 17;
+            changedLake = default;
+            var fresh = kiln.Run(Water.Lakes);
+            Assert.True(fresh.Ok, fresh.Reason);
+            var fresh17 = fresh.Lakes[^1];
+            duplicateId17 = true;
+            Assert.Equal("AmbiguousLake", kiln.Run(() => Water.SetLakeLevel(fresh17, 55.0)).Reason);
+            duplicateId17 = false;
+
+            // 3. InvalidArgument on list or release reports InvalidLakeRequest, not InvalidLakeHeight
+            listReturnCode = QueriesNative.InvalidArgument;
+            Assert.Equal("InvalidLakeRequest", kiln.Run(Water.Lakes).Reason);
+            listReturnCode = QueriesNative.Ok;
+            setReturnCode = QueriesNative.InvalidArgument;
+            Assert.Equal("InvalidLakeRequest", kiln.Run(() => Water.ReleaseLakeLevel(fresh17)).Reason);
+            setReturnCode = QueriesNative.Ok;
+
+            // 4. Server stopping phase refuses lake reads and writes even within the same tick/session
+            var savedPhase = Lifecycle.Phase;
+            try
+            {
+                Lifecycle.Phase = ServerPhase.Stopping;
+                var beforeStopCalls = lakeCalls;
+                Assert.Equal("WorldNotReady", kiln.Run(Water.Lakes).Reason);
+                Assert.Equal("WorldNotReady", kiln.Run(() => Water.SetLakeLevel(fresh17, 55.0)).Reason);
+                Assert.Equal(beforeStopCalls, lakeCalls);
+            }
+            finally { Lifecycle.Phase = savedPhase; }
         }
-        finally { Backend.Current = previous; QueriesNative.Forget(); }
+        finally
+        {
+            duplicateId17 = corruptLakeRow = shrinkLakeList = false;
+            listReturnCode = setReturnCode = QueriesNative.Ok;
+            Backend.Current = previous; QueriesNative.Forget();
+        }
     }
 }

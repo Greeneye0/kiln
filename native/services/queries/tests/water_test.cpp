@@ -318,7 +318,8 @@ void lakes() {
     static_assert(sizeof(KilnQueryWaterLake) == 88 && sizeof(KilnQueryWaterLakesResult) == 40 &&
                   sizeof(KilnQueryWaterLakeSetRequest) == 24 && sizeof(KilnQueryWaterLakeSetResult) == 120);
     kq::WaterLakeOffsets ok{0x40, 0x1460, 0x1468, 0x08, 0x10, 0x18, 0x20, 0x34, 0x38, 0x3a, 0x3c, 0x3f, 0x40, 0x44,
-                            0x618, 0x620, 0x640, 0x38, 0x10, 0x14, 0x28, 0x30, 0x650, 0x651};
+                            0x618, 0x620, 0x640, 0x38, 0x10, 0x14, 0x28, 0x30, 0x650, 0x651,
+                            0x08, 0x08, 0x148, 0x1a0, 0x1c0};
     CHECK(kq::water_lake_offsets_ok(ok));
     auto bad_off = ok;
     bad_off.disp_stride = 0x30;  // smaller than minimum dispenser entry
@@ -335,6 +336,23 @@ void lakes() {
     bad_off = ok, bad_off.keep_height = bad_off.avg_surface; // overlapping captures
     CHECK(!kq::water_lake_offsets_ok(bad_off));
     bad_off = ok, bad_off.disp_disabled = bad_off.disp_type;
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    // Red-to-green regressions: 8-byte extent alignment, pointer-wrap headroom, and job-queue offset validation
+    bad_off = ok, bad_off.extent = 0x14;
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.disp_values = 0xffff8;  // sim + offset + 8 == 0x100000 (allowed)
+    CHECK(kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.disp_values = 0xffffc;  // not 8-byte aligned and past 0x100000 - 8
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.lakes_data = 0xffff8, bad_off.lakes_count = 0x100000;  // past 0x100000 - 8 guard
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.job_queued = 0x1a4;  // not 8-byte aligned
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.job_active = ok.job_lock;  // overlaps job_lock
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.job_lock = 0xffffe;  // misaligned and past 0x100000 - 4
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.sim_jobs = ok.sim_state;  // collides with sim_state
     CHECK(!kq::water_lake_offsets_ok(bad_off));
 
     KilnQueryWaterLakeSetRequest req{};
@@ -379,7 +397,8 @@ void lakes() {
     CHECK(kq::water_lake_raised_max_y(10, 256 * 11 + 1) == 11);  // enters cell 11 -> rises to 11
     CHECK(kq::water_lake_raised_max_y(20, 256 * 5) == 20);       // lowering keeps existing maxY
     CHECK(kq::water_lake_raised_max_y(10, 100u * 256u) == 99);   // top of grid stays inside [0, size[1])
-    CHECK(kq::water_lake_raised_max_y(10, UINT32_MAX) == UINT16_MAX - 1u);
+    // LakeCalcSample increments (maxY + 1) in 16-bit (maxY + 2 <= UINT16_MAX) -> maxY ceiling is UINT16_MAX - 2
+    CHECK(kq::water_lake_raised_max_y(10, UINT32_MAX) == UINT16_MAX - 2u);
 
     KilnQueryWaterLake rec{};
     kq::water_lake_fill_bounds(a, 50, 70, 60, 80, 10, 15, &rec);

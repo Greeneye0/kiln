@@ -191,28 +191,40 @@ struct WaterLakeOffsets {
     int64_t disp_bits = -1, disp_cap = -1, disp_values = -1, disp_stride = -1;
     int64_t disp_type = -1, disp_volume = -1, disp_lake = -1, disp_disabled = -1;
     int64_t busy = -1, resume = -1;
+    int64_t sim_jobs = -1, jobs_queue = -1;
+    int64_t job_lock = -1, job_queued = -1, job_active = -1;
 };
 
 inline bool water_lake_offsets_ok(const WaterLakeOffsets& o) {
     auto in_range = [](int64_t v, int64_t hi) { return v > 0 && v <= hi; };
+    auto disjoint = [](int64_t a, int64_t sa, int64_t b, int64_t sb) { return a + sa <= b || b + sb <= a; };
     // The vector is data / count. Lake allocation size is pinned in WaterRegisterLake.
-    // Require naturally aligned, distinct fields in their measured order, including the implicit XZ pair at 0.
+    // Require naturally aligned, distinct fields in their measured order, including the implicit XZ pair at 0,
+    // and leave full scalar width headroom inside the 0x100000 pointer-wrap guard.
     const auto aligned = [](int64_t n, int64_t align) { return n % align == 0; };
-    return in_range(o.sim_state, 0xfffff) && aligned(o.sim_state, 8) &&
-           in_range(o.lakes_data, 0xfffff) && aligned(o.lakes_data, 8) && o.lakes_count == o.lakes_data + 8 &&
-           in_range(o.busy, 0xfffff) && in_range(o.resume, 0xfffff) && o.busy != o.resume &&
-           in_range(o.disp_bits, 0xfffff) && aligned(o.disp_bits, 8) && o.disp_cap == o.disp_bits + 8 &&
-           in_range(o.disp_values, 0xfffff) && aligned(o.disp_values, 8) && o.disp_cap + 8 <= o.disp_values &&
+    constexpr int64_t kSimGuard = 0x100000;  // kiln-game-value: not a game value: pointer-wrap headroom for sim_offset captures
+    return in_range(o.sim_state, kSimGuard - 8) && aligned(o.sim_state, 8) &&
+           in_range(o.lakes_data, kSimGuard - 16) && aligned(o.lakes_data, 8) && o.lakes_count == o.lakes_data + 8 &&
+           in_range(o.busy, kSimGuard - 1) && in_range(o.resume, kSimGuard - 1) && o.busy != o.resume &&
+           in_range(o.sim_jobs, kSimGuard - 8) && aligned(o.sim_jobs, 8) && o.sim_jobs != o.sim_state &&
+           in_range(o.jobs_queue, kSimGuard - 8) && aligned(o.jobs_queue, 8) &&
+           in_range(o.job_lock, kSimGuard - 4) && aligned(o.job_lock, 4) &&
+           in_range(o.job_queued, kSimGuard - 8) && aligned(o.job_queued, 8) &&
+           in_range(o.job_active, kSimGuard - 4) && aligned(o.job_active, 4) &&
+           disjoint(o.job_lock, 4, o.job_queued, 8) && disjoint(o.job_lock, 4, o.job_active, 4) &&
+           disjoint(o.job_queued, 8, o.job_active, 4) &&
+           in_range(o.disp_bits, kSimGuard - 16) && aligned(o.disp_bits, 8) && o.disp_cap == o.disp_bits + 8 &&
+           in_range(o.disp_values, kSimGuard - 8) && aligned(o.disp_values, 8) && o.disp_cap + 8 <= o.disp_values &&
            o.max_cell >= 8 && o.keep_height <= 96 - 4 && o.max_cell <= 96 && o.columns <= 96 &&
            o.extent <= 96 && o.delta <= 96 && o.avg_surface <= 96 && o.max_y <= 96 && o.min_y <= 96 &&
            o.id <= 96 && o.deleted <= 96 && o.keep <= 96 &&
            o.max_cell + 8 <= o.columns && o.columns + 4 <= o.extent && o.extent + 8 <= o.delta &&
            o.delta + 8 <= o.avg_surface && o.avg_surface + 4 <= o.max_y && o.max_y + 2 <= o.min_y &&
            o.min_y + 2 <= o.id && o.id + 2 <= o.deleted && o.deleted < o.keep && o.keep < o.keep_height &&
-           aligned(o.max_cell, 4) && aligned(o.columns, 4) && aligned(o.extent, 4) && aligned(o.delta, 8) &&
+           aligned(o.max_cell, 4) && aligned(o.columns, 4) && aligned(o.extent, 8) && aligned(o.delta, 8) &&
            aligned(o.avg_surface, 4) && aligned(o.max_y, 2) && aligned(o.min_y, 2) && aligned(o.id, 2) &&
            aligned(o.keep_height, 4) && in_range(o.disp_stride, 0x1000) && aligned(o.disp_stride, 8) &&
-           in_range(o.disp_type, o.disp_stride) && in_range(o.disp_volume, o.disp_stride - 4) &&
+           in_range(o.disp_type, o.disp_stride - 1) && in_range(o.disp_volume, o.disp_stride - 4) &&
            in_range(o.disp_lake, o.disp_stride - 8) && in_range(o.disp_disabled, o.disp_stride - 1) &&
            o.disp_type < o.disp_volume && o.disp_volume + 4 <= o.disp_lake && o.disp_lake + 8 <= o.disp_disabled &&
            aligned(o.disp_volume, 4) && aligned(o.disp_lake, 8);
@@ -233,7 +245,8 @@ inline double water_lake_units_to_y(const WaterArea& a, uint32_t units) {
 }
 
 // Convert a world-metre surface height to 1/256-cell simulation units within the live simulation's Y span.
-// Bounded by live area.size[1] and uint16_t maxY + 1 safety (LakeCalc samples at maxY + 1).
+// Bounded by live area.size[1] and uint16_t maxY + 2 safety (WaterLakeCalc passes maxY + 1 to LakeCalcSample, which
+// increments that 16-bit coordinate once more).
 inline bool water_lake_y_to_units(const WaterArea& a, double surface_y, uint32_t* out_units) {
     if (!out_units || !water_area_ok(a) || !std::isfinite(surface_y)) return false;
     const uint32_t max_cells = a.size[1] < static_cast<uint32_t>(UINT16_MAX) ? a.size[1] : static_cast<uint32_t>(UINT16_MAX - 1u);
@@ -248,12 +261,12 @@ inline bool water_lake_y_to_units(const WaterArea& a, double surface_y, uint32_t
 }
 
 // Raised maxY ceiling when raising a lake's target height: highest occupied cell (inclusive), staying strictly below
-// UINT16_MAX so LakeCalc's maxY + 1 never wraps or exceeds the vertical cell count.
+// UINT16_MAX - 1 so WaterLakeCalc's maxY + 1 and LakeCalcSample's 16-bit increment (maxY + 2) never wrap.
 inline uint16_t water_lake_raised_max_y(uint16_t current_max_y, uint32_t target_units) {
     const uint64_t top_cell =
         target_units == 0 ? 0u : static_cast<uint64_t>(target_units - 1u) / KILN_QUERY_WATER_UNITS_PER_CELL;
-    const uint16_t clamped = top_cell >= static_cast<uint64_t>(UINT16_MAX) ? static_cast<uint16_t>(UINT16_MAX - 1u)
-                                                                           : static_cast<uint16_t>(top_cell);
+    constexpr uint64_t kMaxSafeTop = static_cast<uint64_t>(UINT16_MAX - 2u);
+    const uint16_t clamped = top_cell >= kMaxSafeTop ? static_cast<uint16_t>(kMaxSafeTop) : static_cast<uint16_t>(top_cell);
     return clamped > current_max_y ? clamped : current_max_y;
 }
 

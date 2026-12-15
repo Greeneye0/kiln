@@ -303,6 +303,7 @@ static bool service_tick = true, game_fault = false, game_reenter = false;
 static int game_calls = 0, ray_reports = 0;
 static std::string ray_report_text;
 static std::map<std::string, uint32_t> reported_rows;
+static std::map<std::string, uint32_t> reported_reasons;
 static bool placement_exclusions_reported = false;
 static uint32_t placement_exclusions_state = 0;
 // kiln.internal.world.lifetime as kiln.queries sees it: published or not, covering or not, the enrolled ids
@@ -473,6 +474,7 @@ static void service_start(uint32_t minimum) {
     ray_report_state = KILN_CAP_AVAILABLE;
     ray_report_text.clear();
     reported_rows.clear();
+    reported_reasons.clear();
     placement_exclusions_reported = false;
     placement_exclusions_state = 0;
     g_lifetime = nullptr;
@@ -520,15 +522,17 @@ static void service_start(uint32_t minimum) {
             CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_SERVICE_MISSING);
             return KILN_OK; // this fixture intentionally has no reflected door fields
         }
-        if (row == "queries.water_lakes" && reason == KILN_CAP_REASON_POLICY) {
+        if (row == "queries.water_lakes" && (reason == KILN_CAP_REASON_POLICY || reason == KILN_CAP_REASON_SYMBOL_MISSING)) {
             CHECK(state == KILN_CAP_UNAVAILABLE && text.len > 0);
             reported_rows[row] = state;
+            reported_reasons[row] = reason;
             return KILN_OK;
         }
         CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
               row == "queries.water" || row == "queries.water_write" || row == "queries.water_lakes");
         CHECK(reason == KILN_CAP_REASON_FAULTED);
         reported_rows[row] = state;
+        reported_reasons[row] = reason;
         if (row == "queries.voxel_ray") {
             ++ray_reports;
             ray_report_state = state;
@@ -1858,7 +1862,8 @@ static void test_water_writes() {
 // ---- water lakes (since 0.2.0-dev.33.7; queries.water_lakes) ----------------------------------------------------------
 
 static const uintptr_t kSimState = 0xc00000, kLakeVec = 0xc10000, kLake0 = 0xc20000, kLake1 = 0xc21000,
-                       kLakeDeleted = 0xc22000, kLakeZero = 0xc23000, kDispBits = 0xc30000, kDispVals = 0xc31000;
+                       kLakeDeleted = 0xc22000, kLakeZero = 0xc23000, kDispBits = 0xc30000, kDispVals = 0xc31000,
+                       kJobs = 0xc40000, kJobQueue = 0xc41000;
 
 static void add_lake_constants() {
     const std::pair<const char*, int64_t> rows[] = {
@@ -1870,6 +1875,8 @@ static void add_lake_constants() {
         {"queries/water.disp_cap", 0x620},      {"queries/water.disp_values", 0x640}, {"queries/water.disp_stride", 0x38},
         {"queries/water.disp_type", 0x10},      {"queries/water.disp_volume", 0x14},  {"queries/water.disp_lake", 0x28},
         {"queries/water.disp_disabled", 0x30}, {"queries/water.lake_busy", 0x650}, {"queries/water.lake_resume", 0x651},
+        {"queries/water.sim_jobs", 0x08},      {"queries/water.jobs_queue", 0x08},
+        {"queries/water.job_lock", 0x148},     {"queries/water.job_queued", 0x1a0}, {"queries/water.job_active", 0x1c0},
     };
     for (const auto& [k, v] : rows) write_constants[k] = v;
 }
@@ -1908,12 +1915,17 @@ static void lakes_start(bool names, const char* off = "", void (*tweak)() = null
     write_start(names, off, &lakes_tweak);
     g_lakes_extra_tweak = nullptr;
     g_mem[kSim].assign(0x700, 0);
+    poke<uintptr_t>(kSim, 0x08, kJobs);
     poke<int32_t>(kSim, 0x84, 40), poke<int32_t>(kSim, 0x88, -20), poke<int32_t>(kSim, 0x8c, 60);
     poke<uint32_t>(kSim, 0x60, 200), poke<uint32_t>(kSim, 0x64, 100), poke<uint32_t>(kSim, 0x68, 300);
     poke<uintptr_t>(kSim, 0x40, kSimState);
     poke<uintptr_t>(kSim, 0x618, kDispBits);
     poke<uint64_t>(kSim, 0x620, 3);
     poke<uintptr_t>(kSim, 0x640, kDispVals);
+
+    g_mem[kJobs].assign(0x20, 0);
+    poke<uintptr_t>(kJobs, 0x08, kJobQueue);
+    g_mem[kJobQueue].assign(0x200, 0);
 
     g_mem[kSimState].assign(0x1500, 0);
     poke<uintptr_t>(kSimState, 0x1460, kLakeVec);
@@ -1992,7 +2004,13 @@ static void test_water_lakes() {
     lakes_start(true, "", [] { write_constants.erase("queries/water.lake_keep_height"); });
     update_once();
     list_lakes(nullptr, 0, KILN_ERR_UNAVAILABLE);
+    CHECK(reported_reasons["queries.water_lakes"] == KILN_CAP_REASON_SYMBOL_MISSING);
     CHECK(add(10, 20, 30, 1, 256, KILN_OK).ok);
+
+    lakes_start(true, "qualified/queries.water_lakes");
+    update_once();
+    list_lakes(nullptr, 0, KILN_ERR_UNAVAILABLE);
+    CHECK(reported_reasons["queries.water_lakes"] == KILN_CAP_REASON_POLICY);
 
     // ---- lakes on while water_write is off: area still resolves, update hook goes in ----
     lakes_start(true, "queries.water_write");
@@ -2057,6 +2075,28 @@ static void test_water_lakes() {
         if (off == 0x650) CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
         poke<uint8_t>(kSim, off, 0);
     }
+    // Red-to-green regression: water worker job queue active/queued/locked while lake_busy == 0 must refuse as BUSY
+    poke<uint64_t>(kJobQueue, 0x1a0, 1);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+    CHECK(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 18.5, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+    poke<uint64_t>(kJobQueue, 0x1a0, 0);
+    poke<uint32_t>(kJobQueue, 0x1c0, 1);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+    CHECK(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 18.5, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+    poke<uint32_t>(kJobQueue, 0x1c0, 0);
+    poke<uint32_t>(kJobQueue, 0x148, 1);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+    CHECK(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 18.5, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+    poke<uint32_t>(kJobQueue, 0x148, 0);
+    // Null *handle (sim == 0) or null job queue must return NOT_READY without latching queries.water_lakes off
+    poke<uintptr_t>(kResource, 0, 0);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_NOT_READY);
+    poke<uintptr_t>(kResource, 0, kSim);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).ok);
+    poke<uintptr_t>(kJobs, 0x08, 0);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_NOT_READY);
+    poke<uintptr_t>(kJobs, 0x08, kJobQueue);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).ok);
     // ---- listing: count query, truncation, and full readback ----
     KilnQueryWaterLake buf[4]{};
     lr = list_lakes(buf, 1, KILN_OK);
@@ -2099,21 +2139,62 @@ static void test_water_lakes() {
     sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 16.0, KILN_OK);
     CHECK(sr.ok && sr.lake.keep_height_units == 12 * 256 && sr.lake.keep_height_y == 16.0 && sr.lake.max.y == 22.5);
 
-    // Release lake 7 (flags = 0, surface_y ignored): keep=0, linked KeepLakeLevel dispenser disabled=1, others untouched
+    // Release lake 7 (flags = 0, surface_y ignored): keep=0, linked KeepLakeLevel dispenser paused AND unlinked (lake=0)
+    // so LakeUnlink (which skips dispenser scanning when keep==0) can never leave a dangling pointer.
     sr = set_lake(7, 0, NAN, KILN_OK);
     CHECK(sr.ok && sr.lake.id == 7 && sr.lake.keep_level == 0);
     {
         uint8_t d0_dis = 0, d1_dis = 1, d2_dis = 1;
+        uintptr_t d0_lake = kLake0, d1_lake = 0, d2_lake = 0;
         CHECK(fake_read(kDispVals + 0 * 0x38 + 0x30, &d0_dis, sizeof d0_dis) && d0_dis == 1);
+        CHECK(fake_read(kDispVals + 0 * 0x38 + 0x28, &d0_lake, sizeof d0_lake) && d0_lake == 0);
         CHECK(fake_read(kDispVals + 1 * 0x38 + 0x30, &d1_dis, sizeof d1_dis) && d1_dis == 0);
+        CHECK(fake_read(kDispVals + 1 * 0x38 + 0x28, &d1_lake, sizeof d1_lake) && d1_lake == kLake0);
         CHECK(fake_read(kDispVals + 2 * 0x38 + 0x30, &d2_dis, sizeof d2_dis) && d2_dis == 0);
+        CHECK(fake_read(kDispVals + 2 * 0x38 + 0x28, &d2_lake, sizeof d2_lake) && d2_lake == kLake1);
     }
-    // Re-arming lake 7 clears dispenser disabled flag again
+    // Setting a level again updates the lake directly without re-enabling a paused/game-disabled dispenser
+    poke<uintptr_t>(kDispVals, 0 * 0x38 + 0x28, kLake0);  // simulate a game-disabled dispenser still pointing at lake 7
+    poke<uint32_t>(kDispVals, 0 * 0x38 + 0x14, 555);
     sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 19.0, KILN_OK);
     {
-        uint8_t d0_dis = 1;
-        CHECK(sr.ok && sr.lake.keep_level == 1 && fake_read(kDispVals + 0 * 0x38 + 0x30, &d0_dis, sizeof d0_dis) && d0_dis == 0);
+        uint8_t d0_dis = 0;
+        uint32_t d0_vol = 0;
+        CHECK(sr.ok && sr.lake.keep_level == 1 && fake_read(kDispVals + 0 * 0x38 + 0x30, &d0_dis, sizeof d0_dis) && d0_dis == 1);
+        CHECK(fake_read(kDispVals + 0 * 0x38 + 0x14, &d0_vol, sizeof d0_vol) && d0_vol == 555);
     }
+    // Re-enable dispenser 0 for subsequent fault tests
+    poke<uint8_t>(kDispVals, 0 * 0x38 + 0x30, 0);
+    // LakeCalcSample adds 2 to max_y in 16-bit: reject max_y >= UINT16_MAX - 1 even if area.size[1] > 65535
+    poke<uint32_t>(kSim, 0x64, 70000);
+    poke<uint16_t>(kLake0, 0x38, 65534);
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 19.0, KILN_ERR_INVALID_ARGUMENT);
+    poke<uint16_t>(kLake0, 0x38, 24);
+    poke<uint32_t>(kSim, 0x64, 100);
+    // Corrupt dispenser disabled flag (> 1) fails closed as FAULT without modifying lake
+    poke<uint8_t>(kDispVals, 0 * 0x38 + 0x30, 2);
+    {
+        const auto snap_lake = g_mem[kLake0], snap_disp = g_mem[kDispVals];
+        sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_OK);
+        CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_FAULT && g_mem[kLake0] == snap_lake && g_mem[kDispVals] == snap_disp);
+    }
+    lakes_start(true);
+    update_once();
+    // Corrupt deleted byte (> 1) fails closed as FAULT instead of silently skipping the lake
+    poke<uint8_t>(kLakeDeleted, 0x3f, 2);
+    CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_FAULT);
+    lakes_start(true);
+    update_once();
+    // Rollback on write fault to disp->lake during release restores disp->disabled and lake->keep
+    {
+        const auto snap_lake = g_mem[kLake0], snap_disp = g_mem[kDispVals];
+        g_write_fault_at = kDispVals + 0 * 0x38 + 0x28;
+        sr = set_lake(7, 0, NAN, KILN_OK);
+        g_write_fault_at = 0;
+        CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_FAULT && g_mem[kLake0] == snap_lake && g_mem[kDispVals] == snap_disp);
+    }
+    lakes_start(true);
+    update_once();
 
     // ---- SEH faults latch ONLY queries.water_lakes off; water & water_write keep running ----
     const auto before = g_mem[kLake0], devices = g_mem[kDispVals];
@@ -2136,6 +2217,7 @@ static void test_water_lakes() {
     CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_AMBIGUOUS && g_mem[kLake0] == old_lake && g_mem[kDispVals] == old_devices);
     lakes_start(true, "qualified/queries.water_lakes");
     update_once();
+    CHECK(reported_reasons["queries.water_lakes"] == KILN_CAP_REASON_POLICY);
     set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_UNAVAILABLE);
     CHECK(g_mem[kLake0] == old_lake && g_mem[kDispVals] == old_devices);
     lakes_start(true);

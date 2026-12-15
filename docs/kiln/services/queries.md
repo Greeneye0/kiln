@@ -455,12 +455,14 @@ optional slots in `KilnQueriesApi` v1. Check for at least 216 bytes and both poi
 | 208 | `water_lake_set(owner, request, result)` | Uses a current unique id. Set `KILN_QUERY_WATER_LAKE_F_KEEP` and `surface_y` in world metres to maintain a target, or zero flags to release it. Returns the verified record. |
 
 Initialize request and result sizes and zero reserved fields. Each walk costs one frame read.
-A valid call can still return a refusal. Check the result code and `ok`. Busy simulation work,
-an ambiguous or missing id, the wrong thread, or a world that has stopped prevent a write. A
-memory fault disables the lake feature for the process and triggers best-effort rollback of any
-completed stores. Normal water queries and Add, Remove and ClearBox stay independent.
-Native callers are responsible for their own base and zone checks. See the
-[layout evidence](../../re/world.md#runtime-lakes-and-surfaceheighttokeep).
+A valid call can still return a refusal. Check the result code and `ok`. Queued or active water
+worker jobs, a busy batch flag or suspended lake calculation, an ambiguous or missing id, the wrong
+thread, or a world that has stopped prevent access or writes. Setting a target updates enabled
+keep-level dispensers without re-enabling disabled ones; releasing pauses and unlinks linked
+keep-level dispensers before clearing the keep flag. A memory fault disables the lake feature for
+the process and triggers best-effort rollback of any completed stores. Normal water queries and
+Add, Remove and ClearBox stay independent. Native callers are responsible for their own base and
+zone checks. See the [layout evidence](../../re/world.md#runtime-lakes-and-surfaceheighttokeep).
 
 ## The playable area and the shroud (kiln#142 G2)
 

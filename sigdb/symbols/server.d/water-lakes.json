@@ -9,6 +9,25 @@
         { "pattern": "40 32 F6 48 8B 59 08 33 FF C6 81 {queries/water.lake_busy:d32} 01 44 8B F0 49 C1 E6 20" }
       ]
     },
+    "@queries/WaterJobsEnqueue": {
+      "comment": "WaterSimulationServer early job enqueue: captures sim->jobs, jobs->queue and WaitJobs so Kiln refuses access while any water worker job is queued or active.",
+      "find": [
+        { "pattern": "48 8B 5F {queries/water.sim_jobs:d8} 48 8B 4B {queries/water.jobs_queue:d8} E8 {queries/WaterJobsWait:rel32} 48 89 7B 10" }
+      ]
+    },
+    "@queries/WaterJobsWait.fields": {
+      "comment": "JobQueue wait: captures the queue's spinlock, active-job count and queued-job count.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterJobsWait", "size": 64 },
+          "pattern": "48 8B F9 48 8D 99 {queries/water.job_lock:d32}"
+        },
+        {
+          "scope": { "symbol": "queries/WaterJobsWait", "size": 160 },
+          "pattern": "83 BF {queries/water.job_active:d32} 00 74 ?? 48 85 DB 75 ?? EB ?? 48 83 BF {queries/water.job_queued:d32} 00 0F 84"
+        }
+      ]
+    },
     "queries/WaterLakeStep": {
       "comment": "WaterSimulationServer round-robin lake step: deletes flagged/empty lakes, runs WaterLakeCalc for lakes with keepLakeLevel set, and handles added/removed volume otherwise.",
       "find": [
@@ -116,6 +135,11 @@
   "constants": {
     "queries/water.lake_busy": { "min_votes": 1 },
     "queries/water.lake_resume": { "min_votes": 1 },
+    "queries/water.sim_jobs": { "min_votes": 1 },
+    "queries/water.jobs_queue": { "min_votes": 1 },
+    "queries/water.job_lock": { "min_votes": 1 },
+    "queries/water.job_queued": { "min_votes": 1 },
+    "queries/water.job_active": { "min_votes": 1 },
     "queries/water.lake_sim_state": { "min_votes": 3 },
     "queries/water.lakes_data": { "min_votes": 2 },
     "queries/water.lakes_count": { "min_votes": 2 },
@@ -145,13 +169,13 @@
         "level": "static",
         "builds": [
           { "steam_build": 27410843, "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
-            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.sim_jobs": 8, "queries/water.jobs_queue": 8, "queries/water.job_lock": 328, "queries/water.job_queued": 416, "queries/water.job_active": 448, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
           { "steam_build": 27410447, "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
-            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.sim_jobs": 8, "queries/water.jobs_queue": 8, "queries/water.job_lock": 328, "queries/water.job_queued": 416, "queries/water.job_active": 448, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
           { "steam_build": 27235125, "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
-            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.sim_jobs": 8, "queries/water.jobs_queue": 8, "queries/water.job_lock": 328, "queries/water.job_queued": 416, "queries/water.job_active": 448, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
           { "steam_build": 27234833, "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
-            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } }
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.sim_jobs": 8, "queries/water.jobs_queue": 8, "queries/water.job_lock": 328, "queries/water.job_queued": 416, "queries/water.job_active": 448, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } }
         ]
       },
       "symbols": [
@@ -163,6 +187,9 @@
         "@queries/WaterAreaTest.fields",
         "queries/WaterCellSize",
         "@queries/WaterLakeBusy",
+        "@queries/WaterJobsEnqueue",
+        "queries/WaterJobsWait",
+        "@queries/WaterJobsWait.fields",
         "queries/WaterLakeStep",
         "@queries/WaterLakeStep.fields",
         "queries/WaterLakeCalc",
@@ -186,6 +213,11 @@
         "queries/water.size_z",
         "queries/water.lake_busy",
         "queries/water.lake_resume",
+        "queries/water.sim_jobs",
+        "queries/water.jobs_queue",
+        "queries/water.job_lock",
+        "queries/water.job_queued",
+        "queries/water.job_active",
         "queries/water.lake_sim_state",
         "queries/water.lakes_data",
         "queries/water.lakes_count",
