@@ -607,7 +607,7 @@ public sealed class KilnLeaseTests : IDisposable
     private readonly string _config = KilnPaths.Config;
     private readonly string _dir = Directory.CreateTempSubdirectory("hud-kiln-lease-").FullName;
     private readonly List<ModContext> _owners = [];
-    private static ulong _frame = 90000;
+    private static ulong _frame = 100000;
 
     public KilnLeaseTests()
     {
@@ -623,7 +623,7 @@ public sealed class KilnLeaseTests : IDisposable
 
     private ModContext Owner(string id)
     {
-        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), (ulong)(30000 + _owners.Count), _dir);
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), (ulong)(40000 + _owners.Count), _dir);
         _owners.Add(mod);
         HostAccess.Current = mod;
         return mod;
@@ -647,7 +647,7 @@ public sealed class KilnLeaseTests : IDisposable
     public void KilnsLeaseExcludesAModsEditorSurvivesModUnloadsAndEditsPanels()
     {
         var panelMod = Owner("panel-mod");
-        var panel = Hud.Panel("hud-box", new HudPanelOptions { Width = 100, Height = 30 });
+        using var panel = Hud.Panel("hud-box", new HudPanelOptions { Width = 100, Height = 30 });
         HudPanels.Plan(new UiViewport(1920, 1080, 2), ++_frame, covered: false);
         var otherMod = Owner("other-mod");
 
@@ -699,8 +699,5 @@ public sealed class KilnLeaseTests : IDisposable
         HostAccess.Current = modEditor;
         Assert.True(modLease.Cancel());
         Assert.False(Hud.IsArranging);
-
-        panel.Dispose();
-        panelMod.Retire();
     }
 }
