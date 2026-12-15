@@ -285,6 +285,17 @@ internal static class MapRuntime
         }
     }
 
+    // ui.gameUiFrame publishes the screen and runs UiTick at priority 0, then
+    // publishes this frame's menu at 90. Only Tick can use the last completed
+    // frame to request a draw. Drawing and moving an item require a matching pair.
+    internal static ulong CharacterMenu(ulong frame, bool tick)
+    {
+        if (MapNative.ReadState(out _) is not { Menu: true, Closing: false, KilnClosing: false,
+                Tab: (uint)MapMenuTab.Character, Frame: > 0 } s || (s.Flags & MapNative.StateInGame) != 0)
+            return 0;
+        return s.Frame == frame || (tick && frame > 0 && s.Frame == frame - 1) ? s.Generation : 0;
+    }
+
     internal static void ResetForTests()
     {
         lock (Lock)
@@ -308,6 +319,6 @@ internal static class MapStartup
     {
         MapCaps.Rows.Ensure();
         MapRuntime.EnsureStarted();
-        EquipmentPanel.CharacterTab = static () => Map.State is { Tab: MapMenuTab.Character, Closing: false };
+        EquipmentPanel.CharacterTab = MapRuntime.CharacterMenu;
     }
 }

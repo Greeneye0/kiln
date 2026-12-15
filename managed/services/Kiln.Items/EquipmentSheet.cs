@@ -148,7 +148,8 @@ internal static partial class PlayerStorageMirror
         var previous = Sheet;
         if (next != null && previous?.View == next.View && previous.Seq >= next.Seq) return;
         Volatile.Write(ref _sheet, next);
-        if ((previous?.Slots.Length > 0) != (next?.Slots.Length > 0)) SheetChanged?.Invoke();
+        // Replacing a populated sheet also retires the panel's active input.
+        if (previous?.Slots.Length > 0 || next?.Slots.Length > 0) SheetChanged?.Invoke();
     }
 
     internal static void ReceiveSheet(EquipmentSheet m)
