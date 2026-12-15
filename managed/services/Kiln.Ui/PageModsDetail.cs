@@ -35,20 +35,27 @@ internal sealed partial class PageMods
     internal Func<long> NowMs = () => Environment.TickCount64;
     /// <summary>How long the action says "Copied" after a copy.</summary>
     internal const long CopiedMs = 1500;
-    private string? _copiedKey;  // the mod whose path was copied last
+    private string? _copiedKey;  // the mod whose path was asked for last
     private long _copiedAtMs;
+    private bool _copyFailed;  // that copy did not reach the clipboard
 
     /// <summary>Puts the mod's whole path on the clipboard (the "Copy path" action); false when it has none or the
-    /// clipboard refused, and then nothing says "Copied".</summary>
+    /// clipboard refused. The line then says "Could not copy" for a moment where it would say "Copied".</summary>
     internal bool CopyPath(ModsRow row, ModDetail d)
     {
-        if (d.Path is not { Length: > 0 } path || !CopyText(path)) return false;
-        (_copiedKey, _copiedAtMs) = (row.Key, NowMs());
-        return true;
+        if (d.Path is not { Length: > 0 } path) return false;
+        var copied = CopyText(path);
+        (_copiedKey, _copiedAtMs, _copyFailed) = (row.Key, NowMs(), !copied);
+        return copied;
     }
 
     /// <summary>The path of <paramref name="row"/>'s mod was copied a moment ago (the action says "Copied").</summary>
-    internal bool CopiedLately(ModsRow row) => _copiedKey == row.Key && NowMs() - _copiedAtMs is >= 0 and < CopiedMs;
+    internal bool CopiedLately(ModsRow row) => !_copyFailed && AskedLately(row);
+
+    /// <summary>A copy of <paramref name="row"/>'s path was refused a moment ago (the action says "Could not copy").</summary>
+    internal bool CopyFailedLately(ModsRow row) => _copyFailed && AskedLately(row);
+
+    private bool AskedLately(ModsRow row) => _copiedKey == row.Key && NowMs() - _copiedAtMs is >= 0 and < CopiedMs;
     private ModDetail? _detail;
     private (string? Key, long Snap, long Facts, int Text, bool Raw, bool? Switch, int Entries, bool Settings, bool Muted) _detailOf;
     private string? _allKey;  // the mod whose every version's notes show (WHAT'S NEW)
@@ -390,10 +397,11 @@ internal sealed partial class PageMods
     }
 
     // "Copy path" under the folder: a quiet line like the details' own (a selectable: the pointer, A / Enter), "Copied"
-    // for a moment after it.
+    // for a moment after it, "Could not copy" when the clipboard refused.
     private void CopyPathAction(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d, float width)
     {
-        var words = KilnText.T(CopiedLately(row) ? "modspage.detail.path_copied" : "modspage.detail.copy_path");
+        var failed = CopyFailedLately(row);
+        var words = KilnText.T(failed ? "modspage.detail.path_not_copied" : CopiedLately(row) ? "modspage.detail.path_copied" : "modspage.detail.copy_path");
         var (tw, th) = Measure(ui, words, GameTextStyle.UiSecondary, 17);
         var h = th + U(16);
         using (ui.PushColor(UiColorSlot.Header, Color.Black.WithAlpha(0)))
@@ -402,7 +410,8 @@ internal sealed partial class PageMods
             if (ui.Selectable("##kiln.mods.copypath", false, width, h)) CopyPath(row, d);
         var it = ui.LastItem;
         if (it.Focused) ctx.Focused(FocusPrimary);
-        Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
+        Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17,
+            failed ? UiToken.Bad : it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
     }
 
     // The cursor of the body to `y` (screen pixels): what was drawn by hand above it takes its room.

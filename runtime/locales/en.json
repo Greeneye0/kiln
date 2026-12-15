@@ -449,6 +449,7 @@
       "hide_details": "Hide the folder and ids",
       "copy_path": "Copy path",
       "path_copied": "Copied",
+      "path_not_copied": "Could not copy",
       "settings": "Settings",
       "raw_id": "Mod id",
       "raw_engine": "Engine",

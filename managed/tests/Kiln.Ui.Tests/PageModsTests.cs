@@ -441,7 +441,8 @@ public sealed class DetailTests
     }
 
     /// <summary>"Copy path" puts the mod's whole place on the clipboard (a folder; the file of a mod that is one DLL),
-    /// says "Copied" for a moment for that mod only, and says nothing when the clipboard refused or no place is known.</summary>
+    /// says "Copied" for a moment for that mod only, "Could not copy" when the clipboard refused, and nothing when no
+    /// place is known.</summary>
     [Fact]
     public void CopyPathPutsTheWholePathOnTheClipboard()
     {
@@ -473,10 +474,19 @@ public sealed class DetailTests
         Assert.False(page.CopyPath(noneRow, For(none)));
         Assert.Equal(2, copied.Count);
 
-        ok = false;  // the clipboard refused: nothing says "Copied"
+        ok = false;  // the clipboard refused: the line says so for a moment, and never "Copied"
         now += 60_000;
+        Assert.False(page.CopyFailedLately(row));
         Assert.False(page.CopyPath(row, For(m)));
         Assert.False(page.CopiedLately(row));
+        Assert.True(page.CopyFailedLately(row));
+        Assert.False(page.CopyFailedLately(dllRow));
+        now += PageMods.CopiedMs;
+        Assert.False(page.CopyFailedLately(row));
+        ok = true;  // and a copy that works after it says "Copied" again
+        Assert.True(page.CopyPath(row, For(m)));
+        Assert.True(page.CopiedLately(row));
+        Assert.False(page.CopyFailedLately(row));
     }
 
     [Fact]
