@@ -670,7 +670,17 @@ public sealed class SourceTests : IDisposable
         Assert.True(src.Set("look.rumble_quiet_ms", "100"));
         Assert.Equal(100, PlayerLook.Current.RumbleQuietMs);
         Assert.False(src.Set("look.rumble_quiet_ms", "10"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "-50"));
+        Assert.False(src.Set("look.rumble_quiet_ms", " 100"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "100.5"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "999999999999"));
         Assert.False(src.Set("look.rumble_quiet_ms", "oops"));
+        // A custom value from kiln.json appears in sorted order and stays selected until reset.
+        PlayerLook.Use(PlayerLook.Current with { RumbleQuietMs = 175 });
+        var customQuiet = src.Owner().Fields.Single(f => f.Key == "look.rumble_quiet_ms");
+        Assert.Equal("175", customQuiet.Value);
+        Assert.Equal(["50", "100", "150", "175", "200", "300", "500", "1000"], customQuiet.Choices.Select(c => c.Value));
+        Assert.True(src.Set("look.rumble_quiet_ms", "100"));
         Assert.True(src.Set("look.rumble", false));
         Assert.Equal(100, PlayerLook.Current.RumbleQuietMs);
         Assert.Equal((false, 1.5f), (PlayerLook.Current.Rumble, PlayerLook.Current.RumbleStrength));  // the strength is kept

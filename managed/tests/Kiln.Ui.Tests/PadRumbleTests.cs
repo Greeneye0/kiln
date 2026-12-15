@@ -347,6 +347,9 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.DoesNotContain("rumble", PlayerLook.Splice("", LookSettings.Default));
         Assert.Equal(300, LookSettings.Default.RumbleQuietMs);
         Assert.Equal(50, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":1}}""").RumbleQuietMs);
+        Assert.Equal(50, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":-5}}""").RumbleQuietMs);
+        Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":150.5}}""").RumbleQuietMs);
+        Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":9999999999999}}""").RumbleQuietMs);
         Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":"oops"}}""").RumbleQuietMs);
         var on = LookSettings.Default with { Rumble = true, RumbleStrength = 0.5f, RumbleQuietMs = 175 };
         var text = PlayerLook.Splice("{\n  \"ui\": { \"look\": \"game\" }\n}\n", on);
@@ -354,6 +357,8 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.Contains("\"rumble_strength\": 0.5", text);
         Assert.Contains("\"rumble_quiet_ms\": 175", text);
         Assert.Equal(on, PlayerLook.Parse(text));
+        // returning to default updates an existing key in place
+        Assert.Contains("\"rumble_quiet_ms\": 300", PlayerLook.Splice(text, on with { RumbleQuietMs = 300 }));
         Assert.Equal(1f, LookSettings.RumbleStepOf(1.1f));
         Assert.Equal(0.25f, LookSettings.RumbleStepOf(0f));
         Assert.Equal(2f, LookSettings.RumbleStepOf(9f));

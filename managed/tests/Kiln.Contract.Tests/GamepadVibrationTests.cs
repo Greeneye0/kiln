@@ -4,6 +4,7 @@
 // for every handler (there while one is), the record as the public event (the name's fallback, an unknown duration, a
 // positional sound), handlers run as their mod with a throw logged once, a mod's handlers ending when it unloads, an older
 // kiln.audio (v1 size) still taken; and the mapping's math (attenuation, clamps, the floor) into a fake kiln.ui.input.
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -16,6 +17,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     private static readonly List<string> Calls = [];
     private static delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> _fn;
     private static int _subscribeResult;
+    private static int _playResult;
     private readonly AudioNative.Table* _audio;
     private UiNative.InputTable* _input;
 
@@ -24,6 +26,8 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         lock (Calls) Calls.Clear();
         _fn = null;
         _subscribeResult = 0;
+        _playResult = 0;
+        PlayerLook.ResetForTests();
         GameRumble.ResetForTests();
         GamepadVibrations.ResetForTests();
         _audio = Alloc<AudioNative.Table>();
@@ -37,6 +41,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     {
         GameRumble.ResetForTests();
         GamepadVibrations.ResetForTests();
+        PlayerLook.ResetForTests();
         AudioNative.SetForTests(null);
         if (_input != null)
         {
@@ -72,6 +77,11 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Play(ulong owner, UiNative.Rumble* r, ulong* h)
     {
+        if (_playResult != 0)
+        {
+            *h = 0;
+            return _playResult;
+        }
         lock (Calls) Calls.Add(FormattableString.Invariant($"rumble owner {owner} controller {r->Controller:x} low {r->Low:0.###} high {r->High:0.###} ms {r->DurationMs} flags {r->Flags}"));
         *h = 5;
         return 0;
@@ -109,6 +119,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Equal(160, sizeof(AudioNative.Vibration));
         Assert.Equal(136, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Listener)));
         Assert.Equal(24, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Intensity)));
+        Assert.Equal(36, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Reserved0)));
         Assert.Equal(40, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.DurationNs)));
         Assert.Equal(48, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Position)));
         Assert.Equal(72, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Name)));
@@ -277,10 +288,98 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Send(container: 11);
         Send(container: 22);
         Assert.Equal(3, Got().Count(x => x.StartsWith("rumble ")));
+        // 100 ms after the rejected repeat (399 ms after the burst ended), container 11 is still inside its renewed quiet window.
+        clock.Ticks += 100 * TimeSpan.TicksPerMillisecond;
+        Send(container: 11);
+        Assert.Equal(3, Got().Count(x => x.StartsWith("rumble ")));
         clock.Ticks += 300 * TimeSpan.TicksPerMillisecond;
         Send(container: 11);
         Send(container: 22);
         Assert.Equal(5, Got().Count(x => x.StartsWith("rumble ")));
+        lock (Backend.Lines) Assert.Equal(5, Backend.Lines.Count(l => l.Contains("rumble pulse", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Silent_or_out_of_range_requests_do_not_suppress_a_real_pulse()
+    {
+        InstallPad();
+        var clock = new Clock();
+        GameRumble.Follow(true, 1, clock);
+        var listener = new WorldPosition(0, 0, 0);
+
+        // Out-of-range positional event maps to null: must not poison the container's repeat window.
+        Send(intensity: 1, positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13, listener: listener, container: 31);
+        clock.Ticks += 100 * TimeSpan.TicksPerMillisecond;
+        Send(intensity: 1, positional: true, at: new WorldPosition(1, 0, 0), min: 3, max: 13, listener: listener, container: 31);
+        Assert.Equal(1, Got().Count(x => x.StartsWith("rumble ")));
+
+        // Below-floor request must not suppress a strong request from the same container right after.
+        Send(intensity: 0.01f, container: 32);
+        clock.Ticks += 50 * TimeSpan.TicksPerMillisecond;
+        Send(intensity: 1f, container: 32);
+        Assert.Equal(2, Got().Count(x => x.StartsWith("rumble ")));
+
+        // Zero player strength produces no pulse and must not suppress once strength is raised.
+        GameRumble.Follow(true, 0f, clock);
+        Send(intensity: 1f, container: 33);
+        GameRumble.Follow(true, 1f, clock);
+        clock.Ticks += 50 * TimeSpan.TicksPerMillisecond;
+        Send(intensity: 1f, container: 33);
+        Assert.Equal(3, Got().Count(x => x.StartsWith("rumble ")));
+    }
+
+    [Fact]
+    public void Debug_log_uses_invariant_decimals_and_skips_suppressed_or_failed_pulses()
+    {
+        InstallPad();
+        var clock = new Clock();
+        GameRumble.Follow(true, 1, clock);
+        var previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            Send(intensity: 4.503f, container: 41);
+            Send(intensity: 4.503f, container: 41); // suppressed repeat: no second log line
+            _playResult = 3; // unavailable: invalid handle, no debug log line
+            Send(intensity: 1f, container: 42);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+        lock (Backend.Lines)
+        {
+            var line = Assert.Single(Backend.Lines, l => l.Contains("rumble pulse", StringComparison.Ordinal));
+            Assert.StartsWith("Debug: audio: ", line, StringComparison.Ordinal);
+            Assert.Contains("4.503", line, StringComparison.Ordinal);
+            Assert.DoesNotContain("4,503", line, StringComparison.Ordinal);
+            Assert.Contains("low 1, high 1", line, StringComparison.Ordinal);
+            Assert.Contains("200 ms", line, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Stale_repeat_history_entries_are_pruned_without_forgetting_active_bursts()
+    {
+        InstallPad();
+        var clock = new Clock();
+        GameRumble.Follow(true, 1, clock);
+
+        for (uint i = 1; i <= GameRumble.PruneThreshold; i++) Send(container: i);
+        Assert.Equal(GameRumble.PruneThreshold, GameRumble.TrackedKeysForTests);
+
+        // Keep one recent container active inside the stale window, then trigger pruning past 1,000 ms.
+        clock.Ticks = 900 * TimeSpan.TicksPerMillisecond;
+        Send(container: 10_000);
+        clock.Ticks = 1_000 * TimeSpan.TicksPerMillisecond;
+        Send(container: 10_001);
+        Assert.Equal(2, GameRumble.TrackedKeysForTests);
+
+        // The active container (last seen 150 ms ago) is still suppressed after stale pruning.
+        var countBefore = Got().Count(x => x.StartsWith("rumble "));
+        clock.Ticks = 1_050 * TimeSpan.TicksPerMillisecond;
+        Send(container: 10_000);
+        Assert.Equal(countBefore, Got().Count(x => x.StartsWith("rumble ")));
     }
 
     [Fact]
@@ -322,7 +421,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.True(GameRumble.Following);
         Assert.Equal(["subscribe owner 0"], Got());
         Send(intensity: 1, durationNs: 250_000_000);
-        Send(intensity: 0.01f);  // too weak: nothing
+        Send(intensity: 0.01f, container: 4);  // too weak: nothing (distinct container so floor filter runs)
         // a positional sound half way between its distances from the event's listener (on any thread: no tick read)
         Send(intensity: 1, durationNs: 250_000_000, positional: true, at: new WorldPosition(8, 0, 0), min: 3, max: 13, listener: new WorldPosition(0, 0, 0), container: 1);
         Send(intensity: 1, positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13, listener: new WorldPosition(0, 0, 0), container: 2);  // out of range

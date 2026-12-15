@@ -68,7 +68,9 @@ What Kiln captures per build (sigdb `client.d/audio.json`, feature `audio.vibrat
 `vib.entry_sound` (4), `vib.extra` (0x68), `vib.intensity` (0x4C) from the site's pattern, and `vib.position` (0x60),
 `vib.position_z` (0x70) from the main output's parameter copy. The container's `hasPosition`, `minDistance`,
 `maxDistance` and the clip's `duration` and `debugName` come from kiln.types by name. The tap is the gameFunctions
-entry `audio.soundPlay`, tap `vibration` (observe).
+entry `audio.soundPlay`, tap `vibration` (observe). On Hotfix 9 client 27410447, `SoundPlay` (`0x109BF30`) and
+`SoundPlayVibration` (`0x109C5D7`) keep the same instructions, register contract (`rsi`, `r13`, `rdi`, `al`), and
+constants (`audio.vibration` on). **[dis]**
 
 ## The containers (client 27234833) **[data]**
 | | Count |

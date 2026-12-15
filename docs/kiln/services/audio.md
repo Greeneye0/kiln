@@ -191,8 +191,10 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
   full strength inside `MinDistance` of `Listener`, falling linearly to zero at `MaxDistance`. Other sounds and
   requests without a known listener have full strength.
 - The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. Kiln skips pulses when
-  both values are below 0.02. Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
-  Each accepted effect writes a debug line containing `rumble pulse` to kiln.log.
+  both values are below 0.02 (out-of-range or below-floor requests do not start or extend a container's repeat delay).
+  Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
+  Each accepted effect writes a debug line containing `rumble pulse` (container token, clip, intensity, motor levels,
+  and duration) to kiln.log.
 
 `PadRumble.GameRumble` reads the switch. Turning it off releases Kiln's handler and clears its repeat history.
 Older builds of the native audio service supply only the clip identity. With those builds, the delay applies per clip.

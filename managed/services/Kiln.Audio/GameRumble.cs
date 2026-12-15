@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The player's "Controller rumble" setting (Settings > Kiln, kiln.json ui.rumble / ui.rumble_strength; since
-// 0.2.0-dev.32.37, kiln#251): Kiln's own mapping of the game's vibration sounds (GamepadVibrations) to the controller's
+// The player's "Controller rumble" setting (Settings > Kiln, kiln.json ui.rumble / ui.rumble_strength / ui.rumble_quiet_ms;
+// since 0.2.0-dev.32.37, kiln#251): Kiln's own mapping of the game's vibration sounds (GamepadVibrations) to the controller's
 // motors (PadRumble). While the setting is on, Kiln keeps a vibration handler of its own and turns each burst into a short
 // fading effect on the controller the player last moved. Off (the default, as in the game on PC): no handler, so kiln.audio
 // does not hook the vibration site for it. docs/kiln/services/audio.md "Controller rumble".
@@ -10,12 +10,15 @@ internal static class GameRumble
 {
     private static readonly object Lock = new();
     private static IDisposable? _sub;
+    private static Pulses? _pulses;
     private static float _strength = 1f;
     private static int _started;
 
-    // Kiln's rumble tuning (not values read from the game's data): the share of each motor, the lengths, the floor
+    // Kiln's rumble tuning (not values read from the game's data): the share of each motor, the lengths, the floor, the history prune threshold
     // kiln-game-value: not a game value: Kiln's rumble tuning
     internal const float LowShare = 0.6f, HighShare = 0.35f, Floor = 0.02f;
+    // kiln-game-value: not a game value: Kiln's repeat-history prune threshold
+    internal const int PruneThreshold = 256;
     internal static readonly TimeSpan MinDuration = TimeSpan.FromMilliseconds(150), MaxDuration = TimeSpan.FromMilliseconds(250),
         UnknownDuration = TimeSpan.FromMilliseconds(200);
 
@@ -36,11 +39,16 @@ internal static class GameRumble
         Volatile.Write(ref _strength, strength);
         lock (Lock)
         {
-            if (on && _sub is null) _sub = GamepadVibrations.Add(null, new Pulses(clock).OnVibration);
+            if (on && _sub is null)
+            {
+                _pulses = new Pulses(clock);
+                _sub = GamepadVibrations.Add(null, _pulses.OnVibration);
+            }
             else if (!on && _sub is not null)
             {
                 _sub.Dispose();
                 _sub = null;
+                _pulses = null;
             }
         }
     }
@@ -51,6 +59,12 @@ internal static class GameRumble
         get { lock (Lock) return _sub is not null; }
     }
 
+    /// <summary>Tests: tracked keys in the current repeat history.</summary>
+    internal static int TrackedKeysForTests
+    {
+        get { lock (Lock) return _pulses?.Count ?? 0; }
+    }
+
     // One history per subscription. Disabling and re-enabling starts fresh, even when a
     // callback from the previous subscription is still returning. Never take Lock here,
     // because unsubscribe may be waiting for an in-flight vibration.
@@ -58,21 +72,36 @@ internal static class GameRumble
     {
         private readonly Dictionary<(uint Container, Guid Clip), long> _last = [];
 
+        internal int Count
+        {
+            get { lock (_last) return _last.Count; }
+        }
+
         internal void OnVibration(GamepadVibrationEvent e, uint container)
         {
+            if (Map(e, Volatile.Read(ref _strength), e.Listener) is not { } m) return;
             // Earlier hosts leave the token at zero. There the best available key is the clip.
             var key = (container, container == 0 ? e.Sound : Guid.Empty);
+            int quietMs = Math.Max(LookSettings.RumbleQuietSteps[0], PlayerLook.Current.RumbleQuietMs);
+            var quiet = TimeSpan.FromMilliseconds(quietMs);
             lock (_last)
             {
                 long now = clock.GetTimestamp();
                 bool seen = _last.TryGetValue(key, out long previous);
-                _last[key] = now; // every request extends the burst, even a suppressed repeat
-                if (seen && clock.GetElapsedTime(previous, now) < TimeSpan.FromMilliseconds(PlayerLook.Current.RumbleQuietMs)) return;
+                if (!seen && _last.Count >= PruneThreshold)
+                {
+                    var stale = TimeSpan.FromMilliseconds(Math.Max(quietMs, LookSettings.RumbleQuietSteps[^1]));
+                    foreach (var entry in _last)
+                        if (clock.GetElapsedTime(entry.Value, now) >= stale)
+                            _last.Remove(entry.Key);
+                }
+                _last[key] = now; // every rumble-worthy request extends the burst, even a suppressed repeat
+                if (seen && clock.GetElapsedTime(previous, now) < quiet) return;
             }
-            if (Map(e, Volatile.Read(ref _strength), e.Listener) is not { } m) return;
             var effect = PadRumble.Play(e.Controller, m.Low, m.High, m.Duration, fade: true);
             if (effect.IsValid)
-                AudioLog.Debug($"rumble pulse from container {container}, clip {e.Sound}, intensity {e.Intensity}, {m.Duration.TotalMilliseconds} ms");
+                AudioLog.Debug(FormattableString.Invariant(
+                    $"rumble pulse from container {container}, clip {e.Sound}, intensity {e.Intensity:0.###}, low {m.Low:0.###}, high {m.High:0.###}, {m.Duration.TotalMilliseconds:0} ms"));
         }
     }
 
@@ -112,6 +141,7 @@ internal static class GameRumble
         {
             _sub?.Dispose();
             _sub = null;
+            _pulses = null;
         }
         if (Interlocked.Exchange(ref _started, 0) != 0) PlayerLook.RumbleChanged -= Follow;
         Volatile.Write(ref _strength, 1f);
