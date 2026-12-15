@@ -114,6 +114,17 @@ imports already redirected by another adapter and other input APIs fall outside 
   ([Kiln menu](kiln-menu.md#keys)): one plain keyboard key (no Ctrl, Shift or Alt, no mouse or controller button),
   changed the same way; the Settings page's text field stays.
 
+### HUD lines
+The lines a mod keeps on screen with `hud_set` (Lua `emf.hud`) are shown by Kiln.Ui in its three shared line boxes, top right,
+bottom right and bottom left, so the player moves, scales and hides each place in Kiln's HUD editor ([ui.md](ui.md#shared-lines-and-saved-layouts)).
+kiln-emf keeps the lines (the same rules as before: ids of 1 to 48 characters, a text cut to 160 bytes at a character boundary,
+32 lines at most, empty text removes a line, the lines of a place in the order of their ids) and offers them through a
+private service, `kiln.emf.hud` v1 (`native/plugins/emf/src/hud_service.h`: `generation`, `snapshot` and `claim`; private to
+kiln-emf and Kiln.Ui, outside `EmfApi`). While Kiln.Ui holds the claim, which it renews every second and which runs out after
+five seconds, kiln-emf draws no lines itself; its notes (`notify`) stay its own. Without Kiln.Ui's claim (an older Kiln.Ui, or
+none) kiln-emf draws the lines at fixed places as it did before. The layout EMF's own HUD editor saved can be read once into
+Kiln's ([ui.md](ui.md#the-emf-hud-layout-read-once)). Not seen in a game yet.
+
 ### Which mods load
 - **Switch:** `enabled` in the ini decides. Without a value, `mod.json`'s `"enabled"` decides (default on) for a mod
   in `emf/mods`. A profile entry is switched by the launcher: with `enabled: false` it is always off, and without an
@@ -568,7 +579,7 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `on_save`, `on_load`, `request_save` | full | `kiln.saves` events / request |
 | `world_setting_get/set/reset/info`, `on_world_setting_changed` | full | `kiln.settings` (short names, minutes; `persist` per world slot) |
 | `setting_*`, `on_setting_changed`, `mod_info`, `mod_info_at` | full | kept by kiln-emf (`<configDir>/emf/<id>.ini`) |
-| `hud_set`, `notify` | partial | `kiln.ui` overlay on the client (`hud_set` verified in game with clock; `notify` not yet seen); a server keeps HUD lines and logs notes |
+| `hud_set`, `notify` | partial | `kiln.ui` overlay on the client (`hud_set` verified in game with clock; `notify` not yet seen); the `hud_set` lines are shown in Kiln.Ui's line boxes (through the private service `kiln.emf.hud`, below; not seen in a game yet); a server keeps HUD lines and logs notes |
 | `wheel_open` | full | radial wheel through `kiln.ui`; host checks pass, client drawing/input still need a player |
 
 ## Client checklist (needs a joined player)
@@ -584,8 +595,8 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
   and with the pack missing. Both should fail the server's normal check.
 - A system line (`chat_tell_ex` with `EMF_CHAT_SYSTEM`, a Lua `emf.tell(..., {system = true})`) shows as its text
   alone, also on a server with text chat off.
-- The clock shows the time of day in the bottom-right corner (`hud_set` through `kiln.ui`, client and
-  hosted server world ticks, `singleton` on the client world).
+- The clock shows the time of day in the bottom-right corner (`hud_set` through Kiln.Ui's line boxes and `kiln.emf.hud`; the HUD
+  editor's arrange mode moves the box; client and hosted server world ticks, `singleton` on the client world).
 - Notes (`notify`) appear at the top of the screen.
 - Players' chat commands: `/home`, `/unstuck` (teleports), `/players` (herald). Replies arrive as `[EMF] ...` lines.
 - Admin commands are refused for a non-admin account, with the account hash in the log.
