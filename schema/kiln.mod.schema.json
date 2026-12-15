@@ -5,7 +5,138 @@
   "description": "Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.Host/Manifest.cs is the reference). Comments and trailing commas are allowed. Docs: docs/kiln/modding/manifest.md.",
   "type": "object",
   "required": ["id", "version", "apiVersion"],
+  "allOf": [
+    {
+      "if": { "required": ["libraries"] },
+      "then": {
+        "required": ["gate"],
+        "properties": {
+          "apiVersion": { "const": "=0.2.63-libraries.1" },
+          "id": { "not": { "pattern": "^(kiln|native)\\." } }
+        }
+      }
+    }
+  ],
   "$defs": {
+    "libraryIdentifier": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$" },
+    "libraryDecimal": { "type": "string", "pattern": "^(0|-?[1-9][0-9]{0,19})$" },
+    "libraryAtom": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/libraryIdentifier" },
+        "type": { "enum": ["bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "contentId", "playerKey", "enum", "bytes", "text"] },
+        "nullable": { "const": true },
+        "optional": { "const": true },
+        "min": { "$ref": "#/$defs/libraryDecimal" },
+        "max": { "$ref": "#/$defs/libraryDecimal" },
+        "maxBytes": { "type": "integer", "minimum": 1, "maximum": 65536 },
+        "values": {
+          "type": "object", "minProperties": 1, "maxProperties": 64,
+          "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,63}$" },
+          "additionalProperties": { "$ref": "#/$defs/libraryDecimal" }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "enum": ["text", "bytes"] } } }, "then": { "required": ["maxBytes"] }, "else": { "not": { "required": ["maxBytes"] } } },
+        { "if": { "properties": { "type": { "const": "enum" } } }, "then": { "required": ["values"] }, "else": { "not": { "required": ["values"] } } },
+        { "if": { "properties": { "type": { "not": { "pattern": "^[iu]" } } } }, "then": { "not": { "anyOf": [{ "required": ["min"] }, { "required": ["max"] }] } } }
+      ]
+    },
+    "libraryShape": {
+      "oneOf": [
+        { "enum": ["bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "contentId", "playerKey"] },
+        {
+          "$ref": "#/$defs/libraryAtom", "minProperties": 2,
+          "not": { "anyOf": [{ "required": ["name"] }, { "required": ["optional"] }] }
+        },
+        {
+          "type": "object", "required": ["fields"], "additionalProperties": false,
+          "properties": {
+            "fields": {
+              "type": "array", "minItems": 2, "maxItems": 7,
+              "items": { "$ref": "#/$defs/libraryAtom", "required": ["name"] }
+            }
+          }
+        }
+      ]
+    },
+    "libraryMember": {
+      "type": "object",
+      "required": ["kind", "role", "thread", "scope", "effect", "input", "units"],
+      "properties": {
+        "kind": { "enum": ["call", "modifier", "decision", "notice", "function"] },
+        "role": { "enum": ["authority", "client"] },
+        "thread": { "enum": ["serverTick", "clientTick"] },
+        "scope": { "const": "world" },
+        "effect": { "enum": ["query", "mutation"] },
+        "input": { "$ref": "#/$defs/libraryShape" },
+        "units": { "$ref": "#/$defs/libraryIdentifier" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "role": { "const": "authority" } } },
+          "then": { "properties": { "thread": { "const": "serverTick" } } },
+          "else": { "properties": { "thread": { "const": "clientTick" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "not": { "const": "call" } } } },
+          "then": { "properties": { "effect": { "const": "query" } } }
+        }
+      ],
+      "oneOf": [
+        {
+          "required": ["output"],
+          "properties": { "kind": { "const": "call" }, "output": { "$ref": "#/$defs/libraryShape" } }
+        },
+        {
+          "required": ["output", "order", "refusal"],
+          "properties": {
+            "kind": { "const": "modifier" }, "output": { "$ref": "#/$defs/libraryShape" },
+            "order": { "const": "points" }, "refusal": { "const": "stop" }
+          }
+        },
+        {
+          "required": ["order", "default", "fault"],
+          "properties": {
+            "kind": { "const": "decision" }, "order": { "const": "points" },
+            "default": { "enum": ["allow", "deny"] }, "fault": { "enum": ["allow", "deny"] }
+          }
+        },
+        {
+          "required": ["phase", "order"],
+          "properties": { "kind": { "const": "notice" }, "phase": { "const": "final" }, "order": { "const": "points" } }
+        },
+        {
+          "required": ["stage", "sides", "capabilities"],
+          "properties": {
+            "kind": { "const": "function" }, "stage": { "const": "observe" },
+            "sides": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["client", "server"] } },
+            "capabilities": { "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": { "$ref": "#/$defs/libraryIdentifier" } }
+          }
+        }
+      ]
+    },
+    "libraryProvider": {
+      "$ref": "#/$defs/libraryMember", "unevaluatedProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 128, "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$" },
+        "version": { "$ref": "#/properties/version" }
+      },
+      "if": { "properties": { "kind": { "const": "function" } } },
+      "then": { "required": ["mapping"], "properties": { "mapping": { "$ref": "#/$defs/libraryIdentifier" } } }
+    },
+    "libraryUse": {
+      "$ref": "#/$defs/libraryMember", "unevaluatedProperties": false,
+      "required": ["id", "range", "major"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 193, "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$" },
+        "range": { "$ref": "#/$defs/range", "minLength": 1, "maxLength": 256 },
+        "major": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$", "not": { "enum": ["kiln", "kiln.api", "game", "enshrouded", "native", "permissions"] } },
     "range": {
       "type": "string",
@@ -15,6 +146,19 @@
   },
   "properties": {
     "$schema": { "type": "string" },
+    "libraries": {
+      "description": "Experimental, offline C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files.",
+      "type": "object", "additionalProperties": false, "required": ["format", "binding"],
+      "anyOf": [
+        { "required": ["provides"], "properties": { "provides": { "minItems": 1 } } },
+        { "required": ["uses"], "properties": { "uses": { "minItems": 1 } } }
+      ],
+      "properties": {
+        "format": { "const": 1 }, "binding": { "const": 1 },
+        "provides": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/libraryProvider" } },
+        "uses": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/libraryUse" } }
+      }
+    },
     "id": { "$ref": "#/$defs/id", "description": "Unique mod id; also the data folder kiln/data/<id>." },
     "name": { "type": "string", "description": "Display name (default: the id)." },
     "version": {

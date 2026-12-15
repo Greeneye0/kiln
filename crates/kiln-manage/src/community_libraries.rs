@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: MIT
+//! The portable part of Kiln.Host/LibraryManifest.cs. This validates declarations only.
+//! Discovery does not load the provider, install anything or attest the target's runtime.
+use crate::jsonc::Node;
+use crate::manifest::{Dependency, KilnManifest, Side, is_mod_id};
+use crate::semver::{SemVersion, VersionRange};
+use crate::{Error, ErrorCode, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const FIXTURE_API: &str = "0.2.63-libraries.1";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Libraries {
+    pub binding: u32,
+    pub provides: BTreeMap<String, Member>,
+    pub uses: BTreeMap<String, Member>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub id: String,
+    pub owner: String,
+    pub kind: String,
+    pub effect: String,
+    pub version: Option<String>,
+    pub range: Option<String>,
+    pub major: u32,
+    pub canonical: String,
+    pub fingerprint: String,
+    pub optional: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub api: String,
+    pub format: u32,
+    pub binding: u32,
+}
+
+impl Target {
+    /// Explicit input for offline fixtures. Production readers must verify the selected bundle separately.
+    pub fn fixture() -> Self {
+        Self { api: FIXTURE_API.into(), format: 1, binding: 1 }
+    }
+
+    pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>) -> Option<String> {
+        let libraries = m.libraries.as_ref()?;
+        if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()) {
+            return Some(format!("Unavailable: {} {} needs library format 1 binding {}. Verify the target runtime before loading.",
+                m.id, m.version, libraries.binding));
+        }
+        if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.effect != "query") {
+            return Some(format!("Unavailable: {} requires an unqualified mutation. Use a query-only integration.", m.id));
+        }
+        None
+    }
+}
+
+impl Member {
+    pub fn mismatch(&self, importer: &KilnManifest, provider: Option<&KilnManifest>) -> Option<String> {
+        let shape: Value = serde_json::from_str(&self.canonical).unwrap_or_default();
+        let role = shape["role"].as_str().unwrap_or("unknown");
+        let range = self.range.as_deref().unwrap_or("");
+        let want = format!("{} {} needs {} ({} {range}, {role}/world)", importer.id, importer.version, self.id, self.kind);
+        let Some(provider) = provider else {
+            return Some(format!("MissingDependency: {want}, {} absent. Install a compatible provider.", self.owner));
+        };
+        let found = format!("{} {}", provider.id, provider.version);
+        let Some(a) = provider.libraries.as_ref().and_then(|l| l.provides.get(&self.id)) else {
+            return Some(format!("ContractMismatch: {want}, {found} has no such member. Update the integration or provider."));
+        };
+        let version = a.version.as_deref().unwrap_or("");
+        let found = format!("{found} supplies {} {version}", a.kind);
+        if a.major != self.major || !SemVersion::try_parse(version).is_some_and(|v| VersionRange::try_parse(range).is_ok_and(|r| r.satisfies(&v))) {
+            return Some(format!("RangeMismatch: {want}, {found}. Choose a compatible version."));
+        }
+        if self.fingerprint == a.fingerprint && self.canonical == a.canonical {
+            return None;
+        }
+        let actual: Value = serde_json::from_str(&a.canonical).unwrap_or_default();
+        let keys = |v: &Value| v.as_object().map(|m| m.keys().cloned().collect::<BTreeSet<_>>()).unwrap_or_default();
+        let key = keys(&shape).union(&keys(&actual)).find(|k| shape.get(*k) != actual.get(*k)).cloned().unwrap_or("shape".into());
+        Some(format!("ContractMismatch: {want}, {found} with different {key}. Update the integration or provider."))
+    }
+}
+
+fn bad(why: impl std::fmt::Display) -> Error {
+    Error::new(ErrorCode::Schema, format!("kiln.mod.json: libraries: {why}"))
+}
+
+fn valid_owner(id: &str) -> bool {
+    is_mod_id(id) && !id.ends_with('\n') && !matches!(id, "kiln" | "native" | "game" | "permissions" | "enshrouded")
+        && !id.starts_with("kiln.") && !id.starts_with("native.")
+}
+
+fn identifier(s: &str) -> bool {
+    s.len() <= 64 && s.as_bytes().first().is_some_and(u8::is_ascii_lowercase) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn unique(node: &Node) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for m in node.members() {
+        if !seen.insert(&m.key) {
+            return Err(bad(format!("duplicate key '{}'", m.key)));
+        }
+        unique(&m.value)?;
+    }
+    for item in node.elements() {
+        unique(&item.node)?;
+    }
+    if let Some(s) = node.as_number()
+        && !s.parse::<i32>().is_ok_and(|n| n >= 0 && n.to_string() == s)
+    {
+        return Err(bad("expected a non-negative 32-bit integer"));
+    }
+    Ok(())
+}
+
+fn keys(obj: &Value, allowed: &[&str]) -> Result<()> {
+    for key in obj.as_object().ok_or_else(|| bad("expected an object"))?.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(bad(format!("unknown or misplaced key '{key}'")));
+        }
+    }
+    Ok(())
+}
+
+fn text<'a>(obj: &'a Value, key: &str) -> Result<&'a str> {
+    obj[key].as_str().filter(|s| !s.is_empty() && s.encode_utf16().count() <= 256).ok_or_else(|| bad(format!("invalid {key}")))
+}
+
+fn one_of<'a>(obj: &'a Value, key: &str, options: &[&str]) -> Result<&'a str> {
+    let s = text(obj, key)?;
+    if !options.contains(&s) {
+        return Err(bad(format!("unsupported {key} '{s}'")));
+    }
+    Ok(s)
+}
+
+fn decimal(value: &Value, lo: i128, hi: i128) -> Result<i128> {
+    let s = value.as_str().ok_or_else(|| bad("expected decimal string"))?;
+    s.parse::<i128>().ok().filter(|v| *v >= lo && *v <= hi && v.to_string() == s).ok_or_else(|| bad("invalid integer bound"))
+}
+
+fn atom(v: &Value, field: bool) -> Result<()> {
+    let ty = match v.as_str() {
+        Some(s) if !field => s,
+        _ => text(v, "type")?,
+    };
+    let mut allowed = vec!["type", "nullable"];
+    if field {
+        allowed.extend(["name", "optional"]);
+    }
+    match ty {
+        "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" => {
+            let bits = ty[1..].parse::<u32>().map_err(bad)?;
+            let signed = ty.starts_with('i');
+            let hi = 1i128 << (bits - u32::from(signed));
+            let mut lo = if signed { -hi } else { 0 };
+            if let Some(min) = v.get("min") { lo = decimal(min, lo, hi - 1)?; }
+            if let Some(max) = v.get("max") { decimal(max, lo, hi - 1)?; }
+            allowed.extend(["min", "max"]);
+        }
+        "text" | "bytes" => {
+            if !matches!(v["maxBytes"].as_u64(), Some(1..=65536)) {
+                return Err(bad("maxBytes must be 1 to 65536"));
+            }
+            allowed.push("maxBytes");
+        }
+        "enum" => {
+            let values = v["values"].as_object().filter(|m| (1..=64).contains(&m.len())).ok_or_else(|| bad("invalid enum values"))?;
+            let mut used = BTreeSet::new();
+            for (key, n) in values {
+                if !key.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) || key.len() > 64 || !key.bytes().all(|b| b.is_ascii_alphanumeric())
+                    || !used.insert(decimal(n, i32::MIN.into(), i32::MAX.into())?)
+                {
+                    return Err(bad("invalid enum name or alias"));
+                }
+            }
+            allowed.push("values");
+        }
+        "f32" | "f64" | "bool" | "playerKey" | "contentId" => (),
+        _ => return Err(bad(format!("unsupported atom '{ty}'"))),
+    }
+    if v.is_string() { return Ok(()); }
+    keys(v, &allowed)?;
+    if ["nullable", "optional"].iter().any(|key| v.get(key).is_some_and(|b| b != true)) {
+        return Err(bad("omit optional and nullable unless true"));
+    }
+    if !field && v.as_object().is_some_and(|m| m.len() == 1) {
+        return Err(bad("use the scalar spelling for an unconstrained atom"));
+    }
+    Ok(())
+}
+
+fn shape(v: &Value) -> Result<()> {
+    let Some(fields) = v.get("fields") else { return atom(v, false) };
+    keys(v, &["fields"])?;
+    let mut names = BTreeSet::new();
+    for f in fields.as_array().filter(|a| (2..=7).contains(&a.len())).ok_or_else(|| bad("a flat record has 2 to 7 ordered fields"))? {
+        let name = text(f, "name")?;
+        if !identifier(name) || !names.insert(name) {
+            return Err(bad(format!("invalid or repeated field '{name}'")));
+        }
+        atom(f, true)?;
+    }
+    Ok(())
+}
+
+fn list(obj: &Value, key: &str, valid: fn(&str) -> bool) -> Result<()> {
+    let mut prior = "";
+    for item in obj[key].as_array().filter(|a| (1..=32).contains(&a.len())).ok_or_else(|| bad(format!("invalid {key}")))? {
+        let s = item.as_str().filter(|s| valid(s) && *s > prior).ok_or_else(|| bad(format!("invalid, repeated or unordered {key}")))?;
+        prior = s;
+    }
+    Ok(())
+}
+
+fn member(entry: &Value, owner: &str, provides: bool, side: Side, advanced: bool, deps: &[Dependency]) -> Result<Member> {
+    let mut allowed = vec!["kind", "role", "thread", "scope", "effect", "input", "units"];
+    let (owner, name, version, range, major, optional) = if provides {
+        allowed.extend(["name", "version"]);
+        let v = SemVersion::try_parse(text(entry, "version")?).ok_or_else(|| bad("invalid member version"))?;
+        (owner, text(entry, "name")?, Some(v.to_string()), None, v.major as u32, false)
+    } else {
+        allowed.extend(["id", "range", "major"]);
+        let (provider, name) = text(entry, "id")?.split_once(':').filter(|(id, _)| valid_owner(id))
+            .ok_or_else(|| bad("invalid qualified id"))?;
+        let d = deps.iter().find(|d| d.id == provider).ok_or_else(|| bad(format!("add a direct dependency on {provider} to use {name}")))?;
+        let range = text(entry, "range")?;
+        if range.trim().is_empty() { return Err(bad("empty member range")); }
+        VersionRange::try_parse(range).map_err(bad)?;
+        let major = entry["major"].as_u64().ok_or_else(|| bad("invalid major"))?;
+        (provider, name, None, Some(range.trim().to_string()), major as u32, d.optional)
+    };
+    if name.len() > 128 || !name.contains('.') || !name.split('.').all(|s|
+        s.as_bytes().first().is_some_and(u8::is_ascii_lowercase) && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return Err(bad(format!("invalid local name '{name}'")));
+    }
+    let id = format!("{owner}:{name}");
+    let role = one_of(entry, "role", &["authority", "client"])?;
+    if matches!((role, side), ("authority", Side::Client) | ("client", Side::Server)) {
+        return Err(bad(format!("{id} role conflicts with package side")));
+    }
+    one_of(entry, "thread", &[if role == "authority" { "serverTick" } else { "clientTick" }])?;
+    one_of(entry, "scope", &["world"])?;
+    if !identifier(text(entry, "units")?) { return Err(bad(format!("invalid units for {id}"))); }
+    let kind = text(entry, "kind")?;
+    let effect = one_of(entry, "effect", if kind == "call" { &["query", "mutation"] } else { &["query"] })?;
+    shape(&entry["input"])?;
+    match kind {
+        "call" => {
+            shape(&entry["output"])?;
+            allowed.push("output");
+        }
+        "modifier" => {
+            shape(&entry["output"])?;
+            one_of(entry, "order", &["points"])?;
+            one_of(entry, "refusal", &["stop"])?;
+            allowed.extend(["output", "order", "refusal"]);
+        }
+        "decision" => {
+            one_of(entry, "order", &["points"])?;
+            one_of(entry, "default", &["allow", "deny"])?;
+            one_of(entry, "fault", &["allow", "deny"])?;
+            allowed.extend(["order", "default", "fault"]);
+        }
+        "notice" => {
+            one_of(entry, "order", &["points"])?;
+            one_of(entry, "phase", &["final"])?;
+            allowed.extend(["order", "phase"]);
+        }
+        "function" => {
+            if !advanced { return Err(bad(format!("{id} requires the Native tier for direct function access"))); }
+            one_of(entry, "stage", &["observe"])?;
+            list(entry, "sides", |s| matches!(s, "client" | "server"))?;
+            list(entry, "capabilities", identifier)?;
+            allowed.extend(["stage", "sides", "capabilities"]);
+            if provides {
+                if !identifier(text(entry, "mapping")?) { return Err(bad(format!("invalid mapping for {id}"))); }
+                allowed.push("mapping");
+            }
+        }
+        _ => return Err(bad(format!("unsupported kind '{kind}'"))),
+    }
+    keys(entry, &allowed)?;
+    let mut normalized = entry.clone();
+    let map = normalized.as_object_mut().ok_or_else(|| bad("expected a member"))?;
+    for key in ["name", "version", "range", "mapping"] { map.remove(key); }
+    map.insert("id".into(), Value::String(id.clone()));
+    map.insert("major".into(), Value::from(major));
+    // Also deterministic with serde_json's preserve_order feature enabled by another crate.
+    normalized.sort_all_objects();
+    let canonical = serde_json::to_string(&normalized).map_err(bad)?;
+    let fingerprint = crate::hash::sha256_hex(canonical.as_bytes());
+    Ok(Member { id, owner: owner.into(), kind: kind.into(), effect: effect.into(), version, range, major, canonical, fingerprint, optional })
+}
+
+pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool, deps: &[Dependency]) -> Result<Option<Libraries>> {
+    let Some(section) = root.get("libraries") else { return Ok(None) };
+    if root.members().iter().filter(|m| m.key == "libraries").count() != 1 {
+        return Err(bad("duplicate libraries selector"));
+    }
+    if !valid_owner(id) { return Err(bad(format!("reserved or invalid owner '{id}'"))); }
+    if api != format!("={FIXTURE_API}") {
+        return Err(bad(format!("this experimental format requires apiVersion ={FIXTURE_API}")));
+    }
+    if !matches!(root.get("gate").and_then(Node::as_number), Some("0" | "1")) {
+        return Err(bad("record the existing Gate generation explicitly before changing apiVersion"));
+    }
+    unique(section)?;
+    let value = section.to_value();
+    keys(&value, &["format", "binding", "provides", "uses"])?;
+    if value["format"] != 1 || value["binding"] != 1 { return Err(bad("unsupported format or binding revision")); }
+    let mut result = Libraries { binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new() };
+    for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
+        let Some(array) = value.get(key) else { continue };
+        for row in array.as_array().filter(|a| a.len() <= 128).ok_or_else(|| bad(format!("{key} must have at most 128 entries")))? {
+            let m = member(row, id, key == "provides", side, advanced, deps)?;
+            if let Some(old) = into.insert(m.id.clone(), m) {
+                return Err(bad(format!("duplicate member '{}' across kinds", old.id)));
+            }
+        }
+    }
+    if result.provides.is_empty() && result.uses.is_empty() { return Err(bad("declare at least one member")); }
+    Ok(Some(result))
+}

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Xunit;
+using static Kiln.Host.Tests.LibraryVectorTests;
+
+namespace Kiln.Host.Tests;
+
+public sealed class LibraryManifestTests
+{
+    internal static readonly SemVersion Target = SemVersion.Parse("0.2.63-libraries.1");
+    internal static ResolveEnvironment Environment => new(SemVersion.Parse("0.2"), Target, ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded)
+        { Libraries = LibraryTarget.Fixture };
+    internal static ModCandidate Candidate(string json, string? directory = null)
+    {
+        var manifest = Manifest.Parse(json);
+        return new ModCandidate { Directory = directory ?? manifest.Id, Manifest = manifest };
+    }
+
+    [Fact]
+    public void SharedPositiveAndNegativeControls()
+    {
+        using var vectors = JsonDocument.Parse(Fixture("contract-cases"));
+        var market = Fixture("market");
+        var shop = Candidate(Fixture("shop"));
+        foreach (var row in vectors.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var input = market.Replace(row.GetProperty("replace").GetString()!, row.GetProperty("with").GetString());
+            if (!row.GetProperty("accept").GetBoolean())
+            {
+                Assert.Contains("libraries", Assert.Throws<InvalidDataException>(() => Manifest.Parse(input)).Message);
+                continue;
+            }
+            var result = Resolver.Resolve([shop, Candidate(input)], Environment);
+            Assert.Equal(row.GetProperty("bind").GetBoolean(), result.Order.Contains(shop));
+            if (!result.Order.Contains(shop)) Assert.Contains("market:api.quote", Assert.Single(result.Rejected).Reason);
+        }
+    }
+
+    [Fact]
+    public void GoldenShapesUseExactBytesAndRejectUnverifiedTargets()
+    {
+        var market = Candidate(Fixture("market"));
+        using var vectors = JsonDocument.Parse(Fixture("contract-cases"));
+        var provider = market.Manifest!.Libraries!.Provides["market:api.quote"];
+        var consumer = Manifest.Parse(Fixture("shop")).Libraries!.Uses["market:api.quote"];
+        Assert.Equal(vectors.RootElement.GetProperty("canonicalQuote").GetString(), provider.Canonical);
+        Assert.Equal(provider.Canonical, consumer.Canonical);
+        Assert.Equal(provider.Fingerprint, consumer.Fingerprint);
+        foreach (var target in new LibraryTarget?[] { null, LibraryTarget.Fixture with { Binding = 2 },
+            LibraryTarget.Fixture with { Format = 2 }, LibraryTarget.Fixture with { Api = SemVersion.Parse("0.2.62") } })
+            Assert.Contains("target runtime", Assert.Single(Resolver.Resolve([market], Environment with { Libraries = target }).Rejected).Reason);
+        Assert.Single(Resolver.Resolve([market], Environment).Order);
+    }
+
+    [Fact]
+    public void DiscoveredNamesAndTransitiveEdgesAreNotGrants()
+    {
+        var input = JsonNode.Parse(Fixture("shop"))!;
+        input["dependencies"] = new JsonObject { ["loyalty"] = "*" };
+        Assert.Contains("direct", Assert.Throws<InvalidDataException>(() => Manifest.Parse(input.ToJsonString())).Message);
+        Assert.Throws<InvalidDataException>(() => Manifest.Parse(Fixture("voyager").Replace("\"native\":true", "\"native\":false")));
+        Assert.Throws<InvalidDataException>(() => Manifest.Parse(Fixture("market").Replace("\"market\"", "\"kiln.forged\"")));
+        Assert.Empty(Manifest.Parse(Fixture("travel")).Warnings);
+        Assert.Empty(Manifest.Parse(Fixture("legacy")).Warnings);
+    }
+
+    [Fact]
+    public void OnlyRequiredConsumersAndTheirDependentsAreRejected()
+    {
+        var shop = Candidate(Fixture("shop"));
+        var dependent = Candidate("""{"id":"hud","version":"1","apiVersion":"0.2","dependencies":{"shop":"*"}}""");
+        var loyalty = Candidate(Fixture("loyalty"));
+        var market = Candidate(Fixture("market").Replace("api.quote", "api.other"));
+        var optional = Candidate(Fixture("shop").Replace("\"shop\"", "\"ui\"")
+            .Replace("\"^2.3\"", """{"version":"^2.3","optional":true}"""));
+        foreach (var reverse in new[] { false, true })
+        {
+            ModCandidate[] candidates = [market, shop, loyalty, dependent, optional];
+            var result = Resolver.Resolve(reverse ? candidates.Reverse().ToArray() : candidates, Environment);
+            Assert.Equal(["market", "loyalty", "ui"], result.Order.Select(c => c.Id));
+            Assert.Equal(2, result.Rejected.Count);
+            Assert.Equal("market:api.quote", Assert.Single(result.OptionalLibraries).Id);
+            Assert.All(result.Rejected, r => Assert.Contains("market:api.quote", r.Reason));
+        }
+        Assert.Equal(optional, Assert.Single(Resolver.Resolve([optional], Environment).Order));
+        var old = Candidate(Fixture("market").Replace("2.3.1", "2.2.0"));
+        Assert.Contains("optional dependency", Assert.Single(Resolver.Resolve([optional, old], Environment).Rejected).Reason);
+    }
+}

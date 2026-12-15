@@ -1067,6 +1067,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
     };
     KilnManifest {
         id: n.id.clone(),
+        libraries: None,
         name: n.name.clone().unwrap_or_else(|| n.id.clone()),
         version: n.version.clone(),
         parsed_version: crate::semver::SemVersion::parse(&n.version).map(|v| v.to_string()).unwrap_or_else(|_| n.version.clone()),

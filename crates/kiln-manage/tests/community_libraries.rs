@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+use kiln_manage::manifest::{RunSide, parse_kiln};
+use kiln_manage::resolver::{Candidate, Environment, Resolution, resolve_with_target};
+use kiln_manage::community_libraries::Target;
+use serde_json::Value;
+
+const MARKET: &str = include_str!("../../../schema/fixtures/libraries/market.json");
+const SHOP: &str = include_str!("../../../schema/fixtures/libraries/shop.json");
+const CASES: &str = include_str!("../../../schema/fixtures/libraries/contract-cases.json");
+
+fn candidate(text: &str) -> Candidate {
+    let m = parse_kiln(text).unwrap();
+    Candidate { dir: m.id.clone(), manifest: Some(m), error: None }
+}
+
+fn environment() -> Environment {
+    Environment {
+        kiln: "0.2".into(), api: "0.2.63-libraries.1".into(), side: RunSide::Server,
+        unavailable_features: vec![], loaded: vec![], hosting: false,
+    }
+}
+
+fn resolve(candidates: &[Candidate], env: &Environment) -> kiln_manage::Result<Resolution> {
+    resolve_with_target(candidates, env, Some(&Target::fixture()))
+}
+
+#[test]
+fn exact_public_bytes_and_actual_target_are_both_required() {
+    let market = candidate(MARKET);
+    let shop = candidate(SHOP);
+    let quote = &market.manifest.as_ref().unwrap().libraries.as_ref().unwrap().provides["market:api.quote"];
+    let consumer = &shop.manifest.as_ref().unwrap().libraries.as_ref().unwrap().uses["market:api.quote"];
+    let vectors: Value = serde_json::from_str(CASES).unwrap();
+    assert_eq!(quote.canonical, vectors["canonicalQuote"]);
+    assert_eq!(quote.canonical, consumer.canonical);
+    assert_eq!(quote.fingerprint, consumer.fingerprint);
+    for target in [None, Some(Target { api: "0.2.62".into(), ..Target::fixture() }), Some(Target { binding: 2, ..Target::fixture() })] {
+        let result = resolve_with_target(std::slice::from_ref(&market), &environment(), target.as_ref()).unwrap();
+        assert!(result.rejected[0].reason.contains("target runtime"));
+    }
+    let mut old = candidate(MARKET);
+    old.dir = "old".into();
+    old.manifest.as_mut().unwrap().api_version = "999".into();
+    let result = resolve(&[old, market, shop], &environment()).unwrap();
+    assert_eq!(result.selected_sources["market"], "market");
+}
+
+#[test]
+fn shared_controls_reject_bad_declarations_and_incompatible_imports() {
+    let vectors: Value = serde_json::from_str(CASES).unwrap();
+    for row in vectors["cases"].as_array().unwrap() {
+        let input = MARKET.replace(row["replace"].as_str().unwrap(), row["with"].as_str().unwrap());
+        assert_ne!(input, MARKET);
+        if row["accept"] == false {
+            assert!(parse_kiln(&input).is_err(), "{row}");
+        } else {
+            let result = resolve(&[candidate(SHOP), candidate(&input)], &environment()).unwrap();
+            assert_eq!(result.order.iter().any(|id| id == "shop"), row["bind"], "{row}");
+            if row["bind"] == false {
+                assert!(result.rejected[0].reason.contains("market:api.quote"), "{row}");
+            }
+        }
+    }
+}
+
+#[test]
+fn independent_packages_and_the_optional_integration_survive() {
+    let loyalty = include_str!("../../../schema/fixtures/libraries/loyalty.json");
+    let optional = SHOP.replace("\"shop\"", "\"ui\"").replace("\"^2.3\"", r#"{"version":"^2.3","optional":true}"#);
+    let mut packages = [
+        candidate(&MARKET.replace("api.quote", "api.other")), candidate(SHOP),
+        candidate(loyalty), candidate(&optional),
+        candidate(r#"{"id":"hud","version":"1","apiVersion":"0.2","dependencies":{"shop":"*"}}"#),
+    ];
+    for _ in 0..2 {
+        let result = resolve(&packages, &environment()).unwrap();
+        assert_eq!(result.order, ["market", "loyalty", "ui"]);
+        assert_eq!(result.rejected.len(), 2);
+        assert_eq!(result.optional_libraries.len(), 1);
+        assert!(result.optional_libraries[0].contains("market:api.quote"));
+        assert!(result.rejected.iter().all(|r| r.reason.contains("market:api.quote")));
+        packages.reverse();
+    }
+    assert_eq!(resolve(&[candidate(&optional)], &environment()).unwrap().order, ["ui"]);
+    assert!(parse_kiln(&SHOP.replace("\"market\":", "\"loyalty\":")).is_err());
+    for fixture in [
+        include_str!("../../../schema/fixtures/libraries/travel.json"),
+        include_str!("../../../schema/fixtures/libraries/voyager.json"),
+        include_str!("../../../schema/fixtures/libraries/legacy.json"),
+    ] {
+        assert!(parse_kiln(fixture).unwrap().warnings.is_empty());
+    }
+}

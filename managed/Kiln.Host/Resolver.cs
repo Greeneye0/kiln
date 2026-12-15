@@ -57,6 +57,7 @@ internal sealed record ResolveEnvironment(
     /// too (docs/kiln/client.md, "Mods and sides"). Off by default (the launcher's Rust port and the parity fixtures
     /// resolve the menu state).</summary>
     public bool Hosting { get; init; }
+    public LibraryTarget? Libraries { get; init; }
 
     /// <summary>The capability registry (<see cref="Kiln.Capabilities.Get"/> in the game): a manifest's <c>features</c>
     /// are checked against it and a refusal carries the row's reason; a session row cannot be required. Null: only
@@ -73,6 +74,7 @@ internal sealed class ResolveResult
 
     /// <summary>Mods that will not load (<see cref="ModState.Failed"/> or <see cref="ModState.Skipped"/>) and why.</summary>
     public List<Rejection> Rejected { get; } = [];
+    public List<(ModCandidate Consumer, string Id, string Reason)> OptionalLibraries { get; } = [];
 }
 
 internal static class Resolver
@@ -123,6 +125,11 @@ internal static class Resolver
                 Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
                 continue;
             }
+            if (LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries) is { } refusal)
+            {
+                Reject(c, ModState.Failed, refusal);
+                continue;
+            }
             if (env.Capability is { } capability)
             {
                 if (FeatureProblems(m, capability) is { } problems)
@@ -165,6 +172,11 @@ internal static class Resolver
             if (leftover.Count == 0)
             {
                 result.Order.AddRange(order.Select(id => active[id]));
+                foreach (var c in result.Order)
+                    if (c.Manifest!.Libraries is { } libraries)
+                        foreach (var use in libraries.Uses.Values.Where(u => u.Optional))
+                            if (use.Mismatch(c.Manifest, active.GetValueOrDefault(use.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(use.Owner)) is { } reason)
+                                result.OptionalLibraries.Add((c, use.Id, reason));
                 return result;
             }
             var cycles = Cycles(leftover, edges);
@@ -239,6 +251,13 @@ internal static class Resolver
             var other = active.TryGetValue(x.Id, out var c) ? c.Manifest : env.Loaded.GetValueOrDefault(x.Id);
             if (other is not null && x.Range.Satisfies(other.ParsedVersion))
                 return $"incompatible with {other.Id} {other.Version} (declared in its incompatible list)";
+        }
+        if (m.Libraries is { } libraries)
+        {
+            var failures = libraries.Uses.Values.Where(u => !u.Optional).OrderBy(u => u.Id, StringComparer.Ordinal)
+                .Select(u => u.Mismatch(m, active.GetValueOrDefault(u.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(u.Owner)))
+                .OfType<string>().ToArray();
+            if (failures.Length > 0) return string.Join("; ", failures);
         }
         return null;
     }

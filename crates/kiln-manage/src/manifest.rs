@@ -746,6 +746,8 @@ pub struct KilnManifest {
     /// The version normalized by SemVer (1.2 -> 1.2.0).
     pub parsed_version: String,
     pub api_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libraries: Option<crate::community_libraries::Libraries>,
     /// The mod's assembly; empty for a mod of data only (no `entryAssembly`).
     pub entry_assembly: String,
     pub entry_type: Option<String>,
@@ -814,11 +816,11 @@ const RESERVED: [&str; 6] = ["kiln", "kiln.api", "game", "enshrouded", "native",
 /// Manifest.NativeNamespacePrefix: kiln.mod-values gives every native owner "native." plus a hash of its name as its
 /// namespace, and a mod's manifest id is its namespace, so ids starting with it are refused.
 const NATIVE_NAMESPACE_PREFIX: &str = "native.";
-const KNOWN: [&str; 35] = [
+const KNOWN: [&str; 36] = [
     "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
     "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
     "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate", "views", "icon",
-    "built", "joinEffects", "changelog",
+    "built", "joinEffects", "changelog", "libraries",
 ];
 
 /// The warning for a `"built"` that is not a UTC time (Manifest.cs has the same text); the mod loads.
@@ -1162,7 +1164,9 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     let features = strings(&root, "features", false)?;
     let tests = parse_tests(&root)?;
     let boot = root.get("boot").is_some_and(|b| b.as_bool() == Some(true) || b.as_str() == Some("required"));
+    let libraries = crate::community_libraries::read(&root, &id, &api, side, advanced, &dependencies)?;
     Ok(KilnManifest {
+        libraries,
         id,
         name,
         version,

@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: MIT
+// Shared by the host and SDK. Only validated, normalized values leave this reader. No mod code is loaded here.
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Kiln.Host;
+
+internal sealed record LibraryMember(string Id, string Owner, string Kind, SemVersion? Version, VersionRange? Range,
+    int Major, string Canonical, string Fingerprint, JsonElement Definition, bool Optional)
+{
+    internal string Role => Definition.GetProperty("role").GetString()!;
+    internal string Effect => Definition.GetProperty("effect").GetString()!;
+
+    internal string? Mismatch(Manifest importer, Manifest? provider)
+    {
+        var want = $"{importer.Id} {importer.Version} needs {Id} ({Kind} {Range}, {Role}/world)";
+        if (provider is null) return $"MissingDependency: {want}, {Owner} absent. Install a compatible provider.";
+        var actual = provider.Libraries?.Provides.GetValueOrDefault(Id);
+        var found = $"{provider.Id} {provider.Version}";
+        if (actual is null) return $"ContractMismatch: {want}, {found} has no such member. Update the integration or provider.";
+        found += $" supplies {actual.Kind} {actual.Version}";
+        if (actual.Major != Major || !Range!.Satisfies(actual.Version!.Value))
+            return $"RangeMismatch: {want}, {found}. Choose a compatible version.";
+        if (actual.Fingerprint == Fingerprint && actual.Canonical == Canonical) return null;
+        using var expected = JsonDocument.Parse(Canonical);
+        using var observed = JsonDocument.Parse(actual.Canonical);
+        var key = expected.RootElement.EnumerateObject().Select(p => p.Name)
+            .Union(observed.RootElement.EnumerateObject().Select(p => p.Name)).Order(StringComparer.Ordinal)
+            .FirstOrDefault(k => !expected.RootElement.TryGetProperty(k, out var a)
+                || !observed.RootElement.TryGetProperty(k, out var b) || a.GetRawText() != b.GetRawText()) ?? "shape";
+        return $"ContractMismatch: {want}, {found} with different {key}. Update the integration or provider.";
+    }
+}
+
+/// <summary>Revision 1 is a fixture-only binding. Never infer availability from apiVersion alone.</summary>
+internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bool AllowTestMutations = false)
+{
+    internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
+
+    internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target)
+    {
+        if (manifest.Libraries is not { } libraries) return null;
+        if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding)
+            return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
+        if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query"))
+            return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
+        return null;
+    }
+}
+
+internal sealed class LibraryManifest
+{
+    // No released API has this version. Exact prerelease equality prevents an older reader silently opting in.
+    internal const string FixtureApi = "0.2.63-libraries.1";
+    internal const int MaxMembers = 128;
+    private static readonly Regex Local = new(@"\A[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+\z", RegexOptions.NonBacktracking);
+    private static readonly Regex Identifier = new(@"\A[a-z][a-zA-Z0-9]{0,63}\z", RegexOptions.NonBacktracking);
+    private static readonly Regex Owner = new(@"\A[a-z0-9][a-z0-9._-]{0,63}\z", RegexOptions.NonBacktracking);
+    private static readonly Regex EnumName = new(@"\A[a-zA-Z][a-zA-Z0-9]{0,63}\z", RegexOptions.NonBacktracking);
+    internal int Binding { get; private init; }
+    internal Dictionary<string, LibraryMember> Provides { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, LibraryMember> Uses { get; } = new(StringComparer.Ordinal);
+    internal IEnumerable<LibraryMember> Members => Provides.Values.Concat(Uses.Values);
+
+    private static InvalidDataException Bad(string why) => new($"{Manifest.FileName}: libraries: {why}");
+    private static bool ValidOwner(string id) => Owner.IsMatch(id) && id is not ("kiln" or "game" or "native" or "permissions" or "enshrouded")
+        && !id.StartsWith("kiln.", StringComparison.Ordinal) && !id.StartsWith("native.", StringComparison.Ordinal);
+
+    internal static LibraryManifest? Parse(JsonElement root, string id, string api, int? gate,
+        ManifestSide side, bool advanced, List<ManifestDependency> dependencies)
+    {
+        if (!root.TryGetProperty("libraries", out var section)) return null;
+        if (root.EnumerateObject().Count(p => p.NameEquals("libraries")) != 1) throw Bad("duplicate libraries selector");
+        if (!ValidOwner(id)) throw Bad($"reserved or invalid owner '{id}'");
+        if (api != "=" + FixtureApi) throw Bad($"this experimental format requires apiVersion ={FixtureApi}");
+        if (gate is null) throw Bad("record the existing Gate generation explicitly before changing apiVersion");
+        UniqueKeys(section);
+        Keys(section, "format", "binding", "provides", "uses");
+        if (Number(section, "format") != 1 || Number(section, "binding") != 1) throw Bad("unsupported format or binding revision");
+        var result = new LibraryManifest { Binding = 1 };
+        Read("provides", result.Provides, true);
+        Read("uses", result.Uses, false);
+        if (result.Provides.Count + result.Uses.Count == 0) throw Bad("declare at least one member");
+        return result;
+
+        void Read(string key, Dictionary<string, LibraryMember> into, bool provides)
+        {
+            if (!section.TryGetProperty(key, out var array)) return;
+            if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > MaxMembers)
+                throw Bad($"{key} must have at most {MaxMembers} entries");
+            foreach (var entry in array.EnumerateArray())
+            {
+                var member = Member(entry, id, provides, side, advanced, dependencies);
+                if (!into.TryAdd(member.Id, member)) throw Bad($"duplicate member '{member.Id}' across kinds");
+            }
+        }
+    }
+
+    // Check the original token stream, including escaped key spellings, before conversion to a map.
+    private static void UniqueKeys(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!keys.Add(property.Name)) throw Bad($"duplicate key '{property.Name}'");
+                UniqueKeys(property.Value);
+            }
+        }
+        if (element.ValueKind == JsonValueKind.Array)
+            foreach (var child in element.EnumerateArray()) UniqueKeys(child);
+    }
+
+    private static void Keys(JsonElement obj, params ReadOnlySpan<string> allowed)
+    {
+        if (obj.ValueKind != JsonValueKind.Object) throw Bad("expected an object");
+        foreach (var property in obj.EnumerateObject())
+            if (!allowed.Contains(property.Name)) throw Bad($"unknown or misplaced key '{property.Name}'");
+    }
+
+    private static JsonElement Get(JsonElement obj, string key) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var e) ? e : throw Bad($"missing {key}");
+
+    private static int Number(JsonElement obj, string key)
+    {
+        var e = Get(obj, key);
+        return e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out var v) && v >= 0 && e.GetRawText() == v.ToString(CultureInfo.InvariantCulture)
+            ? v : throw Bad($"{key} must be a non-negative 32-bit integer");
+    }
+
+    private static string Text(JsonElement obj, string key)
+    {
+        var e = Get(obj, key);
+        return e.ValueKind == JsonValueKind.String && e.GetString() is { Length: > 0 and <= 256 } s ? s : throw Bad($"invalid {key}");
+    }
+
+    private static string OneOf(JsonElement obj, string key, params ReadOnlySpan<string> options)
+    {
+        var s = Text(obj, key);
+        return options.Contains(s) ? s : throw Bad($"unsupported {key} '{s}'");
+    }
+
+    private static LibraryMember Member(JsonElement entry, string owner, bool provides, ManifestSide side, bool advanced,
+        List<ManifestDependency> dependencies)
+    {
+        var name = Text(entry, provides ? "name" : "id");
+        SemVersion? version = null;
+        VersionRange? range = null;
+        int major;
+        var optional = false;
+        if (provides)
+        {
+            if (!SemVersion.TryParse(Text(entry, "version"), out var v)) throw Bad($"invalid version for {name}");
+            version = v;
+            major = v.Major;
+        }
+        else
+        {
+            var colon = name.IndexOf(':');
+            if (colon < 1 || !ValidOwner(name[..colon])) throw Bad($"invalid qualified id '{name}'");
+            owner = name[..colon];
+            name = name[(colon + 1)..];
+            var dependency = dependencies.Find(d => d.Id == owner) ?? throw Bad($"add a direct dependency on {owner} to use {name}");
+            optional = dependency.Optional;
+            var requested = Text(entry, "range");
+            if (string.IsNullOrWhiteSpace(requested)) throw Bad("empty member range");
+            if (!VersionRange.TryParse(requested, out range, out var error)) throw Bad(error);
+            major = Number(entry, "major");
+        }
+        if (name.Length > 128 || !Local.IsMatch(name)) throw Bad($"invalid local name '{name}'");
+        var id = $"{owner}:{name}";
+        var role = OneOf(entry, "role", "authority", "client");
+        if ((role == "authority" && side == ManifestSide.Client) || (role == "client" && side == ManifestSide.Server))
+            throw Bad($"{id} role conflicts with package side");
+        OneOf(entry, "thread", role == "authority" ? "serverTick" : "clientTick");
+        OneOf(entry, "scope", "world");
+        if (!Identifier.IsMatch(Text(entry, "units"))) throw Bad($"invalid units for {id}");
+        var kind = Text(entry, "kind");
+        if (kind == "call") OneOf(entry, "effect", "query", "mutation");
+        else OneOf(entry, "effect", "query");
+        Shape(Get(entry, "input"));
+        string[] extra;
+        switch (kind)
+        {
+            case "call":
+                Shape(Get(entry, "output"));
+                extra = ["output"];
+                break;
+            case "modifier":
+                Shape(Get(entry, "output"));
+                OneOf(entry, "refusal", "stop");
+                OneOf(entry, "order", "points");
+                extra = ["output", "order", "refusal"];
+                break;
+            case "decision":
+                OneOf(entry, "default", "allow", "deny");
+                OneOf(entry, "fault", "allow", "deny");
+                OneOf(entry, "order", "points");
+                extra = ["order", "default", "fault"];
+                break;
+            case "notice":
+                OneOf(entry, "order", "points");
+                OneOf(entry, "phase", "final");
+                extra = ["order", "phase"];
+                break;
+            case "function":
+                if (!advanced) throw Bad($"{id} requires the Native tier for direct function access");
+                OneOf(entry, "stage", "observe");
+                List(entry, "sides", static s => s is "client" or "server");
+                List(entry, "capabilities", Identifier.IsMatch);
+                if (provides && !Identifier.IsMatch(Text(entry, "mapping"))) throw Bad($"invalid mapping for {id}");
+                extra = provides ? ["stage", "sides", "capabilities", "mapping"] : ["stage", "sides", "capabilities"];
+                break;
+            default: throw Bad($"unsupported kind '{kind}'");
+        }
+        string[] identity = provides ? ["name", "version"] : ["id", "major", "range"];
+        Keys(entry, [.. identity, "kind", "role", "thread", "scope", "effect", "input", "units", .. extra]);
+        var canonical = Canonical(entry, id, major);
+        return new(id, owner, kind, version, range, major, canonical,
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))), entry.Clone(), optional);
+    }
+
+    private static void List(JsonElement obj, string key, Func<string, bool> valid)
+    {
+        var values = Get(obj, key);
+        if (values.ValueKind != JsonValueKind.Array || values.GetArrayLength() is < 1 or > 32) throw Bad($"invalid {key}");
+        string? prior = null;
+        foreach (var value in values.EnumerateArray())
+        {
+            if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } s || !valid(s) || string.CompareOrdinal(prior, s) >= 0)
+                throw Bad($"invalid, repeated or unordered {key}");
+            prior = s;
+        }
+    }
+
+    private static void Shape(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("fields", out var fields))
+        {
+            Keys(value, "fields");
+            if (fields.ValueKind != JsonValueKind.Array || fields.GetArrayLength() is < 2 or > 7)
+                throw Bad("a flat record has 2 to 7 ordered fields");
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in fields.EnumerateArray())
+            {
+                var name = Text(field, "name");
+                if (!Identifier.IsMatch(name) || !names.Add(name)) throw Bad($"invalid or repeated field '{name}'");
+                Atom(field, true);
+            }
+        }
+        else Atom(value, false);
+    }
+
+    internal static (Int128 Min, Int128 Max)? Limits(string type) => type switch
+    {
+        "i8" => (sbyte.MinValue, sbyte.MaxValue), "u8" => (byte.MinValue, byte.MaxValue),
+        "i16" => (short.MinValue, short.MaxValue), "u16" => (ushort.MinValue, ushort.MaxValue),
+        "i32" => (int.MinValue, int.MaxValue), "u32" => (uint.MinValue, uint.MaxValue),
+        "i64" => (long.MinValue, long.MaxValue), "u64" => (ulong.MinValue, ulong.MaxValue),
+        _ => null,
+    };
+
+    private static Int128 Decimal(JsonElement obj, string key, Int128 lo, Int128 hi)
+    {
+        var s = Text(obj, key);
+        if (!Int128.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v)
+            || v < lo || v > hi || v.ToString(CultureInfo.InvariantCulture) != s) throw Bad($"invalid decimal {key}");
+        return v;
+    }
+
+    private static void Atom(JsonElement value, bool field)
+    {
+        var simple = value.ValueKind == JsonValueKind.String;
+        var type = simple ? value.GetString()! : Text(value, "type");
+        string[] extra = [];
+        if (Limits(type) is { } bounds)
+        {
+            if (!simple)
+            {
+                var min = value.TryGetProperty("min", out _) ? Decimal(value, "min", bounds.Min, bounds.Max) : bounds.Min;
+                if (value.TryGetProperty("max", out _)) Decimal(value, "max", min, bounds.Max);
+                extra = ["min", "max"];
+            }
+        }
+        else if (type is "text" or "bytes")
+        {
+            if (Number(value, "maxBytes") is < 1 or > 65536) throw Bad("maxBytes must be 1 to 65536");
+            extra = ["maxBytes"];
+        }
+        else if (type == "enum")
+        {
+            var values = Get(value, "values");
+            if (values.ValueKind != JsonValueKind.Object || values.EnumerateObject().Count() is < 1 or > 64) throw Bad("invalid enum values");
+            var used = new HashSet<Int128>();
+            foreach (var pair in values.EnumerateObject())
+                if (!EnumName.IsMatch(pair.Name) || !used.Add(Decimal(values, pair.Name, int.MinValue, int.MaxValue))) throw Bad("invalid enum name or alias");
+            extra = ["values"];
+        }
+        else if (type is not ("f32" or "f64" or "bool" or "playerKey" or "contentId"))
+            throw Bad($"unsupported atom '{type}'");
+        if (simple) return;
+        string[] keys = field ? ["name", "optional"] : [];
+        Keys(value, ["type", "nullable", .. keys, .. extra]);
+        foreach (var flag in new[] { "nullable", "optional" })
+            if (value.TryGetProperty(flag, out var f) && f.ValueKind != JsonValueKind.True) throw Bad($"omit {flag} unless true");
+        if (!field && value.EnumerateObject().Count() == 1) throw Bad("use the scalar spelling for an unconstrained atom");
+    }
+
+    // Values are ASCII identifiers, decimal strings or bounded unsigned JSON numbers. Sorting only objects
+    // keeps record order contractual. No ambient serializer, locale, private mapping or package version.
+    private static string Canonical(JsonElement entry, string id, int major)
+    {
+        using var bytes = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(bytes))
+        {
+            var properties = entry.EnumerateObject().Where(p => p.Name is not ("id" or "major" or "range" or "name" or "version" or "mapping"))
+                .ToDictionary(p => p.Name, p => p.Value);
+            writer.WriteStartObject();
+            foreach (var key in properties.Keys.Append("id").Append("major").Order(StringComparer.Ordinal))
+            {
+                if (key == "id") writer.WriteString(key, id);
+                else if (key == "major") writer.WriteNumber(key, major);
+                else { writer.WritePropertyName(key); Write(properties[key]); }
+            }
+            writer.WriteEndObject();
+            void Write(JsonElement value)
+            {
+                if (value.ValueKind == JsonValueKind.Object)
+                {
+                    writer.WriteStartObject();
+                    foreach (var p in value.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                    { writer.WritePropertyName(p.Name); Write(p.Value); }
+                    writer.WriteEndObject();
+                }
+                else if (value.ValueKind == JsonValueKind.Array)
+                {
+                    writer.WriteStartArray();
+                    foreach (var child in value.EnumerateArray()) Write(child);
+                    writer.WriteEndArray();
+                }
+                else value.WriteTo(writer);
+            }
+        }
+        return Encoding.UTF8.GetString(bytes.ToArray());
+    }
+}

@@ -123,6 +123,7 @@ pub mod library;
 pub mod addons;
 pub mod mod_package;
 pub mod manifest;
+pub mod community_libraries;
 pub mod mod_age;
 pub mod mod_icons;
 pub mod playonce;
