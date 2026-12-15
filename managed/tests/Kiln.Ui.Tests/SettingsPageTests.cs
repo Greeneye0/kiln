@@ -1117,3 +1117,396 @@ public sealed class ResetAsksTests : IDisposable
         Assert.Equal(0, reset);
     }
 }
+
+/// <summary>Settings form scroll, selection, and focus restoration across Esc/Insert closes, Mouse4/Mouse5 history,
+/// missing fields, unloaded mods, scale changes, active edits, and profile switches (GitHub kiln#299 and kiln#300).</summary>
+[Collection(UiSerial.Name)]
+public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
+{
+    private const string LongMod = "worst-map-controls";
+
+    private static string? _focusFieldId;
+    private static string? _hoverFieldId;
+    private static string? _lastFocusedWidgetId;
+    private static bool _focusNextPending;
+    private static bool _simulateAlwaysCenterJump;
+    private static float _bodyScrollY;
+    private static float _bodyScrollMaxY = 1600f;
+    private static float _bodyWindowH = 400f;
+    private static float _lastCursorY;
+    private static bool _inBodyChild;
+    private static float? _pendingImGuiScrollTarget;
+    private static uint _lastToggleBits;
+    private static readonly List<string> DrawnFieldIds = [];
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static byte PanelBegin(NativeStr id, uint style, float w, float h) => 1;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int GetWidgetState(WidgetsNative.State* s)
+    {
+        if (s == null) return 1;
+        s->Result = _lastToggleBits;
+        return 0;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint Toggle(NativeStr id, NativeStr label, byte* value, uint flags, NativeStr hint)
+    {
+        var s = id.ToString();
+        if (_inBodyChild) DrawnFieldIds.Add(s);
+        if (_focusNextPending)
+        {
+            _focusNextPending = false;
+            _lastFocusedWidgetId = s;
+            if (_simulateAlwaysCenterJump)
+                _pendingImGuiScrollTarget = 620f;  // simulates ImGui SetKeyboardFocusHere(AlwaysCenterY) on Appearing
+        }
+        uint bits = 0;
+        if (s == _focusFieldId) bits |= WidgetsNative.Focused;
+        if (s == _hoverFieldId) bits |= WidgetsNative.Hovered;
+        _lastToggleBits = bits;
+        return bits;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static nint Zero() => 0;
+
+    private sealed class FakeOwnerSource(string id, string name, Func<IReadOnlyList<SettingField>> fields) : ISettingsSource
+    {
+        public readonly List<(string Key, object Value)> Writes = [];
+
+        public SettingsOwner Owner() => new(id, name, SettingsOwnerKind.Mod, fields(), ModId: id);
+        public bool Set(string key, object value) { Writes.Add((key, value)); return true; }
+        public object? Typed(string key, string text) => null;
+        public IReadOnlyList<string> Notes() => [];
+    }
+
+    private readonly IKilnBackend _previous = Backend.Current;
+    private readonly string _previousRoot = KilnPaths.Root;
+    private readonly string? _previousConfig = (string?)typeof(KilnPaths).GetField("_config", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)?.GetValue(null);
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "kiln-settings-restore-" + Guid.NewGuid().ToString("N"));
+    private readonly WidgetsNative.Table* _table;
+    private readonly UiDraw _ui = new();
+
+    public SettingsRestoreAndHistoryTests()
+    {
+        FakeUiTable.Install();
+        var size = sizeof(WidgetsNative.Table2);
+        _table = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)size);
+        _table->Header = new ServiceHeader { Size = (uint)size, Version = 1 };
+        var slots = (nint*)((byte*)_table + sizeof(ServiceHeader));
+        for (var i = 0; i < (size - sizeof(ServiceHeader)) / sizeof(nint); i++)
+            slots[i] = (nint)(delegate* unmanaged[Cdecl]<nint>)&Zero;
+        _table->PanelBegin = &PanelBegin;
+        _table->GetState = &GetWidgetState;
+        _table->Toggle = &Toggle;
+        FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        ConfirmPanel.ResetForTests();
+        _ui.Frame.Number = 9000;
+
+        _focusFieldId = _hoverFieldId = _lastFocusedWidgetId = null;
+        _focusNextPending = false;
+        _simulateAlwaysCenterJump = false;
+        _bodyScrollY = 0f;
+        _bodyScrollMaxY = 1600f;
+        _bodyWindowH = 400f;
+        _lastCursorY = 0f;
+        _inBodyChild = false;
+        _pendingImGuiScrollTarget = null;
+        _lastToggleBits = 0;
+        DrawnFieldIds.Clear();
+
+        var childStack = new Stack<string>();
+        FakeUiTable.OnBeginChild = (id, w, h) =>
+        {
+            childStack.Push(id);
+            if (id == "kiln.settings.body")
+            {
+                _inBodyChild = true;
+                if (_pendingImGuiScrollTarget is { } next)
+                {
+                    _bodyScrollY = Math.Clamp(next, 0f, _bodyScrollMaxY);
+                    _pendingImGuiScrollTarget = null;
+                }
+            }
+        };
+        FakeUiTable.OnEndChild = () =>
+        {
+            if (childStack.Count > 0 && childStack.Pop() == "kiln.settings.body")
+                _inBodyChild = false;
+        };
+        FakeUiTable.OnSetCursorPos = (_, y) =>
+        {
+            if (_inBodyChild) _lastCursorY = y;
+        };
+        FakeUiTable.OnScrollHereY = ratio =>
+        {
+            if (!_inBodyChild) return;
+            var target = ratio <= 0.01f ? 0f : _lastCursorY + 0.5f - _bodyWindowH / 2f;
+            _pendingImGuiScrollTarget = Math.Max(0f, target);
+        };
+        FakeUiTable.OnFocusKeyboardHere = _ =>
+        {
+            if (_inBodyChild) _focusNextPending = true;
+        };
+        FakeUiTable.CustomCursor = c =>
+        {
+            if (!_inBodyChild)
+            {
+                c.WindowX = 356;
+                c.WindowY = 154;
+                c.WindowWidth = 900;
+                c.WindowHeight = 760;
+                return c;
+            }
+            c.WindowX = 376;
+            c.WindowY = 291;
+            c.WindowWidth = 860;
+            c.WindowHeight = _bodyWindowH;
+            c.AvailWidth = 860;
+            c.AvailHeight = _bodyWindowH;
+            c.X = 0;
+            c.Y = 0;
+            c.ScreenX = 376;
+            c.ScreenY = 291 - _bodyScrollY;
+            c.ScrollY = _bodyScrollY;
+            c.ScrollMaxY = _bodyScrollMaxY;
+            return c;
+        };
+
+        Directory.CreateDirectory(Path.Combine(_root, "profile-a"));
+        Directory.CreateDirectory(Path.Combine(_root, "profile-b"));
+        KilnPaths.Root = _root;
+        KilnPaths.Config = Path.Combine(_root, "profile-a");
+    }
+
+    public void Dispose()
+    {
+        ConfirmPanel.ResetForTests();
+        KilnPaths.Root = _previousRoot;
+        KilnPaths.Config = _previousConfig!;
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        FakeUiTable.Free();
+        System.Runtime.InteropServices.NativeMemory.Free(_table);
+        try { Directory.Delete(_root, true); }
+        catch (IOException) { }
+    }
+
+    private static List<SettingField> MakeFields(int count, string prefix = LongMod + "/opt") =>
+        Enumerable.Range(0, count).Select(i => new SettingField
+        {
+            Key = $"{prefix}{i:D2}",
+            Label = $"Option {i:D2}",
+            Kind = SettingControl.Toggle,
+            Value = false,
+            Default = false,
+        }).ToList();
+
+    private void DrawFrame(PageSettings page, ShellPageContext ctx, double nowMs, float scale = 1f)
+    {
+        _ui.Frame.Number++;
+        _lastToggleBits = 0;
+        DrawnFieldIds.Clear();
+        ctx.Scale = scale;
+        ctx.NowMs = nowMs;
+        ctx.BeginFrame(ctx.Nav.TakeEntry());
+        page.Draw(_ui, ctx);
+        ctx.Nav.EndFrame();
+    }
+
+    [Fact]
+    public void RestoreScrollPixels_scales_and_clamps_for_UI_scale_and_text_scale_changes()
+    {
+        Assert.Equal(480f, PageSettings.RestoreScrollPixels(480f, 1f, 1f, 1f, 1500f), 2);
+        Assert.Equal(720f, PageSettings.RestoreScrollPixels(480f, 1f, 1.5f, 1f, 2500f), 2);
+        Assert.Equal(600f, PageSettings.RestoreScrollPixels(480f, 1f, 1f, 1.25f, 2500f), 2);
+        Assert.Equal(200f, PageSettings.RestoreScrollPixels(480f, 1f, 1.5f, 1.25f, 200f), 2);  // clamped to shorter form
+        Assert.Equal(0f, PageSettings.RestoreScrollPixels(480f, 1f, 1f, 1f, 0f));
+        Assert.Equal(0f, PageSettings.RestoreScrollPixels(float.NaN, 1f, 1f, 1f, 500f));
+        Assert.Equal(0f, PageSettings.RestoreScrollPixels(-50f, 1f, 1f, 1f, 500f));
+    }
+
+    [Fact]
+    public void Offscreen_selection_and_scroll_survive_Esc_close_closing_fade_stationary_hover_and_reopen_and_Mouse4_at_root_is_noop()
+    {
+        var fields = MakeFields(40);
+        var src = new FakeOwnerSource(LongMod, "Worst Map Controls", () => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? src : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+
+        // Scroll far down to an offscreen setting (field 30) and focus it
+        var targetKey = fields[30].Key;
+        _bodyScrollY = 1100f;
+        _focusFieldId = "##" + targetKey;
+        DrawFrame(page, ctx, 100);
+        Assert.Equal(targetKey, page.Inspected);
+        Assert.Equal("field:" + targetKey, nav.Remembered(ShellSection.Settings, "owner:" + LongMod));
+        Assert.Equal(1100f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+
+        // Esc 1 unwinds the form to Settings directory; draw directory frame; Esc 2 closes menu
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
+        _focusFieldId = null;
+        DrawFrame(page, ctx, 120);
+        Assert.Equal("", nav.Route);
+        Assert.Equal(ShellBackStep.Close, nav.Back(false, false));
+        nav.Close(fromBack: true);
+        page.Hidden();
+
+        // Closing fade draws while nav.IsOpen == false must not overwrite saved scroll or selection
+        _bodyScrollY = 0f;
+        DrawFrame(page, ctx, 140);
+        Assert.Equal(targetKey, page.SavedOwnerState(LongMod)!.Value.Inspected);
+        Assert.Equal(1100f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+
+        // Reopen without explicit destination: even with a stationary pointer hovering field 0 and ImGui's AlwaysCenterY
+        // focus-scroll jump on frame 1, the page restores owner, offscreen inspected field, keyboard focus, and exact scroll!
+        _hoverFieldId = "##" + fields[0].Key;
+        _simulateAlwaysCenterJump = true;
+        _lastFocusedWidgetId = null;
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        Assert.Equal((ShellSection.Settings, "owner:" + LongMod), (nav.Section, nav.Route));
+        DrawFrame(page, ctx, 200);  // frame 1: restores focus to field 30 and queues scroll to 1100
+        Assert.Equal("##" + targetKey, _lastFocusedWidgetId);
+        Assert.Equal(targetKey, page.Inspected);
+        Assert.Contains("##" + targetKey, DrawnFieldIds);  // offscreen row kept & drawn on frame 1
+
+        _simulateAlwaysCenterJump = false;
+        DrawFrame(page, ctx, 216);  // frame 2: re-asserts exact 1100 scroll after AlwaysCenterY
+        DrawFrame(page, ctx, 232);  // frame 3: settles at 1100
+        Assert.Equal(1100f, _bodyScrollY, 1);
+        Assert.Equal(targetKey, page.Inspected);
+        Assert.False(page.HasPendingScroll);
+
+        // Direct Insert close + closing fade + reopen also preserves scroll & selection
+        nav.Close(fromBack: false);
+        page.Hidden();
+        _bodyScrollY = 0f;
+        DrawFrame(page, ctx, 250);  // fade frame
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        for (var i = 0; i < 4; i++) DrawFrame(page, ctx, 270 + i * 16);
+        Assert.Equal(1100f, _bodyScrollY, 1);
+        Assert.Equal(targetKey, page.Inspected);
+
+        // Reopen at changed scale (1.5x): restored scroll scales proportionally and clamps cleanly
+        nav.Close(fromBack: false);
+        page.Hidden();
+        _bodyScrollY = 0f;
+        _bodyScrollMaxY = 2600f;
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        for (var i = 0; i < 4; i++) DrawFrame(page, ctx, 400 + i * 16, scale: 1.5f);
+        Assert.Equal(1650f, _bodyScrollY, 1);
+
+        // Extra Mouse4 at history root leaves menu open with zero route, focus, or scroll change
+        Assert.True(nav.HistoryBack(loc => page.IsValidLocation(loc.Route, loc.Detail)));  // back to Settings directory
+        Assert.False(nav.CanGoBack());
+        nav.Focused("owner:" + LongMod);
+        var routeBefore = nav.Route;
+        var focusBefore = nav.Remembered(ShellSection.Settings, routeBefore);
+        Assert.False(nav.HistoryBack(loc => page.IsValidLocation(loc.Route, loc.Detail)));
+        Assert.True(nav.IsOpen);
+        Assert.Equal(routeBefore, nav.Route);
+        Assert.Equal(focusBefore, nav.Remembered(ShellSection.Settings, routeBefore));
+        Assert.Equal(1100f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+    }
+
+    [Fact]
+    public void Removed_mod_and_missing_field_recover_cleanly_without_stale_owner_state()
+    {
+        var fields = MakeFields(40);
+        FakeOwnerSource? live = new(LongMod, "Worst Map Controls", () => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? live : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+
+        _bodyScrollY = 1200f;
+        _focusFieldId = "##" + fields[30].Key;
+        DrawFrame(page, ctx, 100);
+        Assert.Equal(fields[30].Key, page.Inspected);
+
+        // Shrink owner fields (remove field 30 and drop count to 12) while closed -> field & focus recover and scroll clamps
+        nav.Close(fromBack: false);
+        page.Hidden();
+        _focusFieldId = null;
+        fields = MakeFields(12);
+        _bodyScrollY = 0f;
+        _bodyScrollMaxY = 192f;
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        for (var i = 0; i < 4; i++) DrawFrame(page, ctx, 200 + i * 16);
+        Assert.Equal(fields[0].Key, page.Inspected);
+        Assert.Equal("##" + fields[0].Key, _lastFocusedWidgetId);
+        Assert.InRange(_bodyScrollY, 0f, 192f);
+
+        // Unload mod while closed (after Esc exit) -> reopens on Settings directory with no stale saved owner state
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
+        Assert.Equal(ShellBackStep.Close, nav.Back(false, false));
+        nav.Close(fromBack: true);
+        page.Hidden();
+        live = null;
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        Assert.Equal((ShellSection.Settings, ""), (nav.Section, nav.Route));
+        Assert.Null(page.SavedOwnerState(LongMod));
+    }
+
+    [Fact]
+    public void Active_edit_commits_once_and_reset_confirm_cancels_safely_and_profile_switch_clears_state()
+    {
+        var fields = MakeFields(25);
+        var src = new FakeOwnerSource(LongMod, "Worst Map Controls", () => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? src : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+        _bodyScrollY = 500f;
+        DrawFrame(page, ctx, 100);
+
+        // Held gesture flushes ONCE across Back + route change + Hidden (zero double save or unintended edit)
+        var writes = 0;
+        var target = new RecordingTarget(() => writes++);
+        var slider = new SettingField { Key = "r", Label = "Radius", Kind = SettingControl.Slider, Value = 10.0, Default = 10.0, Min = 0, Max = 100 };
+        page.Editor.Change(target, LongMod, slider, 42.0, inGesture: true, nowMs: 110);
+        Assert.Equal(0, writes);
+        page.Editor.Flush(target, 120);
+        page.Editor.Flush(target, 130);  // second flush (e.g. Hidden after Back) is a no-op
+        Assert.Equal(1, writes);
+        Assert.True(page.Editor.History.CanUndo(LongMod));
+
+        // Bar reset confirmation cancels safely on Back and clears on Hidden without running reset
+        var resets = 0;
+        page.AskReset("Worst Map Controls", () => resets++);
+        Assert.True(page.AsksResetInBar);
+        Assert.True(page.Back(ctx));
+        Assert.False(page.AsksResetInBar);
+        Assert.Equal(0, resets);
+        page.AskReset("Worst Map Controls", () => resets++);
+        page.Hidden();
+        Assert.False(page.AsksResetInBar);
+        Assert.Equal(0, resets);
+
+        // Profile switch resets saved scroll/selection and undo history, and scrolls fresh visit back to top
+        KilnPaths.Config = Path.Combine(_root, "profile-b");
+        _bodyScrollY = 500f;  // stale ImGui window scroll from previous profile
+        DrawFrame(page, ctx, 200);
+        DrawFrame(page, ctx, 216);
+        Assert.False(page.Editor.History.CanUndo(LongMod));
+        Assert.Equal(0f, _bodyScrollY, 1);
+    }
+
+    private sealed class RecordingTarget(Action onSet) : ISettingsTarget
+    {
+        public void Set(string owner, string key, object value) => onSet();
+    }
+}

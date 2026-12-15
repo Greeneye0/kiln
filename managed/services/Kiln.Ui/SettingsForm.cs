@@ -293,6 +293,9 @@ internal sealed class SettingsHistory
 
     public void Clear(string owner) => _steps.Remove(owner);
 
+    /// <summary>Clears all owners' undo history (profile change or session restart).</summary>
+    public void Reset() => _steps.Clear();
+
     private List<Step> List(string owner)
     {
         if (!_steps.TryGetValue(owner, out var l)) _steps[owner] = l = [];
@@ -390,6 +393,13 @@ internal sealed class SettingsEditor
         foreach (var f in plan) target.Set(owner, f.Key, f.Default!);
         History.RecordReset(owner, plan.Select(f => new SettingsHistory.Edit(f.Key, f.Value)), nowMs);
         return plan.Count;
+    }
+
+    /// <summary>Clears any held gesture and all undo history (profile change or session restart).</summary>
+    public void Reset()
+    {
+        _held = null;
+        History.Reset();
     }
 
     private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs)

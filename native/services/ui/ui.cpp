@@ -437,10 +437,10 @@ bool dispatch_key(const KilnUiKey& key, bool mouse) {
         logf(KILN_LOG_DEBUG, "ui: Kiln menu %s", g_menu_open ? "open" : "closed");
         return true;
     }
-    // Escape, gamepad B (input.cpp turns into Escape), and plain Mouse4 (XBUTTON1) on the game page: back to the
-    // game's main menu. In a text field it waits (Dear ImGui leaves the field). A host that claims Back (claim_back) gets
-    // it instead.
-    const bool back_press = key.down && (key.vk == VK_ESCAPE || (key.vk == VK_XBUTTON1 && key.mods == 0));
+    // Escape and gamepad B (input.cpp turns into Escape) on the game page: back to the game's main menu. In a text
+    // field it waits (Dear ImGui leaves the field). A host that claims Back (claim_back) gets it instead. Mouse4
+    // walks the shell's history instead of closing the Kiln menu (GitHub kiln#300).
+    const bool back_press = key.down && key.vk == VK_ESCAPE;
     const bool kiln_back = back::route(back_press, key.text_input != 0, g_back.held(now_ms()),
                                        page_active() || g_menu_open.load()) == back::Taker::kiln;
     if (kiln_back && page_escape()) return true;

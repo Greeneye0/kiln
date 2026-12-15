@@ -43,6 +43,13 @@ internal sealed partial class PageSettings : IKilnPage
     internal const float CaptionToRow = 22, CaptionToField = 13;
     // the form's share of the work area beside the inspector (style.css .form-split: 1.5fr 0.86fr)
     internal const float FormShare = 1.5f / (1.5f + 0.86f);
+    // bounded per-owner session view-state cache (inspected field and scroll position)
+    internal const int OwnerStateLimit = 64;
+    private const int ScrollRestoreFrames = 3;
+
+    internal readonly record struct OwnerViewState(string? Inspected, float ScrollUnits, float Grow, bool HasScroll);
+
+    private readonly record struct PendingScroll(string OwnerId, float ScrollUnits, float Grow, int FramesLeft, bool ForceNextFrame);
 
     // what an owner's form shows is read again this often (a server's value, kiln.json edited by hand), and at once after a change
     // made here or saved by the tick (a config's entries are built anew on each read: hundreds of settings cost a frame)
@@ -67,6 +74,15 @@ internal sealed partial class PageSettings : IKilnPage
     private string _route = "";
     private string? _inspected, _lastFocus, _lastHover;
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
+    private readonly Dictionary<string, OwnerViewState> _ownerState = new(StringComparer.Ordinal);
+    private readonly List<string> _ownerOrder = [];
+    private readonly HashSet<string> _seenThisSession = new(StringComparer.Ordinal);
+    private PendingScroll? _pendingScroll;
+    private bool _wasHidden;
+    private bool _enteringForm;
+    private bool _inspectedExplicit;
+    private int _sessionGeneration;
+    private string? _profile;
 
     /// <summary>An owner id's source (SettingsOwners.Source; tests: a source that fails).</summary>
     internal Func<string, ISettingsSource?> SourceOf = SettingsOwners.Source;
@@ -81,8 +97,19 @@ internal sealed partial class PageSettings : IKilnPage
     internal string? Inspected
     {
         get => _inspected;
-        set => _inspected = value;
+        set
+        {
+            _inspected = value;
+            _inspectedExplicit = value is not null;
+        }
     }
+
+    /// <summary>Tests: remembered view state for <paramref name="ownerId"/>, or null if none.</summary>
+    internal OwnerViewState? SavedOwnerState(string ownerId) =>
+        _ownerState.TryGetValue(ownerId, out var st) ? st : null;
+
+    /// <summary>Tests: whether a form scroll restore is still settling.</summary>
+    internal bool HasPendingScroll => _pendingScroll is not null;
 
     /// <summary>The directory's search term.</summary>
     internal string Query
@@ -107,27 +134,162 @@ internal sealed partial class PageSettings : IKilnPage
     /// <summary>The owner a route shows, or null for the directory.</summary>
     internal static string? OwnerOf(string route) => route.StartsWith("owner:", StringComparison.Ordinal) ? route[6..] : null;
 
+    /// <summary>Restored scroll position in pixels for <paramref name="savedScrollUnits"/> (scroll pixels / UI scale when
+    /// saved) at the current <paramref name="scale"/> and text-scale <paramref name="grow"/>, clamped to <c>0..maxScrollPx</c>.</summary>
+    internal static float RestoreScrollPixels(float savedScrollUnits, float savedGrow, float scale, float grow, float maxScrollPx)
+    {
+        if (!float.IsFinite(savedScrollUnits) || savedScrollUnits <= 0f || !float.IsFinite(maxScrollPx) || maxScrollPx <= 0f)
+            return 0f;
+        var s = float.IsFinite(scale) && scale > 0f ? scale : 1f;
+        var g0 = float.IsFinite(savedGrow) && savedGrow > 0f ? savedGrow : 1f;
+        var g1 = float.IsFinite(grow) && grow > 0f ? grow : 1f;
+        var px = savedScrollUnits * s * (g1 / g0);
+        if (!float.IsFinite(px)) return 0f;
+        return Math.Clamp(px, 0f, maxScrollPx);
+    }
+
+    /// <summary>Clears in-memory session state (saved scroll/selection per owner, search, editor history, inspector draft
+    /// and reset prompt) on profile change or session restart.</summary>
+    internal void ResetSession()
+    {
+        _ownerState.Clear();
+        _ownerOrder.Clear();
+        _seenThisSession.Clear();
+        _pendingScroll = null;
+        _wasHidden = false;
+        _enteringForm = false;
+        _inspected = null;
+        _inspectedExplicit = false;
+        _lastFocus = _lastHover = null;
+        _route = "";
+        _confirmReset = null;
+        _query = "";
+        _list.ScrollToTop();
+        _owners = null;
+        _form = null;
+        _failed = null;
+        _editor.Reset();
+        _inspector.Reset();
+        _profile = null;
+        _sessionGeneration++;
+    }
+
+    public bool IsValidLocation(string route, string? detail)
+    {
+        if (OwnerOf(route) is not { } id) return true;
+        if (SourceOf(id) is not null) return true;
+        ForgetOwner(id);
+        return false;
+    }
+
+    private void CheckProfile()
+    {
+        string? dir;
+        try { dir = KilnPaths.Config; }
+        catch (Exception) { return; }
+        if (dir is null) return;
+        if (_profile is null)
+        {
+            _profile = dir;
+            return;
+        }
+        if (string.Equals(_profile, dir, StringComparison.Ordinal)) return;
+        ResetSession();
+        _profile = dir;
+    }
+
+    private void RememberOwner(string ownerId, OwnerViewState state)
+    {
+        if (_ownerState.ContainsKey(ownerId))
+        {
+            _ownerOrder.Remove(ownerId);
+        }
+        else if (_ownerOrder.Count >= OwnerStateLimit)
+        {
+            var oldest = _ownerOrder[0];
+            _ownerOrder.RemoveAt(0);
+            _ownerState.Remove(oldest);
+        }
+        _ownerOrder.Add(ownerId);
+        _ownerState[ownerId] = state;
+    }
+
+    private void ForgetOwner(string ownerId)
+    {
+        _ownerState.Remove(ownerId);
+        _ownerOrder.Remove(ownerId);
+    }
+
+    private void SaveInspected(string ownerId)
+    {
+        if (_ownerState.TryGetValue(ownerId, out var prev))
+            RememberOwner(ownerId, prev with { Inspected = _inspected });
+        else if (_inspected is not null)
+            RememberOwner(ownerId, new OwnerViewState(_inspected, 0f, 1f, false));
+    }
+
+    private void EnterOwner(string ownerId)
+    {
+        var hasSaved = _ownerState.TryGetValue(ownerId, out var saved);
+        _enteringForm = hasSaved && (saved.Inspected is not null || saved.HasScroll);
+        if (!_inspectedExplicit) _inspected = hasSaved ? saved.Inspected : null;
+        _inspectedExplicit = false;
+        if (hasSaved && saved.HasScroll)
+            _pendingScroll = new PendingScroll(ownerId, saved.ScrollUnits, saved.Grow, ScrollRestoreFrames, false);
+        else if (_sessionGeneration > 0 && _seenThisSession.Add(ownerId))
+            _pendingScroll = new PendingScroll(ownerId, 0f, 1f, 2, false);
+        else
+            _pendingScroll = null;
+    }
+
     public void Draw(UiDraw ui, ShellPageContext ctx)
     {
         _nowMs = ctx.NowMs;
+        CheckProfile();
         if (!UiWidgets.Available)
         {
             ShellLegacyPages.For(ShellSection.Settings).Draw(ui, ctx);  // an older kiln-ui.dll: today's page
             return;
         }
-        if (ctx.Entry == ShellEntry.Reselected && ctx.Route.Length > 0) ctx.PopToRoot();
+        var open = ctx.Nav.IsOpen;
+        if (open && ctx.Entry == ShellEntry.Reselected && ctx.Route.Length > 0) ctx.PopToRoot();
         if (ctx.Route != _route)
         {
             _editor.Flush(_target, ctx.NowMs);  // a gesture left behind applies before the page changes
-            // the owner left: its row's count and marker are read again now, not in its turn
-            if (OwnerOf(_route) is { } left) _known.Remove(left);
+            // the owner left: save its inspected field and refresh its directory row's count and marker now
+            if (OwnerOf(_route) is { } left)
+            {
+                SaveInspected(left);
+                _known.Remove(left);
+            }
             _owners = null;
             _form = null;
             _route = ctx.Route;
             _confirmReset = null;
             _lastFocus = _lastHover = null;
             _failed = null;  // another selection: a form that threw is read again
-            if (OwnerOf(_route) is null) _inspected = null;
+            _pendingScroll = null;
+            if (OwnerOf(_route) is { } next)
+            {
+                if (open) _wasHidden = false;
+                EnterOwner(next);
+            }
+            else
+            {
+                _inspected = null;
+                _inspectedExplicit = false;
+                _enteringForm = false;
+                if (open) _wasHidden = false;
+            }
+        }
+        else if (open && _wasHidden)
+        {
+            _wasHidden = false;
+            if (OwnerOf(ctx.Route) is { } reopened)
+            {
+                _lastFocus = _lastHover = null;
+                EnterOwner(reopened);
+            }
         }
         var t = UiGameLook.Tokens;
         if (OwnerOf(ctx.Route) is { } id && SourceOf(id) is { } src)
@@ -147,6 +309,13 @@ internal sealed partial class PageSettings : IKilnPage
         }
         else
         {
+            if (OwnerOf(ctx.Route) is { } gone)
+            {
+                ForgetOwner(gone);
+                _pendingScroll = null;
+                _inspected = null;
+                _inspectedExplicit = false;
+            }
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // the owner went away (its mod unloaded)
             DrawDirectory(ui, ctx, t);
         }
@@ -163,6 +332,13 @@ internal sealed partial class PageSettings : IKilnPage
     /// tick instead of after their burst delay: nothing waits for a visit that may never come.</summary>
     public void Hidden()
     {
+        if (OwnerOf(_route) is { } id) SaveInspected(id);
+        _wasHidden = true;
+        _pendingScroll = null;
+        _enteringForm = false;
+        _confirmReset = null;
+        _form = null;
+        _owners = null;
         Retry();  // the menu closed or the section changed: a form that threw is read again on the next visit
         _editor.Flush(_target, _nowMs);
         _inspector.Forget();  // its exact-value box applies on Enter only, as on focus loss: what was half typed there goes
@@ -193,6 +369,7 @@ internal sealed partial class PageSettings : IKilnPage
         var id = target[6..];
         if (SourceOf(id) is null)
         {
+            ForgetOwner(id);
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // an owner that is gone (or never was): the directory, not a stale form
             return false;
         }
@@ -201,9 +378,12 @@ internal sealed partial class PageSettings : IKilnPage
             Retry();  // its form shows (Settings again from the Mods page): one that threw is read again
             return true;
         }
-        if (ctx.Route.Length > 0) ctx.PopToRoot();
-        ctx.Focused(RowKey(id));  // Back from the form comes to this row
-        ctx.Push("owner:" + id);
+        using (ctx.Nav.BatchNavigation())
+        {
+            if (ctx.Route.Length > 0) ctx.PopToRoot();
+            ctx.Focused(RowKey(id));  // Back from the form comes to this row
+            ctx.Push("owner:" + id);
+        }
         return true;
     }
 
@@ -626,8 +806,27 @@ internal sealed partial class PageSettings : IKilnPage
         // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
         var wanted = ctx.Nav.FocusWanted;
-        float bandY0 = clipY0 - (clipY1 - clipY0), bandY1 = clipY1 + (clipY1 - clipY0);
+        if (wanted is { Length: > 6 } && wanted.StartsWith("field:", StringComparison.Ordinal))
+        {
+            var wantedField = wanted[6..];
+            if (owner.Fields.All(f => f.Key != wantedField))
+            {
+                ctx.WantsFocus(wanted);  // consume stale focus target for a field that no longer exists
+                wanted = null;
+                defaultFocus = true;
+            }
+        }
         var g = Grow(t);  // the player's text scale above 1: rows and captions grow with their text
+        var pending = _pendingScroll is { } ps && ps.OwnerId == owner.Id ? ps : (PendingScroll?)null;
+        float bandY0 = clipY0 - (clipY1 - clipY0), bandY1 = clipY1 + (clipY1 - clipY0);
+        if (pending is { } pScroll && clipY1 > clipY0)
+        {
+            var estPx = RestoreScrollPixels(pScroll.ScrollUnits, pScroll.Grow, s, g, float.MaxValue);
+            var delta = estPx - b.ScrollY;
+            bandY0 = Math.Min(bandY0, clipY0 + delta - (clipY1 - clipY0));
+            bandY1 = Math.Max(bandY1, clipY1 + delta + (clipY1 - clipY0));
+        }
+        var focusRequested = false;
         var y = b.ScreenY;
         foreach (var f in owner.Fields)
         {
@@ -644,7 +843,8 @@ internal sealed partial class PageSettings : IKilnPage
             var second = NoteOf(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, x0, x1, s) is { Beside: false };
             var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
             var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
-            var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || defaultFocus && f.Key == firstEditable ||
+            var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _inspected || f.Key == _lastFocus ||
+                       defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
                        w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
             if (!keep)
@@ -658,16 +858,27 @@ internal sealed partial class PageSettings : IKilnPage
                 ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
             }
             ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-            var (focused, hovered) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
+            var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
+            focusRequested |= rowFocusReq;
             if (focused) focusedNow = f.Key;
             if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
             y += rowH;
         }
-        // the inspector follows the last move: the focus moving to a field, or the pointer coming onto a row
-        if (focusedNow is not null && focusedNow != _lastFocus) _inspected = focusedNow;
-        else if (hoveredNow is not null && hoveredNow != _lastHover) _inspected = hoveredNow;
+        // the inspector follows the last move: the focus moving to a field, or the pointer coming onto a row; while reopening
+        // or settling a restored scroll, keep the remembered selection instead of letting a stationary pointer overwrite it
+        var restoring = _enteringForm || pending is not null;
+        if (!restoring)
+        {
+            if (focusedNow is not null && focusedNow != _lastFocus) _inspected = focusedNow;
+            else if (hoveredNow is not null && hoveredNow != _lastHover) _inspected = hoveredNow;
+        }
+        else if (focusedNow is not null && !_enteringForm && focusedNow != _lastFocus)
+        {
+            _inspected = focusedNow;
+        }
         _lastFocus = focusedNow;
         _lastHover = hoveredNow;
+        _enteringForm = false;
 
         // the mod's own pages, drawn by the mod (in the game look's colours, font and frame), flowing from here
         if (owner.HasPage && owner.ModId is { } pageMod)
@@ -687,6 +898,53 @@ internal sealed partial class PageSettings : IKilnPage
         }
         SettingsDraw.MoveTo(ui, x0, y);
         ui.Space(1, 16 * s);  // the region's content ends here
+
+        if (!ctx.Nav.IsOpen) return;
+        var scale = s > 0 ? s : 1f;
+        var viewH = b.WindowHeight > 0 ? b.WindowHeight : b.AvailHeight;
+        var layoutMax = viewH > 0 ? Math.Max(0f, y + 16 * s - (b.ScreenY - b.Y) - viewH) : 0f;
+        var maxScrollPx = viewH > 0 ? Math.Max(layoutMax, owner.HasPage ? b.ScrollMaxY : 0f) : Math.Max(0f, b.ScrollMaxY);
+        if (pending is { } restore)
+        {
+            var targetPx = RestoreScrollPixels(restore.ScrollUnits, restore.Grow, scale, g, maxScrollPx);
+            var needScroll = focusRequested || restore.ForceNextFrame || Math.Abs(b.ScrollY - targetPx) >= 0.5f;
+            if (needScroll) ScrollTo(ui, b, targetPx, viewH);
+            if (focusRequested)
+            {
+                // SetKeyboardFocusHere on an appearing window queues AlwaysCenterY scroll for the next frame; keep asserting
+                _pendingScroll = restore with { FramesLeft = Math.Max(restore.FramesLeft - 1, 2), ForceNextFrame = true };
+            }
+            else if (restore.ForceNextFrame)
+            {
+                _pendingScroll = restore with { FramesLeft = Math.Max(restore.FramesLeft - 1, 1), ForceNextFrame = false };
+            }
+            else if (!needScroll || restore.FramesLeft <= 1)
+            {
+                _pendingScroll = null;
+                RememberOwner(owner.Id, new OwnerViewState(_inspected, targetPx / scale, g, HasScroll: true));
+            }
+            else
+            {
+                _pendingScroll = restore with { FramesLeft = restore.FramesLeft - 1, ForceNextFrame = false };
+            }
+            return;
+        }
+        var clampedScroll = Math.Clamp(b.ScrollY, 0f, Math.Max(0f, maxScrollPx));
+        RememberOwner(owner.Id, new OwnerViewState(_inspected, clampedScroll / scale, g, HasScroll: true));
+    }
+
+    private static void ScrollTo(UiDraw ui, UiCursor b, float targetPx, float viewH)
+    {
+        if (targetPx <= 0.5f)
+        {
+            ui.SetCursor(b.X, 0f);
+            ui.Space(1, 1);
+            ui.ScrollHere(0f);
+            return;
+        }
+        ui.SetCursor(b.X, ScrollRailMath.AnchorY(targetPx, viewH));
+        ui.Space(1, 1);
+        ui.ScrollHere(0.5f);
     }
 
     /// <summary>A field's row height in UI units (pixels at 1 px per unit): one compact line (<see cref="FieldRow"/>), or
@@ -729,7 +987,7 @@ internal sealed partial class PageSettings : IKilnPage
     // smaller type its note: why it is locked, when a change applies, the chosen tile's name; the badge first on that line when
     // the row is too narrow for it beside the name), its picker on the right, a refusal under the row. Answers whether its
     // picker has the focus and whether the pointer is on it.
-    private (bool Focused, bool Hovered) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
+    private (bool Focused, bool Hovered, bool FocusRequested) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
         float x0, float y, float x1, float h, bool defaultFocus)
     {
         var s = ctx.Scale;
@@ -774,7 +1032,8 @@ internal sealed partial class PageSettings : IKilnPage
 
         var key = FieldKey(f.Key);
         var focusHere = false;
-        if (ctx.WantsFocus(key) || defaultFocus)
+        var focusRequested = ctx.WantsFocus(key) || defaultFocus;
+        if (focusRequested)
         {
             if (tiles is null || !f.Editable) ui.FocusKeyboardHere();
             else focusHere = true;  // the chosen tile takes it
@@ -783,7 +1042,7 @@ internal sealed partial class PageSettings : IKilnPage
         {
             var (focusedTile, hoveredTile) = Tiles(ui, ctx, t, owner, f, shown, layout, x1, MathF.Round(y + (h - layout.Height * s) / 2), focusHere);
             if (focusedTile) ctx.Focused(key);
-            return (focusedTile, hoveredTile);
+            return (focusedTile, hoveredTile, focusRequested);
         }
         var ch = ControlRow * s;
         float cx0 = x1 - cw, cy0 = MathF.Round(y + (h - ch) / 2), cx1 = x1, cy1 = cy0 + ch;
@@ -806,7 +1065,7 @@ internal sealed partial class PageSettings : IKilnPage
             SettingsDraw.DiamondOutline(ui, x1 - mark / 2, cy, mark, t[UiToken.Sub], ground, s, f.Key == _inspected ? t[UiToken.Selected] : null);
             ui.DrawRect(UiLayer.Window, tx, y + (h + th) / 2 + 2 * s, x1, y + (h + th) / 2 + 3 * s, t[UiToken.Muted]);
             if (it.Focused) ctx.Focused(key);
-            return (it.Focused, it.Hovered);
+            return (it.Focused, it.Hovered, focusRequested);
         }
         ui.PlaceNextWidget(cx0, cy0, cx1, cy1);
         UiWidgetState st;
@@ -852,7 +1111,7 @@ internal sealed partial class PageSettings : IKilnPage
         // (UiWidgets.HeldBack)
         if (st.Active && f.Kind is SettingControl.Text or SettingControl.Slider) ctx.HoldKeys();
         if (st.Focused) ctx.Focused(key);
-        return (st.Focused, st.Hovered);
+        return (st.Focused, st.Hovered, focusRequested);
     }
 
     // A choice as a row of swatches or item slots (lane C6; plate 16, style.css .swatches / .slots), right-aligned at x1 from

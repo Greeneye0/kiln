@@ -63,6 +63,12 @@ public sealed unsafe class MouseBackTests : IDisposable
     private static uint WidgetTextField(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) =>
         _widgetAnswer;
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WidgetHintBar(WidgetsNative.Hint* hints, uint count) => -1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint WidgetZero() => 0;
+
     public MouseBackTests()
     {
         FakeUiTable.Install();
@@ -74,10 +80,15 @@ public sealed unsafe class MouseBackTests : IDisposable
         ConfirmPanel.ResetForTests();
         KilnShell.ResetForTests();
         UiEngine.ResetCaptureForTests();
-        _widgets = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
-        _widgets->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+        _widgets = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table2));
+        _widgets->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table2), Version = 1 };
+        var widgetSlots = (nint*)((byte*)_widgets + sizeof(ServiceHeader));
+        for (var i = 0; i < (sizeof(WidgetsNative.Table2) - sizeof(ServiceHeader)) / sizeof(nint); i++)
+            widgetSlots[i] = (nint)(delegate* unmanaged[Cdecl]<nint>)&WidgetZero;
         _widgets->Dropdown = &WidgetDropdown;
         _widgets->TextField = &WidgetTextField;
+        _widgets->HintBar = &WidgetHintBar;
+        _widgets->GetInput = null;
         FakeUiTable.Other[WidgetsNative.Service] = (nint)_widgets;
         UiNative.ClaimBackOverride = &ClaimBackStub;
         _claimValue = 1;
@@ -157,13 +168,14 @@ public sealed unsafe class MouseBackTests : IDisposable
         });
 
     [Fact]
-    public void Mouse4_unwinds_confirm_modal_then_mod_settings_subscreen_to_list_then_closes_shell()
+    public void Mouse4_unwinds_confirm_modal_then_walks_back_to_history_root_and_stays_open()
     {
         FakeUiTable.MenuOpen = true;
         CallShell("OpenNow", 10.0, MenuHost.Standalone);
         typeof(KilnShell).GetField("_claimed", PrivateStatic)!.SetValue(null, true);
         KilnShell.Nav.Go(ShellSection.Mods);
         KilnShell.Nav.Push("owner:lantern-keeper");  // mod Settings / detail route under Mods
+        KilnShell.Nav.Focused("row:lantern-keeper");
         ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
         var answers = new List<bool>();
         var req = ConfirmPanel.Ask(new ConfirmQuestion("Reset mod?", "Reset?", "Keep", "Reset", ConfirmTone.Destructive), a => answers.Add(a));
@@ -191,7 +203,7 @@ public sealed unsafe class MouseBackTests : IDisposable
         Assert.True(KilnShell.Nav.IsOpen);
         Assert.Equal("owner:lantern-keeper", KilnShell.Nav.Route);
 
-        // 3. Second Mouse4 unwinds Mod Settings back to Mods list (route cleared)
+        // 3. Second Mouse4 walks history back to Mods list (route cleared)
         _ui.Frame.Number++;
         CallShell("Input", _ui, 40.0, false, false, false);
         Assert.True(KilnShell.Nav.IsOpen);
@@ -199,9 +211,21 @@ public sealed unsafe class MouseBackTests : IDisposable
         Assert.Equal("", KilnShell.Nav.Route);
         Assert.True(FakeUiTable.MenuOpen);
 
-        // 4. Third Mouse4 closes the shell and clears MenuOpen
+        // 4. Third Mouse4 at start of history does nothing and keeps the shell open (GitHub kiln#300)
+        KilnShell.Nav.Focused("mod:keep-focus");
         _ui.Frame.Number++;
         CallShell("Input", _ui, 50.0, false, false, false);
+        Assert.True(KilnShell.Nav.IsOpen);
+        Assert.True(FakeUiTable.MenuOpen);
+        Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+        Assert.Equal("", KilnShell.Nav.Route);
+        Assert.Equal("mod:keep-focus", KilnShell.Nav.Remembered(ShellSection.Mods, ""));
+
+        // 5. Esc still closes the shell from root
+        FakeUiTable.Pressed.Clear();
+        FakeUiTable.Pressed.Add(UiKey.Escape);
+        _ui.Frame.Number++;
+        CallShell("Input", _ui, 60.0, false, false, false);
         Assert.False(KilnShell.Nav.IsOpen);
         Assert.False(FakeUiTable.MenuOpen);
     }
@@ -244,18 +268,26 @@ public sealed unsafe class MouseBackTests : IDisposable
             stepClicked: false, mouseBack: _ui.MouseBackPressed());
         Assert.False(widgetPress.Back);
 
-        // Next frame without any active/cancelled widget: plain Mouse4 pops the route cleanly
+        // Next frame without any active/cancelled widget: plain Mouse4 walks back from owner:kiln -> Settings directory -> Mods root
         _ui.Frame.Number++;
         _widgetAnswer = 0;
         _ui.Dropdown("Mode", ref index, ["A", "B"]);
         CallShell("Input", _ui, 60.0, false, false, false);
         Assert.True(KilnShell.Nav.IsOpen);
+        Assert.Equal(ShellSection.Settings, KilnShell.Nav.Section);
         Assert.Equal("", KilnShell.Nav.Route);
 
-        // Next plain Mouse4 closes shell
         _ui.Frame.Number++;
         CallShell("Input", _ui, 70.0, false, false, false);
-        Assert.False(KilnShell.Nav.IsOpen);
+        Assert.True(KilnShell.Nav.IsOpen);
+        Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+        Assert.Equal("", KilnShell.Nav.Route);
+
+        // At history root, extra Mouse4 does nothing and leaves shell open
+        _ui.Frame.Number++;
+        CallShell("Input", _ui, 80.0, false, false, false);
+        Assert.True(KilnShell.Nav.IsOpen);
+        Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
     }
 
     [Fact]
@@ -520,12 +552,21 @@ public sealed unsafe class MouseBackTests : IDisposable
             Assert.Equal(UiLetterBoardResult.Cancelled, board.Draw(_ui, "Save"));
             Assert.False(board.IsOpen);
 
-            // Once text input is inactive (after board's HeldBack frame drains), plain Mouse4 closes the shell
+            // Once text input is inactive (after board's HeldBack frame drains), plain Mouse4 at history root leaves shell open
             _textActive = false;
             _ui.Frame.Number += 2;
             CallShell("Input", _ui, 30.0, false, false, false);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            // Esc still closes the shell
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiKey.Escape);
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 40.0, false, false, false);
             Assert.False(KilnShell.Nav.IsOpen);
             Assert.False(FakeUiTable.MenuOpen);
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseBack);
 
             // Crafting panel focus also stays put on Mouse4 while TextActive is true, then returns focus once inactive
             UiNative.ScreenTargetOverride = () => 12205;
@@ -555,6 +596,199 @@ public sealed unsafe class MouseBackTests : IDisposable
         {
             _textActive = false;
             _widgets->GetInput = null;
+        }
+    }
+
+    [Fact]
+    public void Mouse5_walks_forward_respects_modifiers_modals_holds_TextActive_and_rebinding()
+    {
+        _widgets->GetInput = &WidgetGetInput;
+        try
+        {
+            FakeUiTable.MenuOpen = true;
+            CallShell("OpenNow", 10.0, MenuHost.Standalone);
+            typeof(KilnShell).GetField("_claimed", PrivateStatic)!.SetValue(null, true);
+            KilnShell.Nav.Go(ShellSection.Settings);
+            KilnShell.Nav.Push("owner:kiln");
+            // Walk back twice with Mouse4: Settings/owner:kiln -> Settings/"" -> Mods/""
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseBack);
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 20.0, false, false, false);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 30.0, false, false, false);
+            Assert.Equal((ShellSection.Mods, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+            Assert.True(KilnShell.Nav.CanGoForward());
+
+            // 1. Modifier chords + Mouse5 do nothing
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseForward);
+            foreach (var mod in new[] { KeyMods.Shift, KeyMods.Ctrl, KeyMods.Alt })
+            {
+                FakeUiTable.Mods = mod;
+                _ui.Frame.Number++;
+                Assert.False(_ui.MouseForwardPressed());
+                CallShell("Input", _ui, 40.0, false, false, false);
+                Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+            }
+            FakeUiTable.Mods = KeyMods.None;
+
+            // 2. TextActive blocks Mouse5 Forward
+            _textActive = true;
+            _ui.Frame.Number++;
+            Assert.False(_ui.MouseForwardPressed());
+            CallShell("Input", _ui, 50.0, false, false, false);
+            Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+            _textActive = false;
+
+            // 3. Modal blocks Mouse5 Forward (Mouse4 dismisses modal, Mouse5 does nothing)
+            ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+            var answered = new List<bool>();
+            ConfirmPanel.Ask(new ConfirmQuestion("Confirm?", "Ask?", "Keep", "Reset", ConfirmTone.Destructive), a => answered.Add(a));
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 60.0, true, false, false);
+            Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+            Assert.NotNull(ConfirmPanel.Current);
+            Assert.Empty(answered);
+            ConfirmPanel.Choose(false);
+
+            // 4. pageHolds / pageHeld / UiWidgets.HeldBack block Mouse5 Forward
+            _ui.Frame.Number++;
+            Assert.Equal((false, false), ShellKeys.MouseHistory(_ui.FrameNumber, pageHolds: true, pageHeld: false, modal: false,
+                gameDialogWas: false, mouseBack: false, mouseForward: _ui.MouseForwardPressed()));
+            Assert.Equal((false, false), ShellKeys.MouseHistory(_ui.FrameNumber, pageHolds: false, pageHeld: true, modal: false,
+                gameDialogWas: false, mouseBack: false, mouseForward: _ui.MouseForwardPressed()));
+            _widgetAnswer = WidgetsNative.Active;
+            var idx = 0;
+            _ui.Dropdown("Mode", ref idx, ["A", "B"]);
+            _ui.Frame.Number++;
+            _widgetAnswer = WidgetsNative.Cancelled;
+            _ui.Dropdown("Mode", ref idx, ["A", "B"]);
+            Assert.Equal((false, false), ShellKeys.MouseHistory(_ui.FrameNumber, pageHolds: false, pageHeld: false, modal: false,
+                gameDialogWas: false, mouseBack: false, mouseForward: _ui.MouseForwardPressed()));
+            _widgetAnswer = 0;
+            _ui.Frame.Number += 2;
+
+            // 5. Plain Mouse5 walks forward one step per press: Mods -> Settings -> Settings/owner:kiln
+            CallShell("Input", _ui, 70.0, false, false, false);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 80.0, false, false, false);
+            Assert.Equal((ShellSection.Settings, "owner:kiln"), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+            Assert.False(KilnShell.Nav.CanGoForward());
+
+            // 6. Both Mouse4 and Mouse5 in the same frame perform at most one move (Back wins over Forward)
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseBack);
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 90.0, false, false, false);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // 7. Key rebind capture takes Mouse5 (VK_XBUTTON2 = 0x06) cleanly and holds shell keys against Forward
+            var binding = Register("test.mouse5.capture", "F4");
+            var page = new PageKeys();
+            page.RefreshForTests();
+            var action = page.Action(binding.Id)!;
+            page.StartCapture(action, KeyDevice.Keyboard);
+            Assert.True(SendKey(0x06));
+            SendKey(0x06, down: false);
+            Assert.Equal("Mouse5", binding.Key.ToString());
+            var keyCtx = new ShellPageContext(new ShellNav());
+            page.Tick(keyCtx);
+            Assert.True(keyCtx.HoldsKeys);
+            Assert.Equal((false, false), ShellKeys.MouseHistory(_ui.FrameNumber, keyCtx.HoldsKeys, pageHeld: false, modal: false,
+                gameDialogWas: false, mouseBack: false, mouseForward: _ui.MouseForwardPressed()));
+        }
+        finally
+        {
+            _textActive = false;
+            _widgets->GetInput = null;
+        }
+    }
+
+    [Fact]
+    public void Unclaimed_shell_path_handles_Mouse4_once_keeps_menu_open_and_preserves_Esc_reopen()
+    {
+        // Simulate an older 32.34-33.6 kiln-ui.dll where ClaimBackSlot is absent or lapsed, so native ui.cpp cleared MenuOpen
+        // on Mouse4 (and on Escape). Verify: exactly ONE history move per press even when ClaimBack flips true mid-frame,
+        // Mouse4 at root keeps the menu open, and Esc unwinds then closes with reopen target intact.
+        var prevBegin = FakeUiTable.Table->Base.Base.Base.Begin;
+        FakeUiTable.Table->Base.Base.Base.Begin = &BeginAlways;
+        try
+        {
+            FakeUiTable.MenuOpen = true;
+            CallShell("OpenNow", 10.0, MenuHost.Standalone);
+            KilnShell.Nav.Go(ShellSection.Settings);
+            KilnShell.Nav.Push("owner:kiln");
+            typeof(KilnShell).GetField("_claimed", PrivateStatic)!.SetValue(null, false);
+            typeof(KilnShell).GetField("_lastHost", PrivateStatic)!.SetValue(null, MenuHost.Standalone);
+
+            // Frame 1: native dropped MenuOpen on Mouse4 (host == MenuHost.None), while ClaimBack succeeds on this frame
+            // (transition false -> true: ClaimBack returns UiNative.Ok == 0). Body + Input also run and must NOT double-step.
+            FakeUiTable.MenuOpen = false;
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseBack);
+            _claimValue = UiNative.Ok;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            // Exactly ONE step back (owner:kiln -> Settings directory, NOT two steps back to Mods), menu kept open
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // Frame 2: walk back to Mods root via unclaimed drop (ClaimBack returns non-zero -> unclaimed)
+            typeof(KilnShell).GetField("_claimed", PrivateStatic)!.SetValue(null, false);
+            FakeUiTable.MenuOpen = false;
+            _claimValue = 1;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal((ShellSection.Mods, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // Frame 3: extra Mouse4 at root while unclaimed keeps shell open and re-arms MenuOpen
+            FakeUiTable.MenuOpen = false;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal((ShellSection.Mods, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // Frame 4: Mouse5 Forward still works even when ClaimBack fails (unclaimed, native keeps MenuOpen = true)
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseForward);
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.Standalone, default);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.Standalone, default);
+            Assert.Equal((ShellSection.Settings, "owner:kiln"), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // Frame 5 & 6: Esc unwinds Settings/owner:kiln -> directory -> closes on unclaimed path, and reopen restores owner:kiln
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiKey.Escape);
+            FakeUiTable.MenuOpen = false;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            FakeUiTable.MenuOpen = false;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            Assert.False(KilnShell.Nav.IsOpen);
+            Assert.False(FakeUiTable.MenuOpen);
+
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.MenuOpen = true;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.Standalone, default);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.Equal((ShellSection.Settings, "owner:kiln"), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+        }
+        finally
+        {
+            FakeUiTable.Table->Base.Base.Base.Begin = prevBegin;
         }
     }
 

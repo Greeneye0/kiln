@@ -34,12 +34,13 @@ static int g_fail = 0, g_checks = 0;
 // What one overlay frame's readers saw after NewFrame (kiln.ui's key_pressed slot as UiDraw.KeyPressed calls it).
 struct Seen {
     bool kept = false;       // keep_popup_press locked the press
-    bool esc = false, b = false, x1 = false;
-    bool esc_claim = false, b_claim = false, x1_claim = false;  // UiDraw.KeyPressed(..., claim: true)
+    bool esc = false, b = false, x1 = false, x2 = false;
+    bool esc_claim = false, b_claim = false, x1_claim = false, x2_claim = false;  // UiDraw.KeyPressed(..., claim: true)
     int open = 0;            // ImGui's open pop-ups after the frame
 };
 
 constexpr uint32_t kKeyMouseBack = 49u;
+constexpr uint32_t kKeyMouseForward = 54u;
 
 enum class Open { none, list, modal, combo, nested, modal_list };
 
@@ -57,10 +58,12 @@ static Seen frame(Open open = Open::none, bool child = false, bool claim = false
         s.esc_claim = kui_draw::t_key_pressed(KILN_UI_KEY_ESCAPE, KILN_UI_KEYQ_CLAIM);
         s.b_claim = kui_draw::t_key_pressed(KILN_UI_KEY_GAMEPAD_B, KILN_UI_KEYQ_CLAIM);
         s.x1_claim = kui_draw::t_key_pressed(kKeyMouseBack, KILN_UI_KEYQ_CLAIM);
+        s.x2_claim = kui_draw::t_key_pressed(kKeyMouseForward, KILN_UI_KEYQ_CLAIM);
     }
     s.esc = kui_draw::t_key_pressed(KILN_UI_KEY_ESCAPE, 0);
     s.b = kui_draw::t_key_pressed(KILN_UI_KEY_GAMEPAD_B, 0);
     s.x1 = kui_draw::t_key_pressed(kKeyMouseBack, 0);
+    s.x2 = kui_draw::t_key_pressed(kKeyMouseForward, 0);
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImVec2(600, 400));
     ImGui::Begin("Kiln###kiln.shell", nullptr, ImGuiWindowFlags_NoSavedSettings);
@@ -120,6 +123,18 @@ static Seen press_mouse_back(bool shift = false, Open open = Open::none, bool ch
     const Seen s = frame(open, child, claim);
     io.AddMouseButtonEvent(3, false);
     if (shift) io.AddKeyEvent(ImGuiMod_Shift, false);
+    frame(Open::none, child);
+    return s;
+}
+
+// One Mouse5 press (with optional modifier): down for a frame, then up for a frame.
+static Seen press_mouse_forward(ImGuiKey mod = ImGuiKey_None, Open open = Open::none, bool child = false, bool claim = false) {
+    ImGuiIO& io = ImGui::GetIO();
+    if (mod != ImGuiKey_None) io.AddKeyEvent(mod, true);
+    io.AddMouseButtonEvent(4, true);
+    const Seen s = frame(open, child, claim);
+    io.AddMouseButtonEvent(4, false);
+    if (mod != ImGuiKey_None) io.AddKeyEvent(mod, false);
     frame(Open::none, child);
     return s;
 }
@@ -374,6 +389,49 @@ int main() {
     io.AddMouseButtonEvent(3, false);
     frame(Open::none, false, false);
     CHECK(!s.kept && s.x1);
+
+    // Mouse5 (XBUTTON2) Forward: plain Mouse5 reaches readers when no popup is open; modifier chords are ignored.
+    s = press_mouse_forward(ImGuiKey_None, Open::none, false, true);
+    CHECK(!s.kept && s.x2 && s.x2_claim && !s.x1 && !s.esc && !s.b);
+    for (ImGuiKey mod : {ImGuiMod_Shift, ImGuiMod_Ctrl, ImGuiMod_Alt}) {
+        s = press_mouse_forward(mod, Open::none, false, true);
+        CHECK(!s.kept && !s.x2 && !s.x2_claim);
+    }
+
+    // While any popup or modal is open, Mouse5 does nothing and leaves the popup open; closing the popup unlocks Mouse5.
+    open_list();
+    s = press_mouse_forward(ImGuiKey_None, Open::none, false, true);
+    CHECK(!s.kept && s.open == 1 && !s.x2 && !s.x2_claim);
+    // On the frame Mouse4 closes the popup, keep_popup_press also locks Mouse5.
+    io.AddMouseButtonEvent(3, true);
+    io.AddMouseButtonEvent(4, true);
+    s = frame(Open::none, false, true);
+    io.AddMouseButtonEvent(3, false);
+    io.AddMouseButtonEvent(4, false);
+    frame();
+    CHECK(s.kept && s.open == 0 && !s.x1 && !s.x2 && !s.x2_claim);
+    s = press_mouse_forward(ImGuiKey_None, Open::none, false, true);
+    CHECK(!s.kept && s.x2 && s.x2_claim);
+
+    frame(Open::modal);
+    frame();
+    CHECK(kui::back::popups_open() == 1);
+    s = press_mouse_forward(ImGuiKey_None, Open::none, false, true);
+    CHECK(!s.kept && s.open == 1 && !s.x2 && !s.x2_claim);
+    ImGui::ClosePopupToLevel(0, true);
+    frame();
+
+    // Rapid Mouse5 double-click arriving in one frame batch: ImGui trickles both presses cleanly.
+    io.AddMouseButtonEvent(4, true);
+    io.AddMouseButtonEvent(4, false);
+    io.AddMouseButtonEvent(4, true);
+    io.AddMouseButtonEvent(4, false);
+    int seen_x2 = 0;
+    for (int i = 0; i < 6; ++i) {
+        s = frame();
+        if (s.x2) ++seen_x2;
+    }
+    CHECK(seen_x2 == 2);
 
     test_dpad_keys();
 

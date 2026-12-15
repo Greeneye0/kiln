@@ -26,6 +26,16 @@ Modders: how a mod shows here is in [modding/game-look-ui.md](modding/game-look-
   mod's settings back to the list), then the menu. With nothing open, the first press closes the menu, wherever the
   keyboard or controller focus is (since 0.2.0-dev.32.14; before, the first press only moved the focus to the section
   list on the left, and after using a controller it could take several presses or a mouse click).
+- **Reopening where you left off.** Reopening the menu with **Insert** (or the game's **Mods** entry) returns to the last
+  location you were viewing in this game session — including a mod's **Settings** page, its scroll position and its
+  selected setting — even after backing out with **Esc** or **B**. If you deliberately navigate somewhere else after
+  backing out, that new location is remembered instead; direct shortcuts still open their own target. If the mod or page
+  is gone, Kiln falls back to the nearest valid parent (such as the **Settings** list).
+- **Mouse 4 and Mouse 5 history.** **Mouse 4** (Back) and **Mouse 5** (Forward) step backward and forward through your
+  menu navigation history across sections, mod details and settings, kept across closes for the current game session and
+  isolated per profile. At the start of history **Mouse 4** does nothing and leaves the menu open (**Esc**, **B** or the
+  menu key still closes it). Fresh navigation after going back discards the forward branch. Both buttons stay with the
+  game while the menu is closed.
 
 The page has a header (Kiln and the world you are in), the sections on the left, the page in the middle, and a hint bar
 at the bottom showing the keys or controller buttons you can press now, for the device you used last (its **Back** can be

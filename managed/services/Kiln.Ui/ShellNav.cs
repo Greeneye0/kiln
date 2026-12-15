@@ -37,7 +37,53 @@ internal enum ShellBackStep
     Close = 4,
 }
 
-/// <summary>The shell's sections, routes, focus memory and back order.</summary>
+/// <summary>One visited place in the Kiln shell's session history (stable across frames and menu opens).</summary>
+internal sealed class ShellLocation : IEquatable<ShellLocation>
+{
+    public ShellSection Section { get; }
+    public IReadOnlyList<string> Stack { get; }
+    /// <summary>Optional stable page-level selection within the route (e.g. a selected mod on Mods, null elsewhere).</summary>
+    public string? Detail { get; }
+    /// <summary>For a mod's menu section (<see cref="ShellNav.IsMod"/>), the section's monotonic sequence so a reused
+    /// rail slot never resolves to another mod's section; 0 for Kiln's own sections.</summary>
+    public long ModSectionSeq { get; }
+
+    public string Route => Stack.Count > 0 ? Stack[^1] : "";
+
+    public ShellLocation(ShellSection section, IReadOnlyList<string>? stack = null, string? detail = null, long modSectionSeq = 0)
+    {
+        Section = section;
+        Stack = stack is { Count: > 0 } s ? [.. s] : [];
+        Detail = string.IsNullOrEmpty(detail) ? null : detail;
+        ModSectionSeq = ShellNav.IsMod(section) ? modSectionSeq : 0;
+    }
+
+    public bool Equals(ShellLocation? other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        if (Section != other.Section || ModSectionSeq != other.ModSectionSeq ||
+            !string.Equals(Detail, other.Detail, StringComparison.Ordinal) || Stack.Count != other.Stack.Count)
+            return false;
+        for (var i = 0; i < Stack.Count; i++)
+            if (!string.Equals(Stack[i], other.Stack[i], StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    public override bool Equals(object? obj) => obj is ShellLocation other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        var h = new HashCode();
+        h.Add(Section);
+        h.Add(ModSectionSeq);
+        h.Add(Detail, StringComparer.Ordinal);
+        foreach (var r in Stack) h.Add(r, StringComparer.Ordinal);
+        return h.ToHashCode();
+    }
+}
+
+/// <summary>The shell's sections, routes, focus memory, reopen state and session navigation history.</summary>
 internal sealed class ShellNav
 {
     /// <summary>The number of Kiln's own sections (<see cref="ShellSection"/>'s named values).</summary>
@@ -50,16 +96,32 @@ internal sealed class ShellNav
     /// <summary>Every section value the model knows: Kiln's own and the mods' slots.</summary>
     public const int Capacity = Count + ModSlots;
 
+    /// <summary>Maximum number of session navigation history entries kept (oldest trimmed once exceeded).</summary>
+    public const int HistoryLimit = 64;
+
     /// <summary>A mod's section (a slot of Ui.AddMenuSection), not one of Kiln's own.</summary>
     public static bool IsMod(ShellSection s) => (int)s is >= Count and < Capacity;
 
     /// <summary>Frames a remembered focus may wait for its control before the page's default focus is asked instead.</summary>
     internal const int FocusPatience = 3;
 
+    private readonly record struct PendingReopen(ShellLocation Location, int HistoryIndex);
+
     private readonly List<string>[] _stacks = new List<string>[Capacity];
     private readonly Dictionary<(ShellSection, string), string> _focus = [];
     // the mods' slots are listed only while a mod's section fills them; Commands and Hud only while KilnShell lists them (in a world)
     private uint _listed = ((1u << Count) - 1) & ~(1u << (int)ShellSection.Commands) & ~(1u << (int)ShellSection.Hud);
+    private readonly Dictionary<(ShellSection, string), string> _details = [];
+    private readonly long[] _modSeq = new long[ModSlots];
+    private long _syntheticSeq;
+    private readonly List<ShellLocation> _history = [];
+    private int _historyIndex = -1;
+    private PendingReopen? _pendingUnwind;
+    private PendingReopen? _reopenLocation;
+    private int _batchDepth;
+    private bool _batchTouched;
+    private ShellLocation? _batchBefore;
+    private string? _profile;
     // the rail's order: Kiln's own up to Conflicts, the mods' sections, then Tools
     private ShellSection[] _order = [ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Hud, ShellSection.Server,
         ShellSection.Commands, ShellSection.Conflicts, ShellSection.Tools];
@@ -87,6 +149,21 @@ internal sealed class ShellNav
     /// <summary>A section's route.</summary>
     public string RouteOf(ShellSection s) => _stacks[(int)s] is { Count: > 0 } st ? st[^1] : "";
 
+    /// <summary>Optional detail selection remembered for the current section and route, or null.</summary>
+    public string? Detail => _details.TryGetValue((Section, Route), out var d) ? d : null;
+
+    /// <summary>Snapshot of the current section, route stack, detail selection and mod-section sequence.</summary>
+    public ShellLocation CurrentLocation => new(Section, _stacks[(int)Section], Detail, ModSeqOf(Section));
+
+    /// <summary>Number of entries currently held in session navigation history.</summary>
+    public int HistoryCount => _history.Count;
+
+    /// <summary>Index of the active entry in session navigation history, or -1 when empty.</summary>
+    public int HistoryIndex => _historyIndex;
+
+    /// <summary>Read-only view of session navigation history (tests).</summary>
+    internal IReadOnlyList<ShellLocation> History => _history;
+
     /// <summary>The focus the page is asked for: null nothing, "" its default control, else a control's key.</summary>
     public string? FocusWanted => _focusWant;
 
@@ -97,11 +174,13 @@ internal sealed class ShellNav
     /// <summary>The rail's order, listed or not: Mods, Settings, Keys, Hud, Server, Commands, Conflicts, the mods' sections, Tools.</summary>
     public IReadOnlyList<ShellSection> Order => _order;
 
+    private long ModSeqOf(ShellSection s) => IsMod(s) ? _modSeq[(int)s - Count] : 0;
+
     /// <summary>The mods' sections on the rail, in their order (<paramref name="inOrder"/>: mod slots only), after Conflicts and
     /// before Tools. A slot in <paramref name="reset"/> holds another section than before (or none): its routes and focus memory
-    /// go. When the section shown is no longer on the rail, or another section took its slot, Mods shows (as
-    /// <see cref="SetListed"/>).</summary>
-    public void SetModSections(IReadOnlyList<ShellSection> inOrder, IReadOnlyCollection<ShellSection> reset)
+    /// go, and history entries from the previous section sequence become invalid. When the section shown is no longer on the
+    /// rail, or another section took its slot, Mods shows (as <see cref="SetListed"/>).</summary>
+    public void SetModSections(IReadOnlyList<ShellSection> inOrder, IReadOnlyCollection<ShellSection> reset, IReadOnlyList<long>? seqs = null)
     {
         var mask = (1u << Count) - 1;
         var order = new List<ShellSection>(Count + inOrder.Count)
@@ -116,11 +195,25 @@ internal sealed class ShellNav
         order.Add(ShellSection.Tools);
         _order = [.. order];
         _listed = (_listed & ((1u << Count) - 1)) | (mask & ~((1u << Count) - 1));
+        if (seqs is { Count: ModSlots })
+        {
+            for (var i = 0; i < ModSlots; i++) _modSeq[i] = seqs[i];
+        }
+        else
+        {
+            for (var i = 0; i < ModSlots; i++)
+            {
+                var slot = (ShellSection)(Count + i);
+                if (!IsListed(slot)) _modSeq[i] = 0;
+                else if (reset.Contains(slot) || _modSeq[i] == 0) _modSeq[i] = ++_syntheticSeq;
+            }
+        }
         foreach (var s in reset)
         {
             if (!IsMod(s)) continue;
             _stacks[(int)s].Clear();
             foreach (var k in _focus.Keys.Where(k => k.Item1 == s).ToList()) _focus.Remove(k);
+            foreach (var k in _details.Keys.Where(k => k.Item1 == s).ToList()) _details.Remove(k);
         }
         if (IsMod(Section) && (!IsListed(Section) || reset.Contains(Section)))
             Show(ShellSection.Mods, IsOpen ? ShellEntry.Switched : ShellEntry.None);
@@ -150,27 +243,220 @@ internal sealed class ShellNav
         return _order[at];
     }
 
-    /// <summary>Opens the shell, on <paramref name="section"/> when given (else where it was), and asks for the remembered
-    /// focus there.</summary>
-    public void Open(ShellSection? section = null)
+    /// <summary>Isolates navigation session state across profiles: when <paramref name="profile"/> differs from the previously
+    /// seen profile key, clears session routes, focus, reopen state and history.</summary>
+    public bool CheckProfile(string? profile)
+    {
+        if (profile is null) return false;
+        if (_profile is null)
+        {
+            _profile = profile;
+            return false;
+        }
+        if (string.Equals(_profile, profile, StringComparison.Ordinal)) return false;
+        _profile = profile;
+        ResetSession();
+        return true;
+    }
+
+    /// <summary>Clears all session navigation state (history, reopen target, routes, details and focus memory) while keeping
+    /// the current rail listing intact (profile switch or session restart).</summary>
+    public void ResetSession()
+    {
+        foreach (var st in _stacks) st.Clear();
+        _focus.Clear();
+        _details.Clear();
+        _history.Clear();
+        _historyIndex = -1;
+        _pendingUnwind = null;
+        _reopenLocation = null;
+        _focusWant = null;
+        _focusAge = 0;
+        _entry = ShellEntry.None;
+        _batchDepth = 0;
+        _batchTouched = false;
+        _batchBefore = null;
+        Section = ShellSection.Mods;
+    }
+
+    /// <summary>Groups multi-step programmatic navigation (e.g. Go + PopToRoot + Push) into one atomic history visit.</summary>
+    internal readonly struct NavigationBatch : IDisposable
+    {
+        private readonly ShellNav? _nav;
+        internal NavigationBatch(ShellNav nav) => _nav = nav;
+        public void Dispose() => _nav?.EndBatch();
+    }
+
+    /// <summary>Starts a navigation batch: intermediate route/section changes are applied immediately without adding
+    /// intermediate history entries; disposing records one visit for the final location if it changed.</summary>
+    public NavigationBatch BatchNavigation()
+    {
+        if (_batchDepth == 0)
+        {
+            _batchTouched = false;
+            _batchBefore = CurrentLocation;
+        }
+        _batchDepth++;
+        return new NavigationBatch(this);
+    }
+
+    private void EndBatch()
+    {
+        if (_batchDepth <= 0) return;
+        _batchDepth--;
+        if (_batchDepth != 0) return;
+        var touched = _batchTouched;
+        var before = _batchBefore;
+        _batchTouched = false;
+        _batchBefore = null;
+        if (!IsOpen) return;
+        var after = CurrentLocation;
+        if (touched && (before is null || !after.Equals(before)))
+        {
+            if (_pendingUnwind is not null)
+            {
+                if (before is not null) CommitLocationIfDiverged(before);
+                _pendingUnwind = null;
+            }
+            _reopenLocation = null;
+            RecordVisit(after);
+        }
+        else if (_history.Count == 0)
+        {
+            RecordVisit(after);
+        }
+    }
+
+    /// <summary>Seeds history with the current location if empty (e.g. after an explicit open whose target did not resolve).</summary>
+    internal void EnsureHistorySeeded()
+    {
+        if (IsOpen && _history.Count == 0) RecordVisit(CurrentLocation);
+    }
+
+    /// <summary>True when <paramref name="loc"/> is currently reachable in this shell: its section is listed, a mod section
+    /// still holds the same instance sequence, and any caller validator agrees.</summary>
+    public bool IsValidLocation(ShellLocation loc, Func<ShellLocation, bool>? isValid = null)
+    {
+        if (!IsListed(loc.Section)) return false;
+        if (IsMod(loc.Section) && ModSeqOf(loc.Section) != loc.ModSectionSeq) return false;
+        return isValid is null || isValid(loc);
+    }
+
+    /// <summary>Nearest valid ancestor of <paramref name="loc"/>: <paramref name="loc"/> itself if valid; else drops its
+    /// detail; else walks up its route stack to the section's root; else falls back to Mods root.</summary>
+    public ShellLocation ResolveValidOrParent(ShellLocation loc, Func<ShellLocation, bool>? isValid = null)
+    {
+        if (IsValidLocation(loc, isValid)) return loc;
+        if (loc.Detail is not null)
+        {
+            var withoutDetail = new ShellLocation(loc.Section, loc.Stack, null, loc.ModSectionSeq);
+            if (IsValidLocation(withoutDetail, isValid)) return withoutDetail;
+        }
+        if (IsListed(loc.Section) && (!IsMod(loc.Section) || ModSeqOf(loc.Section) == loc.ModSectionSeq))
+        {
+            for (var len = loc.Stack.Count - 1; len >= 0; len--)
+            {
+                var parent = new ShellLocation(loc.Section, len == 0 ? [] : loc.Stack.Take(len).ToArray(), null, loc.ModSectionSeq);
+                if (IsValidLocation(parent, isValid)) return parent;
+            }
+        }
+        return new ShellLocation(ShellSection.Mods);
+    }
+
+    /// <summary>Opens the shell, on <paramref name="section"/> when given (explicit shortcut wins), else restoring the last
+    /// meaningful location (including a form unwound by Esc / B on the way out, falling back to the nearest valid parent if
+    /// its mod/owner unloaded). Reopening without an explicit destination never adds duplicate history or invalidates Forward.</summary>
+    public void Open(ShellSection? section = null, Func<ShellLocation, bool>? isValid = null, bool recordHistory = true)
     {
         IsOpen = true;
-        if (section is { } s && IsListed(s)) Section = s;
+        if (section is { } s)
+        {
+            _pendingUnwind = null;
+            _reopenLocation = null;
+            if (IsListed(s)) Section = s;
+            else if (!IsListed(Section)) Section = ShellSection.Mods;
+            var cur = CurrentLocation;
+            var valid = ResolveValidOrParent(cur, isValid);
+            if (!valid.Equals(cur)) ApplyRawLocation(valid);
+            _entry = ShellEntry.Opened;
+            AskFocus();
+            if (_batchDepth == 0 && recordHistory) RecordVisit(CurrentLocation);
+            return;
+        }
+
+        _pendingUnwind = null;
+        if (_reopenLocation is { } reopen)
+        {
+            _reopenLocation = null;
+            var target = ResolveValidOrParent(reopen.Location, isValid);
+            ApplyRawLocation(target);
+            if (target.Equals(reopen.Location) &&
+                reopen.HistoryIndex >= 0 && reopen.HistoryIndex < _history.Count &&
+                _history[reopen.HistoryIndex].Equals(target))
+            {
+                _historyIndex = reopen.HistoryIndex;
+            }
+            else if (_historyIndex >= 0 && _historyIndex < _history.Count && _history[_historyIndex].Equals(target))
+            {
+                // Already pointing at the fallback parent in history: keep index and preserve Forward.
+            }
+            else if (reopen.HistoryIndex > 0 && reopen.HistoryIndex <= _history.Count && _history[reopen.HistoryIndex - 1].Equals(target))
+            {
+                _historyIndex = reopen.HistoryIndex - 1;
+            }
+            else if (reopen.HistoryIndex >= 0 && reopen.HistoryIndex < _history.Count)
+            {
+                _history[reopen.HistoryIndex] = target;
+                _historyIndex = reopen.HistoryIndex;
+            }
+            else if (_history.Count == 0 && recordHistory)
+            {
+                RecordVisit(target);
+            }
+        }
+        else
+        {
+            var cur = CurrentLocation;
+            var target = ResolveValidOrParent(cur, isValid);
+            if (!target.Equals(cur))
+            {
+                ApplyRawLocation(target);
+                if (_historyIndex > 0 && _history[_historyIndex - 1].Equals(target)) _historyIndex--;
+                else if (_historyIndex >= 0 && _historyIndex < _history.Count) _history[_historyIndex] = target;
+            }
+            if (_history.Count == 0 && recordHistory) RecordVisit(CurrentLocation);
+        }
         _entry = ShellEntry.Opened;
         AskFocus();
     }
 
-    /// <summary>Tests: every section back at its root, no focus remembered.</summary>
+    /// <summary>Tests: every section back at its root, no focus, reopen state or history remembered.</summary>
     internal void ForgetRoutesForTests()
     {
-        foreach (var st in _stacks) st.Clear();
-        _focus.Clear();
-        _focusWant = null;
+        _profile = null;
+        ResetSession();
     }
 
-    /// <summary>Closes the shell. Sections, routes and the focus memory stay for the next open.</summary>
-    public void Close()
+    /// <summary>Closes the shell. Sections, routes, focus memory and session history stay for the next open.
+    /// <paramref name="fromBack"/> distinguishes closing by unwinding Esc / B from closing directly (menu key, code): when
+    /// closing by unwinding, the deepest unwound location is remembered for the next reopen.</summary>
+    public void Close(bool fromBack = false)
     {
+        if (fromBack)
+        {
+            if (_pendingUnwind is { } unwound) _reopenLocation = unwound;
+            _pendingUnwind = null;
+        }
+        else
+        {
+            if (_pendingUnwind is not null)
+            {
+                var cur = CurrentLocation;
+                _pendingUnwind = null;
+                CommitLocationIfDiverged(cur);
+            }
+            _reopenLocation = null;
+        }
         IsOpen = false;
         _focusWant = null;
     }
@@ -194,7 +480,10 @@ internal sealed class ShellNav
             _entry = ShellEntry.Reselected;
             return false;
         }
+        var before = CurrentLocation;
         Show(section, how);
+        if (_batchDepth > 0) _batchTouched = true;
+        else if (IsOpen) OnDeliberateNavigation(before);
         return true;
     }
 
@@ -209,9 +498,12 @@ internal sealed class ShellNav
     public void Push(string route)
     {
         ArgumentNullException.ThrowIfNull(route);
+        var before = CurrentLocation;
         _stacks[(int)Section].Add(route);
         _entry = ShellEntry.Pushed;
         AskFocus();
+        if (_batchDepth > 0) _batchTouched = true;
+        else if (IsOpen) OnDeliberateNavigation(before);
     }
 
     /// <summary>One level up: false at the root. The parent's remembered focus (the row that opened the child) is asked for.</summary>
@@ -219,9 +511,12 @@ internal sealed class ShellNav
     {
         var st = _stacks[(int)Section];
         if (st.Count == 0) return false;
+        var before = CurrentLocation;
         st.RemoveAt(st.Count - 1);
         _entry = ShellEntry.Returned;
         AskFocus();
+        if (_batchDepth > 0) _batchTouched = true;
+        else if (IsOpen) OnDeliberateNavigation(before);
         return true;
     }
 
@@ -230,9 +525,177 @@ internal sealed class ShellNav
     {
         var st = _stacks[(int)Section];
         if (st.Count == 0) return;
+        var before = CurrentLocation;
         st.Clear();
         _entry = ShellEntry.Returned;
         AskFocus();
+        if (_batchDepth > 0) _batchTouched = true;
+        else if (IsOpen) OnDeliberateNavigation(before);
+    }
+
+    /// <summary>Passively stamps the initial detail key onto the current route and history entry when none was recorded yet
+    /// (never adds a history entry or invalidates Forward).</summary>
+    public void SyncDetail(string? detail)
+    {
+        var d = string.IsNullOrEmpty(detail) ? null : detail;
+        if (d is null) return;
+        _details[(Section, Route)] = d;
+        if (_historyIndex >= 0 && _historyIndex < _history.Count)
+        {
+            var h = _history[_historyIndex];
+            if (h.Section == Section && h.Detail is null && SameStack(h.Stack, _stacks[(int)Section]) && h.ModSectionSeq == ModSeqOf(Section))
+                _history[_historyIndex] = new ShellLocation(h.Section, h.Stack, d, h.ModSectionSeq);
+        }
+    }
+
+    /// <summary>Updates the current route and active history entry's detail key in place before leaving the section (e.g.
+    /// arrow-selecting a mod in Mods and opening its Settings), so Back returns to that detail.</summary>
+    public void AnchorDetail(string? detail)
+    {
+        var d = string.IsNullOrEmpty(detail) ? null : detail;
+        if (d is null) _details.Remove((Section, Route));
+        else _details[(Section, Route)] = d;
+        if (_historyIndex >= 0 && _historyIndex < _history.Count)
+        {
+            var h = _history[_historyIndex];
+            if (h.Section == Section && SameStack(h.Stack, _stacks[(int)Section]) && h.ModSectionSeq == ModSeqOf(Section))
+                _history[_historyIndex] = new ShellLocation(h.Section, h.Stack, d, h.ModSectionSeq);
+        }
+    }
+
+    /// <summary>Records an explicit page-level detail visit (e.g. clicking a mod row in Mods). Duplicate visits are ignored.</summary>
+    public void VisitDetail(string? detail)
+    {
+        var before = CurrentLocation;
+        var d = string.IsNullOrEmpty(detail) ? null : detail;
+        if (d is null) _details.Remove((Section, Route));
+        else _details[(Section, Route)] = d;
+        if (_batchDepth > 0)
+        {
+            _batchTouched = true;
+            return;
+        }
+        if (!IsOpen) return;
+        var after = CurrentLocation;
+        if (after.Equals(before)) return;
+        if (_historyIndex >= 0 && _historyIndex < _history.Count && _history[_historyIndex].Equals(after)) return;
+        OnDeliberateNavigation(before);
+    }
+
+    /// <summary>Whether session history has a reachable entry backward (Mouse4).</summary>
+    public bool CanGoBack(Func<ShellLocation, bool>? isValid = null) => FindHistoryStep(-1, isValid).Found;
+
+    /// <summary>Whether session history has a reachable entry forward (Mouse5).</summary>
+    public bool CanGoForward(Func<ShellLocation, bool>? isValid = null) => FindHistoryStep(+1, isValid).Found;
+
+    /// <summary>Walks one step backward in session history (Mouse4). Returns false and changes nothing at the start of history.</summary>
+    public bool HistoryBack(Func<ShellLocation, bool>? isValid = null) => StepHistory(-1, isValid);
+
+    /// <summary>Walks one step forward in session history (Mouse5). Returns false and changes nothing at the end of history.</summary>
+    public bool HistoryForward(Func<ShellLocation, bool>? isValid = null) => StepHistory(+1, isValid);
+
+    private readonly record struct HistoryStep(bool Found, int Index, ShellLocation? Target, bool ReplaceEntry);
+
+    private HistoryStep FindHistoryStep(int delta, Func<ShellLocation, bool>? isValid)
+    {
+        if (!IsOpen || _history.Count == 0 || delta == 0) return default;
+        var current = CurrentLocation;
+        if (delta > 0 && _pendingUnwind is { } unwound &&
+            unwound.HistoryIndex >= 0 && unwound.HistoryIndex < _history.Count &&
+            _historyIndex == unwound.HistoryIndex && !current.Equals(_history[_historyIndex]))
+        {
+            var origin = _history[_historyIndex];
+            if (IsValidLocation(origin, isValid) && !origin.Equals(current))
+                return new HistoryStep(true, _historyIndex, origin, false);
+        }
+        HistoryStep fallback = default;
+        for (var i = _historyIndex + delta; i >= 0 && i < _history.Count; i += delta)
+        {
+            var candidate = _history[i];
+            if (IsValidLocation(candidate, isValid))
+            {
+                if (candidate.Equals(current)) continue;
+                return new HistoryStep(true, i, candidate, false);
+            }
+            if (!fallback.Found)
+            {
+                var parent = ResolveValidOrParent(candidate, isValid);
+                if (!parent.Equals(current)) fallback = new HistoryStep(true, i, parent, true);
+            }
+        }
+        return fallback;
+    }
+
+    private bool StepHistory(int delta, Func<ShellLocation, bool>? isValid)
+    {
+        var step = FindHistoryStep(delta, isValid);
+        if (!step.Found || step.Target is not { } target) return false;
+        var prevSection = Section;
+        var prevDepth = Depth;
+        if (step.ReplaceEntry) _history[step.Index] = target;
+        _pendingUnwind = null;
+        _reopenLocation = null;
+        ApplyRawLocation(target);
+        _historyIndex = step.Index;
+        _entry = target.Section != prevSection ? ShellEntry.Switched
+            : Depth < prevDepth ? ShellEntry.Returned
+            : Depth > prevDepth ? ShellEntry.Pushed
+            : ShellEntry.Switched;
+        AskFocus();
+        return true;
+    }
+
+    private void OnDeliberateNavigation(ShellLocation before)
+    {
+        var after = CurrentLocation;
+        if (_pendingUnwind is not null)
+        {
+            CommitLocationIfDiverged(before);
+            _pendingUnwind = null;
+        }
+        _reopenLocation = null;
+        RecordVisit(after);
+    }
+
+    private void CommitLocationIfDiverged(ShellLocation loc)
+    {
+        if (_history.Count == 0 || _historyIndex < 0 || !_history[_historyIndex].Equals(loc))
+            RecordVisit(loc);
+    }
+
+    private void RecordVisit(ShellLocation loc)
+    {
+        if (_historyIndex >= 0 && _historyIndex < _history.Count && _history[_historyIndex].Equals(loc))
+            return;  // ignore duplicate visit
+        if (_historyIndex + 1 < _history.Count)
+            _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
+        _history.Add(loc);
+        if (_history.Count > HistoryLimit)
+        {
+            _history.RemoveAt(0);
+            if (_pendingUnwind is { } u) _pendingUnwind = u.HistoryIndex > 0 ? u with { HistoryIndex = u.HistoryIndex - 1 } : null;
+            if (_reopenLocation is { } r) _reopenLocation = r.HistoryIndex > 0 ? r with { HistoryIndex = r.HistoryIndex - 1 } : null;
+        }
+        _historyIndex = _history.Count - 1;
+    }
+
+    private void ApplyRawLocation(ShellLocation loc)
+    {
+        Section = loc.Section;
+        var st = _stacks[(int)loc.Section];
+        st.Clear();
+        foreach (var r in loc.Stack) st.Add(r);
+        var route = loc.Route;
+        if (loc.Detail is { Length: > 0 } d) _details[(loc.Section, route)] = d;
+        else _details.Remove((loc.Section, route));
+    }
+
+    private static bool SameStack(IReadOnlyList<string> a, List<string> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+            if (!string.Equals(a[i], b[i], StringComparison.Ordinal)) return false;
+        return true;
     }
 
     /// <summary>The page reports that <paramref name="key"/> has the focus: remembered for this section and route.</summary>
@@ -285,13 +748,25 @@ internal sealed class ShellNav
     /// (<paramref name="modalTookIt"/>), the page's own open layer (<paramref name="pageTookIt"/>), the route, then close.
     /// Where the focus is never counts (GitHub kiln#182): with nothing open the first press closes, from the page, the rail
     /// or anywhere else, for the mouse, the keyboard and the controller alike. On <see cref="ShellBackStep.Close"/> the
-    /// caller closes the shell (motion, sound, <see cref="Close"/>).</summary>
+    /// caller closes the shell (motion, sound, <see cref="Close"/> with <c>fromBack: true</c>).</summary>
     public ShellBackStep Back(bool modalTookIt, bool pageTookIt)
     {
         if (!IsOpen) return ShellBackStep.None;
         if (modalTookIt) return ShellBackStep.Modal;
         if (pageTookIt) return ShellBackStep.Page;
-        if (Pop()) return ShellBackStep.Popped;
+        var st = _stacks[(int)Section];
+        if (st.Count > 0)
+        {
+            var before = CurrentLocation;
+            var beforeIndex = _historyIndex;
+            st.RemoveAt(st.Count - 1);
+            _entry = ShellEntry.Returned;
+            AskFocus();
+            _pendingUnwind ??= new PendingReopen(before, beforeIndex);
+            if (_historyIndex > 0 && _history[_historyIndex - 1].Equals(CurrentLocation))
+                _historyIndex--;
+            return ShellBackStep.Popped;
+        }
         return ShellBackStep.Close;
     }
 
