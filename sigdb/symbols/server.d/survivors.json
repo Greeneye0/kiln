@@ -1,12 +1,40 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln.survivors (dev.31 package 18): the bed relation's layout. npc_common.bed is captured from the game's own assign program (NpcCommon.bedId); the plain values are the reflected layout of game data 1287369 (dossier chapter 18 section 2) and are checked against the live component sizes at run time. AssignNpcProgram is an anchor for the capture only, never called.",
+  "comment": "kiln.survivors. npc_common.bed comes from the game's assign program. The reflected layout of game data 1287369 (dossier chapter 18 section 2) is checked against live component sizes. AssignNpcProgram also anchors the staff bed decision and is never called directly.",
   "symbols": {
     "survivors/AssignNpcProgram": {
       "find": [
         {
           "pattern": "40 55 41 55 48 8D 6C 24 98 48 81 EC 68 01 00 00 41 B8 40 00 00 00 48 8D 54 24 30 4C 8B E9 E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "survivors/StaffBed": {
+      "comment": "AssignNpc event, after NpcFromTool. R13 is the program context, EDI the bed and EAX the roster id. Zero takes the existing no-NPC path before either tracked write.",
+      "find": [
+        {
+          "scope": { "symbol": "survivors/AssignNpcProgram", "size": 640 },
+          "pattern": "81 39 C1 7E 40 C8 0F 85 ?? ?? ?? ?? 48 8B 54 24 38 48 8B 7C 24 40 48 8B 4C 24 50 8B 52 38 8B BF 5C 08 00 00 E8 ?? ?? ?? ?? 89 85 88 00 00 00 85 C0 0F 84 ?? ?? ?? ?? 48 8B 4C 24 58",
+          "offset": 41
+        }
+      ]
+    },
+    "@survivors/Staff.template": {
+      "comment": "The template GUID hashed for NpcFind just before the Reset/Create split.",
+      "find": [
+        {
+          "scope": { "symbol": "spawn/ActorSpawnEntity", "size": 12288 },
+          "pattern": "49 8D 4E {survivors/staff.guid:d8} E8 ?? ?? ?? ?? 89 45 98 8B D0 48 8B 8E ?? ?? ?? ?? E8 {quests/NpcFind:rel32} 48 85 C0 0F 84"
+        }
+      ]
+    },
+    "@survivors/Staff.position": {
+      "comment": "The first 24 bytes of the WorldTransform copied into NpcCommandEvent on a move.",
+      "find": [
+        {
+          "scope": { "symbol": "spawn/ActorSpawnEntity", "size": 12288 },
+          "pattern": "BA E5 1B 00 4B 41 B8 48 00 00 00 48 8B C8 E8 ?? ?? ?? ?? 48 85 C0 74 30 C6 40 08 00 8B 4D 98 89 48 0C 41 0F 10 46 {survivors/staff.position:d8} 0F 11 40 10 41 0F 10 4E 28 0F 11 48 20"
         }
       ]
     },
@@ -23,6 +51,8 @@
     }
   },
   "constants": {
+    "survivors/staff.guid": { "min_votes": 1 },
+    "survivors/staff.position": { "min_votes": 1 },
     "survivors/npc_common.bed": {
       "min_votes": 2
     },
@@ -60,6 +90,18 @@
     }
   },
   "features": {
+    "survivors.staff": {
+      "symbols": [
+        "survivors/AssignNpcProgram", "survivors/StaffBed", "spawn/ActorSpawnEntity",
+        "@survivors/Staff.template", "@survivors/Staff.position", "quests/NpcFind",
+        "items/JobStorage", "world/CurrentEntityId"
+      ],
+      "constants": [
+        "survivors/staff.guid", "survivors/staff.position", "spawn/actor_params.used_item",
+        "world.storage", "storage.kind"
+      ],
+      "comment": "Before the server applies a player's Summoning Staff placement, move or bed assignment."
+    },
     "survivors.assignment.layout": {
       "symbols": [
         "survivors/AssignNpcProgram"

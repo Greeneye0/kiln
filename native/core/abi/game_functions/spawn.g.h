@@ -439,7 +439,7 @@ inline constexpr uint32_t kStableId = 0x003600eau;
 inline constexpr const char* kSymbol = "spawn/ActorSpawnEntity";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
-inline constexpr uint32_t kModes = KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL;
 inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
 
 inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
@@ -469,6 +469,9 @@ struct BeforeEvent {
     const void* params;
     uintptr_t caller() const noexcept { return call_->caller; }
     bool cancelled() const noexcept { return (call_->flags & KILN_GF_CALL_CANCELLED) != 0; }
+    void cancel() noexcept { call_->flags |= KILN_GF_CALL_CANCELLED; }
+    void set_result(uint8_t value) noexcept { detail::write_ret(call_->frame, value); }
+    void cancel(uint8_t value) noexcept { set_result(value); cancel(); }
     explicit BeforeEvent(KilnGameFuncCall* kiln_call_) noexcept
         : actorIter(detail::read_arg<void*, 0>(kiln_call_->frame)), params(detail::read_arg<const void*, 1>(kiln_call_->frame)), call_(kiln_call_), orig_actorIter_(actorIter), orig_params_(params) {}
     void flush_() const noexcept {

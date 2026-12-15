@@ -171,6 +171,19 @@ typedef struct KilnSurvivorsStatus {
     char detail[160];       /* why something is off; NUL-terminated */
 } KilnSurvivorsStatus;      /* 200 bytes */
 
+/* A copied server-authority decision. bed == 0 means place/move at position (metres).
+ * A bed selection has no placement position. Return 1 to refuse before either change.
+ * accepted == 1 is an observation after a placement builder returned success. The server may
+ * still reject the queued entity later. Bed changes use the normal assignment event ring. */
+typedef struct KilnSurvivorStaff {
+    uint32_t size;
+    KilnEntity player;
+    uint32_t npc_id;
+    KilnEntity bed;
+    KilnVec3 position;
+} KilnSurvivorStaff;
+typedef uint8_t(KILN_CALL* KilnSurvivorStaffFn)(const KilnSurvivorStaff*, uint8_t accepted);
+
 typedef struct KilnSurvivorsApi {
     KilnServiceHeader header; /* { sizeof(KilnSurvivorsApi), KILN_SURVIVORS_VERSION } */
 
@@ -197,6 +210,9 @@ typedef struct KilnSurvivorsApi {
     KilnResult(KILN_CALL* progress)(uint64_t request, KilnSurvivorProgress* out);
     /* Events with sequence > after, oldest first; *out_count written. */
     KilnResult(KILN_CALL* events)(uint64_t after, KilnSurvivorEvent* out, uint32_t capacity, uint32_t* out_count);
+    /* Optional v1 tail. Kiln's managed host only. Tick thread to set, pass NULL to clear.
+     * Must stay callable for process lifetime. May run concurrently on game workers. */
+    KilnResult(KILN_CALL* set_staff)(KilnSurvivorStaffFn fn);
 } KilnSurvivorsApi;
 
 #ifdef __cplusplus
@@ -207,7 +223,9 @@ static_assert(sizeof(KilnSurvivorResult) == 544, "KilnSurvivorResult layout");
 static_assert(sizeof(KilnSurvivorProgress) == 192, "KilnSurvivorProgress layout");
 static_assert(sizeof(KilnSurvivorEvent) == 368, "KilnSurvivorEvent layout");
 static_assert(sizeof(KilnSurvivorsStatus) == 200, "KilnSurvivorsStatus layout");
-static_assert(sizeof(KilnSurvivorsApi) == 8 + 11 * sizeof(void*), "KilnSurvivorsApi layout");
+static_assert(sizeof(KilnSurvivorStaff) == 40 && offsetof(KilnSurvivorStaff, position) == 16, "KilnSurvivorStaff layout");
+static_assert(offsetof(KilnSurvivorsApi, set_staff) == 8 + 11 * sizeof(void*) &&
+              sizeof(KilnSurvivorsApi) == 8 + 12 * sizeof(void*), "KilnSurvivorsApi layout");
 static_assert(offsetof(KilnSurvivorRequest, npc_id) == 8 && offsetof(KilnSurvivorRequest, authorization) == 16 &&
                   offsetof(KilnSurvivorRequest, actor) == 24 && offsetof(KilnSurvivorRequest, bed) == 32 &&
                   offsetof(KilnSurvivorRequest, base_id) == 40 && offsetof(KilnSurvivorRequest, position) == 56 &&

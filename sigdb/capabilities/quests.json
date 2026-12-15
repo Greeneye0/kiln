@@ -47,15 +47,15 @@
       "writes": [
         {
           "what": "a survivor's bed assignment written on both sides (tracked)",
-          "at": "native/services/quests/survivors.cpp:100",
+          "at": "native/services/quests/survivors.cpp:101",
           "literals": [
-            "native/services/quests/survivors.cpp:95 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
+            "native/services/quests/survivors.cpp:96 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
           ]
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_survivors.h:55",
-        "native/services/quests/survivors.cpp:332-346"
+        "native/services/quests/survivors.cpp:333-347"
       ],
       "confidence": "guess",
       "note": "survivors: read, recruit, summon, assign; highest class the bed writes"
@@ -494,14 +494,14 @@
       "writes": [
         {
           "what": "a survivor's bed assignment written on both sides (tracked)",
-          "at": "native/services/quests/survivors.cpp:100",
+          "at": "native/services/quests/survivors.cpp:101",
           "literals": [
-            "native/services/quests/survivors.cpp:95 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
+            "native/services/quests/survivors.cpp:96 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
           ]
         }
       ],
       "evidence": [
-        "native/services/quests/survivors.cpp:343-345"
+        "native/services/quests/survivors.cpp:344-346"
       ],
       "confidence": "checked",
       "note": "two-sided tracked bed writes through the bed program"
@@ -517,14 +517,14 @@
       "writes": [
         {
           "what": "a survivor's bed assignment written on both sides (tracked)",
-          "at": "native/services/quests/survivors.cpp:100",
+          "at": "native/services/quests/survivors.cpp:101",
           "literals": [
-            "native/services/quests/survivors.cpp:95 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
+            "native/services/quests/survivors.cpp:96 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
           ]
         }
       ],
       "evidence": [
-        "native/services/quests/survivors.cpp:93-103"
+        "native/services/quests/survivors.cpp:94-104"
       ],
       "confidence": "guess",
       "note": "the bed assignment's layout: two-sided tracked bed writes use it"
@@ -542,7 +542,7 @@
         ]
       },
       "evidence": [
-        "native/services/quests/survivors.cpp:336"
+        "native/services/quests/survivors.cpp:337"
       ],
       "confidence": "checked",
       "note": "survivors read (kiln.knowledge's roster)"
@@ -563,14 +563,64 @@
       "writes": [
         {
           "what": "a survivor recruited (knowledge grant + item)",
-          "at": "native/services/quests/survivors.cpp:337"
+          "at": "native/services/quests/survivors.cpp:338"
         }
       ],
       "evidence": [
-        "native/services/quests/survivors.cpp:337"
+        "native/services/quests/survivors.cpp:338"
       ],
       "confidence": "checked",
       "note": "recruit: a knowledge grant, the registry's confirmation and a kiln.items tool"
+    },
+    "survivors.staff": {
+      "kind": "sigdb-feature",
+      "sides": ["client", "server"],
+      "producer": "kiln.quests",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "spawn/ActorSpawnEntity",
+          "mode": "steer",
+          "at": "native/services/quests/summon_staff.cpp:100"
+        },
+        {
+          "symbol": "survivors/StaffBed",
+          "mode": "steer",
+          "at": "native/services/quests/summon_staff.cpp:104"
+        }
+      ],
+      "writes": [
+        {
+          "what": "refuse the server spawn builder or clear the assignment lookup's result",
+          "at": "native/services/quests/summon_staff.cpp:69-82",
+          "via": ["spawn/ActorSpawnEntity", "survivors/StaffBed"],
+          "constants": ["world.storage", "storage.kind", "spawn/actor_params.used_item", "survivors/staff.guid", "survivors/staff.position"]
+        }
+      ],
+      "evidence": [
+        "native/services/quests/summon_staff.cpp:86-110"
+      ],
+      "confidence": "checked",
+      "note": "Summoning Staff placement, reset and bed decisions in the authoritative world"
+    },
+    "survivors.summoning": {
+      "kind": "service-row",
+      "sides": ["server"],
+      "producer": "kiln.quests",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["survivors.staff", "quests.npc", "kiln.players"]
+      },
+      "writes": [
+        {
+          "what": "cancel an individual Summoning Staff action before the game changes the survivor",
+          "at": "native/services/quests/summon_staff.cpp:69-82",
+          "via": ["spawn/ActorSpawnEntity", "survivors/StaffBed"]
+        }
+      ],
+      "evidence": ["native/services/quests/survivors.cpp:1345-1348"],
+      "confidence": "checked",
+      "note": "server player snapshot and matching summon tool required for placement"
     },
     "survivors.summon": {
       "kind": "service-row",
@@ -588,11 +638,11 @@
       "writes": [
         {
           "what": "a survivor summoned home: kiln.creatures Reset or a kiln.spawn body, inside kiln.build base zones",
-          "at": "native/services/quests/survivors.cpp:338-339"
+          "at": "native/services/quests/survivors.cpp:339-340"
         }
       ],
       "evidence": [
-        "native/services/quests/survivors.cpp:338-339"
+        "native/services/quests/survivors.cpp:339-340"
       ],
       "confidence": "checked"
     },

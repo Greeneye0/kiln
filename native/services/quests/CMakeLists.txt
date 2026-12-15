@@ -1,1 +1,1 @@
-kiln_service(quests knowledge.cpp survivors.cpp flame.cpp catalog.cpp roster.cpp summon_room.cpp native_pack.cpp bootpack.cpp bodyadmit.cpp bodypack.cpp motionclose.cpp motionpack.cpp start_stop.cpp questpack.cpp questbuild.cpp)
+kiln_service(quests knowledge.cpp survivors.cpp summon_staff.cpp flame.cpp catalog.cpp roster.cpp summon_room.cpp native_pack.cpp bootpack.cpp bodyadmit.cpp bodypack.cpp motionclose.cpp motionpack.cpp start_stop.cpp questpack.cpp questbuild.cpp)

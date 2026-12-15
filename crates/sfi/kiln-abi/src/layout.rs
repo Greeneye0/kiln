@@ -8226,7 +8226,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsStatus, ended) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsStatus, events) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsStatus, detail) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_survivors::KilnSurvivorsApi>() == 96);
+    assert!(core::mem::size_of::<crate::services::kiln_survivors::KilnSurvivorStaff>() == 40);
+    assert!(core::mem::align_of::<crate::services::kiln_survivors::KilnSurvivorStaff>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorStaff, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorStaff, player) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorStaff, npc_id) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorStaff, bed) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorStaff, position) == 16);
+    assert!(core::mem::size_of::<crate::services::kiln_survivors::KilnSurvivorsApi>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_survivors::KilnSurvivorsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsApi, status) == 8);
@@ -8240,6 +8247,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsApi, result) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsApi, progress) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsApi, events) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_survivors::KilnSurvivorsApi, set_staff) == 96);
     assert!(core::mem::size_of::<crate::services::kiln_tasks::KilnTaskInfo>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_tasks::KilnTaskInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tasks::KilnTaskInfo, size) == 0);

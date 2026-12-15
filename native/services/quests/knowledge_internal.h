@@ -61,6 +61,7 @@ void catalog_clear();
 bool catalog_ready();
 uint32_t catalog_count(uint32_t cat);
 const CatNpc* catalog_npc(uint32_t index);
+bool catalog_has_summon_tool(uint32_t npc, uint32_t item);  // safe in server jobs
 const CatQuest* catalog_quest(uint32_t index);
 const CatQuery* catalog_query_by_id(uint32_t id);
 const CatQuery* catalog_query_at(uint32_t index);

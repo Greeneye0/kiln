@@ -11676,6 +11676,17 @@
           },
           "size": 544
         },
+        "KilnSurvivorStaff": {
+          "align": 8,
+          "fields": {
+            "bed": 12,
+            "npc_id": 8,
+            "player": 4,
+            "position": 16,
+            "size": 0
+          },
+          "size": 40
+        },
         "KilnSurvivorState": {
           "align": 8,
           "fields": {
@@ -11706,10 +11717,11 @@
             "of_entity": 40,
             "progress": 80,
             "result": 72,
+            "set_staff": 96,
             "status": 8,
             "submit": 64
           },
-          "size": 96
+          "size": 104
         },
         "KilnSurvivorsStatus": {
           "align": 8,
@@ -11729,7 +11741,7 @@
           "size": 200
         }
       },
-      "sha256": "8ca508fea580efffb3462f0d6680f4b87b590ba89275ea462532787e0beee28c"
+      "sha256": "3235499af04832d4b227bbd9bb0bbe6383ca8df4c3eef0a64f3f9fc8aa422a76"
     },
     "native/core/abi/services/kiln_tasks.h": {
       "function_macros": [],
@@ -16222,7 +16234,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "fabe429c6cd3e781da54ab98e3b5c6b457ef991ac9bf2825aeb79e422e189150",
+    "src/layout.rs": "401a1ca82af80f274041fe4a747980c4ace5fd184656b9aec9c293e98050ee46",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16328,7 +16340,7 @@
     "src/services/kiln_stations_client.rs": "de710dc230986c0b606b9594a313660301616c2e4dfde3fdbcd80fbfd6c4eb4b",
     "src/services/kiln_steamguard.rs": "f14ecec92f945c2b34f4682c216940187797b8db81a8de652fcba6ddb61f072c",
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
-    "src/services/kiln_survivors.rs": "a8d009b78d0e9b0dbd12980caaa27ccbeefa4296f86b594d50101144b2f4538a",
+    "src/services/kiln_survivors.rs": "e5983b5613fffc247942d8734be58019a7c97c0c66f64d32d756a257de2b7b1c",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
     "src/services/kiln_time.rs": "4945417f889d684d38eb475f769edd14bfe335bb620e7b4b0aecb1471ea70082",
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",

@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.26, experimental (KILNX035)
+- Version: 0.1.27, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -259,7 +259,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `creatures.setCurrentAttack` | Set Creature Current Attack | both | jobWorker | service | taps only | `creatures.attacks` | `creatures/SetCurrentAttack` | entry |
 | `creatures.beginAttack` | Begin Creature Attack | both | jobWorker | internal | call | `creatures.attacks` | `creatures/BeginAttack` | - |
 | `creatures.currentTarget` | Get Creature Current Target | both | jobWorker | internal | call | `creatures.attacks` | `creatures/CurrentTarget` | - |
-| `spawn.actorSpawnEntity` | Actor Sequence Spawn Entity | both | jobWorker | internal | observe, before, after | `spawn.owner` | `spawn/ActorSpawnEntity` | - |
+| `spawn.actorSpawnEntity` | Actor Sequence Spawn Entity | both | jobWorker | internal | observe, before, after, cancel | `spawn.owner` | `spawn/ActorSpawnEntity` | - |
 | `queries.resetBoundsSet` | Set Playable Reset Bounds | both | any | internal | observe, after | `queries.playable_bounds` | `queries/ResetBoundsSet` | - |
 | `queries.fogSample` | Sample Shroud Fog | both | serverTick | service | call | `queries.shroud` | `queries/FogSample` | - |
 | `queries.pathQueryDefaults` | Initialize Path Query Defaults | both | jobWorker | service | call | `queries.path` | `queries/PathQueryDefaults` | - |
@@ -594,6 +594,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.jumpTypeChooser` | Players: Jump Type Chooser | both | jobWorker | internal | taps only | `players.jump_type` | `players/JumpTypeChooser` | jumpTypeChosen |
 | `quests.knowledgeInputPush` | Quests: Knowledge Input Push | both | jobWorker | internal | taps only | `quests.client_input` | `quests/KnowledgeInputPush` | inputPush |
 | `quests.dialogLineFound` | Quests: Dialog Line Found | both | jobWorker | internal | taps only | `quests.dialogue` | `quests/DialogLineFound` | lineFound |
+| `quests.assignNpc` | Assign Survivor to Bed | both | jobWorker | internal | taps only | `survivors.staff` | `survivors/AssignNpcProgram` | staffBed |
 | `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
 | `visuals.resolveSpawnEntity` | Visuals: Resolve Spawn Entity | both | jobWorker | internal | taps only | `visuals.glider` | `visuals/ResolveSpawnEntity` | resolveMid |
@@ -3180,7 +3181,7 @@ Returns the current target EntityId of an enemy01 behavior context (native/servi
 
 ### `spawn.actorSpawnEntity`
 
-Builds and dispatches an entity spawn from an actor action sequence (native/services/spawn/game.cpp). Hooked to push a thread-local ownership hint before CommandCreateEntity runs.
+Builds an actor sequence spawn. Spawn tracks ownership and Quests can refuse a Summoning Staff placement before the game queues a create or a move.
 
 - Stable id: `0x003600ea`
 - Symbol: `spawn/ActorSpawnEntity` (both, jobWorker, win64)
@@ -6989,6 +6990,20 @@ unlock_knowledge_from_dialog_option_input (server.d/quests.json, server.d/sites-
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `lineFound` | `quests/DialogLineFound` | modify | no | `quests.dialogue` | dialogOption:opaquePtr (rax), selectAction:constOpaquePtr (rsi), programCtx:opaquePtr (r14) | dialogOption:opaquePtr (rax) |
+
+### `quests.assignNpc`
+
+Server assignment program for the Summoning Staff. Each AssignNpc event has its own decision before either bed endpoint changes.
+
+- Stable id: `0x0036025e`
+- Symbol: `survivors/AssignNpcProgram` (both, jobWorker, win64)
+- Stability: internal; capability: `survivors.staff`
+- Parameters: programCtx: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `staffBed` | `survivors/StaffBed` | modify | yes | `survivors.staff` | programCtx:opaquePtr (r13), bed:entityId (rdi), npcId:u32 (rax) | npcId:u32 (rax) |
 
 ### `quests.npcSummonListGrow`
 

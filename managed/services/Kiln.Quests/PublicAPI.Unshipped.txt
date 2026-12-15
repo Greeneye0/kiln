@@ -1,1 +1,11 @@
 #nullable enable
+Kiln.SurvivorSummonAcceptedEvent
+Kiln.SurvivorSummonAcceptedEvent.Player.get -> Kiln.EntityId
+Kiln.SurvivorSummonAcceptedEvent.Position.get -> Kiln.WorldPosition
+Kiln.SurvivorSummonAcceptedEvent.Survivor.get -> Kiln.SurvivorId
+Kiln.SurvivorSummoningEvent
+Kiln.SurvivorSummoningEvent.Bed.get -> Kiln.EntityId
+Kiln.SurvivorSummoningEvent.Player.get -> Kiln.EntityId
+Kiln.SurvivorSummoningEvent.Position.get -> Kiln.WorldPosition?
+Kiln.SurvivorSummoningEvent.Survivor.get -> Kiln.SurvivorId
+const Kiln.Survivors.SummoningCapability = "survivors.summoning" -> string!

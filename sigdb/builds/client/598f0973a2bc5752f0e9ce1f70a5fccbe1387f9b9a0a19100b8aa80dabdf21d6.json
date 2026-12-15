@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2305,
-    "constants": 2488,
-    "features": 496
+    "symbols": 2308,
+    "constants": 2490,
+    "features": 497
   },
   "features": {
     "abilities.attributes": true,
@@ -437,6 +437,7 @@
     "stations.time_left": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
+    "survivors.staff": true,
     "taming.native": true,
     "taming.native_flow": true,
     "tick": true,
@@ -1564,6 +1565,7 @@
     "steamguard/AchievementUnlockText": "0x1e0f680",
     "steamguard/ReportAchievements": "0x10b0a00",
     "survivors/AssignNpcProgram": "0x2db2d0",
+    "survivors/StaffBed": "0x2db3e2",
     "taming/BaitSensor": "0x48d110",
     "taming/EatBait": "0x490720",
     "taming/EnemyTransformer": "0x48ea30",
@@ -3814,6 +3816,8 @@
     "survivors/npc_saved.home": "0x0",
     "survivors/npc_saved.size": "0x30",
     "survivors/npc_tpl.bed_radius": "0xbc",
+    "survivors/staff.guid": "0x8",
+    "survivors/staff.position": "0x18",
     "taming/Actor.interactionHostId": "0x78",
     "taming/Actor.interactionHostType": "0x80",
     "taming/Actor.interactionOfferId": "0x88",
@@ -9985,7 +9989,10 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@survivors/Assign.fields": "static",
-        "survivors/AssignNpcProgram": "static"
+        "@survivors/Staff.position": "static",
+        "@survivors/Staff.template": "static",
+        "survivors/AssignNpcProgram": "static",
+        "survivors/StaffBed": "static"
       },
       "constants": {
         "survivors/base_id.abandoned": "static",
@@ -9996,10 +10003,13 @@
         "survivors/npc_common.size": "static",
         "survivors/npc_saved.home": "static",
         "survivors/npc_saved.size": "static",
-        "survivors/npc_tpl.bed_radius": "static"
+        "survivors/npc_tpl.bed_radius": "static",
+        "survivors/staff.guid": "static",
+        "survivors/staff.position": "static"
       },
       "features": {
-        "survivors.assignment.layout": "static"
+        "survivors.assignment.layout": "static",
+        "survivors.staff": "static"
       }
     },
     "taming": {

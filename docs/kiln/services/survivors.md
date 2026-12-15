@@ -8,8 +8,8 @@ field or offset.
 |---|---|
 | Native service | `native/services/quests/survivors.cpp` (in kiln-quests.dll, next to kiln.knowledge), `survivors_core.h` (the game-free rules) |
 | ABI | `native/core/abi/services/kiln_survivors.h` (`kiln.survivors` v1, a new table) |
-| Layout | `sigdb/symbols/{server,client}.d/dev31-18-survivors.json` (feature `survivors.assignment.layout`) |
-| Managed | `managed/services/Kiln.Quests/Survivors.cs`, `SurvivorsTypes.cs`, `SurvivorsEvents.cs` |
+| Layout | `sigdb/symbols/server.d/survivors.json` shared by both images (`survivors.assignment.layout`, `survivors.staff`) |
+| Managed | `managed/services/Kiln.Quests/Survivors.cs`, `SurvivorsTypes.cs`, `SurvivorsEvents.cs`, `SurvivorSummoning.cs` |
 | Tests | `native/services/quests/tests/survivors_test.cpp` (host), `managed/tests/Kiln.Quests.Tests/SurvivorsTests.cs`, `mods/tests/survivors-test/` (lab), `mods/tests/client-pass/` checks `18-c18.1`, `18-c18.4` |
 | Engine facts | dossier chapter 18; [docs/re/quests.md](../../re/quests.md); [docs/re/creatures.md](../../re/creatures.md) 7.6 |
 
@@ -24,7 +24,7 @@ await Survivors.AssignBed(smith.Id, bed, new SurvivorAssignmentOptions(player.En
 await Survivors.UnassignBed(smith.Id, SurvivorAssignmentOptions.Trusted);                 // the server mod's own
 ```
 
-All members are server-side and run on the tick thread.
+The `Survivors` methods run on the server tick thread. The [staff decision](#summoning-staff) runs inside the game's server job.
 
 | Member | Capability | What it does |
 |---|---|---|
@@ -150,6 +150,31 @@ authorization. A mod that offers them to players does its own permission check.
 
 ## Events
 
+### Summoning Staff
+
+Use `Events.On<SurvivorSummoningEvent>` to decide whether a player's use of the Summoning Staff goes through.
+Check `Capabilities.Is(Survivors.SummoningCapability)` (`survivors.summoning`) on the server. This works on a
+dedicated server and in the server world of a host. A joined client's prediction never makes the decision.
+
+| Member | Meaning |
+|---|---|
+| `Player` | The player entity that ran the staff sequence |
+| `Survivor` | Stable roster id, including a modded survivor with a summon tool |
+| `Position` | Requested home in metres for placement or movement, null for bed assignment |
+| `Bed` | Target bed entity for assignment, `EntityId.None` for placement or movement |
+| `Cancel()` | Skip this placement, move or assignment before the server writes anything to the survivor or bed |
+
+Subscribe to the exact type. The decision runs synchronously on a game worker and may run concurrently for
+different players. Keep it short. Use copied ids and thread-safe data prepared on the tick thread. Send any
+follow-up work to `Context.Scheduler.Post`. A general `KilnEvent` or `CancelableEvent` handler stays on the tick bus.
+The staff's menu selection, range slider and local effects are separate from the server action.
+
+`SurvivorSummonAcceptedEvent` carries `Player`, `Survivor` and `Position` on the next tick when the game accepted a
+placement or move. The entity can still fail to appear or move. For a bed, observe `SurvivorAssignmentChangedEvent`.
+Server mods' own `Summon` and `AssignBed` calls do not ask the staff handlers.
+
+### Changes confirmed on the tick thread
+
 `SurvivorRecruitedEvent` (the registry confirmed a Kiln recruit), `SurvivorToolGivenEvent`, `SurvivorSummonedEvent`,
 `SurvivorAssignmentChangedEvent` (`OldBed`, `NewBed`, `ByKiln`). All carry `Survivor`, `Before`, `After`,
 `Request` (0 = the game) and `Step`, on the tick thread after the change. A player's own rescue raises the knowledge
@@ -159,7 +184,8 @@ events (`KnowledgeChangedEvent`, `RosterUnlockChangedEvent`), not `SurvivorRecru
 
 `kiln.survivors` v1 (`native/core/abi/services/kiln_survivors.h`): `status`, `count`/`at`/`get`/`of_entity`/
 `bed_occupant`/`base_at` (tick), `submit`/`result`/`progress`/`events` (any thread). Results are kept 10
-minutes (the last 256), events the last 4096. The header documents every struct; its static asserts are the layout.
+minutes (the last 256), events the last 4096. The optional `set_staff` tail connects Kiln's managed dispatcher.
+The header documents every struct and checks its layout at compile time.
 
 ## Status
 

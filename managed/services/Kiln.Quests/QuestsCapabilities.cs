@@ -46,10 +46,19 @@ internal static unsafe class QuestsCaps
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 25, refreshOnlyWithService: true);
 
     // kiln.knowledge's wrapper remembers a miss: forgotten when the refresh finds the table (docs/kiln/services/caps.md)
-    static QuestsCaps() => ServiceCaps.WhenFound(Service, KnowledgeNative.LookAgain);
+    static QuestsCaps()
+    {
+        ServiceCaps.WhenFound(Service, KnowledgeNative.LookAgain);
+        EventProducers.Register(typeof(SurvivorSummoningEvent), Survivors.SummoningCapability);
+        EventProducers.Register(typeof(SurvivorSummonAcceptedEvent), Survivors.SummoningCapability);
+    }
 
     private static void Report()
     {
+        if (SurvivorsNative.StaffApi(SurvivorsNative.T) == null)
+            ServiceCaps.Static(Survivors.SummoningCapability, false,
+                SurvivorsNative.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
+                "kiln.survivors has no Summoning Staff decisions on this host", "kiln.survivors");
         // kiln.survivors reports its rows with its table (0.2.0-dev.31); without it nobody would: say why here
         if (SurvivorsNative.T == null)
             foreach (var row in SurvivorRows)

@@ -601,7 +601,9 @@ for the in-place repointing (not tried).
   (Primary; spawns the VFX `VFX_NPC_Place` and a null-template SpawnEntityEvent at the cursor) and `Building_Npc_Assign`
   (Primary, requires `HasNpcTarget`; contains an `actor::AssignNpc {npcId 0}` event) **[data]**. The NPC for a held
   tool is looked up in the NpcRegistry by item (`0x92ff80`, called from the server cursor and `player_assign_npc`)
-  **[dis]**; how the null-template spawn becomes the NPC (or moves the existing one) was not traced **[hyp]**.
+  **[dis]**. The actor preparation reads the held item's spawn template for a null-template event. The builder
+  creates it or queues Reset for a live survivor. See [Summoning Staff decisions](npc-roster.md#summoning-staff-decisions-on-the-server)
+  for the paired build addresses and the separate bed path **[dis]**.
 - **Beds**: `player_assign_npc` (#319, `0xc4170`) walks the actor's running sequence events, and for `AssignNpc`
   (`0xc8407ec1`) with a selected bed: clears the bed's previous NPC, sets `NpcCommon.bedId` (+0x48) = the bed and
   `NpcBed.associatedNpc` = the NpcId. `npc_bed_init` #293, `npc_bed` #295, `base_register_npc_bed_server` #308 keep the

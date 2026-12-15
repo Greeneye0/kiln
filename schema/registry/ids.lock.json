@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.26",
+      "version": "0.1.27",
       "since": "0.1.0",
       "history": [
         {
@@ -8942,6 +8942,9 @@
         },
         {
           "version": "0.1.26"
+        },
+        {
+          "version": "0.1.27"
         }
       ],
       "fields": {
@@ -14856,7 +14859,8 @@
           "modes": [
             "observe",
             "before",
-            "after"
+            "after",
+            "cancel"
           ],
           "taps": [],
           "thread": "jobWorker",
@@ -25141,6 +25145,40 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "quests.assignNpc": {
+          "id": 606,
+          "since": "0.1.27",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "survivors/AssignNpcProgram",
+          "modes": [],
+          "taps": [
+            "staffBed"
+          ],
+          "thread": "jobWorker",
+          "params": [
+            "programCtx:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "staffBed",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "programCtx:opaquePtr@r13",
+                "bed:entityId@rdi",
+                "npcId:u32@rax"
+              ],
+              "writes": [
+                "npcId:u32@rax"
+              ]
+            }
+          ]
         }
       },
       "retired": {},

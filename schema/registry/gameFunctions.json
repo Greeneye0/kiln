@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -9095,10 +9095,11 @@
       "modes": [
         "observe",
         "before",
-        "after"
+        "after",
+        "cancel"
       ],
       "capability": "spawn.owner",
-      "doc": "Builds and dispatches an entity spawn from an actor action sequence (native/services/spawn/game.cpp). Hooked to push a thread-local ownership hint before CommandCreateEntity runs.",
+      "doc": "Builds an actor sequence spawn. Spawn tracks ownership and Quests can refuse a Summoning Staff placement before the game queues a create or a move.",
       "params": [
         {
           "name": "actorIter",
@@ -22422,6 +22423,39 @@
             }
           ],
           "notes": "MidHook2 right after FindDialogLine returns NpcDialogOptionResourceBase* in rax; rsi = SelectDialogOptionAction*, r14 = ProgramContext*. Holds dialogue unlock by zeroing rax so game pushes nothing and still consumes input."
+        }
+      ]
+    },
+    {
+      "id": "quests.assignNpc",
+      "displayName": "Assign Survivor to Bed",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "survivors/AssignNpcProgram",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "survivors.staff",
+      "doc": "Server assignment program for the Summoning Staff. Each AssignNpc event has its own decision before either bed endpoint changes.",
+      "params": [
+        { "name": "programCtx", "type": "opaquePtr", "reg": "rcx" }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "staffBed",
+          "symbol": "survivors/StaffBed",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "programCtx", "reg": "r13", "type": "opaquePtr" },
+            { "name": "bed", "reg": "rdi", "type": "entityId" },
+            { "name": "npcId", "reg": "rax", "type": "u32" }
+          ],
+          "writes": [
+            { "name": "npcId", "reg": "rax", "type": "u32" }
+          ],
+          "notes": "Immediately after the tool lookup. A refusal returns its usual no-match id of zero."
         }
       ]
     },

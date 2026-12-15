@@ -3,6 +3,16 @@
   "side": "server",
   "comment": "Mid-link site contracts of quests (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
+    "survivors/StaffBed": {
+      "reads": {
+        "rax": ["call rel"],
+        "rdi": ["mov edi, dword [rdi+?]"],
+        "r13": ["mov r13, rcx"]
+      },
+      "writes": {
+        "rax": ["use: mov dword [rbp+?], eax"]
+      }
+    },
     "quests/DialogLineFound": {
       "reads": {
         "rax": [
