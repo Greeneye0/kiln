@@ -8,9 +8,15 @@ namespace Kiln;
 /// <summary>The arrange mode's brain: one per opening.</summary>
 internal sealed class HudArrangeController(IHudLease lease)
 {
+    /// <summary>Pointer movement (pixels) before a press begins moving and snapping the entry: a plain click selects it without
+    /// snapping or dirtying the draft.</summary>
+    internal const float DragThreshold = 2f;
+
     private IReadOnlyList<HudEntry> _entries = [];
     private IReadOnlyList<HudEntry> _ordered = [];
     private HudGeometry.Grab _grab;
+    private float _dragStartX, _dragStartY;
+    private bool _dragMoved;
     private string? _dragKey;
     private bool _begun;
 
@@ -64,7 +70,12 @@ internal sealed class HudArrangeController(IHudLease lease)
         }
         else Draft.Note(_entries);
         if (Selected is not null && _entries.All(e => e.Key != Selected)) Selected = null;
-        if (_dragKey is not null && _entries.All(e => e.Key != _dragKey)) _dragKey = null;
+        if (_dragKey is not null && _entries.All(e => e.Key != _dragKey))
+        {
+            _dragKey = null;
+            _dragMoved = false;
+            Guides = null;
+        }
     }
 
     /// <summary>Selects an entry (a click in the list); one without a rectangle cannot be selected. Null clears it.</summary>
@@ -92,19 +103,32 @@ internal sealed class HudArrangeController(IHudLease lease)
         {
             Selected = null;
             _dragKey = null;
+            _dragMoved = false;
+            Guides = null;
             return false;
         }
         Selected = e.Key;
         _grab = HudGeometry.GrabAt(e.Rect, x, y);
+        _dragStartX = x;
+        _dragStartY = y;
+        _dragMoved = false;
+        Guides = null;
         _dragKey = e.Key;
         return true;
     }
 
-    /// <summary>The pointer moved (or stays) while the button is held: moves the dragged entry with the same grab offset, snapped
-    /// unless <see cref="Snap"/> is off or <paramref name="bypassSnap"/> (Alt) is held.</summary>
+    /// <summary>The pointer moved (or stays) while the button is held: once it has moved past <see cref="DragThreshold"/> from
+    /// where it went down, moves the dragged entry with the same grab offset, snapped unless <see cref="Snap"/> is off or
+    /// <paramref name="bypassSnap"/> (Alt) is held.</summary>
     public void PointerMove(float x, float y, bool bypassSnap)
     {
         if (_dragKey is null || _entries.FirstOrDefault(e => e.Key == _dragKey) is not { HasRect: true } e) return;
+        if (!_dragMoved)
+        {
+            float dx = x - _dragStartX, dy = y - _dragStartY;
+            if (dx * dx + dy * dy < DragThreshold * DragThreshold) return;
+            _dragMoved = true;
+        }
         var (tx, ty) = HudGeometry.DragTo(_grab, x, y, e.Rect.Width, e.Rect.Height, Screen);
         var family = HudList.Family(e, _entries);
         var others = _entries.Where(o => o.HasRect && !family.Contains(o.Key)).Select(o => o.Rect);
@@ -117,6 +141,7 @@ internal sealed class HudArrangeController(IHudLease lease)
     public void PointerUp()
     {
         _dragKey = null;
+        _dragMoved = false;
         Guides = null;
     }
 

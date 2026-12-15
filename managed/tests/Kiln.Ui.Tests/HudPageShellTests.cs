@@ -138,4 +138,18 @@ public sealed class KeyTests
         }
         else Assert.Equal("", HudArrange.KeyName());
     }
+
+    [Fact]
+    public void TheArrangeKeyFormatsForTheActiveDeviceWithoutRawPadPrefixes()
+    {
+        Assert.Equal("", HudArrange.FormatKey(KeySlots.None, gamepad: false));
+        Assert.Equal("", HudArrange.FormatKey(KeySlots.None, gamepad: true));
+        var kb = KeyChord.Parse("F8");
+        var pad = KeyChord.Parse("Pad:LB+Y");
+        var both = new KeySlots(kb, pad);
+        Assert.Equal(KeyLayout.Show(kb), HudArrange.FormatKey(both, gamepad: false));
+        Assert.Equal(KeysModel.PadWords(pad), HudArrange.FormatKey(both, gamepad: true));
+        Assert.DoesNotContain("Pad:", HudArrange.FormatKey(KeySlots.Of(pad), gamepad: false), StringComparison.Ordinal);
+        Assert.Equal(KeysModel.PadWords(pad), HudArrange.FormatKey(KeySlots.Of(pad), gamepad: false));
+    }
 }

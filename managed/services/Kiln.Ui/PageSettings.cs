@@ -1012,7 +1012,7 @@ internal sealed partial class PageSettings : IKilnPage
             OpenHud(ctx);
         var st = ui.LastWidget;
         if (st.Focused) ctx.Focused("action:hud");
-        y = st.MaxY;
+        y = Math.Max(y + 24 * s, st.MaxY);
         if (why is not null) y = SettingsDraw.Paragraph(ui, t, why, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 18 * s, x1 - x0, s);
         return y;
     }

@@ -163,8 +163,8 @@ internal static class HudList
         var groups = new List<HudGroup>();
         var game = all.Where(e => e.Kind == HudGroupKind.Game).OrderBy(e => e.Part is { } p ? (int)p : int.MaxValue).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
         if (game.Count > 0) groups.Add(new HudGroup(HudGroupKind.Game, "", game));
-        foreach (var mod in all.Where(e => e.Kind == HudGroupKind.Mods).GroupBy(e => e.Owner, StringComparer.CurrentCultureIgnoreCase)
-                     .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.First().ModId, StringComparer.Ordinal))
+        foreach (var mod in all.Where(e => e.Kind == HudGroupKind.Mods).GroupBy(e => e.ModId, StringComparer.Ordinal)
+                     .OrderBy(g => g.First().Owner, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Key, StringComparer.Ordinal))
             groups.Add(new HudGroup(HudGroupKind.Mods, mod.First().Owner,
                 mod.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.Key, StringComparer.Ordinal).ToList()));
         var lines = all.Where(e => e.Kind == HudGroupKind.Lines).OrderBy(e => e.Line is { } a ? (int)a : int.MaxValue).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
@@ -308,7 +308,7 @@ internal static class HudGeometry
     /// limit that way (nothing to change).</summary>
     public static float? ScaleBy(HudEntry e, int steps)
     {
-        if (!e.Resizable || steps == 0) return null;
+        if (!e.Resizable || steps == 0 || !float.IsFinite(e.Layout.Scale)) return null;
         var cur = e.Layout.Scale;
         var units = cur / ScaleStep;
         var whole = steps > 0 ? MathF.Floor(units + 0.001f) : MathF.Ceiling(units - 0.001f);
@@ -415,8 +415,10 @@ internal static class HudDock
     public static (float X, float Y)? Avoid(UiRect panel, UiRect? selection, UiRect screen)
     {
         if (selection is not { } s || !Overlaps(panel, s) || !(panel.Width > 0)) return null;
-        var left = screen.X + Margin;
-        var right = screen.X + screen.Width - panel.Width - Margin;
+        var slack = Math.Max(0f, screen.Width - panel.Width);
+        var m = slack >= 2 * Margin ? Margin : 0f;
+        var left = screen.X + m;
+        var right = screen.X + slack - m;
         var inRight = panel.X + panel.Width / 2 > screen.X + screen.Width / 2;
         var other = inRight ? left : right;
         var moved = panel with { X = other };

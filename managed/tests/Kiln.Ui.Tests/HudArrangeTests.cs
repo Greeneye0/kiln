@@ -123,6 +123,30 @@ public sealed class ControllerTests
     }
 
     [Fact]
+    public void APlainClickSelectsWithoutSnappingOrDirtyingTheDraft()
+    {
+        // sits 3 pixels from the left edge (inside the snap threshold): clicking to select it must neither snap nor dirty it
+        var (c, l) = Start(Panel("a", 3, 100, 200, 100));
+        Assert.True(c.PointerDown(50, 130));
+        Assert.Equal("lantern-keeper/a", c.Selected);
+        c.PointerMove(50, 130, bypassSnap: false);
+        c.PointerMove(51, 130.5f, bypassSnap: false);  // sub-threshold tremor
+        Assert.Empty(l.Calls);
+        Assert.Null(c.Guides);
+        Assert.False(c.Dirty);
+        c.PointerUp();
+        Assert.False(c.Dirty);
+        Assert.Equal(HudExit.Close, c.Back());
+
+        // once the pointer moves past the threshold, it drags with the original grab offset (even back to the starting point)
+        Assert.True(c.PointerDown(50, 130));
+        c.PointerMove(70, 130, bypassSnap: true);
+        Assert.Equal("move a 23 100", l.Calls[^1]);
+        c.PointerMove(50, 130, bypassSnap: true);
+        Assert.Equal("move a 3 100", l.Calls[^1]);
+    }
+
+    [Fact]
     public void ADragIsClampedToTheScreen()
     {
         var (c, l) = Start(Panel("a", 100, 100, 200, 100));
@@ -572,5 +596,111 @@ public sealed class OpenTests : IDisposable
         Assert.Equal(words.Length, words.Distinct().Count());
         Assert.Equal("Another HUD editor is open.", HudArrange.Words(HudOpenResult.Busy));
         Assert.Contains("play view", HudArrange.Words(HudOpenResult.NotInPlay));
+    }
+}
+
+[Collection(UiSerial.Name)]
+public sealed class KilnLeaseTests : IDisposable
+{
+    private readonly IKilnBackend _prior = Backend.Current;
+    private readonly bool _ready = UiEngine.HudReady;
+    private readonly string _config = KilnPaths.Config;
+    private readonly string _dir = Directory.CreateTempSubdirectory("hud-kiln-lease-").FullName;
+    private readonly List<ModContext> _owners = [];
+    private static ulong _frame = 90000;
+
+    public KilnLeaseTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        UiEngine.HudReady = true;
+        KilnPaths.Config = _dir;
+        HudLayouts.ResetForTests();
+        HudLayouts.Debounce = TimeSpan.FromHours(1);
+        HudLayouts.Load();
+    }
+
+    private ModContext Owner(string id)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), (ulong)(30000 + _owners.Count), _dir);
+        _owners.Add(mod);
+        HostAccess.Current = mod;
+        return mod;
+    }
+
+    public void Dispose()
+    {
+        HostAccess.Current = null;
+        foreach (var owner in _owners) owner.Retire();
+        HudPanels.SyncLines([]);
+        HudLayouts.ResetForTests();
+        KilnPaths.Config = _config == Path.Combine(KilnPaths.Root, "config") ? null! : _config;
+        UiEngine.HudReady = _ready;
+        Backend.Current = _prior;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+        Directory.Delete(_dir, true);
+    }
+
+    [Fact]
+    public void KilnsLeaseExcludesAModsEditorSurvivesModUnloadsAndEditsPanels()
+    {
+        var panelMod = Owner("panel-mod");
+        var panel = Hud.Panel("hud-box", new HudPanelOptions { Width = 100, Height = 30 });
+        HudPanels.Plan(new UiViewport(1920, 1080, 2), ++_frame, covered: false);
+        var otherMod = Owner("other-mod");
+
+        // Kiln takes the lease: a mod editor is excluded, and another mod unloading does not drop Kiln's lease
+        HostAccess.Current = null;
+        var kiln = Assert.IsType<KilnLease>(KilnLease.Begin());
+        try
+        {
+            Assert.True(Hud.IsArranging);
+            Assert.True(HudPanels.ArrangingByKiln);
+            Assert.True(kiln.IsActive);
+            Assert.Null(KilnLease.Begin());
+
+            HostAccess.Current = otherMod;
+            Assert.Null(Hud.BeginArrangement());
+            Assert.Null(HudPanels.UnloadStarting(otherMod));
+            otherMod.Retire();
+            Assert.True(kiln.IsActive);
+            Assert.True(HudPanels.ArrangingByKiln);
+
+            // KilnLease edits a panel through HudPanels and saves on Apply
+            var snapshots = Hud.Panels;
+            kiln.Use(snapshots);
+            var entry = HudEntries.From(Assert.Single(snapshots, s => s.ModId == "panel-mod" && s.Id == "hud-box"));
+            Assert.True(kiln.MoveTo(entry, 80, 50));
+            Assert.True(kiln.Resize(entry, 1.5f));
+            Assert.True(kiln.SetHidden(entry, true));
+            Assert.True(kiln.Apply());
+            Assert.False(kiln.IsActive);
+            Assert.False(Hud.IsArranging);
+            Assert.False(HudPanels.ArrangingByKiln);
+            var saved = HudLayouts.Read(new("panel-mod", "hud-box"));
+            Assert.NotNull(saved);
+            Assert.True(saved.Value.Hidden);
+            Assert.Equal(1.5f, saved.Value.Scale);
+        }
+        finally
+        {
+            kiln.Cancel();
+        }
+
+        // While a mod editor holds the lease, Kiln cannot take one and ArrangingByKiln is false
+        var modEditor = Owner("mod-editor");
+        using var modLease = Assert.IsType<HudArrangement>(Hud.BeginArrangement());
+        Assert.True(Hud.IsArranging);
+        Assert.False(HudPanels.ArrangingByKiln);
+        HostAccess.Current = null;
+        Assert.Null(KilnLease.Begin());
+        HostAccess.Current = modEditor;
+        Assert.True(modLease.Cancel());
+        Assert.False(Hud.IsArranging);
+
+        panel.Dispose();
+        panelMod.Retire();
     }
 }

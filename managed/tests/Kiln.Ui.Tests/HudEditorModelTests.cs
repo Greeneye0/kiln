@@ -149,6 +149,17 @@ public sealed class ListTests
     }
 
     [Fact]
+    public void DistinctModsWithTheSameDisplayNameStaySeparateGroups()
+    {
+        var a = new HudEntry("mod-a", "p1", "Panel A", "HUD Helper", HudGroupKind.Mods, new UiRect(0, 0, 10, 10), true, 0.5f, 2f, Make.Home, Make.Home);
+        var b = new HudEntry("mod-b", "p2", "Panel B", "HUD Helper", HudGroupKind.Mods, new UiRect(20, 0, 10, 10), true, 0.5f, 2f, Make.Home, Make.Home);
+        var groups = HudList.Groups([b, a]);
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(["mod-a/p1"], groups[0].Entries.Select(e => e.Key));
+        Assert.Equal(["mod-b/p2"], groups[1].Entries.Select(e => e.Key));
+    }
+
+    [Fact]
     public void EmptyGroupsAreLeftOutAndNothingGivesNoGroups()
     {
         Assert.Empty(HudList.Groups([]));
@@ -386,6 +397,7 @@ public sealed class ScaleTests
         var fixedSize = Make.Entry("a", new UiRect(0, 0, 1, 1), resizable: false);
         Assert.Null(HudGeometry.ScaleBy(fixedSize, 1));
         Assert.Null(HudGeometry.ScaleBy(Make.Entry("b", new UiRect(0, 0, 1, 1)), 0));
+        Assert.Null(HudGeometry.ScaleBy(Make.Entry("c", new UiRect(0, 0, 1, 1), layout: Make.Home with { Scale = float.NaN }), 1));
     }
 }
 
@@ -514,5 +526,19 @@ public sealed class DockTests
         Assert.Null(HudDock.Avoid(panel, null, Make.Screen));
         // a selection as wide as the display covers both sides
         Assert.Null(HudDock.Avoid(panel, new UiRect(0, 300, 1920, 50), Make.Screen));
+        // a narrow display never docks to a negative coordinate
+        var narrow = new UiRect(0, 0, 500, 800);
+        var widePanel = new UiRect(0, 100, 480, 600);
+        var dodged = HudDock.Avoid(widePanel, new UiRect(0, 300, 10, 50), narrow);
+        Assert.NotNull(dodged);
+        Assert.InRange(dodged!.Value.X, 0f, 20f);
+    }
+
+    [Fact]
+    public void TheInspectorFooterDetectsWhenButtonsWouldCollide()
+    {
+        Assert.True(PageHud.ButtonsFit(260, 140, 14, 500));
+        Assert.True(PageHud.ButtonsFit(260, 140, 14, 414));
+        Assert.False(PageHud.ButtonsFit(370, 210, 14, 500));
     }
 }

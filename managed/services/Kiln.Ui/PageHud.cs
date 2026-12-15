@@ -17,8 +17,9 @@ internal static partial class KilnShell
     static partial void HudPage(ref IKilnPage? page) => page = new PageHud();
 }
 
-/// <summary>What the page reads once a frame: the entries and the facts of availability.</summary>
-internal readonly record struct HudPageData(IReadOnlyList<HudEntry> Entries, HudInputs Inputs);
+/// <summary>What the page reads once a frame: the entries, the facts of availability, and (when read live) the panel snapshots
+/// those entries came from.</summary>
+internal readonly record struct HudPageData(IReadOnlyList<HudEntry> Entries, HudInputs Inputs, IReadOnlyList<HudPanelSnapshot>? Panels = null);
 
 /// <summary>The HUD page.</summary>
 internal sealed class PageHud : IKilnPage
@@ -67,11 +68,12 @@ internal sealed class PageHud : IKilnPage
     {
         var parts = GameHudParts.Available(out var why, wantRead: true);
         IReadOnlyList<GameHudPartInfo> infos = parts ? GameHudParts.Read() : [];
-        var entries = HudEntries.Build(Hud.Panels, infos);
+        var panels = Hud.Panels;
+        var entries = HudEntries.Build(panels, infos);
         var server = ModsBackend.Current?.Side == ModSide.Server;
         var inputs = new HudInputs(Hud.Available, server, UiNative.DrawingOffReason ?? "", Client.InGame, Ui.Screens.Current.Kind, parts, why,
             GameHudParts.ScaleAvailable, Hud.IsArranging, HudPanels.ArrangingByKiln);
-        return new HudPageData(entries, inputs);
+        return new HudPageData(entries, inputs, panels);
     }
 
     // ---- the shell's calls ----
@@ -88,7 +90,7 @@ internal sealed class PageHud : IKilnPage
         var avail = PageHudModel.Assess(data.Inputs);
         var groups = HudList.Groups(data.Entries);
         var flat = HudList.Flat(groups);
-        if (_chosen is null || flat.All(e => e.Key != _chosen)) _chosen = flat.FirstOrDefault()?.Key;
+        if (_chosen is null || flat.All(e => e.Key != _chosen)) _chosen = flat.FirstOrDefault(e => e.Editable)?.Key ?? flat.FirstOrDefault()?.Key;
         if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
         var chosen = flat.FirstOrDefault(e => e.Key == _chosen);
         _canArrange = avail.CanArrange;
@@ -185,8 +187,7 @@ internal sealed class PageHud : IKilnPage
                 else Rows(d, ctx, groups, flat);
             }
             ui.EndChild();
-            var mid = d.Kit.BookFoot(new UiRect(r.X + d.U(30), r.Bottom - d.U(FootH), r.Width - d.U(60), d.U(FootH)), null);
-            _ = mid;
+            d.Kit.BookFoot(new UiRect(r.X + d.U(30), r.Bottom - d.U(FootH), r.Width - d.U(60), d.U(FootH)), null);
         }
         finally
         {
@@ -337,21 +338,25 @@ internal sealed class PageHud : IKilnPage
         }
         // the status of the last click (another editor open, a change that did not go through)
         if (_status.Length > 0 && Environment.TickCount64 - _statusAt > StatusMs) _status = "";
-        // the foot: two rows of buttons
+        // the foot: two rows of buttons (or three when a long translation would make Arrange on screen and Reset all collide)
         var big = k.ButtonHeight();
         var small = k.ButtonHeight(compact: true);
+        var arrange = KilnText.T("hudpage.arrange");
+        var resetAll = KilnText.T("hudpage.reset_all");
+        var (aw, _) = k.ButtonSize(arrange);
+        var (aw2, _) = k.ButtonSize(resetAll, compact: true);
+        var resetBeside = ButtonsFit(aw, aw2, d.U(14), x1 - x0);
         var row2 = foot - big;
         var row1 = row2 - d.U(12) - small;
+        var topRow = resetBeside ? row1 : row1 - d.U(10) - small;
         if (_status.Length > 0)
         {
             var tone = _statusTone == UiTone.Warn ? UiToken.Warn : UiToken.Info;
-            var h = d.Paragraph(x0, row1 - d.U(10) - d.Line(GameTextStyle.UiSecondary, 18) * 2, x1 - x0, _status, GameTextStyle.UiSecondary, 18, tone, maxLines: 2);
-            _ = h;
+            d.Paragraph(x0, topRow - d.U(10) - d.Line(GameTextStyle.UiSecondary, 18) * 2, x1 - x0, _status, GameTextStyle.UiSecondary, 18, tone, maxLines: 2);
         }
         // row 1: Hide / Show and Reset for the chosen entry
         var hideLabel = e is { Layout.Hidden: true } ? KilnText.T("hudpage.show") : KilnText.T("hudpage.hide");
         var (hw, _) = k.ButtonSize(hideLabel, compact: true);
-        var (rw, _) = k.ButtonSize(KilnText.T("hudpage.reset"), compact: true);
         var canToggle = e is not null && PageHudModel.CanToggle(e, avail);
         var canReset = e is not null && PageHudModel.CanReset(e, avail);
         if (k.ButtonAt(x0, row1, hideLabel + "##kiln.hud.hide", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !canToggle }) && e is not null)
@@ -359,20 +364,20 @@ internal sealed class PageHud : IKilnPage
         if (k.ButtonAt(x0 + hw + d.U(12), row1, KilnText.T("hudpage.reset") + "##kiln.hud.reset", UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true, Disabled = !canReset }) && e is not null)
             Edit(e, PageHudModel.Reset);
-        _ = rw;
-        // row 2: Arrange on screen, and Reset all beside it
-        var arrange = KilnText.T("hudpage.arrange");
-        var (aw, _) = k.ButtonSize(arrange);
+        // row 2: Arrange on screen, and Reset all beside it (or on its own row above when labels are too wide to share)
         if (k.ButtonAt(x0, row2, arrange + "##kiln.hud.arrange", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !avail.CanArrange }))
             StartArranging(ctx);
-        var resetAll = KilnText.T("hudpage.reset_all");
-        var (aw2, _) = k.ButtonSize(resetAll, compact: true);
         var canResetAll = PageHudModel.CanResetAll(flat, avail);
-        var rx = Math.Min(x0 + aw + d.U(14), x1 - aw2);
-        if (k.ButtonAt(rx, row2 + (big - small) / 2, resetAll + "##kiln.hud.resetall", UiButtonKind.Secondary,
+        var rx = resetBeside ? x0 + aw + d.U(14) : x0;
+        var ry = resetBeside ? row2 + (big - small) / 2 : topRow;
+        if (k.ButtonAt(rx, ry, resetAll + "##kiln.hud.resetall", UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true, Disabled = !canResetAll }))
             Say(PageHudModel.ResetAll(BeginLease));
     }
+
+    /// <summary>Whether two buttons side by side fit inside <paramref name="availableW"/> with <paramref name="gap"/> between
+    /// them (pure: tests).</summary>
+    internal static bool ButtonsFit(float firstW, float secondW, float gap, float availableW) => firstW + gap + secondW <= availableW;
 
     private static string Whose(HudEntry e) => e.Kind switch
     {
