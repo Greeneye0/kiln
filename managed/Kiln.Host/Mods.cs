@@ -395,8 +395,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         // they load only while it hosts, so LoadAll's order below does not have them (review-registry-fixes)
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods)
         {
-            foreach (var (id, _, side) in RegistryOrder()) _startSides.TryAdd(id, side);
-            foreach (var (manifest, _) in BootCandidates()) _startGenerations.TryAdd(manifest.Id, GateGeneration.Of(manifest));
+            foreach (var (manifest, _) in RegistryCandidates())
+            {
+                _startSides.TryAdd(manifest.Id, manifest.Side);
+                _startGenerations.TryAdd(manifest.Id, GateGeneration.Of(manifest));
+            }
         }
         PublishContentSources();
         _reportStart = true;

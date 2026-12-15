@@ -982,11 +982,6 @@ internal sealed partial class ModManager
     /// <summary>The reloaded mods' GameStart edits that wait for the next start (RegistryDispatch.RestartNotes).</summary>
     internal IReadOnlyList<(string Mod, string Reason)> RegistryRestartNotes(IReadOnlyCollection<string> mods) =>
         _registry?.RestartNotes(mods) ?? [];
-    internal List<(Manifest Manifest, string Directory)> RegistryCandidates()
-    {
-        var byId = BootCandidates().GroupBy(c => c.Manifest.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        return RegistryOrder().Where(x => byId.ContainsKey(x.Id)).Select(x => (byId[x.Id].Manifest, byId[x.Id].Directory)).ToList();
-    }
     internal (Mod Instance, ModContext Context, AssemblyLoadContext Assembly)? CreateRegistryAuthor(Manifest manifest, string directory,
         IReadOnlyList<(Manifest Manifest, string Directory)> snapshot)
     {

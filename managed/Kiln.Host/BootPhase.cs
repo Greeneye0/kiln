@@ -219,7 +219,8 @@ internal static unsafe class BootPhase
             {
                 var roles = mods.BootRoles(m);
                 if (roles == 0) continue;
-                if (_authors.ContainsKey(m.Id)) continue;  // the resolver keeps the first folder for an id, as runtime loading does
+                if (ids.Contains(m.Id) && !validRoles.ContainsKey(dir)) continue;
+                if (_authors.ContainsKey(m.Id)) continue;  // at most one closed frame for an entirely rejected id
                 var a = new Author { Manifest = m, Directory = dir, Roles = validRoles.GetValueOrDefault(dir, roles), Inputs = mods.ReadBootInputs(dir) };
                 _authors[m.Id] = a;
                 if (!validRoles.ContainsKey(dir))

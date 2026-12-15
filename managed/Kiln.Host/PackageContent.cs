@@ -76,10 +76,13 @@ internal sealed partial class ModManager
         // before the folder-only return below, so an install that dropped its packages still sheds the old files.
         var pruned = ModFilesIndex.Prune(state, Environment.ProcessId);
         if (pruned > 0) _host.Log(LogLevel.Info, $"mod file index: removed {pruned} file(s) left by earlier game starts");
-        if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))) return; // folder-only installations keep their discovery unchanged
+        // Ordinary folder-only installations keep their discovery. Two folders for one id need the
+        // process index as well, otherwise native readers can independently pick a rejected author.
+        if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))
+            && !BootCandidates().GroupBy(c => c.Manifest.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())) return;
         var rows = new List<NativeContentRow>();
-        foreach (var c in BootCandidates())
-            if (rows.All(r => r.Id != c.Manifest.Id)) rows.Add(new(c.Manifest.Id, c.Directory,
+        foreach (var c in RegistryCandidates())
+            rows.Add(new(c.Manifest.Id, c.Directory,
                 _packages.Sources.TryGetValue(c.Directory, out var source) ? source.Directory : c.Directory));
         void Set(NativeContentRow row)
         {

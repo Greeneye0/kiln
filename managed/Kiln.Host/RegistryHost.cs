@@ -138,14 +138,15 @@ internal static unsafe class RegistryHost
                                    "the stage runs in the mod folders' order");
                 return;
             }
-            var order = mods.RegistryOrder();
-            var users = mods.RegistryUsers();
-            var (readers, advanced) = mods.ViewReaders();
+            var selected = mods.RegistryCandidates();
+            var order = selected.Select(c => c.Manifest).ToList();
+            var users = mods.RegistryUsers(selected);
+            var (readers, advanced) = mods.ViewReaders(selected);
             RegistryRuntime.ViewReaders = readers.Count > 0 || advanced.Count > 0;  // review of J1d: Kiln.Registry warms its view catalog
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
-            var gate = mods.GateMods();
-            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, readers, advanced, gate, mods.RegistryInputs(users));
+            var gate = mods.GateMods(selected);
+            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, readers, advanced, gate, mods.RegistryInputs(users, selected));
             var rc = NativeCalls.WithUtf8(json, s => t->SetOrder(s));
             log(rc == KilnAbi.Ok ? LogLevel.Info : LogLevel.Warn,
                 rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API, {readers.Count} reading registry views" +
@@ -254,12 +255,17 @@ internal sealed partial class ModManager
 {
     /// <summary>The runtime load order of this start's Kiln mods, as the resolver orders them (the order LoadAll loads them in):
     /// every enabled mod folder that resolves, dependencies first.</summary>
-    internal List<(string Id, string Version, ManifestSide Side)> RegistryOrder()
+    internal List<(string Id, string Version, ManifestSide Side)> RegistryOrder() =>
+        RegistryCandidates().Select(c => (c.Manifest.Id, c.Manifest.Version, c.Manifest.Side)).ToList();
+
+    // Keep the candidate that actually survived the per-source checks. Joining by id against the discovery
+    // list can run an earlier rejected copy of a mod under the selected copy's name and version.
+    internal List<(Manifest Manifest, string Directory)> RegistryCandidates()
     {
         var input = BootCandidates().Select(c => new ModCandidate { Manifest = c.Manifest, Directory = c.Directory }).ToList();
         var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
             { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability };
-        return Resolver.Resolve(input, env).Order.Where(c => c.Manifest is not null).Select(c => (c.Manifest!.Id, c.Manifest!.Version, c.Manifest!.Side)).ToList();
+        return Resolver.Resolve(input, env).Order.Select(c => (c.Manifest!, c.Directory)).ToList();
     }
 
     /// <summary>Start speed (dev.32 round 3): what a mod's GameStart OnRegistry can depend on, as one SHA-256: every input file of its
@@ -300,14 +306,20 @@ internal sealed partial class ModManager
     }
 
     /// <summary>Each registry user's InputsFingerprint (one that cannot be read is left out: its callback runs).</summary>
-    internal Dictionary<string, string> RegistryInputs(ISet<string> users)
+    internal Dictionary<string, string> RegistryInputs(ISet<string> users, List<(Manifest Manifest, string Directory)>? selected = null)
     {
         var fps = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
             var config = KilnPaths.Config is { Length: > 0 } c ? c : null;
-            foreach (var (manifest, directory) in BootCandidates())
-                if (users.Contains(manifest.Id) && InputsFingerprint(manifest.Id, directory, _dataDirectory, config) is { } fp) fps[manifest.Id] = fp;
+            foreach (var (manifest, directory) in selected ?? RegistryCandidates())
+                if (users.Contains(manifest.Id) && InputsFingerprint(manifest.Id, directory, _dataDirectory, config) is { } fp)
+                {
+                    var source = _packages.Sources.GetValueOrDefault(directory);
+                    var origin = Path.GetFullPath(source?.Directory ?? directory);
+                    var key = $"kiln-gamestart-source 2\0{origin}\0{source?.Package?.Hash}\0{(int)BootRoles(manifest)}\0{fp}";
+                    fps[manifest.Id] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
+                }
         }
         catch (Exception) { /* fingerprints are an optimisation: a start without them composes as before */ }
         return fps;
@@ -326,12 +338,12 @@ internal sealed partial class ModManager
     }
 
     /// <summary>The mods of this start built for the Gate (GateGeneration.Of is 1): the stage's order rows say "gate": 1 for them.</summary>
-    internal HashSet<string> GateMods()
+    internal HashSet<string> GateMods(List<(Manifest Manifest, string Directory)>? selected = null)
     {
         var gate = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            foreach (var (manifest, _) in BootCandidates())
+            foreach (var (manifest, _) in selected ?? RegistryCandidates())
                 if (GateGeneration.Of(manifest) == 1) gate.Add(manifest.Id);
         }
         catch (Exception) { /* manifests only: an unreadable one is generation 0, as before the Gate */ }
@@ -342,13 +354,13 @@ internal sealed partial class ModManager
     /// their first registry read at resources-ready, as for a registry user (dev.32 J1b). Those whose manifest says
     /// <c>"views": "advanced"</c> (they read only advanced views, which never need the registry's values) are the second set:
     /// the stage prepares nothing for them (TM2, owner).</summary>
-    internal (HashSet<string> Readers, HashSet<string> Advanced) ViewReaders()
+    internal (HashSet<string> Readers, HashSet<string> Advanced) ViewReaders(List<(Manifest Manifest, string Directory)>? selected = null)
     {
         var readers = new HashSet<string>(StringComparer.Ordinal);
         var advanced = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            foreach (var (manifest, directory) in RegistryCandidates())
+            foreach (var (manifest, directory) in selected ?? RegistryCandidates())
                 if (manifest.HasCode && RegistryDeclarations.ReadsViews(Path.Combine(directory, manifest.EntryAssembly)))
                     (manifest.Views == ManifestViews.Advanced ? advanced : readers).Add(manifest.Id);
         }
@@ -360,12 +372,12 @@ internal sealed partial class ModManager
     /// stage prepares the game's base for them at resources-ready instead of at first use (review4 NS1). Review of G4: also every mod
     /// built for the Gate with code or blocks files (GateWritesContent): its Content.* writes and block rules are its registry edits
     /// (the code front-end), so its first one would otherwise prepare the base on the calling thread, the tick.</summary>
-    internal HashSet<string> RegistryUsers()
+    internal HashSet<string> RegistryUsers(List<(Manifest Manifest, string Directory)>? selected = null)
     {
         var users = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            var candidates = RegistryCandidates();
+            var candidates = selected ?? RegistryCandidates();
             var directories = candidates.Select(c => c.Directory).ToArray();
             foreach (var (manifest, directory) in candidates)
                 if (GateWritesContent(manifest, directory) ||
