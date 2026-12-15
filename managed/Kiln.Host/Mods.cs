@@ -977,8 +977,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 candidate.Manifest is not { Libraries: not null } current || prior.Side != current.Side ||
                 GateGeneration.Of(prior) != GateGeneration.Of(current))
             {
-                LogLibraryDiagnostic(LogLevel.Warn, $"Skipped automatic retry of {prior.Id} {prior.Version} while loading {candidates[0]}. " +
-                    "The enabled selection no longer matches the waiting package. Review the profile and load the intended consumer explicitly.");
+                ReportSkippedRetry(prior, candidates[0], candidate?.Manifest);
                 continue;
             }
             // Every link must still lead to a package admitted above.

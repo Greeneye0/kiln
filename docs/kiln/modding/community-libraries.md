@@ -120,7 +120,9 @@ Ledger to reload once Market is gone.
 Suppose Shop requires exactly Market 2.3.2, but you started with 2.3.1.
 When you update Market to 2.3.2, the host retries Shop and any consumers
 that were waiting for Shop. Each must still be enabled at the same path
-and waiting for the same dependency. Newly added files, moved copies and
+and waiting for the same dependency. If you change a consumer's side or
+switch between a required and optional dependency, review the profile and
+load that consumer explicitly. Newly added files, moved copies and
 packages you unloaded stay out of this retry. A waiting consumer that
 needs a folder instead of a recoverable archive requires a restart.
 

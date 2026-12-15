@@ -8,6 +8,81 @@ namespace Kiln.Host.Tests;
 public sealed partial class LibraryIntegrationTests
 {
     [Theory]
+    [InlineData("both", null)]
+    [InlineData("server", "mod")]
+    [InlineData("server", "kiln")]
+    public void UpdatingAProviderCannotStageAWaitingConsumerThatRequiresClients(string side, string? clients)
+    {
+        var market = Sample("Market", true);
+        var shop = Sample("Shop", true);
+        Change(shop, m =>
+        {
+            m["side"] = side;
+            if (clients is not null) m["clients"] = clients;
+            m["dependencies"]!["market"] = "=2.3.2";
+        });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        var running = Assert.Single(manager.Mods);
+        Assert.Equal("market", manager.Records.Single(r => r.Key == "shop").BlockedBy);
+        Change(market, m => m["version"] = "2.3.2");
+        Assert.False(manager.Reload("market", out var why));
+        Assert.Contains("RestartRequired", why);
+        Assert.Contains("shop", why);
+        Assert.Empty(host.Revoked);
+        Assert.Same(running, Assert.Single(manager.Mods));
+        Assert.True(running.Library!.Ready);
+    }
+
+    [Theory]
+    [InlineData("server", "server", false)]
+    [InlineData("both", "both", false)]
+    [InlineData("server", "both", false)]
+    [InlineData("both", "server", false)]
+    [InlineData("server", "server", true)]
+    [InlineData("both", "both", true)]
+    [InlineData("server", "both", true)]
+    [InlineData("both", "server", true)]
+    public void RetryingAConsumerKeepsTheOriginallySelectedSide(string original, string current, bool update)
+    {
+        var market = update ? Sample("Market", true) : null;
+        var shop = Sample("Shop", true);
+        Change(shop, m =>
+        {
+            m["side"] = original;
+            // Both-side packages default to requiring the mod on clients.
+            // Keep this case about side selection in a local-only package.
+            m["clients"] = "none";
+            m["dependencies"]!["market"] = "=2.3.2";
+        });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        Assert.Equal("market", manager.Records.Single(r => r.Key == "shop").BlockedBy);
+        Change(shop, m => m["side"] = current);
+        market ??= Sample("Market", true);
+        Change(market, m => m["version"] = "2.3.2");
+        string why;
+        bool ok = update ? manager.Reload("market", out why) : manager.TryLoad(market, out why);
+        Assert.True(ok, why);
+        Assert.Equal("2.3.2", manager.Find("market")!.Manifest.Version);
+        Assert.Equal(original == current, manager.Find("shop") is not null);
+        if (current != original)
+        {
+            var notice = Assert.Single(host.Lines, line => line.Contains("Skipped automatic retry of shop 1.0.0"));
+            Assert.Contains("market 2.3.2", notice);
+            Assert.Contains($"side changed from {original} to {current}", notice, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(ModsDir, notice);
+            Assert.Contains("explicitly", notice);
+            Assert.True(manager.TryLoad(shop, out var requested), requested);
+        }
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        manager.Pre(Tick(1), []);
+        Assert.Single(host.Lines, line => line.Contains("Shop quote = 100 gold"));
+    }
+
+    [Theory]
     [InlineData("market")]
     [InlineData("travel")]
     public void InstallingAProviderRemovesOnlyItsOwnMissingRequirementFromTheReport(string first)

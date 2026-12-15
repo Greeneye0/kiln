@@ -12,6 +12,15 @@ internal sealed partial class ModManager
         prior.Dependencies.Any(old => old.Id == id &&
             current.Dependencies.Any(d => d.Id == id && d.Optional == old.Optional));
 
+    private void ReportSkippedRetry(Manifest prior, ModCandidate provider, Manifest? current)
+    {
+        var reason = current is not null && prior.Side != current.Side
+            ? $"The package side changed from {prior.Side} to {current.Side}."
+            : "The enabled selection no longer matches the waiting package.";
+        LogLibraryDiagnostic(LogLevel.Warn, $"Skipped automatic retry of {prior.Id} {prior.Version} while loading {provider}. " +
+            $"{reason} Review the profile and load the intended consumer explicitly.");
+    }
+
     private bool StillWaiting(Rejection prior) =>
         prior.BlockedBy is not null &&
         RecordById(prior.Candidate.Id) is { State: ModState.Failed, Mod: null, Manifest.Libraries: not null } row &&
@@ -146,8 +155,14 @@ internal sealed partial class ModManager
             if (!blocked.TryGetValue(candidate, out var refusal) || !affected.Contains(refusal.BlockedBy!) ||
                 !installed.Order.Contains(candidate)) continue;
             var manifest = candidate.Manifest!;
+            var prior = rows[candidate.Id].Manifest!;
+            if (manifest.Side != prior.Side)
+            {
+                ReportSkippedRetry(prior, updates[0], manifest);
+                continue;
+            }
             if (!Stageable(candidate) || manifest.Libraries!.Members.Any(m => m.Kind == "function") ||
-                GateGeneration.Of(rows[candidate.Id].Manifest!) != GateGeneration.Of(manifest))
+                GateGeneration.Of(prior) != GateGeneration.Of(manifest))
             {
                 diagnostics.Add($"RestartRequired: {candidate.Id} now satisfies its dependencies but requires a fresh start.");
                 continue;
@@ -158,6 +173,7 @@ internal sealed partial class ModManager
         var waiting = new List<WaitingConsumer>();
         foreach (var pending in proposed.Rejected)
             if (pending.BlockedBy is not null && blocked.TryGetValue(pending.Candidate, out var prior) &&
+                rows[pending.Candidate.Id].Manifest!.Side == pending.Candidate.Manifest!.Side &&
                 pending.Candidate.Manifest!.Dependencies.Any(d => affected.Contains(d.Id)))
                 waiting.Add(new(prior, pending.BlockedBy));
         return ([.. retry], [.. waiting]);
