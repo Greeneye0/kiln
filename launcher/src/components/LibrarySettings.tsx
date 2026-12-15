@@ -9,11 +9,20 @@ import * as api from "../api/commands";
 import type { LibraryRef } from "../api/commands";
 import { useLibrary } from "../api/hooks";
 import { KIND_SHORT } from "../api/kinds";
-import { useT } from "../i18n";
+import { t as tr, useT, type TFunction } from "../i18n";
 import { crossEngineNames } from "../shell/mods";
 import { keptSize, keptVersions, liveVersions, type KeptRow } from "../shell/rollback";
 import { Button, Card, ConfirmDanger, EmptyState, KeyValue, Modal, Skeleton, errorText, fmtAgo, fmtBytes, toast } from "../ui";
 import { DataFolderValue } from "./DataFolderSettings";
+
+/** Display/accessible label for a kept Library version: prefixes declared settingsFor packages only, and appends
+ *  real engine and id when another engine shares the display name. */
+export function keptModLabel(k: KeptRow, sharedNames: ReadonlySet<string>, translate: TFunction = tr): string {
+  const base = k.kind === "kiln" && k.version.settingsFor ? translate("companions.label", { name: k.name }) : k.name;
+  return sharedNames.has(k.name.trim().toLowerCase())
+    ? translate("companions.sameName", { name: base, engine: KIND_SHORT[k.kind], id: k.id })
+    : base;
+}
 
 /** `children`: rows of Settings' Library group under the numbers (Earlier versions to keep). */
 export function LibraryCard({ children }: { children?: ReactNode }) {
@@ -32,9 +41,7 @@ export function LibraryCard({ children }: { children?: ReactNode }) {
   const kept = keptVersions(all);
   const keptBytes = kept.reduce((n, k) => n + keptSize(k.version), 0);
   const sharedNames = crossEngineNames(all.map((e) => ({ name: e.name, kind: e.kind, found: null })));
-  const keptLabel = (k: KeptRow) => sharedNames.has(k.name.trim().toLowerCase())
-    ? t("companions.sameName", { name: k.name, engine: KIND_SHORT[k.kind], id: k.id })
-    : k.name;
+  const keptLabel = (k: KeptRow) => keptModLabel(k, sharedNames, t);
   const refresh = () => qc.invalidateQueries({ queryKey: ["library_list"] });
   const cleanUp = async () => {
     try { setGc(await api.libraryUnused()); }

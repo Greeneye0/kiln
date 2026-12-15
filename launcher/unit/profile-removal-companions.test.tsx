@@ -406,7 +406,7 @@ test("gap 2 (gameplay switched off with enabled declared settings): explanation,
   const qcOff = setupQc([ge, controls], pOff);
 
   // companionOffStillApplies tracks resolution cleanly.
-  const watch = { gameplayKeys: ["greeneye/unlock-map-markers"], settingsKeys: ["kiln/worst-map-controls"] };
+  const watch = { pairs: [{ gameplayKey: "greeneye/unlock-map-markers", settingsKeys: ["kiln/worst-map-controls"] }] };
   expect(companionOffStillApplies(watch, rowsOff)).toBe(true);
   expect(companionOffStillApplies(watch, rowsHealthy)).toBe(false);
   expect(companionOffStillApplies(watch, rowsSettingsOff)).toBe(false);
@@ -483,4 +483,114 @@ test("gap 2 (gameplay switched off with enabled declared settings): explanation,
   setLanguage("de");
   expect(switchOffCompanionMessage(pairs, shared).detail).toContain("Einstellungen");
   expect(removalCompanionNotes(pairs, shared)[0]).toContain("entfernt wurde");
+});
+
+test("review regressions: kept-only remaining version, multi-copy same version, pair-accurate companionOffStillApplies, and kept-version LibraryCard labels", async () => {
+  const { wholeMod } = await import("../src/shell/removeMod");
+  const { LibraryCard } = await import("../src/components/LibrarySettings");
+  const keptInfo = { kept: "2026-12-14T00:00:00Z", replacedBy: "2.0.0", settings: [], settingsSize: 0 };
+
+  // Removing the only live version of an unpinned gameplay mod when only a kept version remains must warn (not unused).
+  const geLiveAndKept = lib("greeneye", "unlock-map-markers", "Map", [
+    ver("unlock-map-markers", "2.0.0"),
+    ver("unlock-map-markers", "1.0.0", { kept: keptInfo }),
+  ]);
+  const ctrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const rowsUnpinned = buildRows(inputs({ library: [geLiveAndKept, ctrl], profile: makeProfile({}) }));
+  const geUnpinned = rowsUnpinned.find((r) => r.key === "greeneye/unlock-map-markers")!;
+  expect(isUnusedVersionRemoval({ row: geUnpinned, version: "2.0.0" })).toBe(false);
+  expect(removalCompanionsForTarget({ row: geUnpinned, version: "2.0.0" }, rowsUnpinned)).toHaveLength(1);
+  // Removing the kept version while a live version stays IS an unused version removal.
+  expect(isUnusedVersionRemoval({ row: geUnpinned, version: "1.0.0" })).toBe(true);
+  expect(removalCompanionsForTarget({ row: geUnpinned, version: "1.0.0" }, rowsUnpinned)).toEqual([]);
+
+  // Two copies sharing the same version string: removing that version removes every copy -> wholeMod and warns.
+  const geTwoCopiesSameVer = lib("greeneye", "unlock-map-markers", "Map", [
+    ver("unlock-map-markers", "1.0.0", { hash: hash("copy-a") }),
+    ver("unlock-map-markers", "1.0.0", { hash: hash("copy-b") }),
+  ]);
+  const rowsTwoCopies = buildRows(inputs({ library: [geTwoCopiesSameVer, ctrl], profile: makeProfile({}) }));
+  const geTwoCopies = rowsTwoCopies.find((r) => r.key === "greeneye/unlock-map-markers")!;
+  expect(wholeMod({ row: geTwoCopies, version: "1.0.0" })).toBe(true);
+  expect(isUnusedVersionRemoval({ row: geTwoCopies, version: "1.0.0" })).toBe(false);
+  expect(removalCompanionsForTarget({ row: geTwoCopies, version: "1.0.0" }, rowsTwoCopies)).toHaveLength(1);
+
+  // Kept-only gameplay: pinned kept version CAN restore; unpinned kept-only gameplay must NOT emit dead restoreTarget.
+  const geKeptOnly = lib("greeneye", "unlock-map-markers", "Map", [
+    ver("unlock-map-markers", "1.0.0", { kept: keptInfo }),
+  ]);
+  const rowsKeptPinned = buildRows(inputs({
+    library: [geKeptOnly, ctrl],
+    profile: makeProfile({ greeneye: [pm("unlock-map-markers", false, "1.0.0")], kiln: [pm("worst-map-controls", true, "1.0.0")] }),
+  }));
+  expect(rowsKeptPinned.find((r) => r.key === "kiln/worst-map-controls")?.restoreTarget?.key).toBe("greeneye/unlock-map-markers");
+  const rowsKeptUnpinned = buildRows(inputs({
+    library: [geKeptOnly, ctrl],
+    profile: makeProfile({ kiln: [pm("worst-map-controls", true, "1.0.0")] }),
+  }));
+  expect(rowsKeptUnpinned.find((r) => r.key === "kiln/worst-map-controls")?.restoreTarget).toBeUndefined();
+
+  // companionOffStillApplies must evaluate per pair, never cross-matching unrelated pairs.
+  const ge2 = lib("greeneye", "radiance", "Radiance");
+  const ctrl2 = lib("kiln", "radiance-controls", "Radiance", [
+    ver("radiance-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "radiance" } }),
+  ]);
+  // Pair 1 (Map): gameplay ON + settings ON; Pair 2 (Radiance): gameplay OFF + settings OFF -> ZERO orphaned pairs!
+  const rowsResolved = buildRows(inputs({
+    library: [geLiveAndKept, ctrl, ge2, ctrl2],
+    profile: makeProfile({
+      greeneye: [pm("unlock-map-markers", true, "2.0.0"), pm("radiance", false, "1.0.0")],
+      kiln: [pm("worst-map-controls", true, "1.0.0"), pm("radiance-controls", false, "1.0.0")],
+    }),
+  }));
+  expect(companionOffStillApplies({
+    pairs: [
+      { gameplayKey: "greeneye/unlock-map-markers", settingsKeys: ["kiln/worst-map-controls"] },
+      { gameplayKey: "greeneye/radiance", settingsKeys: ["kiln/radiance-controls"] },
+    ],
+  }, rowsResolved)).toBe(false);
+
+  // Switching off a broken profile entry whose files are missing from Library does not fire a bogus companion-off notice.
+  const rowsMissingLib = buildRows(inputs({
+    library: [ctrl],
+    profile: makeProfile({ greeneye: [pm("unlock-map-markers", true, "1.0.0")], kiln: [pm("worst-map-controls", true, "1.0.0")] }),
+  }));
+  expect(enabledSettingsLeftBehind([rowsMissingLib.find((r) => r.key === "greeneye/unlock-map-markers")!], rowsMissingLib)).toEqual([]);
+
+  // Game-folder (found) mod sharing a display name with a Library mod of another engine disambiguates both without inferring roles.
+  const rowsWithFound = buildRows(inputs({
+    library: [lib("kiln", "legacy-map-ui", "Legacy Map")],
+    profile: makeProfile({}),
+    found: [{ kind: "greeneye", id: "legacy-map-core", name: "Legacy Map", version: null, path: "greeneye/legacy-map-core", state: "loads", reason: "" }],
+  }));
+  const sharedFound = crossEngineNames(rowsWithFound);
+  expect(rowsWithFound.map((r) => rowLabel(r, sharedFound))).toEqual([
+    "Legacy Map (Kiln · legacy-map-ui)",
+    "Legacy Map (Greeneye · legacy-map-core)",
+  ]);
+
+  // LibraryCard kept-version labels distinguish same-name cross-engine packages without calling undeclared entries Settings,
+  // while prefixing declared settingsFor kept versions truthfully.
+  const { keptModLabel } = await import("../src/components/LibrarySettings");
+  const { keptVersions } = await import("../src/shell/rollback");
+  const geLegacyKept = lib("greeneye", "legacy-map-core", "Legacy Map", [ver("legacy-map-core", "1.0.0", { kept: keptInfo })]);
+  const kilnLegacyKept = lib("kiln", "legacy-map-ui", "Legacy Map", [ver("legacy-map-ui", "1.0.0", { kept: keptInfo })]);
+  const geDeclKept = lib("greeneye", "unlock-map-markers", "Map", [ver("unlock-map-markers", "1.0.0", { kept: keptInfo })]);
+  const kilnDeclKept = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { kept: keptInfo, settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const allKeptLibs = [geLegacyKept, kilnLegacyKept, geDeclKept, kilnDeclKept];
+  const keptShared = crossEngineNames(allKeptLibs.map((e) => ({ name: e.name, kind: e.kind, found: null })));
+  const keptLabels = keptVersions(allKeptLibs).map((k) => [k.id, keptModLabel(k, keptShared)]);
+  expect(keptLabels).toEqual([
+    ["legacy-map-core", "Legacy Map (Greeneye · legacy-map-core)"],
+    ["legacy-map-ui", "Legacy Map (Kiln · legacy-map-ui)"],
+    ["unlock-map-markers", "Map (Greeneye · unlock-map-markers)"],
+    ["worst-map-controls", "Settings · Map (Kiln · worst-map-controls)"],
+  ]);
+  const qc = setupQc(allKeptLibs, makeProfile({}));
+  const cardHtml = renderToStaticMarkup(<QueryClientProvider client={qc}><LibraryCard /></QueryClientProvider>);
+  expect(cardHtml).toContain("4 earlier versions, 400 B");
 });

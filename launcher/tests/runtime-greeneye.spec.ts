@@ -146,3 +146,56 @@ test("missing kiln-greeneye.dll offers narrow Repair with quarantine hint; block
   });
   await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
 });
+
+test("open confirmation dialog reacts to steamUpdating/idle/unavailable/issue-change transitions, and modified DLL repairs cleanly with backup", async ({ page }) => {
+  await openRuntime(page);
+  await page.evaluate(() => {
+    const m = (window as unknown as Mock).__kilnMock;
+    m.clearInstallCalls();
+    m.setGreeneyeRuntime({
+      components: ["core", "emf", "eml"],
+      deselected: ["greeneye"],
+      greeneye: "off",
+      greeneyeCanApply: true,
+    });
+  });
+
+  // Open confirmation dialog while idle, then transition to steamUpdating -> Confirm disables with Runtime copy, then back to idle -> re-enables.
+  await page.getByTestId("runtime-greeneye-action").click();
+  const dialog = page.getByRole("dialog", { name: "Install GreenEye support" });
+  const confirm = dialog.getByTestId("runtime-greeneye-confirm");
+  await expect(confirm).toBeEnabled();
+
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setSteamUpdating(true));
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByTestId("runtime-greeneye-detail")).toContainText("Steam is updating");
+  await expect(dialog.getByTestId("runtime-greeneye-detail")).not.toContainText("retry in Mods");
+
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setSteamUpdating(false));
+  await expect(confirm).toBeEnabled();
+
+  // Issue changes underneath open dialog ("off" -> "modified") -> dialog closes automatically instead of silently mutating.
+  await page.evaluate(() => {
+    (window as unknown as Mock).__kilnMock.setGreeneyeRuntime({
+      components: ["core", "emf", "eml", "greeneye"],
+      deselected: [],
+      greeneye: "modified",
+      greeneyeCanApply: true,
+      modified: ["kiln/plugins/kiln-greeneye.dll"],
+      missingFiles: [],
+    });
+  });
+  await expect(dialog).toHaveCount(0);
+
+  // Reopen for modified DLL narrow repair -> confirms { greeneye: "modified" }, backs up changed DLL, and becomes healthy.
+  const btn = page.getByTestId("runtime-greeneye-action");
+  await expect(btn).toHaveText("Repair GreenEye support");
+  await btn.click();
+  const repairDialog = page.getByRole("dialog", { name: "Repair GreenEye support" });
+  await repairDialog.getByTestId("runtime-greeneye-confirm").click();
+  await expect(page.locator(".k-toast").filter({ hasText: "GreenEye support is ready for the next start" })).toContainText("1 changed file kept in backups", { timeout: 8000 });
+  expect(await page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls())).toEqual([
+    { version: INSTALLED, options: { greeneye: "modified" } },
+  ]);
+  await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
+});

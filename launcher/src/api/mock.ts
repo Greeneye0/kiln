@@ -2277,17 +2277,22 @@ const handlers: Record<string, Handler> = {
       if (st?.proxy?.kind === "shroudforge" && !opts.switchFromShroudforge) reject("refused", "ShroudForge is installed. Switch from ShroudForge to replace it.");
       const prev = st?.receipt ?? null;
       if (opts.greeneye) {
-        if (opts.greeneye === "unverified" || !prev) reject("conflict", "GreenEye support or the matching runtime changed. Check Runtime and try again.");
+        const ge = "kiln/plugins/kiln-greeneye.dll";
+        if (opts.greeneye === "unverified" || !prev || (st?.greeneye && st.greeneye !== opts.greeneye)
+          || (st?.modified ?? []).some((f) => f.toLowerCase() !== ge)) {
+          reject("conflict", "GreenEye support or the matching runtime changed. Check Runtime and try again.");
+        }
         const prevComp = prev.runtime.components;
         const components = opts.greeneye === "off" ? [...new Set([...prevComp, "greeneye"])].sort() : [...prevComp];
         const deselected = (prev.runtime.deselected ?? []).filter((c) => c !== "greeneye");
         const receipt: InstallReceipt = { ...baseReceipt, side: g.kind, installed: prev.installed, updated: now(), runtime: { version: b.version, sha256: b.sha256, components, deselected } };
-        const ge = "kiln/plugins/kiln-greeneye.dll";
         const modified = (st?.modified ?? []).filter((f) => f.toLowerCase() !== ge);
         const missingFiles = (st?.missingFiles ?? []).filter((f) => f.toLowerCase() !== ge);
+        const backedUp = opts.greeneye === "modified" ? [ge] : [];
+        const backup = backedUp.length ? `/home/player/.local/share/kiln/backups/install/${receipt.installId}/install-${now().replace(/[-:]/g, "").slice(0, 15)}Z` : null;
         runtime[gameId] = { ...st, installed: true, receipt, proxy: st?.proxy ?? kilnProxy, modified, missingFiles, greeneye: undefined, greeneyeCanApply: false };
         emitGame(g.id, "status");
-        return { ...receipt, changedBackedUp: [], backup: null, resumedProfile: null, activation: null } satisfies InstallResult;
+        return { ...receipt, changedBackedUp: backedUp, backup, resumedProfile: null, activation: null } satisfies InstallResult;
       }
       // like install::resolve_components: an explicit choice records the defaults it leaves out; none keeps the game's
       // parts and adds every new or newly default one not turned off

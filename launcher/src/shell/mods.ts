@@ -194,7 +194,7 @@ export function enabledSettingsLeftBehind(switchingOff: readonly ModRow[], allRo
   const seen = new Set<string>();
   const out: CompanionPair[] = [];
   for (const gameplay of activeOff) {
-    if (gameplay.settingsFor || gameplay.kind === "ember" || seen.has(gameplay.key)) continue;
+    if (!gameplay.kind || !gameplay.lib || gameplay.settingsFor || NOT_RUNNING_KINDS.includes(gameplay.kind) || seen.has(gameplay.key)) continue;
     seen.add(gameplay.key);
     const settings = allRows.filter(
       (s) => s.kind === "kiln" && !s.found && s.on && s.settingsFor === gameplay.key && !offKeys.has(s.key),
@@ -563,7 +563,7 @@ export function buildRows(x: ModInputs): ModRow[] {
         r.wontRun = inactive;
         if (!r.changed && r.note?.tone !== "err") {
           r.note = { text: inactive, tone: "warn", title: game?.wontRun ?? inactive };
-          const canRestore = !!game && !game.on && !game.found && !game.settingsFor && game.kind !== "ember" && !!game.kind
+          const canRestore = !!game && !game.on && !game.found && !game.settingsFor && !!game.kind && !NOT_RUNNING_KINDS.includes(game.kind)
             && (selected ? usableGameVersion(installed) : usableGameVersion(defaultVersion(game.lib)));
           if (canRestore && game.kind) r.restoreTarget = { key: game.key, kind: game.kind, id: game.id, name: game.name };
         }

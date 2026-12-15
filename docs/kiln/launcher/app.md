@@ -1384,7 +1384,7 @@ removing both together or removing only the settings mod adds no companion warni
 off while its declared settings companion stays on shows an actionable explanation with **Turn back on** (or
 **Undo** on a bulk switch), preserving pinned versions while still allowing deliberate opt-out. You can use the
 gameplay mod alone. When two packages of different engines share a display name — including older packages
-without `settingsFor` — the Mods list, details panel, load order, Deck screen and removal confirmations show
+without `settingsFor` — the Mods list, details panel, load order, kept-version list in Settings, Deck screen and removal confirmations show
 each entry's real engine and ID (`Engine · id`) and state only what is known, without grouping, switching,
 removing, or inferring a settings/gameplay role from the name. Kiln never pairs by name
 or by archive. `kilnctl profile add` also uses installed pairs and reports missing gameplay without prompting.

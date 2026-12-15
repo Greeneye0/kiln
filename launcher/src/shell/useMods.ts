@@ -44,33 +44,73 @@ export interface BulkUndo {
   over: string | null;
 }
 const undos = new Set<BulkUndo>();
+const companionToasts = new Map<BulkUndo, number>();
+export function forgetBulkUndo(rec: BulkUndo): void {
+  undos.delete(rec);
+  const tid = companionToasts.get(rec);
+  if (tid !== undefined) {
+    companionToasts.delete(rec);
+    toast.dismiss(tid);
+  }
+}
 watchProfileEdits({
   onEdit: (profileId, changed, edit) => {
-    for (const rec of undos) if (!rec.over && rec.profileId === profileId && edit !== rec.edit) changed.forEach((k) => rec.touched.add(k));
+    for (const rec of [...undos]) {
+      if (rec.over || rec.profileId !== profileId || edit === rec.edit) continue;
+      changed.forEach((k) => rec.touched.add(k));
+      if (rec.changes.length > 0 && rec.changes.every((c) => rec.touched.has(changeKey(c)))) {
+        if (companionOff?.rec === rec) {
+          undos.delete(rec);
+          setCompanionOff(null);
+        }
+        const tid = companionToasts.get(rec);
+        if (tid !== undefined) {
+          companionToasts.delete(rec);
+          undos.delete(rec);
+          toast.dismiss(tid);
+        }
+      }
+    }
   },
   onOutside: (profileId) => {
-    for (const rec of undos) if (!rec.over && rec.profileId === profileId) { rec.over = t("shell.useMods.changedElsewhere", { name: rec.profileName }); undos.delete(rec); }
+    for (const rec of [...undos]) if (!rec.over && rec.profileId === profileId) {
+      rec.over = t("shell.useMods.changedElsewhere", { name: rec.profileName });
+      forgetBulkUndo(rec);
+      if (companionOff?.rec === rec) setCompanionOff(null);
+    }
   },
 });
 // Another profile loaded in the game ends its Undo, list open or not, also when the first profile is loaded again
 // before the Undo is pressed (and while the Undo waits for a save). The same profile's activation keeps it.
 onProfileSwitch((gameId, profileId) => {
-  for (const rec of undos) {
+  for (const rec of [...undos]) {
     if (rec.over || rec.gameId !== gameId || (profileId !== undefined && rec.profileId === profileId)) continue;
     rec.over = t("shell.useMods.notLoadedNow", { name: rec.profileName });
-    undos.delete(rec);
+    forgetBulkUndo(rec);
   }
 });
 
 export type UndoResult = { ok: true; kept: number } | { ok: false; why: string };
+
+/** One gameplay mod and its declared settings companions watched after switching gameplay off. */
+export interface CompanionWatchPair {
+  gameplayKey: string;
+  settingsKeys: string[];
+}
+
+export function companionWatchPairs(pairs: readonly CompanionPair[]): CompanionWatchPair[] {
+  return pairs.map((p) => ({
+    gameplayKey: p.gameplay.key,
+    settingsKeys: p.settings.map((s) => s.key),
+  }));
+}
 
 /** Actionable notice shown after switching a gameplay mod off while declared settings stay enabled. */
 export interface CompanionOffNotice {
   rec: BulkUndo;
   title: string;
   detail: string;
-  gameplayKeys: string[];
-  settingsKeys: string[];
+  pairs: CompanionWatchPair[];
 }
 let companionOff: CompanionOffNotice | null = null;
 const companionOffSubs = new Set<() => void>();
@@ -83,17 +123,23 @@ export function subscribeCompanionOff(f: () => void): () => void {
   companionOffSubs.add(f);
   return () => { companionOffSubs.delete(f); };
 }
-export function companionOffStillApplies(notice: Pick<CompanionOffNotice, "gameplayKeys" | "settingsKeys">, rows: readonly ModRow[]): boolean {
-  return notice.gameplayKeys.some((gk) => {
-    const g = rows.find((r) => r.key === gk);
-    return !!g && !g.on;
-  }) && notice.settingsKeys.some((sk) => {
-    const s = rows.find((r) => r.key === sk);
-    return !!s && s.on;
+export function companionOffStillApplies(
+  notice: Pick<CompanionOffNotice, "pairs"> | readonly CompanionWatchPair[],
+  rows: readonly ModRow[],
+): boolean {
+  const pairs: readonly CompanionWatchPair[] = "pairs" in notice ? notice.pairs : notice;
+  return pairs.some(({ gameplayKey, settingsKeys }) => {
+    const g = rows.find((r) => r.key === gameplayKey);
+    if (!g || g.on) return false;
+    return settingsKeys.some((sk) => {
+      const s = rows.find((r) => r.key === sk);
+      return !!s && s.on && s.settingsFor === gameplayKey;
+    });
   });
 }
 onProfileSwitch((gameId, profileId) => {
   if (companionOff && companionOff.rec.gameId === gameId && (profileId === undefined || companionOff.rec.profileId !== profileId)) {
+    forgetBulkUndo(companionOff.rec);
     setCompanionOff(null);
   }
 });
@@ -187,18 +233,20 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     const shared = crossEngineNames(rows);
     const { title, detail } = switchOffCompanionMessage(pairs, shared);
     if (opts?.companionOffMode === "inline") {
+      if (companionOff) forgetBulkUndo(companionOff.rec);
       setCompanionOff({
         rec,
         title,
         detail,
-        gameplayKeys: pairs.map((p) => p.gameplay.key),
-        settingsKeys: pairs.flatMap((p) => p.settings.map((s) => s.key)),
+        pairs: companionWatchPairs(pairs),
       });
     } else {
-      toast.info(title, detail, {
+      const tid = toast.info(title, detail, {
         ms: 0,
         actions: [{ label: t("companions.turnBackOn"), onClick: () => void restoreCompanionToast(rec) }],
+        onClosed: () => { companionToasts.delete(rec); },
       });
+      companionToasts.set(rec, tid);
     }
   };
   /** Another Library version: a mod in the profile keeps its switch; one the profile lacks goes in with it, on. */
@@ -238,7 +286,10 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     const switchedOff = on ? [] : shown.filter((r) => plan.change.some((c) => changeKey(c) === r.key));
     const leftBehind = on ? [] : enabledSettingsLeftBehind(switchedOff, rows);
     const undo = applyPlan(plan, { action: on ? "on" : "off", scope, count: plan.change.length });
-    if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) setCompanionOff(null);
+    if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) {
+      forgetBulkUndo(companionOff.rec);
+      setCompanionOff(null);
+    }
     return { plan, undo, companionOff: leftBehind };
   };
   /** "Restore the mod set from before …": the profile as `set` had it (restorePlan), as a bulk switch of its own. */
@@ -246,7 +297,10 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     if (!profile) return null;
     const plan = restorePlan(profile, set);
     const undo = applyPlan(plan, { action: "restore", scope: "all", count: plan.change.length });
-    if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) setCompanionOff(null);
+    if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) {
+      forgetBulkUndo(companionOff.rec);
+      setCompanionOff(null);
+    }
     return { plan, undo };
   };
   /** Undoes a bulk switch's changes in one save, from the list as it is now (call it on the mounted list's useMods).

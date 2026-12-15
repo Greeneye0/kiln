@@ -48,7 +48,7 @@ export function runtimeGreeneyeAction(
   const issue = st.greeneye;
   if (!issue || issue === "unverified" || st.greeneyeCanApply !== true) return null;
   if (opts.hasBundle === false) return null;
-  if (st.modified.some((p) => p.toLowerCase() !== GREENEYE_DLL)) return null;
+  if ((st.modified ?? []).some((p) => p.toLowerCase() !== GREENEYE_DLL)) return null;
   const action = issue === "off" ? t("companions.install") : t("companions.repair");
   const waiting = !!opts.running || !!opts.steamUpdating;
   const disabled = waiting || !!opts.busy;
@@ -56,13 +56,16 @@ export function runtimeGreeneyeAction(
     : opts.steamUpdating ? t("runtime.updating")
     : opts.busy ? t("shell.runtimeChange.alreadyRunning")
     : undefined;
-  const head = greeneyeText(issue);
-  const headSentence = /[.!?。！？]$/.test(head) ? head : `${head}.`;
+  const sentence = (s: string) => /[.!?。！？]$/.test(s) ? s : `${s}.`;
+  const waitDetail = opts.running ? t("runtime.runningText")
+    : opts.steamUpdating ? t("runtime.updatingText")
+    : opts.busy ? sentence(t("shell.runtimeChange.alreadyRunning"))
+    : "";
   const detail = [
-    headSentence,
+    sentence(greeneyeText(issue)),
     issue === "missing" ? t("companions.quarantine") : "",
     t("companions.runtimeNarrowHint"),
-    waiting ? t("companions.wait") : "",
+    waitDetail,
   ].filter(Boolean).join(" ");
   return { issue, version: st.receipt.runtime.version, action, detail, disabled, reason };
 }

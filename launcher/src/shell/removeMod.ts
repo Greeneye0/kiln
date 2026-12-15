@@ -9,6 +9,7 @@ import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
+import { NOT_RUNNING_KINDS } from "../api/kinds";
 import { names, rowLabel, sameNameCounterparts, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
 import { t } from "../i18n";
@@ -26,10 +27,16 @@ export function refsOf(target: RemoveTarget | null): LibraryRef[] {
   return lib.versions.filter((v) => target.version === null || v.version === target.version).map((v) => ({ kind: lib.kind, id: lib.id, version: v.version, hash: v.hash }));
 }
 
+/** Library versions left after removing `target` (empty when removing the whole mod or every copy of its version). */
+function remainingVersions(target: RemoveTarget | null) {
+  if (!target || target.version === null || !target.row.lib) return [];
+  return target.row.lib.versions.filter((v) => v.version !== target.version);
+}
+
 /** The removal takes the whole mod out of the Library (not one version of several): only then can its settings go. */
 export function wholeMod(target: RemoveTarget | null): boolean {
   if (!target || target.row.found || !target.row.kind) return false;
-  return target.version === null || (target.row.lib?.versions.length ?? 0) <= 1;
+  return target.version === null || remainingVersions(target).length === 0;
 }
 
 /** Declared settings companions left behind if `removing` are removed from `allRows`.
@@ -39,7 +46,7 @@ export function leftBehindSettings(removing: readonly ModRow[], allRows: readonl
   const seen = new Set<string>();
   const out: CompanionPair[] = [];
   for (const gameplay of removing) {
-    if (gameplay.found || gameplay.settingsFor || gameplay.kind === "ember" || seen.has(gameplay.key)) continue;
+    if (gameplay.found || !gameplay.kind || gameplay.settingsFor || NOT_RUNNING_KINDS.includes(gameplay.kind) || seen.has(gameplay.key)) continue;
     seen.add(gameplay.key);
     const settings = allRows.filter(
       (s) => s.kind === "kiln" && !s.found && s.settingsFor === gameplay.key && !allRemovingKeys.has(s.key),
@@ -49,9 +56,15 @@ export function leftBehindSettings(removing: readonly ModRow[], allRows: readonl
   return out;
 }
 
-/** True when removing `target` removes only an unused Library version while the mod stays installed and active. */
+/** True when removing `target` leaves the pinned version (if in the profile) or at least one live (non-kept)
+ *  Library version behind, so the gameplay mod remains usable without interruption. */
 export function isUnusedVersionRemoval(target: RemoveTarget | null): boolean {
-  return !!target && target.version !== null && !wholeMod(target) && target.row.entry?.version !== target.version;
+  if (!target || target.version === null || wholeMod(target)) return false;
+  const left = remainingVersions(target);
+  if (target.row.entry) {
+    return left.some((v) => v.version === target.row.entry!.version && v.hash === target.row.entry!.hash);
+  }
+  return left.some((v) => !v.kept);
 }
 
 /** Declared settings companions left behind by a single-mod removal target. */
@@ -161,7 +174,7 @@ export async function removeMod(qc: QueryClient, target: RemoveTarget, shown: { 
       removed = await api.libraryRemoveSettings(target.row.kind, target.row.id)
         .catch((e) => ({ removed: [], backup: null, notes: [api.toKilnError(e).message] }));
     }
-    if (target.version === null) forgetSelected([target.row.key]); // the whole mod is gone: so is its place in a selection
+    if (wholeMod(target)) forgetSelected([target.row.key]); // the whole mod is gone: so is its place in a selection
   } finally {
     void qc.invalidateQueries({ queryKey: ["library_list"] });
     void qc.invalidateQueries({ queryKey: ["found_scan"] });

@@ -50,12 +50,13 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
       // newer test build's left in the Library; src-tauri state.rs runtime_policy), and the newest bundle here made Play's
       // Update game banner offer that one for a moment (0.2.0-dev.31.12)
       const hasGreeneye = r.runtime.components.includes(GREENEYE_PART) || r.files.some((f) => f.path.toLowerCase() === GREENEYE_DLL);
+      const turnedOffGreeneye = !hasGreeneye && (r.runtime.deselected?.includes(GREENEYE_PART) ?? false);
       const narrow = opts?.narrowPart;
       const fix = (s: InstallState | undefined): InstallState | undefined => s && {
         ...s, installed: true, receipt: r,
-        greeneye: hasGreeneye ? undefined : s.greeneye === "off" ? "off" : undefined,
+        greeneye: hasGreeneye ? undefined : turnedOffGreeneye ? "off" : s.greeneye === "off" ? "off" : undefined,
         greeneyeCanApply: hasGreeneye ? undefined : s.greeneye === "off" ? s.greeneyeCanApply : undefined,
-        modified: narrow === GREENEYE_PART ? s.modified.filter((f) => f.toLowerCase() !== GREENEYE_DLL) : [],
+        modified: narrow === GREENEYE_PART ? (s.modified ?? []).filter((f) => f.toLowerCase() !== GREENEYE_DLL) : [],
         missingFiles: narrow === GREENEYE_PART ? (s.missingFiles ?? []).filter((f) => f.toLowerCase() !== GREENEYE_DLL) : [],
         repairBlocked: narrow ? s.repairBlocked : undefined,
         upgradeAvailable: narrow ? s.upgradeAvailable : null,
