@@ -128,6 +128,9 @@ test("a failed download is a short toast; while the game runs Update game waits,
   await expect(page.locator(".k-head-state")).toHaveText(/^Running/, { timeout: 8000 });
   await game(page, "setUpgradeAvailable", "0.2.0-dev+20261104.0f1ffa6"); // a bundle the mock has
   await mock(page, "justUpdated", "0.2.0-dev.41");
+  await expect(page.getByTestId("live-update-strip").getByRole("button", { name: "OK" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+  await word(page, "Updated").click();
   const updated = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
   const button = updated.getByRole("button", { name: "Update game" });
   await expect(button).toBeDisabled();

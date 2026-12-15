@@ -66,6 +66,9 @@ test("to the beta and back: one click each way, worlds and servers said first", 
   const mark = page.getByTestId("beta-mark");
   await expect(mark).toHaveText("Beta 1");
   await expect(card.getByTestId("beta-build")).toContainText("Test build 1 of 0.2.0-dev.43");
+  await expect(page.getByTestId("live-update-strip").getByRole("button", { name: "OK" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+  await page.getByRole("button", { name: "Launcher update: Updated", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.43 beta 1" })).toBeVisible();
   await shot(page, "beta-running");
   await page.getByRole("dialog", { name: "Updated to 0.2.0-dev.43 beta 1" }).getByRole("button", { name: "Dismiss" }).click();
@@ -185,6 +188,9 @@ test("back on the release, the Play page says the game's Kiln is the beta's and 
   await expect(page.getByRole("button", { name: "from the beta" })).toBeVisible();
   // the notice after the restart into the release says it too, and offers the launcher's Kiln (Update game)
   await mock(page, "justUpdated", "0.2.0-dev.43+beta.1");
+  await expect(page.getByTestId("live-update-strip").getByRole("button", { name: "OK" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+  await page.getByRole("button", { name: "Launcher update: Updated", exact: true }).click();
   const updated = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
   await expect(updated.getByTestId("switch-back-runtime")).toContainText("This game has Kiln 0.2.1-dev+20261115.b3e7a11 from the test build; this installs Kiln 0.2.0-dev+20261104.0f1ffa6.");
   await expect(updated.getByRole("button", { name: "Update game" })).toBeEnabled();

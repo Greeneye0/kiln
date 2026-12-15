@@ -112,6 +112,7 @@ function SelfUpdateTray() {
   const stripTarget = useUpdateAbsorbStore((x) => x.stripTarget);
   const absorbedVersions = useUpdateAbsorbStore((x) => x.absorbedVersions);
   const trayRef = useRef<HTMLDivElement>(null);
+  const wordRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [flight, setFlight] = useState<FlightState>({ kind: "none" });
   const [pausedByUser, setPausedByUser] = useState(false);
@@ -124,12 +125,25 @@ function SelfUpdateTray() {
   // both run whether the notice is open or not: closing it (Later) does not stop them
   const plan = useRestartAfterUpdate(s);
   const apply = useApplyAfterUpdate(s);
+  const updatedTo = s?.justUpdated?.to;
+  useEffect(() => {
+    // The visible strip records the success in its layout effect, before this fallback can run.
+    if (updatedTo) useUpdateStore.getState().announceSuccess(updatedTo, "fallback");
+  }, [updatedTo]);
+  useLayoutEffect(() => {
+    if (updatedTo && open && openMode === "manual") {
+      trayRef.current?.querySelector<HTMLButtonElement>('[role="dialog"] button')?.focus({ preventScroll: true });
+    }
+  }, [updatedTo, open, openMode]);
   // closing the notice while an update is ready (Escape, the header word, Later, dismiss) stops the restart by itself:
   // no countdown runs out of sight
   const stop = useRef(plan.stop);
   stop.current = plan.stop;
   const close = useCallback(() => {
     if (useUpdateStore.getState().status?.phase === "ready") stop.current();
+    if (useUpdateStore.getState().status?.justUpdated && trayRef.current?.contains(document.activeElement)) {
+      wordRef.current?.focus({ preventScroll: true });
+    }
     setFlight({ kind: "none" });
     setOpen(false);
   }, [setOpen]);
@@ -354,7 +368,7 @@ function SelfUpdateTray() {
   const expanded = open && flight.kind === "none";
   return (
     <div ref={trayRef} className="k-upd">
-      <button type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (expanded ? close() : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
+      <button ref={wordRef} type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (expanded ? close() : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
         aria-label={t("shell.updateNotice.trayAria", { word: word.text })}>
         <span className="k-sc">{word.text}</span>
       </button>
@@ -632,6 +646,7 @@ function JustUpdated({ s, apply, onClose }: { s: UpdateStatus; apply: ApplyPlan;
   };
   return (
     <Card title={t("shell.updateNotice.updatedTo", { build: buildLabel(u.to) })} onDismiss={ack}>
+      {u.notes && <p className="k-notes-body">{u.notes}</p>}
       {game && apply.wait === "loading" && <span className="k-hint" data-testid="update-game-loading">{t("shell.updateNotice.lookingAtGame")}</span>}
       {apply.applying && next && <span className="k-hint" role="status" data-testid="update-game-applying">{t("shell.updateNotice.applying", { version: next })}</span>}
       {!apply.applying && apply.next && apply.wait === "running" && <span className="k-hint" data-testid="update-game-waiting">{t("shell.updateNotice.afterGame", { version: apply.next })}</span>}

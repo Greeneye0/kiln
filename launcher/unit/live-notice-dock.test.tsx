@@ -227,7 +227,34 @@ describe("LiveNoticeDock rendering", () => {
     expect(vars.get("--k-notice-h")).toBe("0px");
   });
 
-  test("Direct build renders available, downloading, ready, and justUpdated states", () => {
+  test("the direct success strip identifies its update even with automatic checks off", () => {
+    const strip = resolveUpdateStrip({
+      distribution: "direct",
+      update: makeUpdate({
+        phase: "upToDate",
+        justUpdated: { from: "0.2.0-dev.32.31", to: "0.2.0-dev.32.32", at: "2026-12-15T01:00:00Z", source: "frostdev.io", notes: null },
+      }),
+      updateCheckEnabled: false,
+      manualChecked: false,
+      statusFeed: null,
+      currentVersion: "0.2.0-dev.32.32",
+      effectiveChannel: "dev",
+      dismissedDirectKey: null,
+      dismissedNexusVersion: null,
+    });
+    const html = renderToStaticMarkup(
+      <LiveNoticeDockView
+        updateStrip={strip} primaryAnn={null} extraAnns={[]} moreOpen={false} notesModal={null} busyAction={null}
+        onInstall={noop} onRestart={noop} onLater={noop} onAck={noop} onOpenNotes={noop}
+        onDismissNexus={noop} onToggleMore={noop} onCloseMore={noop} onDismissAnnouncement={noop}
+      />,
+    );
+    expect(html).toContain('data-updated-version="0.2.0-dev.32.32"');
+    expect(html).toContain("Updated to Kiln 0.2.0-dev.32.32");
+    expect(html).toContain(">OK</button>");
+  });
+
+  test("Direct build renders available and ready states without marking them as updated", () => {
     const availStrip = resolveUpdateStrip({
       distribution: "direct",
       update: makeUpdate({
@@ -269,6 +296,7 @@ describe("LiveNoticeDock rendering", () => {
       />,
     );
     expect(availHtml).toContain("UPDATE AVAILABLE");
+    expect(availHtml).not.toContain("data-updated-version");
     expect(availHtml).toContain("v0.2.0-dev.32.45");
     expect(availHtml).toContain("Release notes");
     expect(availHtml).toContain("Update");
@@ -307,6 +335,7 @@ describe("LiveNoticeDock rendering", () => {
       />,
     );
     expect(readyHtml).toContain("UPDATE READY");
+    expect(readyHtml).not.toContain("data-updated-version");
     expect(readyHtml).toContain("Update &amp; Restart");
     expect(readyHtml).toContain("Later");
   });

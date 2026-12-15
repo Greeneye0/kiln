@@ -2,7 +2,7 @@
 // launcher restarts by itself after a short countdown (Later, Escape or the header word stop it), unless the game runs
 // or starts or Pack Studio or an editor has unsaved work (it says why and the player restarts); after the restart the
 // Kiln runtime it ships goes into the closed game by itself, once (the ordinary install, a toast); any other runtime
-// stays a manual offer. And the "Updated to" notice from the first status on, also
+// stays a manual offer. And the success strip and manual details from the first status on, also
 // before the game's status has loaded (a player's report on 30.3: the notice had no Update game until a poll the
 // unfocused window never sent).
 import { expect, test, type Page } from "@playwright/test";
@@ -26,6 +26,14 @@ const unsaved = (page: Page, kind: "studio" | "editor" | null) =>
   page.evaluate(async (k) => { (await import("/src/shell/unsaved.ts")).setUnsaved("test", k); }, kind);
 const toastOk = (page: Page) => page.locator(".k-toast", { hasText: `Kiln ${BUNDLE} installed` });
 
+async function expectSuccessStrip(page: Page, version: string) {
+  const strip = page.getByTestId("live-update-strip");
+  await expect(strip).toContainText(`Updated to Kiln ${version}`);
+  await expect(strip.getByRole("button", { name: "OK" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Launcher update: Updated" })).toHaveAttribute("aria-expanded", "false");
+}
+
 async function updateNow(page: Page) {
   await mock(page, "offer", "0.2.0-dev.43");
   await page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" }).getByRole("button", { name: "Update", exact: true }).click();
@@ -35,11 +43,16 @@ async function updateNow(page: Page) {
 }
 
 test("one click: Update, the launcher restarts by itself, and its Kiln goes into the closed game", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = { runtime_install: [{ gate: "install" }] };
+  });
   await open(page);
   await game(page, "setUpgradeAvailable", BUNDLE);
   const ready = await updateNow(page);
   await expect(ready.getByTestId("update-restart-in")).toHaveText(/^Restarting by itself in [12] s$/);
-  await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.43" })).toBeVisible({ timeout: 6000 });
+  await expectSuccessStrip(page, "0.2.0-dev.43");
+  await expect(ready).toHaveCount(0);
+  await game(page, "openGate", "install");
   await expect(toastOk(page)).toContainText("It came with the launcher update to 0.2.0-dev.43.", { timeout: 15_000 });
   await expect(page.locator(".k-upd")).toHaveCount(0);
   expect(await game(page, "installs")).toEqual([BUNDLE]);
@@ -56,7 +69,7 @@ test("Later stops the restart by itself; Restart still restarts", async ({ page 
   await page.getByRole("button", { name: "Launcher update: Restart", exact: true }).click();
   await expect(ready.getByTestId("update-restart-in")).toHaveCount(0);
   await ready.getByRole("button", { name: "Restart", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.43" })).toBeVisible();
+  await expectSuccessStrip(page, "0.2.0-dev.43");
 });
 
 test("while the game runs the launcher does not restart by itself and says why", async ({ page }) => {
@@ -77,7 +90,7 @@ test("while the game runs the launcher does not restart by itself and says why",
   await page.waitForTimeout(2500);
   expect(await restarts(page)).toBe(0);
   await restart.click();
-  await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.43" })).toBeVisible();
+  await expectSuccessStrip(page, "0.2.0-dev.43");
 });
 
 test("a start of the game during the countdown holds it: Play pressed, then the game runs", async ({ page }) => {
@@ -106,7 +119,7 @@ test("a start of the game during the countdown holds it: Play pressed, then the 
   await expect(restart).toBeEnabled();
   expect(await restarts(page)).toBe(1);
   await restart.click();
-  await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.43" })).toBeVisible();
+  await expectSuccessStrip(page, "0.2.0-dev.43");
 });
 
 test("Escape or the header word closes the notice and stops the restart by itself", async ({ page }) => {
@@ -169,12 +182,14 @@ test("a Pack Studio draft is unsaved work", async ({ page }) => {
   await expect(ready.getByTestId("update-restart-why")).toHaveText("Pack Studio has unsaved changes, so the launcher waits. Save them, then restart.");
 });
 
-test("the Updated card shows before the game's status has loaded, then its Kiln goes in by itself", async ({ page }) => {
+test("Updated opens details on request before the game's status has loaded, then its Kiln goes in by itself", async ({ page }) => {
   // game_status waits until the test opens its gate: the notice is there before the game's status, as after a restart
   await page.addInitScript(() => {
     (window as unknown as { __kilnMockPlans: Record<string, unknown[]> }).__kilnMockPlans = { game_status: Array.from({ length: 40 }, () => ({ gate: "status" })) };
   });
   await open(page, `?justUpdated=0.2.0-dev.41&upgrade=${encodeURIComponent(BUNDLE)}`);
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  await page.getByRole("button", { name: "Launcher update: Updated" }).click();
   const updated = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
   await expect(updated).toBeVisible();
   await expect(updated.getByTestId("update-game-loading")).toHaveText("Looking at the game's Kiln…");
@@ -208,6 +223,8 @@ test("only the launcher's own Kiln goes in by itself, once: a newer bundle in th
 test("a Kiln that is not the launcher's own stays a manual offer after an update", async ({ page }) => {
   await open(page, "?justUpdated=0.2.0-dev.41");
   await game(page, "setUpgradeAvailable", "0.1.9+20261101.a41c2d0"); // a bundle the mock has, not the one it ships
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  await page.getByRole("button", { name: "Launcher update: Updated" }).click();
   const updated = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
   await expect(updated.getByRole("button", { name: "Update game" })).toBeEnabled();
   await page.waitForTimeout(2500);
@@ -220,6 +237,8 @@ test("just updated with a newer Kiln while the game runs: the card holds Update 
     (window as unknown as { __kilnMockPlans: Record<string, unknown[]> }).__kilnMockPlans = { game_status: Array.from({ length: 40 }, () => ({ gate: "status" })) };
   });
   await open(page, `?justUpdated=0.2.0-dev.41&upgrade=${encodeURIComponent(BUNDLE)}`);
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  await page.getByRole("button", { name: "Launcher update: Updated" }).click();
   const updated = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
   await expect(updated.getByTestId("update-game-loading")).toBeVisible();
   // the game was started from Steam before the status came: its event carries the status
@@ -237,4 +256,110 @@ test("just updated with a newer Kiln while the game runs: the card holds Update 
   await expect(toastOk(page)).toBeVisible({ timeout: 15_000 });
   expect(await game(page, "installs")).toEqual([BUNDLE]);
   await expect(page.locator(".k-upd")).toHaveCount(0);
+});
+
+test("one launch success from first paint through repeated events and a pending install", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __kilnMockPlans: Record<string, unknown[]>; successCards: number };
+    w.__kilnMockPlans = { runtime_install: [{ gate: "install" }] };
+    w.successCards = 0;
+    // Count mounts, even a card removed by a layout effect before the next assertion.
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        const card = '[role="dialog"][aria-label^="Updated to "]';
+        if (node.matches(card) || node.querySelector(card)) w.successCards++;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await open(page, `?justUpdated=0.2.0-dev.41&upgrade=${encodeURIComponent(BUNDLE)}`);
+  const strip = page.getByTestId("live-update-strip");
+  const word = page.getByRole("button", { name: "Launcher update: Updated", exact: true });
+  const details = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
+  await expect(strip).toContainText("0.2.0-dev.42");
+  await expect(strip.getByRole("button", { name: "OK" })).toBeVisible();
+  await mock(page, "justUpdated", "0.2.0-dev.41");
+  await mock(page, "justUpdated", "0.2.0-dev.41", "Read these release notes.");
+  await expect(details).toHaveCount(0);
+  await expect(word).toHaveAttribute("aria-expanded", "false");
+  expect(await page.evaluate(() => (window as unknown as { successCards: number }).successCards)).toBe(0);
+  expect(await calls(page)).not.toContain("update_ack");
+  await word.click();
+  await expect(details.getByTestId("update-game-applying")).toBeVisible();
+  await expect(details).toContainText("Read these release notes.");
+  await expect(word).toHaveAttribute("aria-expanded", "true");
+  await word.click();
+  await expect(details).toHaveCount(0);
+  await expect(word).toBeFocused();
+  await expect(word).toHaveAttribute("aria-expanded", "false");
+  expect(await calls(page)).not.toContain("update_ack");
+  await game(page, "openGate", "install");
+  await expect(toastOk(page)).toBeVisible({ timeout: 15_000 });
+  await expect(strip).toHaveCount(0);
+  expect(await game(page, "installs")).toEqual([BUNDLE]);
+  expect((await calls(page)).filter((c) => c === "update_ack")).toHaveLength(1);
+});
+
+test("the strip's OK acknowledges once without opening details", async ({ page }) => {
+  await open(page, "?justUpdated=0.2.0-dev.41");
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  await page.getByTestId("live-update-strip").getByRole("button", { name: "OK" }).click();
+  await expect(page.locator(".k-upd")).toHaveCount(0);
+  await expect(page.getByTestId("live-update-strip")).toHaveCount(0);
+  expect((await calls(page)).filter((c) => c === "update_ack")).toHaveLength(1);
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+});
+
+test("a missing strip gets one fallback, even through repeated status events", async ({ page }) => {
+  await open(page);
+  await page.evaluate(async () => {
+    (await import("/src/api/statusFeed.ts")).useStatusFeedStore.getState().dismissDirectStrip("justUpdated:0.2.0-dev.42");
+  });
+  await mock(page, "justUpdated", "0.2.0-dev.41");
+  const word = page.getByRole("button", { name: "Launcher update: Updated" });
+  const details = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
+  await expect(details).toBeVisible();
+  await expect(page.getByTestId("live-update-strip")).toHaveCount(0);
+  await expect(word).toHaveAttribute("aria-expanded", "true");
+  await word.click();
+  await mock(page, "justUpdated", "0.2.0-dev.41");
+  await expect(details).toHaveCount(0);
+  await expect(word).toHaveAttribute("aria-expanded", "false");
+  expect(await calls(page)).not.toContain("update_ack");
+  await word.click();
+  await expect(details.getByRole("button", { name: "Dismiss" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(word).toBeFocused();
+  await expect(details).toHaveCount(0);
+});
+
+test("a hidden success strip yields to the fallback until it can be shown", async ({ page }) => {
+  await open(page);
+  const hide = await page.addStyleTag({ content: ".k-notice-dock { display: none !important }" });
+  await mock(page, "justUpdated", "0.2.0-dev.41");
+  await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" })).toBeVisible();
+  await hide.evaluate((el) => el.remove());
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  expect(await calls(page)).not.toContain("update_ack");
+});
+
+test("manual details show the Steam wait and Later preserves the install", async ({ page }) => {
+  await open(page);
+  await game(page, "setSteamUpdating", true);
+  await game(page, "setUpgradeAvailable", BUNDLE);
+  await mock(page, "justUpdated", "0.2.0-dev.41");
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  const word = page.getByRole("button", { name: "Launcher update: Updated" });
+  await word.click();
+  const details = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
+  await expect(details.getByTestId("update-game-waiting")).toContainText("Steam is updating the game");
+  await mock(page, "justUpdated", "0.2.0-dev.41");
+  await details.getByRole("button", { name: "Later" }).click();
+  await expect(word).toBeFocused();
+  expect(await calls(page)).not.toContain("update_ack");
+  expect(await game(page, "installs")).toEqual([]);
+  await game(page, "setSteamUpdating", false);
+  await expect(toastOk(page)).toBeVisible({ timeout: 15_000 });
+  expect(await game(page, "installs")).toEqual([BUNDLE]);
+  await expect(word).toHaveCount(0);
 });

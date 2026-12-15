@@ -141,6 +141,50 @@ describe("useUpdateAbsorbStore and revealUpdateOffer", () => {
     useUpdateStore.setState({ status: null, open: false, openMode: "auto", shown: [] });
   });
 
+  const success = (to: string) => makeStatus({
+    phase: "upToDate", available: null,
+    justUpdated: { from: "0.2.0-dev.42", to, at: "2026-12-15T01:00:00Z", source: "frostdev.io", notes: null },
+  });
+
+  test("success closes the ready card before paint and repeated status keeps the user's choice", () => {
+    const state = useUpdateStore.getState;
+    const { setStatus, announceSuccess, setOpen } = state();
+    setStatus(makeStatus({ phase: "ready", ready: { version: "43", source: "frostdev.io", installed: true } }));
+    expect(state().open).toBe(true);
+    setOpen(true, "manual");
+    setStatus(success("43"));
+    expect(state().open).toBe(false);
+    announceSuccess("43", "strip");
+    announceSuccess("43", "fallback");
+    expect(state().open).toBe(false);
+    setOpen(true, "manual");
+    setStatus(success("43"));
+    announceSuccess("43", "strip");
+    expect(state().open).toBe(true);
+    setStatus(makeStatus({ phase: "upToDate", available: null }));
+    expect(state().open).toBe(false);
+    setStatus(success("43"));
+    announceSuccess("43", "fallback");
+    expect(state().open).toBe(false);
+  });
+
+  test("a late strip replaces only its own automatic fallback and a new update gets its own notice", () => {
+    const state = useUpdateStore.getState;
+    const { setStatus, announceSuccess } = state();
+    setStatus(success("43"));
+    announceSuccess("43", "fallback");
+    expect(state().open).toBe(true);
+    announceSuccess("44", "strip");
+    expect(state().open).toBe(true);
+    announceSuccess("43", "strip");
+    announceSuccess("43", "fallback");
+    expect(state().open).toBe(false);
+    setStatus(success("44"));
+    announceSuccess("44", "fallback");
+    expect(state().open).toBe(true);
+    expect(state().shown).toEqual(["updated:43", "updated:44"]);
+  });
+
   test("markAbsorbed and clearPulse manage absorbed state and sequence-guarded pulse", () => {
     const store = useUpdateAbsorbStore.getState();
     store.markAbsorbed("0.2.0-dev.43", { pulse: true });
