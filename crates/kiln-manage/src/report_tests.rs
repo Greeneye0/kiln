@@ -4976,6 +4976,30 @@ fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields()
 }
 
 #[test]
+fn library_support_preserves_a_verified_transitive_path_and_excludes_modified_ones() {
+    let f = Fx::healthy("library-dependency-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/dependency.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "shop").unwrap();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input()).summary
+    };
+    let path = "shop > market > catalog > price-index";
+    let initial = read(&snapshot);
+    assert!(initial.contains(path), "{initial}");
+    assert!(!initial.contains("private-catalog-folder"));
+    for value in ["../unsafe", "catalog\n", "unknown", "shop", "private-catalog-folder"] {
+        snapshot["mods"][shop]["library"]["members"][0]["chain"][2] = value.into();
+        assert!(!read(&snapshot).contains("shop > market >"));
+    }
+    snapshot["mods"][shop]["library"]["members"][0]["chain"] = serde_json::json!(vec!["shop"; 17]);
+    assert!(!read(&snapshot).contains("shop > market >"));
+}
+
+#[test]
 fn library_diagnostic_chain_can_end_at_the_required_contributor() {
     let f = Fx::healthy("library-data-report");
     let mut snapshot: serde_json::Value = serde_json::from_str(

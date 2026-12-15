@@ -100,14 +100,21 @@ impl Member {
         let importing = self.direction == "uses";
         let field = self.conflict_field.as_deref();
         let edit = field == Some("requiredEdit") && self.status == "Unavailable";
+        let dependency = field == Some("dependency");
         let last = if importing { 1 } else { 0 };
+        if dependency {
+            if !matches!(self.status.as_str(), "Failed" | "Unavailable") || self.chain.len() <= last + 1
+                || self.chain.len() > 16 || self.chain.iter().enumerate().any(|(i, id)| {
+                    !crate::manifest::is_mod_id(id) || id.ends_with('\n') || self.chain[..i].contains(id)
+                }) { return false; }
+        } else if self.chain.len() != last + 1 + usize::from(edit) { return false; }
         let Some((provider, _)) = self.id.split_once(':') else { return false };
         if !qualified(&self.id) || self.provider != provider || !matches!(self.role.as_str(), "authority" | "client")
             || self.scope != "world" || !(importing || self.direction == "provides")
             || self.execution_owner != self.provider && self.execution_owner != package.owner
             || self.caller.as_deref().is_some_and(|s| !valid_owner(s))
             || self.last_result.as_deref().is_some_and(|s| !result(s))
-            || self.chain.len() != last + 1 + usize::from(edit) || self.chain.first() != Some(&package.owner)
+            || self.chain.first() != Some(&package.owner)
             || self.chain.get(last) != Some(&self.provider) || edit && !valid_owner(&self.chain[last + 1])
             || self.package_range.is_some() != importing || self.contract_range.is_some() != importing
             || [&self.package_range, &self.contract_range, &self.provider_version, &self.contract_version]
@@ -124,6 +131,10 @@ impl Member {
         // Check the exact v1 templates. Unknown templates stay local until the reader supports them.
         let named;
         let advice = match self.status.as_str() {
+            "Failed" | "Unavailable" if dependency => {
+                named = format!("Check {} and its version, then reload the dependent mods.", self.chain.last().unwrap());
+                &named
+            }
             "Unavailable" if edit => {
                 named = format!("Restore the named edit from {} and check for later overrides.", self.chain[last + 1]);
                 &named
@@ -154,6 +165,7 @@ impl Member {
         }
         note.push_str(&format!(". {}/world {}", self.role, self.status));
         if let Some(field) = &self.conflict_field { note.push_str(&format!(". Check {field}")); }
+        if dependency { note.push_str(&format!(". The required path is {}", self.chain.join(" > "))); }
         if !self.order.is_empty() {
             note.push_str(". Order ");
             note.push_str(&self.order.iter().map(|row| row.owner.as_str()).collect::<Vec<_>>().join(" > "));

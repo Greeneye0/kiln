@@ -4,13 +4,16 @@ import shop from "../../schema/fixtures/libraries/shop.json" with { type: "json"
 import market from "../../schema/fixtures/libraries/market.json" with { type: "json" };
 import mismatch from "../../schema/fixtures/libraries/state/mismatch.json" with { type: "json" };
 import ordered from "../../schema/fixtures/libraries/state/ordered.json" with { type: "json" };
+import dependency from "../../schema/fixtures/libraries/state/dependency.json" with { type: "json" };
 
 for (const { name, manifest, state, stale } of [
   { name: "Market", manifest: market, state: ordered, stale: false },
   { name: "Shop", manifest: shop, state: mismatch, stale: false },
   { name: "Shop", manifest: shop, state: mismatch, stale: true },
+  { name: "Shop", manifest: shop, state: dependency, stale: false },
 ]) {
-  test(`library details for ${name} with ${stale ? "another" : "the matching"} boot`, async ({ page }) => {
+  const kind = state === dependency ? " and a failed dependency" : "";
+  test(`library details for ${name} with ${stale ? "another" : "the matching"} boot${kind}`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 660 });
     await page.addInitScript(({ example, mods, other }) => {
       const result = {
@@ -45,6 +48,10 @@ for (const { name, manifest, state, stale } of [
     if (name === "Market") {
       await expect(recorded).toContainText("loyalty > guild");
       await expect(recorded).toContainText("priority 0 · after loyalty");
+    } else if (state === dependency) {
+      await expect(recorded).toContainText("shop → market → catalog → price-index");
+      await expect(recorded).toContainText("Check price-index and its version");
+      await expect(recorded).not.toContainText("private-catalog-folder");
     } else {
       await expect(recorded).toContainText("shop → market");
       await expect(recorded).toContainText("Check units. Update the consumer");

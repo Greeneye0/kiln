@@ -559,6 +559,7 @@ test("neighbourKey: the row after a removed one, else the one before, else none"
 
 import mismatch from "../../schema/fixtures/libraries/state/mismatch.json";
 import overridden from "../../schema/fixtures/libraries/state/overridden.json";
+import dependency from "../../schema/fixtures/libraries/state/dependency.json";
 import shop from "../../schema/fixtures/libraries/shop.json";
 import type { LibraryReport } from "../src/api/commands";
 
@@ -583,4 +584,9 @@ test("details keep static declarations separate from a recorded refusal and incl
   expect(failure).toContain("shop → market → rates");
   expect(failure).toContain("Restore the named edit from rates");
   expect(failure).not.toContain("market:torch");
+  row.lastLibrary = dependency.mods.find(m => m.id === "shop")!.library as LibraryReport;
+  const blocked = renderDetails(row);
+  expect(blocked).toContain("shop → market → catalog → price-index");
+  expect(blocked).toContain("Check price-index and its version");
+  expect(blocked).not.toContain("private-catalog-folder");
 });

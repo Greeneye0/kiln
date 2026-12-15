@@ -66,6 +66,12 @@ fn show_the_host_snapshot_without_describing_it_as_live_or_exporting_paths() {
     let output = String::from_utf8(out.stdout).unwrap();
     assert!(out.status.success() && output.contains("snapshot"));
     assert!(output.contains("loyalty > guild") && output.contains("priority 0") && output.contains("after loyalty"), "{output}");
+    let failed = kiln(&["status", "schema/fixtures/libraries/state/dependency.json"], 0);
+    let shop = failed["libraries"].as_array().unwrap().iter().find(|p| p["owner"] == "shop").unwrap();
+    let cause = &shop["members"][0];
+    assert_eq!(cause["chain"], serde_json::json!(["shop", "market", "catalog", "price-index"]));
+    assert!(cause["remedy"].as_str().unwrap().contains("price-index"));
+    assert!(!failed.to_string().contains("private-catalog-folder"));
 }
 
 #[test]
