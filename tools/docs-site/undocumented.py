@@ -115,11 +115,14 @@ def generated(item, records, delegates=frozenset()):
         return True
     if item.get("type") == "Constructor" and uid.endswith(".#ctor"):
         return True
-    if item.get("parent") not in records:
+    parent = item.get("parent")
+    if parent not in records:
         return False
     if RECORD_MEMBERS.search(uid):
         return True
-    return item.get("type") == "Constructor" and uid == f"{item['parent']}.#ctor({item['parent']})"
+    if uid == f"{parent}.Equals({self_ref(parent)})":
+        return True
+    return item.get("type") == "Constructor" and uid == f"{parent}.#ctor({parent})"
 
 
 def inherited(xml_dir):

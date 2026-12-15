@@ -269,7 +269,7 @@
         },
         {
           "name": "blocks.compile",
-          "members": 3
+          "members": 4
         },
         {
           "name": "blocks.kinds",
@@ -401,6 +401,7 @@
         "AffixSword",
         "BigCan",
         "BlockKinds",
+        "Community",
         "CosmeticSample",
         "CreatureAi",
         "CreatureBlocks",
@@ -1558,7 +1559,7 @@
       "capabilities": [
         {
           "name": "kiln.registry",
-          "members": 9
+          "members": 10
         },
         {
           "name": "kiln.registry.live",
@@ -1626,6 +1627,7 @@
         }
       ],
       "samples": [
+        "Community",
         "RegistryEdits",
         "SpellRegistry"
       ]
@@ -2136,6 +2138,7 @@
         "AffixSword",
         "AltarRows",
         "BigCan",
+        "Community",
         "DockBook",
         "DockNotes",
         "HungryCrafter",

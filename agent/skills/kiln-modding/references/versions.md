@@ -118,6 +118,7 @@ Availability still depends on the capability row for the API you use.
 | dev.33.5 | 0.2.62 | dev.33.4 or dev.33.5 | runtime fix only, no API change (mod items no longer arrive as empty bag slots after a slow server join) |
 | dev.33.6 | 0.2.62 | dev.33.5 | Enshrouded Hotfix 9 game support for client 27410447 and server 27410843. The SDK stays at dev.33.5. |
 | dev.32.10 | 0.2.38 | dev.32.10 | Skill-point rewards for Shroud Roots, Elixir Wells and level-ups, by data pack; `RegistryStage.Knowledge`, `KnowledgeRewardEntry` and `BalanceEntry.SkillPoints` are experimental registry APIs. Also: generator links open a launcher review, spell/ammo hooks on the updated client, and `MapActionRequest.FindGround` returns a real surface crossing. |
+| prospective (unscheduled) | 0.2.63 | unscheduled | Prospective technical mod API floor for experimental C# community libraries (`KILNX036`: `Kiln.ModLibraries`, `Kiln.LibraryCall`/`LibraryDecision`/`LibraryModifier`/`LibraryNotice`/`LibraryObservation`, `Kiln.LibraryWorld`/`LibraryBinding`/`LibraryResult`/`LibraryStatus`/`LibrarySubscription`, `KilnHarnessOptions.CommunityLibraries`, `KilnHarness.LoadLibraryPackage`, `BlockCompileContext.PlanQuery`, `Blocks.Query`, `DeclaredNumberField`, `Registries.SetDeclaredNumber`); no release number, version, date or shipped baseline is promised yet. |
 
 Every API bump since dev.27 was additive: no public member was removed or changed.
 
