@@ -235,7 +235,7 @@ fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&cra
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;
         }
-        if let Some(reason) = crate::community_libraries::Target::refusal(m, &api, target, checking_offer) {
+        if let Some(reason) = crate::community_libraries::Target::refusal(m, &api, target, checking_offer, env.side) {
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;
         }

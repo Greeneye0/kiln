@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "barometer",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "fc3470f76ccbc5694cc2195179b7bcb9a41a0daf95c5797196db9c3f90c14b74",
+      "shape": {
+        "capabilities": [
+          "weatherSample"
+        ],
+        "effect": "query",
+        "id": "barometer:api.reading",
+        "input": "i64",
+        "kind": "function",
+        "major": 1,
+        "role": "authority",
+        "scope": "world",
+        "sides": [
+          "server"
+        ],
+        "stage": "observe",
+        "thread": "serverTick",
+        "units": "sampleTimestamp"
+      }
+    }
+  ]
+}

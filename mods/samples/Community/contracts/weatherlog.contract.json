@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "weatherlog",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "766176d6b199ad4b23d54dc2a87d71443aaa18d0c7f64b4d895e24836fa61b74",
+      "shape": {
+        "effect": "query",
+        "id": "weatherlog:api.last",
+        "input": "bool",
+        "kind": "call",
+        "major": 1,
+        "output": "i64",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "sampleTimestamp"
+      }
+    }
+  ]
+}

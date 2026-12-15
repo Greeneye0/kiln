@@ -61,6 +61,12 @@ internal sealed class LibraryImage
         foreach (var function in libraries.Provides.Values.Where(m => m.Kind == "function"))
         {
             Require("gameFunctions.json");
+            if (libraries.BindingPin == LibraryManifest.LocalPin)
+            {
+                if (names.Any(f => f.StartsWith("sigdb/", StringComparison.OrdinalIgnoreCase)))
+                    throw Bad(manifest, "a catalog contribution cannot also supply a private sigdb fragment. Keep it in a separate package.");
+                continue;
+            }
             foreach (var side in function.Definition.GetProperty("sides").EnumerateArray())
                 Require($"sigdb/{side.GetString()}.json");
         }

@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "skytime",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "ce57d0fd75b4a7ac807e9edd9716fcdf84ad61953680fbbeb98a4fc9bae73cf0",
+      "shape": {
+        "capabilities": [
+          "weatherSample"
+        ],
+        "effect": "query",
+        "id": "skytime:api.sample",
+        "input": "i64",
+        "kind": "function",
+        "major": 1,
+        "role": "authority",
+        "scope": "world",
+        "sides": [
+          "server"
+        ],
+        "stage": "observe",
+        "thread": "serverTick",
+        "units": "sampleTimestamp"
+      }
+    }
+  ]
+}

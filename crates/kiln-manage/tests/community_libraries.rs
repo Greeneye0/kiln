@@ -8,6 +8,51 @@ const MARKET: &str = include_str!("../../../schema/fixtures/libraries/market.jso
 const SHOP: &str = include_str!("../../../schema/fixtures/libraries/shop.json");
 const CASES: &str = include_str!("../../../schema/fixtures/libraries/contract-cases.json");
 
+#[test]
+fn catalog_contributions_select_only_a_copied_server_timestamp() {
+    use kiln_manage::community_libraries::LOCAL_API;
+    use kiln_manage::{library::TempDir, library_tools::inspect};
+    use std::fs;
+    let provider = include_str!("../../../mods/samples/Community/Local/Skytime/kiln.mod.json");
+    let consumer = include_str!("../../../mods/samples/Community/Local/Weatherlog/kiln.mod.json");
+    let catalog = include_str!("../../../mods/samples/Community/Local/Skytime/gameFunctions.json");
+    let target = Target { api: LOCAL_API.into(), format: 1, binding: 1 };
+    let mut env = environment();
+    env.api = LOCAL_API.into();
+    let candidates = [candidate(consumer), candidate(provider)];
+    let server = resolve_with_target(&candidates, &env, Some(&target)).unwrap();
+    assert_eq!(server.order, ["skytime", "weatherlog"]);
+    env.side = RunSide::Client;
+    env.hosting = true;
+    assert!(resolve_with_target(&candidates, &env, Some(&target)).unwrap().order.is_empty());
+    for (text, key) in [(provider, "provides"), (consumer, "uses")] {
+        for (field, bad) in [("input", "u32"), ("units", "seconds"), ("stage", "call"), ("role", "client")] {
+            let mut edited: Value = serde_json::from_str(text).unwrap();
+            edited["libraries"][key][0][field] = Value::String(bad.into());
+            assert!(parse_kiln(&edited.to_string()).is_err(), "{key}.{field}");
+        }
+    }
+    let temp = TempDir::new(&std::env::temp_dir(), "kiln-weather-contract").unwrap();
+    let root = temp.path();
+    fs::write(root.join("kiln.mod.json"), provider).unwrap();
+    fs::write(root.join("Skytime.dll"), b"inventory only").unwrap();
+    assert!(inspect(root).is_err());
+    let mapping = root.join("gameFunctions.json");
+    fs::write(&mapping, catalog).unwrap();
+    let checked = inspect(root).unwrap();
+    assert!(!checked.provides["skytime:api.sample"].canonical.contains("sampleClock"));
+    for field in ["id", "mapping", "catalog", "capability", "argument", "mode", "address", "trusted"] {
+        let mut edited: Value = serde_json::from_str(catalog).unwrap();
+        edited["entries"][0][field] = Value::String("other".into());
+        fs::write(&mapping, edited.to_string()).unwrap();
+        assert!(inspect(root).is_err(), "{field}");
+    }
+    fs::write(mapping, catalog).unwrap();
+    fs::create_dir(root.join("sigdb")).unwrap();
+    fs::write(root.join("sigdb/server.json"), "{}").unwrap();
+    assert!(inspect(root).is_err());
+}
+
 fn candidate(text: &str) -> Candidate {
     let m = parse_kiln(text).unwrap();
     Candidate { dir: m.id.clone(), manifest: Some(m), error: None }

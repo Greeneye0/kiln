@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "library-functions.schema.json",
-  "title": "Community library private mappings for binding 1",
-  "description": "A restricted registry entry. The selected manifest and the matching private sigdb descriptor are checked again during packing and admission.",
+  "title": "Community library function mappings for binding 1",
+  "description": "Installed packages select a copied value from the checked Kiln catalog. Isolated compatibility fixtures use a separate private descriptor. The loader checks the manifest against every row.",
   "type": "object",
   "required": ["registrySchema", "entries"],
   "additionalProperties": false,
@@ -10,30 +10,48 @@
     "registrySchema": {"const": 1},
     "entries": {
       "type": "array", "minItems": 1, "maxItems": 128,
-      "items": {
-        "$ref": "registry-function.schema.json#/$defs/entry",
-        "type": "object",
-        "required": ["capability"],
-        "additionalProperties": false,
-        "properties": {
-          "id": {"type": "string", "maxLength": 128},
-          "displayName": {"type": "string", "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"},
-          "side": {"const": "server"},
-          "thread": {"const": "serverTick"},
-          "stability": {"const": "advanced"},
-          "symbol": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}/[a-z][a-zA-Z0-9]{0,63}$"},
-          "capability": {"type": "string", "pattern": "^sig/[a-z0-9][a-z0-9._-]{0,63}/[a-z][a-zA-Z0-9]{0,63}$"},
-          "callingConvention": {"const": "win64"},
-          "modes": {"const": ["observe"]},
-          "returns": {"const": "void"},
-          "params": {
-            "type": "array", "minItems": 1, "maxItems": 1,
-            "items": {
-              "type": "object", "additionalProperties": false, "required": ["name", "type", "reg"],
-              "properties": {
-                "name": {"type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$"},
-                "type": {"const": "u32"}, "reg": {"const": "rcx"}
-              }
+      "oneOf": [
+        { "items": { "$ref": "#/$defs/catalog" } },
+        { "items": { "$ref": "#/$defs/fixture" } }
+      ]
+    }
+  },
+  "$defs": {
+    "catalog": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "mapping", "catalog", "argument", "capability", "mode"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$" },
+        "mapping": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$" },
+        "catalog": { "const": "weather.sampleAt" },
+        "argument": { "const": "now" },
+        "capability": { "const": "weather.sample" },
+        "mode": { "const": "observe" }
+      }
+    },
+    "fixture": {
+      "$ref": "registry-function.schema.json#/$defs/entry",
+      "type": "object",
+      "required": ["capability"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "maxLength": 128},
+        "displayName": {"type": "string", "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"},
+        "side": {"const": "server"},
+        "thread": {"const": "serverTick"},
+        "stability": {"const": "advanced"},
+        "symbol": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}/[a-z][a-zA-Z0-9]{0,63}$"},
+        "capability": {"type": "string", "pattern": "^sig/[a-z0-9][a-z0-9._-]{0,63}/[a-z][a-zA-Z0-9]{0,63}$"},
+        "callingConvention": {"const": "win64"},
+        "modes": {"const": ["observe"]},
+        "returns": {"const": "void"},
+        "params": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "type", "reg"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$"},
+              "type": {"const": "u32"}, "reg": {"const": "rcx"}
             }
           }
         }

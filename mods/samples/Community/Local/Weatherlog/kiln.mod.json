@@ -1,0 +1,53 @@
+{
+  "id": "weatherlog",
+  "version": "1.0.0",
+  "apiVersion": "0.2.63",
+  "side": "server",
+  "gate": 1,
+  "entryAssembly": "Weatherlog.dll",
+  "dependencies": {
+    "skytime": "^1"
+  },
+  "libraries": {
+    "format": 1,
+    "binding": 1,
+    "uses": [
+      {
+        "id": "skytime:api.sample",
+        "range": "^1",
+        "major": 1,
+        "kind": "function",
+        "role": "authority",
+        "thread": "serverTick",
+        "scope": "world",
+        "effect": "query",
+        "input": "i64",
+        "units": "sampleTimestamp",
+        "stage": "observe",
+        "sides": [
+          "server"
+        ],
+        "capabilities": [
+          "weatherSample"
+        ]
+      }
+    ],
+    "observations": {
+      "api.last": "skytime:api.sample"
+    },
+    "provides": [
+      {
+        "name": "api.last",
+        "version": "1.0.0",
+        "kind": "call",
+        "role": "authority",
+        "thread": "serverTick",
+        "scope": "world",
+        "effect": "query",
+        "input": "bool",
+        "output": "i64",
+        "units": "sampleTimestamp"
+      }
+    ]
+  }
+}

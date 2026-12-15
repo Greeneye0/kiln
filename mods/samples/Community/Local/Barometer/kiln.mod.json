@@ -1,0 +1,33 @@
+{
+  "id": "barometer",
+  "version": "1.0.0",
+  "apiVersion": "0.2.63",
+  "side": "server",
+  "gate": 1,
+  "entryAssembly": "Barometer.dll",
+  "libraries": {
+    "format": 1,
+    "binding": 1,
+    "provides": [
+      {
+        "name": "api.reading",
+        "version": "1.0.0",
+        "kind": "function",
+        "role": "authority",
+        "thread": "serverTick",
+        "scope": "world",
+        "effect": "query",
+        "input": "i64",
+        "units": "sampleTimestamp",
+        "stage": "observe",
+        "sides": [
+          "server"
+        ],
+        "capabilities": [
+          "weatherSample"
+        ],
+        "mapping": "weatherClock"
+      }
+    ]
+  }
+}

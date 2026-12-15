@@ -178,7 +178,7 @@ internal static class Resolver
                 Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
                 continue;
             }
-            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries, env.SelectingLibraryFiles) ??
+            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries, env.SelectingLibraryFiles, env.Side) ??
                 LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries)) is { } refusal)
             {
                 Reject(c, ModState.Failed, refusal);
