@@ -245,6 +245,7 @@ public sealed class ServiceStartTests
     [InlineData("gameplay.craft")]
     [InlineData("content.items")]
     [InlineData("skills.functions")]
+    [InlineData("queries.water_lakes")]
     public void A_feature_a_service_serves_is_handled_at_its_start(string feature)
     {
         Assert.True(Started.Value.ServedFeature(feature));
