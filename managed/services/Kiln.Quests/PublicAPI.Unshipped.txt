@@ -1,4 +1,22 @@
 #nullable enable
+Kiln.NpcCopies
+Kiln.NpcCopies.Capacity.get -> int
+Kiln.NpcCopies.DisplayName.get -> string!
+Kiln.NpcCopies.Id.get -> string!
+Kiln.NpcCopies.List() -> System.Collections.Generic.IReadOnlyList<Kiln.NpcCopy!>!
+Kiln.NpcCopies.Remove(int slot) -> bool
+Kiln.NpcCopies.Spawn(int count, Kiln.WorldPosition at, float wanderRadius, float yawDegrees = 0) -> Kiln.NpcCopyResult!
+Kiln.NpcCopy
+Kiln.NpcCopy.DisplayName.get -> string!
+Kiln.NpcCopy.Entity.get -> Kiln.EntityId
+Kiln.NpcCopy.Position.get -> Kiln.WorldPosition
+Kiln.NpcCopy.Slot.get -> int
+Kiln.NpcCopy.Template.get -> System.Guid
+Kiln.NpcCopy.WanderRadius.get -> float?
+Kiln.NpcCopyResult
+Kiln.NpcCopyResult.Copies.get -> System.Collections.Generic.IReadOnlyList<Kiln.NpcCopy!>!
+Kiln.NpcCopyResult.Ok.get -> bool
+Kiln.NpcCopyResult.Reason.get -> string?
 Kiln.SurvivorSummonAcceptedEvent
 Kiln.SurvivorSummonAcceptedEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.SurvivorSummonAcceptedEvent.Player.get -> Kiln.EntityId
@@ -13,3 +31,4 @@ Kiln.SurvivorSummoningEvent.Survivor.get -> Kiln.SurvivorId
 const Kiln.Survivors.SummoningCapability = "survivors.summoning" -> string!
 override Kiln.SurvivorSummonAcceptedEvent.ToString() -> string!
 override Kiln.SurvivorSummoningEvent.ToString() -> string!
+static Kiln.Quests.DefineNpcCopies(string! id, string! template, int count) -> Kiln.NpcCopies!

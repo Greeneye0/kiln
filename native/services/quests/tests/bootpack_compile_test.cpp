@@ -5,6 +5,7 @@
 #include "bootpack_memory_test.cpp"
 #undef main
 #include "body_fixture.h"
+#include <set>
 
 namespace {
 ModInput knowledge_mod(const char* id) {
@@ -45,6 +46,43 @@ void quest_clone_keeps_served_components() {
         CHECK(store.layers[patched ? 1 : 0].bytes == served);
     }
 }
+// Quests.DefineNpcCopies exports plain non-roster clones. Each one must have
+// its own command identity even though the game supplied the very same body.
+void villager_copies_have_independent_ids() {
+    Guid source;
+    CHECK(parse_guid("12345678-1234-5678-9234-123456789abc", &source));
+    Store store;
+    const Bytes body = body_fixture::fisher();
+    store.layers.push_back({50, source, kTypeTemplate, body});
+    auto mod = knowledge_mod("village");
+    ojson npcs = ojson::object();
+    for (const auto* key : {"dock_copy_0", "dock_copy_1", "dock_copy_2"}) {
+        const auto id = derive_guid(mod.id, "npc", key);
+        npcs[key] = {{"template", guid_text(source)},
+                      {"clone", {{"guid", guid_text(id)}, {"name", std::string("Kiln_village_") + key + "_98765432"}}}};
+    }
+    mod.documents.push_back({{"npcs", npcs}});
+    const auto result = bootpack::build({mod}, store.backend());
+    CHECK(!result.stopped && result.errors.empty() && result.applied.size() == 1);
+    std::set<uint32_t> ids;
+    for (const auto* key : {"dock_copy_0", "dock_copy_1", "dock_copy_2"}) {
+        const auto id = derive_guid(mod.id, "npc", key);
+        const auto it = std::find_if(store.layers.begin(), store.layers.end(), [&](const Store::Layer& layer) {
+            return layer.type == kTypeTemplate && layer.guid == id;
+        });
+        CHECK(it != store.layers.end());
+        if (it == store.layers.end()) continue;
+        const size_t active = body_fixture::component(it->bytes, "ActiveNpcState");
+        CHECK(active && active + 4 <= it->bytes.size());
+        if (!active || active + 4 > it->bytes.size()) continue;
+        uint32_t npc = 0;
+        std::memcpy(&npc, it->bytes.data() + active, 4);
+        CHECK(npc == fnv(id) && npc != fnv(source) && ids.insert(npc).second);
+    }
+    CHECK(ids.size() == 3 && store.layers.front().bytes == body);
+    CHECK(std::none_of(store.layers.begin(), store.layers.end(), [](const auto& layer) { return layer.type == kTypeNpcs; }));
+}
+
 void combat_is_applied_to_the_selected_block_alone() {
     Guid source;
     CHECK(parse_guid("e7666cd3-e530-4f9d-9586-519e4ab969dc", &source));
@@ -136,6 +174,7 @@ void shared_reads_still_stop_everything() {
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
     quest_clone_keeps_served_components();
+    villager_copies_have_independent_ids();
     combat_is_applied_to_the_selected_block_alone();
     missing_template_refuses_only_its_mod();
     shared_reads_still_stop_everything();
