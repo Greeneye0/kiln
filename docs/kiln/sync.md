@@ -165,6 +165,19 @@ does not stop a lock.
       every 2 s, without applying the state again.
     - A new connection under a peer id an earlier one had gets the state at once (before, a rejoin before the next
       server tick got nothing).
+    - A client whose Kiln link to the server ended and came back while the server kept the game connection (since
+      0.2.0-dev.33.4.1, KR-36MA): the server sees only a second HELLO of a Ready peer (a re-announce) and still counts its
+      delivery as answered, often by the deferral of a held join, so it would never send the state again, and the client
+      dropped the state with the old link. The client now remembers a state it got and did not apply (still coming in, or
+      answered only with a deferral) and, once `kiln:content` reaches the server on the new link, asks for all of its parts
+      once (message 2, as above). A server that still serves that state to this connection sends it again; one that serves
+      another state ignores the request and sends its own as always. kiln.log: `content state …: the connection that got it
+      ended before this game applied it; asked the server for its N part(s) again`. Without the applied state the server's
+      item remap treats that client as lacking its content and sends it every Kiln-only item as an empty slot
+      ([replication](services/replication.md)). The usual cause is gone too: kiln.net's client took a 3 s silence of the game's
+      receive step for a closed connection even when this game's own thread was held (a joined world's first step with
+      many mods took 4 s); a client-world step that comes more than 1 s after the one before now starts that silence over
+      (kiln.log: `net: this game's thread was held N ms before its world's step ...: not counted as the server's silence`).
     - A client that shows the items it lacks as "Missing mod item" tells the server which (message 3 on `kiln:content`,
       `MissingItemsMsg`: flags answering/overflow, the state id and at most 2048 sorted ids), only to a server whose WELCOME
       has the handshake property `kiln.content.missing-items`, and only from a second after this connection's first final answer
