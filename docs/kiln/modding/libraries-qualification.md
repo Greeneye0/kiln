@@ -12,6 +12,10 @@ Each scoped pair reserves two leases. Publication records the exact matching bef
 
 For the fixture only, a site accepts up to 256 before handlers, including paired entries. The next registration fails before ownership transfers. The invocation uses bounded stack storage. The Release allocation control runs the old path through 257 handlers and must detect its first heap allocation at 65. The test counts calls to the linked native allocation entry points after warmup. It makes no statement about managed allocations or a game session.
 
+## Applied registry inputs
+
+[MarketPrices and Rates](../../../mods/samples/Community/MarketPrices/README.md) demonstrate a price that needs an effective edit from a particular owner. The host checks the admitted declaration digest at attachment. A retained view checks its revision during admission, before returning a value and before delivering queued work. A change of editor can invalidate the revision even when the amount stays the same. The table is private to the fixture host. Existing declared-registry clients keep the v1 table and never see a reader handle.
+
 ## Save recovery
 
 The private save fixture binds an owner and domain to one persistent world. It requires an explicitly new world with an empty store to create data. It never initializes on a missing row after a previous save. Reads and transitions verify the actual world header, confirmed manifest inventory and exact domain bytes. This proof belongs at an explicit recovery point off the serialization path.

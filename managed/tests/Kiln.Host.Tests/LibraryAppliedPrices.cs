@@ -11,47 +11,58 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryAppliedPrices : ModsFixture
 {
-    private sealed unsafe class Prices : ILibraryNumberSource, ILibraryNumberWatch, IDisposable
+    private sealed class Prices : IDisposable
     {
         private const string Dll = "kiln_number_fixture";
-        [DllImport(Dll)] private static extern nint price_stage(byte[] bytes, nuint size);
-        [DllImport(Dll)] private static extern void price_close();
-        [DllImport(Dll)] private static extern int price_current(ulong revision);
-        [DllImport(Dll)] private static extern int price_read(ulong* row, byte* version);
+        [DllImport(Dll)] private static extern nint price_stage(byte[] bytes, nuint size,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string owner, [MarshalAs(UnmanagedType.LPUTF8Str)] string file);
+        [DllImport(Dll)] internal static extern void price_close();
+        [DllImport(Dll)] internal static extern nint price_numbers();
         [DllImport(Dll)] internal static extern void price_owner(ulong owner);
         [DllImport(Dll)] internal static extern int price_mask(int enabled);
-        private readonly string _digest;
+        internal NativeLibraryNumbers Reader { get; }
+        internal string Digest { get; }
+        private readonly ILibraryNumberWatch? _control;
+        private bool _closed;
 
         internal Prices(FakeHost host, string package, bool mismatch = false)
+            : this(host, Declaration(package, mismatch), "market", "registries/prices.json")
+        {
+            // An independent control reads the actual stage even in the mismatched package case.
+            _control = Reader.Attach(new("market:prices", "market:torch", "price", SemVersion.Parse("0.3.2"),
+                1, 1000, 100, "number", "now", "rates", "starter", true), Digest);
+            Assert.NotNull(_control);
+        }
+
+        private static byte[] Declaration(string package, bool mismatch)
         {
             using var file = ZipFile.OpenRead(package);
             using var source = file.GetEntry("registries/prices.json")!.Open();
             using var buffer = new MemoryStream();
             source.CopyTo(buffer);
             if (mismatch) buffer.WriteByte(32);
-            var bytes = buffer.ToArray();
-            _digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            var table = price_stage(bytes, (nuint)bytes.Length);
+            return buffer.ToArray();
+        }
+
+        internal Prices(FakeHost host, byte[] bytes, string owner, string file)
+        {
+            Digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var table = price_stage(bytes, (nuint)bytes.Length, owner, file);
             Assert.NotEqual(0, table);
             host.Services["kiln.registry.declared"] = table;
+            Reader = NativeLibraryNumbers.Open(price_numbers())!;
+            Assert.NotNull(Reader);
         }
 
-        public ILibraryNumberWatch? Attach(LibraryNumber input, string digest) =>
-            digest == _digest && input is { Registry: "market:prices", Entry: "market:torch",
-                Field: "price", Contributor: "rates", Key: "starter" } ? this : null;
-
-        public bool Current(ulong revision) => price_current(revision) != 0;
-        public AppliedNumber? Read()
+        internal bool Current(ulong revision) => _control!.Current(revision);
+        internal AppliedNumber? Read() => _control!.Read();
+        public void Dispose()
         {
-            ulong* row = stackalloc ulong[10];
-            byte* version = stackalloc byte[32];
-            if (price_read(row, version) == 0) return null;
-            var ops = row[5] switch { 2 => "set", 3 => "number", _ => "unknown" };
-            var applies = row[6] switch { 1 => "now", 2 => "worldLoad", 3 => "restart", _ => "unknown" };
-            return new(row[0], (int)row[1], SemVersion.Parse(Marshal.PtrToStringUTF8((nint)version)!),
-                (int)row[2], (int)row[3], (int)row[4], ops, applies, row[7], row[8] != 0, row[9] != 0);
+            if (_closed) return;
+            _closed = true;
+            Reader.Dispose();
+            price_close();
         }
-        public void Dispose() => price_close();
     }
 
     private string LoadPackages(bool reverse)
@@ -81,7 +92,7 @@ public sealed class LibraryAppliedPrices : ModsFixture
         var host = new FakeHost();
         using var prices = new Prices(host, LoadPackages(reverse));
         var file = Path.Combine(LogsDir, "mods.json");
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = prices, ModsJsonFile = file });
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = prices.Reader, ModsJsonFile = file });
         manager.PreparePackageFiles();
         manager.LoadAll();
         Assert.True(manager.Mods.Count == 4, host.Dump());
@@ -131,7 +142,7 @@ public sealed class LibraryAppliedPrices : ModsFixture
         var host = new FakeHost { ServerWorldThread = () => server };
         using var prices = new Prices(host, LoadPackages(true));
         using var manager = NewManager(host, new() { Side = ManifestSide.Client, HostedServerMods = true,
-            Libraries = LibraryTarget.Fixture, Numbers = prices });
+            Libraries = LibraryTarget.Fixture, Numbers = prices.Reader });
         manager.PreparePackageFiles();
         manager.LoadAll();
         Assert.Empty(manager.Mods);
@@ -162,11 +173,127 @@ public sealed class LibraryAppliedPrices : ModsFixture
     }
 
     [Fact]
+    public void TheSameFieldCanProveDifferentInputsWithoutHardcodingAnEditor()
+    {
+        var host = new FakeHost();
+        var path = LoadPackages(true);
+        using var prices = new Prices(host, path);
+        using var file = ZipFile.OpenRead(path);
+        using var stream = file.GetEntry("registries/prices.json")!.Open();
+        var digest = Convert.ToHexStringLower(SHA256.HashData(stream));
+        var field = new LibraryNumber("market:prices", "market:torch", "price", SemVersion.Parse("0.3.2"),
+            1, 1000, 100, "number", "now", null, null, false);
+        Assert.Null(prices.Reader.Attach(field, new string('0', 64)));
+        Assert.Null(prices.Reader.Attach(field with { Field = "missing" }, digest));
+        var plain = prices.Reader.Attach(field, digest);
+        var named = prices.Reader.Attach(field with { Contributor = "rates", Key = "starter", Effective = true }, digest);
+        Assert.NotNull(plain);
+        Assert.NotNull(named);
+        Assert.NotSame(plain, named);
+        var first = plain.Read()!;
+        Assert.Equal(100, first.Value);
+        Assert.True(plain.Current(first.Revision));
+        Assert.False(named.Current(first.Revision));
+        Assert.False(named.Read()!.Accepted);
+        Assert.Equal(1, Prices.price_mask(1));
+        Assert.False(plain.Current(first.Revision));
+        Assert.Equal(120, plain.Read()!.Value);
+        Assert.False(named.Read()!.Accepted);
+        prices.Dispose();
+        Assert.Null(plain.Read());
+        Assert.False(named.Current(first.Revision));
+        Assert.Null(prices.Reader.Attach(field, digest));
+    }
+
+    [Fact]
+    public void AnotherRegistrySuppliesDistinctSignedFieldsAndCannotReviveAClosedView()
+    {
+        var host = new FakeHost();
+        var bytes = """
+            {
+                "registrySchema":1,"registry":"harbor:fares","declaredBy":"harbor","version":"2.1.3",
+                "doc":"Crossing prices and weather credits.","applies":"worldLoad",
+                "fields":{"cost":{"type":"int","min":1,"max":500,"default":10,"ops":"set"},
+                          "credit":{"type":"int","min":-50,"max":0,"default":-1,"ops":"number","applies":"now"}},
+                "entries":{"harbor:south":{"cost":25,"credit":-5}}
+            }
+            """u8.ToArray();
+        var input = new LibraryNumber("harbor:fares", "harbor:south", "cost", SemVersion.Parse("2.1.3"),
+            1, 500, 10, "set", "worldLoad", null, null, false);
+        using var first = new Prices(host, bytes, "harbor", "registries/fares.json");
+        var cost = first.Reader.Attach(input, first.Digest)!;
+        var credit = first.Reader.Attach(input with { Field = "credit", Minimum = -50, Maximum = 0,
+            Fallback = -1, Ops = "number", Applies = "now" }, first.Digest)!;
+        var live = cost.Read()!;
+        Assert.Equal((25, 1, 500, 10, "set", "worldLoad", input.Version),
+            (live.Value, live.Minimum, live.Maximum, live.Fallback, live.Ops, live.Applies, live.Version));
+        Assert.True(credit.Read() is { Value: -5, Minimum: -50, Maximum: 0, Fallback: -1, Ops: "number", Applies: "now" });
+        Assert.False(credit.Current(live.Revision));
+        Assert.Null(first.Reader.Attach(input with { Entry = "harbor:north" }, first.Digest));
+        Assert.Null(first.Reader.Attach(input with { Field = "Cost" }, first.Digest));
+        Assert.Null(first.Reader.Attach(input with { Contributor = "market" }, first.Digest));
+        Assert.Null(first.Reader.Attach(input, ""));
+        Prices.price_close();
+        Assert.False(cost.Current(live.Revision));
+        Assert.Null(credit.Read());
+        using var next = new Prices(host, bytes, "harbor", "registries/fares.json");
+        var current = next.Reader.Attach(input, first.Digest)!;
+        Assert.NotEqual(live.Revision, current.Read()!.Revision);
+        Assert.Null(cost.Read());
+    }
+
+    [Fact]
+    public unsafe void ReaderRequiresACompleteCompatiblePrivateTable()
+    {
+        Assert.Null(NativeLibraryNumbers.Open(0));
+        uint shortPrefix = sizeof(uint);
+        Assert.Null(NativeLibraryNumbers.Open((nint)(&shortPrefix)));
+        var actual = *(NativeLibraryNumbers.Table*)Prices.price_numbers();
+        Assert.Equal(96, sizeof(NativeLibraryNumbers.Row));
+        for (var i = 0; i < 8; i++)
+        {
+            var bad = actual;
+            switch (i)
+            {
+                case 0: bad.Revision++; break;
+                case 1: bad.RowSize--; break;
+                case 2: bad.Reserved = 1; break;
+                case 3: bad.Context = 0; break;
+                case 4: bad.Attach = null; break;
+                case 5: bad.Read = null; break;
+                case 6: bad.Current = null; break;
+                case 7: bad.Close = null; break;
+            }
+            Assert.Null(NativeLibraryNumbers.Open((nint)(&bad)));
+        }
+    }
+
+    [Fact]
+    public async Task ClosingTheHostAndReadingAViewCanOverlap()
+    {
+        using var prices = new Prices(new FakeHost(), LoadPackages(true));
+        var revision = prices.Read()!.Revision;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            await start.Task;
+            for (int i = 0; i < 2000 && prices.Current(revision); i++)
+                if (prices.Read() is { } current) Assert.Equal(revision, current.Revision);
+        })).ToArray();
+        start.SetResult();
+        await Task.Yield();
+        prices.Dispose();
+        await Task.WhenAll(readers);
+        Assert.Null(prices.Read());
+        Assert.False(prices.Current(revision));
+    }
+
+    [Fact]
     public void AValidDeployedSchemaFromDifferentBytesDoesNotProveTheSelectedInventory()
     {
         var host = new FakeHost();
         using var prices = new Prices(host, LoadPackages(false), mismatch: true);
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = prices });
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = prices.Reader });
         manager.LoadAll();
         Assert.True(manager.Mods.Count == 4, host.Dump());
         Prices.price_owner(manager.Find("rates")!.Owner);

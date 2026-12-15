@@ -13,6 +13,7 @@
 
 #include "../registry/declared.h"
 #include "../registry/declared_table.h"
+#include "../registry/library_numbers.h"
 #include "../../../core/src/services/boot_gamedata.h"
 #include "../registry/report.h"
 #include "kiln_api.h"
@@ -938,6 +939,24 @@ static void library_inputs() {
     CHECK(use && unrelated && !h.watch_number({"market:prices", "market:torch", "cost"}), "staged schema and exact field required");
     if (!use || !unrelated) return;
     const auto first = use->read();
+    const auto table = library_numbers(h);
+    auto watch = [&](const std::string& message) {
+        return table.attach(table.context, reinterpret_cast<const uint8_t*>(message.data()), uint32_t(message.size()));
+    };
+    auto names = json::array({price.registry, price.id, price.field, "rates", "starter", digest});
+    auto lease = watch(names.dump());
+    NumberRow actual{};
+    CHECK(lease && table.read(lease, &actual) && actual.value == 100 && actual.flags == 0 &&
+              actual.revision != first.revision && table.current(lease, actual.revision) && !table.current(lease, 0),
+          "the private host reader has an independent leased stamp");
+    CHECK(!watch("") && !watch("[0]") && !watch("bad json") && !watch(std::string(4097, ' ')) &&
+              !table.attach(nullptr, nullptr, 0) && !table.read(nullptr, &actual) && !table.read(lease, nullptr) &&
+              !table.current(nullptr, actual.revision), "short inputs and absent handles fail closed");
+    names[5] = "";
+    CHECK(!watch(names.dump()), "the host reader never bypasses the declaration digest");
+    names[5] = digest;
+    names[2] = std::string("price\0", 6);
+    CHECK(!watch(names.dump()), "embedded terminators are not valid names");
     CHECK(first.revision && first.value == 100 && !first.accepted && !first.effective, "the base is no contributor");
     CHECK(first.version == "0.3.2" && first.minimum == 1 && first.maximum == 1000 && first.fallback == 100 &&
               first.ops == FieldOps::Number && first.applies == Applies::Now, "snapshot includes the field contract");
@@ -1014,6 +1033,9 @@ static void library_inputs() {
     CHECK(unrelated->current(other.revision), "an untouched field stays current");
     h.reset();
     CHECK(!unrelated->current(other.revision) && !use->read().revision, "retained records do not authorize the next stage");
+    CHECK(!table.read(lease, &actual) && !table.current(lease, actual.revision), "reset revokes a retained native lease");
+    table.close(lease);
+    table.close(nullptr);
     CHECK(h.declare_text(schema, "market", "registries/prices.json", 0, false, builtin(), &errors, true) &&
               h.declare(json::parse(schema), "market", "registries/prices.json", 0, false, builtin(), &errors),
           "pre-stage replacement can come from another source of bytes");

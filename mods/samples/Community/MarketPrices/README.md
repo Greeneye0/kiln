@@ -38,4 +38,6 @@ In the Kiln tree run this through the shared runner, with a fresh result directo
     bash -c 'bash managed/tests/LibraryFixtures/numbers.sh "$KILN_OUT/price-packages"'
 ```
 
-The test builds the four packages separately. Rates uses the actual v1 service table, and the server fixture reads one field from an in-process native registry. The test adapter also simulates two hosted worlds, changes the contributor instance and checks a mismatched declaration. It deliberately exposes no payment, live client mapping or game transport.
+The test builds the four packages separately. Rates uses the actual v1 service table. The fixture host reads applied values through an independent, private reader. It checks the SHA-256 of the bytes that entered composition against the admitted package. Even a change in whitespace requires a fresh match. Each query gets its own revision and can require a different contributor for the same field.
+
+The tests simulate two hosted worlds, change the contributor instance and check a mismatched declaration. A separate Harbor registry supplies a signed credit and a fare with different application phases. Closing the stage retires every old reader, including one for a field that returns unchanged at the next start. No example grants a payment, a live client mapping or a game transport.
