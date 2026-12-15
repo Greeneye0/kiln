@@ -14,14 +14,14 @@ namespace Kiln.PageModsCopyPathTests;
 [Collection(UiSerial.Name)]
 public sealed unsafe class PageModsCopyPathTests : IDisposable
 {
-    private const string CopyId = "##kiln.mods.copypath", ToggleId = "##kiln.mods.details", PrimaryId = "kiln.mods.primary";
+    private const string CopyId = "##kiln.mods.copypath", ToggleId = "##kiln.mods.details", PrimaryId = "###kiln.mods.primary";
 
-    // what was drawn this frame, in order: "row:<key>=<value>", "copy", "text:<words>"
+    // what was drawn this frame, in order: "row:<key>=<value>", "copy", "text:<words>", "button:<words><id>"
     private static readonly List<string> Drawn = [];
     private static readonly List<(string Text, float X, UiToken? Ink)> Words = [];
     private static readonly Stack<UiToken?> Inks = new();
     private static string? _click;
-    private static float _width = 600, _itemW, _itemH;
+    private static float _width = 600, _itemY, _itemW, _itemH;
     private static bool _focusCopy, _lastWasCopy;
 
     private readonly IKilnBackend _previous = Backend.Current;
@@ -35,7 +35,7 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
     public PageModsCopyPathTests()
     {
         FakeUiTable.Install();
-        FakeUiTable.CustomCursor = c => c with { AvailWidth = _width };
+        FakeUiTable.CustomCursor = c => c with { AvailWidth = _width, WindowY = 0, WindowHeight = 400 };
         FakeUiTable.Table->Base.SelectableEx = &Selectable;
         FakeUiTable.Table->Base.GetItem = &GetItem;
         _widgets = Zeroed<WidgetsNative.Table>();
@@ -54,7 +54,7 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
         FakeUiTable.Other[ThemeNative.Service] = (nint)_theme;
         Backend.Current = new FakeUiTable.Backend();
         Reset();
-        (_click, _width, _focusCopy, _lastWasCopy) = (null, 600, false, false);
+        (_click, _width, _itemY, _focusCopy, _lastWasCopy) = (null, 600, 0, false, false);
         _ui.Frame.Number = 100;
         _ui.Frame.Width = 1920;
         _ui.Frame.Height = 1080;
@@ -140,6 +140,7 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint Button(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error)
     {
+        Drawn.Add("button:" + id);
         if (_click is null || !id.ToString().EndsWith(_click, StringComparison.Ordinal)) return 0;
         _click = null;
         return WidgetsNative.Clicked;
@@ -161,7 +162,7 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
     private static void GetItem(UiNative.Item* it)
     {
         var size = it->Size;
-        *it = new UiNative.Item { Size = size, MaxX = _itemW, MaxY = _itemH, Visible = 1, Focused = _lastWasCopy && _focusCopy ? (byte)1 : (byte)0 };
+        *it = new UiNative.Item { Size = size, MinY = _itemY, MaxX = _itemW, MaxY = _itemY + _itemH, Visible = 1, Focused = _lastWasCopy && _focusCopy ? (byte)1 : (byte)0 };
     }
 
     private (PageMods Page, ShellPageContext Ctx) Open(params CatalogMod[] mods)
@@ -342,6 +343,41 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
         Frame(page, ctx, CopyId);
         Frame(page, ctx);
         Assert.True(CopyWords().X >= 0, $"the words start at {CopyWords().X}");
+    }
+
+    /// <summary>The details open under the description: an action below the pane's edge comes into view then, or the arrows
+    /// and the pad would never find it. Later the player scrolls as they like, and one already in view moves nothing.</summary>
+    [Theory]
+    [InlineData(700, true)]
+    [InlineData(100, false)]
+    public void Opening_the_details_brings_the_action_into_view_once(float y, bool hidden)
+    {
+        var scrolls = new List<float>();
+        FakeUiTable.OnScrollHereY = scrolls.Add;
+        _itemY = y;
+        var (page, ctx) = Open(Mod("one", "/mods/one"));
+        Frame(page, ctx);
+        Frame(page, ctx, PrimaryId);
+        Assert.Empty(scrolls);
+        Frame(page, ctx);
+        Assert.Equal(hidden ? [1f] : [], scrolls);
+        for (var i = 0; i < 5; i++) Frame(page, ctx);
+        scrolls.Clear();
+        for (var i = 0; i < 5; i++) Frame(page, ctx);
+        Assert.Empty(scrolls);
+    }
+
+    /// <summary>The main action keeps its id when its words change (View / Hide installation): with another one the keyboard's
+    /// and the pad's focus would be lost at each press, far from the action it just showed.</summary>
+    [Fact]
+    public void The_main_action_keeps_its_id_when_its_words_change()
+    {
+        var (page, ctx) = Open(Mod("one", "/mods/one"));
+        Frame(page, ctx);
+        Assert.Contains("button:View installation" + PrimaryId, Drawn);
+        Frame(page, ctx, PrimaryId);
+        Frame(page, ctx);
+        Assert.Contains("button:Hide installation" + PrimaryId, Drawn);
     }
 
     [Fact]
