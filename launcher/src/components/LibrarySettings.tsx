@@ -8,7 +8,9 @@ import { useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import type { LibraryRef } from "../api/commands";
 import { useLibrary } from "../api/hooks";
+import { KIND_SHORT } from "../api/kinds";
 import { useT } from "../i18n";
+import { crossEngineNames } from "../shell/mods";
 import { keptSize, keptVersions, liveVersions, type KeptRow } from "../shell/rollback";
 import { Button, Card, ConfirmDanger, EmptyState, KeyValue, Modal, Skeleton, errorText, fmtAgo, fmtBytes, toast } from "../ui";
 import { DataFolderValue } from "./DataFolderSettings";
@@ -29,6 +31,10 @@ export function LibraryCard({ children }: { children?: ReactNode }) {
   const several = all.filter((e) => liveVersions(e) > 1).length;
   const kept = keptVersions(all);
   const keptBytes = kept.reduce((n, k) => n + keptSize(k.version), 0);
+  const sharedNames = crossEngineNames(all.map((e) => ({ name: e.name, kind: e.kind, found: null })));
+  const keptLabel = (k: KeptRow) => sharedNames.has(k.name.trim().toLowerCase())
+    ? t("companions.sameName", { name: k.name, engine: KIND_SHORT[k.kind], id: k.id })
+    : k.name;
   const refresh = () => qc.invalidateQueries({ queryKey: ["library_list"] });
   const cleanUp = async () => {
     try { setGc(await api.libraryUnused()); }
@@ -52,29 +58,33 @@ export function LibraryCard({ children }: { children?: ReactNode }) {
       ]} />
       {kept.length > 0 && showKept && (
         <ul className="k-kept-list" aria-label={t("librarySettings.keptVersions")}>
-          {kept.map((k) => (
-            <li key={`${k.kind}/${k.id}/${k.version.hash}`} className="k-kept-row">
-              <span className="k-kept-name">{k.name} <span className="k-mono">{k.version.version}</span></span>
-              <span className="k-muted">{[
-                fmtBytes(keptSize(k.version)),
-                k.version.kept!.settings.length ? t("librarySettings.keptSettings", { count: k.version.kept!.settings.length }) : null,
-                k.version.kept!.replacedBy ? t("librarySettings.replacedBy", { name: k.version.kept!.replacedBy }) : null,
-              ].filter(Boolean).join(", ")} {fmtAgo(k.version.kept!.kept)}</span>
-              <Button size="s" variant="ghost" aria-label={t("librarySettings.removeVersion", { name: k.name, version: k.version.version })} onClick={() => setDrop(k)}>{t("common.remove")}</Button>
-            </li>
-          ))}
+          {kept.map((k) => {
+            const label = keptLabel(k);
+            return (
+              <li key={`${k.kind}/${k.id}/${k.version.hash}`} className="k-kept-row">
+                <span className="k-kept-name">{label} <span className="k-mono">{k.version.version}</span></span>
+                <span className="k-muted">{[
+                  fmtBytes(keptSize(k.version)),
+                  k.version.kept!.settings.length ? t("librarySettings.keptSettings", { count: k.version.kept!.settings.length }) : null,
+                  k.version.kept!.replacedBy ? t("librarySettings.replacedBy", { name: k.version.kept!.replacedBy }) : null,
+                ].filter(Boolean).join(", ")} {fmtAgo(k.version.kept!.kept)}</span>
+                <Button size="s" variant="ghost" aria-label={t("librarySettings.removeVersion", { name: label, version: k.version.version })} onClick={() => setDrop(k)}>{t("common.remove")}</Button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {children}
       <span className="k-hint">{t("librarySettings.hint")}</span>
       <ConfirmDanger open={!!drop} onClose={() => setDrop(null)} relaxable word={drop?.id ?? ""} action={t("common.remove")}
-        title={drop ? t("librarySettings.removeVersionAsk", { name: drop.name, version: drop.version.version }) : ""}
+        title={drop ? t("librarySettings.removeVersionAsk", { name: keptLabel(drop), version: drop.version.version }) : ""}
         message={t("librarySettings.removeVersionMessage")}
         onConfirm={async () => {
           const k = drop!;
+          const label = keptLabel(k);
           try {
             await api.libraryRemove({ kind: k.kind, id: k.id, version: k.version.version, hash: k.version.hash });
-            toast.ok(t("librarySettings.removedVersion", { name: k.name, version: k.version.version }));
+            toast.ok(t("librarySettings.removedVersion", { name: label, version: k.version.version }));
           } catch (e) { toast.error(e); throw e; } finally { refresh(); }
         }} />
       <ConfirmDanger open={!!gc && gc.length > 0} onClose={() => setGc(null)} title={t("librarySettings.removeUnusedAsk", { count: gc?.length ?? 0 })} word={t("common.confirmWord.clean")} action={t("common.remove")}

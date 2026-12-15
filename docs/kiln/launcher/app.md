@@ -1358,8 +1358,15 @@ the part that runs Greeneye Loader mods, and delete it after every update. Kiln 
 need it. When an antivirus blocks or removes that file, the Runtime page and Play say "Your antivirus blocked GreenEye
 support (kiln-greeneye.dll). Kiln works without it; you only need it for Greeneye mods." and offer **Install without
 GreenEye support**. You can also turn the `greeneye` part off yourself: Runtime, Install (or Update), switch off "Keep
-my parts" and untick `greeneye`. Updates keep it off until you turn it on again the same way. While it is off, Greeneye
+my parts" and untick `greeneye`. Updates keep it off until you turn it on again. While it is off, Greeneye
 mods in your profile say "GreenEye support is turned off in Runtime" and do not run. Everything else starts as usual.
+
+To turn GreenEye support back on (or repair a missing or modified `kiln-greeneye.dll`) directly from **Runtime**
+without reinstalling the whole bundle, use **Install GreenEye support** or **Repair GreenEye support** on the
+`greeneye` row in **Parts** when the matching bundle is verified and no other runtime file blocks repair. A
+confirmation dialog explains that only `kiln-greeneye.dll` is changed and your other runtime parts, configs and
+settings stay as they are; **Cancel** keeps your choices. The action waits while the game is running, Steam is
+updating, or another runtime change is in progress.
 
 When you import or switch on Greeneye mods, Kiln offers to install the part once for the batch. If the selected
 DLL is missing or has changed, Kiln offers to repair it. **Cancel** keeps your choice. The affected mods keep
@@ -1370,7 +1377,16 @@ quarantine. If Kiln cannot verify the matching bundle, check the installed versi
 **Settings and gameplay** appear together when the author [declares the pair](../modding/manifest.md#settings-for-a-gameplay-mod-settingsfor).
 On first add, Kiln can enable both from the Library in one step. Each keeps its own switch, version and menu.
 An existing selection, including an off switch, takes precedence. If you have only the settings, the warning
-names the gameplay mod to import or switch on. You can use the gameplay mod alone. Kiln never pairs by name
+names the gameplay mod to import or switch on (and offers **Turn on …** when that gameplay mod is already
+installed and switched off). Removing a gameplay mod while a declared settings companion stays behind (single
+removal or multi-select, whether the settings mod is on or off) explains what remains before confirmation;
+removing both together or removing only the settings mod adds no companion warning. Switching a gameplay mod
+off while its declared settings companion stays on shows an actionable explanation with **Turn back on** (or
+**Undo** on a bulk switch), preserving pinned versions while still allowing deliberate opt-out. You can use the
+gameplay mod alone. When two packages of different engines share a display name — including older packages
+without `settingsFor` — the Mods list, details panel, load order, Deck screen and removal confirmations show
+each entry's real engine and ID (`Engine · id`) and state only what is known, without grouping, switching,
+removing, or inferring a settings/gameplay role from the name. Kiln never pairs by name
 or by archive. `kilnctl profile add` also uses installed pairs and reports missing gameplay without prompting.
 Activation warns about missing support and leaves your runtime choices alone.
 That note, and Logs > Engines' "Turned off in Runtime", have an **Open Runtime** link (Runtime's tab is hidden by

@@ -3,7 +3,7 @@
 // through its save queue (pages/profiles/useProfileEdit.ts). The backend writes the game's profile.json again after each
 // save where the profile is loaded (profile_save), so the next Play, and Steam's own Play button, use it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as api from "../api/commands";
 import type { GameInstall, ModSet, Profile } from "../api/commands";
 import { qk, useActiveProfile, useGameStatus, useLaunchState, useLibrary, useProfiles } from "../api/hooks";
@@ -11,9 +11,14 @@ import { onProfileSwitch } from "../api/oneActivation";
 import { engineStatusKey } from "../components/EngineStatus";
 import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
-import { applyBulk, buildRows, bulkPlan, changeKey, countLine, keepModSet, restorePlan, revertBulk, type BulkChange, type BulkPlan, type ModRow, type ModSetAction } from "./mods";
+import {
+  applyBulk, buildRows, bulkPlan, changeKey, countLine, crossEngineNames, enabledSettingsLeftBehind,
+  keepModSet, restorePlan, revertBulk, switchOffCompanionMessage,
+  type BulkChange, type BulkPlan, type CompanionPair, type ModRow, type ModSetAction,
+} from "./mods";
 import { offerGreeneye } from "./greeneye";
 import { useRetained } from "./notices";
+import { toast } from "../ui";
 import { t } from "../i18n";
 
 /** The profile a player gets when they never made one (kiln_manage::quick::DEFAULT_PROFILE). Loaded, the main screen
@@ -59,7 +64,47 @@ onProfileSwitch((gameId, profileId) => {
 
 export type UndoResult = { ok: true; kept: number } | { ok: false; why: string };
 
-export function useMods(game: GameInstall | null) {
+/** Actionable notice shown after switching a gameplay mod off while declared settings stay enabled. */
+export interface CompanionOffNotice {
+  rec: BulkUndo;
+  title: string;
+  detail: string;
+  gameplayKeys: string[];
+  settingsKeys: string[];
+}
+let companionOff: CompanionOffNotice | null = null;
+const companionOffSubs = new Set<() => void>();
+export function getCompanionOff(): CompanionOffNotice | null { return companionOff; }
+export function setCompanionOff(next: CompanionOffNotice | null): void {
+  companionOff = next;
+  companionOffSubs.forEach((f) => f());
+}
+export function subscribeCompanionOff(f: () => void): () => void {
+  companionOffSubs.add(f);
+  return () => { companionOffSubs.delete(f); };
+}
+export function companionOffStillApplies(notice: Pick<CompanionOffNotice, "gameplayKeys" | "settingsKeys">, rows: readonly ModRow[]): boolean {
+  return notice.gameplayKeys.some((gk) => {
+    const g = rows.find((r) => r.key === gk);
+    return !!g && !g.on;
+  }) && notice.settingsKeys.some((sk) => {
+    const s = rows.find((r) => r.key === sk);
+    return !!s && s.on;
+  });
+}
+onProfileSwitch((gameId, profileId) => {
+  if (companionOff && companionOff.rec.gameId === gameId && (profileId === undefined || companionOff.rec.profileId !== profileId)) {
+    setCompanionOff(null);
+  }
+});
+
+export interface UseModsOptions {
+  /** "inline": MainList renders the single-toggle companion-off strip above the list.
+   *  "toast" (default): Deck and Load Order show a persistent actionable notice dialog/toast. */
+  companionOffMode?: "inline" | "toast";
+}
+
+export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   const qc = useQueryClient();
   const gameId = game?.id ?? null;
   const status = useGameStatus(gameId);
@@ -127,8 +172,34 @@ export function useMods(game: GameInstall | null) {
    *  switching off keeps the entry, disabled, so its version, order and settings stay. */
   const toggle = (r: ModRow, on: boolean) => {
     if (!profile || !r.kind || r.found) return;
-    if (on) switchOn(r);
-    else if (r.entry) edit.toggle(r.kind, r.id, false);
+    if (on) { switchOn(r); return; }
+    if (!r.entry) return;
+    const pairs = r.on ? enabledSettingsLeftBehind([r], rows) : [];
+    if (!pairs.length) { edit.toggle(r.kind, r.id, false); return; }
+    const changes: BulkChange[] = [{ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: false } }];
+    const change: Edit = (p) => { applyBulk(p, changes); };
+    edit.update(change);
+    const rec: BulkUndo = {
+      gameId, profileId: profile.id, profileName: profile.name, created: profile.created,
+      changes, edit: change, touched: new Set(), over: null,
+    };
+    undos.add(rec);
+    const shared = crossEngineNames(rows);
+    const { title, detail } = switchOffCompanionMessage(pairs, shared);
+    if (opts?.companionOffMode === "inline") {
+      setCompanionOff({
+        rec,
+        title,
+        detail,
+        gameplayKeys: pairs.map((p) => p.gameplay.key),
+        settingsKeys: pairs.flatMap((p) => p.settings.map((s) => s.key)),
+      });
+    } else {
+      toast.info(title, detail, {
+        ms: 0,
+        actions: [{ label: t("companions.turnBackOn"), onClick: () => void restoreCompanionToast(rec) }],
+      });
+    }
   };
   /** Another Library version: a mod in the profile keeps its switch; one the profile lacks goes in with it, on. */
   const setVersion = (r: ModRow, version: string, hash: string) => {
@@ -161,16 +232,22 @@ export function useMods(game: GameInstall | null) {
     return rec;
   };
   /** "All on" / "All off" over `shown` (scope: what `shown` is), and the selection's Switch on / Switch off. */
-  const setAll = (shown: ModRow[], on: boolean, scope: ModSetAction["scope"] = "all"): { plan: BulkPlan; undo: BulkUndo | null } | null => {
+  const setAll = (shown: ModRow[], on: boolean, scope: ModSetAction["scope"] = "all"): { plan: BulkPlan; undo: BulkUndo | null; companionOff: CompanionPair[] } | null => {
     if (!profile) return null;
     const plan = bulkPlan(shown, on);
-    return { plan, undo: applyPlan(plan, { action: on ? "on" : "off", scope, count: plan.change.length }) };
+    const switchedOff = on ? [] : shown.filter((r) => plan.change.some((c) => changeKey(c) === r.key));
+    const leftBehind = on ? [] : enabledSettingsLeftBehind(switchedOff, rows);
+    const undo = applyPlan(plan, { action: on ? "on" : "off", scope, count: plan.change.length });
+    if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) setCompanionOff(null);
+    return { plan, undo, companionOff: leftBehind };
   };
   /** "Restore the mod set from before …": the profile as `set` had it (restorePlan), as a bulk switch of its own. */
   const restoreSet = (set: ModSet): { plan: BulkPlan & { gone: number }; undo: BulkUndo | null } | null => {
     if (!profile) return null;
     const plan = restorePlan(profile, set);
-    return { plan, undo: applyPlan(plan, { action: "restore", scope: "all", count: plan.change.length }) };
+    const undo = applyPlan(plan, { action: "restore", scope: "all", count: plan.change.length });
+    if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) setCompanionOff(null);
+    return { plan, undo };
   };
   /** Undoes a bulk switch's changes in one save, from the list as it is now (call it on the mounted list's useMods).
    *  Leaves the mods touched since; waits for a save still running (the switch's own, often), then refuses when another
@@ -201,6 +278,13 @@ export function useMods(game: GameInstall | null) {
     const kept = rec.changes.filter((c) => rec.touched.has(changeKey(c))).length;
     edit.update((p) => { revertBulk(p, rec.changes, rec.touched); });
     return { ok: true, kept };
+  };
+  const liveUndo = useRef(undoAll);
+  liveUndo.current = undoAll;
+  const restoreCompanionToast = async (rec: BulkUndo) => {
+    const res = await liveUndo.current(rec);
+    if (!res.ok) toast.info(t("mods.list.cantUndo"), t("mods.list.cantUndoDetail", { why: `${res.why[0].toUpperCase()}${res.why.slice(1)}` }));
+    else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
   };
 
   const loading = lib.isLoading || active.isLoading || (!!pid && !profile && edit.query.isLoading);

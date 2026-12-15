@@ -8,12 +8,38 @@
     "repair": "Napraw obsługę GreenEye",
     "affected": "Te mody wymagają obsługi GreenEye. {mods}",
     "quarantine": "Jeśli plik znów zniknie, sprawdź kwarantannę programu antywirusowego.",
+    "runtimeNarrowHint": "Zmieniona zostanie tylko obsługa GreenEye (kiln-greeneye.dll); pozostałe części środowiska uruchomieniowego, konfiguracje i ustawienia pozostaną bez zmian.",
     "wait": "Po zamknięciu gry i zakończeniu aktualizacji Steam spróbuj ponownie w sekcji Mody. Zmiana zadziała przy następnym uruchomieniu.",
     "done": "Obsługa GreenEye będzie dostępna przy następnym uruchomieniu",
     "retry": "Spróbuj ponownie",
     "inactive": "Tylko ustawienia. Zaimportuj lub włącz {id}, aby używać moda w grze.",
     "controls": "Ustawienia dla {id}",
-    "label": "Ustawienia · {name}"
+    "label": "Ustawienia · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "Włącz ponownie",
+    "turnOnTarget": "Włącz {name}",
+    "switchedOffTitle": "Wyłączono {name}",
+    "switchedOffDetail": {
+      "one": "{settings} pozostaje włączony tylko dla ustawień i bez {gameplay} nie zapewni działania w grze.",
+      "other": "{settings} pozostają włączone tylko dla ustawień i bez {gameplay} nie zapewnią działania w grze."
+    },
+    "removeLeavesOn": {
+      "one": "Po usunięciu {gameplay} pakiet {settings} pozostanie włączony tylko dla ustawień i nie zapewni działania w grze.",
+      "other": "Po usunięciu {gameplay} pakiety {settings} pozostaną włączone tylko dla ustawień i nie zapewnią działania w grze."
+    },
+    "removeLeavesOff": {
+      "one": "Po usunięciu {gameplay} pakiet {settings} pozostanie na liście tylko dla ustawień, bez moda rozgrywki.",
+      "other": "Po usunięciu {gameplay} pakiety {settings} pozostaną na liście tylko dla ustawień, bez moda rozgrywki."
+    },
+    "removeSameName": {
+      "one": "Inny mod o tej samej nazwie używa innego silnika i pozostanie na liście: {others}. Usunięty zostanie tylko {target}.",
+      "other": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięty zostanie tylko {target}."
+    },
+    "removeSameNameMany": {
+      "one": "Inny mod o tej samej nazwie używa innego silnika i pozostanie na liście: {others}. Usunięte zostaną tylko wymienione mody.",
+      "other": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody."
+    }
   },
   "updates": {
     "crucible": {

@@ -8,12 +8,38 @@
     "repair": "GreenEye サポートを修復",
     "affected": "次の MOD の実行には GreenEye サポートが必要です。{mods}",
     "quarantine": "ファイルが再び消えた場合は、ウイルス対策ソフトが隔離していないか確認してください。",
+    "runtimeNarrowHint": "変更されるのは GreenEye サポート（kiln-greeneye.dll）のみです。他のランタイムパーツ、設定ファイル、オプションはそのまま維持されます。",
     "wait": "ゲームを終了し、Steam の更新が完了してから MOD で再試行してください。次回の起動時に反映されます。",
     "done": "次回の起動時に GreenEye を使用できます",
     "retry": "再試行",
     "inactive": "設定のみです。ゲームで使用するには {id} をインポートするか有効にしてください。",
     "controls": "{id} の設定",
-    "label": "設定 · {name}"
+    "label": "設定 · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "もう一度オンにする",
+    "turnOnTarget": "{name} をオンにする",
+    "switchedOffTitle": "{name} がオフになりました",
+    "switchedOffDetail": {
+      "one": "{settings} は設定のみのままオンですが、{gameplay} がないとゲーム内では動作しません。",
+      "other": "{settings} は設定のみのままオンですが、{gameplay} がないとゲーム内では動作しません。"
+    },
+    "removeLeavesOn": {
+      "one": "{gameplay} を削除すると、{settings} は設定のみのままオンで残り、ゲーム内では動作しません。",
+      "other": "{gameplay} を削除すると、{settings} は設定のみのままオンで残り、ゲーム内では動作しません。"
+    },
+    "removeLeavesOff": {
+      "one": "{gameplay} を削除すると、{settings} は設定のみとして一覧に残り、対応するゲームプレイ MOD がなくなります。",
+      "other": "{gameplay} を削除すると、{settings} は設定のみとして一覧に残り、対応するゲームプレイ MOD がなくなります。"
+    },
+    "removeSameName": {
+      "one": "同じ名前の別のエンジンの MOD が一覧に残ります: {others}。削除されるのは {target} のみです。",
+      "other": "同じ名前の別のエンジンの MOD が一覧に残ります: {others}。削除されるのは {target} のみです。"
+    },
+    "removeSameNameMany": {
+      "one": "同じ名前の別のエンジンの MOD が一覧に残ります: {others}。削除されるのは一覧に表示された MOD のみです。",
+      "other": "同じ名前の別のエンジンの MOD が一覧に残ります: {others}。削除されるのは一覧に表示された MOD のみです。"
+    }
   },
   "updates": {
     "crucible": {

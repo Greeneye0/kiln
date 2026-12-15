@@ -8,6 +8,7 @@ import * as api from "../api/commands";
 import type { BootJson, InstallReceipt, InstallState, RunSide, RuntimeBundle } from "../api/commands";
 import { qk, useGame, useGameStatus, useLaunchState, useRuntimeChanges, type RuntimeChange } from "../api/hooks";
 import { coreStep } from "../shell/chainCore";
+import { applyRuntimeGreeneye, runtimeGreeneyeAction, type RuntimeGreeneyeAction } from "../shell/greeneye";
 import { GREENEYE_DLL, GREENEYE_PART, isDefault, partRows, partsFor, resolveParts, selectParts, type PartState } from "../shell/parts";
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
@@ -35,6 +36,7 @@ export default function RuntimePage() {
   const [uninstall, setUninstall] = useState(false);
   const [switchSf, setSwitchSf] = useState<RuntimeBundle | null>(null);
   const [pick, setPick] = useState<RuntimeBundle | null>(null);
+  const [confirmGreeneye, setConfirmGreeneye] = useState(false);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
   const { clear } = useRuntimeChanges.getState();
   const busy = change?.state === "running";
@@ -49,6 +51,15 @@ export default function RuntimePage() {
   const wantInstall = params.get("install") === "1";
   const repairButton = useRef<HTMLButtonElement>(null);
   const rt = fresh.data ?? status.data?.runtime;
+  const current = rt?.receipt?.runtime.version ?? null;
+  const installedBundle = bundles.data?.find((b) => b.version === current) ?? null;
+  const greeneyeAct = runtimeGreeneyeAction(rt, {
+    running: !!status.data?.running,
+    steamUpdating: !!status.data?.steamUpdating,
+    busy,
+    hasBundle: bundles.isSuccess ? !!installedBundle : undefined,
+  });
+  const hasGreeneyeAct = !!greeneyeAct;
   const focusRepair = wantRepair && !!status.data && !!fresh.data && !fresh.isFetching;
   // Play can also be pressed while Runtime is already open: focus the existing button, not just on mount.
   useEffect(() => {
@@ -56,6 +67,9 @@ export default function RuntimePage() {
     repairButton.current.focus();
     setParams({}, { replace: true });
   }, [focusRepair, game, rt, bundles.data, busy, status.data?.running, status.data?.steamUpdating, setParams]);
+  useEffect(() => {
+    setConfirmGreeneye(false);
+  }, [game?.id, hasGreeneyeAct]);
   useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
@@ -65,16 +79,15 @@ export default function RuntimePage() {
   }, [wantInstall, rt, bundles.data, setParams]);
 
   if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} /></Page>;
-  const st = fresh.data ?? status.data?.runtime;
+  const st = rt;
   const running = !!status.data?.running;
   const sf = st?.proxy?.kind === "shroudforge";
-  const current = st?.receipt?.runtime.version ?? null;
   const newest = bundles.data?.[0];
   // default parts of the installed bundle that are not in the game (an update that kept an old list skipped them)
   const missing = st?.missingParts ?? [];
   // receipt files that are gone (an antivirus took one) apart from files there with other bytes (29.18, inbox 85)
   const files = fileProblems(st);
-  const installedBundle = bundles.data?.find((b) => b.version === current) ?? null;
+  const openGreeneye = confirmGreeneye && greeneyeAct ? greeneyeAct : null;
 
   // the change is kept per game (useRuntimeChanges): its outcome outlives this page, and Play shows a failure
   // (shell/runtimeChange.ts, shared with Play's Install Kiln)
@@ -168,7 +181,7 @@ export default function RuntimePage() {
 
       {st?.receipt && (
         <Card title={t("runtime.parts")} sub={installedBundle ? t("runtime.partsSub", { version: current }) : t("runtime.partsSubNoBundle")}>
-          <PartsList rows={partRows(installedBundle, game.kind, st.receipt)} />
+          <PartsList rows={partRows(installedBundle, game.kind, st.receipt)} greeneyeAction={greeneyeAct} onGreeneye={() => setConfirmGreeneye(true)} />
         </Card>
       )}
 
@@ -182,6 +195,36 @@ export default function RuntimePage() {
 
       <InstallModal bundle={pick} side={game.kind} receipt={st?.receipt ?? null} onClose={() => setPick(null)}
         onInstall={(b, components) => { setPick(null); install(b, components ? { components, without: partsFor(b, game.kind).map((p) => p.name).filter((p) => !components.includes(p)) } : { components }); }} />
+      <Modal
+        open={!!openGreeneye}
+        onClose={() => setConfirmGreeneye(false)}
+        title={openGreeneye?.action ?? ""}
+        width={480}
+        footer={openGreeneye ? (
+          <>
+            <Button variant="ghost" onClick={() => setConfirmGreeneye(false)}>{t("common.cancel")}</Button>
+            <Button
+              variant="primary"
+              data-testid="runtime-greeneye-confirm"
+              disabled={openGreeneye.disabled}
+              title={openGreeneye.reason}
+              onClick={() => {
+                setConfirmGreeneye(false);
+                void applyRuntimeGreeneye(qc, game, openGreeneye);
+              }}
+            >
+              {openGreeneye.action}
+            </Button>
+          </>
+        ) : undefined}
+      >
+        {openGreeneye && (
+          <>
+            <span className="k-mono k-muted">{openGreeneye.version}</span>
+            <p data-testid="runtime-greeneye-detail" style={{ margin: 0 }}>{openGreeneye.detail}</p>
+          </>
+        )}
+      </Modal>
       <ConfirmDanger open={uninstall} onClose={() => setUninstall(false)} title={t("runtime.uninstallAsk")} word={t("common.confirmWord.uninstall")} action={t("runtime.uninstall")}
         message={<>
           <p>{t("runtime.uninstallFiles")}</p>
@@ -225,15 +268,34 @@ function partState(state: PartState): [string, string] {
 }
 
 /** The installed bundle's parts against the game folder: installed, missing, turned off, optional. */
-function PartsList({ rows }: { rows: ReturnType<typeof partRows> }) {
+function PartsList({ rows, greeneyeAction, onGreeneye }: {
+  rows: ReturnType<typeof partRows>;
+  greeneyeAction?: RuntimeGreeneyeAction | null;
+  onGreeneye?: () => void;
+}) {
   const t = useT();
+  const list = greeneyeAction && !rows.some((r) => r.name === GREENEYE_PART)
+    ? [...rows, { name: GREENEYE_PART, state: (greeneyeAction.issue === "off" ? "off" : "installed") as PartState, part: null }]
+    : rows;
   return (
     <ul className="k-stack" aria-label={t("runtime.parts")} style={{ listStyle: "none", margin: 0, padding: 0, gap: 6 }}>
-      {rows.map((r) => (
+      {list.map((r) => (
         <li key={r.name} className="k-row" aria-label={`${r.name}: ${partState(r.state)[0]}`} style={{ gap: 10, flexWrap: "nowrap" }}>
           <span className="k-mono" style={{ fontSize: 15.5, minWidth: 120 }}>{r.name}</span>
           <span className={`k-pill ${partState(r.state)[1]}`}>{partState(r.state)[0]}</span>
           <span className="k-hint k-ellipsis">{partHint(r.name) ?? r.part?.description ?? ""}</span>
+          {r.name === GREENEYE_PART && greeneyeAction && onGreeneye && (
+            <Button
+              size="s"
+              data-testid="runtime-greeneye-action"
+              disabled={greeneyeAction.disabled}
+              title={greeneyeAction.reason}
+              style={{ marginLeft: "auto", flex: "none" }}
+              onClick={onGreeneye}
+            >
+              {greeneyeAction.action}
+            </Button>
+          )}
         </li>
       ))}
     </ul>

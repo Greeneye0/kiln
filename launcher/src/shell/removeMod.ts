@@ -9,7 +9,7 @@ import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
-import type { ModRow } from "./mods";
+import { names, rowLabel, sameNameCounterparts, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
 import { t } from "../i18n";
 
@@ -30,6 +30,78 @@ export function refsOf(target: RemoveTarget | null): LibraryRef[] {
 export function wholeMod(target: RemoveTarget | null): boolean {
   if (!target || target.row.found || !target.row.kind) return false;
   return target.version === null || (target.row.lib?.versions.length ?? 0) <= 1;
+}
+
+/** Declared settings companions left behind if `removing` are removed from `allRows`.
+ *  Includes already-installed pairs (whether enabled or off); skips when removing both together or removing only settings. */
+export function leftBehindSettings(removing: readonly ModRow[], allRows: readonly ModRow[]): CompanionPair[] {
+  const allRemovingKeys = new Set(removing.map((r) => r.key));
+  const seen = new Set<string>();
+  const out: CompanionPair[] = [];
+  for (const gameplay of removing) {
+    if (gameplay.found || gameplay.settingsFor || gameplay.kind === "ember" || seen.has(gameplay.key)) continue;
+    seen.add(gameplay.key);
+    const settings = allRows.filter(
+      (s) => s.kind === "kiln" && !s.found && s.settingsFor === gameplay.key && !allRemovingKeys.has(s.key),
+    );
+    if (settings.length) out.push({ gameplay, settings });
+  }
+  return out;
+}
+
+/** True when removing `target` removes only an unused Library version while the mod stays installed and active. */
+export function isUnusedVersionRemoval(target: RemoveTarget | null): boolean {
+  return !!target && target.version !== null && !wholeMod(target) && target.row.entry?.version !== target.version;
+}
+
+/** Declared settings companions left behind by a single-mod removal target. */
+export function removalCompanionsForTarget(target: RemoveTarget | null, allRows: readonly ModRow[]): CompanionPair[] {
+  if (!target || isUnusedVersionRemoval(target)) return [];
+  return leftBehindSettings([target.row], allRows);
+}
+
+/** Plain explanation lines shown before confirming removal when declared settings companions remain behind. */
+export function removalCompanionNotes(pairs: readonly CompanionPair[], shared: ReadonlySet<string>): string[] {
+  const notes: string[] = [];
+  for (const { gameplay, settings } of pairs) {
+    const gameplayLabel = rowLabel(gameplay, shared);
+    const enabled = settings.filter((s) => s.on);
+    const other = settings.filter((s) => !s.on);
+    if (enabled.length) {
+      notes.push(t("companions.removeLeavesOn", {
+        count: enabled.length,
+        settings: names(enabled.map((s) => rowLabel(s, shared))),
+        gameplay: gameplayLabel,
+      }));
+    }
+    if (other.length) {
+      notes.push(t("companions.removeLeavesOff", {
+        count: other.length,
+        settings: names(other.map((s) => rowLabel(s, shared))),
+        gameplay: gameplayLabel,
+      }));
+    }
+  }
+  return notes;
+}
+
+/** Factual note shown before confirming removal when another package with the same display name uses a different engine
+ *  and stays behind (excluding declared companions already covered by `coveredPairs`). Never infers dependency or role. */
+export function removalSameNameNote(
+  removing: readonly ModRow[],
+  allRows: readonly ModRow[],
+  coveredPairs: readonly CompanionPair[],
+  shared: ReadonlySet<string>,
+  partialUnusedVersion = false,
+): string | null {
+  if (partialUnusedVersion || !removing.length) return null;
+  const coveredKeys = new Set(coveredPairs.flatMap((p) => p.settings.map((s) => s.key)));
+  const others = sameNameCounterparts(removing, allRows, coveredKeys);
+  if (!others.length) return null;
+  const otherLabels = names(others.map((o) => rowLabel(o, shared)));
+  return removing.length === 1
+    ? t("companions.removeSameName", { count: others.length, others: otherLabels, target: rowLabel(removing[0], shared) })
+    : t("companions.removeSameNameMany", { count: others.length, others: otherLabels });
 }
 
 /** The settings removal's notes (what stayed, why), or null when it took everything it found. */
@@ -160,13 +232,14 @@ export interface ManyResult {
  *  version: library_remove_many takes only a force flag). A row whose removal fails stays, with why; the rest go on.
  *  `settings`: each mod's settings go with its last version (or alone, when its files were gone already). */
 export async function removeMany(qc: QueryClient, rows: ModRow[], shown: ManyCheck["users"], dropAll: () => Promise<boolean>,
-  settings = false): Promise<ManyResult> {
+  settings = false, labelOf: (r: ModRow) => string = (r) => r.name): Promise<ManyResult> {
   const out: ManyResult = { removed: [], left: [], settingsNotes: [] };
   if (rows.some((r) => r.entry) && !(await dropAll())) {
     throw { code: "conflict", message: t("shell.removeMod.notSaved") } satisfies api.KilnError;
   }
   try {
     for (const r of rows) {
+      const label = labelOf(r);
       try {
         const refs = refsOf({ row: r, version: null });
         let s: SettingsRemoval | null = null;
@@ -177,11 +250,11 @@ export async function removeMany(qc: QueryClient, rows: ModRow[], shown: ManyChe
           s = await api.libraryRemoveSettings(r.kind, r.id).catch((e) => ({ removed: [], backup: null, notes: [api.toKilnError(e).message] }));
         }
         const notes = settingsNotes(s);
-        if (notes) out.settingsNotes.push(`${r.name}: ${notes}`);
-        out.removed.push(r.name);
+        if (notes) out.settingsNotes.push(`${label}: ${notes}`);
+        out.removed.push(label);
         forgetSelected([r.key]);
       } catch (e) {
-        out.left.push({ name: r.name, why: api.toKilnError(e).message });
+        out.left.push({ name: label, why: api.toKilnError(e).message });
       }
     }
   } finally {

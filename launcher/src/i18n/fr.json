@@ -8,12 +8,38 @@
     "repair": "Réparer la prise en charge de GreenEye",
     "affected": "Ces mods ont besoin de GreenEye pour fonctionner. {mods}",
     "quarantine": "Si le fichier disparaît à nouveau, vérifiez la quarantaine de votre antivirus.",
+    "runtimeNarrowHint": "Seule la prise en charge de GreenEye (kiln-greeneye.dll) est modifiée ; vos autres composants Runtime, configurations et réglages restent inchangés.",
     "wait": "Une fois le jeu fermé et Steam à jour, réessayez dans Mods. Le changement prendra effet au prochain démarrage.",
     "done": "GreenEye sera disponible au prochain démarrage",
     "retry": "Réessayer",
     "inactive": "Réglages uniquement. Importez ou activez {id} pour jouer avec ce mod.",
     "controls": "Réglages de {id}",
-    "label": "Réglages · {name}"
+    "label": "Réglages · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "Réactiver",
+    "turnOnTarget": "Activer {name}",
+    "switchedOffTitle": "{name} est désactivé",
+    "switchedOffDetail": {
+      "one": "{settings} reste activé pour les réglages uniquement et n’aura aucun effet en jeu sans {gameplay}.",
+      "other": "{settings} restent activés pour les réglages uniquement et n’auront aucun effet en jeu sans {gameplay}."
+    },
+    "removeLeavesOn": {
+      "one": "{settings} restera activé pour les réglages uniquement et n’aura aucun effet en jeu après la suppression de {gameplay}.",
+      "other": "{settings} resteront activés pour les réglages uniquement et n’auront aucun effet en jeu après la suppression de {gameplay}."
+    },
+    "removeLeavesOff": {
+      "one": "{settings} restera dans votre liste pour les réglages uniquement et n’aura plus de mod de jeu après la suppression de {gameplay}.",
+      "other": "{settings} resteront dans votre liste pour les réglages uniquement et n’auront plus de mod de jeu après la suppression de {gameplay}."
+    },
+    "removeSameName": {
+      "one": "Un autre mod portant ce nom utilise un moteur différent et reste dans votre liste : {others}. Seul {target} est supprimé.",
+      "other": "D’autres mods portant ce nom utilisent un moteur différent et restent dans votre liste : {others}. Seul {target} est supprimé."
+    },
+    "removeSameNameMany": {
+      "one": "Un autre mod portant le même nom utilise un moteur différent et reste dans votre liste : {others}. Seuls les mods listés sont supprimés.",
+      "other": "D’autres mods portant le même nom utilisent un moteur différent et restent dans votre liste : {others}. Seuls les mods listés sont supprimés."
+    }
   },
   "updates": {
     "crucible": {

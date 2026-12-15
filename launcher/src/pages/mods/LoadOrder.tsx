@@ -12,7 +12,7 @@ import type { ModKind, NativePhase, ResolvePreview, RunSide } from "../../api/co
 import { qk, useActiveProfile, useGame } from "../../api/hooks";
 import { KIND_NAME, KIND_PLUGIN, KIND_SHORT, KIND_TONE, MOD_KINDS, NOT_RUNNING_KINDS } from "../../api/kinds";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
-import { fromGameFolder, type ModRow } from "../../shell/mods";
+import { crossEngineNames, fromGameFolder, isCrossEngineSameName, rowLabel, type ModRow } from "../../shell/mods";
 import { useMods } from "../../shell/useMods";
 import { Badge, Button, Menu, Segmented, Skeleton, errorText, toast } from "../../ui";
 import { ProfileAside, useActivation, useOpenSettings } from "../profiles/ProfileLayout";
@@ -48,14 +48,15 @@ function whyNotLoading(r: ModRow, preview: ResolvePreview | null): string {
   return rej?.reason ?? natRej ?? r.note?.title ?? r.wontRun ?? r.note?.text ?? "";
 }
 
-function formatModLine(r: ModRow, status: string, num?: number): string {
+function formatModLine(r: ModRow, status: string, num?: number, shared: ReadonlySet<string> = new Set()): string {
   const prefix = num !== undefined ? `${num}. ` : "- ";
   const rawVer = oneLine(r.version);
   const ver = rawVer ? ` ${rawVer}` : "";
   const kind = r.kind ?? r.found?.kind ?? null;
   const loader = kind ? ` [${LOADER_LABEL[kind] ?? kind}]` : "";
   const name = oneLine(r.name) || oneLine(r.id);
-  return `${prefix}${name}${ver}${loader} (${status})`;
+  const idTag = isCrossEngineSameName(r, shared) && oneLine(r.id) ? ` (${oneLine(r.id)})` : "";
+  return `${prefix}${name}${idTag}${ver}${loader} (${status})`;
 }
 
 export interface ModListFormatOptions {
@@ -69,16 +70,17 @@ export interface ModListFormatOptions {
 export function formatModList({ profileName, side, rows, preview }: ModListFormatOptions): string {
   const { steps: list, notLoading, off } = steps(rows, preview, side);
   if (!list.length && !notLoading.length && !off.length) return "";
+  const shared = crossEngineNames(rows);
   const name = oneLine(profileName);
   const blocks: string[] = [name ? `Profile: ${name} (${side})` : `Mod list (${side})`];
   for (const s of list) {
     const lines: string[] = [`${STEP_LABEL(s.id, side)}:`];
     for (const x of s.rows) {
       const status = x.tag === "placedByKiln" ? "enabled, placed by Kiln" : x.tag === "gameFolder" ? "enabled, game folder" : "enabled";
-      lines.push(formatModLine(x.row, status, x.num));
+      lines.push(formatModLine(x.row, status, x.num, shared));
     }
     for (const g of s.groups ?? []) {
-      for (const r of g.rows) lines.push(formatModLine(r, "enabled"));
+      for (const r of g.rows) lines.push(formatModLine(r, "enabled", undefined, shared));
     }
     blocks.push(lines.join("\n"));
   }
@@ -86,13 +88,13 @@ export function formatModList({ profileName, side, rows, preview }: ModListForma
     const lines = ["On, but not loading:"];
     for (const r of notLoading) {
       const why = oneLine(whyNotLoading(r, preview));
-      lines.push(formatModLine(r, why ? `enabled, not loading: ${why}` : "enabled, not loading"));
+      lines.push(formatModLine(r, why ? `enabled, not loading: ${why}` : "enabled, not loading", undefined, shared));
     }
     blocks.push(lines.join("\n"));
   }
   if (off.length) {
     const lines = ["Off:"];
-    for (const r of off) lines.push(formatModLine(r, "disabled"));
+    for (const r of off) lines.push(formatModLine(r, "disabled", undefined, shared));
     blocks.push(lines.join("\n"));
   }
   return `${blocks.join("\n\n")}\n`;
@@ -219,25 +221,29 @@ export default function LoadOrder() {
       }, 2000);
     }
   };
-  const row = (r: ModRow, num?: number, note?: string): ReactNode => (
-    <li key={r.key} className={"k-mod k-order-mod" + (r.on ? " on" : "")} data-kind={r.kind ?? undefined}>
-      <span className="k-order-n" aria-hidden>{num ?? ""}</span>
-      {r.found ? <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
-        : <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={r.name} onChange={(v) => mods.toggle(r, v)} />}
-      <span className="k-mod-text">
-        <span className="k-mod-name" title={r.id}>{r.name}</span>
-        {note && <span className="k-mod-note"><span title={note}>{note}</span></span>}
-      </span>
-      <span className="k-mod-kind">{r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}</span>
-      <span className="k-mono k-mod-ver">{r.version ?? ""}</span>
-      <Menu label={t("mods.list.moreFor", { name: r.name })} icon={<MoreHorizontal />} size="s" items={[
-        ...(r.found ? [] : [{ label: r.on ? t("mods.list.switchOff") : t("mods.list.switchOn"), onSelect: () => mods.toggle(r, !r.on) }]),
-        ...(r.kind === "native" ? [{ label: t("mods.order.orderInPhase"), onSelect: () => nav("/mods/native") }] : []),
-        { label: t("mods.order.showInList"), onSelect: () => nav("/") },
-      ]} />
-      {num !== undefined && <span className="k-sr-only">{t("mods.order.loadsNum", { num })}</span>}
-    </li>
-  );
+  const sharedNames = crossEngineNames(mods.rows);
+  const row = (r: ModRow, num?: number, note?: string): ReactNode => {
+    const label = rowLabel(r, sharedNames);
+    return (
+      <li key={r.key} className={"k-mod k-order-mod" + (r.on ? " on" : "")} data-kind={r.kind ?? undefined}>
+        <span className="k-order-n" aria-hidden>{num ?? ""}</span>
+        {r.found ? <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
+          : <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={label} onChange={(v) => mods.toggle(r, v)} />}
+        <span className="k-mod-text">
+          <span className="k-mod-name" title={isCrossEngineSameName(r, sharedNames) ? label : r.id}>{label}</span>
+          {note && <span className="k-mod-note"><span title={note}>{note}</span></span>}
+        </span>
+        <span className="k-mod-kind">{r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}</span>
+        <span className="k-mono k-mod-ver">{r.version ?? ""}</span>
+        <Menu label={t("mods.list.moreFor", { name: label })} icon={<MoreHorizontal />} size="s" items={[
+          ...(r.found ? [] : [{ label: r.on ? t("mods.list.switchOff") : t("mods.list.switchOn"), onSelect: () => mods.toggle(r, !r.on) }]),
+          ...(r.kind === "native" ? [{ label: t("mods.order.orderInPhase"), onSelect: () => nav("/mods/native") }] : []),
+          { label: t("mods.order.showInList"), onSelect: () => nav("/") },
+        ]} />
+        {num !== undefined && <span className="k-sr-only">{t("mods.order.loadsNum", { num })}</span>}
+      </li>
+    );
+  };
   return (
     <>
       {preview.data?.warnings.map((w) => <p key={w} className="k-hint k-tone-warn">{w}</p>)}

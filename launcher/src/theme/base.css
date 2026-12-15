@@ -242,6 +242,7 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 /* a bulk switch's Undo, at once, right under the bar it was made from */
 .k-mods-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
   background: rgba(255, 190, 90, .1); animation: k-fade .12s ease-out; }
+.k-mods-companion { border-inline-start: 2px solid var(--k-warn, var(--k-gold-400)); background: rgba(255, 170, 60, .12); }
 .k-mods-undo-text { font-family: var(--k-font-label); font-weight: 500; color: var(--k-gold-300); }
 .k-mods-undo .k-link { font-size: 16.5px; white-space: nowrap; }
 .k-mods-undo-close { margin-left: auto; color: var(--k-text-2); }
@@ -279,6 +280,11 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-remove-list { max-height: 240px; overflow-y: auto; margin: 8px 0 0; padding: 0 0 0 18px; text-align: left; }
 .k-remove-list li { margin: 2px 0; }
 .k-remove-list .k-muted { font-size: 14.5px; }
+.k-remove-warn, .k-remove-note { margin: 10px 0 0; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: 15px; line-height: 1.35; }
+.k-remove-warn { border-inline-start: 2px solid var(--k-warn, var(--k-gold-400)); background: rgba(255, 170, 60, .1); color: var(--k-text-0); }
+.k-remove-note { border-inline-start: 2px solid var(--k-line-strong); background: rgba(255, 255, 255, .04); color: var(--k-text-1); }
+.k-remove-warn p { margin: 0 0 4px; }
+.k-remove-warn p:last-child { margin: 0; }
 .k-remove-settings { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; text-align: left; cursor: pointer; }
 .k-remove-settings input { margin: 4px 0 0; flex: none; }
 .k-remove-settings small { display: block; margin-top: 2px; font-size: 14.5px; color: var(--k-text-2); }
@@ -333,6 +339,9 @@ button.k-mod-switch:hover:not(:disabled) { background: rgba(255, 150, 80, .1); }
 .k-mod-text { display: flex; flex-direction: column; min-width: 0; gap: 0; }
 .k-mod-name { font-size: 17.5px; line-height: 1.25; color: var(--k-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
 button.k-mod-name { border: 0; background: transparent; padding: 0; font-family: inherit; font-weight: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; display: block; width: fit-content; max-width: 100%; border-radius: 4px; }
+button.k-mod-name.same-name { display: inline-flex; align-items: baseline; }
+.k-mod-name-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.k-mod-disambig { flex: 0 0 auto; font-size: 13.5px; color: var(--k-text-2); white-space: nowrap; }
 button.k-mod-name:hover { color: var(--k-text-0); }
 button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
 .k-mod.on .k-mod-name, .k-mod.found .k-mod-name { color: var(--k-text-0); }
