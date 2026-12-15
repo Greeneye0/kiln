@@ -312,9 +312,9 @@ public sealed partial class KilnHarness : IDisposable
     /// <inheritdoc cref="As(ModHandle, Action)"/>
     public T As<T>(ModHandle mod, Func<T> func)
     {
-        ArgumentNullException.ThrowIfNull(mod);
+        var id = RequireModId(mod);
         ArgumentNullException.ThrowIfNull(func);
-        return Call(() => AsCore(mod.Id, func));
+        return Call(() => AsCore(id, func));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

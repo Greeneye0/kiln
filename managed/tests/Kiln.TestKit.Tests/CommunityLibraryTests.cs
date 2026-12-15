@@ -151,5 +151,53 @@ public sealed class CommunityLibraryTests
         kiln.Step();
         Assert.Equal(2, kiln.FindLogs("Shop quote = 100 gold").Count);
         Assert.Equal(before, File.ReadAllBytes(source));
+        Assert.Same(market, kiln.Mod("market"));
+        Assert.Equal("market", kiln.As(market, () => Mods.Current?.Id));
+        Assert.Equal(kiln.LogsOf("market"), kiln.LogsOf(market));
+        Assert.Empty(kiln.RunTests(market));
+        // A valid handle reaches test discovery. This sample has no tests.
+        var missing = Assert.Throws<ArgumentException>(() => kiln.RunTest(market, "missing"));
+        Assert.Equal("name", missing.ParamName);
+    }
+
+    [Theory]
+    [InlineData("unload")]
+    [InlineData("reload")]
+    [InlineData("as")]
+    [InlineData("logs")]
+    [InlineData("run")]
+    [InlineData("all")]
+    public void AHandleFromADisposedHarnessCannotSelectItsNamesake(string operation)
+    {
+        ModHandle previous;
+        using (var earlier = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true }))
+        {
+            previous = earlier.LoadLibraryPackage(MakePackage(earlier, "Market"));
+            earlier.Step(2);
+            Assert.True(previous.IsLoaded);
+        }
+
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+        var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
+        var ledger = kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
+        kiln.Step(2);
+        var rejected = Assert.Throws<ArgumentException>(() =>
+        {
+            switch (operation)
+            {
+                case "unload": kiln.Unload(previous); break;
+                case "reload": kiln.Reload(previous); break;
+                case "as": kiln.As(previous, () => { }); break;
+                case "logs": kiln.LogsOf(previous); break;
+                case "run": kiln.RunTest(previous, "missing"); break;
+                case "all": kiln.RunTests(previous); break;
+            }
+        });
+        Assert.Equal("mod", rejected.ParamName);
+        Assert.True(market.IsLoaded && ledger.IsLoaded);
+        kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
+        kiln.Step(2);
+        Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+        Assert.Single(kiln.Lines("ledger", "Ledger tick active"));
     }
 }

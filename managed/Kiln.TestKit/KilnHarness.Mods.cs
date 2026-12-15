@@ -173,18 +173,30 @@ public sealed partial class KilnHarness
         lock (_handles) return _handles.TryGetValue(id, out var h) ? h : throw new KeyNotFoundException($"the harness has no mod {id}");
     }
 
+    // A handle follows a package through reloads in its own harness only.
+    // Check before scheduling any work or resolving an id in this harness.
+    private string RequireModId(ModHandle mod)
+    {
+        ArgumentNullException.ThrowIfNull(mod);
+        if (!mod.BelongsTo(this)) throw new ArgumentException("The mod belongs to another harness.", nameof(mod));
+        return mod.Id;
+    }
+
     /// <summary>
-    /// Unloads <paramref name="mod"/>, and first every mod that depends on it (reverse order), as the control command
-    /// <c>unload</c> does. With <paramref name="checkCollected"/> (default) the call then makes sure the load contexts of
-    /// everything unloaded are gone, and throws <see cref="ModLeakException"/> naming the mod when one is still alive.
+    /// Unloads <paramref name="mod"/> as the control command <c>unload</c> does. For community libraries, unload
+    /// required consumers first. Optional consumers can remain loaded with their bindings detached. A legacy
+    /// unload removes dependents first in reverse order. With <paramref name="checkCollected"/> (default) the call
+    /// checks that every unloaded context was collected and throws <see cref="ModLeakException"/> naming any
+    /// that remain alive.
     /// </summary>
     /// <param name="mod">The mod to unload.</param>
     /// <param name="checkCollected">True (the default): check that its load contexts are collected.</param>
+    /// <exception cref="ArgumentException">The handle belongs to another harness.</exception>
+    /// <exception cref="InvalidOperationException">The mod is unavailable or a loaded library consumer requires it.</exception>
     /// <exception cref="ModLeakException">A load context is still alive after the unload (the mod, or something it handed out, holds on).</exception>
     public void Unload(ModHandle mod, bool checkCollected = true)
     {
-        ArgumentNullException.ThrowIfNull(mod);
-        var id = mod.Id;
+        var id = RequireModId(mod);
         Call(() =>
         {
             var r = UnloadCore(id);
@@ -202,11 +214,11 @@ public sealed partial class KilnHarness
     /// <param name="mod">The mod to reload.</param>
     /// <param name="checkCollected">True (the default): check that the old instances' load contexts are collected.</param>
     /// <returns>The same handle.</returns>
+    /// <exception cref="ArgumentException">The handle belongs to another harness.</exception>
     /// <exception cref="ModLoadException">The mod or a dependent did not load again.</exception>
     public ModHandle Reload(ModHandle mod, bool checkCollected = true)
     {
-        ArgumentNullException.ThrowIfNull(mod);
-        var id = mod.Id;
+        var id = RequireModId(mod);
         Call(() =>
         {
             var r = ReloadCore(id);

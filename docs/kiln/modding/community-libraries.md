@@ -300,6 +300,9 @@ Assert.True(ledger.IsLoaded);
 The harness copies each archive. Use `kiln.Reload(market)` and
 `kiln.Reload(shop)` to load those copies again. Ledger still has no price
 listener until you reload it. The original input files stay untouched.
+Each `ModHandle` follows its package through reloads in that harness only.
+In a fresh harness, get the new handle from `LoadLibraryPackage` or
+`kiln.Mod("market")` before using it.
 
 To test a consumer before you have the provider DLL, create a separate SDK project like [MarketDouble](../../../managed/tests/LibraryFixtures/MarketDouble/MarketDouble.csproj). Give it the provider's `KilnModId`, set `Version` to the package version you want to simulate, and point `KilnLibraryTestContract` at the pinned public JSON. Leave out the manifest, dependencies and import items. The SDK checks the public member set and hashes, then generates the keys, manifest and a partial `Kiln.Contracts.ProviderDouble`. Build the project and pass its output directory to `LoadFolder`. Keep the real provider out of that harness.
 
