@@ -187,6 +187,10 @@ public sealed partial class LibraryIntegrationTests
             return;
         }
 
+        var unload = manager.Execute(ModOperation.Unload, "ledger");
+        Assert.False(unload.Ok);
+        Assert.Contains("pending update", unload.Message);
+
         if (scenario != "no competing load")
         {
             // The new file can start independently. It must not occupy the
@@ -225,6 +229,8 @@ public sealed partial class LibraryIntegrationTests
         Assert.Same(hello, manager.Find("hello"));
         Assert.Equal(approved, manager.Find("travel")!.PackageHash);
         Assert.Equal("2.3.2", manager.Find("market")!.Manifest.Version);
+        Assert.True(manager.Execute(ModOperation.Unload, "ledger").Ok);
+        Assert.Null(manager.Find("ledger"));
         if (scenario is "load" or "reload")
         {
             Assert.True(manager.Reload("travel", out var why), why);
