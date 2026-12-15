@@ -436,17 +436,9 @@ pub fn stage(_: &Path, _: &Path) -> Result<crate::library::TempDir> {
 pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate::library::ImportSource,
     report: &mut crate::library::ImportReport) -> Result<()> {
     let tmp = stage(path, &dirs.library())?;
-    let m = crate::manifest::read_kiln(tmp.path())?;
-    let file = filename(&m.id);
-    let pkg = tmp.path().join(&file);
+    let rec = staged_record(tmp.path(), source)?;
+    let pkg = tmp.path().join(filename(&rec.id));
     let sha256 = crate::hash::sha256_file(&pkg).ok().map(|x| x.0);
-    let rec = crate::library::ImportRecord {
-        content_hash: Some(logical_hash(&pkg)?),
-        format: 1, kind: crate::manifest::ModKind::Kiln, id: m.id, name: Some(m.name), version: m.version,
-        hash: crate::hash::mod_identity(tmp.path())?, imported: crate::util::now_rfc3339(), source: Some(source.clone()),
-        size: std::fs::metadata(&pkg)?.len(), side: Some(m.side), clients: Some(m.clients),
-        file: Some(file), manifest_id: None, game_folder: None, loader_part: None, addon_for: None,
-    };
     let before = report.order.len();
     crate::library::commit_folder(dirs, tmp.path(), rec, report)?;
     // Update checks: bind every imported/re-imported package to its .kiln SHA-256 (an enclosing release
@@ -457,6 +449,20 @@ pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate:
         let _ = crate::updates::receipt::capture_archive(dirs, refs, &sha256);
     }
     Ok(())
+}
+
+/// Use the same immutable wrapper and import identity for direct imports and a reviewed local selection.
+pub(crate) fn staged_record(folder: &Path, source: &crate::library::ImportSource) -> Result<crate::library::ImportRecord> {
+    let m = crate::manifest::read_kiln(folder)?;
+    let file = filename(&m.id);
+    let pkg = folder.join(&file);
+    Ok(crate::library::ImportRecord {
+        content_hash: Some(logical_hash(&pkg)?),
+        format: 1, kind: crate::manifest::ModKind::Kiln, id: m.id, name: Some(m.name), version: m.version,
+        hash: crate::hash::mod_identity(folder)?, imported: crate::util::now_rfc3339(), source: Some(source.clone()),
+        size: std::fs::metadata(&pkg)?.len(), side: Some(m.side), clients: Some(m.clients),
+        file: Some(file), manifest_id: None, game_folder: None, loader_part: None, addon_for: None,
+    })
 }
 
 /// Only a canonical wrapper may pair a storage hash with the ZIP's logical identity. In particular the

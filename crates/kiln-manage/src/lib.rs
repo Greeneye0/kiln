@@ -128,6 +128,8 @@ pub mod community_libraries;
 pub mod community_offers;
 pub mod library_state;
 pub mod library_tools;
+#[cfg(feature = "zip")]
+pub mod library_install;
 pub mod mod_age;
 pub mod mod_icons;
 pub mod playonce;
