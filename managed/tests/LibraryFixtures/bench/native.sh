@@ -29,14 +29,4 @@ compile() {
 }
 compile "$work/native" baseline
 compile native candidate -DKILN_BENCH_CANDIDATE
-if [[ ${2:-} == --smoke ]]; then
-    for arm in baseline candidate dynamic; do
-        program=candidate
-        if [[ $arm == baseline ]]; then program=baseline; fi
-        KILN_MEASURE_OUT="$out/$arm.tsv" KILN_MEASURE_ARM=$arm "$work/$program" --measure
-        wc -l "$out/$arm.tsv"
-    done
-    python3 "$here/measure.py" --self-test
-else
-    python3 "$here/measure.py" native "$out" "$work/baseline" "$work/candidate"
-fi
+python3 "$here/measure.py" native "$out" "$work/baseline" "$work/candidate" "${@:2}"

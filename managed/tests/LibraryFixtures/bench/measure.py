@@ -127,6 +127,22 @@ def check_matrix(mode, schema):
                     for threads in (1, 2, 4, 8, 16):
                         if (case, sites, str(threads), str(links), str(owners)) not in rows:
                             raise ValueError(f"incomplete native matrix {arm}, {case}")
+    elif mode == "managed":
+        for arm in ARMS:
+            rows = {row[:5] for row in schema[arm]}
+            for count in (0, 1, 8, 32):
+                if ("modifier", "tick", "1", str(count), str(1 + count)) not in rows:
+                    raise ValueError(f"missing modifier {arm}, {count}")
+            if arm == "dynamic":
+                for count in (1, 10, 100):
+                    for case in ("provider-start", "provider-stop"):
+                        if (case, "tick", "1", "0", str(count)) not in rows:
+                            raise ValueError(f"missing provider cost {arm}, {count}")
+                names = {"cold-bind", "bound-quote", "attribution-flow", "incomplete-rollback", "compatible-reload"}
+            else:
+                names = {"empty-start", "empty-stop", "empty-tick"}
+            if not names.issubset(row[0] for row in rows):
+                raise ValueError(f"incomplete managed measurements {arm}")
     control = {row[:5]: row[5] for row in schema["candidate"]}
     for arm in ("baseline", "dynamic"):
         for row in schema[arm]:
@@ -136,7 +152,27 @@ def check_matrix(mode, schema):
                 raise ValueError(f"{arm} iteration mismatch")
 
 
-def collect(mode, out, commands):
+def invoke(mode, command, arm, rows, trial):
+    # Each provider count pays its own first-use and JIT costs.
+    counts = (1, 10, 100) if mode == "managed" and arm == "dynamic" else (1,)
+    for count in counts:
+        path = rows if count == 1 else rows.with_suffix(".extra")
+        subprocess.run(command, env=dict(os.environ, KILN_MEASURE_ARM=arm, KILN_MEASURE_COUNT=str(count),
+                       KILN_MEASURE_OUT=str(path), KILN_MEASURE_PAIR=str(trial)), check=True)
+        if path != rows:
+            with rows.open("ab") as combined:
+                combined.write(path.read_bytes())
+            path.unlink()
+
+
+def collect(mode, out, commands, smoke):
+    if smoke:
+        for arm in ARMS:
+            invoke(mode, commands[arm], arm, out / f"{arm}.tsv", 0)
+        schema = {arm: {(*key, workers[0][6]) for key, workers in verify_rows(out / f"{arm}.tsv")} for arm in ARMS}
+        check_matrix(mode, schema)
+        print("Smoke cases", {arm: len(schema[arm]) for arm in ARMS})
+        return
     series = defaultdict(lambda: defaultdict(list))
     schema = {}
     with (out / "measurements.tsv").open("x") as raw:
@@ -146,8 +182,7 @@ def collect(mode, out, commands):
             for position, arm in enumerate(ARMS if trial % 2 else reversed(ARMS)):
                 rows = out / "trial.tmp"
                 start = time.time_ns()
-                subprocess.run(commands[arm], env=dict(os.environ, KILN_MEASURE_ARM=arm,
-                               KILN_MEASURE_OUT=str(rows), KILN_MEASURE_PAIR=str(trial)), check=True)
+                invoke(mode, commands[arm], arm, rows, trial)
                 seen = set()
                 for key, workers in verify_rows(rows):
                     seen.add((*key, workers[0][6]))
@@ -170,7 +205,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
         print("Paired threshold, interpolation and incomplete-trial controls passed")
     else:
-        mode, directory, baseline, candidate = sys.argv[1:]
+        mode, directory, baseline, candidate, *args = sys.argv[1:]
+        if args not in ([], ["--smoke"]):
+            raise ValueError(args)
         root = Path(directory).resolve()
         with (root / "machine.txt").open("a") as info:
             print(platform.platform(), sys.version, file=info)
@@ -182,4 +219,4 @@ if __name__ == "__main__":
                               "-class", "Kiln.Host.Tests.LibraryMeasurements", "-silent"] for arm in ARMS}
         else:
             raise ValueError(mode)
-        collect(mode, root, commands)
+        collect(mode, root, commands, bool(args))
