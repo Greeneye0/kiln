@@ -91,11 +91,12 @@ internal sealed record LibraryNumber(string Registry, string Entry, string Field
     }
 }
 
-/// <summary>Revision 1 is a fixture-only binding. Never infer availability from apiVersion alone.</summary>
+/// <summary>Evidence for a specific target. A manifest or version alone never grants a binding.</summary>
 internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bool AllowTestMutations = false,
     bool AllowTestObservations = false, bool AllowTestNumbers = false, bool AllowTestPeers = false)
 {
     internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
+    internal string? BindingPin { get; init; }
     internal bool AllowTestProviders { get; init; }
     // A test host may supply its own service instance. A package cannot provide
     // a path, select another assembly or opt its host into product queries.
@@ -114,7 +115,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target)
     {
         if (manifest.Libraries is not { } libraries) return null;
-        if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding)
+        if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding ||
+            target.BindingPin != libraries.BindingPin)
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
@@ -132,8 +134,12 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
 
 internal sealed partial class LibraryManifest
 {
-    // No released API has this version. Exact prerelease equality prevents an older reader silently opting in.
+    // Exact prerelease equality keeps the original controlled fixtures out of
+    // the on-disk binding. A bare minimum also protects readers predating this key.
     internal const string FixtureApi = "0.2.63-libraries.1";
+    internal const string LocalApi = "0.2.63";
+    internal const string LocalPin = "csharp/1/1/" + LocalApi;
+    internal string? BindingPin { get; private init; }
     internal const int MaxMembers = 128;
     private static readonly Regex Local = new(@"\A[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+\z", RegexOptions.NonBacktracking);
     private static readonly Regex Identifier = new(@"\A[a-z][a-zA-Z0-9]{0,63}\z", RegexOptions.NonBacktracking);
@@ -179,12 +185,13 @@ internal sealed partial class LibraryManifest
         if (!root.TryGetProperty("libraries", out var section)) return null;
         if (root.EnumerateObject().Count(p => p.NameEquals("libraries")) != 1) throw Bad("duplicate libraries selector");
         if (!ValidOwner(id)) throw Bad($"reserved or invalid owner '{id}'");
-        if (api != "=" + FixtureApi) throw Bad($"this experimental format requires apiVersion ={FixtureApi}");
+        if (api != "=" + FixtureApi && api != LocalApi)
+            throw Bad($"binding 1 requires apiVersion {LocalApi} and an explicit Gate generation");
         if (gate is null) throw Bad("record the existing Gate generation explicitly before changing apiVersion");
         UniqueKeys(section);
         Keys(section, "format", "binding", "provides", "uses", "observations", "numbers", "peers", "protocols");
         if (Number(section, "format") != 1 || Number(section, "binding") != 1) throw Bad("unsupported format or binding revision");
-        var result = new LibraryManifest { Binding = 1 };
+        var result = new LibraryManifest { Binding = 1, BindingPin = api == LocalApi ? LocalPin : null };
         Read("provides", result.Provides, true);
         Read("uses", result.Uses, false);
         if (section.TryGetProperty("peers", out var peers))

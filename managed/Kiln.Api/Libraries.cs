@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 using System.Diagnostics.CodeAnalysis;
 
+[assembly: System.Reflection.AssemblyMetadata("Kiln.Library.Runtime.v1", "csharp/1/1/0.2.63")]
+
 namespace Kiln;
 
 /// <summary>Generated, public contract descriptions contain no permission or provider instance.</summary>

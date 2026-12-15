@@ -11,7 +11,10 @@
       "then": {
         "required": ["gate"],
         "properties": {
-          "apiVersion": { "const": "=0.2.63-libraries.1" },
+          "apiVersion": {
+            "description": "Use the bare 0.2.63 mod API floor for C# binding 1. The exact prerelease is reserved for isolated compatibility fixtures.",
+            "enum": ["0.2.63", "=0.2.63-libraries.1"]
+          },
           "id": { "not": { "pattern": "^(kiln|native)\\." } }
         }
       }
