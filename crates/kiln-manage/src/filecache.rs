@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+#[cfg(not(windows))]
 use std::time::SystemTime;
 
 /// A file's identity for caching (see the module docs). None when the file cannot be stat'ed or has no mtime.
@@ -29,6 +30,7 @@ pub struct FileKey {
     pub file_id: [u8; 16],
 }
 
+#[cfg(not(windows))]
 fn nanos(t: SystemTime) -> i128 {
     match t.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(d) => d.as_nanos() as i128,
