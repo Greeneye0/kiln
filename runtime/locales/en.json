@@ -1313,6 +1313,14 @@
       "arrange": "Arrange"
     }
   },
+  "hudbars": {
+    "why": {
+      "old": "This Kiln core is older than the bar edits (0.2.0-dev.33.5).",
+      "row": "Kiln cannot edit the bars on this game build.",
+      "off": "Kiln could not turn the bar edits on.",
+      "refused": "Kiln's core refused the bar layout (code {code})."
+    }
+  },
   "hudarrange": {
     "title": "Arrange the HUD",
     "key": "Arrange the HUD",

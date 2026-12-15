@@ -129,6 +129,7 @@ internal static unsafe partial class UiEngine
             HudReady = true;
             UiHudNativePanels.Start();  // autostart also serves native clients with no managed drawing callbacks
             GameHudParts.Startup();  // the game's HUD parts: kiln-core's edits cleared, the saved layouts applied from the tick
+            PlayerBarEdits.Startup();  // the player's bars: the saved layout applied from the tick
         }
         PlayerLook.Start();  // the player's look of Kiln's UI (kiln.json "ui")
         UiLanguage.Start();  // the language of Kiln's own texts (kiln.json "ui.language"), handed to kiln.ui too
