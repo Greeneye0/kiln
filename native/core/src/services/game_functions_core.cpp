@@ -3810,8 +3810,8 @@ const KilnGateFunctionsApi* GameFunctionsCore::table() noexcept {
 struct CommunitySite::State {
     // Each private core numbers its own v1 subscriptions from one. Those numbers
     // must never authenticate a registration in a different or recreated view.
-    // The low byte locates one of 256 caller slots. It grants no authority.
-    // The upper 56 bits are unique across all sites, modes and slot lifetimes.
+    // The upper 56 bits reserve a unique block per ticket or original-token
+    // range across all sites. The low byte of a ticket is a slot, not authority.
     static constexpr KilnHandle caller_limit = 256;
     static KilnHandle issue(size_t slot = 0) noexcept {
         static std::atomic<KilnHandle> next{caller_limit};
@@ -3820,6 +3820,14 @@ struct CommunitySite::State {
         return id ? id | slot : 0; // Permanent refusal on wraparound, including nonzero slots.
     }
     static size_t caller_slot(KilnHandle ticket) noexcept { return ticket & (caller_limit - 1); }
+    static KilnHandle issue_original() noexcept {
+        // Originals are invocation- and thread-bound. Reserve a disjoint range
+        // once per 256 originals instead of contending on every callback. A
+        // thread that exits abandons the remainder. Never recycle a range.
+        static thread_local KilnHandle next = 0;
+        if (caller_slot(next) == 0) [[unlikely]] next = issue();
+        return next ? next++ : 0;
+    }
     struct Pair {
         Lease before, cleanup;
         void (*disabled)(void*);
@@ -3997,7 +4005,7 @@ struct CommunitySite::State {
         } exit{link};
         if (handler.replace) {
             auto& current = *Invocation::top;
-            current.original = issue();
+            current.original = issue_original();
             if (!current.original) throw CallbackFault{};
             current.winner = link.owner;
             current.call = call;

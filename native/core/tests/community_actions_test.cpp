@@ -3,6 +3,7 @@
 // permission for each binding, even when both aliases refer to the same action.
 #include "services/community_site.h"
 #include "services/hooks_timing.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
@@ -296,6 +297,33 @@ void cancellation(bool cancel) {
            bool(observed.final.flags & KILN_GF_CALL_CANCELLED) == cancel, "copied outcome");
 }
 
+void after_only(bool pin, bool timed) {
+    Right caller;
+    unsigned serial = 0;
+    Phase outer{Phase::After, 0, &serial}, inner{Phase::After, 0, &serial};
+    Host::Accounts totals;
+    Host host(KILN_GF_MODE_CALL | KILN_GF_MODE_AFTER, timed ? &totals : nullptr);
+    caller.stage(host.site, 1);
+    expect(outer.attach(host.site, 6, 10) && inner.attach(host.site, 6, 5) && host.site.publish(),
+           "stage standalone after handlers");
+    host.unwind = true;
+    try {
+        (void)host.site.call(1, caller.token, {12, 7}, pin);
+        expect(false, "after-only original unwind must escape");
+    } catch (uint32_t item) {
+        expect(item == 12 && inner.order == 1 && outer.order == 2 && !inner.final.value && !outer.final.value &&
+               (inner.final.flags & KILN_GF_CALL_UNWINDING) && (outer.final.flags & KILN_GF_CALL_UNWINDING),
+               "standalone handlers see the unwind once in reverse order");
+    }
+    host.unwind = false;
+    const auto result = host.site.call(1, caller.token, {12, 7}, pin);
+    expect(result.status == Code::Ok && result.value == 19 && host.original == 2 &&
+           inner.order == 3 && outer.order == 4 && inner.final.value == 19 && outer.final.value == 19 &&
+           !inner.final.flags && !outer.final.flags, "after-only recovery gets the fresh result");
+    expect(inner.entries == 2 && outer.entries == 2 && inner.exits == 2 && outer.exits == 2 &&
+           totals.normal.read().calls == (timed ? 4u : 0u), "standalone after accounting and admission balance");
+}
+
 void explicit_permissions() {
     unsigned serial = 0;
     Right caller;
@@ -443,6 +471,54 @@ void original_unwind(bool fail) {
            host.faults == unsigned(fail) && winner.disabled == fail, "independent action and override exceptions");
     expect(winner.entered == 1 && winner.left == 1 && !final.entries && after.entries == 1 &&
            (after.final.flags & KILN_GF_CALL_UNWINDING) && after.final.value == 0, "unwind after only");
+}
+
+// Exercise several complete issuance blocks on independent tick threads.
+// Interleave regular tickets and keep the preceding invocation's raw token.
+void original_generations() {
+    struct Stream {
+        std::array<KilnHandle, 1025 + 3> ids{};
+        Site* site = nullptr;
+        unsigned count = 3;
+        static int32_t replace(void* ctx, Site::Input, KilnHandle token, uint32_t* value) {
+            auto& stream = *static_cast<Stream*>(ctx);
+            if (stream.count > 3 && stream.site->original(3, stream.ids[stream.count - 1]).status != Code::Closed)
+                return 0;
+            stream.ids[stream.count++] = token;
+            const auto original = stream.site->original(3, token);
+            *value = original.value;
+            return original.status == Code::Ok && stream.site->original(3, token).status == Code::Closed;
+        }
+        bool run() {
+            Host host(KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE);
+            site = &host.site;
+            const Site::Lease lease{this, [](void*) noexcept { return true; }, [](void*) noexcept {}, nullptr};
+            ids[0] = site->stage_call(1, lease);
+            ids[1] = site->stage_handler(3, 0, {lease, nullptr, nullptr, nullptr, KILN_GF_MODE_OVERRIDE, replace});
+            if (!ids[0] || !ids[1] || !site->publish()) return false;
+            for (unsigned i = 3; i < ids.size(); ++i) {
+                if (i == 4) {
+                    ids[2] = site->stage_call(2, lease);
+                    if (!ids[2] || !site->publish()) return false;
+                }
+                const auto result = site->call(1, ids[0], {i, 7}, i % 2);
+                if (result.status != Code::Ok || result.value != i + 7 || host.faults || count != i + 1) return false;
+            }
+            return host.original == ids.size() - 3;
+        }
+    };
+    Stream first, second;
+    bool other_ok{};
+    std::thread worker([&] { other_ok = second.run(); });
+    bool first_ok = first.run();
+    worker.join();
+    expect(first_ok && other_ok, "each invocation consumes exactly one original despite stale tokens");
+    std::array<KilnHandle, 2 * (1025 + 3)> all{};
+    auto next = std::copy(first.ids.begin(), first.ids.end(), all.begin());
+    std::copy(second.ids.begin(), second.ids.end(), next);
+    std::sort(all.begin(), all.end());
+    expect(all.front() && std::adjacent_find(all.begin(), all.end()) == all.end(),
+           "cross-thread original tokens never alias a ticket, prior block or another site");
 }
 
 struct PairProbe {
@@ -740,7 +816,10 @@ void churn() {
 
 void community_actions() {
     for (bool fallback : {true, false})
-        for (bool timed : {true, false}) no_handlers(fallback, timed);
+        for (bool timed : {true, false}) {
+            no_handlers(fallback, timed);
+            after_only(fallback, timed);
+        }
     for (bool reverse : {true, false})
         for (bool fallback : {true, false}) { direct(reverse, fallback); retire(reverse, fallback); }
     churn();
@@ -753,6 +832,7 @@ void community_actions() {
     separate_ingress();
     for (auto mode : {Replacement::Use, Replacement::FailBefore, Replacement::FailAfter}) original_rights(mode);
     for (bool fail : {true, false}) original_unwind(fail);
+    original_generations();
     pair_cancellation();
     tap_rollback();
     for (bool fallback : {true, false})
