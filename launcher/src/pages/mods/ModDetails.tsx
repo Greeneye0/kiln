@@ -148,6 +148,52 @@ export function ModDetails({
         </p>
       )}
 
+      {row.lastLibrary && (
+        <section className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-snapshot">
+          <h4>{t("mods.details.libraryStart", { side: row.lastLibrary.side, build: row.lastLibrary.build })}</h4>
+          <div className="k-mod-detail-notes">
+            {row.lastLibrary.members.map(member => (
+              <div key={member.id} className="k-mod-detail-entry">
+                <div className="k-mod-detail-entry-head">
+                  <strong>{member.chain.join(" → ")}</strong>
+                  <span className="k-mod-detail-entry-date">{member.kind} · {member.stage}</span>
+                </div>
+                <p>{member.summary}</p>
+                <small>{t("mods.details.libraryCounts", { calls: member.calls, refusals: member.refusals,
+                  result: member.lastResult ?? t("mods.details.libraryNeverCalled") })}</small>
+                {member.order.length > 0 && (
+                  <ol>
+                    {member.order.map(link => (
+                      <li key={link.position} value={link.position}>
+                        <strong>{link.owner} {link.version}</strong> · {[
+                          t("mods.details.libraryPriority", { value: link.priority }),
+                          link.before.length ? t("mods.details.libraryBefore", { owners: link.before.join(", ") }) : null,
+                          link.after.length ? t("mods.details.libraryAfter", { owners: link.after.join(", ") }) : null,
+                          link.status,
+                        ].filter(Boolean).join(" · ")}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {member.truncated && <small>{t("mods.details.libraryTruncated")}</small>}
+              </div>
+            ))}
+            {row.lastLibrary.truncated && <small>{t("mods.details.libraryTruncated")}</small>}
+          </div>
+        </section>
+      )}
+      {info.declarations.length > 0 && (
+        <details className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-declared">
+          <summary>{t("mods.details.declaredLibraries")}</summary>
+          <ul>
+            {info.declarations.map((m, i) => (
+              <li key={i}>{t(m.direction === "provides" ? "mods.details.libraryProvides" : "mods.details.libraryUses",
+                { member: m.id, version: m.version })}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {(info.homepage || info.releases) && (
         <div className="k-mod-detail-links" data-testid="mod-details-links">
           {info.homepage && (

@@ -374,6 +374,12 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-mod-detail-entry-date { font-size: 13px; color: var(--k-text-2); }
 .k-mod-detail-entry ul { margin: 4px 0 0; padding-left: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 14.5px; line-height: 1.35; color: var(--k-text-1); }
 .k-mod-detail-entry li { min-width: 0; overflow-wrap: anywhere; }
+.k-mod-integrations { color: var(--k-text-1); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.k-mod-integrations h4 { margin: 0; font: 500 14.5px var(--k-font-label); color: var(--k-text-0); }
+.k-mod-integrations p { margin: 3px 0; }
+.k-mod-integrations small { color: var(--k-text-2); font-size: 13px; }
+.k-mod-integrations :is(ol, ul) { margin: 6px 0 0; padding-left: 20px; }
+.k-mod-integrations li + li { margin-top: 4px; }
 
 @media (max-height: 700px) {
   .k-mod-detail { height: 200px; padding: 12px 14px; }

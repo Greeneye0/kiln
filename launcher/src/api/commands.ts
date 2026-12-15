@@ -1134,11 +1134,36 @@ export interface BootJson {
   clr?: { started: boolean; error: string | null };
   errors?: string[];
 }
+/** Filtered state/mods.json v1 extension. Historical only. Never a capability or enablement flag. */
+export interface LibraryReport {
+  format: number;
+  api: string;
+  build: string;
+  owner: string;
+  version: string;
+  side: RunSide;
+  generation: number;
+  truncated: boolean;
+  members: {
+    id: string; kind: string; direction: string; stage: string; role: string; scope: string;
+    provider: string; providerVersion: string | null; packageRange: string | null;
+    contractRange: string | null; contractVersion: string | null; optional: boolean;
+    chain: string[]; generation: number; status: string; conflictField: string | null;
+    caller: string | null; executionOwner: string; lastResult: string | null;
+    calls: number; refusals: number; cycle: boolean; truncated: boolean; aliases: string[];
+    order: {
+      position: number; owner: string; version: string; generation: number; member: string;
+      priority: number; before: string[]; after: string[]; calls: number; status: string;
+    }[];
+    remedy: string; summary: string;
+  }[];
+}
 export interface ModsJson {
   format: number;
   pid: number;
   written: string;
   generation: number;
+  bootId?: string;
   side?: RunSide;
   api?: string;
   profile?: { id: string | null; generation?: number; mode?: string };
@@ -1154,6 +1179,7 @@ export interface ModsJson {
     side?: Side;
     clients?: Clients;
     faults?: number;
+    library?: LibraryReport;
   }[];
 }
 export interface NativeJson {

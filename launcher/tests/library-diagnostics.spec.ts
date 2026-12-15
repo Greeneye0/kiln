@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+import boot from "../../schema/examples/state-boot.json" with { type: "json" };
+import shop from "../../schema/fixtures/libraries/shop.json" with { type: "json" };
+import market from "../../schema/fixtures/libraries/market.json" with { type: "json" };
+import mismatch from "../../schema/fixtures/libraries/state/mismatch.json" with { type: "json" };
+import ordered from "../../schema/fixtures/libraries/state/ordered.json" with { type: "json" };
+
+for (const { name, manifest, state, stale } of [
+  { name: "Market", manifest: market, state: ordered, stale: false },
+  { name: "Shop", manifest: shop, state: mismatch, stale: false },
+  { name: "Shop", manifest: shop, state: mismatch, stale: true },
+]) {
+  test(`library details for ${name} with ${stale ? "another" : "the matching"} boot`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 660 });
+    await page.addInitScript(({ example, mods, other }) => {
+      const result = {
+        boot: { ...example, pid: mods.pid, side: mods.side, written: mods.written },
+        mods: { ...mods, bootId: other ? "0".repeat(32) : example.bootId },
+        stale: true, native: null,
+      };
+      Object.assign(window, { __kilnMockPlans: { launch_state: Array(30).fill({ result }) } });
+    }, { example: boot, mods: state, other: stale });
+    await page.goto("/#/about");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    await page.waitForFunction(() => "__kilnMock" in window);
+    await page.evaluate(({ title, mod }) => {
+      const mock = (window as unknown as { __kilnMock: {
+        addLibraryMod(kind: string, m: Record<string, unknown>): unknown;
+        profileMod(profile: string, mod: unknown): void;
+      } }).__kilnMock;
+      const ref = mock.addLibraryMod("kiln", { ...mod, name: title, side: "both" });
+      mock.profileMod("ember-run", ref);
+      location.hash = "#/";
+    }, { title: name, mod: manifest });
+    await page.locator(".k-hero .k-mod-name").filter({ hasText: new RegExp(`^${name}$`) }).click();
+    const recorded = page.getByTestId("mod-library-snapshot");
+    const declared = page.getByTestId("mod-library-declared");
+    await declared.locator("summary").click();
+    await expect(declared).toContainText("market:api.quote");
+    if (stale) {
+      await expect(recorded).toHaveCount(0);
+      return;
+    }
+    await expect(recorded).toContainText("Last start");
+    if (name === "Market") {
+      await expect(recorded).toContainText("loyalty > guild");
+      await expect(recorded).toContainText("priority 0 · after loyalty");
+    } else {
+      await expect(recorded).toContainText("shop → market");
+      await expect(recorded).toContainText("Check units. Update the consumer");
+    }
+    expect(await recorded.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  });
+}

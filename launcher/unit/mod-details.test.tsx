@@ -556,3 +556,25 @@ test("neighbourKey: the row after a removed one, else the one before, else none"
   expect(neighbourKey([{ key: "a" }], "a")).toBeNull();
   expect(neighbourKey(rows, "z")).toBeNull();
 });
+
+import mismatch from "../../schema/fixtures/libraries/state/mismatch.json";
+import shop from "../../schema/fixtures/libraries/shop.json";
+import type { LibraryReport } from "../src/api/commands";
+
+test("details keep static declarations separate from a recorded refusal and include the remedy", () => {
+  const row = makeRow({ id: "shop", version: "1.0.0", lib: {
+    id: "shop", name: "Shop", kind: "kiln", versions: [makeVersion({ version: "1.0.0", manifest: shop })],
+  } });
+  const staticOnly = renderDetails(row);
+  expect(staticOnly).toContain("Declared integrations");
+  expect(staticOnly).toContain("market:api.quote");
+  expect(staticOnly).not.toContain("Last start");
+  row.lastLibrary = mismatch.mods.find(m => m.id === "shop")!.library as LibraryReport;
+  const actual = renderDetails(row);
+  expect(actual).toContain("Last start");
+  expect(actual).toContain("Check units");
+  expect(actual).toContain("Update the consumer");
+  expect(actual).toContain("shop → market");
+  expect(actual).toContain("2.4.1");
+  expect(actual).not.toContain("silverMinor");
+});

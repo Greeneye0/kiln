@@ -39,6 +39,7 @@ export interface ModDetailsInfo {
   folder: string | null;
   found: boolean;
   foundReason: string | null;
+  declarations: { id: string; direction: "provides" | "uses"; version: string }[];
   changelog: ModChangelogEntry[];
 }
 
@@ -244,6 +245,26 @@ function readChangelog(manifest: Record<string, unknown> | null): ModChangelogEn
   return entries;
 }
 
+function declaredLibraries(owner: string, raw: unknown): ModDetailsInfo["declarations"] {
+  const section = asRecord(raw);
+  if (section?.format !== 1 || section.binding !== 1) return [];
+  const result: ModDetailsInfo["declarations"] = [];
+  for (const direction of ["provides", "uses"] as const) {
+    const members = section[direction];
+    if (!Array.isArray(members)) continue;
+    for (const item of members.slice(0, 128)) {
+      const m = asRecord(item);
+      const name = cleanString(direction === "provides" ? m?.name : m?.id);
+      const version = cleanString(direction === "provides" ? m?.version : m?.range);
+      if (!name || !version || version.length > 128 || CONTROL_CHARS_RE.test(version)) continue;
+      const id = direction === "provides" ? `${owner}:${name}` : name;
+      if (id.length <= 193 && /^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(id))
+        result.push({ id, direction, version });
+    }
+  }
+  return result;
+}
+
 export function extractModDetails(
   row: ModRow,
   updateStatus: ModUpdateStatus | undefined,
@@ -276,6 +297,7 @@ export function extractModDetails(
     folder: activeVersion?.folder ?? row.found?.path ?? null,
     found: Boolean(row.found),
     foundReason,
+    declarations: row.kind === "kiln" ? declaredLibraries(row.id, manifest?.libraries) : [],
     changelog: readChangelog(manifest),
   };
 }
