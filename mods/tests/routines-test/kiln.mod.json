@@ -4,6 +4,5 @@
   "version": "0.1.0",
   "apiVersion": "0.1",
   "entryAssembly": "RoutinesTest.dll",
-  "side": "server",
-  "advanced": true
+  "side": "server"
 }

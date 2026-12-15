@@ -13,7 +13,6 @@
     <Version>0.1.0</Version>
     <KilnServices>Abilities;Spawn;Client;World;Game</KilnServices>
     <KilnSide>server</KilnSide>
-    <KilnAdvanced>true</KilnAdvanced>
     <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />

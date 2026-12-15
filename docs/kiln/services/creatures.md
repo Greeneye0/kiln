@@ -369,7 +369,7 @@ pass a delegate to that side:**
 A condition or action that throws is logged once and counts as false. Each table update happens in Pre, when no job runs, and swaps one pointer.
 
 `[AdvancedApi]` `Is.Job`, `Act.Job` and `Arsenals.JobHandler` are the one exception, for a hot path you have measured: an
-`[UnmanagedCallersOnly]` function on the job thread. KILN107 applies. Native plugins get the same through `rules_job_handler`.
+`[UnmanagedCallersOnly]` function on the job thread. Native plugins get the same through `rules_job_handler`.
 
 ### Conditions and actions
 

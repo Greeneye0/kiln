@@ -195,9 +195,8 @@ line from Kiln.Chat. The same holds for every other Kiln site that tells calls o
 
 ## Kiln C# additions
 
-In `Kiln.Hooks` (`managed/services/Kiln.Hooks/OriginalCode.cs`), for advanced Kiln mods only (`"advanced": true` in
-`kiln.mod.json`; an ordinary mod gets `InvalidOperationException`). These calls need the calling mod's context: from
-`OnLoad` or a Kiln callback. A background thread or a raw job handler is refused even in an advanced mod, so cache the
+Call these `Kiln.Hooks` methods (`managed/services/Kiln.Hooks/OriginalCode.cs`) from
+`OnLoad` or a Kiln callback. A background thread or a raw job handler is refused, so cache the
 addresses, bytes or blocks it needs during `OnLoad`, and catch every exception inside a raw unmanaged callback:
 - `OriginalCode.FindUnique(pattern)` / `TryFindUnique`: the single match of a byte pattern in the game's code as it is
   in the exe file, so a function another mod has hooked is still found by its own bytes.

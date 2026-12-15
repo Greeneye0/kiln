@@ -6,6 +6,5 @@
   "entryAssembly": "StatusAreaTest.dll",
   "side": "server",
   "clients": "kiln",
-  "advanced": true,
   "description": "Player-free dedicated lab. Tests repeated hits and a debuff around a moving status holder."
 }

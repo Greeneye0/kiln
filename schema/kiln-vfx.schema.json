@@ -67,7 +67,7 @@
         "align": { "enum": ["camera", "velocity"], "description": "velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). Default camera." },
         "stretch": { "type": "number", "minimum": 0, "maximum": 100, "description": "With align velocity: extra length in metres per metre per second of speed." },
         "shader": {
-          "description": "Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). Needs \"advanced\": true in kiln.mod.json. If it can't be used, Kiln's own sprite draws the particle.",
+          "description": "Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle.",
           "oneOf": [
             { "type": "string", "pattern": "\\.spv$" },
             {

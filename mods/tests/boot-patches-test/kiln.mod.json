@@ -7,6 +7,5 @@
   "side": "server",
   "clients": "none",
   "boot": true,
-  "advanced": true,
   "description": "PASS/FAIL lines: a boot generation's resource patches on keen::BalancingTable.experienceNeedPerLevel, read back through the game's own experience function after the world is up. The lab script writes blocks/patches.json and expect.json for each case."
 }

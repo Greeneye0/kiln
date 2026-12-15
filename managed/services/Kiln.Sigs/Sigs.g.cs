@@ -53,7 +53,7 @@ namespace Kiln.Sigs
 namespace Kiln.Sigs.Abilities
 {
     /// <summary>The game function <c>abilities/RegisterNative</c> as a typed hook and call: <c>bool (ptr registry, u32 hash, ptr fn, ptr name, u8 argc)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx, r8, r9, stack+0x28]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/abilities/RegisterNative</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx, r8, r9, stack+0x28]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/abilities/RegisterNative</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -126,7 +126,7 @@ namespace Kiln.Sigs.Abilities
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -140,7 +140,7 @@ namespace Kiln.Sigs.Abilities
 namespace Kiln.Sigs.Core
 {
     /// <summary>The game function <c>GetComponent</c> as a typed hook and call: <c>void (ptr output, ptr world, u32 componentHash, u32 entity)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx, r8, r9]). <see cref="Invoke"/> calls it directly, on the tick thread only. Advanced mods only. Its capability row <c>sig/GetComponent</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx, r8, r9]). <see cref="Invoke"/> calls it directly, on the tick thread only. Its capability row <c>sig/GetComponent</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -205,7 +205,7 @@ namespace Kiln.Sigs.Core
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -217,7 +217,7 @@ namespace Kiln.Sigs.Core
         /// The caller owns every precondition of the function (its objects alive, the game state it needs).</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or this is not the tick thread.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod, or this is not the tick thread.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.TickThreadOnly, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/GetComponent")]
         public static void Invoke(nint output, nint world, uint componentHash, uint entity)
         {
@@ -235,7 +235,7 @@ namespace Kiln.Sigs.Core
 namespace Kiln.Sigs.Items
 {
     /// <summary>The game function <c>items/AttrChanged</c> as a typed hook and call: <c>void (ptr component, ptr registry)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/items/AttrChanged</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/items/AttrChanged</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -292,7 +292,7 @@ namespace Kiln.Sigs.Items
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -302,7 +302,7 @@ namespace Kiln.Sigs.Items
     }
 
     /// <summary>The game function <c>items/AttrFind</c> as a typed hook and call: <c>AttrRef* (AttrRef* /*hidden return buffer*/, u32 attribute, ptr registry)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx, r8]). <see cref="Invoke"/> calls it directly, on the tick thread only. Advanced mods only. Its capability row <c>sig/items/AttrFind</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx, r8]). <see cref="Invoke"/> calls it directly, on the tick thread only. Its capability row <c>sig/items/AttrFind</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -363,7 +363,7 @@ namespace Kiln.Sigs.Items
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -375,7 +375,7 @@ namespace Kiln.Sigs.Items
         /// The caller owns every precondition of the function (its objects alive, the game state it needs). The struct it returns is copied out of a buffer on this call's stack.</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or this is not the tick thread.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod, or this is not the tick thread.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.TickThreadOnly, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/items/AttrFind")]
         public static global::Kiln.Sigs.AttrRef Invoke(uint attribute, nint registry)
         {
@@ -390,7 +390,7 @@ namespace Kiln.Sigs.Items
     }
 
     /// <summary>The game function <c>items/GetItemVolume</c> as a typed hook and call: <c>OptS32* (OptS32* /*hidden return buffer*/, keen::ItemInfo* item)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). <see cref="Invoke"/> calls it directly, from any thread. Advanced mods only. Its capability row <c>sig/items/GetItemVolume</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). <see cref="Invoke"/> calls it directly, from any thread. Its capability row <c>sig/items/GetItemVolume</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -447,7 +447,7 @@ namespace Kiln.Sigs.Items
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -459,7 +459,7 @@ namespace Kiln.Sigs.Items
         /// The caller owns every precondition of the function (its objects alive, the game state it needs). The struct it returns is copied out of a buffer on this call's stack.</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/items/GetItemVolume")]
         public static global::Kiln.Sigs.OptS32 Invoke(nint item)
         {
@@ -477,7 +477,7 @@ namespace Kiln.Sigs.Items
 namespace Kiln.Sigs.Routines
 {
     /// <summary>The game function <c>routines/BaseAdoption</c> as a typed hook and call: <c>void (ptr ctx)</c> (sigdb descriptor;
-    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/BaseAdoption</c> is on when the symbol resolved
+    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/BaseAdoption</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -530,7 +530,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -540,7 +540,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/DecideTask</c> as a typed hook and call: <c>void (ptr ctx, u8 phase)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/DecideTask</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/DecideTask</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -597,7 +597,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -607,7 +607,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/FinishState</c> as a typed hook and call: <c>bool (ptr ctx, u8 condition)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/FinishState</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/FinishState</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -668,7 +668,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -678,7 +678,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/ProcessCommands</c> as a typed hook and call: <c>void (ptr ctx)</c> (sigdb descriptor;
-    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/ProcessCommands</c> is on when the symbol resolved
+    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/ProcessCommands</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -731,7 +731,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -741,7 +741,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/SetDecision</c> as a typed hook and call: <c>void (ptr ctx, u8 decision)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/SetDecision</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/SetDecision</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -798,7 +798,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -808,7 +808,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/SetState</c> as a typed hook and call: <c>void (ptr ctx, u8 state)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/SetState</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/SetState</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -865,7 +865,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -875,7 +875,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/SleepCheck</c> as a typed hook and call: <c>bool (ptr ctx)</c> (sigdb descriptor;
-    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/SleepCheck</c> is on when the symbol resolved
+    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/SleepCheck</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -932,7 +932,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -942,7 +942,7 @@ namespace Kiln.Sigs.Routines
     }
 
     /// <summary>The game function <c>routines/VillagerWorker</c> as a typed hook and call: <c>void (ptr ctx)</c> (sigdb descriptor;
-    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/VillagerWorker</c> is on when the symbol resolved
+    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/routines/VillagerWorker</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -995,7 +995,7 @@ namespace Kiln.Sigs.Routines
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -1009,7 +1009,7 @@ namespace Kiln.Sigs.Routines
 namespace Kiln.Sigs.Rules
 {
     /// <summary>The game function <c>rules/QuatRotate</c> as a typed hook and call: <c>ptr (ptr output, ptr rotation, ptr vector)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx, r8]). <see cref="Invoke"/> calls it directly, from any thread. Advanced mods only. Its capability row <c>sig/rules/QuatRotate</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx, r8]). <see cref="Invoke"/> calls it directly, from any thread. Its capability row <c>sig/rules/QuatRotate</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -1074,7 +1074,7 @@ namespace Kiln.Sigs.Rules
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -1086,7 +1086,7 @@ namespace Kiln.Sigs.Rules
         /// The caller owns every precondition of the function (its objects alive, the game state it needs).</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/rules/QuatRotate")]
         public static nint Invoke(nint output, nint rotation, nint vector)
         {
@@ -1104,7 +1104,7 @@ namespace Kiln.Sigs.Rules
 namespace Kiln.Sigs.Time
 {
     /// <summary>The game function <c>time/GetGameTime</c> as a typed hook and call: <c>s64 (keen::Daytime* daytime, s64 ecsNow)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx]). <see cref="Invoke"/> calls it directly, on the tick thread only. Advanced mods only. Its capability row <c>sig/time/GetGameTime</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx]). <see cref="Invoke"/> calls it directly, on the tick thread only. Its capability row <c>sig/time/GetGameTime</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -1165,7 +1165,7 @@ namespace Kiln.Sigs.Time
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -1177,7 +1177,7 @@ namespace Kiln.Sigs.Time
         /// The caller owns every precondition of the function (its objects alive, the game state it needs).</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or this is not the tick thread.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod, or this is not the tick thread.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.TickThreadOnly, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/time/GetGameTime")]
         public static long Invoke(nint daytime, long ecsNow)
         {
@@ -1190,7 +1190,7 @@ namespace Kiln.Sigs.Time
     }
 
     /// <summary>The game function <c>time/SetTimeScale</c> as a typed hook and call: <c>void (keen::Daytime* daytime, f32 scale, s64 ecsNow)</c> (sigdb descriptor;
-    /// its code reads [rcx, xmm1, r8]). <see cref="Invoke"/> calls it directly, on the tick thread only. Advanced mods only. Its capability row <c>sig/time/SetTimeScale</c> is on when the symbol resolved
+    /// its code reads [rcx, xmm1, r8]). <see cref="Invoke"/> calls it directly, on the tick thread only. Its capability row <c>sig/time/SetTimeScale</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -1251,7 +1251,7 @@ namespace Kiln.Sigs.Time
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -1263,7 +1263,7 @@ namespace Kiln.Sigs.Time
         /// The caller owns every precondition of the function (its objects alive, the game state it needs).</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or this is not the tick thread.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod, or this is not the tick thread.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.TickThreadOnly, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/time/SetTimeScale")]
         public static void Invoke(nint daytime, float scale, long ecsNow)
         {
@@ -1280,7 +1280,7 @@ namespace Kiln.Sigs.Time
 namespace Kiln.Sigs.Weather
 {
     /// <summary>The game function <c>weather/SampleAt</c> as a typed hook and call: <c>WeatherSample* (WeatherSample* /*hidden return buffer*/, keen::WeatherSystem* weather, keen::WorldTransform* at, s64 now)</c> (sigdb descriptor;
-    /// its code reads [rcx, rdx, r8, r9]). <see cref="Invoke"/> calls it directly, on the tick thread only. Advanced mods only. Its capability row <c>sig/weather/SampleAt</c> is on when the symbol resolved
+    /// its code reads [rcx, rdx, r8, r9]). <see cref="Invoke"/> calls it directly, on the tick thread only. Its capability row <c>sig/weather/SampleAt</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -1345,7 +1345,7 @@ namespace Kiln.Sigs.Weather
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {
@@ -1357,7 +1357,7 @@ namespace Kiln.Sigs.Weather
         /// The caller owns every precondition of the function (its objects alive, the game state it needs). The struct it returns is copied out of a buffer on this call's stack.</summary>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off, or <see cref="Capability"/> is (the
         /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or this is not the tick thread.</exception>
+        /// <exception cref="global::System.InvalidOperationException">There is no calling mod, or this is not the tick thread.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.TickThreadOnly, global::Kiln.RequiresCapability("hooks.typed"), global::Kiln.RequiresCapability("sig/weather/SampleAt")]
         public static global::Kiln.Sigs.WeatherSample Invoke(nint weather, nint at, long now)
         {
@@ -1377,7 +1377,7 @@ namespace Kiln.Sigs.Weather
 namespace Kiln.Sigs.World
 {
     /// <summary>The game function <c>world/ReadOther</c> as a typed hook and call: <c>ptr (ptr output, ptr storage, u16* accessor, u32 entity)</c> (sigdb descriptor;
-    /// its code reads [rcx] and passes [rdx, r8, r9] on). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/world/ReadOther</c> is on when the symbol resolved
+    /// its code reads [rcx] and passes [rdx, r8, r9] on). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Its capability row <c>sig/world/ReadOther</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
     /// with the reason and a direct call throws.
     /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
@@ -1446,7 +1446,7 @@ namespace Kiln.Sigs.World
         /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
         /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
         /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
-        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is missing or has unloaded.</exception>
         [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
         public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
         {

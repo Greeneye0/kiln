@@ -104,7 +104,7 @@ covers `SpellEvents.OnCastStart`, `OnCastReady`, `OnCast`, `OnImpact`, `Combat.O
 - A mod that unloads (or is reloaded) before its links went in takes them with it: nothing of it goes in later, and its
   handlers are not kept alive.
 - A joined game runs no server world, so its links wait there, harmlessly, until the player hosts one.
-- Not deferred: `Abilities.Programs.Register` (advanced mods). It answers with the verifier's result and the program's id
+- Not deferred: `Abilities.Programs.Register`. It answers with the verifier's result and the program's id
   at once, so it needs the server world's thread: off it, it throws `InvalidOperationException` that says so. On a
   client, register programs from `ServerStartingEvent` (each hosted world; the mod's natives from its menu `OnLoad` are in
   by then), or ship them as assets, which need no thread.

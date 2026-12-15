@@ -77,7 +77,6 @@ The project file:
 | `KilnSide` | server | `side` |
 | `KilnClients` | from the side: server none, else mod | `clients` |
 | `KilnEntryType` | the only public `Mod` subclass | `entryType` |
-| `KilnAdvanced` | false | `advanced` (the Native tier; dev.32+ the manifest also takes `native`) |
 | `KilnGate` (dev.32+) | 1 | `gate`: 0 keeps generation 0 (relative ops on the game's value), KILN141 names an op whose base moves |
 | `KilnIcon` (dev.32.2+) | unset (`mod-icon.png` beside the project file is copied and found automatically) | `icon`: an optional different PNG path within the mod (`docs/kiln/modding/mod-icons.md`) |
 | `KilnBoot` (dev.28+) | none | `boot`: `true` or `required` ([boot.md](boot.md)) |

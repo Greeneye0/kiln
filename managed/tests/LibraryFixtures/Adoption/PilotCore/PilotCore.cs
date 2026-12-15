@@ -2,7 +2,7 @@
 using Kiln;
 
 // A deliberate smaller feature set. This version no longer needs the
-// provider's gate list, any observer, a contract reference or advanced access.
+// provider's gate list, any observer or a contract reference.
 public sealed class PilotCore : Mod
 {
     public override void OnLoad() => Context.Tick.Pre += Inspect;

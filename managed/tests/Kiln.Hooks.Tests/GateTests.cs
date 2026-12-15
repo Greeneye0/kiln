@@ -3,10 +3,7 @@ using Xunit;
 
 namespace Kiln.Hooks.Tests;
 
-/// <summary>The advanced gate: it reads <see cref="ModInfo.Advanced"/> (the loader's flag), and every raw entry point
-/// refuses an ordinary mod with the same InvalidOperationException. With no core here, an advanced mod gets past the
-/// gate and then meets "unavailable" where the entry point needs the native table: the two are told apart by type and
-/// text.</summary>
+/// <summary>Every mod reaches the same capability checks, with or without legacy flags.</summary>
 [Collection("kiln.hooks state")]
 public sealed class GateTests
 {
@@ -16,14 +13,13 @@ public sealed class GateTests
     public GateTests() => FakeRegistry.Uninstall();
 
     [Fact]
-    public void TheGateReadsTheLoadersFlagNotTheManifestFile()
+    public void BothManifestStylesReachTheSameCapabilityCheck()
     {
-        // Neither context has a kiln.mod.json in its folder: only ModInfo.Advanced can say "advanced".
-        TestMods.As(Plain, () => TestMods.AssertGated("Memory.Read", "plain-mod", () => Memory.Read<int>(0x1000)));
-        // unavailable names the capability since dev.27; it is still a NotSupportedException
-        NotSupportedException e = Assert.Throws<KilnUnavailableException>(() => TestMods.As(Advanced, () => Memory.Read<int>(0x1000)));
-        Assert.Contains("kiln.hooks is unavailable", e.Message);
-        Assert.Equal("kiln.hooks", ((KilnUnavailableException)e).Capability);
+        foreach (var mod in new[] { Plain, Advanced })
+        {
+            var e = Assert.Throws<KilnUnavailableException>(() => TestMods.As(mod, () => Memory.Read<int>(0x1000)));
+            Assert.Equal("kiln.hooks", e.Capability);
+        }
     }
 
     [Fact]
@@ -39,58 +35,49 @@ public sealed class GateTests
     [InlineData(typeof(OriginalCode), "TryFindUnique")]
     [InlineData(typeof(Keep), "Block")]
     [InlineData(typeof(Keep), "Span")]
-    public void NewlyGatedMembersDeclareTheAdvancedContract(Type type, string member)
+    public void BuildSpecificMembersRetainTheirApiClassification(Type type, string member)
     {
         var method = type.GetMethod(member)!;
         Assert.True(method.IsDefined(typeof(AdvancedApiAttribute), inherit: false), $"{type.Name}.{member} lacks AdvancedApi");
     }
 
     [Fact]
-    public void OriginalCodeIsForAdvancedModsOnly()
+    public void OriginalCodeNeedsAModButNoOptIn()
     {
-        TestMods.As(Plain, () =>
-        {
-            TestMods.AssertGated("OriginalCode.Read", "plain-mod", () => OriginalCode.Read(0x1000, 4));
-            TestMods.AssertGated("OriginalCode.FindUnique", "plain-mod", () => OriginalCode.FindUnique("48 8B"));
-            TestMods.AssertGated("OriginalCode.TryFindUnique", "plain-mod", () => OriginalCode.TryFindUnique("48 8B", out _, out _));
-        });
-        TestMods.As(Advanced, () =>
-        {
-            if (OperatingSystem.IsWindows())
+        foreach (var mod in new[] { Plain, Advanced })
+            TestMods.As(mod, () =>
             {
-                // past the gate: the Windows test host is a real PE process that ASLR relocated, so the exe view is
-                // available (a mapped ImageBase the loader rewrote is not a different build); 0x1000 is outside it
-                Assert.True(OriginalCode.Available);
-                Assert.Throws<ArgumentOutOfRangeException>(() => OriginalCode.Read(0x1000, 4));
+                if (OperatingSystem.IsWindows())
+                {
+                    // past the gate: the Windows test host is a real PE process that ASLR relocated, so the exe view is
+                    // available (a mapped ImageBase the loader rewrote is not a different build); 0x1000 is outside it
+                    Assert.True(OriginalCode.Available);
+                    Assert.Throws<ArgumentOutOfRangeException>(() => OriginalCode.Read(0x1000, 4));
+                    Assert.Throws<KeyNotFoundException>(() => OriginalCode.FindUnique("48 8B"));
+                    Assert.False(OriginalCode.TryFindUnique("48 8B", out _, out var many));
+                    Assert.EndsWith("matches; narrow it", many);
+                    return;
+                }
+                // past the gate: this test host is no Windows process, so the exe view is unavailable (not the gate's text)
+                var read = Assert.Throws<InvalidOperationException>(() => OriginalCode.Read(0x1000, 4));
+                Assert.StartsWith("OriginalCode: the exe could not be read", read.Message);
                 Assert.Throws<KeyNotFoundException>(() => OriginalCode.FindUnique("48 8B"));
-                Assert.False(OriginalCode.TryFindUnique("48 8B", out _, out var many));
-                Assert.EndsWith("matches; narrow it", many);
-                return;
-            }
-            // past the gate: this test host is no Windows process, so the exe view is unavailable (not the gate's text)
-            var read = Assert.Throws<InvalidOperationException>(() => OriginalCode.Read(0x1000, 4));
-            Assert.StartsWith("OriginalCode: the exe could not be read", read.Message);
-            Assert.Throws<KeyNotFoundException>(() => OriginalCode.FindUnique("48 8B"));
-            Assert.False(OriginalCode.TryFindUnique("48 8B", out _, out var why));
-            Assert.StartsWith("the exe could not be read", why);
-        });
+                Assert.False(OriginalCode.TryFindUnique("48 8B", out _, out var why));
+                Assert.StartsWith("the exe could not be read", why);
+            });
         Assert.Throws<InvalidOperationException>(() => TestMods.As(null, () => OriginalCode.Read(0x1000, 4)));
     }
 
     [Fact]
-    public void KeepIsForAdvancedModsOnly()
+    public void KeepNeedsAModButNoOptIn()
     {
         var key = "tests.gate." + Guid.NewGuid();
-        TestMods.As(Plain, () =>
-        {
-            TestMods.AssertGated("Keep.Block", "plain-mod", () => Keep.Block(key, 8));
-            TestMods.AssertGated("Keep.Span", "plain-mod", () => { Keep.Span<int>(key, 2); });
-        });
-        TestMods.As(Advanced, () =>
-        {
-            Assert.NotEqual(0, Keep.Block(key, 8));
-            Assert.Equal(2, Keep.Span<int>(key, 2).Length);
-        });
+        foreach (var mod in new[] { Plain, Advanced })
+            TestMods.As(mod, () =>
+            {
+                Assert.NotEqual(0, Keep.Block(key, 8));
+                Assert.Equal(2, Keep.Span<int>(key, 2).Length);
+            });
         Assert.Throws<InvalidOperationException>(() => TestMods.As(null, () => Keep.Block(key, 8)));
     }
 }

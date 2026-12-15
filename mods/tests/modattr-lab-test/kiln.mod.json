@@ -6,6 +6,5 @@
   "entryAssembly": "ModAttrLabTest.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "description": "Lab servers only (lane attr-custom). With kiln/data/modattr-lab/enable, the command 'mal <part>' typed by a lab bot checks mod attributes granted by a perk, a status and armour, Combat.OnRelease, OnCost, OnRegen, staff and wand cast speed and DamageCalculation's weapon fields on the bot. Logs 'modattr-lab: PASS/FAIL/INFO ...' lines. Inert without the control file."
 }

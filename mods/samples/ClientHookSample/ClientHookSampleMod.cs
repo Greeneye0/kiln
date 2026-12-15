@@ -5,7 +5,7 @@ using OwnVolume = Kiln.Sigs.ClientHookSample.ItemVolume;
 namespace ClientHookSample;
 
 /// <summary>
-/// A client mod's own typed hook (docs/kiln/modding/client-hooks.md), the advanced tier: the mod's sigdb/client.json names
+/// A client mod's own typed hook (docs/kiln/modding/client-hooks.md), the Native tier: the mod's sigdb/client.json names
 /// the game client's GetItemVolume by its bytes and describes its signature; Kiln checks both against the running exe
 /// (Symbols.LoadShipped), and Kiln.Sigs.ClientHookSample.ItemVolume is the class the build generated from it. The handler
 /// lets the game answer and only counts the calls: what a client hook changes stays in this player's game (the server

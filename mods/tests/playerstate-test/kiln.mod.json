@@ -5,6 +5,5 @@
   "apiVersion": "0.1",
   "entryAssembly": "PlayerStateTest.dll",
   "side": "both",
-  "advanced": true,
   "clients": "none"
 }

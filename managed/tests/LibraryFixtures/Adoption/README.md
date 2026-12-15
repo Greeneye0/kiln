@@ -20,6 +20,6 @@ changed shapes and unapproved revisions are negative controls. No ordinary packa
 The earlier mapping-repair scenario lives in [LibraryPhysicalTests](../../Kiln.Host.Tests/LibraryPhysicalTests.cs).
 
 Pilot 2.0.0 deliberately drops both the gate lookup and the observer. It uses the existing core
-predicate directly, with no library dependency, CLR reference to Voyager or advanced permission.
+predicate directly, without a library dependency or CLR reference to Voyager.
 Neither fixture stores content or persistent state. A real promotion would also need to account
 for every saved reference and every dependent package before removing the forwarder.

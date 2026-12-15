@@ -1,6 +1,6 @@
 {
   "id":"voyager", "version":"1.1.1", "apiVersion":"=0.2.63-libraries.1",
-  "gate":1, "entryAssembly":"VoyageRelay.dll", "advanced":true,
+  "gate":1, "entryAssembly":"VoyageRelay.dll",
   "libraries":{
     "format":1, "binding":1,
     "provides":[

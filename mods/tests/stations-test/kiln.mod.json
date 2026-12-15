@@ -6,7 +6,6 @@
   "entryAssembly": "StationsTest.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "dependencies": { "station-blocks": "*" },
   "description": "PASS/FAIL lines: stations and props from Kiln.Blocks on a server with no player: the exact cycle, running out, burning fuel, a workshop of its own, what is saved across a restart, C# and JSON the same, the errors a mistake gets, and Build.PlaceProp on a clone. Start it twice."
 }

@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>pulse</KilnModId>
     <Version>1.0.0</Version>
-    <KilnAdvanced>true</KilnAdvanced>
     <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries/observation/pulse.json</KilnManifestSource>
   </PropertyGroup>

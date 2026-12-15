@@ -155,14 +155,14 @@ public sealed unsafe class ForeignModuleTests : IDisposable
     }
 
     [Fact]
-    public void ModuleIsForAdvancedModsOnly()
+    public void ModuleDoesNotNeedAnOptIn()
     {
-        var plain = TestMods.Make(_id + "-plain", advanced: false);
+        var plain = TestMods.Make(_id + "-plain", advanced: false, 0x7100);
         TestMods.As(plain, () =>
         {
-            TestMods.AssertGated("Hooks.Module", _id + "-plain", () => HooksApi.Module("creative.dll"));
-            TestMods.AssertGated("Hooks.TryModule", _id + "-plain", () => HooksApi.TryModule("creative.dll", out _));
+            Assert.Equal(CreativeBase, HooksApi.Module("creative.dll").Base);
+            Assert.True(HooksApi.TryModule("creative.dll", out _));
         });
-        Assert.Empty(FakeModules.OpenCalls);
+        Assert.Equal(2, FakeModules.OpenCalls.Count);
     }
 }

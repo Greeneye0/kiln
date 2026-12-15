@@ -43,7 +43,7 @@ USAGE = {
     "WorkerThread": ("Thread", "worker thread"),
     "ServerOnly": ("Side", "server only"),
     "ClientOnly": ("Side", "client only"),
-    "AdvancedApi": ("Advanced", "the mod's manifest needs advanced: true"),
+    "AdvancedApi": ("Advanced", "behavior depends on the game build"),
 }
 ORDER = ("Thread", "Side", "Advanced", "Capability")
 

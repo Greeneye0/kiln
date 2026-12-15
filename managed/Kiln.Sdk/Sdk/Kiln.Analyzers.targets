@@ -27,13 +27,12 @@
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
-  <!-- What the rules read: build_property.KilnServicesList (KILN108), KilnAdvanced (KILN107), KilnBoot (KILN034), and the
-       project's own kiln.mod.json, which wins over KilnAdvanced and KilnBoot as it does in the manifest task. Every
+  <!-- What the rules read: build_property.KilnServicesList (KILN108), KilnBoot (KILN034), and the
+       project's own kiln.mod.json, which wins over KilnBoot as it does in the manifest task. Every
        build_property a rule reads is listed here (Kiln.Analyzers.Tests' CompilerVisibleTests checks it): a property the
        compiler cannot see reads as unset. -->
   <ItemGroup Condition="'$(KilnAnalyzers)' == 'true'">
     <CompilerVisibleProperty Include="KilnServicesList" />
-    <CompilerVisibleProperty Include="KilnAdvanced" />
     <!-- true | required: the generated kiln.mod.json has "boot", so an OnBoot override runs (KILN034) -->
     <CompilerVisibleProperty Include="KilnBoot" />
     <CompilerVisibleProperty Include="KilnSide" />

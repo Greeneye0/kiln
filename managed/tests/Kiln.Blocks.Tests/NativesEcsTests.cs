@@ -141,7 +141,7 @@ public sealed unsafe class NativesEcsTests
             WithTable(() =>
             {
                 BitConverter.GetBytes(40).CopyTo(Store, 8);
-                var ctx = new NativeContext(new NativeCall(raw, mod, raw: false, sync: true));
+                var ctx = new NativeContext(new NativeCall(raw, mod, sync: true));
                 Assert.True(ctx.TryRead<Hp>(new EntityId(7), out var hp));
                 Assert.Equal(40, hp.Current);
                 Assert.False(ctx.TryRead<Hp>(new EntityId(8), out _));        // an entity without it
@@ -177,7 +177,7 @@ public sealed unsafe class NativesEcsTests
         var raw = (AbilitiesNative.NativeCall*)NativeMemory.AllocZeroed((nuint)sizeof(AbilitiesNative.NativeCall));
         try
         {
-            var ctx = new NativeContext(new NativeCall(raw, null, raw: false, sync: true));
+            var ctx = new NativeContext(new NativeCall(raw, null, sync: true));
             Assert.False(ctx.TryRead<Hp>(new EntityId(7), out _));  // no table here
             Assert.False(ctx.TryWrite(new EntityId(7), new Hp()));
             Assert.Equal(EntityId.None, ctx.Root);

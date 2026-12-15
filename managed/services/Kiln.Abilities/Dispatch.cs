@@ -325,9 +325,6 @@ internal static unsafe class AbilitiesDispatch
         public required NativeWrapHandler Handler;
         public required int Priority;
         public required ModContext? Mod;
-        // NativeCall.Bytes for this handler: the gate's answer for Mod, decided at registration (where the mod is known)
-        // and read by every call of the handler on the job threads.
-        public required bool RawAllowed;
         public long Order;
         public int Faults;
         public bool Active = true;
@@ -377,7 +374,7 @@ internal static unsafe class AbilitiesDispatch
     {
         var e = new WrapEntry
         {
-            Hash = hash, Handler = handler, Priority = priority, Mod = mod, RawAllowed = mod is { Info.Advanced: true },
+            Hash = hash, Handler = handler, Priority = priority, Mod = mod,
             Order = Interlocked.Increment(ref _order),
         };
         lock (Gate)
@@ -425,7 +422,6 @@ internal static unsafe class AbilitiesDispatch
         public required NativeStage Stage;
         public required NativeWrapHandler Handler;
         public required ModContext? Mod;
-        public required bool RawAllowed;
         public required bool Wrap;  // Natives.Wrap / OnDamage: its log line names a wrap
         public required ModGate ModGate;
         public ulong Native;        // the core's handle
@@ -527,7 +523,7 @@ internal static unsafe class AbilitiesDispatch
         var e = new AttachEntry
         {
             Id = Interlocked.Increment(ref _attachIds), Hash = hash, Stage = stage, Handler = handler, Mod = mod,
-            RawAllowed = mod is { Info.Advanced: true }, Wrap = wrap, ModGate = GateOf(mod),
+            Wrap = wrap, ModGate = GateOf(mod),
         };
         Attaches[e.Id] = e;
         return e;
@@ -570,7 +566,7 @@ internal static unsafe class AbilitiesDispatch
             ModContext.CurrentMod = e.Mod;
             try
             {
-                var call = new NativeCall(c, e.Mod, e.RawAllowed);
+                var call = new NativeCall(c, e.Mod);
                 e.Handler(ref call);
             }
             catch (Exception ex)
@@ -616,7 +612,7 @@ internal static unsafe class AbilitiesDispatch
                 ModContext.CurrentMod = h.Mod;
                 try
                 {
-                    var call = new NativeCall(c, h.Mod, h.RawAllowed);
+                    var call = new NativeCall(c, h.Mod);
                     h.Handler(ref call);
                 }
                 catch (Exception e)
@@ -647,7 +643,6 @@ internal static unsafe class AbilitiesDispatch
         public required string Name;
         public required NativeSyncHandler Handler;
         public required ModContext? Mod;
-        public required bool RawAllowed;
         public required ModGate ModGate;
         public uint Hash;
         public int Faults;
@@ -665,7 +660,7 @@ internal static unsafe class AbilitiesDispatch
         var e = new SyncEntry
         {
             Id = Interlocked.Increment(ref _syncIds), Name = name, Handler = handler, Mod = mod,
-            RawAllowed = mod is { Info.Advanced: true }, ModGate = GateOf(mod),
+            ModGate = GateOf(mod),
         };
         Syncs[e.Id] = e;
         return e;
@@ -742,7 +737,7 @@ internal static unsafe class AbilitiesDispatch
             ModContext.CurrentMod = e.Mod;
             try
             {
-                var call = new NativeCall(c, e.Mod, e.RawAllowed, sync: true);
+                var call = new NativeCall(c, e.Mod, sync: true);
                 var value = e.Handler(ref call);
                 c->OutError = 0;
                 c->OutValue = value;

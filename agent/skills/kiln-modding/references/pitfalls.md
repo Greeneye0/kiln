@@ -75,7 +75,7 @@
 | Catching only `KilnUnavailableException` on a dev.26 runtime | dev.26 services still threw their own exception for an off capability | catch `NotSupportedException` (its base) when the mod must run on dev.26 |
 | `Mods.ApiVersion` to learn the running Kiln's API | it is the value your mod was built with | `Mods.RuntimeApiVersion` |
 | Calling `Rules.Simulate`, `QuestInput`, `GameTree.Lab*` and other lab helpers | `KILNX001` build error; they may change without notice | test kit or a lab mod with `KILNX001` in `NoWarn` |
-| `OriginalCode`, `Keep`, `Arsenals.JobHandler`, `Is.Job`/`Act.Job`, `Abilities.Programs.Register`, `NativeCall.Bytes` without `"advanced": true` | `InvalidOperationException` | `"advanced": true`, or a typed service call |
+| Calling a low-level hook API from an unattributed thread | Call from `OnLoad` or a Kiln callback with a current mod context |
 | Writing a `Kiln.Ecs` struct you read and expecting the game to change | it is a copy | `World.Write` / `World.Update` (dev.27+) |
 | An enum value of `Kiln.Ecs` used only as a constant | folded into a number: a renumbering after a game update is not caught at load | check `Ecs.Supports<T>()` for the type that holds it |
 | A test that passes under `dotnet test` taken as proof for the server | most native services are unavailable offline; cached lookups can hide that | `kiln test` on a test server too |
@@ -209,5 +209,4 @@ only a player can see as "needs a client check". Server and client, edit caps an
 | `RegistryViews` first read in a tick | 4 to 11 s for a registry's first read, 0.2 s to list an advanced view | read off the game's thread (`Task.Run`); views never write |
 | Editing the `gear` section through registry fields to "port" it | `levels`, a relative power with `levels`, save checks and pack order can change what the rule means | keep `gear` a data pack; `gearRules` keys are the `balance` fields and Kiln already writes them there |
 | Promising custom terrain tiles | no API: dev.32's tile work is tools only and `terrain.baked` stays off | `Terrain.Apply` overlays |
-| `"native": true` in the manifest of a mod meant for older Kilns | before dev.32 an unknown key warns and the mod is not opted in | keep `"advanced": true` (still works, no removal date) |
 | `LabBots` (Kiln.Players, experimental KILNX001) in a shipped mod | lab API: may change or go in any release | use it on your own test server only |

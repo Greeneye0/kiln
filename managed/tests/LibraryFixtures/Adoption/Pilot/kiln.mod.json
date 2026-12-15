@@ -1,6 +1,6 @@
 {
   "id":"pilot", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
-  "gate":1, "entryAssembly":"Pilot.dll", "advanced":true, "dependencies":{"voyager":"^1"},
+  "gate":1, "entryAssembly":"Pilot.dll", "dependencies":{"voyager":"^1"},
   "libraries":{
     "format":1, "binding":1,
     "uses":[

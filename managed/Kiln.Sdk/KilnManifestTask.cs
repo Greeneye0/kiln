@@ -53,6 +53,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
     /// <summary><c>true</c> or <c>required</c>: <c>"boot"</c> (the mod has boot content, Mod.OnBoot); empty or <c>false</c>: none.
     /// Another value is written as it is, so the loader's own parse names it (KILN001).</summary>
     public string Boot { get; set; } = "";
+    // Accepted by older MSBuild targets. New manifests omit this legacy field.
     public string Advanced { get; set; } = "";
     /// <summary><c>true</c>: <c>"steamMessages": true</c> (the mod opens its own Steam peer message leases; since 0.2.0-dev.30.3).</summary>
     public string SteamMessages { get; set; } = "";
@@ -424,7 +425,6 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             }
             WriteStrings(w, "features", List(Features));
             WriteStrings(w, "exports", List(Exports));
-            if (Flag(Advanced)) w.WriteBoolean("advanced", true);
             if (Flag(SteamMessages)) w.WriteBoolean("steamMessages", true);
             if (Flag(TestsAutoRun) || TestTimeoutSeconds.Trim().Length > 0)
             {

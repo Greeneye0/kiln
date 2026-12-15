@@ -445,7 +445,7 @@ compiled descriptor and choose when to install:
 | `sig_status(symbol, &address, &revision)` | Reads the current resolver, never a saved report. The revision changes when a fragment is replaced or unloaded; a missing descriptor, mismatch or unknown signature returns its reason. |
 | `typed_install_ready()` | `2`: no live world; `1`: the current authoritative or joined-client Pre thread; `0`: not now. With a live world, pace first detours over several ticks: each stops the game's other threads for its check. |
 
-**C#** (`KilnServices` `Hooks;Sigs`, advanced mods only): one generated class per descriptor,
+**C#** (`KilnServices` `Hooks;Sigs`): one generated class per descriptor,
 `Kiln.Sigs.<Area>.<Name>` (the area is the symbol's part before `/` in Pascal case; `Core` for a symbol without one).
 The core's ten are in Kiln.Sigs:
 
@@ -486,7 +486,7 @@ if (Capabilities.Is("hooks.typed") && Capabilities.Is(GetItemVolume.Capability))
 - **`Detour(handler, priority)`** returns a `HookResult` (`Ok`, `Reason`, `Handle`): refused (`Ok` false, and a
   `HookRefusedEvent` for whoever listens) when the descriptor does not fit the function on this build, its symbol does
   not resolve, or no target slot is left. A null handler throws `ArgumentNullException`, a core without typed links
-  `KilnUnavailableException("hooks.typed")`, a mod that is not advanced `InvalidOperationException`. A link is
+  `KilnUnavailableException("hooks.typed")`, a call without a mod context `InvalidOperationException`. A link is
   installed when the mod asks for it and removed with the handle or when the mod unloads; a re-install by the same mod
   on the same function takes its old link slot again.
 - **`Invoke(...)`** calls the function through its hook chain, as the game's callers do. It never calls a function
@@ -510,7 +510,7 @@ if (Capabilities.Is("hooks.typed") && Capabilities.Is(GetItemVolume.Capability))
 - **Threads**: the handler runs on the thread that calls the function, game worker threads too; it runs as its mod
   (gated calls work), and the mod's unload waits for handlers in flight (one second, then the unload goes on and the
   mod's fragment stays until the last one returns).
-- **Client hooks for mods**: what a hook of the game client may do and the advanced tier's update rule:
+- **Client hooks for mods**: what a hook of the game client may do and the Native tier's update rule:
   [../modding/client-hooks.md](../modding/client-hooks.md) (sample `mods/samples/ClientHookSample`, check `ui-hooks.c8`).
 - **A mod's own descriptors**: a `sig` in an entry of the mod's fragment (`sigdb/server.json`, `sigdb/client.json`;
   names `<modid>/...`) becomes a class `Kiln.Sigs.<ModId>.<Name>`, internal to the mod (Kiln.Sdk's generator; the root
@@ -697,7 +697,7 @@ per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an e
 
 From C#: without kiln.hooks every call of `Hooks`, `Memory`, `Symbols` and `Constants` throws
 `KilnUnavailableException` naming `kiln.hooks` (a `NotSupportedException`, as before); the members carry
-`[RequiresCapability("kiln.hooks")]`. The advanced gate (`"advanced": true`) is checked first and still throws
+`[RequiresCapability("kiln.hooks")]`. A missing mod context is checked first and throws
 `InvalidOperationException`.
 
 | What | Limit |

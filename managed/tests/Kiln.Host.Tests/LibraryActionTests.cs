@@ -23,10 +23,10 @@ public sealed partial class LibraryActionTests : LibraryHarness
     public LibraryActionTests()
     {
         _catalog = new(_source, 1, syntheticActions: true);
-        Plan(Package("orchard", "amount/call/mutation", advanced: true),
-             Package("shop", uses: "orchard:amount/call/mutation", advanced: true),
-             Package("auditor", uses: "orchard:amount/call/mutation", advanced: true),
-             Package("tax", uses: "orchard:amount/call/mutation", advanced: true),
+        Plan(Package("orchard", "amount/call/mutation"),
+             Package("shop", uses: "orchard:amount/call/mutation"),
+             Package("auditor", uses: "orchard:amount/call/mutation"),
+             Package("tax", uses: "orchard:amount/call/mutation"),
              Package("ordinary", uses: "orchard:amount/call/mutation"));
         var provider = Stage("orchard", a =>
         {
@@ -114,7 +114,8 @@ public sealed partial class LibraryActionTests : LibraryHarness
     {
         var standard = new LibrarySiteCatalog(_source, 1);
         Assert.False(standard.Publish(standard.Reserve([_request]).Accepted.Values));
-        Assert.Null(Runtime.BindAction(Offer("ordinary"), Call, () => { }));
+        using var ordinary = Runtime.BindAction(Offer("ordinary"), Call, () => { });
+        Assert.NotNull(ordinary);
         Assert.Null(Runtime.BindAction(Offer("shop", Observe), Call, () => { }));
         Assert.Null(Runtime.BindAction(Offer("shop"), Edit, () => { }));
         Assert.Null(Runtime.BindAction(Offer("shop"), Cancel, () => { }));

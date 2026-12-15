@@ -141,13 +141,6 @@ public static class Descriptors
         "static references held by other code. A running timer or thread keeps calling the unloaded mod's code and " +
         "keeps its load context alive.");
 
-    public static readonly DiagnosticDescriptor AdvancedApi = Rule("KILN107",
-        "Advanced API without KilnAdvanced",
-        "'{0}' is an advanced API (hooks, symbols, raw memory): Kiln refuses it unless the mod opts in; set <KilnAdvanced>true</KilnAdvanced> (or \"native\": true in kiln.mod.json, its older name \"advanced\": true)",
-        Manifest, DiagnosticSeverity.Error,
-        "kiln.hooks checks the calling mod's manifest and throws InvalidOperationException ('mod ... is not " +
-        "advanced') when it does not declare \"advanced\": true.");
-
     public static readonly DiagnosticDescriptor MissingService = Rule("KILN108",
         "Kiln service not listed in KilnServices",
         "'{0}' comes from Kiln.{1}, but <KilnServices> does not list {1}; add it to KilnServices in the project file",

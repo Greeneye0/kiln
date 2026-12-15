@@ -16,7 +16,7 @@
   <ItemGroup>
     <!-- a button or a key of a UI block asks the server to cast, as an ability's own key does -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
-    <!-- the advanced gate's tests drive the job-thread wrap dispatcher as the core does -->
+    <!-- the registration tests drive the job-thread wrap dispatcher as the core does -->
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- the change events of its writes, on a fake kiln.abilities table -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />

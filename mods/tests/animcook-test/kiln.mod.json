@@ -5,6 +5,5 @@
   "apiVersion": "0.1",
   "entryAssembly": "AnimcookTest.dll",
   "side": "server",
-  "clients": "mod",
-  "advanced": true
+  "clients": "mod"
 }

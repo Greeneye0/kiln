@@ -13,7 +13,6 @@
       KilnEntryType      full name of the Mod subclass (default: the only public one)
       KilnBoot           true | required: the mod has boot content (Mod.OnBoot; "boot" in kiln.mod.json); required: a failure of
                          it stops the start (default: none)
-      KilnAdvanced       true: opt into the advanced tier (hooks, symbols)
       KilnSteamMessages  true: the mod opens its own Steam peer message leases ("steamMessages", since 0.2.0-dev.30.3)
       KilnFeatures       ;-list of required Kiln features (Game.HasFeature), e.g. tick;log.mirror
       KilnExports        ;-list of assembly file names other mods compile against (e.g. MyMod.Api.dll)
@@ -66,7 +65,6 @@
     <KilnSide Condition="'$(KilnSide)' == '' and $(_KilnServiceKeys.Contains(';blocks;'))">both</KilnSide>
     <_KilnClientsFallback Condition="$(_KilnServiceKeys.Contains(';blocks;'))">kiln</_KilnClientsFallback>
     <KilnSide Condition="'$(KilnSide)' == ''">server</KilnSide>
-    <KilnAdvanced Condition="'$(KilnAdvanced)' == ''">false</KilnAdvanced>
     <KilnManifestSource Condition="'$(KilnManifestSource)' == ''">$(MSBuildProjectDirectory)/kiln.mod.json</KilnManifestSource>
     <!-- anchored at the project folder: a relative OutDir resolved here would follow the shell's folder (32.17) -->
     <KilnPackageOutputPath Condition="'$(KilnPackageOutputPath)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)', '..'))</KilnPackageOutputPath>
@@ -183,7 +181,7 @@
                   Id="$(KilnModId)" Name="$(KilnModName)" Version="$(Version)" ApiVersion="$(KilnApiVersion)" Side="$(KilnSide)" Clients="$(KilnClients)" ClientsFallback="$(_KilnClientsFallback)" AssemblyPath="$(TargetPath)" BlocksDirectory="$(MSBuildProjectDirectory)/blocks"
                   Authors="$(_KilnAuthors)" Description="$(Description)" License="$(PackageLicenseExpression)" Url="$(PackageProjectUrl)"
                   Icon="$(KilnIcon)" ProjectDirectory="$(MSBuildProjectDirectory)"
-                  EntryAssembly="$(TargetFileName)" EntryType="$(KilnEntryType)" Boot="$(KilnBoot)" Advanced="$(KilnAdvanced)" SteamMessages="$(KilnSteamMessages)"
+                  EntryAssembly="$(TargetFileName)" EntryType="$(KilnEntryType)" Boot="$(KilnBoot)" SteamMessages="$(KilnSteamMessages)"
                   Features="$(KilnFeatures)" Exports="$(KilnExports)" Dependencies="@(KilnDependency)"
                   LoadBefore="@(KilnLoadBefore)" LoadAfter="@(KilnLoadAfter)" Incompatible="@(KilnIncompatible)"
                   TestsAutoRun="$(KilnTestsAutoRun)" TestTimeoutSeconds="$(KilnTestTimeoutSeconds)"

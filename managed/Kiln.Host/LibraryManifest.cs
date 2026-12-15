@@ -174,7 +174,7 @@ internal sealed partial class LibraryManifest
         && !id.StartsWith("kiln.", StringComparison.Ordinal) && !id.StartsWith("native.", StringComparison.Ordinal);
 
     internal static LibraryManifest? Parse(JsonElement root, string id, string api, int? gate,
-        ManifestSide side, bool advanced, List<ManifestDependency> dependencies)
+        ManifestSide side, List<ManifestDependency> dependencies)
     {
         if (!root.TryGetProperty("libraries", out var section)) return null;
         if (root.EnumerateObject().Count(p => p.NameEquals("libraries")) != 1) throw Bad("duplicate libraries selector");
@@ -246,7 +246,7 @@ internal sealed partial class LibraryManifest
                 throw Bad($"{key} must have at most {MaxMembers} entries");
             foreach (var entry in array.EnumerateArray())
             {
-                var member = Member(entry, id, provides, side, advanced, dependencies);
+                var member = Member(entry, id, provides, side, dependencies);
                 if (!into.TryAdd(member.Id, member)) throw Bad($"duplicate member '{member.Id}' across kinds");
             }
         }
@@ -285,7 +285,7 @@ internal sealed partial class LibraryManifest
         var members = new List<LibraryMember>();
         foreach (var item in list.EnumerateArray())
         {
-            var m = Member(item, owner, false, ManifestSide.Client, false, client);
+            var m = Member(item, owner, false, ManifestSide.Client, client);
             if (m.Effect != "query" || members.Exists(existing => existing.Id == m.Id))
                 throw Bad($"{protocol} requires distinct query members");
             members.Add(m);
@@ -377,7 +377,7 @@ internal sealed partial class LibraryManifest
         return options.Contains(s) ? s : throw Bad($"unsupported {key} '{s}'");
     }
 
-    private static LibraryMember Member(JsonElement entry, string owner, bool provides, ManifestSide side, bool advanced,
+    private static LibraryMember Member(JsonElement entry, string owner, bool provides, ManifestSide side,
         List<ManifestDependency> dependencies)
     {
         var name = Text(entry, provides ? "name" : "id");
@@ -441,7 +441,6 @@ internal sealed partial class LibraryManifest
                 extra = ["order", "phase"];
                 break;
             case "function":
-                if (!advanced) throw Bad($"{id} requires the Native tier for direct function access");
                 OneOf(entry, "stage", "observe");
                 List(entry, "sides", static s => s is "client" or "server");
                 List(entry, "capabilities", Identifier.IsMatch);

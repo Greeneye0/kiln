@@ -155,7 +155,7 @@ public sealed class LibraryManifestTests
         var input = JsonNode.Parse(Fixture("shop"))!;
         input["dependencies"] = new JsonObject { ["loyalty"] = "*" };
         Assert.Contains("direct", Assert.Throws<InvalidDataException>(() => Manifest.Parse(input.ToJsonString())).Message);
-        Assert.Throws<InvalidDataException>(() => Manifest.Parse(Fixture("voyager").Replace("\"native\":true", "\"native\":false")));
+        Assert.False(Manifest.Parse(Fixture("voyager")).Advanced);
         Assert.Throws<InvalidDataException>(() => Manifest.Parse(Fixture("market").Replace("\"market\"", "\"kiln.forged\"")));
         Assert.Empty(Manifest.Parse(Fixture("travel")).Warnings);
         Assert.Empty(Manifest.Parse(Fixture("legacy")).Warnings);

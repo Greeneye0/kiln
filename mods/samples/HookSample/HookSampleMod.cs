@@ -6,7 +6,7 @@ namespace HookSample;
 /// <summary>
 /// Shows Kiln's Forge-lowest-tier (kiln.hooks): an inline detour on a frequently-called, harmless game function
 /// (the entity <c>GetComponent</c>) that counts calls and forwards to the original; a mid hook that reads a register;
-/// a reversible byte patch; and a mod-shipped symbol fragment. Requires <c>"advanced": true</c> in kiln.mod.json.
+/// a reversible byte patch; and a mod-shipped symbol fragment.
 /// </summary>
 public sealed class HookSampleMod : Mod
 {

@@ -79,7 +79,7 @@ public sealed unsafe class HookModule
     {
         ArgumentNullException.ThrowIfNull(pattern);
         if (IsGame) return Symbols.FindAll(pattern, max);
-        HooksGate.RequireAdvanced("HookModule.Find");
+        HooksGate.RequireMod("HookModule.Find");
         var t = HooksNative.RequireModules("HookModule.Find");
         if (max < 1) max = 1;
         var buf = new nuint[max];
@@ -140,7 +140,7 @@ public static unsafe partial class Hooks
     private static HookModule? Open(string api, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var mod = HooksGate.RequireAdvanced(api);
+        var mod = HooksGate.RequireMod(api);
         var t = HooksNative.RequireModules(api);
         HooksNative.ModuleRaw raw = default;
         raw.Size = (uint)sizeof(HooksNative.ModuleRaw);

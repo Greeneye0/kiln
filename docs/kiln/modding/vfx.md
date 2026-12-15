@@ -83,7 +83,7 @@ the field. The game's own VFX take their own parameters the same way ([blocks.md
 
 ### Your own particle code
 Advanced: `"shader": {"file": "shaders/build/swirl.spv", "constants": [...]}` runs your own HLSL hooks on spawn, every tick and before drawing,
-linked into Kiln's sprite at start with loop counters and restricted memory access; these checks do not replace full SPIR-V validation ([shaders.md](shaders.md)). Needs `"advanced": true`; if the
+linked into Kiln's sprite at start with loop counters and restricted memory access; these checks do not replace full SPIR-V validation ([shaders.md](shaders.md)). If the
 module can't be used, Kiln's sprite draws the particle and kiln.log says why.
 
 ## Textures

@@ -6,6 +6,5 @@
   "entryAssembly": "WeaponMovesTest.dll",
   "side": "both",
   "clients": "mod",
-  "advanced": true,
   "description": "PASS/FAIL lines: a weapon's moves (Kiln.Blocks), on a dedicated server with a spawned player character and a dummy. The clones and their GUIDs, the item slots, the retimed events, the chain links as data and as played, the blow's step against hitAt, a vanilla weapon unchanged, ids and slots across a restart. Also the guided client checks of the moves."
 }

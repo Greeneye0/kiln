@@ -6,6 +6,5 @@
   "entryAssembly": "ProtectTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab only: /pt commands, typed by lab bots (tools/labbot), drive Kiln.PlayerHostility (two players' groups and pair, a swing at the other, god mode, the census of the wrapped natives' callers) and Kiln.Gameplay's protection (item moves, sort, area deposit, Flame Altar actions written as a client's PlayerInput, object protections, kind-limited zones). Prints 'protect-test: PASS|FAIL|INFO ...' lines to kiln.log."
 }

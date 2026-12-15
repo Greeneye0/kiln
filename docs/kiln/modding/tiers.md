@@ -20,12 +20,11 @@ what they promise across a game update.
 The hints are info level only ([analyzers.md](analyzers.md#kiln124)): they name the stable replacement where one exists
 and never refuse a mod. Nothing old is removed: there is no removal date for the Advanced or Native tier.
 
-**A naming note.** The manifest's `"advanced": true` (and `<KilnAdvanced>`, KILN107) is older than these tiers: it opts a mod
-into hooks, symbols and raw memory, which is the **Native** tier here. Since 0.2.0-dev.32 the manifest also takes
-`"native": true`, the same setting under the tier's name: give either (both: the same value, or Kiln.Host refuses the
-manifest). `"advanced"` keeps working with no removal date. A Kiln before 0.2.0-dev.32 does not know `"native"` (it warns
-about an unknown key and does not opt the mod in), so a mod for older Kilns keeps `"advanced": true`; `<KilnAdvanced>` still
-writes `"advanced"`. The Advanced tier needs no opt-in.
+**Mod manifests.** All three tiers are available without a manifest opt-in. A tier describes how likely
+a game update is to break the code. The loader still reads the legacy `advanced` and `native` booleans
+into `ModInfo.Advanced`, preferring `native` when both occur. Neither value changes access.
+The current SDK ignores `KilnAdvanced`. If you also support older hosts that require a declaration,
+keep `"advanced": true` in the authored manifest for those hosts. Check capabilities at runtime.
 
 ## Every public surface
 
@@ -47,7 +46,7 @@ writes `"advanced"`. The Advanced tier needs no opt-in.
 | `boot.GameData` keys (`BootContext.GameData`) | Advanced | [boot-gamedata.md](boot-gamedata.md) |
 | `GameFields`, `GameIds` (Kiln.GameIds, `kiln catalog build`) | Advanced | generated from the player's own game; [typed-fields.md](typed-fields.md) |
 | `GameTypes`, `Reflected`, `GameEvents` and `GameSystems` by the game's names (kiln.types) | Advanced | [services/types.md](../services/types.md) |
-| Hooks by address or by symbol (`Hooks.Detour`, `Hooks.Mid`), `Symbols`, `Constants`, a mod's own `sigdb/` and typed hooks (Kiln.Sigs) | Native | needs `"advanced": true`; KILN125 names the registry field that covers a hooked function where one does |
+| Hooks by address or by symbol (`Hooks.Detour`, `Hooks.Mid`), `Symbols`, `Constants`, a mod's own `sigdb/` and typed hooks (Kiln.Sigs) | Native | KILN125 names the registry field that covers a hooked function where one does |
 | Raw memory: `Memory.Read/Write/Patch`, `Marshal` and pointers into the game's memory | Native | KILN125 |
 | Native plugins (`native.json`, the C tables of `native/core/abi`) | Native | the C tables are Kiln-named and additive, but a native plugin runs in the game's process with no check |
 | Other engines' mods (ShroudForge, EML, EMF DLLs, dllmod) | Native | Kiln describes their effects in registry terms where it can (registries README "Who else wrote a field") |

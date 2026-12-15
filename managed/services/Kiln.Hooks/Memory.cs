@@ -2,7 +2,7 @@
 namespace Kiln;
 
 /// <summary>Reads and writes the game process's memory, and applies byte patches (access transformers) that are
-/// restored automatically when the mod unloads. Advanced mods only.</summary>
+/// restored automatically when the mod unloads.</summary>
 /// <remarks>Since 0.2.0-dev.32 these answer through the Gate's raw tier (the Native tier): a write and a patch are the
 /// mod's raw entries (its owner, the bytes before and after, the memory's class, Conflicts), a read is a raw view (counted
 /// against the mod's frame-read budget). Prefer a registry field (<c>Kiln.Gate</c>, <c>GateRaw</c> for raw places): the
@@ -17,11 +17,10 @@ public static unsafe class Memory
             : throw new InvalidOperationException($"Memory.Read<{typeof(T).Name}> at 0x{address:X} faulted");
 
     /// <summary>Reads <typeparamref name="T"/> from <paramref name="address"/> like <see cref="Read{T}"/> but returns
-    /// false instead of throwing when the memory is unreadable. Still throws when the calling mod is not
-    /// advanced.</summary>
+    /// false instead of throwing when the memory is unreadable. Still throws when there is no calling mod.</summary>
     public static bool TryRead<T>(nuint address, out T value) where T : unmanaged
     {
-        var mod = HooksGate.RequireAdvanced("Memory.Read");
+        var mod = HooksGate.RequireMod("Memory.Read");
         var t = HooksNative.Require("Memory.Read");
         T v = default;
         var rc = ReadAs(mod, t, address, &v, (nuint)sizeof(T));
@@ -32,7 +31,7 @@ public static unsafe class Memory
     /// <summary>Copies <paramref name="count"/> bytes from <paramref name="address"/>.</summary>
     public static byte[] ReadBytes(nuint address, int count)
     {
-        var mod = HooksGate.RequireAdvanced("Memory.ReadBytes");
+        var mod = HooksGate.RequireMod("Memory.ReadBytes");
         var t = HooksNative.Require("Memory.ReadBytes");
         var buf = new byte[count];
         fixed (byte* p = buf)
@@ -48,7 +47,7 @@ public static unsafe class Memory
     /// <see cref="Patch"/> for code.</summary>
     public static void Write<T>(nuint address, T value) where T : unmanaged
     {
-        var mod = HooksGate.RequireAdvanced("Memory.Write");
+        var mod = HooksGate.RequireMod("Memory.Write");
         var t = HooksNative.Require("Memory.Write");
         var o = HooksNative.Owned;
         var rc = o != null ? o->WriteOwned(mod.Owner, address, &value, (nuint)sizeof(T)) : t->Write(address, &value, (nuint)sizeof(T));
@@ -62,7 +61,7 @@ public static unsafe class Memory
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length == 0) throw new ArgumentException("no bytes", nameof(bytes));
-        var mod = HooksGate.RequireAdvanced("Memory.Patch");
+        var mod = HooksGate.RequireMod("Memory.Patch");
         var t = HooksNative.Require("Memory.Patch");
         ulong native = 0;
         int rc;

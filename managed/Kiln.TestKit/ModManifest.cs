@@ -41,7 +41,7 @@ public sealed class ModManifest
     /// <summary>Server (default), client or both. The harness is a dedicated server: a client mod is skipped.</summary>
     public ModSide Side { get; set; } = ModSide.Server;
 
-    /// <summary>The <c>advanced</c> tier flag.</summary>
+    /// <summary>Include the legacy manifest key when simulating an older package.</summary>
     public bool Advanced { get; set; }
 
     /// <summary>The <c>steamMessages</c> opt-in: the mod opens its own Steam peer message leases (Kiln.Network's

@@ -5,7 +5,7 @@ namespace Kiln;
 [AttributeUsage(AttributeTargets.All)]
 public sealed class TickThreadOnlyAttribute : Attribute;
 
-/// <summary>An advanced API: the mod's manifest needs <c>advanced: true</c> (analyzer rule).</summary>
+/// <summary>Marks a low-level API whose behavior may change with game builds. Informational only.</summary>
 [AttributeUsage(AttributeTargets.All)]
 public sealed class AdvancedApiAttribute : Attribute;
 

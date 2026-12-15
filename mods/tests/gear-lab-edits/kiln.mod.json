@@ -6,6 +6,5 @@
   "entryAssembly": "GearLabEdits.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "description": "Lab servers only (lane attr-gear review). With kiln/data/gear-lab-edits/enable: gear blocks (a sword with a health bonus, wands with overcharge and multishot) and items registry edits on the game's own sword and wand (an added health bonus, overcharge, attack speed), which gear-lab-test checks in a fight and after this mod unloads. Inert without the control file."
 }

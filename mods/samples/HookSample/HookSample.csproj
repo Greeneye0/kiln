@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Sample advanced Kiln mod: detour a frequently-called game function, a mid hook reading a register, a reversible
+  <!-- Sample Kiln mod: detour a frequently-called game function, a mid hook reading a register, a reversible
        byte patch, and a mod-shipped symbol fragment. Output folder = a deployable mod folder. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

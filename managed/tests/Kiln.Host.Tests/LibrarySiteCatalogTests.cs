@@ -25,10 +25,10 @@ public sealed class LibrarySiteCatalogTests
             [.. claim.Taps.Select(t => new Endpoint(t, "sig/" + t, new(102, 3), "physical.tap"))]);
     }
 
-    internal static Request Alias(string owner, long generation = 1, bool tap = false, bool advanced = true)
+    internal static Request Alias(string owner, long generation = 1, bool tap = false)
     {
         var id = $"{owner}:api.depart";
-        return new(owner, "1.2.3", generation, "sha-" + owner, advanced,
+        return new(owner, "1.2.3", generation, "sha-" + owner,
             new(id, owner + "/private", "sig/" + owner + "/private", "Departure", "destination"),
             tap ? [owner + "/tap"] : []);
     }
@@ -132,7 +132,7 @@ public sealed class LibrarySiteCatalogTests
             Assert.Single(catalog.Reserve([t]).Refused);
         }
         resolver.Override = null;
-        Assert.Single(catalog.Reserve([Alias("low", advanced: false)]).Refused);
+        Assert.Single(catalog.Reserve([Alias("low", generation: 0)]).Refused);
         Assert.Equal(0, catalog.Used);
         var first = catalog.Reserve([a]);
         var admitted = Assert.Single(first.Accepted.Values);

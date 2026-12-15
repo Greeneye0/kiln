@@ -313,7 +313,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 if (member is null) return new(status, why);
                 if (member.Grant is { } grant)
                 {
-                    if (!Setup || !Mod.Manifest.Advanced || handler is not Action<uint> receive ||
+                    if (!Setup || handler is not Action<uint> receive ||
                         runtime._observations is not { } host || grant.Closed)
                         return new(LibraryStatus.UnauthorizedOrigin);
                     return new(new Observation(this, member, grant, host.Driver, receive, requested.Priority, ++runtime._serial));

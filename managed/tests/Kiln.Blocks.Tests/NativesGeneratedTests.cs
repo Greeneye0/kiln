@@ -132,7 +132,7 @@ namespace Kiln.Blocks.Tests
 
         static byte Invoke(string name, Call call)
         {
-            var c = new NativeCall(call.C, Plain, raw: false, sync: true);
+            var c = new NativeCall(call.C, Plain, sync: true);
             return Thunk(name)(ref c);
         }
 

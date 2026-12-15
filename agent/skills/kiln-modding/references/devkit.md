@@ -43,7 +43,6 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN104 | mod object in process-wide state | undo it in `OnUnload` |
 | KILN105 | blocking call on the game thread; dev.29.18+ also in `[Command]` methods, `Commands.Register`/`Executes` and `Chat.Received` handlers, and misuse of Kiln tasks (`Wait()`, an unawaited `ToTick()`, reads after `ConfigureAwait(false)`) | `await`; a Kiln task |
 | KILN106 | thread, timer, watcher, socket, subscription never released | dispose in `OnUnload` |
-| KILN107 (error) | Native-tier API without `KilnAdvanced` | opt in, or use a Stable-tier service |
 | KILN108 | service used but not in `KilnServices` | add it |
 | KILN109 (dev.29+) | client-world `EcsPrograms.TryBind` off the game's main thread | `OnLoad` or `Client.Post` |
 | KILN110 (error) | bad or duplicate block name | rename it |

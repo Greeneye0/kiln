@@ -14,7 +14,6 @@ internal static partial class KilnApis
     private static class Sets
     {
         public static readonly HashSet<string> Tick = new(TickThread, StringComparer.Ordinal);
-        public static readonly HashSet<string> Advanced = new(KilnApis.Advanced, StringComparer.Ordinal);
         public static readonly HashSet<string> Services = new(KilnApis.Services, StringComparer.OrdinalIgnoreCase);
         public static readonly HashSet<string> Completed = new(CompletedTasks, StringComparer.Ordinal);
         public static readonly HashSet<string> BootWorks = new(KilnApis.BootWorks, StringComparer.Ordinal);
@@ -66,7 +65,6 @@ internal static partial class KilnApis
 
     /// <summary>Attribute names honoured in addition to the tables (a future Kiln.Api may mark members itself).</summary>
     internal const string TickThreadOnlyAttribute = "TickThreadOnlyAttribute";
-    internal const string AdvancedApiAttribute = "AdvancedApiAttribute";
 
     /// <summary>Kiln's own assemblies: they release a mod's registrations when it unloads.</summary>
     internal static bool IsKilnAssembly(IAssemblySymbol? a)
@@ -95,11 +93,10 @@ internal static partial class KilnApis
         return false;
     }
 
-    /// <summary>Per-compilation cache of "does this member require the tick thread / the advanced tier".</summary>
+    /// <summary>Per-compilation cache of "does this member require the tick thread".</summary>
     internal sealed class Cache
     {
         private readonly ConcurrentDictionary<ISymbol, bool> _tick = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<ISymbol, bool> _advanced = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, bool> _completed = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, bool> _bootWorks = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, bool> _bootRefused = new(SymbolEqualityComparer.Default);
@@ -107,9 +104,6 @@ internal static partial class KilnApis
 
         public bool RequiresTickThread(ISymbol member) =>
             _tick.GetOrAdd(member, m => Lookup(m, Sets.Tick, TickThreadOnlyAttribute));
-
-        public bool RequiresAdvanced(ISymbol member) =>
-            _advanced.GetOrAdd(member, m => Lookup(m, Sets.Advanced, AdvancedApiAttribute));
 
         /// <summary>A Kiln API with a boot path of its own (the generated BootWorks table): it works in Mod.OnBoot.</summary>
         public bool WorksInBoot(ISymbol member) =>

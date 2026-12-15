@@ -64,7 +64,7 @@ public sealed partial class KilnLibraryKeys
                     page.AppendLine("Observe the final fact once. A notice cannot change a completed result.");
                     break;
                 case "function":
-                    page.AppendLine("Direct observation requires Native access and a supported site. The copied argument confers no right to call the original.");
+                    page.AppendLine("Direct observation requires a declared subscription and a supported site. The copied argument confers no right to call the original.");
                     break;
                 default:
                     page.AppendLine(m.Effect == "mutation"

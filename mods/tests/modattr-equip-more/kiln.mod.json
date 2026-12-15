@@ -6,7 +6,6 @@
   "entryAssembly": "ModAttrEquipMore.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "dependencies": { "modattr-equip-edits": "*" },
   "description": "Lab servers only (lane modattr-equip). With kiln/data/modattr-equip-more/enable: adds Focus +2 to the game's T1 sword, over modattr-equip-edits' +3 (two mods' adds stack). Inert without the control file."
 }

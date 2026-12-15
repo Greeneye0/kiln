@@ -5,6 +5,5 @@
   "apiVersion": "0.2",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab servers only (review of lane modattr-equip): a data pack that names modattr-equip-edits' attributes by key (configs.<mod>:<name>, resolved at load, before that mod defines them) on the game's T1 bow, flint arrows, staff and fire bolt spell; modattr-equip-test's ammo part checks that the arrows and the spell count only while the weapon in hand takes them. Only meaningful with modattr-equip-edits; harmless without it (a bonus of an attribute nobody defines grants nothing)."
 }

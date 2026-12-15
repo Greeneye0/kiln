@@ -116,8 +116,7 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// <summary>Kiln features the mod requires (<see cref="Game.HasFeature"/>).</summary>
     public IReadOnlyList<string> Features { get; init; } = [];
 
-    /// <summary>The mod opted into the advanced tier (raw hooks, symbols, coremod-style patches). Kiln may refuse or
-    /// sandbox advanced mods by configuration; services gate their unstable entry points on it.</summary>
+    /// <summary>Legacy manifest metadata. API access is independent of this value.</summary>
     public bool Advanced { get; init; }
 
     /// <summary>The mod talks to Steam users directly: its kiln.mod.json says <c>"steamMessages": true</c>, so it may open

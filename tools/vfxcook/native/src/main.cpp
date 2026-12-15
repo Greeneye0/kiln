@@ -116,7 +116,6 @@ bool read_mod(const std::string& dir, const std::string& pending, ModInput* m, s
     m->dir = u8(d);
     m->side = j.value("side", "server");
     m->clients = j.value("clients", m->side == "server" ? "none" : "mod");
-    m->advanced = j.contains("advanced") && j["advanced"].is_boolean() && j["advanced"].get<bool>();
     auto add_folder = [&](const fs::path& folder, const std::string& prefix) {
         std::vector<fs::path> files;
         std::error_code ec;

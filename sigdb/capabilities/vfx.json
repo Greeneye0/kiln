@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:911"
+          "at": "native/services/vfx/boot.cpp:910"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:911",
-        "native/services/vfx/boot.cpp:1748"
+        "native/services/vfx/boot.cpp:910",
+        "native/services/vfx/boot.cpp:1746"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -106,8 +106,8 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:910",
-        "native/services/vfx/boot.cpp:1747",
+        "native/services/vfx/boot.cpp:909",
+        "native/services/vfx/boot.cpp:1745",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
@@ -213,7 +213,7 @@
         "ParticleBlock.Model"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:345-363",
+        "native/services/vfx/cook/pack.cpp:344-362",
         "native/services/vfx/model_particle.cpp:88",
         "native/services/vfx/model_particle.cpp:161-170",
         "native/services/vfx/tests/test_model_particle.cpp:1",

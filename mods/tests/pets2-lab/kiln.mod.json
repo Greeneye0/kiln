@@ -6,6 +6,5 @@
   "entryAssembly": "Pets2Lab.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab only (dev.32 PETS-2): a lab bot (tools/labbot) owns this mod's pets on a dedicated lab server, and a lab peer stands in for the bot's Kiln game on kiln:pets. Pets: a hound (a game wolf), a hound left lying when downed (PetDownedOutcome.Body), a wild dog adopted after the game's own taming (Pets.Adopt), and a creature block with its own brain (PetMovementMode.Brain). Admin commands the lab script runs as the bot (p2 grant, lethal, tame, hit, state); evidence in kiln/data/pets2-lab/p2.jsonl."
 }

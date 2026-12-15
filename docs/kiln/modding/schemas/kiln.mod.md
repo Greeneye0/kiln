@@ -13,7 +13,7 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `$schema` | string |  |  |
-| `advanced` | boolean |  | Opt into the Native tier (raw hooks, symbols, raw memory, coremod-style patches; docs/kiln/modding/tiers.md); exposed as ModInfo.Advanced. "native" is its newer name (since 0.2.0-dev.32): give one of them, or both the same. Default `false`. |
+| `advanced` | boolean |  | Legacy ModInfo.Advanced metadata. Omit in new manifests. Has no effect on API access. |
 | `apiVersion` | string | yes | Kiln mod API the mod needs. A bare version ("0.2") means that version or any later one with the same major (the API is additive within a major, 0.x included); anything else is a range checked against Kiln.Mods.ApiVersion. |
 | `author` | string |  | Shorthand for a single author. |
 | `authors` | string or array of string |  |  |
@@ -33,11 +33,12 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 | `incompatible` | array of [id](#id) or object |  | This mod does not load when one of these is present (in the given range). |
 | `joinEffects` | object \| null |  | (since 0.2.0-dev.32.27) Declares that the mod changes characters or the world when players join, so the launcher's server Mods page and the asks before a mod is added to a server (or switched on) say so, in the mod's own words, instead of leaving the owner to find out at the next join. Without it Kiln knows only a short built-in list (kiln-kindred-flame). Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103). Docs: docs/kiln/modding/manifest.md, "joinEffects". Kiln warns (not refused). |
 | `kilnBuild` |  |  | Written by Kiln.Sdk when it builds the mod: {"version", "created"}, the Kiln build of the Kiln.Api it compiled against. Kiln and the launcher compare it with the game's runtime and name a mod built against a newer Kiln (update Kiln on the Runtime page). Leave it out of a hand-written manifest: the build adds it. Never a reason to refuse a mod: a stamp Kiln can't read is ignored with a warning (KL103). |
+| `libraries` | object |  | Experimental, offline C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files. |
 | `license` | string |  | SPDX expression, e.g. MIT. |
 | `loadAfter` | array of [id](#id) |  | Load after these mods when they are present (no requirement). |
 | `loadBefore` | array of [id](#id) |  | Load before these mods when they are present (no requirement). |
 | `name` | string |  | Display name (default: the id). |
-| `native` | boolean |  | Opt into the Native tier (raw hooks, symbols, raw memory, coremod-style patches; docs/kiln/modding/tiers.md): the newer name of "advanced" (since 0.2.0-dev.32; a Kiln before it warns about an unknown key and does not opt the mod in), exposed as ModInfo.Advanced. Give one of them, or both the same. Default `false`. |
+| `native` | boolean |  | Legacy ModInfo.Advanced metadata. Omit in new manifests. Has no effect on API access. |
 | `side` | `"server"` \| `"client"` \| `"both"` |  | Where the mod loads; mods for the other side are skipped. Default `"server"`. |
 | `steamMessages` | boolean |  | The mod talks to Steam users directly: it opens its own Steam peer message leases (Kiln.Network's SteamMessages, since 0.2.0-dev.30.3); exposed as ModInfo.SteamMessages. SteamMessages.Open refuses a mod without it. Default `false`. |
 | `systems` | object |  | What the mod does to the game's own ECS programs (Kiln.Systems, docs/kiln/services/systems.md). |
@@ -59,6 +60,93 @@ Type: string
 Pattern `^[a-z0-9][a-z0-9._-]{0,63}$`.
 
 Type: string
+
+## libraryAtom
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `max` | [libraryDecimal](#librarydecimal) |  |  |
+| `maxBytes` | integer |  | min 1 max 65536 |
+| `min` | [libraryDecimal](#librarydecimal) |  |  |
+| `name` | [libraryIdentifier](#libraryidentifier) |  |  |
+| `nullable` | `true` |  |  |
+| `optional` | `true` |  |  |
+| `type` | `"bool"` \| `"i8"` \| `"i16"` \| `"i32"` \| `"i64"` \| `"u8"` \| `"u16"` \| `"u32"` \| `"u64"` \| `"f32"` \| `"f64"` \| `"contentId"` \| `"playerKey"` \| `"enum"` \| `"bytes"` \| `"text"` | yes |  |
+| `values` | object |  |  |
+
+## libraryDecimal
+
+Pattern `^(0\|-?[1-9][0-9]{0,19})$`.
+
+Type: string
+
+## libraryIdentifier
+
+Pattern `^[a-z][a-zA-Z0-9]{0,63}$`.
+
+Type: string
+
+## libraryMember
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `effect` | `"query"` \| `"mutation"` | yes |  |
+| `input` | [libraryShape](#libraryshape) | yes |  |
+| `kind` | `"call"` \| `"modifier"` \| `"decision"` \| `"notice"` \| `"function"` | yes |  |
+| `role` | `"authority"` \| `"client"` | yes |  |
+| `scope` | `"world"` | yes |  |
+| `thread` | `"serverTick"` \| `"clientTick"` | yes |  |
+| `units` | [libraryIdentifier](#libraryidentifier) | yes |  |
+
+## libraryNumber
+
+One server-side declared integer input. The provider owns the declaration unless a direct required data pack supplies it at startup.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `applies` | `"now"` \| `"worldLoad"` \| `"restart"` | yes |  |
+| `dataPack` | [id](#id) |  | An independently packed JSON-only dependency that owns both the registry and its entry. Verified at startup. |
+| `default` | [libraryDecimal](#librarydecimal) | yes |  |
+| `edit` | object |  |  |
+| `entry` | string | yes | Pattern `^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$`. |
+| `field` | [libraryIdentifier](#libraryidentifier) | yes |  |
+| `max` | [libraryDecimal](#librarydecimal) | yes |  |
+| `min` | [libraryDecimal](#librarydecimal) | yes |  |
+| `ops` | `"number"` \| `"set"` | yes |  |
+| `registry` | string | yes | Pattern `^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]{0,63}$`. |
+| `type` | `"int"` | yes |  |
+| `version` | string | yes | Pattern `^(0\|[1-9][0-9]{0,8})(\.(0\|[1-9][0-9]{0,8})){2}$`. |
+
+## libraryPeer
+
+A mandatory client counterpart on an authority-owned protocol. Grants no local import.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | [id](#id) | yes |  |
+| `members` | array of [libraryUse](#libraryuse) | yes | min items 1 max items 8 |
+| `protocol` | [id](#libraryuse) | yes |  |
+| `range` | [range](#libraryuse) | yes |  |
+| `wire` | integer | yes | min 1 max 65535 |
+
+## libraryProvider
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | max length 128 Pattern `^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$`. |
+| `version` | `#/properties/version` | yes |  |
+
+## libraryShape
+
+Type: `"bool"` \| `"i8"` \| `"i16"` \| `"i32"` \| `"i64"` \| `"u8"` \| `"u16"` \| `"u32"` \| `"u64"` \| `"f32"` \| `"f64"` \| `"contentId"` \| `"playerKey"` or [libraryAtom](#libraryatom) or object
+
+## libraryUse
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes | max length 193 |
+| `major` | integer | yes | min 0 max 2147483647 |
+| `range` | [range](#range) | yes | min length 1 max length 256 |
 
 ## range
 

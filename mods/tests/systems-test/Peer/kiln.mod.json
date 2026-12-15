@@ -5,7 +5,6 @@
   "apiVersion": "0.2",
   "entryAssembly": "SystemsTestPeer.dll",
   "side": "server",
-  "advanced": true,
   "systems": { "replaces": ["fuel_setup"] },
   "description": "Holds the Replace of fuel_setup while systems-test asks for a second one. Lab only."
 }

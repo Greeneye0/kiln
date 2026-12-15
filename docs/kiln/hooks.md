@@ -1,28 +1,23 @@
 # kiln.hooks — detours, mid hooks, memory, patches (Forge's lowest tier)
 
-`kiln.hooks` is Kiln's Mixin / coremod / access-transformer layer: it lets an **advanced** mod hook and patch
+`kiln.hooks` is Kiln's Mixin / coremod / access-transformer layer: it lets a mod hook and patch
 arbitrary game code safely. It is an in-core service (`native/core/src/services/hooks*.cpp`, header
 `native/core/abi/services/kiln_hooks.h`), so it is always present when hooks are enabled (a verified build, or an unverified one Kiln is allowed to run: policy `ask`
 answered Yes or on a dedicated server, or policy `any`); nothing is added to `KilnApi`. Managed mods use it through `Kiln.Hooks` (`managed/services/Kiln.Hooks/`).
 
-## The gate
-Hooking and patching game code is powerful and build-specific, so only a mod whose `kiln.mod.json` has
-`"advanced": true` (or `"native": true`, its newer name since 0.2.0-dev.32: the Native tier of
-[modding/tiers.md](modding/tiers.md)) may use any of it. The flag is `ModInfo.Advanced`, which the loader fills from the manifest. A call
-from a non-advanced mod throws `InvalidOperationException`, and so does a call from a thread with no current mod (a
-background thread, a raw native job handler), even for an advanced mod: read what such a thread needs in `OnLoad`. A
-mod that has unloaded cannot install hooks. Every hook, patch and symbol load a mod installs is logged to `kiln.log`
-with the mod id.
+## Calling from a mod
+Call these [Native tier](modding/tiers.md) APIs from `OnLoad` or a Kiln callback with a current mod.
+An unattributed thread, including a raw job handler, gets `InvalidOperationException`. Read what that
+thread needs in `OnLoad`. An unloaded mod cannot install hooks. Kiln logs each hook, patch and symbol
+load with its mod ID. Check whether the target is available on the current game build.
 
-Behind the same gate: `Hooks.Detour`/`Mid`, `Hooks.Module`/`TryModule`/`FindInModule`, `Memory.*`, `Symbols.*`, `Constants.Get`, `OriginalCode.FindUnique`,
-`TryFindUnique` and `Read`, `Keep.Block` and `Keep.Span<T>` (Kiln.Hooks); `Abilities.Programs.Register` and
-`NativeCall.Bytes` (Kiln.Abilities); `Arsenals.JobHandler`, `Is.Job` and `Act.Job` (Kiln.Creatures). Kiln's own code
-calls internal paths behind them, so an ordinary mod that uses buffs or typed natives is never refused. An
-`[UnmanagedCallersOnly]` callback must catch the gate's exception itself.
+The same rule applies to `Hooks`, `Memory`, `Symbols`, `Constants`, `OriginalCode`, `Keep`,
+`Abilities.Programs.Register`, `Arsenals.JobHandler`, `Is.Job` and `Act.Job`. For `NativeCall.Bytes`,
+Kiln uses the mod that registered the handler. Catch exceptions inside any `[UnmanagedCallersOnly]` callback.
 
 ```json
 { "id": "mycoremod", "name": "...", "version": "1.0.0", "apiVersion": "0.2.37", "entryAssembly": "MyCoremod.dll",
-  "side": "server", "advanced": true }
+  "side": "server" }
 ```
 
 ## Detours (inline hooks with a callable original and a priority chain)

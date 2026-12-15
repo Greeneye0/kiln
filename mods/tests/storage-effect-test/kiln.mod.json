@@ -6,6 +6,5 @@
   "entryAssembly": "StorageEffectTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "PASS/FAIL lines (dev.32 registry-r3c): its own registry section makes the ordinary storage chest crafting stock with area deposits and takes the Tier 2 Magic chest out of the base's stock; it checks the templates the game was served, then, in a lab world with a base, places both chests in it and asks the game's own base stock lists which count. Removes what it placed."
 }

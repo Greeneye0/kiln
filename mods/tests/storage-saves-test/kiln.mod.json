@@ -6,7 +6,6 @@
   "entryAssembly": "StorageSavesTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "PASS/FAIL lines (dev.32 review of registry-r3c), four starts on one lab save with a base: A places a Magic chest and an ordinary chest, fills both and sets the Magic chest's own deposit switch; A2 (a plain restart, the control) checks all of it is kept; B (a section takes the five Magic chests out of crafting stock and makes the ordinary chest crafting stock) checks the world loaded, every chest kept its items, the stock lists follow, and the per-chest deposit switch of a chest made crafting stock; C (no section) checks it all again. Removes what it placed.",
   "writes": [
     "DynamicInventoryCraftingStock"

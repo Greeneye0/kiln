@@ -7,6 +7,5 @@
   "side": "both",
   "license": "MIT",
   "clients": "mod",
-  "advanced": true,
   "description": "PASS/FAIL lines, player-free: status and perk icons of a mod's own, tools of every kind, deliveries that pierce, props with their own collision, and sounds declared as blocks; C# and JSON alike, and the errors a mistake gets."
 }

@@ -6,7 +6,6 @@
   "entryAssembly": "ToolsTest.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "writes": ["PlayerInput"],
   "description": "Lab servers only: one building-tool family (Remove on primary, Add from a one-item pool on secondary, one 1.5 m brush) and the command `tt` a lab script runs as a lab bot player: `tt place x y z` (to the ground there), `tt altar x y z [kept]` (a Flame Altar and its base zone: a lab save may have none), `tt stroke remove|add dx dy dz` (the bot's cursor at its feet + d, then the brush's sequence with the brush as its used item, as a hand use starts it) and `tt status`. Logs 'tt: ...' lines: the tools capabilities, the bases, each stroke's start (the cursor read back) and kiln.tools' counters and action trace after it. A file kiln/data/tools-test/noblocks keeps the family out (a control run)."
 }

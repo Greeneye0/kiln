@@ -153,8 +153,7 @@ public sealed class HookHandle : IDisposable
 /// <summary>
 /// Forge's lowest tier for Kiln: install inline detours (with a callable original and a priority chain, like a Mixin
 /// @Inject head/tail with cancellation) and mid-function hooks (full register access) on arbitrary game code, read
-/// and patch memory, and look symbols up. Only mods whose <c>kiln.mod.json</c> says <c>"advanced": true</c> may use
-/// it. Handlers run on whatever thread the target runs on (often the tick thread; job threads too), so keep them
+/// and patch memory, and look symbols up. Handlers run on whatever thread the target runs on (often the tick thread; job threads too), so keep them
 /// short and thread-safe and do not call tick-thread-only APIs from them.
 /// </summary>
 public static unsafe partial class Hooks
@@ -212,7 +211,7 @@ public static unsafe partial class Hooks
     {
         ArgumentNullException.ThrowIfNull(handler);
         var t = HooksNative.Require("Hooks.Detour");
-        var mod = HooksGate.RequireAdvanced("Hooks.Detour");
+        var mod = HooksGate.RequireMod("Hooks.Detour");
         var where = label ?? Where(address);
         var h = Install("Hooks.Detour", where, mod, HookCookies.Detour, address,
             (cookie, inFlight, install) => new DetourReg(handler, mod, inFlight, cookie, install),
@@ -236,7 +235,7 @@ public static unsafe partial class Hooks
     {
         ArgumentNullException.ThrowIfNull(handler);
         var t = HooksNative.Require("Hooks.Mid");
-        var mod = HooksGate.RequireAdvanced("Hooks.Mid");
+        var mod = HooksGate.RequireMod("Hooks.Mid");
         var where = label ?? Where(address);
         var h = Install("Hooks.Mid", where, mod, HookCookies.Mid, address,
             (cookie, inFlight, install) => new MidReg(handler, mod, inFlight, cookie, install),

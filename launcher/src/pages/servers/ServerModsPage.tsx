@@ -393,7 +393,6 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
         d && [t("servers.mods.from"), d.source ? <span className="k-mono" title={d.source.hash}>{t("servers.mods.fromLibrary", { hash: shortHash(d.source.hash) })}</span> : t("servers.mods.byHand")],
         d && [t("servers.mods.folder"), <span className="k-mono" style={{ overflowWrap: "anywhere" }}>{modPath(d)}</span>],
         !d && row.folder && [t("servers.mods.folder"), <span className="k-mono">{row.folder}</span>],
-        m?.advanced && [t("servers.modpack.kind"), <span className="k-tone-warn">{t("servers.mods.advanced")}</span>],
         d?.steamMessages && [t("servers.mods.steam"), t("servers.mods.steamMessages")],
         self && [t("servers.mods.role"), <span className="k-tone-ember">{t("servers.mods.servesLive")}</span>],
       ]} />

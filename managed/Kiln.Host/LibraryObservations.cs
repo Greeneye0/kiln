@@ -25,7 +25,7 @@ internal sealed partial class LibraryRuntime
 {
     private static LibrarySiteCatalog.Request Request(Manifest manifest, LibraryFunctionMap map, long generation,
         LibraryFunctionMap.Entry entry) =>
-        new(manifest.Id, manifest.Version, generation, map.Digest, manifest.Advanced, entry, []);
+        new(manifest.Id, manifest.Version, generation, map.Digest, entry, []);
 
     internal bool CompatibleMappings(Participant prior, ModCandidate candidate)
     {

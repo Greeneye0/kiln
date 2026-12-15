@@ -194,7 +194,7 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   tick-thread API; thread-safe handlers; a throwing handler is logged (3 times) and skipped. On the dedicated server
   the lab saw these calls on the tick thread; a client host may run them on job threads.
 
-Since 0.2.0-dev.32.16, `NativeCall` resolves the `keen::ImpactVariable` stride and named fields once through `kiln.types`. A missing `size` or `offsetInBytes` refuses that argument's byte view (empty, so typed setters write nothing); a missing type field makes `VariableType` return 0. The two readers have separate checks, so losing a data offset does not disable the type read. A warning in `kiln.log` names a missing or invalid layout. No raw access is allowed by this change; the advanced gate still applies to `Bytes`.
+Since 0.2.0-dev.32.16, `NativeCall` resolves the `keen::ImpactVariable` stride and named fields once through `kiln.types`. A missing `size` or `offsetInBytes` refuses that argument's byte view (empty, so typed setters write nothing); a missing type field makes `VariableType` return 0. The two readers have separate checks, so losing a data offset does not disable the type read. A warning in `kiln.log` names a missing or invalid layout. The handler must belong to a mod to call `Bytes`.
 
 ## Hit cause attribution and owner resolution
 
@@ -1386,7 +1386,7 @@ content changes. Nothing per tick when nobody asks.
   (`NativeSyncHandler`: `byte (ref NativeCall call)`) runs inside the program's ECALL, in the same simulation step, on
   the thread that runs `impact_simulation` (the server world's thread on a dedicated server, also in the lab's
   forced-parallel window); its return value is what the ECALL pushes. It reads and writes the arguments through the
-  call (`GetU32/SetU32`, `GetFloat/SetFloat`, `VariableType`; `Bytes` for advanced mods); `CallOriginal()` throws
+  call (`GetU32/SetU32`, `GetFloat/SetFloat`, `VariableType`; `Bytes` for the registering mod); `CallOriginal()` throws
   (there is none). No tick-thread API in it, and it must not block: the whole server step waits for it. A sync native
   call over 0.2 ms is logged after it returns, for the first five such calls of the process (a handler's first call
   often is, while .NET compiles it); a handler still inside after a second is named by a watchdog thread while it is

@@ -355,12 +355,12 @@ public static unsafe class TypedHooks
         return Capabilities.Get(row).Reason == CapabilityReason.Unknown && Symbols.FragmentSigMatches(symbol);
     }
 
-    /// <summary>Installs a typed hook on <paramref name="sig"/>'s symbol. Advanced mods only; owner-scoped (removed
+    /// <summary>Installs a typed hook on <paramref name="sig"/>'s symbol. Owner-scoped (removed
     /// when the mod unloads); the handler runs on the thread that calls the function (worker threads too).</summary>
     /// <exception cref="ArgumentNullException">A null descriptor or handler.</exception>
     /// <exception cref="ArgumentException">kiln.hooks says the descriptor is malformed.</exception>
     /// <exception cref="KilnUnavailableException"><c>hooks.typed</c> is off (no core, or a core without typed links).</exception>
-    /// <exception cref="InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+    /// <exception cref="InvalidOperationException">The calling mod is missing or has unloaded.</exception>
     [AdvancedApi, AnyThread, RequiresCapability(HooksCaps.Typed)]
     public static HookResult Detour(SigDescriptor sig, SigHandler handler, int priority = 0)
     {
@@ -368,7 +368,7 @@ public static unsafe class TypedHooks
         ArgumentNullException.ThrowIfNull(handler);
         var api = sig.Symbol + ".Detour";
         var t = HooksNative.RequireTyped(api);
-        var mod = HooksGate.RequireAdvanced(api);
+        var mod = HooksGate.RequireMod(api);
         if (*(uint*)t < 288 || ((HooksNative.CheckedTable*)t)->InstallReady == null)
             return Refused(mod, sig.Symbol, "this core has no safe typed installation timing query");
         // no fallback to the unchecked detour_typed: a core without the checked member refuses
@@ -603,7 +603,7 @@ public static unsafe class TypedHooks
     /// <exception cref="KilnUnavailableException"><c>hooks.typed</c> is off, or the descriptor's row
     /// <c>sig/&lt;symbol&gt;</c> is (the function changed on this build, or its symbol does not resolve).</exception>
     /// <exception cref="InvalidOperationException">A <c>tick</c> descriptor off the tick thread (a worker, a hook
-    /// handler on one), a mod that is not advanced, or a descriptor without <c>invoke</c>.</exception>
+    /// handler on one), a missing mod context, or a descriptor without <c>invoke</c>.</exception>
     [AdvancedApi, AnyThread, RequiresCapability(HooksCaps.Typed)]
     public static void Invoke(SigDescriptor sig, ref SigFrame frame)
     {
@@ -611,7 +611,7 @@ public static unsafe class TypedHooks
         var api = sig.Symbol + ".Invoke";
         if (sig.Invoke == SigInvoke.None) throw new InvalidOperationException($"{api}: the descriptor offers no direct call (invoke: none)");
         var t = HooksNative.RequireTyped(api);
-        HooksGate.RequireAdvanced(api, "Calling game functions directly is powerful and build-specific");
+        HooksGate.RequireMod(api);
         if (sig.Invoke == SigInvoke.Tick) RequireTick(api);
         var row = HooksCaps.Sig(sig.Symbol);
         // never a call into a function whose code does not fit the descriptor (§9.4): its row is off then

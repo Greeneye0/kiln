@@ -141,7 +141,7 @@ A particle emitter. It needs a burst or a rate.
 | `rate` | number |  | Particles per second. At most 64 spawn per tick. min 0 |
 | `roll` | [value](#value) |  | Degrees at spawn: a number or [min, max]. |
 | `sampler` | `"wrap"` \| `"mirror"` \| `"clamp"` \| `"clampToZero"` |  | How the texture repeats. Default wrap. |
-| `shader` | string or object |  | Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). Needs "advanced": true in kiln.mod.json. If it can't be used, Kiln's own sprite draws the particle. |
+| `shader` | string or object |  | Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle. |
 | `shape` | `"point"` or object or object or object or object or object or object or object |  | Where particles start, in the effect's space (its scale and rotation apply). Sizes in metres. Default: the effect's position. |
 | `size` | [curve](#curve) |  | Metres over the particle's life. Default 0.25. Above 64 is clamped. |
 | `spawnRadius` | number |  | Metres: start inside a sphere this big. Default 0, at the effect's position. The same as shape {"sphere": r}: say one or the other. min 0 |

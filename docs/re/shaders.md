@@ -61,7 +61,6 @@ timeout, lists and state intact).
 | Capabilities `Shader`, `GroupNonUniform`, `GroupNonUniformArithmetic`, `SignedZeroInfNanPreserve`; extension `SPV_KHR_float_controls` only | What the game's own modules use, so what its device was created for |
 | ≤ 1 MiB | Compile time on the player's first play: the game's largest (1.76 MB) takes 9.9 s on an RTX 3080 Ti (`docs/re/vfx.md` §3.8) |
 | An `OpSourceExtension "kiln-vfx-hooks-N"` stamp on the hook module equal to this Kiln's `KILN_HOOKS_ABI` | Only for a clear "rebuild" message: the stamp authorises nothing |
-| The mod's manifest says `"advanced": true` | Decision #5 |
 | `kiln/config/vfx.json` `"shaders": false` / `"skipShaderMods"` | Off switches that keep the effect (Kiln's sprite draws it) |
 
 ## 2. Surface shaders: what selects a raster pipeline **[refl] [data] [spv]**

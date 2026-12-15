@@ -15,8 +15,8 @@ public sealed class GameFunctionsFakeTests
     {
         using (var kiln = new KilnHarness())
         {
-            var modA = kiln.Load<GfModA>(new ModManifest("gf-alpha") { Advanced = true });
-            var modB = kiln.Load<GfModB>(new ModManifest("gf-beta") { Advanced = true });
+            var modA = kiln.Load<GfModA>(new ModManifest("gf-alpha"));
+            var modB = kiln.Load<GfModB>(new ModManifest("gf-beta"));
             kiln.Step();
 
             kiln.GameFunctions
@@ -111,7 +111,7 @@ public sealed class GameFunctionsFakeTests
     public void UnresolvedAndUnavailableFunctionsRefuseHooksAndTaps(GameFunctionState state)
     {
         using var kiln = new KilnHarness();
-        var mod = kiln.Load<GfModA>(new ModManifest("gf-state") { Advanced = true });
+        var mod = kiln.Load<GfModA>(new ModManifest("gf-state"));
         kiln.Step();
         kiln.GameFunctions
             .Add("combat.offline", displayName: "Offline", state: state)
@@ -137,8 +137,8 @@ public sealed class GameFunctionsFakeTests
     public void CancelledCallRunsOnlyTheAftersItReachedAndIsResolvedReadsState()
     {
         using var kiln = new KilnHarness();
-        var modA = kiln.Load<GfModA>(new ModManifest("gf-reach-a") { Advanced = true });
-        var modB = kiln.Load<GfModB>(new ModManifest("gf-reach-b") { Advanced = true });
+        var modA = kiln.Load<GfModA>(new ModManifest("gf-reach-a"));
+        var modB = kiln.Load<GfModB>(new ModManifest("gf-reach-b"));
         kiln.Step();
         kiln.GameFunctions
             .Add("combat.reach", displayName: "Reach")
@@ -169,7 +169,7 @@ public sealed class GameFunctionsFakeTests
         try
         {
             using var kiln = new KilnHarness();
-            var mod = kiln.Load<GfModA>(new ModManifest("gf-mask") { Advanced = true });
+            var mod = kiln.Load<GfModA>(new ModManifest("gf-mask"));
             kiln.Step();
 
             // Bits: XMM0 (0), XMM15 (15), RAX (16), R15 (31), RFLAGS (32), TRAMPOLINE_RSP (33), RIP (34)

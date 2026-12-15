@@ -4,6 +4,22 @@
 
 Start with [the five-mod pricing example](../../../mods/samples/Community/README.md). Market publishes an API, Shop calls it, Loyalty and Guild modify a price, and Guild and Ledger observe the answer. The consumer builds from a JSON pin without a copy of the provider's DLL. A second provider can independently publish its own `api.quote`.
 
+## How the pieces fit
+
+Suppose your Shop mod needs a price. Market owns the pricing code and publishes a small description of how
+to ask for a quote. Shop declares which versions of Market it can work with. The SDK turns that description into
+a C# name, `Market.Api.Quote`. Kiln connects Shop to the installed copy of Market when both load.
+
+Market decides where other mods can participate. In the sample, Shop asks for a quote of 100 gold. Loyalty
+takes 10 off, then Guild takes another 5 off. Ledger hears the final quote of 85. Remove Loyalty and the next
+quote is 95. A quote alone never spends any gold.
+
+The same pattern lets one mod tell others about something the game did. In the observation example, Voyager
+describes a single game event and the host checks the mapping. A listener receives a copy of one integer.
+The example uses a simulated target. It does not establish that the event works in a live game.
+
+## Try the C# examples
+
 The examples use the experimental API. In the fixture projects alone, add
 `<NoWarn>$(NoWarn);KILNX036</NoWarn>` to a property group, as in
 [Shop.csproj](../../../mods/samples/Community/Shop/Shop.csproj).
@@ -12,6 +28,8 @@ Import `Kiln` and `Kiln.Contracts` for the mod snippets.
 ## Give a package a public name
 
 The loader takes the owner from the selected manifest. In [Market's manifest](../../../schema/fixtures/libraries/market.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
+
+Direct observers and providers use the same manifest rules as other C# mods. Omit the legacy `advanced` and `native` flags. The host still checks the contract, the game build and which mod owns the registration.
 
 Use small lower-camel segments. Dots separate areas. Avoid a leaf that is also a parent, such as `api.quote` and `api.quote.net`. The SDK rejects that pair. For package IDs, punctuation is encoded by character code so `my-mod`, `my.mod` and `my_mod` stay distinct. The generated page always uses the actual C# spelling.
 
@@ -156,7 +174,7 @@ report to the last provider. Check that provider's own report for the mismatch.
 | Modifier | `Define` then `Apply` | `Subscribe` | Each listener sees the subject, original value and current value. Pass, replace or refuse. The provider validates the final result. |
 | Decision | `Define` then `Decide` | `Subscribe` | The first decisive vote wins. The declared default applies when everyone passes. The declared fault policy handles a broken voter. Mandatory provider checks still run. |
 | Notice | `Define` then `Publish` | `Subscribe` | Each reached observer sees one immutable final fact. A failed listener cannot undo the result. |
-| Function | Private host fixture and approved mapping | `Observe` | Direct observation requires Native access. Equivalent declarations share one physical site. Their owners retire independently. |
+| Function | Private host fixture and approved mapping | `Observe` | The host verifies the site and the declared subscription. Equivalent declarations share one physical site. Their owners retire independently. |
 
 Package dependencies determine readiness. The Points order controls callbacks. Before and after constraints precede numeric priority. Remaining ties use ordinal owner ID and registration order. A cycle produces a diagnostic and the deterministic base order. The [Guild example](../../../mods/samples/Community/Guild/GuildMod.cs) requests priority 0 after Loyalty at priority 10. That yields 100 → 90 → 85. Reversing file discovery produces the same answer.
 
@@ -174,7 +192,7 @@ registration is removed. With deny on failure, a later allow voter cannot
 override the failure. After removal the allow vote can win, and the provider
 still checks whether the account is eligible.
 
-The advanced prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
+The game function prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
 
 ## Handle a failed reply
 
@@ -274,7 +292,7 @@ work for that role and leaves the other role's posts in order.
 
 The queue holds at most 64 entries per owner. A chain of posts can keep at most 96 distinct owners
 and 96 bindings. Breadth beyond either limit returns `DepthExceeded`. A public event, inbound peer query
-or advanced action callback has no local scheduling grant. A checked observation can post a copied
+or game action callback has no local scheduling grant. A checked observation can post a copied
 fact. It keeps its read-only restriction on the next tick.
 
 The [QuoteReminder example](../../../mods/samples/Community/QuoteReminder/QuoteReminderMod.cs)
@@ -357,8 +375,8 @@ In the launcher, open a mod and expand **Declared integrations**. Compare the re
 Create a `KilnHarness` with `CommunityLibraries = true`. Load each separate archive with `LoadLibraryPackage`. If you set `WaitForWorldRunning = true`, check that requests stay unavailable before `ReportWorldRunning()` and wait for the next world proof before asserting replies. [The TestKit tests](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs) exercise dedicated and hosted roles using the production loader.
 
 To test a late installation, start Ledger on its own. Use the local archive
-paths you built for each project. Import `System`, `Kiln.TestKit` and
-`Xunit` in your test file. The first argument to `FindLogs` is the text
+paths you built for each project. Import `System` and `Kiln.TestKit` and reference xUnit.
+Use `Xunit.Assert` to distinguish it from Kiln’s own assertion helper. The first argument to `FindLogs` is the text
 to match. The second limits the results to one mod.
 
 ```csharp
@@ -368,14 +386,14 @@ kiln.Step(3);
 var market = kiln.LoadLibraryPackage(marketPath);
 var shop = kiln.LoadLibraryPackage(shopPath);
 kiln.Step(2);
-Assert.Empty(kiln.FindLogs("Ledger saw", "ledger"));
+Xunit.Assert.Empty(kiln.FindLogs("Ledger saw", "ledger"));
 kiln.Reload(ledger);
 kiln.Step(2);
-Assert.Single(kiln.FindLogs("Ledger saw 100 gold", "ledger"));
-Assert.Throws<InvalidOperationException>(() => kiln.Unload(market));
+Xunit.Assert.Single(kiln.FindLogs("Ledger saw 100 gold", "ledger"));
+Xunit.Assert.Throws<InvalidOperationException>(() => kiln.Unload(market));
 kiln.Unload(shop);
 kiln.Unload(market);
-Assert.True(ledger.IsLoaded);
+Xunit.Assert.True(ledger.IsLoaded);
 ```
 
 The harness copies each archive. Use `kiln.Reload(market)` and

@@ -1,6 +1,6 @@
 {
   "id":"pulse", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
-  "gate":1, "entryAssembly":"Pulse.dll", "advanced":true,
+  "gate":1, "entryAssembly":"Pulse.dll",
   "dependencies":{"pioneer":"^1"},
   "libraries":{
     "format":1, "binding":1,

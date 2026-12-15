@@ -666,9 +666,6 @@ fn mod_report(m: &PackMod, dir: Option<&Path>, out: &mut Out) -> ModReport {
         out.add(Level::Warning, &format!("code-{t}"), format!("{} {what} ({})", m.id, ev.join("; ").replace(&format!(" [{t}]"), "")), id, None);
     }
     let caps = &r.capabilities;
-    if caps.advanced {
-        out.add(Level::Note, "capability", format!("{} uses Kiln's advanced API (\"advanced\": true: raw game memory and hooks)", m.id), id, None);
-    }
     if caps.boot {
         out.add(Level::Note, "capability", format!("{} runs at boot (\"boot\")", m.id), id, None);
     }

@@ -46,7 +46,7 @@ public sealed class LibraryPhysicalTests : ModsFixture
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void CheckBothAliases(ModManager manager, FakeHost host, LibraryNativeFixture native)
     {
-        Assert.False(manager.Find("guide")!.Manifest.Advanced);
+        Assert.All(manager.Mods, m => Assert.False(m.Manifest.Advanced));
         Assert.Equal(1, native.Host.Catalog.Used);
         Assert.Equal(3, native.Registered);
         Assert.Equal(["pioneer", "voyager"], native.Proofs.Keys.Order().ToArray());

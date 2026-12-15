@@ -1,6 +1,6 @@
 {
   "id":"watcher", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
-  "gate":1, "entryAssembly":"Watcher.dll", "native":true,
+  "gate":1, "entryAssembly":"Watcher.dll",
   "dependencies":{"voyager":"^1", "pioneer":"^1"},
   "libraries":{
     "format":1, "binding":1,

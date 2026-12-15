@@ -62,7 +62,7 @@ public sealed unsafe class FakeNativeContext : IDisposable
 
     /// <summary>The context an <c>[ImpactNative]</c> method takes as its first parameter (<c>in NativeContext ctx</c>).</summary>
     /// <exception cref="ObjectDisposedException">The fake was disposed.</exception>
-    public NativeContext Context => new(new NativeCall(Record, Owner, raw: false, sync: true));
+    public NativeContext Context => new(new NativeCall(Record, Owner, sync: true));
 
     /// <summary>Frees the record the context reads.</summary>
     public void Dispose()

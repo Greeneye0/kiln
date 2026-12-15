@@ -3,7 +3,7 @@
 ## BytePattern — Byte patterns in the common "48 8B ??
 - `static Parse(string pattern) -> short[]` — Parses `pattern` into one entry per byte: 0-255 for a byte, -1 for a wildcard.
 
-## Constants — sigdb layout constants for advanced mods.
+## Constants — sigdb layout constants for mods.
 - `static Get(string name) -> long` — The sigdb constant `name` (core, or "\<modid>/name").
 - `static TryGet(string name, out long value) -> bool` — Looks up the sigdb constant `name` like `Constants.Get` but returns false instead of throwing when it is unresolved...
 
@@ -72,7 +72,7 @@ enum: Pending, Installed, Refused, Removed
 - `Patches { get; init; } -> int` — Live byte patches (`Memory.Patch`).
 
 ## Keep — Zeroed native memory that outlives a mod's reload: the same block for the same key for the life of the process (the first call with a key decides the size).
-- `static Block(string key, int size) -> nint` — The block for `key`; `size` bytes, zeroed, on first use.
+- `static Block(string key, int size) -> nint` — The block for `key` of `size` bytes, zeroed on first use.
 - `static Span<T>(string key, int count) -> Span<T>` — The block as a span of `T` (its first-use size, in whole T).
 
 ## Memory — Reads and writes the game process's memory, and applies byte patches (access transformers) that are restored automatically when the mod unloads.
@@ -188,7 +188,7 @@ enum: Void, S8, U8, S16, U16, S32, U32, S64, U64, F32, F64, Bool, Ptr, ByVal, St
 - `Symbols { get; init; } -> int` — How many symbols the fragment declares.
 - `SymbolsOk { get; init; } -> int` — How many of those symbols resolved on this build.
 
-## Symbols — sigdb symbol lookup and image scanning for advanced mods: core symbols, the mod's own shipped fragment, and ad-hoc pattern scans in the running executable.
+## Symbols — sigdb symbol lookup and image scanning for mods: core symbols, the mod's own shipped fragment, and ad-hoc pattern scans in the running executable.
 - `static Find(string pattern) -> nuint` — The single address matching `pattern` (sigdb syntax; holes act as wildcards).
 - `static FindAll(string pattern, int max = 64) -> nuint[]` — Up to `max` addresses matching `pattern`.
 - `static Get(string name) -> nuint` — Absolute address of the sigdb symbol `name` (a core name, or "\<modid>/name" from the mod's shipped fragment).

@@ -150,7 +150,6 @@ def make(dest, case, role):
         "side": "both" if case in CLIENT else "server",
         "clients": "mod",
         "boot": "required" if role == "required" else True,
-        "advanced": True,
     })
     p = lambda *parts: os.path.join(dest, *parts)
     blob = {"kind": "blob", "file": "good.bin"}

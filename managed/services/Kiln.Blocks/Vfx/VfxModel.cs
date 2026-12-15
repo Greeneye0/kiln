@@ -75,7 +75,7 @@ public sealed record ParticleBlock
     public ParticleAlign? Align { get; init; }
     /// <summary>With <see cref="ParticleAlign.Velocity"/>: extra length in metres per metre per second of speed, 0 to 100.</summary>
     public float? Stretch { get; init; }
-    /// <summary>Advanced: this mod's own particle hooks, a hook module built from HLSL with <c>kiln-vfxcook shader build</c> and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). Needs <c>"advanced": true</c> in the mod's manifest. If it can't be
+    /// <summary>Advanced: this mod's own particle hooks, a hook module built from HLSL with <c>kiln-vfxcook shader build</c> and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be
     /// used (missing, built for another Kiln, refused by a check, shaders turned off) Kiln's own sprite draws the particle, so the effect still shows.</summary>
     public ParticleShader? Shader { get; init; }
     /// <summary>Metres per second squared on world y: negative falls.</summary>

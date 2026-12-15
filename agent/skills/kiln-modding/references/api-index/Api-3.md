@@ -272,7 +272,7 @@ enum: Handles, Messages
 
 ## ModInfo — Identity and metadata of a loaded mod, from its `kiln.mod.json`.
 - `ModInfo(string Id, string Name, string Version, string Directory)`
-- `Advanced { get; init; } -> bool` — The mod opted into the advanced tier (raw hooks, symbols, coremod-style patches).
+- `Advanced { get; init; } -> bool` — Legacy manifest metadata.
 - `ApiVersion { get; init; } -> string` — The Kiln API range the mod declared (`apiVersion`).
 - `Authors { get; init; } -> IReadOnlyList<string>` — The mod's authors from `kiln.mod.json`.
 - `Changelog { get; init; } -> IReadOnlyList<ModChangelogEntry>` `0.2.50` — The mod's notes per version from its `kiln.mod.json "changelog"`, newest first; empty when it has none or none Kiln...

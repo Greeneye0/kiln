@@ -186,6 +186,9 @@ public sealed partial class LibraryKeysTests : IDisposable
     {
         var (provider, issue) = Generate(Fixture("voyager"), "voyager");
         Assert.True(provider == 0, issue);
+        var docs = File.ReadAllText(Path.Combine(_dir, "voyager.api.md"));
+        Assert.Contains("declared subscription", docs);
+        Assert.DoesNotContain("Native access", docs);
         var contract = Path.Combine(_dir, "voyager.contract.json");
         var (consumer, detail) = Generate(Fixture("observation/watcher"), "watcher", contract);
         Assert.True(consumer == 0, detail);
@@ -194,10 +197,16 @@ public sealed partial class LibraryKeysTests : IDisposable
         Assert.Contains("LibraryObservation<uint> Leave", keys);
         Assert.DoesNotContain("voyager/depart", keys);
         Assert.DoesNotContain("observations", File.ReadAllText(Path.Combine(_dir, "watcher.contract.json")));
+        foreach (var legacy in new[] { "native", "advanced" })
+        {
+            var manifest = JsonNode.Parse(Fixture("observation/watcher"))!.AsObject();
+            manifest[legacy] = false;
+            Assert.Equal(0, Generate(manifest.ToJsonString(), "watcher", contract).Code);
+            Assert.Equal(keys, File.ReadAllText(Path.Combine(_dir, "watcher.g.cs")));
+        }
         foreach (var invalid in new[] {
             Fixture("observation/watcher").Replace("\"api.last\":", "\"api.missing\":"),
             Fixture("observation/watcher").Replace("\"api.last\":\"voyager:api.depart\"", "\"api.last\":\"wrong:api.depart\""),
-            Fixture("observation/watcher").Replace("\"native\":true", "\"native\":false"),
         })
             Assert.NotEqual(0, Generate(invalid, "watcher", contract).Code);
     }

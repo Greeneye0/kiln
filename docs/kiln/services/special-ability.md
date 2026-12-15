@@ -79,7 +79,7 @@ runs for). Rules:
 ## Through gameFunctions
 
 The site is the gameFunctions tap `abilities.specialAbilityUpdate.chargeCheck` (modify; it reads the value after the
-step's gains, the ProgramContext and the frame; it may write the value). A native or advanced mod can subscribe to it
+step's gains, the ProgramContext and the frame; it may write the value). A native or managed mod can subscribe to it
 directly; `kiln.special_ability` is Kiln's own subscriber and does what this page describes.
 
 ## Only a client can prove

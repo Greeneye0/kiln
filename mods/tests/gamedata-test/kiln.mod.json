@@ -5,6 +5,5 @@
   "apiVersion": "0.1",
   "entryAssembly": "GamedataTest.dll",
   "side": "server",
-  "clients": "kiln",
-  "advanced": true
+  "clients": "kiln"
 }

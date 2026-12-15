@@ -5,6 +5,5 @@
   "apiVersion": "0.2.38",
   "entryAssembly": "AttachmentReplicationTest.dll",
   "side": "server",
-  "advanced": true,
   "description": "Tests native attachment emission on a disposable server with the game's loopback decoder."
 }

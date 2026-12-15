@@ -23,7 +23,7 @@ public sealed class ManifestGateTests
                   <UsingTask TaskName="Kiln.Sdk.KilnManifest" AssemblyFile="{AppContext.BaseDirectory}Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" />
                   <Target Name="Manifest">
                     <KilnManifest Output="{output}" Source="{(own != null ? source : "")}" Id="bigstacks" Name="Big Stacks" Version="1.5.0" ApiVersion="0.2" Side="server"
-                                  EntryAssembly="BigStacks.dll" KilnApiPath="{api}" Gate="$(KilnGate)" />
+                                  EntryAssembly="BigStacks.dll" KilnApiPath="{api}" Gate="$(KilnGate)" Advanced="true" />
                   </Target>
                 </Project>
                 """);
@@ -35,6 +35,16 @@ public sealed class ManifestGateTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void Legacy_task_input_cannot_add_a_native_opt_in()
+    {
+        var (code, output, manifest, _) = Generate(null);
+        Assert.True(code == 0, output);
+        Assert.NotNull(manifest);
+        Assert.False(manifest.ContainsKey("advanced"));
+        Assert.False(manifest.ContainsKey("native"));
     }
 
     [Fact]

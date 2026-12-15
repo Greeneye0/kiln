@@ -5,6 +5,5 @@
   "apiVersion": "0.2",
   "entryAssembly": "NativesFixture.dll",
   "side": "server",
-  "advanced": true,
   "description": "For the client-pass profile: the guided check 06c-natives.joined runs its program next to a joined player."
 }

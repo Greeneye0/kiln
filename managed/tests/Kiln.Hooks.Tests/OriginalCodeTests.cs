@@ -181,8 +181,8 @@ public class OriginalCodeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => OriginalCode.Read(0, -1));
     });
 
-    // The raw entry points are gated (advanced mods only); these tests run as one.
-    static readonly ModContext Coremod = TestMods.Make("original-code-tests", advanced: true);
+    // These calls require a current mod context.
+    static readonly ModContext Coremod = TestMods.Make("original-code-tests", advanced: false);
 
     [Fact]
     public void KeepValidatesElementCountsBeforeMultiplication() => TestMods.As(Coremod, () =>

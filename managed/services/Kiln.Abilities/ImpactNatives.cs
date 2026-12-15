@@ -199,7 +199,7 @@ public sealed class NativeRef
 /// <summary>Generated code of <see cref="ImpactNativeAttribute">[ImpactNative]</see> methods: typed views of a call's
 /// arguments, and the registration hand-over. Each view checks the variable's type and size against the declaration
 /// (the thunk refused a mismatched call before: this is the second guard), so a typed native reads and writes only its
-/// own declared variables, also for a mod that is not advanced.</summary>
+/// own declared variables.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static unsafe class ImpactNativeAccess
 {

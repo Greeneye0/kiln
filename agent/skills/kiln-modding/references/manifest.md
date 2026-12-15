@@ -24,7 +24,6 @@ the project folder is validated and copied. JSON with `//` comments and trailing
   "entryAssembly": "MyMod.dll",
   "entryType": "MyMod.MyModClass",   // default: the only public Mod subclass
   "exports": ["MyMod.Api.dll"],      // assemblies dependents compile against
-  "advanced": false,         // the Native tier (raw hooks, symbols, memory); dev.32+ also accepted as "native": true (the same setting; give one, or both with the same value). A Kiln before dev.32 warns about "native" and does not opt in: keep "advanced" for older Kilns
   "gate": 1,                 // dev.32 (mod API 0.2.33)+: built for the Gate (generation 1: relative ops stack on the value beneath). Kiln.Sdk writes it; <KilnGate>0</KilnGate> keeps generation 0
   "views": "prepare",        // dev.32+: "advanced" when the mod reads only advanced registry views (skips the preparation)
   "steamMessages": false,    // dev.30.3+: true = the mod opens its own Steam peer message leases (SteamMessages.Open throws without it)

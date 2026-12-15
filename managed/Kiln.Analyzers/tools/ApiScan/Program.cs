@@ -5,9 +5,6 @@
 //                Services.RequireTickThread, Game.AssertTickThread or `if (!<x>.IsTickThread) throw ...`.
 //                A method that branches on IsTickThread any other way is "thread-aware" (it dispatches itself, e.g.
 //                Scheduler.Post when off the tick thread) and does not inherit its callees' requirement.
-//   advanced:    a member that reaches an advanced gate: HooksGate.RequireAdvanced (Kiln.Hooks: hooks, symbols, raw
-//                memory), AbilitiesGate.RequireAdvanced/Require/NotAdvanced (Kiln.Abilities: program blobs, raw call
-//                bytes) or CreaturesGate.RequireAdvanced (Kiln.Creatures: job-thread rule handlers).
 //   guards:      public static bool properties whose getter always asks a capability row (CapabilityGuards.cs, KILN121).
 //   boot:        Mod.OnBoot's code (KILN035). Works there: a member with its own boot path, `if (Game.InBoot) return ...`
 //                (Config.Register: it reads the file without writing on the boot thread), even when it needs the tick
@@ -54,7 +51,6 @@ const string implicitUsings = "global using System; global using System.Collecti
                               "global using System.Threading.Tasks;";
 
 var tick = new SortedDictionary<string, string>(StringComparer.Ordinal);
-var advanced = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var completed = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var bootWorks = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var bootRefused = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -157,12 +153,6 @@ foreach (var (name, dir) in projects)
                     f.TickWhy = $"via {Short(callee)}";
                     changed = true;
                 }
-                if (!f.Advanced && cf.Advanced)
-                {
-                    f.Advanced = true;
-                    f.AdvancedWhy = $"via {Short(callee)}";
-                    changed = true;
-                }
                 if (!f.BootRefused && !f.BootPath && cf.BootRefused)
                 {
                     f.BootRefused = true;
@@ -199,7 +189,6 @@ foreach (var (name, dir) in projects)
         var id = m.GetDocumentationCommentId();
         if (id is null || id == "M:Kiln.Game.AssertTickThread") continue;  // the check itself: meant to be called anywhere
         if (f.Tick) tick[id] = $"{Short(m)}: {f.TickWhy}";
-        if (f.Advanced) advanced[id] = $"{Short(m)}: {f.AdvancedWhy}";
         if (f.BootPath) bootWorks[id] = $"{Short(m)}: if (Game.InBoot) return";
         else if (f.BootRefused) bootRefused[id] = $"{Short(m)}: {f.BootWhy}";
         if (f.PassPath) passWorks[id] = $"{Short(m)}: if (RegistryContext.Current is ...) return";
@@ -223,12 +212,6 @@ sb.AppendLine("    /// <summary>Documentation ids of public members that throw w
 sb.AppendLine("    internal static readonly string[] TickThread =");
 sb.AppendLine("    {");
 foreach (var (id, why) in tick) sb.AppendLine($"        \"{id}\", // {why}");
-sb.AppendLine("    };");
-sb.AppendLine();
-sb.AppendLine("    /// <summary>Documentation ids of public members gated on the advanced tier, kiln.mod.json \"advanced\": true (KILN107).</summary>");
-sb.AppendLine("    internal static readonly string[] Advanced =");
-sb.AppendLine("    {");
-foreach (var (id, why) in advanced) sb.AppendLine($"        \"{id}\", // {why}");
 sb.AppendLine("    };");
 sb.AppendLine();
 sb.AppendLine("    /// <summary>Documentation ids of public Task-returning members whose task is always already complete (they");
@@ -281,7 +264,7 @@ if (errors > 0)
     return 1;
 }
 File.WriteAllText(outFile, sb.ToString().Replace("\r\n", "\n"));
-Console.WriteLine($"apiscan: {tick.Count} tick-thread, {advanced.Count} advanced, {completed.Count} completed-task members, {guards.Count} capability guards, {services.Count} services, {bootWorks.Count} boot-path, {bootRefused.Count} boot-refused and {passWorks.Count} registry-pass members -> {outFile}" +
+Console.WriteLine($"apiscan: {tick.Count} tick-thread, {completed.Count} completed-task members, {guards.Count} capability guards, {services.Count} services, {bootWorks.Count} boot-path, {bootRefused.Count} boot-refused and {passWorks.Count} registry-pass members -> {outFile}" +
                   (errors > 0 ? $" ({errors} compile errors while scanning)" : ""));
 return 0;
 
@@ -344,11 +327,6 @@ static void Scan(SemanticModel model, SyntaxNode body, Facts f, Compilation comp
                 {
                     f.Tick = true;
                     f.TickWhy = full.Substring(5);
-                }
-                else if (ApiScanGates.AdvancedGates.Contains(full))
-                {
-                    f.Advanced = true;
-                    f.AdvancedWhy = full.Substring(5);
                 }
                 else AddCall(f, s, comp);
                 break;
@@ -476,7 +454,7 @@ static bool InsideTickGuard(SyntaxNode n) =>
 
 sealed class Facts
 {
-    public bool Tick, ThreadAware, Advanced, Completed, ReturnsTask, Async;
+    public bool Tick, ThreadAware, Completed, ReturnsTask, Async;
     // Mod.OnBoot (KILN035): BootPath, the member returns early on the boot thread (`if (Game.InBoot) return`); BootRefused,
     // it throws there.
     public bool BootPath, BootRefused;
@@ -490,21 +468,6 @@ sealed class Facts
     // async methods: what they await (a method whose task is complete keeps the method synchronous).
     public readonly List<IMethodSymbol> Awaits = new();
     public bool OtherAwait;
-    public string TickWhy = "", AdvancedWhy = "";
+    public string TickWhy = "";
     public readonly HashSet<IMethodSymbol> Calls = new(SymbolEqualityComparer.Default);
-}
-
-// The advanced gates: each service that has raw entry points keeps its own copy of kiln.hooks' check (a service does
-// not reference Kiln.Hooks). AbilitiesGate.NotAdvanced is the refusal a handler throws when its permission was decided
-// at registration (NativeCall.Bytes); AbilitiesGate.Require is the check behind its RequireAdvanced.
-static class ApiScanGates
-{
-    internal static readonly HashSet<string> AdvancedGates = new(StringComparer.Ordinal)
-    {
-        "Kiln.HooksGate.RequireAdvanced",
-        "Kiln.AbilitiesGate.RequireAdvanced",
-        "Kiln.AbilitiesGate.Require",
-        "Kiln.AbilitiesGate.NotAdvanced",
-        "Kiln.CreaturesGate.RequireAdvanced",
-    };
 }

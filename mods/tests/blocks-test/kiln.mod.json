@@ -6,7 +6,6 @@
   "entryAssembly": "BlocksTest.dll",
   "side": "server",
   "clients": "kiln",
-  "advanced": true,
   "dependencies": { "frostbolt-block": "*" },
   "description": "PASS/FAIL lines: what Kiln.Blocks made of FrostboltBlock's blocks, player-free. The data, the ids across a restart, the same effect through a spell's area and through a sword's OnHit, the item path of a real cast, the routes a VFX takes, and the errors a mistake gets."
 }

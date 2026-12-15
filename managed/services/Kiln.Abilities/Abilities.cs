@@ -520,10 +520,9 @@ public static unsafe partial class Abilities
         /// <summary>Verifies and inserts a program blob (copied). Returns its id. Throws <see cref="ArgumentException"/>
         /// with the verifier's reason when refused. A program that calls Kiln natives nobody registered or declared
         /// yet waits and is inserted once they are (returns its id, <paramref name="waiting"/> true). Tick thread.
-        /// Advanced mods only (<c>"advanced": true</c> in kiln.mod.json): an ordinary mod gets
-        /// <see cref="InvalidOperationException"/>. Programs shipped as assets (<see cref="Refresh"/>) need no flag.</summary>
-        /// <remarks>Requires the tick thread and its calling mod context (OnLoad or a Kiln callback). An advanced mod
-        /// on an unattributed background thread is also refused; post the registration through Context.Scheduler.
+        /// Programs can also be shipped as assets (<see cref="Refresh"/>).</summary>
+        /// <remarks>Requires the tick thread and its calling mod context (OnLoad or a Kiln callback).
+        /// From a background thread, post the registration through Context.Scheduler.
         /// It answers with the verifier's result at once, so it needs the server world's thread: a game client's
         /// <c>OnLoad</c> in the main menu, its client world and a joined game get <see cref="InvalidOperationException"/>
         /// (unlike subscriptions and natives, which wait for a hosted world there: docs/kiln/modding/lifecycle.md, "Which
@@ -534,19 +533,19 @@ public static unsafe partial class Abilities
         [RequiresCapability(AbilitiesCaps.Service)]
         public static uint Register(byte[] blob, out bool waiting)
         {
-            AbilitiesGate.RequireAdvanced("Abilities.Programs.Register");
+            AbilitiesGate.RequireMod("Abilities.Programs.Register");
             return RegisterCore(blob, out waiting);
         }
 
-        /// <summary>Like <see cref="Register(byte[], out bool)"/>, without the waiting flag. Advanced mods only.</summary>
+        /// <summary>Like <see cref="Register(byte[], out bool)"/>, without the waiting flag.</summary>
         /// <remarks>Requires the tick thread and its calling mod context, as the other overload does. Post work from
-        /// an unattributed background thread through Context.Scheduler, even for an advanced mod.</remarks>
+        /// an unattributed background thread through Context.Scheduler.</remarks>
         [AdvancedApi]
         [TickThreadOnly]
         [RequiresCapability(AbilitiesCaps.Service)]
         public static uint Register(byte[] blob)
         {
-            AbilitiesGate.RequireAdvanced("Abilities.Programs.Register");
+            AbilitiesGate.RequireMod("Abilities.Programs.Register");
             return RegisterCore(blob, out _);
         }
 

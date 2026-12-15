@@ -261,7 +261,7 @@ internal static class SigsEmitter
                   (d.AbiPasses.Count > 0 ? $" and passes [{Xml(string.Join(", ", d.AbiPasses))}] on" : "")
                 : "no fingerprint recorded";
         sb.AppendLine($"    /// <summary>The game function <c>{sym}</c> as a typed hook and call: <c>{Xml(Proto(d))}</c> (sigdb descriptor;");
-        sb.AppendLine($"    /// {abi}). {invokeText} Advanced mods only. Its capability row <c>{Xml(row)}</c> is on when the symbol resolved");
+        sb.AppendLine($"    /// {abi}). {invokeText} Its capability row <c>{Xml(row)}</c> is on when the symbol resolved");
         sb.AppendLine("    /// and the function's code fits the descriptor on this game build; when it does not, <see cref=\"Detour\"/> is refused");
         sb.AppendLine("    /// with the reason and a direct call throws.");
         sb.AppendLine("    /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,");
@@ -370,7 +370,7 @@ internal static class SigsEmitter
         sb.AppendLine("        /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>");
         sb.AppendLine("        /// <exception cref=\"global::System.ArgumentNullException\">A null handler.</exception>");
         sb.AppendLine("        /// <exception cref=\"global::Kiln.KilnUnavailableException\"><c>hooks.typed</c> is off (a core without typed links).</exception>");
-        sb.AppendLine("        /// <exception cref=\"global::System.InvalidOperationException\">The calling mod is not advanced, or has unloaded.</exception>");
+        sb.AppendLine("        /// <exception cref=\"global::System.InvalidOperationException\">The calling mod is missing or has unloaded.</exception>");
         sb.AppendLine("        [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability(\"hooks.typed\")]");
         sb.AppendLine("        public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)");
         sb.AppendLine("        {");
@@ -390,7 +390,7 @@ internal static class SigsEmitter
                           (d.Sret ? " The struct it returns is copied out of a buffer on this call's stack." : "") + "</summary>");
             sb.AppendLine("        /// <exception cref=\"global::Kiln.KilnUnavailableException\"><c>hooks.typed</c> is off, or <see cref=\"Capability\"/> is (the");
             sb.AppendLine("        /// function's code does not fit the descriptor on this game build, or its symbol does not resolve).</exception>");
-            sb.AppendLine("        /// <exception cref=\"global::System.InvalidOperationException\">The calling mod is not advanced" +
+            sb.AppendLine("        /// <exception cref=\"global::System.InvalidOperationException\">There is no calling mod" +
                           (d.Invoke == "tick" ? ", or this is not the tick thread" : "") + ".</exception>");
             sb.AppendLine($"        [global::Kiln.AdvancedApi, global::Kiln.{(d.Invoke == "tick" ? "TickThreadOnly" : "AnyThread")}, global::Kiln.RequiresCapability(\"hooks.typed\"), global::Kiln.RequiresCapability({Lit(row)})]");
             sb.AppendLine($"        public static {rt} Invoke({string.Join(", ", ps)})");

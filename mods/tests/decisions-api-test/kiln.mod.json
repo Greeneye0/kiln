@@ -5,6 +5,5 @@
   "apiVersion": "0.2",
   "entryAssembly": "DecisionsApiTest.dll",
   "side": "server",
-  "advanced": true,
   "description": "Lab test of kiln.decisions and kiln.window_clock through Kiln.Api (07-cancelable-events): the services are on, an entity's identity is resolved in Pre and refused inside the simulation (asked from a world program's update, where the clock says phase 3), a decision filed in Pre is delivered, answered and completed once (allowed, refused, released after its deadline), spawned characters' deaths are held, refused, healed, filtered and allowed (events.death), the health-0 interval of a held death is watched step by step on a Vukah with its AI running and a spawned character (nothing marks them dead, the AI stays alive, no death event, no drop; an allowed control dies; needs kiln/data/kiln.creatures/force-ready), and walk-over pickups of spawned drops on the research's range-only fixture are held, refused, re-asked and allowed (events.pickup), plain and with kiln/control/systems.parallel. PASS and FAIL lines in kiln.log, then 'decisions-api-test done: N PASS, 0 FAIL'."
 }

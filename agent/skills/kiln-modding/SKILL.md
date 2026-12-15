@@ -161,8 +161,7 @@ Never deploy to a server players are using. Use a separate local test server.
 - **Tiers (dev.32).** Prefer the Stable tier: registry fields, typed blocks and Kiln's services by Kiln name; Kiln keeps their
   mapping up to date across game updates. Names of the game's own (data pack sections with game paths, `Content.Items.Get(x).Set(...)`,
   `ContentEntry` paths, resource patches) are the Advanced tier: no opt-in, and KILN124 (info) names the registry field that covers
-  a path. Hooks, symbols and raw memory are the Native tier, opted into with `"native": true` (or the older `"advanced": true`):
-  the mod's own risk on every game update. `docs/kiln/modding/tiers.md`.
+  a path. Hooks, symbols and raw memory are Native APIs. Check each game build for compatibility. See `docs/kiln/modding/tiers.md`.
 - **Live state: the Gate (dev.32, mod API 0.2.33, experimental `KILNX032`).** Values go through registries by Kiln field; live
   state through `Kiln.Gate` (`GateField<T>`, `Gate.Read`, `Hold`, `Write`, `Act`): journaled, and given back when the mod
   unloads. Game memory read or written by address outside it draws KILN140 (info). Kiln.Sdk stamps `"gate": 1` into the manifest:
@@ -243,7 +242,7 @@ planned release: `docs/kiln/modding/limits.md`.
 
 Don't guess at game internals. Read the wiki and the XML docs that ship with Kiln.Api. If a service doesn't offer what you need,
 say so instead of patching game memory, and ask for it. Wrapping one of the game's own ECS programs (`Kiln.Systems`, dev.29+) is a typed
-service, not the Native tier: [references/world-programs.md](references/world-programs.md). Low-level hooks are for mods that opt into the Native tier (`"native": true`, or the older `"advanced": true`);
+service. See [references/world-programs.md](references/world-programs.md). For low-level hooks,
 the short rules (kiln.hooks v2: link order, `caller()`, link slots, `hooks.json`; dev.29.19+ hooks inside another mod's DLL
 (`Hooks.Module`) and, for native plugins, the game's original code; closed DLL mods and `[late]`; EML, EMF and Enshrouded
 ModLoader notes) are in [api-hooks.md](references/api-hooks.md).

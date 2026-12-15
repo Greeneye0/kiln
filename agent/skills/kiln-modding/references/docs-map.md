@@ -275,7 +275,7 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | All data registries, client-owned and Gate kinds (including storage, materials, spawns and the later movement and client-look registries) | `modding/registries/README.md` "Every registry", and each page linked from its tables |
 | One read-only view over every registry and resource type (`RegistryViews`) | `modding/registries/views.md` |
 | `Registries.Reauthor`, the edit cap per call, ids of random loot tables | `modding/registries/README.md` "C# authoring", `modding/registries/randomLoot.md` |
-| What survives a game update: the stable, advanced and native tiers; `"native": true` | `modding/tiers.md` |
+| What survives a game update: the stable, advanced and native tiers | `modding/tiers.md` |
 | Effect replay of ShroudForge and EML packages; the hosted journal | `modding/registries/README.md` "Effect replay", `shroudforge-compat.md` |
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
 | World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32+); dev.32.12+ the game's own marker under the cursor (`MapView.GameMarker`); the explored map (fog), more zoom steps, hiding/re-typing/showing the game's own map markers (dev.32.13+) | `services/map.md` |

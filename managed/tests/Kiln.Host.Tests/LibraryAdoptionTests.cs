@@ -30,7 +30,7 @@ public sealed class LibraryAdoptionTests : ModsFixture
         internal CoreDeparture(LibraryNativeFixture driver)
         {
             _driver = driver;
-            var claim = new Request("kiln", "1.0", 1, "reviewed-fixture", true,
+            var claim = new Request("kiln", "1.0", 1, "reviewed-fixture",
                 new(Adopted, "kiln/depart", "sig/kiln/depart", "Departure", "destination"), []);
             var catalog = driver.Host.Catalog;
             var admitted = catalog.Reserve([claim]);
@@ -109,7 +109,7 @@ public sealed class LibraryAdoptionTests : ModsFixture
         var approved = map.Entries[Function];
         // The core and forwarding request still require independent proofs.
         // Matching the destination is never sufficient to join the site.
-        native.Verify = request => request.Id == Function && request.Advanced &&
+        native.Verify = request => request.Id == Function &&
             request.Version == selected.Manifest!.Version && request.Entry == approved &&
             request.Fragment == map.Digest && request.Taps.IsEmpty && request.Action is null
                 ? native.Source.Verify(request) : null;
@@ -222,7 +222,7 @@ public sealed class LibraryAdoptionTests : ModsFixture
     }
 
     [Fact]
-    public void CoreOnlyPilotExplicitlyDropsTheServicesContractAndAdvancedAccess()
+    public void CoreOnlyPilotExplicitlyDropsTheServicesContract()
     {
         var old = ModCandidate.Read(Archive("pilot-1.0.0")).Manifest!;
         Assert.Contains(old.Dependencies, dependency => dependency.Id == "voyager");

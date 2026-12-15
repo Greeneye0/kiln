@@ -6,11 +6,9 @@ to yours. Signatures are the common ones; the XML docs and the generated API ref
 rest.
 
 ## Hooks (Native tier only) and other DLL mods
-Only when no service does the job, and only with `"native": true` (dev.32+) or the older `"advanced": true` (the same setting;
-a Kiln before dev.32 knows only `advanced`, so a mod for older Kilns keeps it; the tiers: `docs/kiln/modding/tiers.md`). dev.26+: the gate reads the manifest's `advanced`
-(`ModInfo.Advanced`) and also covers `OriginalCode.Read`/`FindUnique`/`TryFindUnique`, `Keep.Block`/`Keep.Span`,
-`Arsenals.JobHandler`, `Is.Job`, `Act.Job`, `Abilities.Programs.Register` and `NativeCall.Bytes`: without it they throw
-`InvalidOperationException`. An unloaded mod can no longer install hooks. Since dev.21 every hook Kiln places on the game exe goes
+Use these Native APIs when no service covers the job. A call requires a current mod context. Register from
+`OnLoad` or another Kiln callback. For `NativeCall.Bytes`, Kiln uses the mod that registered the handler.
+An unloaded mod can no longer install hooks. Since dev.21 every hook Kiln places on the game exe goes
 through one registry, `kiln.hooks` v2: one detour per game function, shared by Kiln's services, EMF and Shroudtopia mod hooks
 and your mod. Your hook is a **link** in that function's chain. An address outside the game image is refused
 (`KILN_ERR_INVALID_ARGUMENT`) unless the mod opened that module (dev.29.19+, below); hooks on system DLL exports and

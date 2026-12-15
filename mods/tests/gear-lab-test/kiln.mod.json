@@ -6,6 +6,5 @@
   "entryAssembly": "GearLabTest.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "description": "Lab servers only (lane attr-gear review). With kiln/data/gear-lab-test/enable, the command 'gl <part>' typed by a lab bot checks gear-lab-edits' blocks and items registry edits with the bot as the player: a main-hand weapon's bonus, wand overcharge rolls and multishot counts against a training doll, attack speed, and the game's values back after gear-lab-edits unloads. Logs 'gear-lab: PASS/FAIL/INFO ...' lines. Inert without the control file."
 }

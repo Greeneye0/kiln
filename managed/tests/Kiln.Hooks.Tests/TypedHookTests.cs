@@ -436,12 +436,19 @@ public sealed unsafe class TypedHookTests : IDisposable
     }
 
     [Fact]
-    public void AnOrdinaryModIsRefused()
+    public void AnOrdinaryModCanRegisterAndInvoke()
     {
         var mod = Mod(advanced: false);
-        TestMods.AssertGated("test/GetGameTime.Detour", _id, () => TestMods.As(mod, () => TypedHooks.Detour(GameTime, c => { })));
+        TypedHooks.SigRowOn = _ => true;
+        FakeTyped.ShippedSig = Six;
+        var calls = 0;
+        FakeTyped.Functions[Address] = _ => calls++;
         var frame = default(SigFrame);
-        TestMods.AssertGated("test/Six.Invoke", _id, () => TestMods.As(mod, () => TypedHooks.Invoke(Six, ref frame)));
+        TestMods.As(mod, () => TypedHooks.Invoke(Six, ref frame));
+        Assert.Equal(1, calls);
+        TestMods.As(mod, () => TypedHooks.Detour(GameTime, c => { }));
+        TestMods.Retire(mod);
+        Assert.Empty(FakeRegistry.Live);
     }
 
     [Fact]

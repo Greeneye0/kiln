@@ -26,7 +26,7 @@ pub struct Libraries {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub protocols: BTreeMap<String, u16>,
     /// Available only from the source document. A public reference or cached summary cannot
-    /// substitute for the selected file when validating an advanced contribution.
+    /// substitute for the selected file when validating a function contribution.
     #[serde(skip)]
     mappings: BTreeMap<String, String>,
 }
@@ -338,7 +338,7 @@ fn list(obj: &Value, key: &str, valid: fn(&str) -> bool) -> Result<()> {
     Ok(())
 }
 
-fn member(entry: &Value, owner: &str, provides: bool, side: Side, advanced: bool, deps: &[Dependency]) -> Result<Member> {
+fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Dependency]) -> Result<Member> {
     let mut allowed = vec!["kind", "role", "thread", "scope", "effect", "input", "units"];
     let (owner, name, version, range, major, optional) = if provides {
         allowed.extend(["name", "version"]);
@@ -394,7 +394,6 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, advanced: bool
             allowed.extend(["order", "phase"]);
         }
         "function" => {
-            if !advanced { return Err(bad(format!("{id} requires the Native tier for direct function access"))); }
             one_of(entry, "stage", &["observe"])?;
             list(entry, "sides", |s| matches!(s, "client" | "server"))?;
             list(entry, "capabilities", identifier)?;
@@ -445,7 +444,7 @@ pub(crate) fn reference(root: &Node) -> Result<(String, BTreeMap<String, Member>
         map.insert("version".into(), row["version"].clone());
         // Private mappings are deliberately absent from a reference.
         if original["kind"] == "function" { map.insert("mapping".into(), "private".into()); }
-        let parsed = member(&entry, owner, true, Side::Both, true, &[])?;
+        let parsed = member(&entry, owner, true, Side::Both, &[])?;
         if parsed.fingerprint != text(row, "sha256")? || serde_json::from_str::<Value>(&parsed.canonical).map_err(bad)? != *original {
             return Err(bad(format!("reference shape changed for {id}. Regenerate it from the provider.")));
         }
@@ -485,7 +484,7 @@ fn peer(row: &Value, owner: &str, side: Side) -> Result<Peer> {
     let items = row["members"].as_array().filter(|v| (1..=8).contains(&v.len()))
         .ok_or_else(|| bad(format!("{name} needs 1 to 8 client members")))?;
     for item in items {
-        let m = member(item, owner, false, Side::Client, false, &client)?;
+        let m = member(item, owner, false, Side::Client, &client)?;
         if m.effect != "query" || members.iter().any(|other| other.id == m.id) {
             return Err(bad(format!("{name} requires distinct query members")));
         }
@@ -494,7 +493,7 @@ fn peer(row: &Value, owner: &str, side: Side) -> Result<Peer> {
     Ok(Peer { id: id.into(), range: range.into(), protocol: name.into(), wire: wire(&row["wire"])?, members })
 }
 
-pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool, deps: &[Dependency]) -> Result<Option<Libraries>> {
+pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, deps: &[Dependency]) -> Result<Option<Libraries>> {
     let Some(section) = root.get("libraries") else { return Ok(None) };
     if root.members().iter().filter(|m| m.key == "libraries").count() != 1 {
         return Err(bad("duplicate libraries selector"));
@@ -518,7 +517,7 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
         for row in array.as_array().filter(|a| a.len() <= MAX_MEMBERS).ok_or_else(|| bad(format!("{key} must have at most {MAX_MEMBERS} entries")))? {
-            let m = member(row, id, key == "provides", side, advanced, deps)?;
+            let m = member(row, id, key == "provides", side, deps)?;
             if key == "provides" && m.kind == "function" {
                 result.mappings.insert(m.id.clone(), text(row, "mapping")?.to_owned());
             }

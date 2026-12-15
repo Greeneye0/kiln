@@ -208,7 +208,7 @@ public sealed class ModLibraries
         Subscribe<T, TValue>(new LibraryDescriptor(key.Id, key.Contract, "modifier"), modifier, order);
     public LibrarySubscription Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "notice"), observer, order);
-    /// <summary>Request a synchronous, read-only function observation during setup. Both parties require Native access.</summary>
+    /// <summary>Request a synchronous, read-only function observation during setup. Declare the subscription and use a supported site.</summary>
     public LibrarySubscription Observe<T>(LibraryObservation<T> key, Action<T> observer, int priority = 0) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "function"), observer, new PointOrder { Priority = priority });
     private LibrarySubscription Subscribe<T, TValue>(LibraryDescriptor descriptor, Delegate handler, PointOrder? order) =>

@@ -111,12 +111,12 @@ class ModModule(Base):
     def module(self):
         return (SAMPLE / "shaders/build/swirl.spv").read_bytes()
 
-    def mod(self, advanced=True, shader="shaders/build/swirl.spv", files=None, name="m"):
+    def mod(self, legacy=None, shader="shaders/build/swirl.spv", files=None, name="m"):
         m = Mod(self.tmp, name, {"a": {"particles": [sprite(shader={"file": shader, "constants": [1, 2, 3]})]}, "plain": {"particles": [sprite()]}},
                 files=files if files is not None else {"shaders/build/swirl.spv": self.module()})
-        j = json.loads((m.dir / "kiln.mod.json").read_text())
-        j["advanced"] = advanced
-        (m.dir / "kiln.mod.json").write_text(json.dumps(j))
+        if legacy is not None:
+            path = m.dir / "kiln.mod.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), **legacy}))
         return m
 
     def entry_code(self, c, name):
@@ -145,8 +145,12 @@ class ModModule(Base):
         self.assertEqual(self.entry_code(c, "a"), self.entry_code(c, "plain"))
         self.assertTrue(any(why in w and "Kiln's own sprite draws this particle instead" in w for w in c.report["warnings"]), c.report["warnings"])
 
-    def test_not_advanced_falls_back(self):
-        self.falls_back(cook(self.mod(advanced=False), tmp=self.tmp), "\"advanced\": true")
+    def test_legacy_manifest_flags_do_not_change_linking(self):
+        for key in ("advanced", "native"):
+            for value in (False, True):
+                with self.subTest(key=key, value=value):
+                    mod = self.mod(legacy={key: value}, name=f"{key}-{int(value)}")
+                    self.assertEqual(cook(mod, tmp=self.tmp).report["modModules"], 1)
 
     def test_missing_falls_back(self):
         self.falls_back(cook(self.mod(files={}), tmp=self.tmp), "can't read it")

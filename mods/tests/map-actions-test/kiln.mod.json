@@ -6,7 +6,6 @@
   "entryAssembly": "MapActionsTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "dependencies": { "map-actions-sample": "*" },
   "description": "Lab servers only (kiln.json policy any, kiln.net's lab port, kiln/control/map.lab): the command 'maplab' (as the player who runs it, a lab bot): 'tp X Z' serves map-actions-sample's teleport-here, 'altar' places a Flame Altar by the player and waits for its base, 'remove BASE' and 'forged BASE' serve remove-base on that base's marker (forged: a marker of another mod), 'base BASE' says whether the base and its altars are still there. Replies 'MAPLAB ...' lines."
 }

@@ -16,7 +16,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
 
     // A staged capability belongs to this specific request object. Recreating the same descriptor
     // text for a replacement or the next instance does not transfer evidence.
-    internal sealed record Request(string Owner, string Version, long Instance, string Fragment, bool Advanced,
+    internal sealed record Request(string Owner, string Version, long Instance, string Fragment,
         LibraryFunctionMap.Entry Entry, ImmutableArray<string> Taps, LibraryActionShape? Action = null)
     {
         internal string Id => Entry.Id;
@@ -151,7 +151,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
 
     private bool Valid(Request request, Proof? proof, long revision)
     {
-        if (!request.Advanced || request.Instance <= 0 || string.IsNullOrEmpty(request.Fragment)
+        if (request.Instance <= 0 || string.IsNullOrEmpty(request.Fragment)
             || !request.Id.StartsWith(request.Owner + ":", StringComparison.Ordinal)
             || proof is null || !ReferenceEquals(proof.Source, request) || proof.Held
             || proof.Image != _image || proof.Revision != revision || revision <= 0
@@ -186,7 +186,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
                 result.Refused.Add(request.Id, $"Duplicate {request.Id}. Keep one admitted provider.");
                 continue;
             }
-            var proof = request.Advanced ? resolver.Resolve(request) : null;
+            var proof = resolver.Resolve(request);
             if (!Valid(request, proof, revision))
             {
                 result.Refused.Add(request.Id, $"Unavailable: {request.Label} needs independent, current Native mapping evidence. Check the provider and server build.");
@@ -263,7 +263,7 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
     internal bool CanReplace(Grant current, Request candidate)
     {
         if (current.Catalog != this || current.Request.Id != candidate.Id ||
-            current.Request.Instance == candidate.Instance || !candidate.Advanced) return false;
+            current.Request.Instance == candidate.Instance) return false;
         var revision = resolver.Revision;
         var proof = resolver.Resolve(candidate);
         lock (_gate)

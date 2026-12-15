@@ -5,9 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
-/// <summary>The capability gate for kiln.hooks: only a mod whose <c>kiln.mod.json</c> has <c>"advanced": true</c>
-/// (<see cref="ModInfo.Advanced"/>, filled by the loader from the manifest) may hook, patch or read game memory. Also
-/// tracks each advanced mod so everything it installs is revoked when it unloads.</summary>
+/// <summary>Tracks each calling mod so everything it installs is revoked when it unloads.</summary>
 internal static class HooksGate
 {
     private static readonly ConcurrentDictionary<ModContext, ModHooks> Tracked = new();
@@ -38,22 +36,8 @@ internal static class HooksGate
         public readonly StrongBox<long> InFlight = new(0);
     }
 
-    /// <summary>Returns the calling mod if it is advanced; throws otherwise.</summary>
-    public static ModContext RequireAdvanced(string api)
-        => RequireAdvanced(api, "Hooking and patching game code is powerful and build-specific");
-
-    /// <summary>Returns the calling mod if it is advanced; throws otherwise. <paramref name="why"/> is the middle
-    /// sentence of the refusal.</summary>
-    public static ModContext RequireAdvanced(string api, string why)
-    {
-        var mod = ModContext.CurrentMod
-            ?? throw new InvalidOperationException($"{api} must be called from a mod (on the tick thread or in OnLoad)");
-        if (!mod.Info.Advanced)
-            throw new InvalidOperationException(
-                $"{api}: mod '{mod.Info.Id}' is not advanced. {why}; add \"advanced\": true to its kiln.mod.json " +
-                "to allow it.");
-        return mod;
-    }
+    public static ModContext RequireMod(string api) =>
+        ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod (on the tick thread or in OnLoad)");
 
     /// <summary>Ensures the mod's hooks are torn down on unload; returns its tracker.</summary>
     public static ModHooks Track(ModContext mod)

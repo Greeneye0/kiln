@@ -387,7 +387,6 @@ bool read_mod(const std::string& dir, const fs::path& pending_root, kvb::ModInpu
     m->dir = dir;
     m->side = j.value("side", "server");
     m->clients = j.value("clients", m->side == "server" ? "none" : "mod");
-    m->advanced = kvb::manifest_native(j);  // "native": true, or its older name "advanced": true
     if (boot && boot->out(m->id)) {
         KV_I("vfx: %s is out of the boot generation: its VFX and materials are not built", m->id.c_str());
         return false;
@@ -1552,7 +1551,6 @@ kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
         const fs::path pending_root = to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"pending";
         if (read_mod(m.dir, pending_root, &all))
             for (auto& [file, text] : all.documents) m.lookup_documents.push_back(std::move(text));
-        m.advanced = all.advanced;  // read from the manifest even when the mod has no data files
     }
     kvb::CookOptions opt;
     shader_switches(&opt);

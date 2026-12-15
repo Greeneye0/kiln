@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>sigdb symbol lookup and image scanning for advanced mods: core symbols, the mod's own shipped fragment,
+/// <summary>sigdb symbol lookup and image scanning for mods: core symbols, the mod's own shipped fragment,
 /// and ad-hoc pattern scans in the running executable.</summary>
 [RequiresCapability(HooksCaps.Service)]
 public static unsafe class Symbols
@@ -21,10 +21,10 @@ public static unsafe class Symbols
             : throw new KeyNotFoundException($"sigdb symbol '{name}' is unresolved on this build");
 
     /// <summary>Looks up the sigdb symbol <paramref name="name"/> like <see cref="Get"/> but returns false instead of
-    /// throwing when it is unresolved on this build. Still throws when the calling mod is not advanced.</summary>
+    /// throwing when it is unresolved on this build. Still throws when there is no calling mod.</summary>
     public static bool TryGet(string name, out nuint address)
     {
-        HooksGate.RequireAdvanced("Symbols.Get");
+        HooksGate.RequireMod("Symbols.Get");
         var t = HooksNative.Require("Symbols.Get");
         nuint a = 0;
         var rc = HooksNative.WithUtf8(name, s => { nuint o; int r = t->Symbol(s, &o); a = o; return r; });
@@ -48,7 +48,7 @@ public static unsafe class Symbols
     /// <summary>Up to <paramref name="max"/> addresses matching <paramref name="pattern"/>.</summary>
     public static nuint[] FindAll(string pattern, int max = 64)
     {
-        HooksGate.RequireAdvanced("Symbols.Find");
+        HooksGate.RequireMod("Symbols.Find");
         var t = HooksNative.Require("Symbols.Find");
         if (max < 1) max = 1;
         var buf = new nuint[max];
@@ -68,7 +68,7 @@ public static unsafe class Symbols
     /// gives the absolute target).</summary>
     public static long Hole(string pattern, nuint match, string hole)
     {
-        HooksGate.RequireAdvanced("Symbols.Hole");
+        HooksGate.RequireMod("Symbols.Hole");
         var t = HooksNative.Require("Symbols.Hole");
         long v = 0;
         var rc = HooksNative.WithUtf8(pattern, ps =>
@@ -82,7 +82,7 @@ public static unsafe class Symbols
     /// Call once in <c>OnLoad</c>. Returns the resolution summary. Unloaded automatically on mod unload.</summary>
     public static SigSummary LoadShipped()
     {
-        var mod = HooksGate.RequireAdvanced("Symbols.LoadShipped");
+        var mod = HooksGate.RequireMod("Symbols.LoadShipped");
         lock (HooksGate.Lifecycle) return LoadShipped(mod);
     }
 
@@ -164,7 +164,7 @@ public static unsafe class Symbols
     }
 }
 
-/// <summary>sigdb layout constants for advanced mods.</summary>
+/// <summary>sigdb layout constants for mods.</summary>
 [RequiresCapability(HooksCaps.Service)]
 public static unsafe class Constants
 {
@@ -174,10 +174,10 @@ public static unsafe class Constants
             : throw new KeyNotFoundException($"sigdb constant '{name}' is unresolved on this build");
 
     /// <summary>Looks up the sigdb constant <paramref name="name"/> like <see cref="Get"/> but returns false instead
-    /// of throwing when it is unresolved on this build. Still throws when the calling mod is not advanced.</summary>
+    /// of throwing when it is unresolved on this build. Still throws when there is no calling mod.</summary>
     public static bool TryGet(string name, out long value)
     {
-        HooksGate.RequireAdvanced("Constants.Get");
+        HooksGate.RequireMod("Constants.Get");
         var t = HooksNative.Require("Constants.Get");
         long v = 0;
         var rc = HooksNative.WithUtf8(name, s => { long o; int r = t->Constant(s, &o); v = o; return r; });

@@ -1,4 +1,4 @@
-# Client hooks for mods (advanced tier, 0.2.0-dev.30)
+# Client hooks for mods (Native tier, 0.2.0-dev.30)
 
 A mod can hook functions of the game client (`enshrouded.exe`) the same way it hooks the server: typed hooks
 (`Kiln.Sigs`), `Hooks.Detour` and `Hooks.Mid`, on the functions Kiln describes or on functions the mod describes in its
@@ -16,8 +16,7 @@ entity: [../ui.md](../ui.md#the-games-inventory-slots-020-dev30)), and `Ui.World
 with the game's own highlight, since 0.2.0-dev.30.3: [../render.md](../render.md#outlines-since-020-dev303)); for game
 data the registries and blocks.
 
-Hooks are the **advanced tier**: for what no Kiln API covers yet. Your manifest says `"advanced": true` (Kiln.Sdk:
-`<KilnAdvanced>true</KilnAdvanced>`). **They may stop working after a game
+Use the **Native tier** when no Kiln service covers the operation. **Hooks may stop working after a game
 update** until you (for your own fragment) or Kiln (for `Kiln.Sigs` and Kiln's own names) publish an update. If your hook
 does something many mods would want, open an issue: that is how a hook becomes a Kiln API.
 
@@ -71,10 +70,10 @@ produces a launcher warning. Continue checking your fragment against the current
 
 ## Sample and checks
 
-- `mods/samples/ClientHookSample`: a client-only advanced mod whose `sigdb/client.json` names the client's GetItemVolume by
+- `mods/samples/ClientHookSample`: a client-only mod whose `sigdb/client.json` names the client's GetItemVolume by
   its bytes and describes it (`sret: OptS32`, one pointer argument); the build generates
   `Kiln.Sigs.ClientHookSample.ItemVolume`, the mod hooks it and only counts calls. Copy its project file (`KilnServices`
-  `Hooks;Sigs`, `KilnAdvanced`, `KilnSide client`, `AllowUnsafeBlocks`) and its fragment layout.
+  `Hooks;Sigs`, `KilnSide client`, `AllowUnsafeBlocks`) and its fragment layout.
 - `mods/samples/TypedHookVolume`: a typed hook of a Kiln-described function (`Kiln.Sigs.Items.GetItemVolume`).
 - `mods/samples/HookSample`: raw detours, mid hooks and a byte patch from a fragment (server).
 - Check your fragment against a game exe offline: `python3 tools/sigport/sigdb_check.py sigdb/client.json <enshrouded.exe>`

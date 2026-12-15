@@ -6,6 +6,5 @@
   "entryAssembly": "RegistryLiveNativeTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab-only native ABI check: begin/submit/commit/read/revert, code precedence, restart refusal, current world token. No raw game offsets or functions."
 }

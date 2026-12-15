@@ -46,9 +46,9 @@ public enum GameFunctionStability : uint
 {
     /// <summary>Internal Kiln core implementation detail; mods cannot hook or call it.</summary>
     Internal = 1,
-    /// <summary>Used by Kiln's own services; ordinary and advanced mods cannot hook it directly.</summary>
+    /// <summary>Used by Kiln's own services; mods cannot hook it directly.</summary>
     Service = 2,
-    /// <summary>Exposed for advanced mods through <see cref="GameFunctions"/> and typed bindings.</summary>
+    /// <summary>Exposed to mods through <see cref="GameFunctions"/> and typed bindings.</summary>
     Advanced = 3,
 }
 
@@ -426,7 +426,7 @@ public delegate void GameFunctionTapHandler(ref Registers regs, nuint caller);
 
 /// <summary>
 /// Managed interface to Kiln's canonical <c>gameFunctions</c> registry (<c>kiln.gate.functions</c> v1): inspect
-/// cataloged game functions and override conflicts, and subscribe advanced-mod entry hooks and mid-function register
+/// cataloged game functions and override conflicts, and subscribe to mod entry hooks and mid-function register
 /// taps with single-hook multiplexing and automatic unload cleanup.
 /// </summary>
 [Experimental("KILNX035")]
@@ -901,7 +901,7 @@ public static unsafe partial class GameFunctions
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         ArgumentNullException.ThrowIfNull(handler);
-        var mod = HooksGate.RequireAdvanced(api);
+        var mod = HooksGate.RequireMod(api);
         var t = GameFunctionsNative.T;
         if (t == null || t->Subscribe == null)
             return Refused(mod, id, Unavailable);
@@ -976,7 +976,7 @@ public static unsafe partial class GameFunctions
         ArgumentException.ThrowIfNullOrEmpty(id);
         ArgumentException.ThrowIfNullOrEmpty(tapName);
         ArgumentNullException.ThrowIfNull(handler);
-        var mod = HooksGate.RequireAdvanced(api);
+        var mod = HooksGate.RequireMod(api);
         var t = GameFunctionsNative.T;
         if (t == null || t->SubscribeTap == null)
             return Refused(mod, $"{id}#{tapName}", Unavailable);

@@ -28,12 +28,6 @@ static void spit(const std::filesystem::path& p, const kvb::Bytes& b) {
 int main(int argc, char** argv) {
     using namespace kvb;
     require(argc == 3, "usage: test_shader OUTDIR REPO");
-    // the manifest's Native-tier opt-in: "native" (since 0.2.0-dev.32) or its older name "advanced"
-    require(manifest_native(parse_relaxed(R"({"id": "a", "native": true})")), "\"native\": true opts a mod's own GPU code in");
-    require(manifest_native(parse_relaxed(R"({"id": "a", "advanced": true})")), "\"advanced\": true still does");
-    require(!manifest_native(parse_relaxed(R"({"id": "a"})")) && !manifest_native(parse_relaxed(R"({"id": "a", "native": false})")),
-            "without either a mod's own GPU code stays out");
-    require(manifest_native(parse_relaxed(R"({"id": "a", "advanced": false, "native": true})")), "\"native\" decides when both are there");
     const std::filesystem::path out = argv[1], repo = argv[2];
     const Bytes swirl = slurp(repo / "mods/samples/ShaderSample/shaders/build/swirl.spv");
     require(!swirl.empty(), "the sample's hook module is there");
@@ -92,7 +86,6 @@ int main(int argc, char** argv) {
     ModInput mod;
     mod.id = "shader-safety";
     mod.dir = out.string();
-    mod.advanced = true;
     mod.documents.emplace_back("test", R"({"format":1,"vfx":{"test":{"particles":[{"burst":1,"shader":"shaders/hooks.spv"}]}}})");
     CookOptions opt;
     auto check = [&](uint32_t modules, const char* warning) {
@@ -117,9 +110,6 @@ int main(int argc, char** argv) {
     opt.skip_shader_mods.insert(mod.id);
     check(0, "skipShaderMods");
     opt.skip_shader_mods.clear();
-    mod.advanced = false;
-    check(0, "\"advanced\": true");
-    mod.advanced = true;
     spit(out / "shaders/hooks.spv", whole);
     check(0, "Kiln's own sprite draws this particle instead");  // the hook stamp authorises nothing
     Bytes cut(swirl.begin(), swirl.begin() + static_cast<std::ptrdiff_t>(swirl.size() / 2 / 4 * 4));
@@ -128,5 +118,5 @@ int main(int argc, char** argv) {
         CookResult r = cook_mods({mod}, opt);
         require(r.mod_modules == 0 && r.warnings.size() == 1, "a truncated module falls back");
     }
-    std::puts("shader safety: link, determinism, stamps, advanced gate, kill switches and fallback passed");
+    std::puts("shader safety: link, determinism, stamps, no manifest opt-in, kill switches and fallback passed");
 }

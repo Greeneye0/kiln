@@ -8,7 +8,7 @@ The [fixture packages](../../../schema/fixtures/libraries/) define the interoper
 |---|---|---|
 | Market 2.3.1 | Authority, current world, server tick | Shop asks `market:api.quote` 1.1.0 for a price in integer gold minor units. Loyalty subscribes to `api.discount` 1.0.0. Each listener to `api.quoted` 1.0.0 sees the final price. No debits. |
 | Travel 1.0.0 | Authority, current world, server tick | `travel:api.mountPrerequisites` reads two capabilities. `api.canBoard` queries eligibility. `api.board` takes the first decisive vote, defaults to allow and fails closed. Mandatory checks still apply. `api.arrived` is a final fact. No riding capability is implied. |
-| Voyager 1.0.0 | Advanced, dedicated server fixture only | `voyager:api.depart` describes a copied observation. Only a qualified mapping and subscription can supply it. Retain ordinary queries if the optional observation is unavailable. |
+| Voyager 1.0.0 | Game function, dedicated server fixture only | `voyager:api.depart` describes a copied observation. Only a qualified mapping and subscription can supply it. Retain ordinary queries if the optional observation is unavailable. |
 
 A hosting client runs authority work on its hosted server tick. A joined client has no authority grant. A client binding needs an independent client callback, including while hosting. Menu, boot, GameStart, compilation, arbitrary tasks, render, raw hooks, replayed public events and unaudited continuations cannot initiate a world action. A fresh host entry is necessary after stop, identity loss or replacement. Local contracts do not imply RPC.
 

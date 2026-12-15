@@ -1001,9 +1001,9 @@ public sealed unsafe class GameFunctionsTests : IDisposable
     }
 
     [Fact]
-    public void NonAdvancedModCannotSubscribeToGameFunctions()
+    public void OrdinaryModCanSubscribeWithNormalModRestrictions()
     {
-        FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
+        var fn = FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
         {
             StableId = 0x001A0012,
             Id = "combat.openFunc",
@@ -1012,12 +1012,18 @@ public sealed unsafe class GameFunctionsTests : IDisposable
             Stability = (uint)GameFunctionStability.Advanced,
         });
         var ordinary = MakeMod("ordinary", advanced: false);
-        TestMods.AssertGated("GameFunctions.Observe", ordinary.Info.Id,
-            () => TestMods.As(ordinary, () => GameFunctions.Observe("combat.openFunc", (ref GameFunctionCall _) => { })));
-        TestMods.AssertGated("GameFunctions.Override", ordinary.Info.Id,
-            () => TestMods.As(ordinary, () => GameFunctions.Override("combat.openFunc", (ref GameFunctionCall _) => { })));
-        TestMods.AssertGated("GameFunctions.TapObserve", ordinary.Info.Id,
-            () => TestMods.As(ordinary, () => GameFunctions.TapObserve("combat.openFunc", "tap", (ref Registers _, nuint _) => { })));
+        fn.Taps.Add(new FakeGameFunctions.TapEntry
+        {
+            Index = 0, Name = "tap", Symbol = "combat/OpenTap",
+            Mode = (uint)GameFunctionTapMode.Modify, ReadMask = 1UL << 16, WriteMask = 1UL << 16,
+        });
+        TestMods.As(ordinary, () =>
+        {
+            Assert.True(GameFunctions.Observe("combat.openFunc", (ref GameFunctionCall _) => { }).Ok);
+            Assert.True(GameFunctions.Override("combat.openFunc", (ref GameFunctionCall _) => { }).Ok);
+            Assert.True(GameFunctions.TapObserve("combat.openFunc", "tap", (ref Registers _, nuint _) => { }).Ok);
+            Assert.NotEqual(0u, FakeGameFunctions.LastSubscribeFlags & GameFunctionsNative.SubAdvancedMod);
+        });
     }
 
     [Fact]

@@ -45,7 +45,7 @@ for mod in ("a-boot-first", "b-boot-refused", "c-boot-after"):
     p = root / mod
     (p / "quests").mkdir(parents=True)
     manifest = {"id": mod, "name": mod, "version": "0.1.0", "apiVersion": "0.2",
-                "side": "both", "clients": "mod", "advanced": True}
+                "side": "both", "clients": "mod"}
     (p / "kiln.mod.json").write_text(json.dumps(manifest))
     doc = {"format": 1, "knowledge": {"met": {"scope": "world"}}}
     if mod == "b-boot-refused":

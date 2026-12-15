@@ -51,7 +51,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `spawnRadius` | metres: start inside a sphere. The same as `"shape": {"sphere": r}` | 0 |
 | `shape` | `"point"`, `{"sphere": r, "inner": r2}`, `{"shell": r}`, `{"hemisphere": r, "inner": r2}`, `{"box": [x, y, z]}` (full sizes), `{"disc": r, "inner": r2}`, `{"ring": r}`, `{"line": length}` (along x), in the effect's space | point |
 | `align`, `stretch` | `"camera"` or `"velocity"`: a camera-facing quad turns to its motion; metres of extra length per m/s, 0 to 100, with `velocity` only | camera, 0 |
-| `shader` | a verified hook module is linked into Kiln's sprite; any refusal uses sprite fallback. Path: `"shaders/build/x.spv"` or `{"file", "constants": [up to 8]}` ([shaders.md](../modding/shaders.md)). Needs `"advanced": true` in the manifest | Kiln's sprite |
+| `shader` | a verified hook module is linked into Kiln's sprite; any refusal uses sprite fallback. Path: `"shaders/build/x.spv"` or `{"file", "constants": [up to 8]}` ([shaders.md](../modding/shaders.md)). | Kiln's sprite |
 | `gravity`, `acceleration` | m/s² on world y; `[x, y, z]`, added together | 0 |
 | `drag` | per second | 0 |
 | `spin`, `roll` | degrees per second, degrees at spawn: a number or `[min, max]` | 0 |
@@ -278,7 +278,7 @@ A particle's `shader` names a *hook module*: SPIR-V of a mod's hook functions on
 `read_mod_module` (`cook/shader.cpp`) reads at most 1 MiB before allocating, then `link_hook_module` (`cook/spvlink.cpp`) verifies it and links
 it into `linkable_sprite()` (`shaders/build/kiln_sprite_hooked.spv`, embedded like the starter modules). The VFX entry's `strippedCode` names the
 **linked** module, which is the blob served: never the mod's bytes. The safety model (memory, termination, budget, shape) is in
-[shaders.md](../modding/shaders.md#how-it-is-kept-safe) and the evidence in `docs/re/shaders.md` §1. `advanced: true` is required; `shaders: false`
+[shaders.md](../modding/shaders.md#how-it-is-kept-safe) and the evidence in `docs/re/shaders.md` §1. `shaders: false`
 and `skipShaderMods` force the fallback to Kiln's sprite. The report's notes say what linked: `<mod>: <file>: hooks update, draw linked into
 Kiln's sprite (N instructions, loops capped at M passes)`.
 

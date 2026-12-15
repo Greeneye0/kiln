@@ -6,6 +6,5 @@
   "entryAssembly": "ShelterTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab only: /sht commands, typed by a lab bot (tools/labbot), shelter the bot with Combat.Shelter next to a Vukah: its hits and Combat.Damage with it as attacker land before, not while sheltered, and again after; the Vukah lets go of the bot and does not take it as its target while sheltered; a hold ends with the bot's leave; /sht buffs: an enemy's poison and acid (its own attacks, the game's applyBuff from an impact rooted at it, its explosion and its acid pool) do not reach the sheltered bot, a trap's and the bot's own still do, and the enemy poisons it again after the hold. Prints 'shelter-test: PASS|FAIL|INFO ...' lines to kiln.log."
 }

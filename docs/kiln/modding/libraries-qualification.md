@@ -1,10 +1,10 @@
 # Community library qualification fixtures
 
-These are developer fixtures. Keep the package and runtime gates closed for any unqualified operation. The fixed-input Market and Travel examples need no advanced rights. In particular, a price returned by Market never authorizes a purchase.
+These are developer fixtures. Keep the package and runtime gates closed for any unqualified operation. The fixed-input Market and Travel examples run locally. A price returned by Market never authorizes a purchase.
 
-## Advanced actions
+## Game function actions
 
-The dedicated observation example is the only package-based function declaration in the prototype. Its public value is one copied unsigned integer. Its provider and each direct advanced subscriber opt in to the existing Native tier. A typed query consumer needs only the query import. See [the observation examples](../../../mods/samples/Community/Observations/README.md).
+The dedicated observation example is the only package-based function declaration in the prototype. Its public value is one copied unsigned integer. Its provider declares the observation and each direct subscriber declares its import. Neither requires a Native manifest flag. A typed query consumer needs only the query import. See [the observation examples](../../../mods/samples/Community/Observations/README.md).
 
 The additional action tests use a host-private two-integer fixture, with an original action supplied by the test process. They do not provide a game mapping, public native table, code patch or installed mod entitlement. The dispatcher uses the existing function plans and owner fault handling. The original-call right is valid only on the winning override’s stack and thread. The host consumes it before entering the action. A handler that fails later cannot invoke the original again.
 

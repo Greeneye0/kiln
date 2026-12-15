@@ -6,6 +6,5 @@
   "entryAssembly": "AttributesTest.dll",
   "side": "server",
   "clients": "kiln",
-  "advanced": true,
   "description": "Lab only: /at commands, typed by a lab bot (tools/labbot), read the bot's attributes through Player.Attribute and Player.Attributes, and put on a status whose Modifies names attributes by stand-in GUIDs (Stat.Of), for mods/tests/attributes-test/drive.py. Prints 'attributes-test: PASS/FAIL/INFO' lines."
 }

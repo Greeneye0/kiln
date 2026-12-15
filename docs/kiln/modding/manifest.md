@@ -31,7 +31,6 @@ the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entr
   "entryAssembly": "MyMod.dll",         // a file in the folder; leave it out for a mod of data only (see below)
   "entryType": "MyMod.MyModClass",      // default: the only public Kiln.Mod subclass
   "exports": ["MyMod.Api.dll"],         // assemblies dependents compile against (shared at run time)
-  "advanced": false,                    // opt into the advanced tier (ModInfo.Advanced)
   "steamMessages": false,               // the mod opens its own Steam peer message leases (see "steamMessages")
   "views": "prepare",                   // "advanced": the mod reads only advanced registry views (see "views")
   "systems": { "replaces": ["fuel_setup"] },  // the game's ECS programs the mod replaces, a declaration (see "systems")
@@ -46,6 +45,12 @@ the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entr
 }
 ```
 Unknown keys are kept but logged as warnings (`mod my-mod: unknown key 'dependecies' (ignored)`).
+
+## Legacy API flags
+
+Omit `advanced` and `native` in new projects. Both are accepted as boolean metadata for older packages.
+See [API tiers](tiers.md) for older host compatibility. Service references, game build checks, and the
+separate `steamMessages` declaration still apply.
 
 ## Built against which Kiln (`kilnBuild`)
 Kiln.Sdk writes `kilnBuild` when it builds a mod (also into a project's own kiln.mod.json): the Kiln build of the

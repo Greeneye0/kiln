@@ -6,6 +6,5 @@
   "entryAssembly": "TeamsTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab only: /tt commands, typed by lab bots (tools/labbot), spawn kept props (chests, Flame Altars) next to the bot, list templates and bases, and log base changes, for mods/tests/teams-test/drive.py, which drives Kiln.Admin's teams, PvP, zones, bases and locks through its file bridge. Prints 'teams-test: INFO ...' lines to kiln.log."
 }

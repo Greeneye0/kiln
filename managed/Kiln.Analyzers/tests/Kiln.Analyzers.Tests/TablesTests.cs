@@ -27,33 +27,10 @@ public sealed class TablesTests
     [InlineData("M:Kiln.Game.AssertTickThread")]                       // the check itself
     public void Any_thread_members(string id) => Assert.DoesNotContain(id, KilnApis.TickThread);
 
-    [Theory]
-    [InlineData("M:Kiln.Symbols.Get(System.String)")]                                    // HooksGate
-    [InlineData("M:Kiln.Hooks.Detour(System.String,Kiln.DetourHandler,System.Int32)")]
-    [InlineData("M:Kiln.Hooks.Module(System.String)")]                                   // HooksGate, via Hooks.Open
-    [InlineData("M:Kiln.HookModule.FindAll(System.String,System.Int32)")]
-    [InlineData("M:Kiln.GameFunctions.Before(System.String,Kiln.GameFunctionHandler,System.Int32)")] // HooksGate, gameFunctions registry
-    [InlineData("M:Kiln.Abilities.Programs.Register(System.Byte[])")]                     // AbilitiesGate
-    [InlineData("M:Kiln.NativeCall.Bytes(System.Int32)")]                                // AbilitiesGate.NotAdvanced
-    [InlineData("M:Kiln.Is.Job(System.UInt32,System.UInt32)")]                           // CreaturesGate
-    public void Advanced_members(string id) => Assert.Contains(id, KilnApis.Advanced);
-
     [Fact]
     public void Material_pool_result_define_is_in_the_generated_tick_thread_table()
     {
         Assert.Contains("M:Kiln.Blocks.Define(System.String,Kiln.BuildingMaterialPoolBlock,Kiln.DefinitionRegistrationOptions)",KilnApis.TickThread);
-    }
-
-    [Fact]
-    public void Advanced_members_are_behind_a_gate()
-    {
-        // The services with an advanced gate: Kiln.Hooks (HooksGate), Kiln.Abilities (AbilitiesGate), Kiln.Creatures
-        // (CreaturesGate). A new type here means a new gated entry point: check that it is meant to be advanced.
-        // TypedHooks (dev.29): the runtime of typed hooks and calls under the generated Kiln.Sigs classes.
-        // HookModule (dev.30): another loaded module a mod opens to hook inside (Hooks.Module, docs/kiln/modding/client-hooks.md).
-        // GameFunctions (dev.32): canonical gameFunctions registry entry and tap subscriptions behind HooksGate.
-        Assert.All(KilnApis.Advanced, id => Assert.Matches(
-            @"^M:Kiln\.(Hooks|TypedHooks|HookModule|GameFunctions|Symbols|Memory|Constants|OriginalCode|Keep|Abilities\.Programs|NativeCall|Is|Act|Arsenals)\.", id));
     }
 
     [Theory]

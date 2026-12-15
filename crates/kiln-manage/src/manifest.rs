@@ -1113,8 +1113,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     if root.get("gate").is_some_and(|g| !g.is_null()) && gate_member(&root).is_none() {
         warnings.push("gate must be 0 (built before the Gate) or 1 (built for it) (ignored)".to_string());
     }
-    // "native" (since 0.2.0-dev.32) is the newer name of "advanced": hooks, symbols and raw memory, the Native tier
-    // (docs/kiln/modding/tiers.md). Either opts in; both must agree (Manifest.cs, the same texts).
+    // Legacy metadata only. Match the host when both spellings are present.
     let flag = |key: &str| -> Result<Option<bool>, Error> {
         match root.get(key) {
             None => Ok(None),
@@ -1122,11 +1121,6 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         }
     };
     let (advanced_key, native_key) = (flag("advanced")?, flag("native")?);
-    if let (Some(a), Some(n)) = (advanced_key, native_key) {
-        if a != n {
-            return Err(bad("advanced and native are one setting (native is its newer name): give one of them, or both the same"));
-        }
-    }
     let advanced = native_key.or(advanced_key).unwrap_or(false);
     let steam_messages = match root.get("steamMessages") {
         None => false,
@@ -1164,7 +1158,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     let features = strings(&root, "features", false)?;
     let tests = parse_tests(&root)?;
     let boot = root.get("boot").is_some_and(|b| b.as_bool() == Some(true) || b.as_str() == Some("required"));
-    let libraries = crate::community_libraries::read(&root, &id, &api, side, advanced, &dependencies)?;
+    let libraries = crate::community_libraries::read(&root, &id, &api, side, &dependencies)?;
     Ok(KilnManifest {
         libraries,
         id,

@@ -72,13 +72,4 @@ internal static class TestMods
 
     public static string? UnloadWaitsFor(ModContext mod) => (string?)typeof(ModContext)
         .GetMethod("UnloadWaitsFor", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(mod, null);
-
-    /// <summary>Asserts the gate's refusal for an ordinary mod: InvalidOperationException naming the entry point and
-    /// telling the author to set "advanced": true.</summary>
-    public static void AssertGated(string api, string modId, Action call)
-    {
-        var e = Assert.Throws<InvalidOperationException>(call);
-        Assert.StartsWith($"{api}: mod '{modId}' is not advanced.", e.Message);
-        Assert.Contains("add \"advanced\": true to its kiln.mod.json to allow it.", e.Message);
-    }
 }

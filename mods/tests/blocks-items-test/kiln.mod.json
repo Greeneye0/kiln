@@ -6,7 +6,6 @@
   "entryAssembly": "BlocksItemsTest.dll",
   "side": "server",
   "clients": "kiln",
-  "advanced": true,
   "dependencies": { "item-blocks": "*" },
   "description": "PASS/FAIL lines: what Kiln.Blocks made of ItemBlocks' blocks, player-free. Registration, ids across a restart, stored items, stats and tooltip rows, crafted items through the recipe path, C# and JSON the same, and the errors a mistake gets."
 }

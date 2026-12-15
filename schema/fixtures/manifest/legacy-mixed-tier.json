@@ -1,0 +1,31 @@
+{
+  "raw": "{\n  \"id\": \"hooky\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"Hooky.dll\",\n  // the Native tier (hooks, symbols, raw memory): \"native\" is the newer name of \"advanced\"\n  \"advanced\": false, \"native\": true\n}",
+  "expect": {
+    "ok": true,
+    "manifest": {
+      "id": "hooky",
+      "name": "hooky",
+      "version": "1.0.0",
+      "parsedVersion": "1.0.0",
+      "apiVersion": "0.2",
+      "entryAssembly": "Hooky.dll",
+      "entryType": null,
+      "side": "server",
+      "clients": "none",
+      "authors": [],
+      "description": "",
+      "license": null,
+      "url": null,
+      "dependencies": [],
+      "loadBefore": [],
+      "loadAfter": [],
+      "incompatible": [],
+      "features": [],
+      "exports": [],
+      "advanced": true,
+      "tests": null,
+      "kilnBuild": null,
+      "warnings": []
+    }
+  }
+}

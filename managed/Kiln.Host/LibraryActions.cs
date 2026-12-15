@@ -52,7 +52,7 @@ internal sealed partial class LibraryRuntime
             if (!grant.Ready || request.Action is not { } shape || !shape.Offers(allowed) || !shape.SinglePhase(mode) ||
                 (mode & ~allowed) != 0 || user.Runtime != this || provider.Runtime != this || !user.Ready || !provider.Ready ||
                 user.Mod.Manifest.Side == ManifestSide.Client || provider.Mod.Manifest.Side == ManifestSide.Client ||
-                !user.Mod.Manifest.Advanced || !provider.Mod.Manifest.Advanced || provider.Generation != request.Instance ||
+                provider.Generation != request.Instance ||
                 request.Owner != provider.Id || request.Version != provider.Mod.Manifest.Version ||
                 _owners.GetValueOrDefault(user.Id) != user || _owners.GetValueOrDefault(provider.Id) != provider ||
                 provider.Members.GetValueOrDefault(request.Id) != target || target.Faulted ||

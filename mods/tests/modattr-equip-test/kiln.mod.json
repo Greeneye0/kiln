@@ -6,6 +6,5 @@
   "entryAssembly": "ModAttrEquipTest.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "description": "Lab servers only (lane modattr-equip). With kiln/data/modattr-equip-test/enable, the command 'me <part>' typed by a lab bot checks that mod attribute bonuses on items (the game's own through the items registry, a mod's gear block) count exactly while the game's equipment program counts the item: in hand, worn, a shield a two-handed weapon disables, swaps, many cycles, and after the mods that gave them unload. Logs 'modattr-equip: PASS/FAIL/INFO ...' lines. No dependency on modattr-equip-edits (its unload is checked here). Inert without the control file."
 }

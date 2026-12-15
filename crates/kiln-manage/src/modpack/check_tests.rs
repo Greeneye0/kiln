@@ -111,7 +111,8 @@ fn a_good_pack_is_ok_with_its_conflicts_code_notes_and_credits() {
     assert!(codes(&r, Level::Warning).contains(&"KL701".to_string()));
     let auto = r.mods.iter().find(|m| m.id == "kiln-auto-loot").unwrap();
     assert_eq!(auto.code.managed, ["KilnAutoLoot.dll"]);
-    assert!(auto.capabilities.advanced);
+    assert!(auto.capabilities.advanced); // legacy metadata remains readable
+    assert!(!r.findings.iter().any(|f| f.message.contains("advanced API")));
     let credit = |id: &str| r.credits.iter().find(|c| c.id == id).unwrap().clone();
     assert_eq!((credit("kiln-auto-loot").match_kind.as_str(), credit("kiln-auto-loot").confidence.as_str()), ("kiln", "certain"));
     assert_eq!(credit("big-stacks").match_kind, "github");

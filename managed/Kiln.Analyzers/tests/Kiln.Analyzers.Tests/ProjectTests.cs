@@ -20,40 +20,16 @@ public sealed class AdvancedTests
         }
         """;
 
-    [Fact]
-    public async Task Advanced_api_without_the_opt_in()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{ \"id\": \"m\" }")]
+    [InlineData("{ \"advanced\": false }")]
+    [InlineData("{ \"native\": false }")]
+    [InlineData("{ \"native\": true }")]
+    public async Task Native_apis_require_only_their_declared_services(string? manifest)
     {
-        var d = await Run(A, Source, Props(("KilnAdvanced", "false"), ("KilnServices", "Chat;Hooks")));
-        Ids(d, "KILN107", "KILN107");
-        Assert.Contains("Symbols.Get", d[0].GetMessage());
-        Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, d[0].Severity);
-    }
-
-    [Fact]
-    public async Task Opted_in_or_unknown()
-    {
-        Ids(await Run(A, Source, Props(("KilnAdvanced", "true"), ("KilnServices", "Chat;Hooks"))));
-        Ids(await Run(A, Source));  // not a Kiln.Sdk project: nothing known
-        Ids(await Run(A, Source, Props(("KilnAdvanced", "false"), ("KilnServices", "Chat;Hooks")),
-            manifest: "{ \"id\": \"m\", \"advanced\": true, // the file wins\n}"));
-    }
-
-    [Fact]
-    public async Task Native_is_the_newer_name_of_advanced()
-    {
-        // "native": true (since 0.2.0-dev.32) opts in as "advanced": true does; false stays out
-        Ids(await Run(A, Source, Props(("KilnAdvanced", "false"), ("KilnServices", "Chat;Hooks")),
-            manifest: "{ \"id\": \"m\", \"native\": true }"));
-        Ids(await Run(A, Source, Props(("KilnServices", "Chat;Hooks")), manifest: "{ \"id\": \"m\", \"native\": false }"),
-            "KILN107", "KILN107");
-        Assert.Contains("\"native\": true", (await Run(A, Source, Props(("KilnAdvanced", "false"), ("KilnServices", "Chat;Hooks"))))[0].GetMessage());
-    }
-
-    [Fact]
-    public async Task Manifest_without_advanced_is_not_advanced()
-    {
-        var d = await Run(A, Source, Props(("KilnServices", "Chat,Hooks")), manifest: """{ "id": "m" }""");
-        Ids(d, "KILN107", "KILN107");
+        Ids(await Run(A, Source, Props(("KilnAdvanced", "false"), ("KilnServices", "Chat,Hooks")), manifest: manifest));
+        Ids(await Run(A, Source, Props(("KilnServices", "Chat")), manifest: manifest), "KILN108");
     }
 }
 

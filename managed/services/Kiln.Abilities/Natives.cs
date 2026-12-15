@@ -105,19 +105,15 @@ public delegate byte NativeHandler(NativeInvocation call);
 public unsafe ref struct NativeCall
 {
     private readonly AbilitiesNative.NativeCall* _c;
-    // Whose handler this call is in, and whether that mod may have the raw bytes: decided once where the handler was
-    // registered (AbilitiesDispatch.AddWrap), so the check on this per-hit path is a field read. Null: a handler Kiln
-    // registered outside any mod.
+    // Capture the registering mod. Job threads have no ambient mod context.
     private readonly ModContext? _owner;
-    private readonly bool _raw;
     // A call of a synchronous Kiln native (RegisterSync): there is no game function to call.
     private readonly bool _sync;
 
-    internal NativeCall(AbilitiesNative.NativeCall* c, ModContext? owner, bool raw, bool sync = false)
+    internal NativeCall(AbilitiesNative.NativeCall* c, ModContext? owner, bool sync = false)
     {
         _c = c;
         _owner = owner;
-        _raw = raw;
         _sync = sync;
     }
 
@@ -152,17 +148,10 @@ public unsafe ref struct NativeCall
     public bool IsConnected(int i) => (Raw(i) & 0xFFFF0000) == 0xFFFF0000;
 
     /// <summary>The bytes of argument i's variable, or empty (not connected, out of range). Writes go to the program.
-    /// A raw view of the program's memory: advanced mods only (<c>"advanced": true</c> in kiln.mod.json); an ordinary
-    /// mod's handler gets <see cref="InvalidOperationException"/> and uses the typed accessors instead.</summary>
-    /// <remarks>The advanced permission is captured for the mod that registered the wrap, not looked up on the job
-    /// thread. Kiln's wrap dispatcher catches handler exceptions before returning to native code.</remarks>
+    /// The handler must belong to a mod. Prefer the typed accessors for known argument types.</summary>
     [AdvancedApi]
-    public Span<byte> Bytes(int i) => _raw ? BytesCore(i) : throw Refused();
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private InvalidOperationException Refused() => _owner is null
-        ? new InvalidOperationException("NativeCall.Bytes must be called from a mod (on the tick thread or in OnLoad)")
-        : AbilitiesGate.NotAdvanced("NativeCall.Bytes", _owner);
+    public Span<byte> Bytes(int i) => _owner is not null ? BytesCore(i)
+        : throw new InvalidOperationException("NativeCall.Bytes must be called from a mod (on the tick thread or in OnLoad)");
 
     // The typed accessors below and DamageCall read and write through this, for every mod.
     internal Span<byte> BytesCore(int i)

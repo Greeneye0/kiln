@@ -8,14 +8,11 @@ using static Kiln.Blocks.Tests.RawGateTests;
 
 namespace Kiln.Blocks.Tests;
 
-/// <summary>kiln.abilities' raw entry points: a program blob (<see cref="Abilities.Programs.Register(byte[])"/>) and
-/// the raw bytes of a wrapped call (<see cref="NativeCall.Bytes"/>). Kiln's own paths behind them (the buff program,
-/// asset programs, the typed accessors and <see cref="DamageCall"/>) stay open to ordinary mods.</summary>
 [Collection("raw gates")]
 public sealed unsafe class AbilitiesGateTests
 {
     [Fact]
-    public void NewlyGatedMembersDeclareTheAdvancedContract()
+    public void BuildSpecificMembersRetainTheirApiClassification()
     {
         var registers = typeof(Abilities.Programs).GetMethods().Where(m => m.Name == "Register").ToArray();
         Assert.Equal(2, registers.Length);
@@ -24,30 +21,25 @@ public sealed unsafe class AbilitiesGateTests
     }
 
     [Fact]
-    public void ProgramsRegisterIsForAdvancedModsOnly()
+    public void ProgramsRegisterAlwaysChecksForTheService()
     {
         var blob = new byte[16];
-        As(Plain, () =>
-        {
-            AssertGated("Abilities.Programs.Register", "plain-mod", () => Abilities.Programs.Register(blob));
-            AssertGated("Abilities.Programs.Register", "plain-mod", () => Abilities.Programs.Register(blob, out _));
-        });
-        As(Coremod, () =>
-        {
-            // dev.27: KilnUnavailableException naming kiln.abilities, still a NotSupportedException
-            var e = Assert.ThrowsAny<NotSupportedException>(() => Abilities.Programs.Register(blob));
-            Assert.Contains("kiln.abilities is not available", e.Message);
-            Assert.Equal("kiln.abilities", Assert.IsType<KilnUnavailableException>(e).Capability);
-            Assert.ThrowsAny<NotSupportedException>(() => Abilities.Programs.Register(blob, out _));
-        });
+        foreach (var mod in new[] { Plain, Coremod })
+            As(mod, () =>
+            {
+                // dev.27: KilnUnavailableException naming kiln.abilities, still a NotSupportedException
+                var e = Assert.ThrowsAny<NotSupportedException>(() => Abilities.Programs.Register(blob));
+                Assert.Contains("kiln.abilities is not available", e.Message);
+                Assert.Equal("kiln.abilities", Assert.IsType<KilnUnavailableException>(e).Capability);
+                Assert.ThrowsAny<NotSupportedException>(() => Abilities.Programs.Register(blob, out _));
+            });
         Assert.Throws<InvalidOperationException>(() => As(null, () => Abilities.Programs.Register(blob)));
     }
 
     [Fact]
     public void KilnsOwnProgramsStayOpenToOrdinaryMods()
     {
-        // ApplyBuff registers Kiln's buff program for whichever mod uses buffs: it reaches the native table (here: none),
-        // never the gate
+        // ApplyBuff still requires the native service for the built-in buff program.
         var buff = As(Plain, () => Abilities.ApplyBuff(new EntityId(5), Guid.NewGuid()));
         var e = Assert.IsAssignableFrom<NotSupportedException>(buff.Exception?.InnerException);
         Assert.Contains("Abilities.Programs.Register: kiln.abilities is not available on this build", e.Message);
@@ -132,23 +124,22 @@ public sealed unsafe class AbilitiesGateTests
     }
 
     [Fact]
-    public void NativeCallBytesIsForAdvancedModsOnlyAsTheDispatcherRunsIt()
+    public void NativeCallBytesRequiresARegisteredOwner()
     {
-        Exception? plain = null, outside = null;
+        Exception? outside = null;
+        int plain = -1;
         int advancedLength = -1;
         ModContext? currentInHandler = null;
         Dispatch(Plain, (ref NativeCall c) =>
         {
             currentInHandler = HostAccess.Current;
-            try { c.Bytes(6); } catch (Exception e) { plain = e; }
+            plain = c.Bytes(6).Length;
         });
         Dispatch(Coremod, (ref NativeCall c) => advancedLength = c.Bytes(6).Length);
         Dispatch(null, (ref NativeCall c) => { try { c.Bytes(6); } catch (Exception e) { outside = e; } });
 
         Assert.Same(Plain, currentInHandler);  // the dispatcher runs each handler as its mod
-        var refused = Assert.IsType<InvalidOperationException>(plain);
-        Assert.StartsWith("NativeCall.Bytes: mod 'plain-mod' is not advanced.", refused.Message);
-        Assert.Contains("add \"advanced\": true to its kiln.mod.json to allow it.", refused.Message);
+        Assert.Equal(4, plain);
         Assert.Equal(4, advancedLength);
         Assert.Equal("NativeCall.Bytes must be called from a mod (on the tick thread or in OnLoad)",
             Assert.IsType<InvalidOperationException>(outside).Message);
@@ -157,15 +148,13 @@ public sealed unsafe class AbilitiesGateTests
     [Fact]
     public void TheDecisionIsTheRegisteringModsNotTheCallingThreads()
     {
-        // an ordinary mod's handler stays refused even if an advanced mod is current when the call comes in, and the
-        // other way round: the answer was decided where the handler was registered
-        Exception? plain = null;
+        int plain = -1;
         int advanced = -1;
         Dispatch(Plain, (ref NativeCall c) =>
         {
             var outer = HostAccess.Current;
             HostAccess.Current = Coremod;
-            try { c.Bytes(6); } catch (Exception e) { plain = e; }
+            try { plain = c.Bytes(6).Length; }
             finally { HostAccess.Current = outer; }
         });
         Dispatch(Coremod, (ref NativeCall c) =>
@@ -175,7 +164,7 @@ public sealed unsafe class AbilitiesGateTests
             try { advanced = c.Bytes(6).Length; }
             finally { HostAccess.Current = outer; }
         });
-        Assert.IsType<InvalidOperationException>(plain);
+        Assert.Equal(4, plain);
         Assert.Equal(4, advanced);
     }
 
@@ -254,7 +243,7 @@ public sealed unsafe class AbilitiesGateTests
     static long LookupLoop(ref NativeCall c)
     {
         long sink = 0;
-        for (var i = 0; i < Loops; i++) sink += HostAccess.Current is { Info.Advanced: true } ? c.BytesCore(6).Length : 0;
+        for (var i = 0; i < Loops; i++) sink += HostAccess.Current is not null ? c.BytesCore(6).Length : 0;
         return sink;
     }
 }

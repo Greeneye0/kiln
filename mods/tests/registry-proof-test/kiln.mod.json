@@ -6,6 +6,5 @@
   "entryAssembly": "RegistryProofTest.dll",
   "side": "server",
   "clients": "none",
-  "advanced": true,
   "description": "Lab-only: the live half of kilnctl regproof's lab evidence. With <data>/content/registry/proof/request.json it round-trips every mapped live field once through kiln.registry.live (begin/submit/commit/read/revert, the public mapping guard), reads the game's members raw, hashes the entry's resource bytes, and writes registry-roundtrip format 1 (generation live) into content/registry/proof. Once the world runs it loads drop tables by spawning the game's loot containers next to a container of the world, samples the drop rows, and drives real loot rolls (the suite's effects). Without the request file it does nothing."
 }

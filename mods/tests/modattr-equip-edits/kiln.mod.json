@@ -6,6 +6,5 @@
   "entryAssembly": "ModAttrEquipEdits.dll",
   "side": "server",
   "clients": "mod",
-  "advanced": true,
   "description": "Lab servers only (lane modattr-equip). With kiln/data/modattr-equip-edits/enable: two mod attributes (focus, echo), a sword block with a focus bonus, and items registry edits that give the game's own sword, greatsword, shield and chest armour mod attribute bonuses; modattr-equip-test checks them with a lab bot. Inert without the control file."
 }

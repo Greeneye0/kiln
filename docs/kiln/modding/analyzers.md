@@ -20,7 +20,6 @@ come with code fixes.
 | [KILN104](#kiln104) | warning | mod object stored in process-wide state | lifecycle.md "Hot reload" |
 | [KILN105](#kiln105) | warning | blocking call on the game thread | testing.md, lifecycle.md |
 | [KILN106](#kiln106) | warning | thread, timer, watcher, socket or subscription never released | lifecycle.md "What a mod must still release itself" |
-| [KILN107](#kiln107) | **error** | advanced API (hooks, symbols, memory) without `KilnAdvanced` | `HooksGate.RequireAdvanced` (generated table) |
 | [KILN108](#kiln108) | warning | Kiln service used but not listed in `KilnServices` | mdk.md |
 | [KILN109](#kiln109) | warning | client-world `EcsPrograms.TryBind` called off the game's main thread (since 0.2.0-dev.29) | services/world.md |
 | [KILN120](#kiln120) | warning | a Kiln result (`IKilnResult`) thrown away | contract.md, "The error rule" |
@@ -201,7 +200,7 @@ fixes is the author's.
 - **In the Kiln repository:** mods that import `managed/Kiln.Sdk/Sdk/*` get the analyzer projects as
   `OutputItemType="Analyzer"` references.
 - The analyzers read these build properties: `KilnServicesList` and `KilnFeaturesList` (the SDK writes `KilnServices`
-  and `KilnFeatures` comma-separated there, because `.editorconfig` cuts values at `;`), `KilnAdvanced`, `KilnSide`,
+  and `KilnFeatures` comma-separated there, because `.editorconfig` cuts values at `;`), `KilnSide`,
   `KilnClients`, `KilnModId`, `KilnApiVersion`, `KilnGate` (KILN141: the build's generation) and `KilnBoot` (KILN034: `true` or `required` writes `"boot"` into the
   generated kiln.mod.json). `Sdk/Kiln.Analyzers.targets` passes each of them to the compiler
   (`CompilerVisibleProperty`); a property it does not pass reads as unset, and a test of Kiln.Analyzers checks that
@@ -232,7 +231,7 @@ Categories:
 - `Kiln.Ui`: 150.
 
 ## Where the API facts come from
-KILN101 and KILN107 do not use a hand-kept list. `managed/Kiln.Analyzers/tools/gen-apis.sh` builds Kiln.Api,
+The SDK generates the table for KILN101. `managed/Kiln.Analyzers/tools/gen-apis.sh` builds Kiln.Api,
 Kiln.Testing and every service, then reads their sources with Roslyn (`tools/ApiScan`). It writes
 `src/Kiln.Analyzers/KilnApis.g.cs`, which is committed:
 - **Tick thread:** every public member that reaches one of these, directly or through calls inside the same
@@ -243,8 +242,6 @@ Kiln.Testing and every service, then reads their sources with Roslyn (`tools/Api
 
   A method that branches on `IsTickThread` any other way dispatches itself (for example, it posts when off the tick
   thread), so it does not inherit its callees' requirement. 328 members.
-- **Advanced:** every public member that reaches `HooksGate.RequireAdvanced` (Kiln.Hooks: `Hooks.Detour/Mid`,
-  `Symbols.*`, `Memory.*`, `Constants.*`). 17 members.
 - **Services:** the folders under `managed/services/` (22).
 - **Capability guards** (KILN121): the public static bool properties that answer what `Capabilities.Is("row")`
   answers, with their rows. See [KILN121](#kiln121), "Properties that ask the same question". 54 properties.
@@ -257,7 +254,7 @@ Run the script after changing Kiln.Api, Kiln.Testing or a service:
 `KILN_OUT=… managed/Kiln.Analyzers/tools/gen-apis.sh`.
 
 The analyzers also honour attributes, matched by name in namespace `Kiln`, on a member or its type:
-`TickThreadOnlyAttribute` (KILN101, KILN035), `AdvancedApiAttribute` (KILN107) and `BootThreadOnlyAttribute`
+`TickThreadOnlyAttribute` (KILN101, KILN035) and `BootThreadOnlyAttribute`
 (KILN034, KILN035). Kiln.Api defines them in `ThreadingAttributes.cs`.
 
 ## Where code runs (KILN101, KILN105)
@@ -717,26 +714,9 @@ public override void OnLoad() => _poll = new Timer(_ => Context.Scheduler.Post(C
 `OnUnload`.
 
 <a id="kiln107"></a>
-## KILN107: advanced API without KilnAdvanced
-**What.** A call into the advanced tier while the mod does not opt in. The advanced APIs are kiln.hooks':
-- `Hooks.Detour`, `Hooks.Mid`;
-- `Symbols.Get`, `TryGet`, `Find`, `FindAll`, `Hole`, `LoadShipped`;
-- `Memory.Read`, `TryRead`, `ReadBytes`, `Write`, `Patch`;
-- `Constants.Get`, `TryGet`.
-
-The opt-in is `<KilnAdvanced>true</KilnAdvanced>`, or `"advanced": true` (or `"native": true`, its newer name since
-0.2.0-dev.32) in the project's own `kiln.mod.json`, which wins, as in the manifest task.
-
-**Why.** `managed/services/Kiln.Hooks/Gate.cs` reads the calling mod's manifest and throws:
-`InvalidOperationException: Symbols.Get: mod 'x' is not advanced …`. The build error says so before the server does.
-
-Not gated:
-- `unsafe` code inside the mod;
-- pointers the mod makes itself.
-
-Kiln only gates kiln.hooks, and mods never see game pointers without it.
-
-**Fix.** Add the property, or the manifest key. No code fix: the project file is not a source file.
+## KILN107 (retired)
+The SDK no longer requires a manifest flag for Native APIs. Declare referenced services as usual
+([KILN108](#kiln108)). Low-level calls still require a current mod context and a supported build.
 
 <a id="kiln109"></a>
 ## KILN109: client-world API called off the game's main thread
@@ -1035,7 +1015,7 @@ today (zones, channels, ticks of periodic damage), which can change what a membe
 `TapModify`, and the generated descriptors such as `GameFunctions.Items.GetItemVolume`) with `GameFunctionCall`,
 `GameFunctionDescriptor`, `GameFunctionInfo`, `GameFunctionTapInfo` and `GameFunctionConflict`; the read-only view
 `Registries.GameFunctions` (`GameFunctionStatus`, `GameFunctionConflictInfo`); and the test kit's fake
-`KilnHarness.GameFunctions`. Hooks are for advanced mods only and only on functions of the `advanced` tier; anything
+`KilnHarness.GameFunctions`. Mods can hook functions classified as `advanced`. Anything
 else is refused with a reason (`HookResult.Ok` false and a `HookRefusedEvent`). Overrides of one function do not chain:
 the latest one runs and the others are listed as a conflict (the launcher's Registry conflicts page shows it). A mod's
 subscriptions go when their handle is removed or the mod unloads. The typed hooks of `Kiln.Sigs`

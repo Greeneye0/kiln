@@ -2011,7 +2011,7 @@ welcome as proposals for Kiln's general API, so that every mod can use them: a G
 [frostdev-ops/kiln](https://github.com/frostdev-ops/kiln/issues) naming the game function or data, how to find it (a
 pattern or the code around it), and what a mod would do with it. Kiln adds such a site as a sigdb feature with its own
 capability row ([services/caps.md](services/caps.md)), then a typed event or service member in the Kiln.* assembly it
-belongs to (a UI site in Kiln.Ui, a gameplay site in Kiln.Gameplay, and so on). Until then an advanced mod reaches a site
+belongs to (a UI site in Kiln.Ui, a gameplay site in Kiln.Gameplay, and so on). Until then a mod reaches a site
 itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 
 ## The Kiln menu (the mod manager)

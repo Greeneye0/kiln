@@ -152,8 +152,7 @@ internal sealed class Manifest
     public IReadOnlyList<ManifestIncompatibility> Incompatible { get; init; } = [];
     public IReadOnlyList<string> Features { get; init; } = [];
     public IReadOnlyList<string> Exports { get; init; } = [];
-    /// <summary><c>"advanced": true</c> or <c>"native": true</c> (its newer name, since 0.2.0-dev.32): the mod uses the Native
-    /// tier (hooks, symbols, raw memory; docs/kiln/modding/tiers.md).</summary>
+    /// <summary>Legacy manifest metadata. This value has no effect on access to APIs.</summary>
     public bool Advanced { get; init; }
 
     /// <summary><c>"steamMessages": true</c>: the mod talks to Steam users directly (its own Steam peer message leases,
@@ -325,15 +324,12 @@ internal sealed class Manifest
                 else warnings.Add("gate must be 0 (built before the Gate) or 1 (built for it) (ignored)");
             }
 
-            // "native" (since 0.2.0-dev.32) is the newer name of "advanced": hooks, symbols and raw memory, the Native tier of
-            // docs/kiln/modding/tiers.md. Either opts in; both must agree.
+            // Preserve both legacy keys for ModInfo. Prefer the newer spelling when both are present.
             bool? Flag(string key) => root.TryGetProperty(key, out var f)
                 ? f.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => throw Bad($"{key} must be true or false") }
                 : null;
             var advancedKey = Flag("advanced");
             var nativeKey = Flag("native");
-            if (advancedKey is { } a && nativeKey is { } n && a != n)
-                throw Bad("advanced and native are one setting (native is its newer name): give one of them, or both the same");
             var advanced = nativeKey ?? advancedKey ?? false;
 
             var steamMessages = false;
@@ -399,7 +395,7 @@ internal sealed class Manifest
                 License = Str(root, "license"),
                 Url = Str(root, "url"),
                 Dependencies = deps,
-                Libraries = LibraryManifest.Parse(root, id, api, gate, side, advanced, deps),
+                Libraries = LibraryManifest.Parse(root, id, api, gate, side, deps),
                 LoadBefore = loadBefore,
                 LoadAfter = loadAfter,
                 Incompatible = ParseIncompatible(root, id),

@@ -5,6 +5,5 @@
   "apiVersion": "0.2",
   "side": "both",
   "clients": "mod",
-  "advanced": true,
   "description": "A fixture of mods/tests/content-stop-test (lab.sh): two knowledge objects, a clone NPC and one world quest in the game's journal, so the boot build serves all three shared resources and a template. Data only."
 }
