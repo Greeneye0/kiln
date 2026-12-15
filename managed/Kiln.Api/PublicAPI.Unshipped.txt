@@ -1,4 +1,8 @@
 #nullable enable
+Kiln.ReflectedResource.FindIndex<T>(string! listPath, T value) -> int
+Kiln.ReflectedResource.FindIndex<T>(string! listPath, string! fieldPath, T value) -> int
+Kiln.ReflectedResource.GetAll<T>(string! listPath) -> T[]!
+Kiln.ReflectedResource.GetAll<T>(string! listPath, string! fieldPath) -> T[]!
 [KILNX036]Kiln.LibraryAnswer<T>
 [KILNX036]Kiln.LibraryAnswer<T>.LibraryAnswer() -> void
 [KILNX036]Kiln.LibraryBinding<TRequest, TReply>

@@ -33,3 +33,6 @@ with it (kiln.assets, `KILN_ASSET_PUT_GAME_LAYOUT`, [assets.md](../../services/a
 
 Each reward is a byte (0–255); Kiln widens their total to 32 bits. Point grants can only unlock whole unowned reward flags;
 a request that cannot be represented exactly applies the greatest fitting amount and reports that amount.
+
+The current registry writes `skillPoints[].amount` and leaves `playerKnowledge.values[].unlockedSkillPoints` unchanged. The
+latter field's purpose remains unverified.

@@ -5,6 +5,7 @@
 // two mods that change different fields of one resource both keep their change, and a field two mods want gets a clear
 // answer. Guide: docs/kiln/modding/typed-fields.md ("Any resource").
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -187,6 +188,101 @@ public sealed class ReflectedResource
     /// <summary>The value at <paramref name="path"/> converted to <typeparamref name="T"/>.</summary>
     public T Get<T>(string path) => (T)Convert.ChangeType(this[path]!, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Searches the list or fixed array at <paramref name="listPath"/> for the first element equal to <paramref name="value"/>,
+    /// scanning one consistent snapshot of the resource in ascending index order (<c>0</c> to <c>Count - 1</c>).
+    /// Returns the lowest matching index, or <c>-1</c> when no element matches (including when the list is empty).
+    /// </summary>
+    /// <remarks>
+    /// <para>Use this overload for lists whose elements are directly readable values (numbers, enums, bitmasks, bools, text,
+    /// GUIDs/references, or one-field wrapper structs such as <c>HashKey32</c>). For lists of structs, use
+    /// <see cref="FindIndex{T}(string, string, T)"/>.</para>
+    /// <para>The value is checked like <see cref="Set"/> (numbers in range, enums by name or number, GUIDs or GUID text,
+    /// exact ordinal text for strings). Nothing is cached across calls, so a later game update or override appears in the
+    /// next read.</para>
+    /// </remarks>
+    /// <exception cref="KeyNotFoundException">The resource is no longer served.</exception>
+    /// <exception cref="ArgumentException"><paramref name="listPath"/> is not a list, the element type is not a readable
+    /// value, or <paramref name="value"/> does not fit the element type (checked even on an empty list).</exception>
+    /// <exception cref="InvalidDataException">The resource's bytes contain out-of-bounds list or text references.</exception>
+    public int FindIndex<T>(string listPath, T value)
+    {
+        if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
+        return ResourceLayout.FindIndex(Snapshot(), Type, listPath, fieldPath: null, value);
+    }
+
+    /// <summary>
+    /// Searches the list or fixed array at <paramref name="listPath"/> for the first element whose field at
+    /// <paramref name="fieldPath"/> equals <paramref name="value"/>, scanning one consistent snapshot of the resource in
+    /// ascending index order (<c>0</c> to <c>Count - 1</c>). Returns the lowest matching index, or <c>-1</c> when no element
+    /// matches (including when the list is empty).
+    /// </summary>
+    /// <remarks>
+    /// <para>When duplicate values exist, the first (lowest) matching index is returned. An element where a valid
+    /// <paramref name="fieldPath"/> has no value (an unset optional, an empty or different variant, or a shorter nested list)
+    /// does not match and scanning continues. Nothing is cached across calls, so a later game update or override appears in
+    /// the next read.</para>
+    /// </remarks>
+    /// <exception cref="KeyNotFoundException">The resource is no longer served.</exception>
+    /// <exception cref="ArgumentException"><paramref name="listPath"/> is not a list or leads through missing data,
+    /// <paramref name="fieldPath"/> is not a readable field of the element type, or <paramref name="value"/> does not fit the
+    /// field's type (checked even on an empty list for non-variant paths).</exception>
+    /// <exception cref="InvalidDataException">The resource's bytes contain out-of-bounds list or text references.</exception>
+    public int FindIndex<T>(string listPath, string fieldPath, T value)
+    {
+        if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
+        if (string.IsNullOrEmpty(fieldPath) || fieldPath.Length > 4096) throw new ArgumentException("a field path is required", nameof(fieldPath));
+        return ResourceLayout.FindIndex(Snapshot(), Type, listPath, fieldPath, value);
+    }
+
+    /// <summary>
+    /// Reads every element of the list or fixed array at <paramref name="listPath"/> as <typeparamref name="T"/> from one
+    /// consistent snapshot of the resource, preserving index order (<c>0</c> to <c>Count - 1</c>) and duplicates. Returns an
+    /// empty array when the list is empty.
+    /// </summary>
+    /// <remarks>
+    /// The returned array is a detached copy: mutating it never modifies the backing resource. Nothing is cached across calls,
+    /// so a later game update or override appears in the next read.
+    /// </remarks>
+    /// <exception cref="KeyNotFoundException">The resource is no longer served.</exception>
+    /// <exception cref="ArgumentException"><paramref name="listPath"/> is not a list or the element type is not a readable
+    /// value (checked even on an empty list).</exception>
+    /// <exception cref="InvalidCastException"><typeparamref name="T"/> is not compatible with the element's reflected kind
+    /// (checked even on an empty list).</exception>
+    /// <exception cref="OverflowException">An element's numeric value does not fit in <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidDataException">The resource's bytes contain out-of-bounds list or text references.</exception>
+    public T[] GetAll<T>(string listPath)
+    {
+        if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
+        return ResourceLayout.GetAll<T>(Snapshot(), Type, listPath, fieldPath: null);
+    }
+
+    /// <summary>
+    /// Reads <paramref name="fieldPath"/> from every element of the list or fixed array at <paramref name="listPath"/> as
+    /// <typeparamref name="T"/> from one consistent snapshot of the resource, preserving index order (<c>0</c> to
+    /// <c>Count - 1</c>) and duplicates. Returns an empty array when the list is empty.
+    /// </summary>
+    /// <remarks>
+    /// Every element must have a value at <paramref name="fieldPath"/> (an unset optional, empty or different variant, or
+    /// shorter nested list throws <see cref="ArgumentException"/>). The returned array is a detached copy: mutating it never
+    /// modifies the backing resource. Nothing is cached across calls, so a later game update or override appears in the next
+    /// read.
+    /// </remarks>
+    /// <exception cref="KeyNotFoundException">The resource is no longer served.</exception>
+    /// <exception cref="ArgumentException"><paramref name="listPath"/> is not a list or leads through missing data,
+    /// <paramref name="fieldPath"/> is not a readable field of the element type, or an element has no value at
+    /// <paramref name="fieldPath"/> (schema errors are checked even on an empty list for non-variant paths).</exception>
+    /// <exception cref="InvalidCastException"><typeparamref name="T"/> is not compatible with the field's reflected kind
+    /// (checked even on an empty list for non-variant paths).</exception>
+    /// <exception cref="OverflowException">A field's numeric value does not fit in <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidDataException">The resource's bytes contain out-of-bounds list or text references.</exception>
+    public T[] GetAll<T>(string listPath, string fieldPath)
+    {
+        if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
+        if (string.IsNullOrEmpty(fieldPath) || fieldPath.Length > 4096) throw new ArgumentException("a field path is required", nameof(fieldPath));
+        return ResourceLayout.GetAll<T>(Snapshot(), Type, listPath, fieldPath);
+    }
+
     /// <summary>The value at <paramref name="path"/> before any change made through <see cref="Overrides"/> (what the game
     /// has, or had when the first change was made).</summary>
     public object? Original(string path)
@@ -328,8 +424,37 @@ internal static unsafe class ResourceStore
 
     public static byte[]? Read(ResourceId id)
     {
-        var buffer = new byte[256];
-        return TryRead(id, ref buffer, out var length) ? buffer.AsSpan(0, length).ToArray() : null;
+        var t = T;
+        if (t == null) return null;
+        var k = MakeKey(id);
+        Span<byte> small = stackalloc byte[256];
+        nuint n = 0;
+        int rc;
+        fixed (byte* p = small) rc = t->ResourceRead(&k, p, (nuint)small.Length, &n);
+        if (rc == NotFound) return null;
+        if (rc == Ok)
+        {
+            var len = checked((int)n);
+            if (len > small.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {small.Length}-byte buffer");
+            return len == 0 ? [] : small[..len].ToArray();
+        }
+        if (rc != BufferTooSmall || n > int.MaxValue / 2) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: error {rc}");
+        for (var attempt = 1; attempt < 3; attempt++)
+        {
+            var size = checked((int)n);
+            var buffer = size == 0 ? [] : GC.AllocateUninitializedArray<byte>(size);
+            fixed (byte* p = buffer) rc = t->ResourceRead(&k, p, (nuint)buffer.Length, &n);
+            if (rc == NotFound) return null;
+            if (rc == Ok)
+            {
+                var length = checked((int)n);
+                if (length > buffer.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {buffer.Length}-byte buffer");
+                // buffer is freshly allocated for this call alone and never retained or pooled: return directly when exact.
+                return length == buffer.Length ? buffer : length == 0 ? [] : buffer.AsSpan(0, length).ToArray();
+            }
+            if (rc != BufferTooSmall || n > int.MaxValue / 2) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: error {rc}");
+        }
+        throw new InvalidOperationException($"kiln.assets: {id.Guid} changed size while it was read");
     }
 
     public static ResourceId[] List(uint type)
@@ -709,11 +834,10 @@ internal static class ResourceLayout
         return d.Slice(s.Offset, t.Size).SequenceEqual(Encode(s, value, path));
     }
 
-    internal static string Describe(ReadOnlySpan<byte> d, GameType root, int maxArray)
+    internal static string Describe(byte[] data, GameType root, int maxArray)
     {
         var sb = new StringBuilder();
         var lines = 0;
-        var data = d.ToArray();
         void Line(string prefix, string text)
         {
             if (lines++ < 4000) sb.Append(prefix).Append(" = ").AppendLine(text);
@@ -789,5 +913,614 @@ internal static class ResourceLayout
         Walk(root, 0, "", 0);
         if (lines > 4000) sb.AppendLine($"... ({lines - 4000} more lines)");
         return sb.ToString();
+    }
+
+    private readonly record struct ListSpan(GameType ElementType, long Start, int Count, int Stride);
+    private readonly record struct PathSegment(string Name, int[] Indexes);
+    private readonly record struct ElementFieldPlan(bool IsStatic, long StaticOffset, GameType? StaticType, PathSegment[]? Segments, string DisplayPath);
+
+    private static ListSpan LocateList(ReadOnlySpan<byte> d, GameType root, string listPath)
+    {
+        var spot = Locate(d, root, listPath);
+        switch (spot.Type.Kind)
+        {
+            case GameTypeKind.StaticArray:
+            {
+                var elem = spot.Type.Inner?.Resolved ?? throw new ArgumentException($"{listPath} has no element type");
+                var count = spot.Type.ArrayLength;
+                if (count > 0 && (elem.Size <= 0 || spot.Offset < 0 || spot.Offset + (long)count * elem.Size > d.Length))
+                    throw new InvalidDataException($"{listPath}: its elements lie outside the resource");
+                return new ListSpan(elem, spot.Offset, count, elem.Size);
+            }
+            case GameTypeKind.BlobArray:
+            {
+                var elem = spot.Type.Inner?.Resolved ?? throw new ArgumentException($"{listPath} has no element type");
+                var rel = I32(d, spot.Offset, listPath);
+                var rawCount = U32(d, spot.Offset + 4L, listPath);
+                if (rawCount > int.MaxValue) throw new InvalidDataException($"{listPath}: its count is not valid");
+                var count = (int)rawCount;
+                var start = (long)spot.Offset + rel;
+                if (count > 0 && (elem.Size <= 0 || start < 0 || start + (long)count * elem.Size > d.Length))
+                    throw new InvalidDataException($"{listPath}: its elements lie outside the resource");
+                return new ListSpan(elem, start, count, elem.Size);
+            }
+            default:
+                throw new ArgumentException($"{listPath} is a {spot.Type.Kind}, not a list");
+        }
+    }
+
+    private static PathSegment[] ParsePath(string path, string paramName)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length > 4096) throw new ArgumentException("a field path is required", paramName);
+        var parts = path.Split('.');
+        var segments = new PathSegment[parts.Length];
+        for (var p = 0; p < parts.Length; p++)
+        {
+            var name = parts[p];
+            List<int>? indexes = null;
+            while (name.EndsWith(']') && name.LastIndexOf('[') is var b and > 0)
+            {
+                if (!int.TryParse(name[(b + 1)..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index))
+                    throw new ArgumentException($"invalid array index in {path}");
+                indexes ??= [];
+                indexes.Insert(0, index);
+                name = name[..b];
+            }
+            if (name.Length == 0) throw new ArgumentException($"{path} has an empty field name");
+            segments[p] = new PathSegment(name, indexes is null ? [] : indexes.ToArray());
+        }
+        return segments;
+    }
+
+    private static ElementFieldPlan PlanElementField(GameType elementType, string listPath, string? fieldPath)
+    {
+        if (fieldPath is null)
+        {
+            var display = $"{listPath}[]";
+            var t = elementType.Resolved;
+            long off = 0;
+            for (var depth = 0; depth < 8 && t.Kind == GameTypeKind.Struct && SoleValueField(t) is { } sole; depth++)
+            {
+                off += sole.Offset;
+                t = sole.Type.Resolved;
+            }
+            CheckLeafReadable(t, display);
+            return new ElementFieldPlan(IsStatic: true, off, t, null, display);
+        }
+
+        var segments = ParsePath(fieldPath, nameof(fieldPath));
+        var full = $"{listPath}[].{fieldPath}";
+        var cur = elementType.Resolved;
+        long staticOff = 0;
+        var isStatic = true;
+        var knownType = true;
+        foreach (var seg in segments)
+        {
+            for (var depth = 0; depth < 8; depth++)
+            {
+                if (cur.Kind == GameTypeKind.Struct) break;
+                if (cur.Kind == GameTypeKind.BlobOptional)
+                {
+                    isStatic = false;
+                    cur = cur.Inner?.Resolved ?? throw new ArgumentException($"{cur.Name} has no element type");
+                    continue;
+                }
+                if (cur.Kind == GameTypeKind.BlobVariant)
+                {
+                    isStatic = false;
+                    knownType = false;
+                    break;
+                }
+                throw new ArgumentException($"{cur.Name} ({cur.Kind}) has no fields");
+            }
+            if (!knownType) break;
+            if (cur.Kind != GameTypeKind.Struct) throw new ArgumentException($"{full} is nested too deeply");
+            var f = cur.Field(seg.Name) ?? throw new ArgumentException($"{cur.Name} has no field '{seg.Name}'");
+            if (f.Offset < 0 || f.Offset > cur.Size || f.Type.Size > cur.Size - f.Offset) throw new ArgumentException($"{full} lies outside {cur.Name}");
+            if (isStatic) staticOff += f.Offset;
+            cur = f.Type.Resolved;
+            foreach (var index in seg.Indexes)
+            {
+                switch (cur.Kind)
+                {
+                    case GameTypeKind.StaticArray when cur.Inner is { } e:
+                        if (index < 0 || index >= cur.ArrayLength) throw new ArgumentOutOfRangeException(fieldPath, $"{seg.Name} has {cur.ArrayLength} elements");
+                        if (isStatic) staticOff += (long)index * e.Size;
+                        cur = e.Resolved;
+                        break;
+                    case GameTypeKind.BlobArray when cur.Inner is { } e:
+                        isStatic = false;
+                        cur = e.Resolved;
+                        break;
+                    default:
+                        throw new ArgumentException($"{seg.Name} is not an array");
+                }
+            }
+        }
+        if (knownType)
+        {
+            for (var depth = 0; depth < 8 && cur.Kind == GameTypeKind.Struct && SoleValueField(cur) is { } sole; depth++)
+            {
+                if (isStatic) staticOff += sole.Offset;
+                cur = sole.Type.Resolved;
+            }
+            CheckLeafReadable(cur, full);
+        }
+        return new ElementFieldPlan(isStatic, staticOff, knownType ? cur : null, isStatic ? null : segments, full);
+    }
+
+    private static Spot LocateFrom(ReadOnlySpan<byte> d, GameType elementType, long elementOffset, PathSegment[] segments, string path)
+    {
+        var t = elementType;
+        var off = elementOffset;
+        var throughVariant = false;
+        foreach (var seg in segments)
+        {
+            (t, off) = Enter(d, t, off, path, ref throughVariant);
+            var f = t.Field(seg.Name) ?? throw (throughVariant
+                ? new ResourcePathMiss($"{path}: the {t.Name} this resource holds has no field '{seg.Name}'")
+                : new ArgumentException($"{t.Name} has no field '{seg.Name}'"));
+            if (f.Offset < 0 || f.Offset > t.Size || f.Type.Size > t.Size - f.Offset) throw new ArgumentException($"{path} lies outside {t.Name}");
+            off += f.Offset;
+            t = f.Type.Resolved;
+            foreach (var i in seg.Indexes) (t, off) = Element(d, t, off, i, seg.Name, path);
+        }
+        for (var depth = 0; depth < 8 && t.Kind == GameTypeKind.Struct && SoleValueField(t) is { } sole; depth++)
+        {
+            off += sole.Offset;
+            t = sole.Type.Resolved;
+        }
+        if (off < 0 || off > d.Length || t.Size < 0 || t.Size > d.Length - off)
+            throw new InvalidDataException($"{path} lies outside the resource's {d.Length} bytes");
+        return new Spot(t, (int)off);
+    }
+
+    private static void CheckLeafReadable(GameType t, string path)
+    {
+        if (GameValueCodec.IsScalar(t.Kind))
+        {
+            var valid = t.Kind switch
+            {
+                GameTypeKind.Bool or GameTypeKind.U8 or GameTypeKind.S8 or GameTypeKind.Bitmask8 => t.Size == 1,
+                GameTypeKind.U16 or GameTypeKind.S16 or GameTypeKind.Bitmask16 => t.Size == 2,
+                GameTypeKind.U32 or GameTypeKind.S32 or GameTypeKind.F32 or GameTypeKind.Bitmask32 => t.Size == 4,
+                GameTypeKind.U64 or GameTypeKind.S64 or GameTypeKind.F64 or GameTypeKind.Bitmask64 => t.Size == 8,
+                GameTypeKind.Enum => t.Size is 1 or 2 or 4 or 8,
+                _ => false,
+            };
+            if (!valid) throw new ArgumentException($"invalid {t.Size}-byte {t.Kind} layout");
+            return;
+        }
+        switch (t.Kind)
+        {
+            case GameTypeKind.BlobString:
+            case GameTypeKind.Guid or GameTypeKind.ObjectReference when t.Size == 16:
+                return;
+            case GameTypeKind.Struct:
+                throw new ArgumentException($"{path} is a {t.Name}: read one of its fields (Describe lists them)");
+            case GameTypeKind.StaticArray or GameTypeKind.BlobArray:
+                throw new ArgumentException($"{path} is a list: pass a field path to one of its scalar, text or GUID fields");
+            case GameTypeKind.BlobOptional or GameTypeKind.BlobVariant:
+                throw new ArgumentException($"{path} is an optional or variant part: pass a path to one of its fields");
+            default:
+                throw new NotSupportedException($"{path} is a {t.Kind}, which is not read as a value");
+        }
+    }
+
+    private static int EncodeComparable(GameType t, object? value, string path, Span<byte> dest)
+    {
+        if (GameValueCodec.IsScalar(t.Kind))
+        {
+            GameValueCodec.Write(dest[..t.Size], t.Kind, t.Size, value, t.EnumValues, path);
+            return t.Size;
+        }
+        if (t.Kind is GameTypeKind.Guid or GameTypeKind.ObjectReference && t.Size == 16)
+        {
+            var guid = value switch
+            {
+                Guid g => g,
+                string text when Guid.TryParse(text, out var parsed) => parsed,
+                byte[] { Length: 16 } raw => new Guid(raw),
+                _ => throw new ArgumentException($"{path} takes a GUID (or its text), not {value ?? "null"}"),
+            };
+            guid.TryWriteBytes(dest, bigEndian: false, out _);
+            return 16;
+        }
+        throw new ArgumentException($"{path} is a {t.Kind}: find by one of its fields (numbers, enums, flags, text and GUIDs can be compared)");
+    }
+
+    private static bool MatchesFixed(ReadOnlySpan<byte> d, int offset, GameTypeKind kind, ReadOnlySpan<byte> target) => kind switch
+    {
+        GameTypeKind.Bool => (d[offset] != 0) == (target[0] != 0),
+        GameTypeKind.F32 => BinaryPrimitives.ReadSingleLittleEndian(d.Slice(offset, 4)) == BinaryPrimitives.ReadSingleLittleEndian(target),
+        GameTypeKind.F64 => BinaryPrimitives.ReadDoubleLittleEndian(d.Slice(offset, 8)) == BinaryPrimitives.ReadDoubleLittleEndian(target),
+        _ => d.Slice(offset, target.Length).SequenceEqual(target),
+    };
+
+    internal static int FindIndex<T>(ReadOnlySpan<byte> d, GameType root, string listPath, string? fieldPath, T value)
+    {
+        var list = LocateList(d, root, listPath);
+        var plan = PlanElementField(list.ElementType, listPath, fieldPath);
+        if (plan.StaticType is { } knownType)
+        {
+            if (knownType.Kind == GameTypeKind.BlobString)
+            {
+                if (value is not string wanted)
+                    throw new ArgumentException($"{plan.DisplayPath} is text: pass a string, not {value?.ToString() ?? "null"}");
+                return FindIndexString(d, list, plan, wanted);
+            }
+            Span<byte> target = stackalloc byte[16];
+            var targetLen = EncodeComparable(knownType, value, plan.DisplayPath, target);
+            return FindIndexFixed(d, list, plan, knownType, target[..targetLen]);
+        }
+        for (var i = 0; i < list.Count; i++)
+        {
+            Spot spot;
+            try
+            {
+                spot = LocateFrom(d, list.ElementType, list.Start + (long)i * list.Stride, plan.Segments!, plan.DisplayPath);
+            }
+            catch (ResourcePathMiss)
+            {
+                continue;
+            }
+            CheckLeafReadable(spot.Type, plan.DisplayPath);
+            if (spot.Type.Kind == GameTypeKind.BlobString)
+            {
+                if (value is not string wanted)
+                    throw new ArgumentException($"{plan.DisplayPath} is text: pass a string, not {value?.ToString() ?? "null"}");
+                if (string.Equals(TextAt(d, spot.Offset, plan.DisplayPath), wanted, StringComparison.Ordinal)) return i;
+                continue;
+            }
+            Span<byte> target = stackalloc byte[16];
+            var targetLen = EncodeComparable(spot.Type, value, plan.DisplayPath, target);
+            if (MatchesFixed(d, spot.Offset, spot.Type.Kind, target[..targetLen])) return i;
+        }
+        return -1;
+    }
+
+    private static int FindIndexFixed(ReadOnlySpan<byte> d, ListSpan list, ElementFieldPlan plan, GameType knownType, ReadOnlySpan<byte> target)
+    {
+        if (list.Count == 0) return -1;
+        if (plan.IsStatic)
+        {
+            var firstAt = list.Start + plan.StaticOffset;
+            var lastEnd = list.Start + (long)(list.Count - 1) * list.Stride + plan.StaticOffset + target.Length;
+            if (firstAt < 0 || lastEnd > d.Length)
+                throw new InvalidDataException($"{plan.DisplayPath} lies outside the resource's {d.Length} bytes");
+            var pos = (int)firstAt;
+            var stride = list.Stride;
+            var kind = knownType.Kind;
+            if (kind == GameTypeKind.Bool)
+            {
+                var wanted = target[0] != 0;
+                for (var i = 0; i < list.Count; i++, pos += stride)
+                    if ((d[pos] != 0) == wanted) return i;
+                return -1;
+            }
+            if (kind == GameTypeKind.F32)
+            {
+                var wanted = BinaryPrimitives.ReadSingleLittleEndian(target);
+                for (var i = 0; i < list.Count; i++, pos += stride)
+                    if (BinaryPrimitives.ReadSingleLittleEndian(d.Slice(pos, 4)) == wanted) return i;
+                return -1;
+            }
+            if (kind == GameTypeKind.F64)
+            {
+                var wanted = BinaryPrimitives.ReadDoubleLittleEndian(target);
+                for (var i = 0; i < list.Count; i++, pos += stride)
+                    if (BinaryPrimitives.ReadDoubleLittleEndian(d.Slice(pos, 8)) == wanted) return i;
+                return -1;
+            }
+            switch (target.Length)
+            {
+                case 1:
+                {
+                    var wanted = target[0];
+                    for (var i = 0; i < list.Count; i++, pos += stride)
+                        if (d[pos] == wanted) return i;
+                    return -1;
+                }
+                case 2:
+                {
+                    var wanted = BinaryPrimitives.ReadUInt16LittleEndian(target);
+                    for (var i = 0; i < list.Count; i++, pos += stride)
+                        if (BinaryPrimitives.ReadUInt16LittleEndian(d.Slice(pos, 2)) == wanted) return i;
+                    return -1;
+                }
+                case 4:
+                {
+                    var wanted = BinaryPrimitives.ReadUInt32LittleEndian(target);
+                    for (var i = 0; i < list.Count; i++, pos += stride)
+                        if (BinaryPrimitives.ReadUInt32LittleEndian(d.Slice(pos, 4)) == wanted) return i;
+                    return -1;
+                }
+                case 8:
+                {
+                    var wanted = BinaryPrimitives.ReadUInt64LittleEndian(target);
+                    for (var i = 0; i < list.Count; i++, pos += stride)
+                        if (BinaryPrimitives.ReadUInt64LittleEndian(d.Slice(pos, 8)) == wanted) return i;
+                    return -1;
+                }
+                default:
+                    for (var i = 0; i < list.Count; i++, pos += stride)
+                        if (d.Slice(pos, target.Length).SequenceEqual(target)) return i;
+                    return -1;
+            }
+        }
+        for (var i = 0; i < list.Count; i++)
+        {
+            Spot spot;
+            try
+            {
+                spot = LocateFrom(d, list.ElementType, list.Start + (long)i * list.Stride, plan.Segments!, plan.DisplayPath);
+            }
+            catch (ResourcePathMiss)
+            {
+                continue;
+            }
+            if (MatchesFixed(d, spot.Offset, spot.Type.Kind, target)) return i;
+        }
+        return -1;
+    }
+
+    private static int FindIndexString(ReadOnlySpan<byte> d, ListSpan list, ElementFieldPlan plan, string wanted)
+    {
+        if (list.Count == 0) return -1;
+        var exactUtf8 = !wanted.Contains('\uFFFD');
+        var wantedUtf8 = exactUtf8 ? Encoding.UTF8.GetBytes(wanted) : [];
+        if (plan.IsStatic)
+        {
+            var firstAt = list.Start + plan.StaticOffset;
+            var lastEnd = list.Start + (long)(list.Count - 1) * list.Stride + plan.StaticOffset + 8;
+            if (firstAt < 0 || lastEnd > d.Length)
+                throw new InvalidDataException($"{plan.DisplayPath} lies outside the resource's {d.Length} bytes");
+            var pos = (int)firstAt;
+            var stride = list.Stride;
+            for (var i = 0; i < list.Count; i++, pos += stride)
+            {
+                if (exactUtf8)
+                {
+                    var rel = BinaryPrimitives.ReadInt32LittleEndian(d.Slice(pos, 4));
+                    var len = BinaryPrimitives.ReadUInt32LittleEndian(d.Slice(pos + 4, 4));
+                    if (len == 0)
+                    {
+                        if (wantedUtf8.Length == 0) return i;
+                        continue;
+                    }
+                    var start = pos + (long)rel;
+                    if (start < 0 || len > d.Length || start > d.Length - len)
+                        throw new InvalidDataException($"{plan.DisplayPath}: the text lies outside the resource");
+                    if (len == (uint)wantedUtf8.Length && d.Slice((int)start, (int)len).SequenceEqual(wantedUtf8)) return i;
+                }
+                else if (string.Equals(TextAt(d, pos, plan.DisplayPath), wanted, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+        for (var i = 0; i < list.Count; i++)
+        {
+            Spot spot;
+            try
+            {
+                spot = LocateFrom(d, list.ElementType, list.Start + (long)i * list.Stride, plan.Segments!, plan.DisplayPath);
+            }
+            catch (ResourcePathMiss)
+            {
+                continue;
+            }
+            if (string.Equals(TextAt(d, spot.Offset, plan.DisplayPath), wanted, StringComparison.Ordinal)) return i;
+        }
+        return -1;
+    }
+
+    internal static T[] GetAll<T>(ReadOnlySpan<byte> d, GameType root, string listPath, string? fieldPath)
+    {
+        var list = LocateList(d, root, listPath);
+        var plan = PlanElementField(list.ElementType, listPath, fieldPath);
+        if (plan.StaticType is { } knownType)
+        {
+            ValidateReadTarget<T>(knownType, plan.DisplayPath);
+            if (list.Count == 0) return [];
+            var result = new T[list.Count];
+            if (plan.IsStatic)
+            {
+                var firstAt = list.Start + plan.StaticOffset;
+                var lastEnd = list.Start + (long)(list.Count - 1) * list.Stride + plan.StaticOffset + knownType.Size;
+                if (firstAt < 0 || lastEnd > d.Length)
+                    throw new InvalidDataException($"{plan.DisplayPath} lies outside the resource's {d.Length} bytes");
+                ReadAllStatic(d, (int)firstAt, list.Stride, list.Count, knownType, plan.DisplayPath, result);
+                return result;
+            }
+            for (var i = 0; i < list.Count; i++)
+            {
+                var spot = LocateFrom(d, list.ElementType, list.Start + (long)i * list.Stride, plan.Segments!, plan.DisplayPath);
+                result[i] = ReadTyped<T>(d, spot.Offset, spot.Type, plan.DisplayPath);
+            }
+            return result;
+        }
+        if (list.Count == 0) return [];
+        var dynamicResult = new T[list.Count];
+        for (var i = 0; i < list.Count; i++)
+        {
+            var spot = LocateFrom(d, list.ElementType, list.Start + (long)i * list.Stride, plan.Segments!, plan.DisplayPath);
+            CheckLeafReadable(spot.Type, plan.DisplayPath);
+            ValidateReadTarget<T>(spot.Type, plan.DisplayPath);
+            dynamicResult[i] = ReadTyped<T>(d, spot.Offset, spot.Type, plan.DisplayPath);
+        }
+        return dynamicResult;
+    }
+
+    private static bool IsIntegerTarget<T>() =>
+        typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte) ||
+        typeof(T) == typeof(short) || typeof(T) == typeof(ushort) ||
+        typeof(T) == typeof(int) || typeof(T) == typeof(uint) ||
+        typeof(T) == typeof(long) || typeof(T) == typeof(ulong) ||
+        typeof(T) == typeof(float) || typeof(T) == typeof(double) ||
+        typeof(T) == typeof(decimal) || typeof(T) == typeof(object);
+
+    private static bool IsFloatTarget<T>() =>
+        typeof(T) == typeof(float) || typeof(T) == typeof(double) ||
+        typeof(T) == typeof(decimal) || typeof(T) == typeof(object);
+
+    private static void ValidateReadTarget<T>(GameType fieldType, string path)
+    {
+        var ok = fieldType.Kind switch
+        {
+            GameTypeKind.Bool => typeof(T) == typeof(bool) || typeof(T) == typeof(object),
+            GameTypeKind.BlobString => typeof(T) == typeof(string) || typeof(T) == typeof(object),
+            GameTypeKind.Guid or GameTypeKind.ObjectReference when fieldType.Size == 16 => typeof(T) == typeof(Guid) || typeof(T) == typeof(object),
+            GameTypeKind.F32 or GameTypeKind.F64 => IsFloatTarget<T>(),
+            var k when GameValueCodec.IsScalar(k) => IsIntegerTarget<T>(),
+            _ => false,
+        };
+        if (!ok)
+            throw new InvalidCastException($"{path} is {fieldType.Kind} ({fieldType.Name}) and cannot be read as {typeof(T).Name}");
+    }
+
+    private static void ReadAllStatic<T>(ReadOnlySpan<byte> d, int firstAt, int stride, int count, GameType fieldType, string path, T[] output)
+    {
+        var kind = fieldType.Kind;
+        var size = fieldType.Size;
+        var pos = firstAt;
+        switch (kind)
+        {
+            case GameTypeKind.Bool:
+                for (var i = 0; i < count; i++, pos += stride)
+                {
+                    var b = d[pos] != 0;
+                    output[i] = typeof(T) == typeof(bool) ? Unsafe.As<bool, T>(ref b) : (T)(object)b;
+                }
+                return;
+            case GameTypeKind.BlobString:
+                for (var i = 0; i < count; i++, pos += stride)
+                    output[i] = (T)(object)TextAt(d, pos, path);
+                return;
+            case GameTypeKind.Guid or GameTypeKind.ObjectReference:
+                for (var i = 0; i < count; i++, pos += stride)
+                {
+                    var g = new Guid(d.Slice(pos, 16));
+                    output[i] = typeof(T) == typeof(Guid) ? Unsafe.As<Guid, T>(ref g) : (T)(object)g;
+                }
+                return;
+            case GameTypeKind.F32:
+                for (var i = 0; i < count; i++, pos += stride)
+                    output[i] = ConvertF32<T>(BinaryPrimitives.ReadSingleLittleEndian(d.Slice(pos, 4)));
+                return;
+            case GameTypeKind.F64:
+                for (var i = 0; i < count; i++, pos += stride)
+                    output[i] = ConvertF64<T>(BinaryPrimitives.ReadDoubleLittleEndian(d.Slice(pos, 8)));
+                return;
+            case GameTypeKind.U64:
+                for (var i = 0; i < count; i++, pos += stride)
+                    output[i] = ConvertU64<T>(BinaryPrimitives.ReadUInt64LittleEndian(d.Slice(pos, 8)));
+                return;
+            default:
+            {
+                var enums = kind == GameTypeKind.Enum ? fieldType.EnumValues : null;
+                for (var i = 0; i < count; i++, pos += stride)
+                    output[i] = ConvertI64<T>(ReadInt64(d, pos, kind, size, enums));
+                return;
+            }
+        }
+    }
+
+    private static T ReadTyped<T>(ReadOnlySpan<byte> d, int offset, GameType fieldType, string path)
+    {
+        switch (fieldType.Kind)
+        {
+            case GameTypeKind.Bool:
+            {
+                var b = d[offset] != 0;
+                return typeof(T) == typeof(bool) ? Unsafe.As<bool, T>(ref b) : (T)(object)b;
+            }
+            case GameTypeKind.BlobString:
+                return (T)(object)TextAt(d, offset, path);
+            case GameTypeKind.Guid or GameTypeKind.ObjectReference:
+            {
+                var g = new Guid(d.Slice(offset, 16));
+                return typeof(T) == typeof(Guid) ? Unsafe.As<Guid, T>(ref g) : (T)(object)g;
+            }
+            case GameTypeKind.F32:
+                return ConvertF32<T>(BinaryPrimitives.ReadSingleLittleEndian(d.Slice(offset, 4)));
+            case GameTypeKind.F64:
+                return ConvertF64<T>(BinaryPrimitives.ReadDoubleLittleEndian(d.Slice(offset, 8)));
+            case GameTypeKind.U64:
+                return ConvertU64<T>(BinaryPrimitives.ReadUInt64LittleEndian(d.Slice(offset, 8)));
+            default:
+                return ConvertI64<T>(ReadInt64(d, offset, fieldType.Kind, fieldType.Size, fieldType.Kind == GameTypeKind.Enum ? fieldType.EnumValues : null));
+        }
+    }
+
+    private static long ReadInt64(ReadOnlySpan<byte> d, int offset, GameTypeKind kind, int size,
+                                  IReadOnlyList<(string Name, long Value)>? enumValues)
+    {
+        ulong raw = size switch
+        {
+            1 => d[offset],
+            2 => BinaryPrimitives.ReadUInt16LittleEndian(d.Slice(offset, 2)),
+            4 => BinaryPrimitives.ReadUInt32LittleEndian(d.Slice(offset, 4)),
+            8 => BinaryPrimitives.ReadUInt64LittleEndian(d.Slice(offset, 8)),
+            _ => throw new NotSupportedException($"{size}-byte {kind}"),
+        };
+        if (kind == GameTypeKind.Enum && enumValues is { Count: > 0 })
+        {
+            var mask = size == 8 ? ulong.MaxValue : (1UL << (size * 8)) - 1;
+            for (var k = 0; k < enumValues.Count; k++)
+                if (((ulong)enumValues[k].Value & mask) == raw) return enumValues[k].Value;
+        }
+        if (kind is GameTypeKind.S8 or GameTypeKind.S16 or GameTypeKind.S32 && ((raw >> (size * 8 - 1)) & 1) != 0)
+            raw |= ulong.MaxValue << (size * 8);
+        return (long)raw;
+    }
+
+    private static T ConvertF32<T>(float value)
+    {
+        if (typeof(T) == typeof(float)) return Unsafe.As<float, T>(ref value);
+        if (typeof(T) == typeof(double)) { var v = (double)value; return Unsafe.As<double, T>(ref v); }
+        if (typeof(T) == typeof(decimal)) { var v = (decimal)value; return Unsafe.As<decimal, T>(ref v); }
+        return (T)(object)(double)value;
+    }
+
+    private static T ConvertF64<T>(double value)
+    {
+        if (typeof(T) == typeof(double)) return Unsafe.As<double, T>(ref value);
+        if (typeof(T) == typeof(float)) { var v = (float)value; return Unsafe.As<float, T>(ref v); }
+        if (typeof(T) == typeof(decimal)) { var v = (decimal)value; return Unsafe.As<decimal, T>(ref v); }
+        return (T)(object)value;
+    }
+
+    private static T ConvertI64<T>(long value)
+    {
+        if (typeof(T) == typeof(long)) return Unsafe.As<long, T>(ref value);
+        if (typeof(T) == typeof(int)) { var v = checked((int)value); return Unsafe.As<int, T>(ref v); }
+        if (typeof(T) == typeof(uint)) { var v = checked((uint)value); return Unsafe.As<uint, T>(ref v); }
+        if (typeof(T) == typeof(ulong)) { var v = checked((ulong)value); return Unsafe.As<ulong, T>(ref v); }
+        if (typeof(T) == typeof(short)) { var v = checked((short)value); return Unsafe.As<short, T>(ref v); }
+        if (typeof(T) == typeof(ushort)) { var v = checked((ushort)value); return Unsafe.As<ushort, T>(ref v); }
+        if (typeof(T) == typeof(byte)) { var v = checked((byte)value); return Unsafe.As<byte, T>(ref v); }
+        if (typeof(T) == typeof(sbyte)) { var v = checked((sbyte)value); return Unsafe.As<sbyte, T>(ref v); }
+        if (typeof(T) == typeof(double)) { var v = (double)value; return Unsafe.As<double, T>(ref v); }
+        if (typeof(T) == typeof(float)) { var v = (float)value; return Unsafe.As<float, T>(ref v); }
+        if (typeof(T) == typeof(decimal)) { var v = (decimal)value; return Unsafe.As<decimal, T>(ref v); }
+        return (T)(object)value;
+    }
+
+    private static T ConvertU64<T>(ulong value)
+    {
+        if (typeof(T) == typeof(ulong)) return Unsafe.As<ulong, T>(ref value);
+        if (typeof(T) == typeof(long)) { var v = checked((long)value); return Unsafe.As<long, T>(ref v); }
+        if (typeof(T) == typeof(uint)) { var v = checked((uint)value); return Unsafe.As<uint, T>(ref v); }
+        if (typeof(T) == typeof(int)) { var v = checked((int)value); return Unsafe.As<int, T>(ref v); }
+        if (typeof(T) == typeof(ushort)) { var v = checked((ushort)value); return Unsafe.As<ushort, T>(ref v); }
+        if (typeof(T) == typeof(short)) { var v = checked((short)value); return Unsafe.As<short, T>(ref v); }
+        if (typeof(T) == typeof(byte)) { var v = checked((byte)value); return Unsafe.As<byte, T>(ref v); }
+        if (typeof(T) == typeof(sbyte)) { var v = checked((sbyte)value); return Unsafe.As<sbyte, T>(ref v); }
+        if (typeof(T) == typeof(double)) { var v = (double)value; return Unsafe.As<double, T>(ref v); }
+        if (typeof(T) == typeof(float)) { var v = (float)value; return Unsafe.As<float, T>(ref v); }
+        if (typeof(T) == typeof(decimal)) { var v = (decimal)value; return Unsafe.As<decimal, T>(ref v); }
+        return (T)(object)value;
     }
 }

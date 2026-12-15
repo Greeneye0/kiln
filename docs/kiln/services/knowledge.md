@@ -275,7 +275,8 @@ the game's layout"). The precedence:
 - every other amount follows the game's copy: the archive's value, then any later write of another mod;
 - the layers' appended data (the rebuilt knowledge maps, with mod objects and `unlockedSkillPoints`) is Kiln's: a write
   to the old maps in the game's copy reaches nothing, as before. The game's skill-point total reads the reward table
-  (`skillPoints`), not the maps.
+  (`skillPoints`), not the maps. The current `knowledge` registry writes `skillPoints[].amount` and leaves
+  `playerKnowledge.values[].unlockedSkillPoints` unchanged; the latter field's purpose remains unverified.
 
 ## Kiln.Admin
 | Op | Args | Answer |

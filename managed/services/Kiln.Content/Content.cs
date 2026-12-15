@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -444,6 +446,19 @@ public static unsafe partial class Content
         }
     }
 
+    /// <summary>A Content.OnReady handler (or combined dispatch across handlers) at or above this logs a warning
+    /// naming its owner, matching native kiln.content's 250 ms Pre warning threshold (pre_parts.h).</summary>
+    internal const double SlowReadyWarnMs = 250;
+
+    /// <summary>Tests: a clock in <see cref="Stopwatch"/> ticks in place of <see cref="Stopwatch.GetTimestamp"/>.</summary>
+    internal static Func<long>? ReadyTimingClock;
+
+    private static long ReadyNow() => ReadyTimingClock is null ? Stopwatch.GetTimestamp() : ReadyTimingClock();
+
+    internal static long ReadyTicksOf(double ms) => (long)(ms * Stopwatch.Frequency / 1000.0);
+
+    private static double ReadyMsOf(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
     internal static void Dispatch(ulong generation, bool reload)
     {
         _dispatches++;
@@ -454,21 +469,43 @@ public static unsafe partial class Content
         var ev = new ContentReadyEvent(generation, reload);
         var outer = ModContext.CurrentMod;
         var outerSync = SynchronizationContext.Current;
+        var warnTicks = ReadyTicksOf(SlowReadyWarnMs);
+        Span<long> durations = handlers.Length <= 64 ? stackalloc long[handlers.Length] : new long[handlers.Length];
+        Span<byte> flags = handlers.Length <= 64 ? stackalloc byte[handlers.Length] : new byte[handlers.Length];
+        long totalTicks = 0;
         try
         {
-            foreach (var (mod, handler) in handlers)
+            for (var i = 0; i < handlers.Length; i++)
             {
+                var (mod, handler) = handlers[i];
                 if (!mod.Alive) continue;
                 ModContext.CurrentMod = mod;
                 SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+                var start = ReadyNow();
+                long elapsed;
+                var threw = false;
                 try
                 {
                     handler(ev);
+                    elapsed = ReadyNow() - start;
                 }
                 catch (Exception e)
                 {
+                    elapsed = ReadyNow() - start;
+                    threw = true;
                     mod.Log.Error(e, "Content.OnReady handler threw");
                 }
+                if (elapsed < 0) elapsed = 0;
+                durations[i] = elapsed;
+                byte state = 1;
+                if (threw) state |= 2;
+                totalTicks += elapsed;
+                if (elapsed >= warnTicks)
+                {
+                    state |= 4;
+                    WarnSlowReady(mod.Owner, FormatSlowReadyHandler(mod.Info.Id, ReadyMsOf(elapsed), threw));
+                }
+                flags[i] = state;
             }
         }
         finally
@@ -476,7 +513,80 @@ public static unsafe partial class Content
             ModContext.CurrentMod = outer;
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
+        if (totalTicks >= warnTicks) WarnSlowReadyTotals(handlers, durations, flags, totalTicks, warnTicks);
         if (Events.HasSubscribers<ContentReadyEvent>()) Events.Post(ev);
+    }
+
+    private static void WarnSlowReady(ulong owner, string message)
+    {
+        try { Backend.Current.Log(owner, LogLevel.Warn, message); } catch { }
+    }
+
+    private static string FormatSlowReadyHandler(string modId, double ms, bool threw) =>
+        threw
+            ? string.Create(CultureInfo.InvariantCulture, $"Kiln.Content: Content.OnReady handler for mod '{modId}' took {ms:F0} ms before throwing")
+            : string.Create(CultureInfo.InvariantCulture, $"Kiln.Content: Content.OnReady handler for mod '{modId}' took {ms:F0} ms");
+
+    private static string FormatSlowReadyModHandlers(string modId, double ms, int count, int threwCount) =>
+        threwCount > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"Kiln.Content: Content.OnReady handlers for mod '{modId}' took {ms:F0} ms across {count} handlers ({threwCount} threw)")
+            : string.Create(CultureInfo.InvariantCulture, $"Kiln.Content: Content.OnReady handlers for mod '{modId}' took {ms:F0} ms across {count} handlers");
+
+    private static void WarnSlowReadyTotals((ModContext Mod, Action<ContentReadyEvent> Handler)[] handlers,
+        ReadOnlySpan<long> durations, ReadOnlySpan<byte> flags, long totalTicks, long warnTicks)
+    {
+        var totals = new List<(ModContext Mod, long Ticks, int Ran, int Threw, bool Warned, int Order)>();
+        var indexByMod = new Dictionary<ModContext, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < handlers.Length; i++)
+        {
+            var state = flags[i];
+            if ((state & 1) == 0) continue;
+            var mod = handlers[i].Mod;
+            var threw = (state & 2) != 0 ? 1 : 0;
+            var warned = (state & 4) != 0;
+            if (indexByMod.TryGetValue(mod, out var idx))
+            {
+                var cur = totals[idx];
+                totals[idx] = (cur.Mod, cur.Ticks + durations[i], cur.Ran + 1, cur.Threw + threw, cur.Warned || warned, cur.Order);
+            }
+            else
+            {
+                indexByMod[mod] = totals.Count;
+                totals.Add((mod, durations[i], 1, threw, warned, totals.Count));
+            }
+        }
+        var anyModWarned = false;
+        foreach (var entry in totals)
+        {
+            if (entry.Warned)
+            {
+                anyModWarned = true;
+                continue;
+            }
+            if (entry.Ticks >= warnTicks)
+            {
+                anyModWarned = true;
+                WarnSlowReady(entry.Mod.Owner, FormatSlowReadyModHandlers(entry.Mod.Info.Id, ReadyMsOf(entry.Ticks), entry.Ran, entry.Threw));
+            }
+        }
+        if (anyModWarned || totals.Count == 0) return;
+        totals.Sort(static (a, b) =>
+        {
+            var cmp = b.Ticks.CompareTo(a.Ticks);
+            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+        });
+        var parts = new List<string>(Math.Min(5, totals.Count));
+        foreach (var entry in totals)
+        {
+            if (parts.Count >= 5) break;
+            if (entry.Ticks <= 0 && parts.Count > 0) break;
+            var ms = ReadyMsOf(entry.Ticks);
+            parts.Add(entry.Threw > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{entry.Mod.Info.Id} {ms:F0} ms (threw)")
+                : string.Create(CultureInfo.InvariantCulture, $"{entry.Mod.Info.Id} {ms:F0} ms"));
+        }
+        WarnSlowReady(0, string.Create(CultureInfo.InvariantCulture,
+            $"Kiln.Content: Content.OnReady callbacks took {ReadyMsOf(totalTicks):F0} ms across {totals.Count} mods (slowest: {string.Join(", ", parts)})"));
     }
 
     // cut: native wrote only the first cap - 1 bytes of a longer report. The document was applied all the same, so its

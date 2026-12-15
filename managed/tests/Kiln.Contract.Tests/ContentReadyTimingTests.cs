@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MIT
+// #307: Content.Dispatch per-mod callback timing: slow callbacks are attributed to their owner (including on exceptions),
+// handler order and error handling are unchanged, and fast dispatches stay quiet.
+using System.Runtime.CompilerServices;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed unsafe class ContentReadyTimingTests : FakeTableTest
+{
+    private sealed class RecordingBackend(IKilnBackend inner) : IKilnBackend
+    {
+        public readonly List<(ulong Owner, LogLevel Level, string Text)> Entries = [];
+        public Action<ulong, LogLevel, string>? OnLog;
+
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool OnServerWorldThread => inner.OnServerWorldThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            lock (Entries) Entries.Add((owner, level, text));
+            OnLog?.Invoke(owner, level, text);
+            inner.Log(owner, level, text);
+        }
+    }
+
+    private readonly RecordingBackend _recording;
+    private readonly List<ModContext> _mods = [];
+    private ulong _owner = 900;
+    private long _now = 1_000_000;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStatus(ContentNative.Status* s)
+    {
+        s->Ready = 0;
+        s->ReloadPending = 0;
+        s->Generation = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeLabel(ulong owner, NativeStr label) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeRevert(ulong owner) => 0;
+
+    public ContentReadyTimingTests()
+    {
+        _recording = new RecordingBackend(Backend);
+        Kiln.Backend.Current = _recording;
+        var t = Alloc<ContentNative.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(ContentNative.Table), Version = 4 };
+        t->GetStatus = &FakeStatus;
+        t->LabelOwner = &FakeLabel;
+        t->RevertOwner = &FakeRevert;
+        Swap(typeof(Content), "_table", Box(t));
+        Content.ReadyTimingClock = () => _now;
+    }
+
+    public override void Dispose()
+    {
+        Content.ReadyTimingClock = null;
+        foreach (var mod in _mods) mod.Retire();
+        Kiln.Backend.Current = Backend;
+        base.Dispose();
+    }
+
+    private void Spend(double ms) => _now += Content.ReadyTicksOf(ms);
+
+    private ModContext AddMod(string id)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "/mods/" + id), _owner++, ".");
+        _mods.Add(mod);
+        return mod;
+    }
+
+    private static void RegisterReady(ModContext mod, Action<ContentReadyEvent> handler)
+    {
+        var prev = HostAccess.Current;
+        HostAccess.Current = mod;
+        try { Content.OnReady(handler); }
+        finally { HostAccess.Current = prev; }
+    }
+
+    [Fact]
+    public void Fast_callbacks_stay_quiet_and_preserve_order_and_context()
+    {
+        var a = AddMod("fast-a");
+        var b = AddMod("fast-b");
+        var seen = new List<string>();
+        RegisterReady(a, e => { Spend(5); seen.Add($"a:{e.Generation}:{e.Reload}:{ModContext.CurrentMod?.Info.Id}"); });
+        RegisterReady(b, e => { Spend(10); seen.Add($"b:{e.Generation}:{e.Reload}:{ModContext.CurrentMod?.Info.Id}"); });
+
+        Content.Dispatch(42, reload: true);
+
+        Assert.Equal(["a:42:True:fast-a", "b:42:True:fast-b"], seen);
+        Assert.Null(ModContext.CurrentMod);
+        Assert.Empty(_recording.Entries.Where(e => e.Level is LogLevel.Warn or LogLevel.Error));
+    }
+
+    [Fact]
+    public void Just_under_threshold_stays_quiet_and_at_threshold_warns_for_the_slow_owner()
+    {
+        var mod = AddMod("edge-mod");
+        RegisterReady(mod, _ => Spend(249));
+        Content.Dispatch(1, reload: false);
+        Assert.Empty(_recording.Entries.Where(e => e.Level == LogLevel.Warn));
+
+        var slow = AddMod("slow-mod");
+        var fast = AddMod("fast-mod");
+        mod.Retire();
+        RegisterReady(slow, _ => Spend(250));
+        RegisterReady(fast, _ => Spend(2));
+        Content.Dispatch(2, reload: false);
+
+        var warns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        var w = Assert.Single(warns);
+        Assert.Equal(slow.Owner, w.Owner);
+        Assert.Contains("slow-mod", w.Text);
+        Assert.Contains("250 ms", w.Text);
+        Assert.DoesNotContain("fast-mod", w.Text);
+    }
+
+    [Fact]
+    public void Slow_throwing_callback_is_attributed_to_its_owner_without_affecting_order_or_later_handlers()
+    {
+        var first = AddMod("before-mod");
+        var bad = AddMod("throwing-slow");
+        var after = AddMod("after-mod");
+        var order = new List<string>();
+
+        RegisterReady(first, _ => { Spend(3); order.Add("first"); });
+        RegisterReady(bad, _ =>
+        {
+            order.Add("bad");
+            Spend(420);
+            throw new InvalidOperationException("callback boom");
+        });
+        RegisterReady(after, _ => { Spend(4); order.Add("after"); });
+
+        // Slow logging must not be charged to the next handler
+        _recording.OnLog = (_, _, _) => Spend(800);
+
+        Content.Dispatch(7, reload: false);
+
+        Assert.Equal(["first", "bad", "after"], order);
+        Assert.Null(ModContext.CurrentMod);
+
+        var errors = _recording.Entries.Where(e => e.Level == LogLevel.Error).ToList();
+        var err = Assert.Single(errors);
+        Assert.Equal(bad.Owner, err.Owner);
+        Assert.Contains("Content.OnReady handler threw", err.Text);
+        Assert.Contains("callback boom", err.Text);
+
+        var warns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        var warn = Assert.Single(warns);
+        Assert.Equal(bad.Owner, warn.Owner);
+        Assert.Contains("throwing-slow", warn.Text);
+        Assert.Contains("420 ms", warn.Text);
+        Assert.Contains("before throwing", warn.Text);
+        Assert.DoesNotContain("after-mod", warn.Text);
+    }
+
+    [Fact]
+    public void Fast_throwing_callback_logs_error_only_without_slow_warning()
+    {
+        var bad = AddMod("fast-thrower");
+        var after = AddMod("survivor");
+        var ranAfter = false;
+        RegisterReady(bad, _ => { Spend(2); throw new InvalidOperationException("quick boom"); });
+        RegisterReady(after, _ => { Spend(1); ranAfter = true; });
+
+        Content.Dispatch(3, reload: false);
+
+        Assert.True(ranAfter);
+        Assert.Single(_recording.Entries.Where(e => e.Level == LogLevel.Error && e.Owner == bad.Owner));
+        Assert.Empty(_recording.Entries.Where(e => e.Level == LogLevel.Warn));
+    }
+
+    [Fact]
+    public void Multiple_handlers_from_one_mod_summing_over_threshold_attribute_to_that_owner()
+    {
+        var split = AddMod("two-handlers");
+        var fast = AddMod("tiny");
+        RegisterReady(split, _ => Spend(150));
+        RegisterReady(split, _ => Spend(150));
+        RegisterReady(fast, _ => Spend(1));
+
+        Content.Dispatch(4, reload: false);
+
+        var warns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        var warn = Assert.Single(warns);
+        Assert.Equal(split.Owner, warn.Owner);
+        Assert.Contains("two-handlers", warn.Text);
+        Assert.Contains("300 ms", warn.Text);
+        Assert.Contains("2 handlers", warn.Text);
+    }
+
+    [Fact]
+    public void Combined_slow_dispatch_across_subthreshold_mods_names_slowest_mods_in_order()
+    {
+        var a = AddMod("mod-a");
+        var b = AddMod("mod-b");
+        var c = AddMod("mod-c");
+        RegisterReady(a, _ => Spend(120));
+        RegisterReady(b, _ => Spend(160));
+        RegisterReady(c, _ => Spend(5));
+
+        Content.Dispatch(5, reload: false);
+
+        var warns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        var warn = Assert.Single(warns);
+        Assert.Equal(0UL, warn.Owner);
+        Assert.Contains("285 ms", warn.Text);
+        var posB = warn.Text.IndexOf("mod-b 160 ms", StringComparison.Ordinal);
+        var posA = warn.Text.IndexOf("mod-a 120 ms", StringComparison.Ordinal);
+        var posC = warn.Text.IndexOf("mod-c 5 ms", StringComparison.Ordinal);
+        Assert.True(posB >= 0 && posA > posB && posC > posA, $"unexpected order in: {warn.Text}");
+    }
+}
