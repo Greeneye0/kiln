@@ -1,0 +1,14 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>guide</KilnModId>
+    <Version>1.0.0</Version>
+    <DefineConstants Condition="'$(KilnLateFailure)' == 'true'">$(DefineConstants);KILN_LATE_FAILURE</DefineConstants>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries/observation/guide.json</KilnManifestSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <KilnLibraryReference Include="../contracts/watcher.contract.json" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

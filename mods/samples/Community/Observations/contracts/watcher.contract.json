@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "watcher",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "69738ea0656b99d3e9dbada6e0c503dfc0990cdec7a6a0520e91280e8cf19faf",
+      "shape": {
+        "effect": "query",
+        "id": "watcher:api.last",
+        "input": "bool",
+        "kind": "call",
+        "major": 1,
+        "output": "u32",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "destination"
+      }
+    }
+  ]
+}
