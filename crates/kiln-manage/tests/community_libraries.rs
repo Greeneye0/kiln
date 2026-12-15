@@ -276,3 +276,12 @@ fn remote_contracts_neither_grant_local_uses_nor_activate_by_inference() {
     assert!(resolve(&[candidate(stall)], &client).unwrap().order.is_empty());
     assert_eq!(resolve(&[candidate(stall), candidate(signs)], &client).unwrap().order, ["signs", "stall"]);
 }
+
+#[test]
+fn a_large_consumer_major_cannot_wrap_to_the_provider_major() {
+    let input = |major: &str| SHOP.replace("\"major\":1", &format!("\"major\":{major}"));
+    for value in ["-1", "1.0", "2147483648", "4294967297", "18446744073709551615"] {
+        assert!(parse_kiln(&input(value)).is_err(), "accepted major {value}");
+    }
+    assert!(parse_kiln(&input("2147483647")).is_ok());
+}

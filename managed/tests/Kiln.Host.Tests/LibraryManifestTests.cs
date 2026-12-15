@@ -123,6 +123,15 @@ public sealed class LibraryManifestTests
     }
 
     [Fact]
+    public void AConsumerMajorCannotWrapToTheProviderMajor()
+    {
+        static string Input(string value) => Fixture("shop").Replace("\"major\":1", $"\"major\":{value}");
+        foreach (var value in new[] { "-1", "1.0", "2147483648", "4294967297", "18446744073709551615" })
+            Assert.Throws<InvalidDataException>(() => Manifest.Parse(Input(value)));
+        Assert.Equal(int.MaxValue, Manifest.Parse(Input("2147483647")).Libraries!.Uses["market:api.quote"].Major);
+    }
+
+    [Fact]
     public void DiscoveredNamesAndTransitiveEdgesAreNotGrants()
     {
         var input = JsonNode.Parse(Fixture("shop"))!;
