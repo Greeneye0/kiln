@@ -118,7 +118,7 @@ always draws the `model` its block names.
 
 ## Preview a villager or NPC wearing its gear
 
-Since 0.2.0-dev.33.8, pass the character's **client** entity id to `Ui.CreateCharacterPreview(subject, 256, 384)`.
+Since 0.2.0-dev.33.8, pass the character's **client** entity id to `Ui.CreateEntityPreview(subject, 256, 384)`.
 First check `Capabilities.Is(Ui.CharacterPreviewEntityCapability)`. Keep the preview while the window is open,
 draw with `draw.CharacterPreview(preview)`, then dispose it when you close the window or change subjects.
 See [the UI guide](../ui.md) for rotation and drawing on the HUD.
@@ -126,7 +126,7 @@ See [the UI guide](../ui.md) for rotation and drawing on the HUD.
 `preview.Subject` identifies the character even when it cannot draw. Show a placeholder while `State` is
 `Waiting`. A nearby character with an equipment model can become ready as the client resolves its gear.
 Some villagers use a fixed body model and may never supply equipment. Check `Detail` for the reason and
-create a new handle after `Ended`. The two-argument overload still shows your local character.
+create a new handle after `Ended`. `Ui.CreateCharacterPreview(width, height)` still shows your local character.
 
 ## Not in this release: a silhouette of your own pose
 

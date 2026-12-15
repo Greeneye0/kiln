@@ -104,13 +104,13 @@ public sealed unsafe class EntityPreviewTests : IDisposable
         Assert.Equal(72, sizeof(PreviewNative.EntityTable));
         var t = (PreviewNative.EntityTable*)_table;
         t->CreateEntity = &CreateEntity;
-        using var p = Ui.CreateCharacterPreview(new EntityId(11), 64, 128);
+        using var p = Ui.CreateEntityPreview(new EntityId(11), 64, 128);
         Assert.Equal(UiCharacterPreviewState.Unavailable, p.State);
         Assert.Equal(0ul, p.ImageHandle);
         Assert.Equal(new EntityId(11), p.Subject);
         _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
         t->CreateEntity = null;
-        using var q = Ui.CreateCharacterPreview(new EntityId(22), 64, 128);
+        using var q = Ui.CreateEntityPreview(new EntityId(22), 64, 128);
         Assert.Equal(UiCharacterPreviewState.Unavailable, q.State);
         Assert.Equal(0, _created);
         Assert.Equal(0u, _subject);
@@ -123,12 +123,13 @@ public sealed unsafe class EntityPreviewTests : IDisposable
         var t = (PreviewNative.EntityTable*)_table;
         _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
         t->CreateEntity = &CreateEntity;
-        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateCharacterPreview(default, 128, 256));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateCharacterPreview(new EntityId(11), 0, 256));
-        using var missing = Ui.CreateCharacterPreview(new EntityId(404), 128, 256);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateEntityPreview(default, 128, 256));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateEntityPreview(new EntityId(11), 0, 256));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateEntityPreview(new EntityId(11), 128, 4097));
+        using var missing = Ui.CreateEntityPreview(new EntityId(404), 128, 256);
         Assert.Equal(UiCharacterPreviewState.Unavailable, missing.State);
         Assert.Contains("unavailable", missing.Detail);
-        using var p = Ui.CreateCharacterPreview(new EntityId(22), 128, 256);
+        using var p = Ui.CreateEntityPreview(new EntityId(22), 128, 256);
         Assert.Equal(22u, _subject);
         Assert.Equal(0, _created);
         Assert.Equal(new EntityId(22), p.Subject);
@@ -148,5 +149,36 @@ public sealed unsafe class EntityPreviewTests : IDisposable
         p.Dispose();
         Assert.Equal(1, _released);
         Assert.Equal(new EntityId(22), p.Subject);
+    }
+
+    [Fact]
+    public void Method_groups_stay_separate_and_entity_preview_handles_missing_backend()
+    {
+        var t = (PreviewNative.EntityTable*)_table;
+        _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
+        t->CreateEntity = &CreateEntity;
+
+        var localFactory = Ui.CreateCharacterPreview;
+        var entityFactory = Ui.CreateEntityPreview;
+        using (var local = localFactory(128, 256))
+        {
+            Assert.Equal(1, _created);
+            Assert.Null(local.Subject);
+            Assert.Equal("Local character preview", local.DisplayName);
+        }
+        using (var entity = entityFactory(new EntityId(77), 128, 256))
+        {
+            Assert.Equal(1, _created);
+            Assert.Equal(77u, _subject);
+            Assert.Equal(new EntityId(77), entity.Subject);
+            Assert.Equal("Character preview of entity 77", entity.DisplayName);
+        }
+
+        FakeUi.FakeUiTable.Other.Remove(PreviewNative.Service);
+        UiNative.ResetForTests(); PreviewNative.ResetForTests();
+        using var offline = Ui.CreateEntityPreview(new EntityId(88), 64, 64);
+        Assert.Equal(UiCharacterPreviewState.Unavailable, offline.State);
+        Assert.Equal(new EntityId(88), offline.Subject);
+        Assert.Equal("Character preview of entity 88", offline.DisplayName);
     }
 }

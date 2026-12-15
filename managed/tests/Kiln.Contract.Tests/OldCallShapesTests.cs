@@ -27,6 +27,10 @@ public sealed class OldCallShapesTests
                 NoClipResult clip = NoClip.Set(default, true);
                 var toggle = NoClip.Set;
                 Func<EntityId, bool, NoClipResult> typedToggle = NoClip.Set;
+                // Ui.CreateCharacterPreview keeps ordinary calls, inferred method groups and explicitly typed delegates.
+                UiCharacterPreview localPreview = Ui.CreateCharacterPreview(256, 384);
+                var createLocalPreview = Ui.CreateCharacterPreview;
+                Func<int, int, UiCharacterPreview> typedLocalPreview = Ui.CreateCharacterPreview;
                 // a one-overload group has a natural delegate type
                 var destroy = Spawn.Destroy;
                 Func<EntityId, bool> destroy2 = Spawn.Destroy;
@@ -78,6 +82,57 @@ public sealed class OldCallShapesTests
             """);
         Assert.Contains(errors, e => e.Contains("CS8917", StringComparison.Ordinal));
         Assert.Contains(errors, e => e.Contains("CS0121", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Ui_character_preview_keeps_its_legacy_method_group_and_adds_CreateEntityPreview()
+    {
+        var errors = Errors("""
+            using System;
+            using Kiln;
+
+            static class PreviewCallShapes
+            {
+                static (UiCharacterPreview, UiCharacterPreview) Shapes(EntityId subject)
+                {
+                    // Legacy local preview: ordinary call, inferred method group and typed delegate stay unambiguous.
+                    var localFactory = Ui.CreateCharacterPreview;
+                    Func<int, int, UiCharacterPreview> typedLocal = Ui.CreateCharacterPreview;
+                    UiCharacterPreview local = localFactory(256, 384);
+                    _ = typedLocal(256, 384);
+                    string localCap = Ui.CharacterPreviewCapability;
+                    string localLabel = local.DisplayName;
+                    EntityId? localSubject = local.Subject;
+
+                    // Additive entity preview: distinct method group with its own natural delegate type.
+                    var entityFactory = Ui.CreateEntityPreview;
+                    Func<EntityId, int, int, UiCharacterPreview> typedEntity = Ui.CreateEntityPreview;
+                    UiCharacterPreview entity = entityFactory(subject, 256, 384);
+                    _ = typedEntity(default, 256, 384);
+                    string entityCap = Ui.CharacterPreviewEntityCapability;
+                    string entityLabel = entity.DisplayName;
+                    EntityId? entitySubject = entity.Subject;
+
+                    _ = (localCap, localLabel, localSubject, entityCap, entityLabel, entitySubject);
+                    return (local, entity);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+
+        var legacyOverloads = typeof(Ui)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(m => m.Name == nameof(Ui.CreateCharacterPreview))
+            .ToArray();
+        Assert.Single(legacyOverloads);
+        Assert.Equal([typeof(int), typeof(int)], legacyOverloads[0].GetParameters().Select(p => p.ParameterType).ToArray());
+
+        var entityOverloads = typeof(Ui)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(m => m.Name == nameof(Ui.CreateEntityPreview))
+            .ToArray();
+        Assert.Single(entityOverloads);
+        Assert.Equal([typeof(EntityId), typeof(int), typeof(int)], entityOverloads[0].GetParameters().Select(p => p.ParameterType).ToArray());
     }
 
     /// <summary>The released method groups (PublicAPI.Shipped.txt) of the adopted services, with their overload count.</summary>

@@ -126,9 +126,9 @@ client-world incarnation ledger and a per-recipient binding at play time; the AP
 
 ## Character preview of an entity
 
-Since 0.2.0-dev.33.8, `Ui.CreateCharacterPreview(EntityId subject, int width, int height)` opens a reference to a
+Since 0.2.0-dev.33.8, `Ui.CreateEntityPreview(EntityId subject, int width, int height)` opens a reference to a
 live client entity. Check `Ui.CharacterPreviewEntityCapability` before creating it. `Subject` retains the requested id.
-The two-argument overload keeps its local character and returns null for `Subject`. Both expose a nonempty `DisplayName`.
+`Ui.CreateCharacterPreview(int width, int height)` stays a single-overload method for the local character and returns null for `Subject`. Both expose a nonempty `DisplayName`.
 
 The optional `kiln.preview` v2 tail appends `create_entity` at byte 64. Check the table size through that slot.
 The original v2 rotation slot and v1 prefix stay in place. `info.player` continues to name the local player.

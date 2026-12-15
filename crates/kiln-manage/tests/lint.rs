@@ -1704,3 +1704,84 @@ fn template_clone_copy_components_and_grow_arrays_schema() {
     let partial_err: Vec<_> = fields_partial.diagnostics.iter().filter(|d| matches!(d.code.as_str(), "KL401" | "KL402")).collect();
     assert!(partial_err.is_empty(), "missing drops section in catalog should skip GUID check: {}", fields_partial.to_text());
 }
+
+/// kiln-vfx.schema.json particle.model accepts portable GameModelRef keys (item:/prop:) and refuses invalid targets
+/// with KL106 (never KL109 unsupported-pattern); AJV agrees on every case.
+#[test]
+fn vfx_model_target_pattern_matches_ajv_and_runtime_rules() {
+    let root = repo();
+    let dir = tmp("vfx-model-target");
+    let long_ok = format!("prop:{}", "a".repeat(127));
+    let long_bad = format!("prop:{}", "a".repeat(128));
+    let cases: Vec<(&str, bool)> = vec![
+        ("item:0x1234abcd", true),
+        ("item:0xABCD", true),
+        ("item:0x0000abcd", true),
+        ("item:0X1", true),
+        ("item:305441741", true),
+        ("prop:P", true),
+        ("prop:Prop_Lantern_01", true),
+        ("prop:a b", true),
+        ("prop:a\u{00a0}b", true),
+        ("prop:\u{feff}Lantern", true),
+        ("prop:Lantern\u{00e9}", true),
+        ("prop:\u{200b}x", true),
+        (long_ok.as_str(), true),
+        ("item:0", false),
+        ("item:0x0", false),
+        ("item:0x00000000", false),
+        ("item:0x123456789", false),
+        ("item:", false),
+        ("prop:", false),
+        ("prop: Lantern", false),
+        ("prop:Lantern ", false),
+        ("prop:\u{00a0}Lantern", false),
+        ("prop:\u{1680}Lantern", false),
+        ("prop:Lantern\u{200a}", false),
+        ("prop:Lantern\u{2028}", false),
+        ("prop:Lantern\u{202f}", false),
+        ("prop:Lantern\u{205f}", false),
+        ("prop:Lantern\u{3000}", false),
+        ("prop:\tLantern", false),
+        ("prop:a\u{0000}b", false),
+        ("prop:a\u{0001}b", false),
+        ("prop:a\u{007f}b", false),
+        ("prop:a\u{0085}b", false),
+        ("prop:a\u{009f}b", false),
+        (long_bad.as_str(), false),
+        ("Prop_Lantern_01", false),
+        ("live", false),
+        ("none", false),
+    ];
+    let mut files = Vec::new();
+    for (i, (key, valid)) in cases.iter().enumerate() {
+        let doc = serde_json::json!({"format": 1, "vfx": {"fx": {"particles": [{"burst": 1, "model": key}]}}}).to_string();
+        let path = dir.join(format!("{i}/blocks/vfx.json"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &doc).unwrap();
+        let report = lint::lint_text(&path, &doc, &opts());
+        let errors = refuses(&report, &[]);
+        assert!(
+            !report.diagnostics.iter().any(|d| d.code == "KL109"),
+            "{key:?} emitted KL109 instead of running pattern: {}",
+            report.to_text()
+        );
+        if *valid {
+            assert!(errors.is_empty(), "expected valid {key:?}, got {errors:?}");
+        } else {
+            assert!(
+                report.diagnostics.iter().any(|d| d.code == "KL106" && d.pointer.as_deref() == Some("/vfx/fx/particles/0/model")),
+                "expected KL106 at /vfx/fx/particles/0/model for {key:?}, got: {}",
+                report.to_text()
+            );
+        }
+        files.push(path);
+    }
+    if let Some(modules) = ajv_modules(&root) {
+        let rows = ajv_check(&root, &modules, "kiln-blocks.schema.json", &files);
+        assert_eq!(rows.len(), cases.len());
+        for ((key, valid), row) in cases.iter().zip(rows) {
+            assert_eq!(row["valid"].as_bool(), Some(*valid), "AJV disagreed on {key:?}: {row}");
+        }
+    }
+}
