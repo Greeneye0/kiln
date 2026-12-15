@@ -163,6 +163,47 @@ public sealed partial class LibraryActionTests : LibraryHarness
     }
 
     [Fact]
+    public void APhysicalFailureCannotReuseTheCallerOrLeakItsLogicalContext()
+    {
+        using var lease = Runtime.BindAction(Offer("auditor"), Before | Edit, () => { });
+        Assert.NotNull(lease);
+        Assert.True(lease.AcquireContext());
+        var local = new AsyncLocal<string?>();
+        LibraryStatus nested = default, posted = default;
+        string? origin = null;
+        Step("shop", api =>
+        {
+            local.Value = "caller";
+            ReportingFault = () =>
+            {
+                origin = api.Origin;
+                nested = _amount.TryCall(api.World, 1).Status;
+                posted = api.Post(api.World, _ => { });
+                throw new IOException("report unavailable");
+            };
+            Assert.True(lease.Enter());
+            try
+            {
+                Assert.False(lease.Visit(() =>
+                {
+                    local.Value = "failed observer";
+                    throw new InvalidOperationException("observer failed");
+                }));
+                Assert.Equal("caller", local.Value);
+                Assert.Equal("shop", api.Origin);
+                Assert.True(_amount.TryCall(api.World, 2).Succeeded);
+            }
+            finally { lease.Exit(); }
+        });
+        lease.Released();
+        Assert.True(lease.Failed);
+        Assert.Equal("auditor", Assert.Single(Faults).Owner);
+        Assert.Null(origin);
+        Assert.Equal(LibraryStatus.UnauthorizedOrigin, nested);
+        Assert.Equal(LibraryStatus.UnauthorizedOrigin, posted);
+    }
+
+    [Fact]
     public void ACallbackHasTheExecutingOwnersContextAndNoTickAuthority()
     {
         using var lease = Runtime.BindAction(Offer("auditor"), Before | Edit, () => { });

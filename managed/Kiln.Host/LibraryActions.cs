@@ -72,7 +72,7 @@ internal sealed partial class LibraryRuntime
                 if (activation.Mapping.Catalog == failed.Mapping.Catalog && activation.Mapping.Slot == failed.Mapping.Slot)
                     activation.MarkFailed();
         }
-        fault(failed.User.Mod, failed.Target.Declaration.Id, LibraryStatus.ProviderFault);
+        ReportManagedFault(failed.User.Mod, failed.Target.Declaration.Id, LibraryStatus.ProviderFault);
     }
 
     internal sealed class ActionLease(Participant user, Member anchor, LibrarySiteCatalog.Grant grant,
@@ -139,6 +139,15 @@ internal sealed partial class LibraryRuntime
             }
         }
 
+        private readonly struct ActionWork(Frame frame, Action callback) : IOwnedWork
+        {
+            public void Run()
+            {
+                using var entry = new FrameScope(frame);
+                callback();
+            }
+        }
+
         // The driver already holds this lease. A cleanup may still be owed after
         // retirement. No tick rights or mutable host state escape into this callback.
         internal bool Visit(Action callback)
@@ -150,8 +159,8 @@ internal sealed partial class LibraryRuntime
             try
             {
                 using var phase = new LibraryExecution.Observation();
-                using var entry = new FrameScope(frame);
-                callback();
+                var work = new ActionWork(frame, callback);
+                OwnedWork<ActionWork>.Invoke(User, ref work);
                 return true;
             }
             catch (Exception)
