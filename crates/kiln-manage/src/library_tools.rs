@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Read-only library discovery, compatibility and Gate migration. Reads only paths supplied
-//! by the caller. No assembly execution, network, installer, target grants or profile changes.
+//! Offline library discovery, compatibility, contract export and Gate migration.
+//! No assembly execution, network, target grants or profile changes.
 use crate::community_libraries::{self, FIXTURE_API, Member, Target};
 use crate::manifest::{self, KILN_MANIFEST, KilnManifest, RunSide};
 use crate::resolver::{self, Candidate, Environment, ModState, Rejection};
@@ -22,6 +22,68 @@ pub struct Artifact {
     pub uses: BTreeMap<String, Member>,
     #[serde(skip)]
     package: Option<KilnManifest>,
+}
+
+#[cfg(feature = "zip")]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferencePin {
+    pub owner: String,
+    pub version: String,
+    pub members: usize,
+    pub archive_sha256: String,
+    pub reference_sha256: String,
+}
+
+/// Extract only the portable public projection from a verified local package. Serialize
+/// fields in KilnLibraryKeys order, validate through the reference reader, then publish
+/// without replacing any existing file. A pin never implies a dependency or a grant.
+#[cfg(feature = "zip")]
+pub fn add_reference(input: &Path, output: &Path, expected: Option<&str>) -> Result<ReferencePin> {
+    #[derive(Serialize)]
+    struct Reference<'a> {
+        format: u32, binding: u32, owner: &'a str, members: Vec<Row<'a>>,
+    }
+    #[derive(Serialize)]
+    struct Row<'a> {
+        version: &'a str, sha256: &'a str, shape: serde_json::Value,
+    }
+    if !output.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        return Err(Error::invalid("Select a new JSON file for the consumer reference."));
+    }
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    // Keep the provider implementation out of the consumer tree, including during a concurrent build.
+    let source = crate::library::TempDir::create_new(std::env::temp_dir().join(format!("kiln-provider-{}",
+        crate::hash::hex(&crate::util::random_bytes::<16>()?))))?;
+    let (pin, m) = crate::community_offers::snapshot(input, &source.path().join("provider.kiln"))?;
+    if expected.is_some_and(|hash| hash != pin.sha256) {
+        return Err(Error::new(crate::ErrorCode::HashMismatch, "The selected package does not match the supplied SHA-256."));
+    }
+    let libraries = m.libraries.as_ref().filter(|l| !l.provides.is_empty())
+        .ok_or_else(|| Error::invalid("This package has no public library members."))?;
+    let mut reference = Reference { format: 1, binding: libraries.binding, owner: &m.id, members: Vec::new() };
+    for member in libraries.provides.values() {
+        reference.members.push(Row {
+            version: member.version.as_deref().ok_or_else(|| Error::invalid("Missing provider version."))?,
+            sha256: &member.fingerprint, shape: serde_json::from_str(&member.canonical)?,
+        });
+    }
+    // Utf8JsonWriter escapes '+' in a member version's optional build metadata.
+    let mut bytes = serde_json::to_string_pretty(&reference)?.replace('+', "\\u002B").into_bytes();
+    bytes.push(b'\n');
+    let stage = crate::library::TempDir::create_new(parent.join(format!(".kiln-reference-{}",
+        crate::hash::hex(&crate::util::random_bytes::<16>()?))))?;
+    let file = stage.path().join("contract.json");
+    std::fs::write(&file, &bytes)?;
+    let check = inspect(&file)?;
+    if check.id != m.id || check.provides != libraries.provides {
+        return Err(Error::invalid("The public reference does not round trip."));
+    }
+    if !crate::util::rename_no_replace(&file, output)? {
+        return Err(Error::new(crate::ErrorCode::Conflict, "The reference file already exists. Select a new path and compare with library diff."));
+    }
+    Ok(ReferencePin { owner: m.id, version: m.version, members: libraries.provides.len(),
+        archive_sha256: pin.sha256, reference_sha256: crate::hash::sha256_hex(&bytes) })
 }
 
 fn is_package(path: &Path) -> bool {

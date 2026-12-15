@@ -168,3 +168,33 @@ fn install_sdk_selection_into_a_clean_fixture_profile() {
         println!("verified placed {name} {}", pin.0);
     }
 }
+
+#[test]
+fn add_exports_the_same_public_reference_as_the_sdk_and_never_overwrites_a_pin() {
+    use std::io::Write;
+    let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-reference").unwrap();
+    let archive = scratch.path().join("market.kiln");
+    let pin = scratch.path().join("public.contract.json");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("kiln.mod.json", options).unwrap();
+    zip.write_all(include_bytes!("../../../schema/fixtures/libraries/market.json")).unwrap();
+    zip.start_file("Market.dll", options).unwrap();
+    zip.write_all(b"consumer should never receive this code").unwrap();
+    zip.finish().unwrap();
+    let hash = kiln_manage::hash::sha256_file(&archive).unwrap().0;
+    let mut args = ["add", archive.to_str().unwrap(), "--out", pin.to_str().unwrap(), "--sha256", "wrong"];
+    assert_eq!(kiln(&args, 1)["ok"], false);
+    assert!(!pin.exists());
+    args[5] = &hash;
+    let added = kiln(&args, 0);
+    assert_eq!(added["members"], 3);
+    assert_eq!(added["owner"], "market");
+    assert_eq!(added["archiveSha256"], hash);
+    assert_eq!(added["referenceSha256"], kiln_manage::hash::sha256_file(&pin).unwrap().0);
+    assert_eq!(std::fs::read(&pin).unwrap(), include_bytes!("../../../mods/samples/Community/contracts/market.contract.json"));
+    std::fs::write(&pin, b"previous pin").unwrap();
+    assert_eq!(kiln(&args, 1)["ok"], false);
+    assert_eq!(std::fs::read(&pin).unwrap(), b"previous pin");
+    assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 2);
+}

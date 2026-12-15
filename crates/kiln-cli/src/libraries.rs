@@ -21,6 +21,14 @@ enum Command {
     List { #[arg(required = true)] inputs: Vec<PathBuf> },
     /// Explain a declared member, e.g. market:api.quote.
     Show { input: PathBuf, member: String },
+    /// Create a new portable reference from a local provider .kiln. Adds no dependency or runtime grant.
+    Add {
+        input: PathBuf,
+        /// New .contract.json file in an existing directory. Never overwrite an old pin.
+        #[arg(long)] out: PathBuf,
+        /// Require these exact archive bytes, as a lowercase SHA-256.
+        #[arg(long)] sha256: Option<String>,
+    },
     /// Explain the last recorded library bindings in a host's state/mods.json file.
     Status { input: PathBuf },
     /// Preview explicit files in an offline workspace. Only a matching --confirm writes the profile.
@@ -74,6 +82,16 @@ fn read(paths: &[PathBuf]) -> Result<Vec<Artifact>> {
 pub fn run(args: Args, machine: bool) -> Result<i32> {
     let mut exit = 0;
     let value = match args.command {
+        Command::Add { input, out, sha256 } => {
+            let pin = tools::add_reference(&input, &out, sha256.as_deref())?;
+            if !machine {
+                println!("Wrote {} public members from {} {} to {:?}.", pin.members, pin.owner, pin.version, out);
+                println!("Archive SHA-256  {}", pin.archive_sha256);
+                println!("Reference SHA-256  {}", pin.reference_sha256);
+                println!("Check the reference into your project. Add a KilnLibraryReference item and declare the package and members you use in kiln.mod.json.");
+            }
+            serde_json::to_value(pin)?
+        }
         Command::Install { workspace, profile, lock, source, confirm } => {
             let dirs = DataDirs::at(workspace);
             if let Some(token) = confirm {
