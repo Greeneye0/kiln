@@ -64,6 +64,12 @@ The SDK checks the entire pinned contract, including members your project does n
 
 Set an optional package dependency only for a feature you can omit. Missing optional members leave the base mod usable. [Ledger](../../../mods/samples/Community/Ledger/LedgerMod.cs) checks its subscription and keeps its own tick. A present optional package must still satisfy the existing package version rule. Binding 1 accepts one private entry assembly using the supported platform and Kiln API references. Keep a CLR integration in a separate required adapter. A hidden optional assembly reference in the base DLL fails package checks.
 
+For example, Ledger can start without Market. If you then add Market 3.0,
+Ledger's `^2.3` requirement keeps the incompatible package from starting.
+Ledger keeps running. Check the IDs and versions in the refusal, including
+any explicit `incompatible` entries. Add a compatible version, then reload
+Ledger so its `OnLoad` can subscribe.
+
 ## Choose the right kind
 
 | Kind | Provider | Consumer | How multiple authors interact |

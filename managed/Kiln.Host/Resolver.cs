@@ -201,6 +201,18 @@ internal static class Resolver
             active[m.Id] = c;
         }
 
+        if (env.Libraries is not null && env.Loaded.Count != 0)
+        {
+            // Reject after duplicate selection, before the dependency fixpoint.
+            // A later copy must not become the winner when the first conflicts.
+            foreach (var c in active.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToArray())
+                if (RunningLibraryConflict(c.Manifest!, env.Loaded) is { } conflict)
+                {
+                    active.Remove(c.Id);
+                    Reject(c, ModState.Failed, conflict);
+                }
+        }
+
         while (true)
         {
             // 2. dependencies and incompatibilities, to a fixpoint (a failure can break a dependent)
@@ -243,6 +255,27 @@ internal static class Resolver
                 }
             }
         }
+    }
+
+    // On an incremental load the existing mods are absent from the dependency
+    // fixpoint. Preserve their accepted package ranges and hard exclusions.
+    // A missing optional member is a separate, non-fatal binding diagnostic.
+    private static string? RunningLibraryConflict(Manifest candidate, IReadOnlyDictionary<string, Manifest> loaded)
+    {
+        List<string>? issues = null;
+        foreach (var running in loaded.Values)
+        {
+            if (running.Libraries is null && candidate.Libraries is null) continue;
+            foreach (var edge in running.Dependencies)
+                if (edge.Id == candidate.Id && !edge.Range.Satisfies(candidate.ParsedVersion))
+                    (issues ??= []).Add($"{running.Id} {running.Version} needs {edge.Id} {edge.RangeText}");
+            foreach (var edge in running.Incompatible)
+                if (edge.Id == candidate.Id && edge.Range.Satisfies(candidate.ParsedVersion))
+                    (issues ??= []).Add($"{running.Id} {running.Version} is incompatible with {edge.Id} {edge.RangeText}");
+        }
+        if (issues is null) return null;
+        issues.Sort(StringComparer.Ordinal);
+        return $"Cannot add {candidate.Id} {candidate.Version}. {string.Join(". ", issues)}. Choose a compatible package or unload the affected mods.";
     }
 
     // Check the full visible closure, including already loaded dependencies. Legacy-only imports retain
