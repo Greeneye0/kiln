@@ -187,6 +187,43 @@ pub struct ClientMod {
 /// (stated in their mod.json or Enshwick's pack.toml, else the kind's default: EML, ShroudForge, Flame and Enshwick mods
 /// change what both sides load; shroudlink and Ember are server-only).
 pub fn client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
+    refuse_unqualified_peers(server_dir)?;
+    collect_client_mods(server_dir)
+}
+
+/// Until the runtime enforces admission, neither server offers nor a published last build
+/// may silently drop a peer requirement. Inspect enabled sources before filtering on clients
+/// or the previous process's failed-mod list. Leave ordinary clients:none packages alone.
+pub(crate) fn refuse_unqualified_peers(server_dir: &Path) -> Result<()> {
+    let root = server_dir.join("kiln/mods");
+    let entries = match std::fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let path = entry?.path();
+        let manifest = if path.is_file() && crate::mod_package::is_package(&path) {
+            crate::mod_package::manifest(&path)
+        } else if path.is_dir() && !path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            && !path.join(".disabled").exists() && path.join(crate::manifest::KILN_MANIFEST).is_file() {
+            // A provider with invalid entry metadata may still declare a mandatory peer.
+            crate::manifest::read_text(&path.join(crate::manifest::KILN_MANIFEST)).and_then(|text| crate::manifest::parse_kiln(&text))
+        } else { continue };
+        match manifest {
+            Ok(m) if m.libraries.as_ref().is_some_and(|l| !l.peers.is_empty()) => {
+                let peer = m.libraries.as_ref().and_then(|l| l.peers.values().next()).expect("required peer");
+                return Err(err(ErrorCode::Refused, format!("{} {} requires {} {} over {} wire {}. Mandatory peer admission is unavailable. Check the exact client closure with library offer before sharing.",
+                    m.id, m.version, peer.id, peer.range, peer.protocol, peer.wire)));
+            }
+            Err(e) if e.message.contains("kiln.mod.json: libraries:") => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn collect_client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
     let kiln = server_dir.join("kiln");
     let failed: std::collections::HashSet<String> = crate::state::read_mods(server_dir)
         .ok()
@@ -542,12 +579,22 @@ fn zip_path(kind: ModKind, id: &str) -> String {
 /// the launcher).
 #[cfg(feature = "zip")]
 pub fn build(server_dir: &Path, out_dir: &Path, name: &str, version: &str, progress: &mut dyn Progress) -> Result<BuiltModpack> {
-    use std::io::Write;
     if name.trim().is_empty() || name.len() > 128 || version.trim().is_empty() || version.len() > 64 {
         return Err(Error::invalid("modpack name: 1 to 128 characters; version: 1 to 64"));
     }
-    let server = server_identity(server_dir)?;
     let mods = client_mods(server_dir)?;
+    let server = server_identity(server_dir)?;
+    let built = build_archive(server_dir, out_dir, name, version, server, &mods, progress)?;
+    refuse_unqualified_peers(server_dir)?;
+    crate::util::write_json_atomic(&server_dir.join(BUILD_RECORD), &built)?;
+    Ok(built)
+}
+
+/// Build bytes only. The caller owns the policy and the decision to record a public build.
+#[cfg(feature = "zip")]
+pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, version: &str, server: ModpackServer,
+    mods: &[ClientMod], progress: &mut dyn Progress) -> Result<BuiltModpack> {
+    use std::io::Write;
     if mods.is_empty() {
         return Err(err(ErrorCode::NotFound, "this server has no mods players need (manifest clients: \"mod\")"));
     }
@@ -657,7 +704,6 @@ pub fn build(server_dir: &Path, out_dir: &Path, name: &str, version: &str, progr
     crate::util::rename_replace(&tmp, &file)?;
     let (sha256, size) = crate::hash::sha256_file(&file)?;
     let built = BuiltModpack { file, sha256, size, manifest };
-    crate::util::write_json_atomic(&server_dir.join(BUILD_RECORD), &built)?;
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", built.file.display(), built.manifest.mods.len(), built.size));
     Ok(built)
 }
@@ -682,6 +728,7 @@ fn check_url(url: &str, allow_http: bool) -> Result<()> {
 /// Writes network.json `modpack {url, sha256, name, version, size}` for the built zip (only that value changes:
 /// comments and the other keys stay), then asks a running server to re-read it (admin op network_reload).
 pub fn publish(server_dir: &Path, built: &BuiltModpack, url: &str) -> Result<ModpackPublishState> {
+    refuse_unqualified_peers(server_dir)?;
     check_url(url, true)?;
     if url.len() > 2048 {
         return Err(Error::invalid("the URL is longer than 2048 characters"));

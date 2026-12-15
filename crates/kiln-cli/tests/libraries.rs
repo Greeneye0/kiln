@@ -54,3 +54,32 @@ fn show_the_host_snapshot_without_describing_it_as_live_or_exporting_paths() {
     assert!(out.status.success() && output.contains("snapshot"));
     assert!(output.contains("loyalty > guild") && output.contains("priority 0") && output.contains("after loyalty"), "{output}");
 }
+
+#[test]
+fn offer_prints_exact_roles_without_promising_runtime_readiness() {
+    use std::io::Write;
+    let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-offer").unwrap();
+    let mut args = vec!["offer".to_owned()];
+    for (flag, name) in [("--server", "orchard"), ("--client", "signs"), ("--client", "stall")] {
+        let path = scratch.path().join(format!("{name}.kiln"));
+        let json = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../schema/fixtures/libraries/peers/{name}.json"))).unwrap();
+        let m = kiln_manage::manifest::parse_kiln(&json).unwrap();
+        let mut file = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        file.start_file("kiln.mod.json", options).unwrap();
+        file.write_all(json.as_bytes()).unwrap();
+        file.start_file(m.entry_assembly, options).unwrap();
+        file.write_all(b"metadata only").unwrap();
+        file.finish().unwrap();
+        args.extend([flag.to_owned(), path.to_str().unwrap().to_owned()]);
+    }
+    let preview = kiln(&args.iter().map(String::as_str).collect::<Vec<_>>(), 0);
+    assert_eq!(preview["offer"]["protocols"]["orchard:stall.prices"], 1);
+    assert_eq!(preview["offer"]["client"].as_object().unwrap().len(), 2);
+    assert!(preview["offer"]["client"]["orchard"].is_null());
+    assert_eq!(preview["offer"]["revision"].as_str().unwrap().len(), 64);
+    assert_eq!(preview["runtimeVerified"], false);
+    assert_eq!(preview["published"], false);
+    assert!(!preview.to_string().contains("cli-offer"));
+}

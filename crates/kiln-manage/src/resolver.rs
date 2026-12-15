@@ -144,7 +144,14 @@ pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution
 
 /// The caller supplies evidence from the selected runtime, independently of the launcher's version.
 pub fn resolve_with_target(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>) -> Result<Resolution> {
-    resolve_once(candidates, env, target, None)
+    resolve_once(candidates, env, target, None, false)
+}
+
+/// The offline companion check resolves both selections before checking the peer edges.
+/// A deserialized launcher target is never sufficient evidence to bypass admission.
+#[cfg(feature = "zip")]
+pub(crate) fn resolve_for_offer(candidates: &[Candidate], env: &Environment) -> Result<Resolution> {
+    resolve_once(candidates, env, Some(&crate::community_libraries::Target::fixture()), None, true)
 }
 
 /// The menu and a hosted world share a process-wide content index. Do the same two-role
@@ -156,8 +163,8 @@ pub fn resolve_process(candidates: &[Candidate], env: &Environment, target: Opti
     }
     let mut split = BTreeSet::new();
     loop {
-        let menu = resolve_once(candidates, &Environment { hosting: false, ..env.clone() }, target, Some(&split))?;
-        let world = resolve_once(candidates, &Environment { hosting: true, ..env.clone() }, target, Some(&split))?;
+        let menu = resolve_once(candidates, &Environment { hosting: false, ..env.clone() }, target, Some(&split), false)?;
+        let world = resolve_once(candidates, &Environment { hosting: true, ..env.clone() }, target, Some(&split), false)?;
         let before = split.len();
         for (id, source) in &world.selected_sources {
             if menu.selected_sources.get(id).is_some_and(|other| other != source) {
@@ -168,7 +175,8 @@ pub fn resolve_process(candidates: &[Candidate], env: &Environment, target: Opti
     }
 }
 
-fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>, split: Option<&BTreeSet<String>>) -> Result<Resolution> {
+fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>,
+    split: Option<&BTreeSet<String>>, checking_offer: bool) -> Result<Resolution> {
     let kiln = SemVersion::parse(&env.kiln).map_err(|e| Error::invalid(format!("env.kiln: {}", e.message)))?;
     let api = SemVersion::parse(&env.api).map_err(|e| Error::invalid(format!("env.api: {}", e.message)))?;
     let has_feature = |f: &str| !env.unavailable_features.iter().any(|u| u == f);
@@ -227,7 +235,7 @@ fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&cra
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;
         }
-        if let Some(reason) = crate::community_libraries::Target::refusal(m, &api, target) {
+        if let Some(reason) = crate::community_libraries::Target::refusal(m, &api, target, checking_offer) {
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;
         }

@@ -89,7 +89,7 @@ impl Target {
         Self { api: FIXTURE_API.into(), format: 1, binding: 1 }
     }
 
-    pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>) -> Option<String> {
+    pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>, checking_offer: bool) -> Option<String> {
         let libraries = m.libraries.as_ref()?;
         if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()) {
             return Some(format!("Unavailable: {} {} needs library format 1 binding {}. Verify the target runtime before loading.",
@@ -104,7 +104,7 @@ impl Target {
         if !libraries.numbers.is_empty() {
             return Some(format!("Unavailable: {} requires applied declared data. Use a target with verified data support.", m.id));
         }
-        if !libraries.peers.is_empty() {
+        if !checking_offer && !libraries.peers.is_empty() {
             return Some(format!("Unavailable: {} requires mandatory peer admission. Use a target with verified client readiness.", m.id));
         }
         if m.boot {

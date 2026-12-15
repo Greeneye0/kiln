@@ -21,6 +21,11 @@ enum Command {
     Show { input: PathBuf, member: String },
     /// Explain the last recorded library bindings in a host's state/mods.json file.
     Status { input: PathBuf },
+    /// Check a set of exact .kiln files offline. Repeat --server and --client for each selection.
+    Offer {
+        #[arg(long, required = true)] server: Vec<PathBuf>,
+        #[arg(long, required = true)] client: Vec<PathBuf>,
+    },
     /// Check static dependency edges in the supplied order. This cannot authorize a switch.
     Validate {
         #[arg(required = true)] inputs: Vec<PathBuf>,
@@ -49,6 +54,21 @@ fn read(paths: &[PathBuf]) -> Result<Vec<Artifact>> {
 pub fn run(args: Args, machine: bool) -> Result<i32> {
     let mut exit = 0;
     let value = match args.command {
+        Command::Offer { server, client } => {
+            let offer = kiln_manage::community_offers::Offer::read(&server, &client)?;
+            if !machine {
+                println!("Offline offer {}. CLR and runtime admission still need verification.", offer.revision());
+                for (side, selection) in [("server", offer.server()), ("client", offer.client())] {
+                    for (id, pin) in selection {
+                        println!("  {side}  {id} {}  SHA-256 {}", pin.version, pin.sha256);
+                    }
+                }
+                for (protocol, wire) in offer.protocols() {
+                    println!("  required protocol {protocol}  wire {wire}");
+                }
+            }
+            json!({ "offer": offer, "runtimeVerified": false, "published": false })
+        }
         Command::Status { input } => {
             use std::io::Read;
             const MAX: u64 = 16 * 1024 * 1024;
