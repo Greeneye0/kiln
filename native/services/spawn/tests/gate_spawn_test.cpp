@@ -46,6 +46,7 @@
 #include <unistd.h>
 
 #include "host/fake_pickup_types.h"
+#include "../../../plugins/emf/tests/fake_game_types.h"
 
 // the test's own names (spawn.cpp's anonymous namespace is this file's too)
 namespace gst {
@@ -67,6 +68,7 @@ struct Reloaded {
 };
 std::vector<Reloaded> g_reloaded;
 std::vector<uint32_t> g_destroyed;
+bool g_stop_on_scan = false;
 
 kspawn::Guid guid_of(uint32_t n) {
     kspawn::Guid g;
@@ -129,6 +131,14 @@ bool templates(std::vector<TemplateRow>& out) {
 bool entities(std::vector<EntityRow>& out) {
     out.clear();
     for (const auto& row : g_reloaded) out.push_back({row.id, 0, guid_of(50001), true});
+    if (g_stop_on_scan) {
+        g_stop_on_scan = false;
+        KilnWorldEvent event{};
+        event.kind = KILN_WORLD_SERVER;
+        event.event = KILN_WORLD_STOPPING;
+        event.session = 1;
+        on_world(&event, nullptr);
+    }
     return !out.empty();
 }
 bool entities_by_template(const Guid&, std::vector<uint32_t>& out) {
@@ -216,11 +226,12 @@ KilnResult KILN_CALL a_sub_log(KilnOwner, KilnLogLineFn, void*, KilnHandle* h) {
 KilnResult KILN_CALL a_sub_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle* h) { return *h = 1, KILN_OK; }
 bool KILN_CALL a_on_tick() { return true; }
 bool g_types_up = true;  // kiln.types (the fake: fake_pickup_types::g_build picks the build)
+const KilnTypesApi* g_family_types = nullptr;
 const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     const std::string s(n.ptr, n.len);
     if (s == KILN_WORLDSTATE_INTERNAL_SERVICE) return g_hub_up ? &kHub : nullptr;
     if (s == KILN_GATE_INTERNAL_SERVICE) return &kGate;
-    if (s == KILN_TYPES_SERVICE && g_types_up) return fake_pickup_types::types();
+    if (s == KILN_TYPES_SERVICE && g_types_up) return g_family_types ? g_family_types : fake_pickup_types::types();
     return nullptr;
 }
 KilnResult KILN_CALL a_register(KilnOwner, KilnStr, const void*) { return KILN_OK; }
@@ -497,7 +508,7 @@ void test_item_pickup_ex() {
 void test_cleanup_after_reload() {
     // The untracked goat can be closer to the recorded position than the tracked one.
     constexpr int64_t original = 14316666958, reset = 12050000241;
-    auto cleanup = [&](const char* name, std::vector<Reloaded> rows, uint32_t expected) {
+    auto cleanup = [&](const char* name, std::vector<Reloaded> rows, uint32_t expected, bool live = false) {
         g_destroyed.clear();
         g_reloaded = std::move(rows);
         tracker::Record r{};
@@ -505,6 +516,8 @@ void test_cleanup_after_reload() {
         r.tmpl = guid_of(50001);
         r.name = name;
         r.spawn_time = original;
+        r.live = live;
+        if (live) r.entity = g_reloaded.front().id;
         tracker::replace({r}, false);
         KilnSpawnCleanup result{};
         result.size = sizeof result;
@@ -522,6 +535,70 @@ void test_cleanup_after_reload() {
     cleanup("Prop_Deco_Steppeprops_Barrel_01", {{1028, 0.1, 0}}, 1028);
     cleanup("Prop_Deco_Steppeprops_Barrel_01", {{1028, 0.31, 0}}, 0);
     cleanup("NPC_Townsfolk", {{1029, 7.5, 0}, {1030, 4.0, 0}}, 1030);
+    cleanup("Animal_Wildlife_T1_Goat_AG2", {{1026, 4.25, 0}}, 0);
+    cleanup("Enemy_Vukah_Melee", {{1026, 0, 0}}, 0);
+    cleanup(goat, {{1026, 0, original}, {1027, 5.16, original}}, 0);
+    cleanup(goat, {{1026, 0, 0}}, 0, true); // id reused without a readable marker
+    cleanup(goat, {{1026, 0, 0}, {1027, 5.16, original}}, 1027, true);
+    cleanup(goat, {{1026, 0, original}}, 1026, true);
+    cleanup("", {{1026, 0, 0}}, 0); // GUID-only spawn with no known template name
+    // Sidecar names can be absent or stale. Use current catalog evidence too.
+    catalog::merge_engine({{guid_of(50001), goat}});
+    cleanup("Old_Template_Name", {{1026, 0, 0}}, 0);
+    cleanup("", {{1026, 0, 0}, {1027, 5.16, original}}, 1027);
+    fake_game_types::Catalog types;
+    types.add_enum("keen::ecs::TemplateFamily", {{"Animal", 83}, {"Container", 84}, {"Prop", 85}});
+    const auto api = fake_game_types::api(&types);
+    g_family_types = &api;
+    catalog::merge_engine({{guid_of(50001), "Modded_Goat", 83, true}});
+    cleanup("Modded_Goat", {{1031, 0, 0}}, 0);
+    catalog::merge_engine({{guid_of(50001), "Animal_Feeding_Feeder_01", 84, true}});
+    cleanup("Animal_Feeding_Feeder_01", {{1032, 0.1, 0}}, 1032);
+    cleanup("Animal_Feeding_Feeder_01", {{1032, 4.0, 0}}, 0);
+    g_family_types = nullptr;
+
+    // A second world can reuse an id before spawn's first Pre has opened its own tracker.
+    tracker::Record previous{};
+    previous.serial = 5;
+    previous.entity = 1033;
+    previous.tmpl = guid_of(50001);
+    previous.name = goat;
+    previous.spawn_time = original;
+    previous.live = true;
+    tracker::replace({previous}, false);
+    g_reloaded = {{1033, 0, original}};
+    g_destroyed.clear();
+    g_world_steps = 6000;
+    KilnWorldEvent event{};
+    event.kind = KILN_WORLD_SERVER;
+    event.event = KILN_WORLD_STOPPING;
+    event.session = 1;
+    on_world(&event, nullptr);
+    pre_impl(); // the engine can still report the closing world's address
+    check(!g_started && !ensure_tracker(), "a late tick cannot reopen the stopped tracker");
+    event.event = KILN_WORLD_STARTED;
+    event.session = 2;
+    on_world(&event, nullptr);
+    check(world_state() == KILN_SPAWN_WORLD_LOADING, "a new session has its own loading grace period");
+    check(i_refresh(nullptr) == KILN_ERR_UNAVAILABLE, "no refresh of the previous world's tracker before the first Pre");
+    check(i_cleanup({}, {}, nullptr) == KILN_ERR_UNAVAILABLE && g_destroyed.empty(),
+          "no cleanup of a reused id from a previous world's tracker before the first Pre");
+    previous.live = false;
+    tracker::replace({previous}, false);
+    g_started = true;
+    g_world_running = true;
+    g_stop_on_scan = true;
+    tracker::Record saved{};
+    check(i_cleanup({}, {}, nullptr) == KILN_ERR_UNAVAILABLE && !g_stop_on_scan && g_destroyed.empty() &&
+          tracker::at(0, &saved) && !saved.live, "a stop during the scan discards its results and prevents destruction");
+    event.session = 3;
+    on_world(&event, nullptr);
+    g_started = true;
+    g_world_running = true;
+    g_stop_on_scan = true;
+    uint32_t live = 99;
+    check(i_refresh(&live) == KILN_ERR_UNAVAILABLE && !g_stop_on_scan && !live &&
+          tracker::at(0, &saved) && !saved.live, "a stop during refresh prevents a success response or a stale tracker");
     g_reloaded.clear();
 }
 
