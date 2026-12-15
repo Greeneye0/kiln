@@ -2833,7 +2833,7 @@ export interface FoundReport {
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";

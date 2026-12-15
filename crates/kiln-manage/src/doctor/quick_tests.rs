@@ -270,3 +270,53 @@ fn quick_skips_oversize_proxies_and_transient_update_files() {
     assert!(q.findings.is_empty());
     assert!(log_line(&q).contains("updating"));
 }
+
+#[test]
+fn quick_check_budget_for_standalone_eml_and_ual_at_hotfix9_sizes() {
+    let fx = Fx::new("kr-cdjj-budget");
+    let mut clean_kfc = vec![0u8; 9_469_952];
+    clean_kfc[..4].copy_from_slice(b"KFC4");
+    clean_kfc[16..20].copy_from_slice(&8u32.to_le_bytes());
+    let tag = b"1326332|release_1.0|2026-12-15";
+    clean_kfc[20..24].copy_from_slice(&(tag.len() as u32).to_le_bytes());
+    clean_kfc[24..24 + tag.len()].copy_from_slice(tag);
+    let mut patched_kfc = clean_kfc.clone();
+    patched_kfc.extend_from_slice(b"standalone-eml-patch");
+
+    let steam_res_size = 217_018_368u64;
+    let patched_res_size = 217_948_160u64;
+    fx.steam_lists(&[
+        ("enshrouded.kfc", clean_kfc.len() as u64, Some(sha1_of(&clean_kfc))),
+        ("enshrouded.kfc_resources", steam_res_size, None),
+        ("enshrouded.exe", 3, None),
+    ]);
+    fx.write("enshrouded.kfc", &patched_kfc);
+    fx.write("enshrouded.kfc.bak", &clean_kfc);
+    std::fs::File::create(fx.game.join("enshrouded.kfc_resources")).unwrap().set_len(patched_res_size).unwrap();
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"EML_LOG_FILE_PATH"));
+    fx.write("xinput9_1_0.dll", &crate::pe::build_test_dll(&["XInputGetState", "IsUltimateASILoader"], b""));
+    fx.write("plugins/MoveFullChests.asi", b"MZ");
+    fx.write(
+        "kiln/state/boot.json",
+        br#"{"format":1,"kiln":"0.2.0-dev.33.6","pid":6100,"side":"client","chain":[{"path":"..\\xinput9_1_0.dll","status":"loaded"}]}"#,
+    );
+    fx.write(
+        "kiln/state/progress.json",
+        br#"{"format":1,"pid":6100,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.33.6","state":"loading","stage":"game"}"#,
+    );
+    fx.write("kiln/state/overlay-start.guard", b"5 1 2 0 0 0 0.2.0-dev.33.6 hash123\n");
+    fx.write(
+        crate::prestart::EML_JSON,
+        br#"{"format":1,"pid":6100,"phase":"aside","aside":"C:\\Games\\Enshrouded\\dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["C:\\Games\\Enshrouded\\dbghelp.dll"],"mods":[{"id":"quick-eml-mod","state":"aside"}]}"#,
+    );
+
+    let q = fx.quick();
+    eprintln!("quick check standalone EML + UAL at Hotfix 9 sizes: {} ms; found {:?}", q.ms, ids(&q));
+    assert!(!q.timed_out, "{} ms", q.ms);
+    let gd = q.findings.iter().find(|f| f.id == "game-data-not-steam").expect("standaloneEml finding");
+    assert_eq!(gd.args.get("reason").map(String::as_str), Some("standaloneEml"));
+    assert_eq!(gd.args.get("writerFile").map(String::as_str), Some("dbghelp.dll"));
+    assert_eq!(gd.fix.as_ref().unwrap().kind, FixKind::Advice);
+    assert!(gd.fix.as_ref().unwrap().token.is_empty());
+    assert!(q.findings.iter().all(|f| f.id != "startup-loader-ual"), "quick check stays non-blocking for UAL");
+}

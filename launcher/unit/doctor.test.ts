@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -48,6 +48,42 @@ describe("Kiln Doctor", () => {
       expect(mixed.text).toContain("More Gliders, Warriors Poise");
       expect(mixed.text).not.toContain("{");
       expect(mixed.text).not.toContain(table["doctor.finding.game-data.text"]);
+      const standaloneEml = doctorWords((key, ...values) => fill(table[key], values, tag),
+        { id: "game-data-not-steam", check: "game-data", level: "warning", title: "Backend title", text: "Backend English", args: {
+          reason: "standaloneEml", writer: "EML's own loader (dbghelp.dll)", writerFile: "dbghelp.dll",
+          file: "enshrouded.kfc and enshrouded.kfc_resources", mods: "mod-a, mod-b",
+        } });
+      expect(standaloneEml.title, name + " standaloneEml").toBe(fill(table["doctor.finding.game-data.standaloneEmlTitle"], [{ writerFile: "dbghelp.dll" }], tag));
+      expect(standaloneEml.title, name + " standaloneEml").toContain("dbghelp.dll");
+      expect(standaloneEml.title, name + " standaloneEml").not.toContain("Backend title");
+      expect(standaloneEml.title, name + " standaloneEml").not.toContain("{");
+      expect(standaloneEml.text, name + " standaloneEml").toContain("EML's own loader (dbghelp.dll)");
+      expect(standaloneEml.text, name + " standaloneEml").toContain("enshrouded.kfc and enshrouded.kfc_resources");
+      expect(standaloneEml.text, name + " standaloneEml").toContain("mod-a, mod-b");
+      expect(standaloneEml.text, name + " standaloneEml").not.toContain("Backend English");
+      expect(standaloneEml.text, name + " standaloneEml").not.toContain("{");
+      expect(standaloneEml.text, name + " standaloneEml").not.toContain(table["doctor.finding.game-data.text"]);
+
+      for (const plugins of ["", "MoveFullChests.asi"]) {
+        const args: Record<string, string> = {
+          loader: "Ultimate ASI Loader",
+          file: "xinput9_1_0.dll",
+          stage: "after Vulkan instance creation, before the graphics device was created",
+        };
+        if (plugins) args.plugins = plugins;
+        const ual = doctorWords((key, ...values) => fill(table[key], values, tag),
+          { id: "startup-loader-ual", check: "startup-loader", level: "warning", title: "Backend title", text: "Backend English", args });
+        expect(ual.title, name + " ual").toContain("Ultimate ASI Loader");
+        expect(ual.title, name + " ual").toContain("xinput9_1_0.dll");
+        expect(ual.title, name + " ual").not.toContain("Backend title");
+        expect(ual.title, name + " ual").not.toContain("{");
+        expect(ual.text, name + " ual").toContain("xinput9_1_0.dll");
+        expect(ual.text, name + " ual").toContain("Ultimate ASI Loader");
+        expect(ual.text, name + " ual").not.toContain("Backend English");
+        expect(ual.text, name + " ual").not.toContain("{");
+        if (plugins) expect(ual.text, name + " ual").toContain(plugins);
+      }
+
       for (const reason of ["startup", "emlBackup", "sfStale", "size", "missing", "different"]) {
         const args = { reason, file: "file.kfc", backupFile: reason === "different" ? "" : "file.bak", size: "7", steamSize: "9", mods: "mod-a, mod-b" };
         const { text } = doctorWords((key, ...values) => fill(table[key], values, tag),

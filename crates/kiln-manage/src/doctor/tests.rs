@@ -1669,3 +1669,388 @@ fn rejected_incomplete_emf_import_leaves_no_residue_for_doctor() {
         "rejected import must leave Doctor clean: {s:#?}"
     );
 }
+
+// ---------------------------------------------------------------- conditional startup loader diagnosis (UAL / KR-CDJJ)
+
+fn ual_loader_dll() -> Vec<u8> {
+    crate::pe::build_test_dll(&["XInputGetState", "IsUltimateASILoader"], b"")
+}
+
+fn generic_xinput_dll() -> Vec<u8> {
+    crate::pe::build_test_dll(&["XInputGetState"], b"generic xinput wrapper")
+}
+
+fn modified_eml_loader_dll() -> Vec<u8> {
+    crate::pe::build_test_dll(
+        &["MiniDumpWriteDump"],
+        b"EML_LOG_FILE_PATH crates\\mod-loader-runtime\\src\\lib.rs crates\\mod-loader-runtime\\src\\native\\holster.rs m182-holster m182_native.json",
+    )
+}
+
+fn kr_cdjj_failed_ual_fixture(name: &str, platform: Platform) -> Fx {
+    let fx = Fx::new(name, platform);
+    fx.write("dinput8.dll", &kiln_proxy_dll());
+    fx.write("xinput9_1_0.dll", &ual_loader_dll());
+    fx.write("plugins/MoveFullChests.asi", b"MZ synthetic asi plugin");
+    fx.write(
+        "kiln/state/boot.json",
+        br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","chain":[{"path":"..\\xinput9_1_0.dll","source":"chain","status":"loaded"}]}"#,
+    );
+    fx.write(
+        "kiln/state/progress.json",
+        br#"{"format":1,"pid":4200,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.33.6+20261215.test","state":"loading","stage":"game"}"#,
+    );
+    fx.write("kiln/state/overlay-start.guard", b"5 1 2 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
+    fx.write(
+        "kiln/logs/kiln.log",
+        b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+          [I 12:00:00.010] [kiln] side: client\r\n\
+          [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n\
+          [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n",
+    );
+    fx
+}
+
+#[test]
+fn ual_failed_pre_device_startup_is_diagnosed_conditionally_as_non_blocking_advice() {
+    let fx = kr_cdjj_failed_ual_fixture("ual-kr-cdjj-positive", Platform::Windows);
+    let ual_before = std::fs::read(fx.game.join("xinput9_1_0.dll")).unwrap();
+    let asi_before = std::fs::read(fx.game.join("plugins/MoveFullChests.asi")).unwrap();
+
+    let s = fx.scan();
+    let f = s.findings.iter().find(|f| f.id == "startup-loader-ual").expect("startup-loader-ual finding");
+    assert_eq!(f.check, Check::StartupLoader);
+    assert_eq!(serde_json::to_value(f.check).unwrap(), "startup-loader");
+    assert_eq!(f.level, Level::Warning);
+    assert_eq!(f.args.get("loader").map(String::as_str), Some("Ultimate ASI Loader"));
+    assert_eq!(f.args.get("file").map(String::as_str), Some("xinput9_1_0.dll"));
+    assert_eq!(f.args.get("plugins").map(String::as_str), Some("MoveFullChests.asi"));
+    assert!(f.text.contains("xinput9_1_0.dll"), "{}", f.text);
+    assert!(f.text.contains("Ultimate ASI Loader"), "{}", f.text);
+    assert!(f.text.contains(".asi"), "{}", f.text);
+    assert!(f.text.contains("MoveFullChests.asi"), "{}", f.text);
+
+    let fix = f.fix.as_ref().expect("advice fix");
+    assert_eq!(fix.kind, FixKind::Advice);
+    assert!(fix.action.is_none());
+    assert!(fix.changes.is_empty());
+    assert!(!fix.undo);
+    assert!(!fix.game_closed);
+    assert!(fix.steps.join("\n").contains("MoveFullChests.asi"));
+    assert!(fix.steps.join("\n").contains("xinput9_1_0.dll"));
+
+    // Never auto-removes UAL or plugins; Doctor repair refuses Advice and report_finding omits it.
+    let err = repair(&fx.input(), &f.id, &fix.token, By::Launcher, &no_open).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Refused);
+    assert_eq!(std::fs::read(fx.game.join("xinput9_1_0.dll")).unwrap(), ual_before);
+    assert_eq!(std::fs::read(fx.game.join("plugins/MoveFullChests.asi")).unwrap(), asi_before);
+    assert!(report_finding(&s).is_none());
+
+    // Pre-Play quick check stays non-blocking and never surfaces startup-loader-ual.
+    let q = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q.timed_out, "{} ms", q.ms);
+    assert!(q.findings.iter().all(|qf| qf.id != "startup-loader-ual"), "{q:#?}");
+
+    // Guarded second start after a pre-device crash still triggers.
+    fx.write("kiln/state/overlay-start.guard", b"5 2 0 2 1 0 0.2.0-dev.33.6+20261215.test hash123\n");
+    assert!(fx.finding("startup-loader-ual").is_some());
+
+    // ui.overlay = "off" follow-up crash: prior complete guard does not mask a current unfinished loading start.
+    fx.write("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
+    fx.write(
+        "kiln/logs/kiln.log",
+        b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+          [I 12:00:00.010] [kiln] side: client\r\n\
+          [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n",
+    );
+    assert!(fx.finding("startup-loader-ual").is_some());
+}
+
+#[test]
+fn ual_diagnosis_stays_silent_on_healthy_runs_non_ual_dlls_and_unrelated_failures() {
+    // 1. Fresh healthy UAL install (no prior launch evidence at all): silent.
+    {
+        let fx = Fx::new("ual-fresh-healthy", Platform::Windows);
+        fx.write("dinput8.dll", &kiln_proxy_dll());
+        fx.write("xinput9_1_0.dll", &ual_loader_dll());
+        fx.write("plugins/MoveFullChests.asi", b"MZ");
+        assert!(fx.finding("startup-loader-ual").is_none());
+    }
+
+    // 2. Healthy UAL install whose last start reached the device and main menu: silent.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-healthy-menu", Platform::Windows);
+        fx.write(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":4200,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.33.6+20261215.test","state":"ready","stage":"menu"}"#,
+        );
+        fx.write("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        fx.write(
+            "kiln/logs/kiln.log",
+            b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+              [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n\
+              [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n\
+              [I 12:00:01.200] [service:kiln-ui.dll] ui: game Vulkan device\r\n\
+              [I 12:00:03.000] [service:kiln-ui.dll] ui: drew: told the start's progress\r\n",
+        );
+        assert!(fx.finding("startup-loader-ual").is_none());
+    }
+
+    // 3. Previously failed, then healthy retry: silent.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-retry-healthy", Platform::Windows);
+        fx.write(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":4200,"started":"2026-12-15T12:00:00Z","side":"client","kiln":"0.2.0-dev.33.6+20261215.test","state":"ready","stage":"menu"}"#,
+        );
+        fx.write("kiln/state/overlay-start.guard", b"5 3 2 2 1 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        assert!(fx.finding("startup-loader-ual").is_none());
+    }
+
+    // 4. Filename-only xinput9_1_0.dll (not PE-classified as UAL): silent even on pre-device crash.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-filename-only", Platform::Windows);
+        fx.write("xinput9_1_0.dll", &generic_xinput_dll());
+        assert!(fx.finding("startup-loader-ual").is_none());
+    }
+
+    // 5. Unrelated stops/failures (deliberate exitCode, safe-idle, CLR error, EML failure, skipped chain, unchained kiln/chain DLL): silent.
+    for case in ["exit-code", "safe-idle", "clr-failed", "eml-failed", "chain-skipped", "chain-unloaded"] {
+        let fx = kr_cdjj_failed_ual_fixture(&format!("ual-neg-{case}"), Platform::Windows);
+        match case {
+            "exit-code" => fx.write(
+                "kiln/state/boot.json",
+                br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","boot":{"exitCode":19201},"chain":[{"path":"..\\xinput9_1_0.dll","status":"loaded"}]}"#,
+            ),
+            "safe-idle" => fx.write(
+                "kiln/state/boot.json",
+                br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","safeIdle":"build unverified","chain":[{"path":"..\\xinput9_1_0.dll","status":"loaded"}]}"#,
+            ),
+            "clr-failed" => fx.write(
+                "kiln/state/boot.json",
+                br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","clr":{"started":false,"error":"hostfxr missing"},"chain":[{"path":"..\\xinput9_1_0.dll","status":"loaded"}]}"#,
+            ),
+            "eml-failed" => fx.write(
+                crate::prestart::EML_JSON,
+                br#"{"format":1,"pid":4200,"phase":"failed","error":"patch failed"}"#,
+            ),
+            "chain-skipped" => fx.write(
+                "kiln/state/boot.json",
+                br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","chain":[{"path":"..\\xinput9_1_0.dll","status":"skipped"}]}"#,
+            ),
+            "chain-unloaded" => {
+                std::fs::remove_file(fx.game.join("xinput9_1_0.dll")).unwrap();
+                fx.write("kiln/chain.ini", b"[chain]\nchain\\ual_mod.dll\n");
+                fx.write("kiln/chain/ual_mod.dll", &ual_loader_dll());
+                fx.write(
+                    "kiln/state/boot.json",
+                    br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","chain":[]}"#,
+                );
+            }
+            _ => unreachable!(),
+        }
+        assert!(fx.finding("startup-loader-ual").is_none(), "case {case} must stay silent");
+    }
+
+    // 6. Under Proton, requires positive chain load AND no Wine builtin swap in proxy.log.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-proton", Platform::Proton);
+        assert!(fx.finding("startup-loader-ual").is_some(), "chained + unswapped UAL on Proton fires");
+        fx.write(
+            "kiln/logs/proxy.log",
+            b"chain: chain: requested Z:\\game\\xinput9_1_0.dll but another file was loaded in its place: Wine's own xinput9_1_0\n",
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "Wine builtin swap suppresses UAL finding");
+    }
+}
+
+// ---------------------------------------------------------------- standalone EML active writer (breaks Steam Verify loop)
+
+fn standalone_eml_fixture(name: &str) -> Fx {
+    let fx = Fx::new(name, Platform::Windows);
+    let clean_kfc = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
+    let patched_kfc = kfc4_header(192, b"1326332|release_1.0|2026-12-15");
+    fx.steam_lists(&clean_kfc, 64);
+    fx.write(DATA_FILES[0], &patched_kfc);
+    fx.write(DATA_FILES[1], &[7u8; 96]);
+    // Upstream standalone EML keeps enshrouded.kfc.bak without enshrouded.kfc_resources.bak.
+    fx.write(BACKUP_FILES[0], &clean_kfc);
+    fx.write("dbghelp.dll", &eml_loader());
+    fx.write("kiln/state/boot.json", br#"{"format":1,"pid":5100,"side":"client"}"#);
+    fx.write(
+        crate::prestart::EML_JSON,
+        br#"{
+            "format": 1,
+            "pid": 5100,
+            "phase": "aside",
+            "aside": "C:\\Games\\Enshrouded\\dbghelp.dll is loaded: EML's own loader patched the game files this start",
+            "loaders": ["C:\\Games\\Enshrouded\\dbghelp.dll"],
+            "mods": [
+                {"id": "better-gliders", "state": "aside"},
+                {"id": "off-mod", "state": "disabled"}
+            ]
+        }"#,
+    );
+    fx
+}
+
+#[test]
+fn standalone_eml_active_writer_names_writer_and_avoids_steam_verify_loop_in_full_and_quick() {
+    let fx = standalone_eml_fixture("standalone-eml-positive");
+    fx.profile_with_eml();
+    let loader_before = std::fs::read(fx.game.join("dbghelp.dll")).unwrap();
+
+    // 1. Full Doctor scan names dbghelp.dll, lists both profile + eml.json mods, uses Warning + Advice (no steam-verify).
+    let s = fx.scan();
+    let f = s.findings.iter().find(|f| f.id == MIXED_ID).expect("game-data-not-steam finding");
+    assert_eq!(f.level, Level::Warning);
+    assert_eq!(f.args.get("reason").map(String::as_str), Some("standaloneEml"));
+    assert_eq!(f.args.get("writerFile").map(String::as_str), Some("dbghelp.dll"));
+    assert!(f.args["writer"].contains("dbghelp.dll"), "{}", f.args["writer"]);
+    assert!(f.args["mods"].contains("some-eml-mod"), "{}", f.args["mods"]);
+    assert!(f.args["mods"].contains("better-gliders"), "{}", f.args["mods"]);
+    assert!(!f.args["mods"].contains("off-mod"), "{}", f.args["mods"]);
+    assert!(f.title.contains("dbghelp.dll"), "{}", f.title);
+    assert!(f.text.contains("dbghelp.dll"), "{}", f.text);
+    let fix = f.fix.as_ref().expect("advice fix");
+    assert_eq!(fix.kind, FixKind::Advice);
+    assert!(fix.action.is_none());
+    assert!(fix.changes.is_empty());
+    assert!(fix.steps.iter().any(|st| st.contains("dbghelp.dll")));
+
+    // Never auto-edits the third-party loader; report_game_data names it; doctor-offers does not offer verify game files.
+    let err = repair(&fx.input(), &f.id, &fix.token, By::Launcher, &no_open).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Refused);
+    assert_eq!(std::fs::read(fx.game.join("dbghelp.dll")).unwrap(), loader_before);
+    let rgd = report_game_data(&s).expect("report_game_data");
+    assert_eq!(rgd.level, Level::Warning);
+    assert!(rgd.text.contains("dbghelp.dll"), "{}", rgd.text);
+    assert!(
+        report_finding(&s).is_none_or(|rf| !rf.text.contains("verify game files")),
+        "doctor-offers must not offer steam-verify for standaloneEml: {:?}",
+        report_finding(&s)
+    );
+
+    // 2. Quick check matches the full scan finding (bar cleared token) within BUDGET.
+    let q = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q.timed_out, "{} ms", q.ms);
+    let qf = q.findings.iter().find(|f| f.id == MIXED_ID).expect("quick standaloneEml");
+    assert_eq!(qf.args.get("reason").map(String::as_str), Some("standaloneEml"));
+    assert_eq!(qf.args.get("writerFile").map(String::as_str), Some("dbghelp.dll"));
+    assert_eq!(qf.fix.as_ref().unwrap().kind, FixKind::Advice);
+    assert!(qf.fix.as_ref().unwrap().token.is_empty());
+
+    // 3. Same-size in-place patched header + resized resources: both full and quick diagnose standaloneEml.
+    let mut in_place_kfc = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
+    *in_place_kfc.last_mut().unwrap() ^= 0x55;
+    fx.write(DATA_FILES[0], &in_place_kfc);
+    assert_eq!(fx.finding(MIXED_ID).unwrap().args.get("reason").map(String::as_str), Some("standaloneEml"));
+    let q_inplace = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q_inplace.timed_out, "{} ms", q_inplace.ms);
+    assert_eq!(
+        q_inplace.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args.get("reason").map(String::as_str),
+        Some("standaloneEml")
+    );
+
+    // 4. Modified EML loader (e.g. Holster Toggle) names its built-in feature and leaves it untouched.
+    fx.write("dbghelp.dll", &modified_eml_loader_dll());
+    let modified_f = fx.finding(MIXED_ID).expect("modified EML finding");
+    assert_eq!(modified_f.args.get("reason").map(String::as_str), Some("standaloneEml"));
+    assert!(modified_f.args.get("modified").is_some_and(|m| m.contains("holster")), "{:?}", modified_f.args);
+    assert_eq!(modified_f.fix.as_ref().unwrap().kind, FixKind::Advice);
+    assert!(modified_f.fix.as_ref().unwrap().steps.join("\n").contains("built-in feature"));
+
+    // 5. Full scan kiln.log fallback when eml.json is absent.
+    fx.write("dbghelp.dll", &eml_loader());
+    std::fs::remove_file(fx.game.join(crate::prestart::EML_JSON)).unwrap();
+    fx.write(
+        "kiln/logs/kiln.log",
+        b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6 starting (pid 5100)\r\n\
+          [W 12:00:00.050] [kiln-eml] kiln-eml: standing aside: C:\\Games\\Enshrouded\\dbghelp.dll is loaded: EML's own loader patched the game files this start\r\n",
+    );
+    let log_f = fx.finding(MIXED_ID).expect("kiln.log fallback standaloneEml");
+    assert_eq!(log_f.args.get("reason").map(String::as_str), Some("standaloneEml"));
+    assert_eq!(log_f.args.get("writerFile").map(String::as_str), Some("dbghelp.dll"));
+}
+
+#[test]
+fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recovery() {
+    // 1. Healthy install with standalone EML (clean live files OR complete clean .bak pair): clean in both full and quick.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-healthy");
+        fx.write(BACKUP_FILES[1], &[0u8; 64]);
+        assert!(fx.finding(MIXED_ID).is_none());
+        assert!(quick::check(&fx.input(), quick::BUDGET).findings.iter().all(|f| f.id != MIXED_ID));
+    }
+
+    // 2. Filename-only dbghelp.dll (not PE-classified as EML): never attributed to standalone EML -> retains steam-verify.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-non-pe");
+        fx.write("dbghelp.dll", &crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"not eml"));
+        let f = fx.finding(MIXED_ID).unwrap();
+        assert_eq!(f.fix.unwrap().action.as_deref(), Some("steam-verify"));
+        assert_ne!(f.args.get("reason").map(String::as_str), Some("standaloneEml"));
+    }
+
+    // 3. Stale/missing current-start evidence (absent eml.json, wrong PID, phase done): retains steam-verify.
+    for case in ["missing-eml-json", "wrong-pid", "phase-done"] {
+        let fx = standalone_eml_fixture(&format!("standalone-eml-stale-{case}"));
+        match case {
+            "missing-eml-json" => std::fs::remove_file(fx.game.join(crate::prestart::EML_JSON)).unwrap(),
+            "wrong-pid" => fx.write(
+                crate::prestart::EML_JSON,
+                br#"{"format":1,"pid":9999,"phase":"aside","aside":"dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["dbghelp.dll"]}"#,
+            ),
+            "phase-done" => fx.write(
+                crate::prestart::EML_JSON,
+                br#"{"format":1,"pid":5100,"phase":"done","loaders":["dbghelp.dll"]}"#,
+            ),
+            _ => unreachable!(),
+        }
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"), "{case}");
+    }
+
+    // 4. #306 preservation even while standalone EML is present:
+    //    (a) Steam-updated header + patched resources (mixed pair) -> steam-verify in both full and quick.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-306-mixed");
+        let clean_kfc = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
+        fx.write(DATA_FILES[0], &clean_kfc);
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
+        let q = quick::check(&fx.input(), quick::BUDGET);
+        assert_eq!(q.findings.iter().find(|f| f.id == MIXED_ID).unwrap().fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
+    }
+
+    //    (b) Stale backup header from older build -> steam-verify.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-306-stale-bak");
+        fx.write(BACKUP_FILES[0], &kfc4_header(128, b"1321983|release_1.0|2026-12-08"));
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
+    }
+
+    //    (c) ShroudForge ownership marker present -> steam-verify.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-306-sf-owner");
+        fx.write("enshrouded.kfc.prepared.json", b"{}");
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
+    }
+
+    //    (d) Missing live data file -> steam-verify.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-306-missing-live");
+        std::fs::remove_file(fx.game.join(DATA_FILES[1])).unwrap();
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
+    }
+
+    //    (e) #306 receipt-owned single displaced member still offers repair-eml even if dbghelp.dll sits on disk.
+    {
+        let fx = mixed("standalone-eml-306-repair-eml");
+        fx.write("dbghelp.dll", &eml_loader());
+        fx.write("kiln/state/boot.json", br#"{"format":1,"pid":5100,"side":"client"}"#);
+        fx.write(
+            crate::prestart::EML_JSON,
+            br#"{"format":1,"pid":5100,"phase":"aside","aside":"dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["dbghelp.dll"]}"#,
+        );
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("repair-eml"));
+    }
+}

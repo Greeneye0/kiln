@@ -1144,6 +1144,7 @@ pub struct Finding {
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`,
+    /// `ual-startup-failed`,
     /// `doctor-repairs` (0.2.0-dev.33: the repairs Kiln Doctor ran); from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`,
     /// `doctor-offers` and `game-data-not-steam` (Kiln Doctor's check, [`crate::doctor::report_finding`]),
     /// `server-kiln-silent` (since 0.2.0-dev.32.17: a local server runs without the Kiln in its folder, server::run::kiln_silent_finding).
@@ -1597,31 +1598,15 @@ const OVERLAY_GUARD_UNREADABLE: &str = "a record this launcher does not read";
 /// The record in words: phase, the overlay's start stage it last reached, earlier closes. "trying" with a stage before
 /// "first frame presented" and the game not running: that start ended there without a normal exit.
 fn overlay_guard_line(text: &str) -> String {
-    const PHASES: [&str; 5] = ["complete", "trying", "guarded (drawing off for one start)", "retry",
-        "locked (drawing off until the record is deleted)"];
-    const STAGES: [&str; 8] = ["before hooks", "hooks installed", "instance seen", "device seen", "swapchain created",
-        "the overlay's first draw", "the game stalled after the overlay's first frame", "first frame presented"];
-    let read = || -> Option<String> {
-        // Match overlay_guard.h's parse, including the fields the summary does not display. A partial record is not
-        // evidence of the stage reached, and future formats must not be read as this one.
-        if text.len() > 512 { return None; }
-        let mut fields = text.split_ascii_whitespace();
-        let n: Vec<u32> = fields.by_ref().take(5).map(str::parse).collect::<Result<_, _>>().ok()?;
-        let [version, phase, mut stage, mut failed, count] = n[..] else { return None };
-        if !(1..=5).contains(&version) || phase >= PHASES.len() as u32 || count > 2 { return None; }
-        if version >= 2 && fields.next()?.parse::<u32>().ok()? > 1 { return None; }
-        if version >= 3 && fields.next()?.len() > 64 { return None; }
-        let last = if version == 5 { 7 } else if version == 4 { 6 } else { 5 };
-        if stage > last || failed > last || fields.next()?.len() > 128 || fields.next().is_some() { return None; }
-        // Before format 5 there was no stalled stage; before format 4 there was no first-draw stage either.
-        if version < 5 {
-            if stage == last { stage = 7; }
-            if failed == last { failed = 7; }
-        }
-        let earlier = if count > 0 { format!("; {count} earlier close at {}", STAGES[failed as usize]) } else { String::new() };
-        Some(format!("{}, stage {}{earlier}", PHASES[phase as usize], STAGES[stage as usize]))
+    let Some(g) = crate::doctor::parse_overlay_guard(text) else {
+        return OVERLAY_GUARD_UNREADABLE.into();
     };
-    read().unwrap_or_else(|| OVERLAY_GUARD_UNREADABLE.into())
+    let earlier = if g.failures > 0 {
+        format!("; {} earlier close at {}", g.failures, g.failed_stage.label())
+    } else {
+        String::new()
+    };
+    format!("{}, stage {}{earlier}", g.phase.label(), g.stage.label())
 }
 
 fn rel(game: &Path, r: &str) -> PathBuf {
@@ -3454,6 +3439,12 @@ pub fn build(input: &ReportInput) -> Report {
         }
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
+    }
+    if !facts.running && install.as_ref().is_none_or(|i| i.kind == GameKind::Client) {
+        let platform = facts.platform.unwrap_or(if cfg!(windows) { Platform::Windows } else { Platform::Proton });
+        if let Some(f) = crate::doctor::ual_startup_report_finding(game, platform, kiln_log_boot.as_ref()) {
+            cx.find(&f.id, f.level, f.text);
+        }
     }
     let kiln_log_build = kiln_text.as_deref().and_then(kiln_log_last_build);
     if let Some(lb) = &kiln_log_build

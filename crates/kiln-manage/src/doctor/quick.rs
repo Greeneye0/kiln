@@ -69,7 +69,7 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
     let windows = install.platform == Platform::Windows;
     let steps: Vec<Step<'_>> = vec![
         ("game data", Box::new(move || match steam {
-            Ok(false) => game_data(input, false).map(|f| f.into_iter().collect()),
+            Ok(false) => game_data(input, false, None).map(|f| f.into_iter().collect()),
             Ok(true) => Err("Steam is updating or checking the game's files: the data files were not compared.".into()),
             Err(why) => Err(why),
         })),

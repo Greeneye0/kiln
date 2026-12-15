@@ -8305,7 +8305,9 @@
         "different": "Os dados do jogo diferem da cópia do Steam.",
         "missingBackup": "O backup está incompleto porque falta o arquivo {backupFile}.",
         "affectedMods": "Os mods afetados incluem {mods}.",
-        "changedBackup": "O backup também difere da cópia do Steam."
+        "changedBackup": "O backup também difere da cópia do Steam.",
+        "standaloneEmlTitle": "O EML independente ({writerFile}) modificou os arquivos de dados do jogo",
+        "standaloneEml": "{writer} modificou {file} na última inicialização sem manter o par de backups limpos do Kiln. Verificar os arquivos no Steam enquanto {writerFile} permanecer na pasta do jogo repetirá essa diferença na próxima inicialização. Continue usando {writerFile} sem repetir a verificação no Steam, ou mova {writerFile} para fora da pasta do jogo antes de verificar uma vez no Steam para o Kiln."
       },
       "outside-loader": {
         "title": "O carregador próprio do {loader} impede o Kiln de carregar seus mods do {loader}",
@@ -8354,6 +8356,11 @@
           "other": "{count} mods EMF incompletos na pasta do jogo não podem rodar"
         },
         "text": "Arquivos necessários ausentes: {details}. Adicione o mod completo pelo download na Biblioteca; o Kiln não altera seus arquivos."
+      },
+      "startup-loader": {
+        "title": "A última inicialização terminou cedo enquanto {loader} ({file}) estava presente",
+        "text": "A última inicialização parou antes de o jogo criar o dispositivo gráfico ou chegar ao menu principal ({stage}), e {file} é identificado como {loader}. Mover {file} para fora também impede o carregamento de seus plugins .asi, então isso não prova qual deles causou a falha. Teste uma inicialização movendo {file} temporariamente para fora da pasta do jogo antes de remover qualquer arquivo permanentemente. O Kiln não altera seus arquivos.",
+        "plugins": "Plugins .asi detectados: {plugins}."
       }
     },
     "steps": {

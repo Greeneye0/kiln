@@ -18,6 +18,10 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   const args = { ...f.args, count };
   const title = t(`${base}.title`, args);
   const text = t(`${base}.text`, args);
+  if (f.check === "startup-loader") {
+    const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";
+    return { title, text: [text, plugins].filter(Boolean).join(" ") };
+  }
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
   const mods = f.args.mods ? t(`${base}.affectedMods`, args) : "";
@@ -25,6 +29,11 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const mixedTitle = hasKey(`${base}.mixedTitle`) ? t(`${base}.mixedTitle`, args) : title;
     const snap = f.args.snapshot && hasKey(`${base}.snapshot`) ? t(`${base}.snapshot`, args) : "";
     return { title: mixedTitle, text: [t("mcpConfirm.line.doctorRestoreEml", args), snap, mods].filter(Boolean).join(" ") };
+  }
+  if (reason === "standaloneEml") {
+    const emlTitle = hasKey(`${base}.standaloneEmlTitle`) ? t(`${base}.standaloneEmlTitle`, args) : title;
+    const emlText = hasKey(`${base}.standaloneEml`) ? t(`${base}.standaloneEml`, args) : text;
+    return { title: emlTitle, text: [emlText, mods].filter(Boolean).join(" ") };
   }
   if (!reason || !hasKey(`${base}.${reason}`)) return { title, text: [text, mods].filter(Boolean).join(" ") };
   const detail = t(`${base}.${reason}`, args);

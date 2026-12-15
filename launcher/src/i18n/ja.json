@@ -8118,7 +8118,9 @@
         "different": "ゲームデータが Steam のコピーと異なります。",
         "missingBackup": "{backupFile} がないため、バックアップが不完全です。",
         "affectedMods": "影響を受ける Mod には {mods} があります。",
-        "changedBackup": "バックアップも Steam のコピーと異なります。"
+        "changedBackup": "バックアップも Steam のコピーと異なります。",
+        "standaloneEmlTitle": "スタンドアロン EML ({writerFile}) がゲームのデータファイルを変更しました",
+        "standaloneEml": "前回の起動時に {writer} が Kiln のクリーンなバックアップ一式を保持せずに {file} をパッチしました。{writerFile} がゲームフォルダに残ったまま Steam で整合性を確認しても、次回起動時に同じ不一致が繰り返されます。{writerFile} を使い続ける場合は Steam の整合性確認を繰り返さないでください。Kiln に任せる場合は {writerFile} をゲームフォルダ外へ移動してから Steam で一度だけ整合性を確認してください。"
       },
       "outside-loader": {
         "title": "{loader} 独自のローダーが原因で、Kiln が {loader} の Mod を読み込めません",
@@ -8165,6 +8167,11 @@
           "other": "ゲームフォルダー内の不完全な EMF Mod {count} 個を実行できません"
         },
         "text": "必要なファイルが不足しています: {details}。ダウンロードから完全な Mod をライブラリに追加してください。Kiln はあなたのファイルを変更しません。"
+      },
+      "startup-loader": {
+        "title": "{loader} ({file}) がある状態で前回の起動が途中で終了しました",
+        "text": "前回の起動はゲームがグラフィックスデバイスを作成するかメインメニューに到達する前に停止しており ({stage})、{file} は {loader} として識別されています。{file} を退避するとその .asi プラグインも読み込まれなくなるため、どちらがクラッシュの原因かは断定できません。完全に削除する前に、{file} を一時的にゲームフォルダの外へ移して一度起動を試してください。Kiln はファイルを変更しません。",
+        "plugins": "検出された .asi プラグイン: {plugins}。"
       }
     },
     "steps": {

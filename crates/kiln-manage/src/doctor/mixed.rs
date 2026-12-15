@@ -10,6 +10,320 @@ use std::io::Read;
 
 const RECEIPT: &str = "kiln/eml/ownership/enshrouded.json";
 const BOOT: &str = "kiln/data/boot-gamedata";
+const STANDALONE_EML_PHRASE: &str = "EML's own loader patched the game files this start";
+
+/// A standalone EML loader positively identified on disk AND in current-start evidence as writing the game files.
+pub(super) struct StandaloneEmlWriter {
+    /// Safe game-relative path (`dbghelp.dll`, `kiln/chain/eml-dinput8.dll`).
+    pub file: String,
+    /// Modified EML loader's extra feature (e.g. Holster Toggle), when present.
+    pub modified: Option<String>,
+    /// Affected EML / ShroudForge mod IDs from the active profile and current `eml.json`.
+    pub mods: String,
+}
+
+pub(super) fn latest_start_pid(game: &Path, log_boot: Option<&crate::logs::BootState>) -> Option<u64> {
+    if let Some(pid) = log_boot.and_then(|b| b.pid) {
+        return Some(u64::from(pid));
+    }
+    let boot = quick::small_json::<serde_json::Value>(game, crate::paths::game::BOOT_JSON);
+    let progress = quick::small_json::<serde_json::Value>(game, crate::start_progress::PROGRESS_JSON)
+        .filter(|v| v["format"].as_u64() == Some(1));
+    let boot_pid = boot.as_ref().and_then(|v| v["pid"].as_u64());
+    let prog_pid = progress.as_ref().and_then(|v| v["pid"].as_u64()).filter(|&p| p > 0);
+    match (boot_pid, prog_pid) {
+        (Some(bp), Some(pp)) if bp != pp => {
+            let p_state = progress.as_ref().and_then(|v| v["state"].as_str());
+            if matches!(p_state, Some("booting" | "loading")) {
+                return Some(pp);
+            }
+            let p_ms = progress.as_ref().and_then(|v| v["started"].as_str()).and_then(crate::start_progress::parse_ms);
+            let b_ms = boot.as_ref()
+                .and_then(|v| v["written"].as_str().or_else(|| v["started"].as_str()))
+                .and_then(crate::start_progress::parse_ms);
+            if let (Some(pm), Some(bm)) = (p_ms, b_ms) && pm >= bm {
+                return Some(pp);
+            }
+            Some(bp)
+        }
+        (Some(bp), _) => Some(bp),
+        (None, Some(pp)) => Some(pp),
+        (None, None) => None,
+    }
+}
+
+fn eml_json_mods(state: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(list) = state.get("mods").and_then(|v| v.as_array()) else { return out };
+    for m in list.iter().take(64) {
+        let st = m.get("state").and_then(|v| v.as_str()).unwrap_or("");
+        if matches!(st, "disabled" | "other-side") {
+            continue;
+        }
+        let id = m.get("id").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty())
+            .or_else(|| m.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()));
+        if let Some(id) = id {
+            out.push(id.trim().to_owned());
+        }
+    }
+    out
+}
+
+fn combine_mods(game: &Path, extra: &[String]) -> String {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut names = Vec::new();
+    let mut push = |id: &str| {
+        if !id.is_empty() && seen.insert(id.to_owned()) {
+            names.push(id.to_owned());
+        }
+    };
+    let existing = mods(game);
+    for id in existing.split(", ").filter(|s| !s.is_empty()) {
+        push(id);
+    }
+    for id in extra {
+        push(id);
+    }
+    names.join(", ")
+}
+
+pub(super) fn normalize_chain_rel(entry_path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = vec!["kiln"];
+    for comp in entry_path.split(['\\', '/']).filter(|s| !s.is_empty() && *s != ".") {
+        if comp == ".." {
+            if parts.is_empty() {
+                return None;
+            }
+            parts.pop();
+        } else if comp.contains(':') || comp.ends_with([' ', '.']) || crate::winpath::dos_device_name(comp) {
+            return None;
+        } else {
+            parts.push(comp);
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+fn classify_standalone_eml_rel(game: &Path, rel: &str) -> Option<(String, Option<String>)> {
+    let path = game_file(game, rel).ok()??;
+    let bytes = read_bounded(&path, 8 << 20).ok()??;
+    let class = crate::pe::inspect_bytes(&bytes);
+    if class.kind != crate::pe::ProxyKind::Eml {
+        return None;
+    }
+    let display = path.strip_prefix(game)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|| rel.to_string());
+    Some((display, class.modified))
+}
+
+fn resolve_reported_eml_loader(game: &Path, reported: &str) -> Option<(String, Option<String>)> {
+    let trimmed = reported.trim();
+    let base = trimmed.rsplit(['\\', '/']).next()?.trim();
+    if base.is_empty()
+        || base == "."
+        || base == ".."
+        || !base.to_ascii_lowercase().ends_with(".dll")
+        || base.eq_ignore_ascii_case("dinput8.dll")
+        || base.eq_ignore_ascii_case("steam_api64.dll")
+        || base.contains(':')
+        || crate::winpath::dos_device_name(base)
+    {
+        return None;
+    }
+    let lower = trimmed.replace('\\', "/").to_ascii_lowercase();
+    let mut candidates: Vec<String> = Vec::new();
+    let mut push_cand = |rel: String| {
+        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&rel)) {
+            candidates.push(rel);
+        }
+    };
+    if let Some(idx) = lower.rfind("/kiln/chain/") {
+        let tail = &trimmed.replace('\\', "/")[idx + 1..];
+        if tail.split('/').count() == 3 {
+            push_cand(tail.to_string());
+        }
+    } else if lower.starts_with("kiln/chain/") && lower.split('/').count() == 3 {
+        push_cand(trimmed.replace('\\', "/"));
+    }
+    if let Ok(Some(bytes)) = chain_bytes(game) {
+        for entry in crate::chain::parse(&bytes).chain {
+            if entry.relative && entry.status == crate::chain::EntryStatus::Ok {
+                let entry_base = entry.path.rsplit(['\\', '/']).next().unwrap_or("");
+                if entry_base.eq_ignore_ascii_case(base)
+                    && let Some(rel) = normalize_chain_rel(&entry.path)
+                {
+                    push_cand(rel);
+                }
+            }
+        }
+    }
+    if !lower.contains("/kiln/chain/") && !lower.starts_with("kiln/chain/") {
+        push_cand(base.to_string());
+    }
+    for rel in candidates {
+        if let Some(hit) = classify_standalone_eml_rel(game, &rel) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+fn extract_aside_loader_path(aside: &str) -> Option<String> {
+    let (before, _) = aside.split_once(&format!(" is loaded: {STANDALONE_EML_PHRASE}"))?;
+    let path = before.rsplit_once(". ").map_or(before, |(_, tail)| tail).trim();
+    (!path.is_empty()).then(|| path.to_string())
+}
+
+/// Positively identifies a standalone EML loader that wrote the game files in the latest start.
+/// Requires BOTH current-start evidence (`kiln/state/eml.json` matching the latest start PID, or
+/// `kiln.log` fallback in full scans when `eml.json` is absent) AND PE classification on disk as
+/// `ProxyKind::Eml`. A filename alone is never sufficient.
+pub(super) fn standalone_eml_writer(game: &Path, log_boot: Option<&crate::logs::BootState>) -> Option<StandaloneEmlWriter> {
+    let latest_pid = latest_start_pid(game, log_boot);
+    let eml_state = quick::small_json::<serde_json::Value>(game, crate::prestart::EML_JSON);
+    let mut reported_paths: Vec<String> = Vec::new();
+    let mut eml_mods: Vec<String> = Vec::new();
+    let mut eml_current = false;
+
+    if let Some(st) = eml_state.as_ref().filter(|v| v["format"].as_u64() == Some(1)) {
+        let Some(pid) = st["pid"].as_u64().filter(|&p| p > 0) else {
+            return None;
+        };
+        if latest_pid.is_none_or(|lp| lp == pid) {
+            eml_current = true;
+            if st["phase"].as_str() != Some("aside") {
+                return None;
+            }
+            let aside = st["aside"].as_str().unwrap_or("");
+            if !aside.contains(STANDALONE_EML_PHRASE) {
+                return None;
+            }
+            if let Some(arr) = st.get("loaders").and_then(|v| v.as_array()) {
+                for item in arr.iter().take(8) {
+                    if let Some(s) = item.as_str() && !s.trim().is_empty() {
+                        reported_paths.push(s.to_string());
+                    }
+                }
+            }
+            if reported_paths.is_empty()
+                && let Some(p) = extract_aside_loader_path(aside)
+            {
+                reported_paths.push(p);
+            }
+            eml_mods = eml_json_mods(st);
+        }
+    }
+
+    if !eml_current {
+        // Only fall back to kiln.log in full scans when eml.json did not speak for the latest start.
+        if let Some(lb) = log_boot.filter(|b| b.started && !b.eml_standalone_loaders.is_empty()) {
+            reported_paths.extend(lb.eml_standalone_loaders.iter().cloned());
+        } else {
+            return None;
+        }
+    }
+
+    for reported in &reported_paths {
+        if let Some((file, modified)) = resolve_reported_eml_loader(game, reported) {
+            return Some(StandaloneEmlWriter {
+                file,
+                modified,
+                mods: combine_mods(game, &eml_mods),
+            });
+        }
+    }
+    None
+}
+
+pub(super) fn has_shroudforge_data_ownership(game: &Path) -> bool {
+    game_file(game, "enshrouded.kfc.prepared.json").ok().flatten().is_some()
+        || game_file(game, ".enshrouded.shroudforge-stage/pending.json").ok().flatten().is_some()
+        || crate::restore_data::shroudforge_writes(game).ok().flatten().is_some()
+}
+
+pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash: bool) -> bool {
+    let Ok((r, _)) = receipt(game) else { return false };
+    let Some(owned) = r.files.get(DATA_FILES[0]) else { return false };
+    if owned.size != live_header_size || owned.size == 0 {
+        return false;
+    }
+    if !hash {
+        return true;
+    }
+    let Ok(path) = regular(game, DATA_FILES[0]) else { return false };
+    sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size))
+}
+
+pub(super) fn standalone_eml_finding(
+    writer: &StandaloneEmlWriter,
+    changed_files: &str,
+    missing_backup: Option<&str>,
+    evidence: &str,
+) -> DoctorFinding {
+    let writer_label = match &writer.modified {
+        Some(what) => format!("modified EML loader ({}: {what})", writer.file),
+        None => format!("EML's own loader ({})", writer.file),
+    };
+    let mut args = BTreeMap::from([
+        ("reason".into(), "standaloneEml".into()),
+        ("writer".into(), writer_label.clone()),
+        ("writerFile".into(), writer.file.clone()),
+        ("file".into(), changed_files.into()),
+    ]);
+    if let Some(what) = &writer.modified {
+        args.insert("modified".into(), what.clone());
+    }
+    if let Some(bak) = missing_backup {
+        args.insert("backupFile".into(), bak.into());
+    }
+    let steps = match &writer.modified {
+        Some(what) => vec![
+            format!("{} is a modified EML loader ({what}), so moving it out also turns off its built-in feature; Kiln never changes third-party loaders automatically.", writer.file),
+            format!("To keep using {} while its mods are working: do not repeat Steam verification, because {} will patch the game files again on the next start.", writer.file, writer.file),
+            format!("To let Kiln manage the game data instead: close the game, move {} out of the game folder yourself, then verify integrity of game files in Steam once before starting through Kiln.", writer.file),
+        ],
+        None => vec![
+            format!("Decide whether you want Kiln or standalone EML ({}) to manage your EML mods.", writer.file),
+            format!("To use Kiln instead (and stop repeated file-mismatch warnings): close the game, move {} out of the game folder (or use Kiln Doctor's outside-loader fix if shown), then verify integrity of game files in Steam once so Kiln can make a fresh backup on the next start.", writer.file),
+            format!("To keep using standalone EML ({}): no Steam verification is needed while its mods are working — verifying in Steam will only have {} patch the game files again on the next start.", writer.file, writer.file),
+        ],
+    };
+    let mut f = DoctorFinding {
+        id: "game-data-not-steam".into(),
+        check: Check::GameData,
+        level: Level::Warning,
+        title: format!("Standalone EML ({}) patched the game's data files.", writer.file),
+        text: format!(
+            "{writer_label} patched {changed_files} at the last start without keeping Kiln's clean backup pair. Verifying in Steam while {} stays in the game folder will repeat this mismatch on the next start. Keep using {} without repeating Steam Verify, or move {} out of the game folder before verifying once in Steam for Kiln.",
+            writer.file, writer.file, writer.file
+        ),
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Advice,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: None,
+            steps,
+            token: token_of(&[
+                "standalone-eml-writer".into(),
+                writer.file.clone(),
+                writer_label,
+                changed_files.into(),
+                writer.mods.clone(),
+                evidence.into(),
+            ]),
+            blocked: None,
+        }),
+    };
+    include_names(writer.mods.clone(), &mut f);
+    f
+}
 
 fn changed() -> Error {
     Error::new(ErrorCode::Conflict, "The game data or its ownership changed. Check again or verify the game files in Steam.")

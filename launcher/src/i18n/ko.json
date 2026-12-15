@@ -8379,7 +8379,9 @@
         "different": "게임 데이터가 Steam 사본과 다릅니다.",
         "missingBackup": "{backupFile} 파일이 없어 백업이 불완전합니다.",
         "affectedMods": "영향을 받는 모드에는 {mods} 등이 있습니다.",
-        "changedBackup": "백업도 Steam 사본과 다릅니다."
+        "changedBackup": "백업도 Steam 사본과 다릅니다.",
+        "standaloneEmlTitle": "독립 실행형 EML({writerFile})이 게임 데이터 파일을 패치했습니다",
+        "standaloneEml": "마지막 실행 시 {writer}가 Kiln의 깨끗한 백업 쌍을 유지하지 않고 {file}을(를) 패치했습니다. {writerFile}이(가) 게임 폴더에 남아 있는 상태에서 Steam 무결성 검사를 실행하면 다음 실행 시 같은 불일치가 반복됩니다. {writerFile}을(를) 계속 사용하려면 Steam 검사를 반복하지 말고, Kiln이 관리하도록 하려면 {writerFile}을(를) 게임 폴더 밖으로 옮긴 뒤 Steam에서 한 번만 무결성 검사를 실행하세요."
       },
       "outside-loader": {
         "title": "{loader} 자체 로더 때문에 Kiln이 {loader} 모드를 불러오지 못합니다",
@@ -8426,6 +8428,11 @@
           "other": "게임 폴더의 불완전한 EMF 모드 {count}개를 실행할 수 없습니다"
         },
         "text": "필수 파일이 없습니다: {details}. 다운로드에서 완전한 모드를 라이브러리에 추가하세요. Kiln은 사용자 파일을 건드리지 않습니다."
+      },
+      "startup-loader": {
+        "title": "{loader}({file})이(가) 있는 상태에서 마지막 실행이 일찍 종료되었습니다",
+        "text": "마지막 실행이 게임의 그래픽 장치 생성 또는 메인 메뉴 도달 전에 중단되었으며({stage}), {file}은(는) {loader}(으)로 식별되었습니다. {file}을(를) 치우면 해당 .asi 플러그인도 함께 로드되지 않으므로 어느 쪽이 충돌 원인인지는 단정할 수 없습니다. 영구 삭제하기 전에 {file}을(를) 임시로 게임 폴더 밖으로 옮겨 한 번 실행해 보세요. Kiln은 파일을 건드리지 않습니다.",
+        "plugins": "감지된 .asi 플러그인: {plugins}."
       }
     },
     "steps": {
