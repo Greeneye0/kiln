@@ -665,9 +665,12 @@ internal static partial class KilnApis
         "M:Kiln.Items.ScopeOf(Kiln.EntityId)", // Items.ScopeOf(EntityId): Services.RequireTickThread
         "M:Kiln.Items.SelectedCell(Kiln.EntityId,Kiln.EquipmentSlot)", // Items.SelectedCell(EntityId, EquipmentSlot): Services.RequireTickThread
         "M:Kiln.Items.SetArmor(Kiln.ItemInstanceRef,System.Double)", // Items.SetArmor(ItemInstanceRef, double): via Items.SetScale(ItemInstanceRef, uint, double, string, string)
+        "M:Kiln.Items.SetBuffDuration(Kiln.ItemInstanceRef,System.Nullable{System.Double})", // Items.SetBuffDuration(ItemInstanceRef, double?): via Items.SetItemConfig(ItemInstanceRef, uint, double?)
         "M:Kiln.Items.SetContainerName(Kiln.EntityId,System.String)", // Items.SetContainerName(EntityId, string): Services.RequireTickThread
         "M:Kiln.Items.SetDurabilityMax(Kiln.ItemInstanceRef,System.Nullable{System.Int32},Kiln.GearWriteOptions)", // Items.SetDurabilityMax(ItemInstanceRef, int?, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
         "M:Kiln.Items.SetEnhancements(Kiln.ItemInstanceRef,System.Int32,Kiln.GearWriteOptions)", // Items.SetEnhancements(ItemInstanceRef, int, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
+        "M:Kiln.Items.SetItemConfig(Kiln.ItemInstanceRef,System.UInt32,System.Nullable{System.Double})", // Items.SetItemConfig(ItemInstanceRef, uint, double?): via Items.SetItemConfigs(ItemInstanceRef, IReadOnlyDictionary<uint, double?>)
+        "M:Kiln.Items.SetItemConfigs(Kiln.ItemInstanceRef,System.Collections.Generic.IReadOnlyDictionary{System.UInt32,System.Nullable{System.Double}})", // Items.SetItemConfigs(ItemInstanceRef, IReadOnlyDictionary<uint, double?>): Services.RequireTickThread
         "M:Kiln.Items.SetLevel(Kiln.ItemInstanceRef,System.Int32,Kiln.GearWriteOptions)", // Items.SetLevel(ItemInstanceRef, int, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
         "M:Kiln.Items.SetPower(Kiln.ItemInstanceRef,System.Double)", // Items.SetPower(ItemInstanceRef, double): via Items.SetScale(ItemInstanceRef, uint, double, string, string)
         "M:Kiln.Items.SetRarity(Kiln.ItemInstanceRef,Kiln.ItemRarity,Kiln.GearWriteOptions)", // Items.SetRarity(ItemInstanceRef, ItemRarity, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
@@ -679,6 +682,7 @@ internal static partial class KilnApis
         "M:Kiln.Items.UpgradeRarity(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.RarityUpgradeRule,Kiln.UpgradeOptions)", // Items.UpgradeRarity(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?): via ItemUpgrades.Run(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?, string)
         "M:Kiln.Items.UpgradeRarity(Kiln.EntityId,Kiln.ItemInstanceRef,System.String,Kiln.UpgradeOptions)", // Items.UpgradeRarity(EntityId, ItemInstanceRef, string, UpgradeOptions?): via ItemUpgrades.Run(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?, string)
         "M:Kiln.Items.ValuesOf(Kiln.ItemInstanceRef)", // Items.ValuesOf(ItemInstanceRef): Services.RequireTickThread
+        "M:Kiln.Items.get_ConfigWriteAvailable", // Items.ConfigWriteAvailable.get: Services.RequireTickThread
         "M:Kiln.Items.get_PerkWriteAvailable", // Items.PerkWriteAvailable.get: Services.RequireTickThread
         "M:Kiln.Journal.Find(System.String)", // Journal.Find(string): via Journal.Find(uint)
         "M:Kiln.Journal.Find(System.UInt32)", // Journal.Find(uint): via Journal.Quests()
@@ -1163,6 +1167,7 @@ internal static partial class KilnApis
         "M:Kiln.Visuals.Set(Kiln.EntityId,Kiln.VisualOverride)", // Visuals.Set(EntityId, VisualOverride): via VisualsRuntime.Set(EntityId, VisualOverride)
         "M:Kiln.Visuals.Set(Kiln.EntityId,System.ReadOnlySpan{Kiln.VisualOverride})", // Visuals.Set(EntityId, ReadOnlySpan<VisualOverride>): via VisualsRuntime.SetBatch(EntityId, ReadOnlySpan<VisualOverride>)
         "M:Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef,Kiln.VisualColors)", // Visuals.SetItemColors(ItemInstanceRef, VisualColors): via VisualsItemColors.Set(ItemInstanceRef, VisualColors)
+        "M:Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef,System.Numerics.Vector3@,System.Numerics.Vector3@)", // Visuals.TryGetModelBounds(GameModelRef, out Vector3, out Vector3): Services.RequireTickThread
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.NarrateFor(Kiln.EntityId,Kiln.VoiceoverId)", // Voiceover.NarrateFor(EntityId, VoiceoverId): via Voiceover.Narrate(VoiceoverId, UiText?, uint, uint)
         "M:Kiln.Voiceover.Play(Kiln.VoiceoverId,Kiln.EntityId,Kiln.UiText)", // Voiceover.Play(VoiceoverId, EntityId, UiText?): Services.RequireTickThread
@@ -1229,6 +1234,11 @@ internal static partial class KilnApis
         "M:Kiln.AbilityCast.Impact(System.String,System.Nullable{Kiln.WorldPosition},Kiln.ImpactConfigs)", // AbilityCast.Impact(string, WorldPosition?, ImpactConfigs?)
         "M:Kiln.CharacterProfiles.Capture(Kiln.Player,System.String)", // CharacterProfiles.Capture(Player, string)
         "M:Kiln.Creatures.Spawn(System.String,Kiln.WorldPosition,System.Single,Kiln.CreatureSpawnOptions)", // Creatures.Spawn(string, WorldPosition, float, CreatureSpawnOptions?)
+        "M:Kiln.ItemConfigs..SetBonus(Kiln.ItemInstanceRef,Kiln.EquipBonus,System.Nullable{System.Double})", // ItemConfigs.extension(Items).SetBonus(ItemInstanceRef, EquipBonus, double?)
+        "M:Kiln.ItemConfigs..SetBonuses(Kiln.ItemInstanceRef,System.Collections.Generic.IReadOnlyDictionary{Kiln.EquipBonus,System.Nullable{System.Double}})", // ItemConfigs.extension(Items).SetBonuses(ItemInstanceRef, IReadOnlyDictionary<EquipBonus, double?>)
+        "M:Kiln.Items.SetBuffDuration(Kiln.ItemInstanceRef,System.Nullable{System.Double})", // Items.SetBuffDuration(ItemInstanceRef, double?)
+        "M:Kiln.Items.SetItemConfig(Kiln.ItemInstanceRef,System.UInt32,System.Nullable{System.Double})", // Items.SetItemConfig(ItemInstanceRef, uint, double?)
+        "M:Kiln.Items.SetItemConfigs(Kiln.ItemInstanceRef,System.Collections.Generic.IReadOnlyDictionary{System.UInt32,System.Nullable{System.Double}})", // Items.SetItemConfigs(ItemInstanceRef, IReadOnlyDictionary<uint, double?>)
         "M:Kiln.LootTableHandle.Drop(Kiln.WorldPosition,System.Random)", // LootTableHandle.Drop(WorldPosition, Random?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
         "M:Kiln.ServerCharacters.Recreate(Kiln.Player,Kiln.CharacterProfile)", // ServerCharacters.Recreate(Player, CharacterProfile)
@@ -1307,6 +1317,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.Available=kiln.items", // Can("kiln.items")
         "P:Kiln.Items.CheckedMovesAvailable=items.move", // Can("items.move")
         "P:Kiln.Items.CheckedTakesAvailable=kiln.items", // Can("kiln.items")
+        "P:Kiln.Items.ConfigWriteAvailable=items.gear.read,kiln.items", // table != null: Services.Get("kiln.items"); via Kiln.Items.GearReadAvailable
         "P:Kiln.Items.ContainerNamesAvailable=items.names", // Can("items.names")
         "P:Kiln.Items.ContainerRenameAvailable=items.rename", // Can("items.rename")
         "P:Kiln.Items.Fuel.Available=items.fuel", // Can("items.fuel")

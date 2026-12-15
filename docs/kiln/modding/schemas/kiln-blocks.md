@@ -1039,6 +1039,7 @@ A key that runs an action. The player can rebind it in the Kiln menu's Keys tab;
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `additionalKeys` | object |  | Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt. |
 | `category` | string |  | The group in the Keys tab. Default: the mod's name. min length 1 |
 | `comment` | string |  |  |
 | `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. |
