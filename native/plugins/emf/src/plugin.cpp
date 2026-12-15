@@ -19,6 +19,7 @@
 #include "../../../core/src/emf_loader.h"
 #include "mod_cost.h"
 #include "nlohmann/json.hpp"
+#include "hud_service.h"
 #include "settings_service.h"
 #include "slow_parts.h"
 
@@ -406,5 +407,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // the menu's way to its settings (a private table; without it Kiln.Ui writes emf/commands.txt)
     if (api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
         api->register_service(owner, kstr(KILN_EMF_SETTINGS_SERVICE), settings_service());
+    // the lines of hud_set for Kiln.Ui's line boxes (a private table; without it kiln-emf draws the lines itself)
+    if (api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
+        api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE), hud_service());
     return KILN_OK;
 }
