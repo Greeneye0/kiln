@@ -125,6 +125,14 @@ public sealed class RegistryNamesTests : IDisposable
         Assert.Equal(("Wood Logs", DisplayNameSource.Catalog), DisplayNames.Entry("recipes", "game:recipe_00000051"));
         Assert.Equal(("Plank Recipe", DisplayNameSource.Game), DisplayNames.Entry("recipes", "game:recipe_00000052"));
         Assert.Equal(("Chill", DisplayNameSource.Game), DisplayNames.Entry("buffs", "game:buff_1a2b3c4d"));
+        // Receipt precedes client Pre. A read in between must not cache the original forever.
+        bool applied = false;
+        DisplayNames.StockBuffLabel = (id, desc, _) => applied && !desc && id == 0x1a2b3c4d ? "Bitter Cold" : null;
+        Assert.Equal(("Chill", DisplayNameSource.Game), DisplayNames.Entry("buffs", "game:buff_1a2b3c4d"));
+        applied = true;
+        Assert.Equal(("Bitter Cold", DisplayNameSource.Mod), DisplayNames.Entry("buffs", "game:buff_1a2b3c4d"));
+        applied = false;
+        Assert.Equal(("Chill", DisplayNameSource.Game), DisplayNames.Entry("buffs", "game:buff_1a2b3c4d"));
         Assert.Equal(("Buff 00000099", DisplayNameSource.Derived), DisplayNames.Entry("buffs", "game:buff_00000099"));
         Assert.Equal(("Frost Nova", DisplayNameSource.Derived), DisplayNames.Entry("buffs", "my-mod:frost_nova"));
         Assert.Equal(("Damage Ice", DisplayNameSource.Derived), DisplayNames.Entry("perks", "game:perk_damage_ice"));

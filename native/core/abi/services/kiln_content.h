@@ -445,11 +445,14 @@ typedef struct KilnContentApi {
      * precedence. The table keeps at most 128 active tags and 4096 stable text views over the process lifetime. */
     KilnResult(KILN_CALL* replace_offer_texts)(KilnStr snapshot);
 
-    /* Stock item text overrides only. Check header.size for each tail. Any thread. Return a copy as for own_text,
-     * or NOT_FOUND to use the shipped translation. description = 0 for name, 1 for description. */
+    /* Stock text overrides. Check header.size for each tail. Any thread. Return a copy as for own_text, or NOT_FOUND
+     * to use the shipped translation. description selects the name/description pair for the supplied registry number:
+     * 0/1 items, 2/3 perks, 4/5 buffs. With 6, item_id is a private tag ID and the result is its original tag ID
+     * in decimal (0 for none). Older implementations reject codes above 1 with INVALID_ARGUMENT. */
     KilnResult(KILN_CALL* game_item_text)(uint32_t item_id, uint32_t description, KilnStr language, char* buffer, size_t cap, size_t* out_len);
     /* Content sync. Export server contributions as [mod,stable id,slot,translations] rows. Replace with filtered
-     * [stable id,slot,translations] rows for the given client session. [] withdraws them. Never accepts a tag or address. */
+     * [stable id,slot,translations] rows for the given client session. Perks and buffs insert the registry name before
+     * the stable id in either direction. [] withdraws all three registries. Never accepts a tag or address. */
     KilnResult(KILN_CALL* export_game_texts)(char* buffer, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* replace_game_texts)(uint32_t session, KilnStr snapshot);
 } KilnContentApi;

@@ -687,16 +687,16 @@ Env make_env() {
         return fs::remove(data_root() / u8(rel), ec) && !ec;
     };
     e.entry_support = &nc_registry_supports;
-    e.game_text_layout = []() -> uint32_t {
+    e.game_text_layout = [](const std::string& type_name) -> uint32_t {
         // The reflection record carries the type name hash immediately followed by its layout
         // signature (tools/kfc/kfc/refl.py, REC_HASH and REC_LAYOUT). Check both on this executable.
-        const auto name = kc::fnv1a("keen::ItemInfo");
+        const auto name = kc::fnv1a(type_name.data(), type_name.size());
         const auto type = type_by_hash(name);
         uint32_t hashes[2]{};
         if (!type || !rd(type + E.type_hash, hashes, sizeof hashes) || hashes[0] != name) return 0;
         return hashes[1];
     };
-    e.game_text_support = &nc_registry_game_text_reason;  // 0.2.0-dev.33.3 F
+    e.game_text_support = &nc_registry_game_text_reason;
     e.game_text_slot = &nc_registry_game_text_slot;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };
     e.level_guard = [](std::string* why) { return level_guard_set(true, why); };
@@ -1175,26 +1175,38 @@ void look_for_other_hooks(bool force) {
     runner().set_hook_lines(std::move(lines));
 }
 
-// 0.2.0-dev.33.3 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
-// record a text tag of its own on the client world; what this side cannot do is refused by name (each mod that gave a text) and
-// leaves the plan's texts. An unchanged set does nothing there, so the same start's handoff again (a world load) is free.
-GameTextCatalog item_text_catalog(const std::map<std::string, uint32_t>& nums, const std::map<std::string, std::string>& ids) {
+// 0.2.0-dev.33.3 F: the composed game entries' own texts go to kiln.content
+// (nc_registry_game_texts), which gives each listed entry's record a text tag of its own on the client world; what this side
+// cannot do is refused by name (each mod that gave a text) and leaves the plan's texts.
+GameTextCatalog entry_text_catalog(const std::map<std::string, uint32_t>& nums, const std::map<std::string, std::string>& ids,
+                                   bool items, bool perks, bool buffs) {
     GameTextCatalog catalog;
     // Numeric identifiers and GUIDs are always local to the verified game build.
-    for (auto it = nums.lower_bound("items|game:"); it != nums.end() && it->first.starts_with("items|game:"); ++it) {
-        const auto guid = ids.find(it->first);
-        if (guid != ids.end() && it->second) catalog.emplace(it->first.substr(6), std::pair{it->second, guid->second});
-    }
+    auto add_reg = [&](const char* prefix, bool require_guid) {
+        const std::string p(prefix);
+        for (auto it = nums.lower_bound(p); it != nums.end() && it->first.starts_with(p); ++it) {
+            if (!it->second) continue;
+            const auto guid = ids.find(it->first);
+            const std::string g = guid != ids.end() ? guid->second : std::string();
+            if (require_guid && g.empty()) continue;
+            catalog.emplace(it->first, std::pair{it->second, g});
+        }
+    };
+    if (items) add_reg("items|game:", true);
+    if (perks) add_reg("perks|game:", true);
+    if (buffs) add_reg("buffs|game:", false);
     return catalog;
 }
 
 void hand_game_texts(RegistryLive& in, const LiveHandoff& h) {
     Result* result = &in.result;
-    if (h.can_receive_item_texts) {
-        nc_game_text_catalog(item_text_catalog(in.nums, in.ids), [prepare = h.prepare] {
+    const bool any = h.can_receive_item_texts || h.can_receive_perk_texts || h.can_receive_buff_texts;
+    if (any) {
+        const bool items = h.can_receive_item_texts, perks = h.can_receive_perk_texts, buffs = h.can_receive_buff_texts;
+        nc_game_text_catalog(entry_text_catalog(in.nums, in.ids, items, perks, buffs), [prepare = h.prepare, items, perks, buffs] {
             LiveData data;
             std::string why;
-            return prepare && prepare(&data, &why) ? item_text_catalog(data.nums, data.ids) : GameTextCatalog{};
+            return prepare && prepare(&data, &why) ? entry_text_catalog(data.nums, data.ids, items, perks, buffs) : GameTextCatalog{};
         });
     } else nc_game_text_catalog({});
     std::map<std::string, std::string> failed;

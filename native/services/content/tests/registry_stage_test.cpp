@@ -260,7 +260,7 @@ void registry_caps(const std::string& dir) {
             check(rows.emplace(name, Row{state, reason, detail}).second, "row reported once: " + name);
             return KILN_OK;
         };
-        e.game_text_layout = [] { return 0x07009d37u; };
+        e.game_text_layout = [](const std::string&) { return 0x07009d37u; };
         e.game_text_support = [](const std::string& registry, std::string* why) -> uint32_t {
             if (registry == "items") return KILN_CAP_REASON_NONE;
             *why = "this kiln.content has no record text backend for " + registry + " yet";
@@ -478,7 +478,7 @@ void stock_text_stage(const std::string& dir) {
             if (!verified) rm->build.verified = false;
             return ok;
         };
-        e.game_text_layout = [layout] { return layout; };
+        e.game_text_layout = [layout](const std::string&) { return layout; };
         e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
             return side == "client" ? client_support : KILN_CAP_REASON_WRONG_SIDE;
         };
@@ -547,6 +547,65 @@ void stock_text_stage(const std::string& dir) {
     const auto c = run(changed, "client", "Planke");
     check(a.at("values") != c.at("values") && a.at("order") != c.at("order"), "language value changes affect the join");
     check(run(personal, "client", "Brett", "Local") == b, "a personal overlay keeps the shared digest");
+}
+
+void stock_perk_buff_stage(const std::string& dir) {
+    auto run = [&](const std::string& side, const std::string& missing, bool private_mod) {
+        TreeView view = world();
+        view.add("keen::Perk", g(901), {{"debugName", "Frost"}});
+        view.add("keen::BuffTypeCollectionResource", g(902), {{"buffs", json::array({{{"buffTypeId", 0x1234u}}})}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.exe_sha256 = side == "client" ? kClientExe : kExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            return map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+        };
+        e.game_text_layout = [&](const std::string& type) {
+            if (type == missing) return 0u;
+            if (type == "keen::Perk") return 0xeb00eef2u;
+            if (type == "keen::BuffType") return 0x77585fabu;
+            if (type == "keen::BuffTypeCollectionResource") return 0x0d8b0231u;
+            return 0x07009d37u;
+        };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
+            return side == "client" ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_WRONG_SIDE;
+        };
+        e.data = [](const Schema& schema) {
+            return stage::read_sections("words", "1", {{"content/words.json", R"({"registry":{"alter":[
+                {"registry":"perks","select":"game:frost","gameTexts":true,"name":{"de":"Eis"}},
+                {"registry":"buffs","select":"game:buff_00001234","gameTexts":true,"description":{"en":"Chill"}}]}})"}}, schema);
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(private_mod ? R"([{"mod":"words","version":"1","side":"server","registry":true}])"
+                                     : R"([{"mod":"words","version":"1","side":"both","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        auto report = json::parse(files.report);
+        const bool perk = missing != "keen::Perk";
+        const bool buff = missing != "keen::BuffType" && missing != "keen::BuffTypeCollectionResource";
+        check(live.can_receive_perk_texts == (side == "client" && perk) && live.can_receive_buff_texts == (side == "client" && buff),
+              "per-registry receive gates require each live layout");
+        check(live.game_text_rows.size() == size_t(perk) + size_t(buff), "only proven rows handed off: " + report["refused"].dump());
+        for (const auto& row : live.game_text_rows) {
+            check(row.broadcast == private_mod, "only a server-only edit goes over content sync");
+            if (row.registry == "perks") check(perk && row.guid == g(901) && row.num && row.slot == "name", "perk resource identity");
+            else check(row.registry == "buffs" && buff && row.num == 0x1234 && row.guid.empty() && row.slot == "description",
+                       "buff uses buffTypeId without a per-row GUID");
+        }
+        if (!missing.empty()) check(!report.contains("bootSync"), "a refused shared row suppresses a partial comparison");
+        return report["bootSync"];
+    };
+    const auto a = run("server", "", false), b = run("client", "", false);
+    check(a == b && a.at("fields").contains("perks.game_texts") && a.at("fields").contains("buffs.game_texts"),
+          "client and server compare the same shared perk and buff inputs");
+    run("server", "", true);
+    run("client", "keen::Perk", false);
+    run("client", "keen::BuffType", false);
+    run("server", "keen::BuffTypeCollectionResource", false);
 }
 
 void client_only_stage(const std::string& dir) {
@@ -5198,6 +5257,7 @@ int main(int argc, char** argv) {
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"stock_text_stage", [&] { stock_text_stage(dir); }},
+        {"stock_perk_buff_stage", [&] { stock_perk_buff_stage(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

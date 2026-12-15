@@ -164,6 +164,27 @@ public sealed class DisplayNameChainTests : IDisposable
         Assert.Equal(new Dictionary<uint, string> { [0x25e2886a] = "Burning" }, GameBuffNames.Parse(text));
     }
 
+    [Fact]
+    public async Task An_active_stock_buff_translation_takes_precedence_over_game_and_catalog_names()
+    {
+        Client();
+        GameNameTags.Buffs.UseForTests(new() { [0x25e2886a] = 20 });
+        await Content.LoadTextsAsync("de-de");
+        await Content.LoadTextsAsync("en-us");
+        Assert.Equal(("Kälte", DisplayNameSource.Game), DisplayNames.Buff(0x25e2886a));
+        DisplayNames.StockBuffLabel = (id, desc, lang) =>
+            !desc && id == 0x25e2886a ? (lang == "de-de" ? "<b>Frostbrand</b>" : "Frostburn") : null;
+        Assert.Equal(("Frostbrand", DisplayNameSource.Mod), DisplayNames.Buff(0x25e2886a));
+        Assert.Equal(("Frostburn", DisplayNameSource.Mod), DisplayNames.Buff(0x25e2886a, "en-us"));
+        Assert.Equal("Frostburn", new BuffId(0x25e2886a).DisplayNameIn("en-us"));
+        Assert.Equal(DisplayNameSource.Mod, new BuffId(0x25e2886a).DisplayNameSource);
+        // Other buffs sharing the same stock tag keep the game's original text.
+        GameNameTags.Buffs.UseForTests(new() { [0x25e2886a] = 20, [0x1a2b3c4d] = 20 });
+        Assert.Equal(("Kälte", DisplayNameSource.Game), DisplayNames.Buff(0x1a2b3c4d));
+        DisplayNames.StockBuffLabel = null;
+        Assert.Equal(("Kälte", DisplayNameSource.Game), DisplayNames.Buff(0x25e2886a));
+    }
+
     // ---- items ---------------------------------------------------------------------------------------------------
 
     [Fact]

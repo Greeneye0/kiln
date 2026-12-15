@@ -11,7 +11,7 @@
 //  - a derived tag Kiln already uses for another text is not taken (the next derivation is); the game's own table is asked
 //  - a new world session applies again; a handoff off the client world's thread writes nothing until that world's sync; an
 //    item the world's registry lacks keeps the game's texts, logged
-//  - perks and buffs are refused by name (no record text backend); a dedicated server refuses nothing and layers nothing;
+//  - perks and buffs with the same numeric ID are distinct and require a verified backend. A dedicated server exports only;
 //    a client without the text lookup hook refuses with why
 // Each case runs in a child process: the hook, the pool and the texts live as long as the process, as in the game.
 #include <windows.h>
@@ -1233,6 +1233,187 @@ std::string item_label(uint32_t item, uint32_t description = 0, const char* lang
     return rc == KILN_OK ? std::string(buf, len) : "";
 }
 
+// Same numeric identity in two different registries. Neither a tag nor an item number identifies an entry.
+namespace stock {
+uint8_t perk[204]{}, buff[184]{}, mirror[184]{}, sibling[184]{};
+bool mirrored = false, perk_live = true;
+uint8_t guid[16]{};
+uint32_t num = 0;
+bool layout(uint8_t kind, kc::GameTextSlotLayout* out) {
+    if (kind == kc::kGameTextPerks) *out = {true, sizeof perk, UINT32_MAX, 0, 16, {}};
+    else *out = {true, sizeof buff, 0, 16, 32, {}};
+    return true;
+}
+bool resolve(uint8_t kind, uintptr_t world, uint32_t id, const uint8_t* identity, kc::GameTextEntryLoc* out,
+             bool* transient, std::string*) {
+    *transient = false;
+    if (world != fake::kClientWorld || id != num) return false;
+    if (kind == kc::kGameTextPerks) {
+        if (!perk_live || !identity || std::memcmp(identity, guid, 16)) return false;
+        *out = {123, uintptr_t(perk), 0, false};
+    } else {
+        auto* live = mirrored ? mirror : buff;
+        if (std::memcmp(live, &id, 4) || std::memcmp(buff, &id, 4)) return false;
+        *out = {uintptr_t(live), uintptr_t(live), uintptr_t(buff), mirrored};
+    }
+    return true;
+}
+bool tags(uint8_t kind, uintptr_t, std::unordered_set<uint32_t>* set) {
+    if (kind == kc::kGameTextPerks) {
+        for (auto off : {0, 16}) set->insert(tag_at(perk, off));
+    } else for (auto* rec : {buff, mirrored ? mirror : buff, sibling})
+        for (auto off : {16, 32}) set->insert(tag_at(rec, off));
+    return true;
+}
+bool collection(uint8_t* out) { std::memset(out, 42, 16); return true; }
+const kc::GameTextGdOps ops{layout, resolve, tags, collection};
+void start() {
+    client_world();
+    kc::ensure_game_text_hooks_wired();  // nc_boot installs these before a mirror can be built
+    kc::g_game_text_gd_ops = &ops;
+    kc::guid_parse(kLvl5Guid, guid);
+    num = kc::fnv1a(guid, 16);
+    std::memcpy(perk, kSharedName, 16);
+    std::memcpy(perk + 16, kSharedDesc, 16);
+    std::memcpy(buff, &num, 4);
+    std::memcpy(buff + 16, perk, 32);
+    std::memcpy(sibling + 16, perk, 32);
+}
+void step() { kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]); }
+void move() {
+    std::memcpy(mirror, buff, sizeof buff);
+    kc::game_text_strip_originals(kc::kGameTextBuffs, num, uintptr_t(buff), mirror, sizeof mirror);
+    mirrored = true;
+}
+Rows rows() {
+    return {{"perks", "game:frost", num, "name", {{"en", "Perk"}}, "words", kLvl5Guid, 14, true},
+            {"perks", "game:frost", num, "description", {{"en", "Perk details"}}, "words", kLvl5Guid, 14, true},
+            {"buffs", "game:chill", num, "name", {{"en", "Buff"}}, "words", {}, 15, true},
+            {"buffs", "game:chill", num, "description", {{"en", "Buff details"}}, "words", {}, 15, true}};
+}
+void shared() {
+    start();
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows(), &failed);
+    check(failed.empty() && fake::ui_draws(tag_at(perk, 0)) == "Perk" && fake::ui_draws(tag_at(buff, 16)) == "Buff" &&
+          fake::ui_draws(tag_at(perk, 16)) == "Perk details" && fake::ui_draws(tag_at(buff, 32)) == "Buff details",
+          "both complete entries use private tags");
+    check(item_label(num).empty() && item_label(num, 2) == "Perk" && item_label(num, 4) == "Buff" &&
+          tag_at(sibling, 16) == kNameTag && fake::ui_draws(tag_at(g_lvl6, 0x48)) == "Ice Bolt", "no shared-tag or numeric leakage");
+    check(item_label(tag_at(perk, 0), 6) == std::to_string(kNameTag) &&
+          item_label(tag_at(buff, 32), 6) == std::to_string(kDescTag) && item_label(kNameTag, 6).empty(),
+          "resource readers can cache the original reference even when the private tag is already live");
+    uint8_t copy[sizeof perk];
+    std::memcpy(copy, perk, sizeof perk);
+    kc::game_text_strip_originals(kc::kGameTextPerks, num, uintptr_t(perk), copy, sizeof copy);
+    check(tag_at(copy, 0) == kNameTag && tag_at(copy, 16) == kDescTag, "perk clone keeps both originals");
+    move();
+    check(tag_at(mirror, 16) == kNameTag && tag_at(mirror, 32) == kDescTag, "mirror starts clean");
+    step();
+    check(tag_at(buff, 16) == kNameTag && tag_at(buff, 32) == kDescTag && fake::ui_draws(tag_at(mirror, 16)) == "Buff",
+          "mirror switch restores the source and rebinds the live copy");
+    std::memcpy(copy, buff, sizeof buff);
+    kc::game_text_overlay_buff(num, uintptr_t(buff), uintptr_t(mirror), copy, sizeof buff);
+    check(!std::memcmp(copy, mirror, sizeof buff), "mirror refresh preserves owned tags");
+    kc::nc_game_text_owner_gone(14);
+    step();
+    check(tag_at(perk, 0) == kNameTag && tag_at(perk, 16) == kDescTag && item_label(num, 2).empty() &&
+          item_label(num, 5) == "Buff details", "retire by owner independently of numeric aliases");
+    kc::game_texts_stop(kc::g_ws[KILN_WORLD_CLIENT]);
+    check(!std::memcmp(mirror, buff, sizeof buff) && item_label(num, 4).empty(), "stop restores both live buff fields");
+}
+void foreign_mirror() {
+    start();
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows(), &failed);
+    move();
+    std::memcpy(mirror + 16, kSharedDesc, 16);
+    step();
+    check(tag_at(buff, 16) == kNameTag && tag_at(mirror, 16) == kDescTag && tag_at(mirror, 32) == kDescTag &&
+          item_label(num, 4).empty() && item_label(num, 5).empty(), "a different mirror tag retires both slots, preserving the other writer");
+}
+void changed_mirror() {
+    start();
+    move();
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows(), &failed);
+    check(item_label(num, 4) == "Buff", "an already mirrored buff accepts edits");
+    std::memcpy(mirror + 16, kSharedDesc, 16);
+    uint8_t copy[sizeof buff];
+    std::memcpy(copy, buff, sizeof buff);
+    kc::game_text_overlay_buff(num, uintptr_t(buff), uintptr_t(mirror), copy, sizeof buff);
+    check(tag_at(copy, 16) == kDescTag, "a mirror refresh leaves a replaced tag alone");
+    step();
+    check(item_label(num, 4).empty() && tag_at(mirror, 32) == kDescTag, "foreign name retires both slots");
+    auto r = rows();
+    r[2].texts["en"] = "New";
+    submit_and_step(r, &failed);
+    check(item_label(num, 4).empty() && tag_at(mirror, 16) == kDescTag, "a reapply cannot claim a divergent mirror");
+}
+void changed_source() {
+    start();
+    move();
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows(), &failed);
+    std::memcpy(buff + 16, kSharedDesc, 16);
+    step();
+    check(!std::memcmp(mirror, buff, sizeof buff) && item_label(num, 4).empty() && item_label(num, 5).empty(),
+          "a replaced source retires the mirror pair and restores the new source");
+}
+void detached() {
+    start();
+    std::map<std::string, std::string> failed;
+    auto r = rows();
+    r[0].num++;
+    submit_and_step(r, &failed);
+    check(failed.count("perks|game:frost") && tag_at(perk, 16) == kDescTag, "reject mismatched GUID hash and its sibling slot");
+    failed.clear();
+    submit_and_step(rows(), &failed);
+    const auto p = tag_at(perk, 0), b = tag_at(buff, 16);
+    perk_live = false;
+    ++buff[0];
+    const auto before = fake::puts;
+    step();
+    check(fake::puts == before && item_label(num, 2).empty() && item_label(num, 4).empty() &&
+          fake::ui_draws(p) == "Ice Bolt" && fake::ui_draws(b) == "Ice Bolt", "no write through detached identities, surviving tags keep fallback");
+}
+void joined() {
+    start();
+    kc::nc_game_text_catalog({{"items|game:ice", {kLvl5, kLvl5Guid}}}, [] {
+        return kc::GameTextCatalog{{"items|game:ice", {kLvl5, kLvl5Guid}}, {"perks|game:frost", {num, kLvl5Guid}},
+                                   {"buffs|game:chill", {num, ""}}};
+    });
+    auto replace = [](const char* s) { return kc::nc_replace_game_texts_api(1, {s, std::strlen(s)}); };
+    check(replace(R"([["game:ice","name",{"en":"Snow"}],["perks","game:frost","name",{"en":"Ice","de":"Eis"}],["buffs","game:chill","description",{"en":"Freeze"}]])") == KILN_OK, "mixed snapshot resolves locally on demand");
+    std::map<std::string, std::string> failed;
+    submit_and_step({rows().front()}, &failed);
+    check(item_label(kLvl5) == "Snow" && item_label(num, 2) == "Perk" && item_label(num, 2, "de") == "Eis" &&
+          item_label(num, 5) == "Freeze", "local edit overlays a single joined language");
+    for (auto bad : {R"([["items","game:ice","name",{"en":"Bad"}]])",
+                     R"([["other","game:chill","name",{"en":"Bad"}]])", R"([["buffs","game:frost","name",{"en":"Bad"}]])",
+                     R"([["buffs","game:chill","name",{"en":"A"}],["buffs","game:chill","name",{"en":"B"}]])"})
+        check(replace(bad) != KILN_OK, "bad registry, wrong key or duplicate refused");
+    kc::nc_game_text_owner_gone(14);
+    step();
+    check(item_label(num, 2) == "Ice" && item_label(num, 5) == "Freeze", "withdrawal reveals unchanged remote snapshot");
+    check(replace("[]") == KILN_OK, "remote withdrawal accepted");
+    step();
+    check(tag_at(perk, 0) == kNameTag && tag_at(buff, 32) == kDescTag && tag_at(g_lvl5, 0x48) == kNameTag, "withdrawal restores all registries");
+}
+void server() {
+    fake::client = false;
+    start();
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows(), &failed);
+    char buf[1024];
+    size_t len = 0;
+    check(kc::nc_export_game_texts_api(buf, sizeof buf, &len) == KILN_OK &&
+          std::string(buf).find(R"(["words","perks","game:frost","name",{"en":"Perk"}])") != std::string::npos &&
+          std::string(buf).find(R"(["words","buffs","game:chill","description",{"en":"Buff details"}])") != std::string::npos &&
+          item_label(num, 2) == "Perk" && item_label(num, 5) == "Buff details" && !fake::puts, "server exports stable registry keys and never patches records");
+}
+}  // namespace stock
+
 void case_join_texts() {
     client_world();
     auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
@@ -1245,7 +1426,7 @@ void case_join_texts() {
     unsigned prepared = 0;
     kc::nc_game_text_catalog({}, [&] {
         ++prepared;
-        return kc::GameTextCatalog{{"game:ice", {kLvl5, kLvl5Guid}}};
+        return kc::GameTextCatalog{{"items|game:ice", {kLvl5, kLvl5Guid}}};
     });
     check(replace(wire, 9) != KILN_OK && !prepared, "a previous world's receipt cannot bind here");
     check(replace(wire) == KILN_OK && prepared == 1 && !fake::puts && item_label(kLvl5).empty(),
@@ -1349,6 +1530,13 @@ void case_no_field() {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
+        {"stock perk and buff private slots and mirror", &stock::shared},
+        {"conflicting buff mirror", &stock::foreign_mirror},
+        {"buff mirror changed by another writer", &stock::changed_mirror},
+        {"underlying stock buff changed", &stock::changed_source},
+        {"detached perk and buff", &stock::detached},
+        {"mixed client snapshot", &stock::joined},
+        {"server perk and buff exports", &stock::server},
         {"joined item text overlay and withdrawal", &case_join_texts},
         {"server exports only eligible edits", &case_export_texts},
         {"a session refusal cannot poison a new handoff", &case_stale_failure},

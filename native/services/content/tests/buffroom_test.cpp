@@ -89,8 +89,11 @@ void* near_alloc(uintptr_t, size_t n) {
 }
 void near_alloc_add(uintptr_t, size_t) {}
 namespace gd {
-TType coll_type, map_type, buff_type;
-const TType* TField::type() const { return type_rec == 1 ? &map_type : nullptr; }
+TType coll_type, map_type, buff_type, perk_type, buff_id, text_ref, record_array, bucket_array, key_array, value_array;
+const TType* TField::type() const {
+    const TType* types[] = {nullptr, &map_type, &buff_id, &text_ref, &record_array, &bucket_array, &key_array, &value_array};
+    return type_rec < std::size(types) ? types[type_rec] : nullptr;
+}
 const TType* TType::resolved() const { return this; }
 const TType* TType::inner() const { return nullptr; }
 const TField* TType::field(const std::string& n) const {
@@ -100,13 +103,25 @@ const TField* TType::field(const std::string& n) const {
 }
 GRegistry buffs;
 GRegistry& greg(uint32_t) { return buffs; }
-const TType* type_named(const std::string& n) { return n == "keen::BuffTypeCollectionResource" ? &coll_type : nullptr; }
+const TType* type_named(const std::string& n) {
+    if (n == "keen::BuffType") return &buff_type;
+    if (n == "keen::Perk") return &perk_type;
+    return n == "keen::BuffTypeCollectionResource" ? &coll_type : nullptr;
+}
 uintptr_t g_coll = 0;
 bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>* out) {
     out->assign(1, std::array<uint8_t, 16>{1});
     return true;
 }
-uintptr_t res_data(const uint8_t*, uint32_t, uint64_t*) { return g_coll; }
+uintptr_t g_perk = 0;
+uintptr_t res_data(const uint8_t*, uint32_t type, uint64_t* size) {
+    if (g_perk && type == perk_type.hash) {
+        if (size) *size = perk_type.size;
+        return g_perk;
+    }
+    if (size) *size = g_arena_used;
+    return g_coll;
+}
 bool blob_array(uintptr_t addr, uintptr_t* data, uint32_t* count) {
     int32_t rel = 0;
     std::memcpy(&rel, reinterpret_cast<void*>(addr), 4);
@@ -895,6 +910,136 @@ void test_unchanged_live_fields() {
     kc::g_test_field_cache = false;
 }
 
+// Execute the production lookups with reflected types, a stock buff hash table and a moving perk map.
+void test_stock_text_records() {
+    make_game();
+    make_world();
+    g_defs.clear();
+    g_def_at.clear();
+    auto type = [](TType& t, const char* name, uint32_t kind, uint32_t size) {
+        t.name = name;
+        t.hash = kc::fnv1a(name, std::strlen(name));
+        t.kind = kind;
+        t.size = size;
+    };
+    type(text_ref, "keen::ObjectReference<keen::LocaTag>", K_REF, 16);
+    type(buff_id, "keen::HashKey32", K_STRUCT, 4);
+    type(buff_type, "keen::BuffType", K_STRUCT, kStride);
+    type(coll_type, "keen::BuffTypeCollectionResource", K_STRUCT, 32);
+    type(map_type, "keen::BuffTypeMap", K_STRUCT, 24);
+    type(perk_type, "keen::Perk", K_STRUCT, 204);
+    type(record_array, "keen::BlobArray<keen::BuffType>", K_BLOBARRAY, 8);
+    type(bucket_array, "keen::BlobArray<keen::StaticHashMapEntry>", K_BLOBARRAY, 8);
+    type(key_array, "keen::BlobArray<keen::BuffTypeId>", K_BLOBARRAY, 8);
+    type(value_array, "keen::BlobArray<keen::uint32>", K_BLOBARRAY, 8);
+    coll_type.fields[1].type_rec = 4;
+    map_type.fields = {{"entries", 5, 0}, {"keys", 6, 8}, {"values", 7, 16}};
+    buff_type.fields = {{"buffTypeId", 2, 0}, {"name", 3, 16}, {"description", 3, 32}};
+    perk_type.fields = {{"name", 3, 0}, {"description", 3, 16}};
+    kc::GameTextSlotLayout layout;
+    g_can_get_buff = false;
+    g_buff_slot_sig = -1;
+    g_perk_grow = 0;
+    check(!gd_text_layout(kc::kGameTextBuffs, &layout) && !gd_text_layout(kc::kGameTextPerks, &layout),
+          "no registry slot or map evidence: no stock text backend even if the tables look plausible");
+    g_can_get_buff = true;
+    g_buff_slot_sig = 0x20;
+    g_perk_grow = 1;
+    g_perkreg_map = 0x90;
+    check(gd_text_layout(kc::kGameTextPerks, &layout) && layout.name_off == 0 && layout.desc_off == 16,
+          "perk tag at offset zero is valid");
+    check(gd_text_layout(kc::kGameTextBuffs, &layout) && layout.name_off == 16 && layout.desc_off == 32,
+          "buff fields and collection verified together");
+    value_array.kind = K_STRUCT;
+    check(!gd_text_layout(kc::kGameTextBuffs, &layout), "unknown buff index storage fails closed");
+    value_array.kind = K_BLOBARRAY;
+    map_type.fields[2].offset = 8;
+    check(!gd_text_layout(kc::kGameTextBuffs, &layout), "overlapping keys and values cannot qualify the map");
+    map_type.fields[2].offset = 16;
+    text_ref.name = "keen::OtherLocaTag";
+    check(!gd_text_layout(kc::kGameTextPerks, &layout), "an unrelated field with a similar name cannot qualify");
+    text_ref.name = "keen::ObjectReference<keen::LocaTag>";
+
+    std::string why;
+    bool transient = false;
+    kc::GameTextEntryLoc loc;
+    uint8_t collection[16]{};
+    check(gd_text_buff_coll_guid(collection), "the stock collection has one local identity");
+    uintptr_t entries = 0, recs = 0;
+    uint32_t n = 0;
+    blob_array(g_coll, &entries, &n);
+    blob_array(g_coll + 24, &recs, &n);
+    auto* keys = reinterpret_cast<uint32_t*>(arena(n * 4));
+    auto* indices = reinterpret_cast<uint32_t*>(arena(n * 4));
+    auto array = [&](uintptr_t addr, uint32_t* data) {
+        const int32_t rel = static_cast<int32_t>(uintptr_t(data) - addr);
+        std::memcpy(reinterpret_cast<void*>(addr), &rel, 4);
+        std::memcpy(reinterpret_cast<void*>(addr + 4), &n, 4);
+    };
+    array(g_coll + 8, keys);
+    array(g_coll + 16, indices);
+    for (uint32_t i = 0; i < n; ++i) {
+        indices[i] = i;
+        std::memcpy(&keys[i], reinterpret_cast<void*>(recs + i * kStride), 4);
+        const uint32_t bucket[] = {i, 1};  // the fixture uses distinct low nine bits
+        std::memcpy(reinterpret_cast<void*>(entries + (keys[i] & (kBuckets0 - 1)) * 8), bucket, sizeof bucket);
+    }
+    auto resolve_buff = [&] { return gd_text_resolve(kc::kGameTextBuffs, 0x7000, keys[1], collection, &loc, &transient, &why); };
+    check(resolve_buff() && loc.record == recs + kStride && !loc.mirrored, "stock buff resolves by id and row");
+    const auto bucket = entries + (keys[1] & (kBuckets0 - 1)) * 8;
+    const auto old_key = keys[2];
+    keys[2] = keys[1];
+    *reinterpret_cast<uint32_t*>(bucket + 4) = 2;
+    check(!resolve_buff(), "ambiguous key in the same bucket refuses the lookup");
+    keys[2] = old_key;
+    *reinterpret_cast<uint32_t*>(bucket + 4) = 1;
+    indices[1] = n;
+    check(!resolve_buff(), "the buff count is never a valid record index");
+    indices[1] = 1;
+    check(mirror_init(&why) && build_header(&why) && buff_world(0x7000, &why), "install the production buff mirror");
+    check(resolve_buff() && loc.record == BM.array + kStride && loc.orig == recs + kStride && loc.mirrored,
+          "both the stock and live index must agree after relocation");
+    ++*reinterpret_cast<uint32_t*>(BM.array + kStride);
+    check(!resolve_buff(), "a recycled live buff row cannot authorize a write");
+    --*reinterpret_cast<uint32_t*>(BM.array + kStride);
+    indices[1] = 2;
+    check(!resolve_buff(), "a conflicting stock index cannot authorize a mirror write");
+
+    g_registry = arena(0x100);
+    const auto map = uintptr_t(g_registry) + g_perkreg_map;
+    auto set = [&](size_t off, const auto& value) { std::memcpy(reinterpret_cast<void*>(map + off), &value, sizeof value); };
+    kc::E.hm_bits = 8; kc::E.hm_cap = 16; kc::E.hm_keys = 40; kc::E.hm_values = 64; kc::E.hm_count = 84;
+    GEntry base;
+    clone_guid(99999, base.guid);
+    const uint32_t id = kc::fnv1a(base.guid, 16), index = id & 63;
+    g_perk = uintptr_t(arena(perk_type.size));
+    uint64_t bits = uint64_t{1} << index;
+    uint32_t ids[64]{};
+    ids[index] = id;
+    uintptr_t records[64]{}, moved[64]{};
+    records[index] = g_perk;
+    set(8, &bits); set(16, uint64_t{64}); set(40, ids + 0); set(64, records + 0); set(84, 1u);
+    auto resolve_perk = [&] { return gd_text_resolve(kc::kGameTextPerks, 0x7000, id, base.guid, &loc, &transient, &why); };
+    check(resolve_perk() && loc.record == g_perk, "lookup agrees with the resource for this GUID");
+    set(64, moved + 0);
+    moved[index] = g_perk + 4;
+    check(!resolve_perk(), "replaced perk map pointing elsewhere is refused");
+    moved[index] = g_perk;
+    check(resolve_perk(), "grown map pointing at the same resource is valid");
+    ++base.guid[0];
+    check(!resolve_perk(), "different resource identity refused before a lookup");
+    --base.guid[0];
+    kc::game_text_strip_originals = [](uint8_t kind, uint32_t, uintptr_t addr, uint8_t* copy, size_t) {
+        if (kind == kc::kGameTextPerks && addr == g_perk) copy[0] = 77;
+    };
+    Def clone;
+    clone.section = KILN_GD_PERKS;
+    std::vector<uint8_t> bytes;
+    check(build_bytes(clone, base, &perk_type, "debugName", &bytes, &why) && bytes[0] == 77,
+          "perk clone invokes stock tag restoration on its private copy");
+    kc::game_text_strip_originals = nullptr;
+}
+
 int main() {
     try {
         test_room();
@@ -904,6 +1049,7 @@ int main() {
         test_no_room_results();
         test_results();
         test_unchanged_live_fields();
+        test_stock_text_records();
     } catch (const std::exception& e) {
         std::printf("FAIL threw: %s\n", e.what());
         ++failures;

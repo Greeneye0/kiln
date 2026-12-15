@@ -406,6 +406,7 @@ public static unsafe class ContentSync
     internal static void Start()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        GameItemTextSync.RegisterReaders();
         try
         {
             var prev = ModContext.CurrentMod;

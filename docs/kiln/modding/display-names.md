@@ -16,8 +16,8 @@ foreach (var buff in Abilities.BuffsOf(player.Entity))
 Kiln uses four sources. Their order depends on the type, as shown in the table below. A mod can
 name its own creature even when it borrows a game body.
 
-For a [stock item with a registry translation](registry-and-world-identities.md), Kiln first checks the
-active replacement for that item and language. Its source is `Mod`. The usual chain below applies when
+For a [stock item, perk or buff with a registry translation](registry-and-world-identities.md), Kiln first checks the
+active replacement for that entry and language. Its source is `Mod`. The usual chain below applies when
 no replacement matches. Other entries sharing a tag and clones borrowing the original name keep it.
 
 1. **Game**: the game's own text. On a game client it is in the game's text language (German on a German client),
@@ -175,7 +175,7 @@ other `DisplayName`:
 | `QuestEntry` (and `DisplayNameIn`) | vanilla: as `JournalQuest`; a Kiln quest: its definition's name (Mod) |
 | `SurvivorInfo` | derived from `DebugName` (its roster read has no name tag: `KnowledgeNpc` and `Survivor` have the game's name) |
 | `ContentEntry` | items and loot: the item's name; recipes: the first result's name, else the recipe's name text; drops: derived |
-| `GameDataEntry` | buffs, perks, skill nodes: the game's text, a clone's mod name; items: the item's name; templates, arsenals, sequences: derived |
+| `GameDataEntry` | buffs and perks use a stock override when present, then game text or a clone's mod name. Skill nodes use game text, items use the item's name, and templates, arsenals and sequences use derived names |
 | `VoxelMaterial` | `Label` (an item's name), derived from `Name` ("Terrain Stone", "Cell 12") |
 | `StationInfo`, `ClientStationInfo` | the station item's name or the workshop's text, derived from `StationInfo.Template`, "Workshop 1a2b3c4d" |
 | `StationRecipe` | the first output's name or the recipe's text, derived from `Name` |
@@ -225,7 +225,9 @@ name made from the id: its part after the colon, without a clash suffix (`my-mod
 | difficultyUi (since 0.2.0-dev.32.2) | Kiln.Registry | "Difficulty Sliders": one entry, the world settings menu's sliders (its name as words would read "Difficulty Ui") |
 | abilities, randomLoot, a declared registry, another advanced view | - | derived from the id (the game has no names for players for them) |
 
-A name is asked of its service once per id and kept: the game's text for good, any other name for 10 s (then asked again,
+When stock translations are available, item, perk and buff lookups and names based on those entries consult
+the live resolver on each read so joining a server or unloading a mod takes effect immediately after the client step.
+For other names Kiln keeps the game's text for good and any other name for 10 s (then asked again,
 so a list the service has not read yet, or a game client's texts that load later, are caught up). A service whose lookup fails gives the name made from the id for that read, and
 nothing is kept of it. Nothing runs per tick: kiln.content's lists are read by a service-tick handler that removes itself.
 

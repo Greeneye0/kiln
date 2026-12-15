@@ -221,6 +221,164 @@ public sealed unsafe class ContentTextTests : FakeTableTest
         Assert.NotNull(GameItemTextSync.Receive(joined, 5, 5));
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StockEntryLabel(uint id, uint slot, NativeStr language, byte* buf, nuint cap, nuint* len)
+    {
+        *len = 0;
+        var lang = language.ToString();
+        var value = (id, slot) switch
+        {
+            (1234u, 0u) => "Item Name",
+            (1234u, 2u) => lang == "de-de" ? "Frostmeister" : "<b>Frost Mastery</b>",
+            (1234u, 3u) => new string('P', 700),
+            (1234u, 4u) => lang == "de-de" ? "Unterkühlt" : "<i>Deep Chill</i>",
+            (1234u, 5u) => new string('B', 650),
+            (777u, 6u) => "31337",
+            _ => null,
+        };
+        if (value is null) return slot > 5 ? ContentNative.InvalidArgument : ContentNative.NotFound;
+        var bytes = Encoding.UTF8.GetBytes(value);
+        *len = (nuint)bytes.Length;
+        if (cap <= *len) return ContentNative.BufferTooSmall;
+        bytes.CopyTo(new Span<byte>(buf, bytes.Length));
+        buf[bytes.Length] = 0;
+        return ContentNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int OldNativeItemOnlyLabel(uint id, uint slot, NativeStr language, byte* buf, nuint cap, nuint* len)
+    {
+        *len = 0;
+        if (slot > 1) return ContentNative.InvalidArgument;
+        delegate* unmanaged[Cdecl]<uint, uint, NativeStr, byte*, nuint, nuint*, int> read = &StockEntryLabel;
+        return read(id, slot, language, buf, cap, len);
+    }
+
+    [Fact]
+    public void Stock_perk_and_buff_labels_use_slot_codes_2_through_5_and_fall_back_on_old_native()
+    {
+        _t->GameItemText = &StockEntryLabel;
+        _t->Header.Size = 344;
+        Swap(typeof(DisplayNames), "StockPerkLabel", (Func<uint, bool, string, string?>)GameItemTextSync.PerkLabel);
+        Swap(typeof(DisplayNames), "StockBuffLabel", (Func<uint, bool, string, string?>)GameItemTextSync.BuffLabel);
+        Assert.Equal("<b>Frost Mastery</b>", GameItemTextSync.PerkLabel(1234, false, "en-us"));
+        Assert.Equal("Frostmeister", GameItemTextSync.PerkLabel(1234, false, "de-de"));
+        Assert.Equal(700, GameItemTextSync.PerkLabel(1234, true, "en-us")!.Length);
+        Assert.Equal("<i>Deep Chill</i>", GameItemTextSync.BuffLabel(1234, false, "en-us"));
+        Assert.Equal("Unterkühlt", GameItemTextSync.BuffLabel(1234, false, "de-de"));
+        Assert.Equal(650, GameItemTextSync.BuffLabel(1234, true, "en-us")!.Length);
+        Assert.Equal(31337u, GameItemTextSync.OriginalTag(777));
+        Assert.Equal(888u, GameItemTextSync.OriginalTag(888));
+
+        var buffId = new BuffId(1234);
+        Assert.Equal("Deep Chill", buffId.DisplayNameIn("en-us"));
+        Assert.Equal("Unterkühlt", buffId.DisplayNameIn("de-de"));
+        Assert.Equal(DisplayNameSource.Mod, DisplayNames.Buff(1234, "en-us").Source);
+
+        GameDataEntry MakeEntry(GameDataSection section, uint id, string name, bool isClone)
+        {
+            using var utf8 = new ContentNative.Utf8(name);
+            var raw = new GameDataNative.Entry
+            {
+                Id = id,
+                Name = utf8.Str,
+                Flags = isClone ? GameDataNative.Clone : 0u,
+            };
+            return new GameDataEntry(section, in raw);
+        }
+
+        var stockPerk = MakeEntry(GameDataSection.Perks, 1234, "Perk_Ice_01", isClone: false);
+        var clonePerk = MakeEntry(GameDataSection.Perks, 1234, "MyMod_Perk_Clone", isClone: true);
+        var stockBuff = MakeEntry(GameDataSection.Buffs, 1234, "buff_000004d2", isClone: false);
+        var cloneBuff = MakeEntry(GameDataSection.Buffs, 1234, "MyMod_Buff_Clone", isClone: true);
+
+        Assert.Equal(("Frost Mastery", DisplayNameSource.Mod), ContentDisplayNames.Of(stockPerk));
+        Assert.Equal(DisplayNameSource.Derived, ContentDisplayNames.Of(clonePerk).Source);
+        Assert.Equal(("Deep Chill", DisplayNameSource.Mod), ContentDisplayNames.Of(stockBuff));
+        Assert.Equal(DisplayNameSource.Derived, ContentDisplayNames.Of(cloneBuff).Source);
+
+        // An older native DLL rejects slot codes 2..5 with InvalidArgument -> graceful fallback to null.
+        _t->GameItemText = &OldNativeItemOnlyLabel;
+        Assert.Equal("Item Name", GameItemTextSync.Label(1234, false, "en-us"));
+        Assert.Null(GameItemTextSync.PerkLabel(1234, false, "en-us"));
+        Assert.Null(GameItemTextSync.BuffLabel(1234, false, "en-us"));
+        Assert.Equal(777u, GameItemTextSync.OriginalTag(777));
+        Assert.Equal(DisplayNameSource.Derived, DisplayNames.Buff(1234, "en-us").Source);
+    }
+
+    [Fact]
+    public void Joining_client_syncs_perk_and_buff_gameEntryTexts_with_backward_compatible_item_wire_format()
+    {
+        var document = """{"format":1,"@definitions":[{"offerTexts":{}}]}""";
+        var layers = JsonNode.Parse("""
+            [["a","game:ice","name",{"en":"Cold"}],
+             ["a","perks","game:perk_ice","name",{"en":"Frosty","de":"Eisig"}],
+             ["b","perks","game:perk_ice","name",{"en":"Glacial"}],
+             ["b","buffs","game:buff_000004d2","description",{"en":"Slows foes."}],
+             ["c","buffs","game:buff_000004d2","name",{"en":"PrivateBuff"}]]
+            """)!.AsArray();
+        var packed = GameItemTextSync.Merge(document, layers, new HashSet<string> { "a", "b" });
+        Assert.DoesNotContain("PrivateBuff", packed);
+        var joined = JsonNode.Parse(packed)!.AsObject();
+        var defs = joined["@definitions"]!.AsArray();
+        Assert.Equal(3, defs.Count);
+        Assert.NotNull(defs[1]!["gameItemTexts"]);
+        Assert.NotNull(defs[2]!["gameEntryTexts"]);
+
+        _snapshot = null;
+        _t->ReplaceGameTexts = &ReplaceStock;
+        _t->Header.Size = 344;
+        Assert.Null(GameItemTextSync.Receive(joined, 7, 7));
+        Assert.Equal(7u, _world);
+        var sent = JsonNode.Parse(_snapshot!)!.AsArray();
+        Assert.Equal(3, sent.Count);
+        Assert.Equal("""["game:ice","name",{"en":"Cold"}]""", sent[0]!.ToJsonString());
+        Assert.Equal("""["perks","game:perk_ice","name",{"en":"Glacial","de":"Eisig"}]""", sent[1]!.ToJsonString());
+        Assert.Equal("""["buffs","game:buff_000004d2","description",{"en":"Slows foes."}]""", sent[2]!.ToJsonString());
+
+        // Perks/buffs alone: omits gameItemTexts so older clients ignore the unrecognized gameEntryTexts record cleanly.
+        var entryOnly = GameItemTextSync.Merge(document, JsonNode.Parse("""
+            [["a","buffs","game:buff_000004d2","name",{"en":"Chilled"}]]
+            """)!.AsArray(), new HashSet<string> { "a" });
+        Assert.DoesNotContain("gameItemTexts", entryOnly);
+        Assert.Contains("gameEntryTexts", entryOnly);
+        Assert.Null(GameItemTextSync.Receive(JsonNode.Parse(entryOnly)!.AsObject(), 7, 7));
+        Assert.Equal("""[["buffs","game:buff_000004d2","name",{"en":"Chilled"}]]""", _snapshot);
+
+        // Duplicate gameEntryTexts or stale session is rejected.
+        var dup = JsonNode.Parse(entryOnly)!.AsObject();
+        dup["@definitions"]!.AsArray().Add(new JsonObject { ["gameEntryTexts"] = new JsonArray() });
+        Assert.NotNull(GameItemTextSync.Receive(dup, 7, 7));
+        Assert.NotNull(GameItemTextSync.Receive(JsonNode.Parse(entryOnly)!.AsObject(), 6, 7));
+
+        // A peer cannot smuggle a row for another registry into the legacy item-only envelope.
+        Assert.NotNull(GameItemTextSync.Receive(JsonNode.Parse("""
+            {"@definitions":[{"gameItemTexts":[["buffs","game:chill","name",{"en":"Bad"}]]}]}
+            """)!.AsObject(), 7, 7));
+        Assert.NotNull(GameItemTextSync.Receive(JsonNode.Parse("""
+            {"@definitions":[{"gameEntryTexts":[["game:ice","name",{"en":"Bad"}]]}]}
+            """)!.AsObject(), 7, 7));
+        Assert.Equal("""[["buffs","game:buff_000004d2","name",{"en":"Chilled"}]]""", _snapshot);
+
+        // Combined item + entry count over 2048 is rejected.
+        var huge = new JsonObject
+        {
+            ["@definitions"] = new JsonArray
+            {
+                new JsonObject { ["gameItemTexts"] = new JsonArray(Enumerable.Range(0, 1025).Select(i =>
+                    (JsonNode)new JsonArray($"game:item_{i}", "name", new JsonObject { ["en"] = "Item" })).ToArray()) },
+                new JsonObject { ["gameEntryTexts"] = new JsonArray(Enumerable.Range(0, 1024).Select(i =>
+                    (JsonNode)new JsonArray("buffs", $"game:buff_{i}", "name", new JsonObject { ["en"] = "Buff" })).ToArray()) },
+            },
+        };
+        Assert.NotNull(GameItemTextSync.Receive(huge, 7, 7));
+
+        // Leaving clears remote entries cleanly.
+        Assert.Null(GameItemTextSync.Receive(new JsonObject(), 7, 7));
+        Assert.Equal("[]", _snapshot);
+        Assert.Equal(0u, _world);
+    }
+
     [Fact]
     public void Kilns_own_text_answers_by_language_and_comes_before_the_games()
     {

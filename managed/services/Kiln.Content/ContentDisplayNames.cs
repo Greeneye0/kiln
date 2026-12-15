@@ -40,8 +40,12 @@ internal static class ContentDisplayNames
             switch (e.Section)
             {
                 case GameDataSection.Buffs:
+                    if (!e.IsClone && DisplayNames.EditedBuff(e.Id, false, null) is { } editedBuff)
+                        return (editedBuff, DisplayNameSource.Mod);
                     return DisplayNames.Pick(DisplayNames.GameText(GameNameTags.Buffs.Tag(e.Id)), null, CloneName(e), e.Name, $"buff_{e.Id:x8}");
                 case GameDataSection.Perks:
+                    if (!e.IsClone && DisplayNames.EditedPerk(e.Id, false, null) is { } editedPerk)
+                        return (editedPerk, DisplayNameSource.Mod);
                     return DisplayNames.Pick(DisplayNames.GameText(DisplayNames.ResourceNameTag(e.Guid, PerkType)), null, CloneName(e), e.Name,
                         $"perk_{e.Id:x8}");
                 case GameDataSection.Skills:
