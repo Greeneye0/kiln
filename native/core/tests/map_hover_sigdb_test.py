@@ -40,7 +40,8 @@ KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 264
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
          '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612,
          '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864,
-         '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
+         '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
+         '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447}
 checks = 0
 
 
@@ -245,7 +246,7 @@ def main(argv):
     if not exes:
         if os.environ.get('KILN_CLIENT_EXE'):
             exes.append(os.environ['KILN_CLIENT_EXE'])
-        for b in ('client-26430625', 'client-27054636', 'client-27063612', 'client-27093864', 'client-27234833'):
+        for b in ('client-26430625', 'client-27054636', 'client-27063612', 'client-27093864', 'client-27234833', 'client-27410447'):
             p = BIN / b / 'enshrouded.exe'
             if p.is_file():
                 exes.append(str(p))

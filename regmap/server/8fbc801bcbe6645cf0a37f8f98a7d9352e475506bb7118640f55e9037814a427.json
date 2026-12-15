@@ -1,0 +1,2273 @@
+{
+  "aliases": {
+    "removals": [
+      {
+        "id": "game:trap_electro_projectile_playerlogictrap",
+        "registry": "abilities",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:projectile_enemy_scavenger_deepforest_heavy_scrapball",
+        "registry": "impacts",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged",
+        "registry": "impacts",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~983c94e6",
+        "registry": "impacts",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:food_t3_critterbug_bait",
+        "registry": "items",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:food_t6_common_fish_bait_test",
+        "registry": "items",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:z_prop_component_t5_anvil_deprecated",
+        "registry": "items",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0010b481",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0028de19",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_00436a43",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_007d8c38",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_007fac5d",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_00870e5c",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_00c74c08",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_00d5829a",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_010bde1a",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_012811a3",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_019b58e3",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_01d727d9",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_01ed5a0e",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_02c17a9c",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_02f4356a",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_02fa7d26",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0310e301",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_048de9dd",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_055f2f34",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0662f2f2",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_06ab3591",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_06f9767c",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_08491d4c",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0a91ea3b",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0e9e82a9",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0ebd832a",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0f5d5c9b",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_0f9a8dd9",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_1074b8f3",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_12fab8fa",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_137cc9a4",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_141e0755",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_149216fc",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_1582a0ab",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_15bf2b54",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_19111561",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_219a7be3",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_2c01b226",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_2c1e5b60",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_2e2e1b14",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_3107fb89",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_44f2aa60",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_665d55df",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_702ec0e9",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_84937907",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_89f21d64",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_89f22003",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_b0867b98",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:world_509feadb_b55aee2a",
+        "registry": "randomLoot",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:projectile_enemy_scavenger_deepforest_heavy_scrapball",
+        "registry": "templates",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged",
+        "registry": "templates",
+        "removedIn": "1313305"
+      },
+      {
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~983c94e6",
+        "registry": "templates",
+        "removedIn": "1313305"
+      }
+    ],
+    "renames": [
+      {
+        "guid": "04826488-23d1-4bc5-a42f-4aaba142f4ff",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_04.1_elixier_rage",
+        "registry": "abilities"
+      },
+      {
+        "guid": "082e1682-9af3-4eb0-bfee-2b9424385c18",
+        "id": "game:npc_barber_turn_right_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "094636dc-63aa-413c-860d-780946025219",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_03_earthcracker",
+        "registry": "abilities"
+      },
+      {
+        "guid": "0a49e392-04ad-4621-b88f-67973c787538",
+        "id": "game:enemy_fogger_soldier_spawn",
+        "registry": "abilities"
+      },
+      {
+        "guid": "0c5044bb-e968-479e-9958-2e3340154727",
+        "id": "game:enemy_skeleton_elite_melee_turn_right_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "0d19272d-87fa-42b3-b6aa-121109c1cb08",
+        "id": "game:npc_barber_turn_left_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "113ec263-45a5-4eaa-80c1-061de36de5b0",
+        "id": "game:animal_babycatdeer_turn_right_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "137c2b92-e0ec-4cb3-b7ab-9c6a158ab465",
+        "id": "game:lizard_melee_spear_turn_right_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "1537f4cb-9b02-4b47-a8ce-abecaece0304",
+        "id": "game:enemy_skeleton_elite_melee_turn_left_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "212298ba-33da-47ad-a8a8-808e784c3442",
+        "id": "game:enemy_fogger_soldier_shout",
+        "registry": "abilities"
+      },
+      {
+        "guid": "24336b6e-75e7-4bf0-b0cb-da43b9cd00a8",
+        "id": "game:lizard_melee_spear_turn_left_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "24c67c5d-9b66-4f4e-ba8d-e77af7cc521a",
+        "id": "game:enemy_fogger_soldier_hitreaction_stun_long",
+        "registry": "abilities"
+      },
+      {
+        "guid": "289af490-99b7-4fbf-8bea-6ef997dec216",
+        "id": "game:npc_barber_turn_right_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "2c7e7a58-1c4c-4d1a-b5d1-4da4e4d8c5c2",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_04_turretthrow",
+        "registry": "abilities"
+      },
+      {
+        "guid": "3213b386-5f18-45bf-97da-6f30be71a309",
+        "id": "game:animal_babycatdeer_turn_left_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "3d475525-78c1-4a88-9ea7-f7ce3d2dc214",
+        "id": "game:npc_barber_turn_left_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "3e384c2c-bd18-45c6-8b4e-b71ddc1190f4",
+        "id": "game:enemy_fogger_soldier_spawn_calcified_short",
+        "registry": "abilities"
+      },
+      {
+        "guid": "3f519412-7a8a-468e-abe4-4082e26f4a38",
+        "id": "game:enemy_fogger_soldier_death",
+        "registry": "abilities"
+      },
+      {
+        "guid": "4224c9e2-5e66-4d00-bb3c-8f4319d5d54c",
+        "id": "game:enemy_scavenger_deepforest_heavy_death",
+        "registry": "abilities"
+      },
+      {
+        "guid": "4e08b762-729f-4a3c-ba26-820a928748bf",
+        "id": "game:animal_baby_catdeer_grazing",
+        "registry": "abilities"
+      },
+      {
+        "guid": "510d73c5-3c34-4d10-9714-0cbdb707ab79",
+        "id": "game:animal_baby_catdeer_sadidle",
+        "registry": "abilities"
+      },
+      {
+        "guid": "51395915-d77d-42f4-aa63-12c5967be9dd",
+        "id": "game:enemy_fogger_soldier_spawn_calcified",
+        "registry": "abilities"
+      },
+      {
+        "guid": "51877c57-c5d8-4ae7-93b2-b8aeabd277ed",
+        "id": "game:animal_baby_catdeer_sleep",
+        "registry": "abilities"
+      },
+      {
+        "guid": "5aa459fb-1a1c-4d4f-8b16-7deec27cf2ac",
+        "id": "game:animal_baby_catdeer_inspect",
+        "registry": "abilities"
+      },
+      {
+        "guid": "5b8268d2-0493-4396-bb07-a61cee96f06f",
+        "id": "game:animal_babycatdeer_turn_left_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "5c40e36d-0459-44b7-9c33-cae9acc6270a",
+        "id": "game:animal_baby_catdeer_shortrest",
+        "registry": "abilities"
+      },
+      {
+        "guid": "634628e1-a6ea-4771-aca6-414fb1810482",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_01_harpoon_hook",
+        "registry": "abilities"
+      },
+      {
+        "guid": "782f9828-27a6-447e-a483-d0567a154506",
+        "id": "game:animal_baby_catdeer_being_petted_01",
+        "registry": "abilities"
+      },
+      {
+        "guid": "7de479ea-366a-453e-b6a0-9a0682c6d6d9",
+        "id": "game:lizard_melee_spear_turn_right_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "7f2b13e6-8cca-476b-a1de-799857bfe4b9",
+        "id": "game:lizard_melee_spear_turn_left_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "918b89eb-fd8c-4000-89a7-c709ce280671",
+        "id": "game:enemy_skeleton_elite_melee_turn_left_big",
+        "registry": "abilities"
+      },
+      {
+        "guid": "91ca0015-ca0b-4a87-b464-bc31a6c436b8",
+        "id": "game:enemy_scavenger_deepforest_heavy_block",
+        "registry": "abilities"
+      },
+      {
+        "guid": "a207aa78-07eb-4506-a33c-13f7a309d045",
+        "id": "game:enemy_fogger_soldier_hitreaction_stagger",
+        "registry": "abilities"
+      },
+      {
+        "guid": "b68208bd-62f2-41cd-9864-d32f7d62323e",
+        "id": "game:enemy_scavenger_deepforest_heavy_taunt",
+        "registry": "abilities"
+      },
+      {
+        "guid": "c8761349-2904-4d9d-a44c-3961e746df13",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_01_scrapball",
+        "registry": "abilities"
+      },
+      {
+        "guid": "d4e16b24-7023-4fa0-b8dd-e54e40f4e6a2",
+        "id": "game:animal_babycatdeer_turn_right_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "d5ae0790-ee05-4232-b11e-e86458e957b7",
+        "id": "game:enemy_skeleton_elite_melee_turn_right_small",
+        "registry": "abilities"
+      },
+      {
+        "guid": "f4013641-4cad-449e-93ab-352a5526268d",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_02_harpoon_stab",
+        "registry": "abilities"
+      },
+      {
+        "guid": "2d71c4c3-cd3c-4e05-9181-9cc209f86553",
+        "id": "game:arsenal_2d71c4c3",
+        "registry": "arsenals"
+      },
+      {
+        "guid": "7de05b61-c0ee-4c63-ad13-d5e1e429675d",
+        "id": "game:arsenal_7de05b61",
+        "registry": "arsenals"
+      },
+      {
+        "guid": "c1215436-ea84-4e8e-900e-c1b77a0838b0",
+        "id": "game:arsenal_c1215436",
+        "registry": "arsenals"
+      },
+      {
+        "guid": "63d68bec-b68f-42b8-9a42-dafb9b560f71",
+        "id": "game:enemy_skeleton_elite_melee01_dungeon_hound",
+        "registry": "creatures"
+      },
+      {
+        "guid": "783fc511-0fb1-4662-949e-f8a1d00ce5a6",
+        "id": "game:base_animal_wildlife_flying",
+        "registry": "creatures"
+      },
+      {
+        "guid": "4807ba92-9a8f-44e5-b3d1-69867b6fb1ab",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged",
+        "registry": "impacts"
+      },
+      {
+        "guid": "53431928-2ca5-483e-b286-837aa68c9217",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death",
+        "registry": "impacts"
+      },
+      {
+        "guid": "54dd03e1-ba2b-4e93-916e-511f98a73f2f",
+        "id": "game:projectile_enemy_skeleton_necromancer_summon",
+        "registry": "impacts"
+      },
+      {
+        "guid": "760b378e-a5e2-456e-91a6-cda7e192bfb1",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary",
+        "registry": "impacts"
+      },
+      {
+        "guid": "7de1eb30-46db-4166-bb32-6d2ca718488b",
+        "id": "game:projectile_enemy_fogger_heavy_berserker_homing_variant",
+        "registry": "impacts"
+      },
+      {
+        "guid": "9e7e8fdf-06a8-4d53-9ac7-67ad74bd6290",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary",
+        "registry": "impacts"
+      },
+      {
+        "guid": "bdc998e0-35ab-41ef-9cf6-36ce7f8b3321",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary_encouraged",
+        "registry": "impacts"
+      },
+      {
+        "guid": "c7505379-96b6-4594-92a6-7669b51db500",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow",
+        "registry": "impacts"
+      },
+      {
+        "guid": "e37b09fb-bf02-4e74-bb02-b8eeaf6b649d",
+        "id": "game:explosion_enemy_scavenger_ranger_acid_grenade_incendiary",
+        "registry": "impacts"
+      },
+      {
+        "guid": "08f59237-f8c1-49a1-af80-de9375d81799",
+        "id": "game:_ammo_consumable_fireworks_04_projectile",
+        "registry": "items"
+      },
+      {
+        "guid": "2b929588-d795-45cf-ba2c-46181e0b3bd0",
+        "id": "game:material_tx_trophy_scavenger_deep_forest_heavy_head",
+        "registry": "items"
+      },
+      {
+        "guid": "3888ca3c-50e8-4e5a-a31a-52c835d67864",
+        "id": "game:_ammo_consumable_fireworks_03_projectile",
+        "registry": "items"
+      },
+      {
+        "guid": "40eee99b-bfe2-40a6-ac12-29afb2088a1f",
+        "id": "game:_ammo_consumable_fireworks_02_projectile",
+        "registry": "items"
+      },
+      {
+        "guid": "79f59da3-48a0-4484-819d-bcad2a74be92",
+        "id": "game:_ammo_consumable_fireworks_05_projectile",
+        "registry": "items"
+      },
+      {
+        "guid": "db3b772f-3eab-41ee-bbb2-1d91f34b5ccb",
+        "id": "game:prop_logic_trap_lightning",
+        "registry": "items"
+      },
+      {
+        "guid": "f8723380-e68a-410e-a927-c0d4a9c1ce75",
+        "id": "game:_ammo_consumable_fireworks_01_projectile",
+        "registry": "items"
+      },
+      {
+        "guid": "08d96828-e115-44a2-8997-8d34bc1a39f7",
+        "id": "game:perk_leech_ondamage_dealt_percentage_health_wpn_3",
+        "registry": "perks"
+      },
+      {
+        "guid": "2a8f32d5-9c11-4842-b0db-ad66452d5a80",
+        "id": "game:perk_leech_ondamage_dealt_percentage_stamina_wpn_3",
+        "registry": "perks"
+      },
+      {
+        "guid": "73498735-46ef-4b3e-9720-2fe3b2c58f83",
+        "id": "game:perk_leech_ondamage_dealt_percentage_health_ring_2",
+        "registry": "perks"
+      },
+      {
+        "guid": "a365124b-6ca5-44f7-b876-a4d094aebdb6",
+        "id": "game:perk_onkill_restore_durability",
+        "registry": "perks"
+      },
+      {
+        "guid": "a9af422a-3fab-4a07-90de-7d5d5e5bdbe8",
+        "id": "game:perk_leech_ondamage_dealt_percentage_mana_ring_2",
+        "registry": "perks"
+      },
+      {
+        "guid": "badde94d-f75b-4739-a4b4-e31d13fce9d6",
+        "id": "game:perk_leech_ondamage_dealt_percentage_mana_wpn_3",
+        "registry": "perks"
+      },
+      {
+        "guid": "e2e6f2cc-1ac8-41fa-9c15-64b87a7c9db4",
+        "id": "game:perk_leech_ondamage_dealt_percentage_stamina_ring_2",
+        "registry": "perks"
+      },
+      {
+        "guid": "1100e137-4efe-4b58-997b-21cb6fbd5200",
+        "id": "game:craft_weapon_t7_1h_lore_axeepic_hunter_hint04",
+        "registry": "recipes"
+      },
+      {
+        "guid": "1afa61c1-34bc-4eb4-81d3-5e592ea4ba00",
+        "id": "game:craft_weapon_t4_1h_lore_axeepic_hunter_hint04",
+        "registry": "recipes"
+      },
+      {
+        "guid": "23ebf5a8-e3a1-4156-b7fd-1e5ec6b9bfe2",
+        "id": "game:craft_weapon_t6_1h_lore_axeepic_hunter_hint04",
+        "registry": "recipes"
+      },
+      {
+        "guid": "346c774d-29d1-4cd6-a1b1-dd049824bd7d",
+        "id": "game:craft_weapon_t3_1h_lore_axeepic_hunter_hint04",
+        "registry": "recipes"
+      },
+      {
+        "guid": "c01b9655-41e3-4096-8604-cd6c12b544fd",
+        "id": "game:prop_decoration_tx_pillow_cylinder",
+        "registry": "recipes"
+      },
+      {
+        "guid": "c7b527cb-03b4-4fee-aa61-e7e1cb990839",
+        "id": "game:craft_weapon_t5_1h_lore_axeepic_hunter_hint04",
+        "registry": "recipes"
+      },
+      {
+        "guid": "c6af6c99-4652-4d35-8d62-77796ffba233",
+        "id": "game:spawnpoint_trigger_wildbeast_cyclops_fog",
+        "registry": "spawns"
+      },
+      {
+        "guid": "364bdb31-2c06-4048-83b6-7205bd03263b",
+        "id": "game:lootcontainer_enemy_heavy_key_gold_deprecated",
+        "registry": "storage"
+      },
+      {
+        "guid": "023b8911-d151-4d56-887b-40c0f09da660",
+        "id": "game:base_enemy_spawner_crittereggcluster",
+        "registry": "templates"
+      },
+      {
+        "guid": "02c827a1-ab7a-4248-a240-47474684bf0f",
+        "id": "game:prop_desert_lantern_01_a_wall_range",
+        "registry": "templates"
+      },
+      {
+        "guid": "02f9d48d-a4eb-4838-85a7-c7a56e9fe5e2",
+        "id": "game:prop_wetland_bamboo_cage_02_a",
+        "registry": "templates"
+      },
+      {
+        "guid": "0324eec6-708b-4887-8ed2-7f49168b4e96",
+        "id": "game:vfx_player_consumable_fireworks_05_impact",
+        "registry": "templates"
+      },
+      {
+        "guid": "0fd18d3f-a01d-43d3-81f5-886742dbc90c",
+        "id": "game:buildings_set_nation01_shed_4m_fence_07",
+        "registry": "templates"
+      },
+      {
+        "guid": "11b6f1aa-dd8c-4854-a7ae-fde0a10fcd42",
+        "id": "game:prop_banner_enemy_camp_wall01a",
+        "registry": "templates"
+      },
+      {
+        "guid": "199d72c2-3aac-4d12-9727-1e252db8b446",
+        "id": "game:prop_banner_enemy_camp_wall02b",
+        "registry": "templates"
+      },
+      {
+        "guid": "1ccd029e-e37c-4e6a-b2b5-f7a4a99411a7",
+        "id": "game:projectile_player_consumable_fireworks_02",
+        "registry": "templates"
+      },
+      {
+        "guid": "236b0020-36a0-4251-8541-f2e2b387e7de",
+        "id": "game:enemy_weakspots_wildlife_generic_fog_head",
+        "registry": "templates"
+      },
+      {
+        "guid": "252e48b2-3a3b-409c-bf18-0ed65d9fe0f2",
+        "id": "game:prop_flowerpot_01_small_red",
+        "registry": "templates"
+      },
+      {
+        "guid": "27ab22dc-8445-40a6-87a0-a9fa0043fd18",
+        "id": "game:base_craftingstation",
+        "registry": "templates"
+      },
+      {
+        "guid": "2af6b05f-dc45-4082-9e3f-97d59c5c1d47",
+        "id": "game:prop_banner_coat_of_arms_hawk02",
+        "registry": "templates"
+      },
+      {
+        "guid": "2e0c4920-5ce8-4ea3-844f-57cd5b09755a",
+        "id": "game:prop_stairs_large_stone_01_2m_02",
+        "registry": "templates"
+      },
+      {
+        "guid": "2e3a4de2-d1ab-4104-81fc-e0330fc96fb2",
+        "id": "game:prop_banner_coat_of_arms_hawk01",
+        "registry": "templates"
+      },
+      {
+        "guid": "2f8d21f2-282f-4bb6-8b98-19c33e2c1db0",
+        "id": "game:prop_furniture_castle_sideboard_large_broken_01",
+        "registry": "templates"
+      },
+      {
+        "guid": "34bd516d-af2e-4336-9dbf-5a5a28eefed4",
+        "id": "game:nonmodalhint_07_savepoint",
+        "registry": "templates"
+      },
+      {
+        "guid": "364bdb31-2c06-4048-83b6-7205bd03263b",
+        "id": "game:lootcontainer_enemy_heavy_key_gold_deprecated",
+        "registry": "templates"
+      },
+      {
+        "guid": "4140dee9-e6fb-4885-8100-c2ed8435b5a3",
+        "id": "game:base_projectile_enemy_vukah_heavy_caster_summon_rocks",
+        "registry": "templates"
+      },
+      {
+        "guid": "415a035c-94e8-4645-8e0b-e166cbbc6807",
+        "id": "game:spawnpoints_enemy_scattering_scavenger_patrol_above_night_t2-t4",
+        "registry": "templates"
+      },
+      {
+        "guid": "42967409-d707-4c85-814d-fdfe1486256f",
+        "id": "game:prop_desert_lantern_01_a_ground_range",
+        "registry": "templates"
+      },
+      {
+        "guid": "4807ba92-9a8f-44e5-b3d1-69867b6fb1ab",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged",
+        "registry": "templates"
+      },
+      {
+        "guid": "4837f3b2-f439-4302-83cd-7ab287a9d241",
+        "id": "game:vfx_player_consumable_fireworks_04_impact",
+        "registry": "templates"
+      },
+      {
+        "guid": "49ed4f22-dab0-4459-aa79-222e8bb83128",
+        "id": "game:waterdrain_ground_1024_stone_player",
+        "registry": "templates"
+      },
+      {
+        "guid": "49fcd432-dc9a-422b-a2d0-6563557fd1ec",
+        "id": "game:projectile_player_consumable_fireworks_03",
+        "registry": "templates"
+      },
+      {
+        "guid": "4aed4b00-87ae-4808-af67-1ae059553efc",
+        "id": "game:prop_banner_enemy_camp_ground01a",
+        "registry": "templates"
+      },
+      {
+        "guid": "4bc4fcd6-2cc3-45f4-9667-ef16d5af4016",
+        "id": "game:nonmodalhint_14_savepoint",
+        "registry": "templates"
+      },
+      {
+        "guid": "4d1d8cec-4c7e-4c87-9466-e761720c32be",
+        "id": "game:projectile_player_consumable_fireworks_01",
+        "registry": "templates"
+      },
+      {
+        "guid": "4d48e1d9-65b9-4888-9a2b-48de1322a3f8",
+        "id": "game:prop_buildings_lantern_01_a_ceiling_range",
+        "registry": "templates"
+      },
+      {
+        "guid": "53431928-2ca5-483e-b286-837aa68c9217",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death",
+        "registry": "templates"
+      },
+      {
+        "guid": "54dd03e1-ba2b-4e93-916e-511f98a73f2f",
+        "id": "game:projectile_enemy_skeleton_necromancer_summon",
+        "registry": "templates"
+      },
+      {
+        "guid": "5f40e80c-32e3-4d16-9d6f-342a6247b6ac",
+        "id": "game:prop_ancients_illumination_03_a_wall_blue_on",
+        "registry": "templates"
+      },
+      {
+        "guid": "63d68bec-b68f-42b8-9a42-dafb9b560f71",
+        "id": "game:enemy_skeleton_elite_melee01_dungeon_hound",
+        "registry": "templates"
+      },
+      {
+        "guid": "6a584da8-084b-446b-b27c-36521adc6ca2",
+        "id": "game:buildings_set_nation01_shed_4m_fence_06",
+        "registry": "templates"
+      },
+      {
+        "guid": "6c3f950c-9ba8-45c5-a5fd-eef6677e0251",
+        "id": "game:buildings_set_nation01_shed_4m_fence_05",
+        "registry": "templates"
+      },
+      {
+        "guid": "704bbf82-e9e9-4921-af57-3efddd7f30f7",
+        "id": "game:deco_ancientland_small_pomegranate_03_do_not_place",
+        "registry": "templates"
+      },
+      {
+        "guid": "718f228a-5952-4078-b6bb-68a7c9ecdbc6",
+        "id": "game:spawnpoints_enemy_scattering_fogger_depleted_above_night_1-3_enemies",
+        "registry": "templates"
+      },
+      {
+        "guid": "7222a275-bd87-4820-8704-6e0e84cc3ff3",
+        "id": "game:base_prop_destructible_ancients",
+        "registry": "templates"
+      },
+      {
+        "guid": "760b378e-a5e2-456e-91a6-cda7e192bfb1",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary",
+        "registry": "templates"
+      },
+      {
+        "guid": "783fc511-0fb1-4662-949e-f8a1d00ce5a6",
+        "id": "game:base_animal_wildlife_flying",
+        "registry": "templates"
+      },
+      {
+        "guid": "7de1eb30-46db-4166-bb32-6d2ca718488b",
+        "id": "game:projectile_enemy_fogger_heavy_berserker_homing_variant",
+        "registry": "templates"
+      },
+      {
+        "guid": "7ed2370c-75d0-4820-a67b-e845d31f5876",
+        "id": "game:prop_furniture_castle_sideboard_large_broken_02",
+        "registry": "templates"
+      },
+      {
+        "guid": "84d6f4af-40dc-4590-b6ad-07deaee960cf",
+        "id": "game:waterdrain_ground_1024_nature_player",
+        "registry": "templates"
+      },
+      {
+        "guid": "8b5f2de4-4c30-4aaf-ab48-a18c7d5cf8c7",
+        "id": "game:projectile_player_consumable_fireworks_05",
+        "registry": "templates"
+      },
+      {
+        "guid": "8c42c5cd-57be-4a68-a0fa-e3b175894c8d",
+        "id": "game:base_door_large_interact",
+        "registry": "templates"
+      },
+      {
+        "guid": "9a0ade54-4473-4eca-9fd4-e2b01051f2e0",
+        "id": "game:vfx_subentity_projectile_enemy_vorgothorgan_flower_ball_deflected",
+        "registry": "templates"
+      },
+      {
+        "guid": "9a56886e-2217-4865-b097-cb0ab330a0e3",
+        "id": "game:explosion_enemy_boss_vukah_heavy_caster",
+        "registry": "templates"
+      },
+      {
+        "guid": "9e7e8fdf-06a8-4d53-9ac7-67ad74bd6290",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary",
+        "registry": "templates"
+      },
+      {
+        "guid": "aa8b912c-91c9-4388-9304-fec2905f6ec8",
+        "id": "game:animated_plattform_8m_jumppad_test",
+        "registry": "templates"
+      },
+      {
+        "guid": "ad35c7b0-cf2f-4f26-9f40-e6e6b2c8303f",
+        "id": "game:deco_ancientland_small_pomegranate_02_do_not_place",
+        "registry": "templates"
+      },
+      {
+        "guid": "b209c9b4-c02c-44d2-b0ab-bf0a3e0d2b43",
+        "id": "game:prop_ancients_cultivation_rack_large_on",
+        "registry": "templates"
+      },
+      {
+        "guid": "b4da6c07-23a6-4edc-a27e-e2de7afec1c3",
+        "id": "game:vfx_player_consumable_fireworks_02_impact",
+        "registry": "templates"
+      },
+      {
+        "guid": "b5d93ce5-efe3-488d-9ab8-0c21f32c5437",
+        "id": "game:projectile_player_consumable_fireworks_04",
+        "registry": "templates"
+      },
+      {
+        "guid": "bdc998e0-35ab-41ef-9cf6-36ce7f8b3321",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary_encouraged",
+        "registry": "templates"
+      },
+      {
+        "guid": "c6af6c99-4652-4d35-8d62-77796ffba233",
+        "id": "game:spawnpoint_trigger_wildbeast_cyclops_fog",
+        "registry": "templates"
+      },
+      {
+        "guid": "c6d8b8cc-5913-4e1e-a2fa-5b4c0a7ba724",
+        "id": "game:vfx_player_consumable_fireworks_03_impact",
+        "registry": "templates"
+      },
+      {
+        "guid": "c7505379-96b6-4594-92a6-7669b51db500",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow",
+        "registry": "templates"
+      },
+      {
+        "guid": "d74ff995-ac9d-4a7e-8ff3-d436c39088ad",
+        "id": "game:collider_prototype_movingplatform_8m_jumppad_test",
+        "registry": "templates"
+      },
+      {
+        "guid": "dc4c50a2-93b4-41cd-9fe2-4a374d20be6c",
+        "id": "game:vfx_player_consumable_fireworks_01_impact",
+        "registry": "templates"
+      },
+      {
+        "guid": "e095c0bc-2abc-4a18-907f-1bfb5e6e78a0",
+        "id": "game:spawnpoints_enemy_scattering_fogger_above_night",
+        "registry": "templates"
+      },
+      {
+        "guid": "e37b09fb-bf02-4e74-bb02-b8eeaf6b649d",
+        "id": "game:explosion_enemy_scavenger_ranger_acid_grenade_incendiary",
+        "registry": "templates"
+      },
+      {
+        "guid": "f190be80-4093-4ee1-ab67-70cf37438ad6",
+        "id": "game:buildings_set_nation01_shed_4m_fence_08",
+        "registry": "templates"
+      },
+      {
+        "guid": "f33adb10-9d78-4898-9ca1-dc10bf91d3ed",
+        "id": "game:trap_wall_lightning_playerlogic",
+        "registry": "templates"
+      }
+    ],
+    "suffixes": [
+      {
+        "guid": "091533a9-51b7-434f-bcad-1331625fa998",
+        "id": "game:npc_barber_turn_right_big~091533a9",
+        "registry": "abilities"
+      },
+      {
+        "guid": "2a8a6d49-e3f8-4967-a8f5-7babf7de8e42",
+        "id": "game:lizard_melee_spear_turn_right_big~2a8a6d49",
+        "registry": "abilities"
+      },
+      {
+        "guid": "2ef5cc3d-79c3-47da-97b0-61907c78f6e2",
+        "id": "game:lizard_melee_spear_turn_left_small~2ef5cc3d",
+        "registry": "abilities"
+      },
+      {
+        "guid": "38560f8d-32f8-4c35-9d95-1efe89c78cb6",
+        "id": "game:enemy_fogger_soldier_hitreaction_stun_long~38560f8d",
+        "registry": "abilities"
+      },
+      {
+        "guid": "3e3ca153-0808-42ca-9c24-940542c280df",
+        "id": "game:enemy_fogger_soldier_spawn~3e3ca153",
+        "registry": "abilities"
+      },
+      {
+        "guid": "473e11a7-a7b3-404a-bf89-26c76bd943f9",
+        "id": "game:animal_babycatdeer_turn_left_small~473e11a7",
+        "registry": "abilities"
+      },
+      {
+        "guid": "4e4850ac-25a8-41ae-bbf6-0d3694c2e413",
+        "id": "game:animal_babycatdeer_turn_right_big~4e4850ac",
+        "registry": "abilities"
+      },
+      {
+        "guid": "55f61d5e-549e-4879-ad22-b37f0e61cf87",
+        "id": "game:animal_baby_catdeer_grazing~55f61d5e",
+        "registry": "abilities"
+      },
+      {
+        "guid": "59fb759b-d019-47f4-9b58-26ae67199981",
+        "id": "game:enemy_scavenger_deepforest_heavy_attack_03_earthcracker~59fb759b",
+        "registry": "abilities"
+      },
+      {
+        "guid": "5d241fdf-e2aa-429f-b182-dea652cf3faa",
+        "id": "game:animal_baby_catdeer_sadidle~5d241fdf",
+        "registry": "abilities"
+      },
+      {
+        "guid": "714b5e25-aba1-4302-847f-76d507a28083",
+        "id": "game:animal_baby_catdeer_shortrest~714b5e25",
+        "registry": "abilities"
+      },
+      {
+        "guid": "74fb168a-24eb-4944-afc2-419a99772da6",
+        "id": "game:enemy_fogger_soldier_spawn_calcified~74fb168a",
+        "registry": "abilities"
+      },
+      {
+        "guid": "76934b2b-edfb-4d5b-a807-7e5ed6f7e653",
+        "id": "game:enemy_skeleton_elite_melee_turn_left_small~76934b2b",
+        "registry": "abilities"
+      },
+      {
+        "guid": "8e777dfc-30ff-402d-97d9-6356808c8ff5",
+        "id": "game:npc_barber_turn_left_big~8e777dfc",
+        "registry": "abilities"
+      },
+      {
+        "guid": "916f9cf8-988d-4570-9eeb-b390d5caab80",
+        "id": "game:npc_barber_turn_right_small~916f9cf8",
+        "registry": "abilities"
+      },
+      {
+        "guid": "aabb2ad7-03d5-48dd-b23c-61f2080a0f3d",
+        "id": "game:animal_baby_catdeer_sleep~aabb2ad7",
+        "registry": "abilities"
+      },
+      {
+        "guid": "ad2aba10-0b9e-443f-b65a-dd26aa713b1a",
+        "id": "game:animal_baby_catdeer_being_petted_01~ad2aba10",
+        "registry": "abilities"
+      },
+      {
+        "guid": "b4fd7f23-d61c-4b42-8af4-3f1c1faa45dc",
+        "id": "game:animal_babycatdeer_turn_left_big~b4fd7f23",
+        "registry": "abilities"
+      },
+      {
+        "guid": "b8fce0e4-494f-4fcf-96e4-76251132d505",
+        "id": "game:enemy_fogger_soldier_spawn_calcified_short~b8fce0e4",
+        "registry": "abilities"
+      },
+      {
+        "guid": "bca5b180-fc97-4b30-8411-32cf8249728b",
+        "id": "game:enemy_fogger_soldier_hitreaction_stagger~bca5b180",
+        "registry": "abilities"
+      },
+      {
+        "guid": "c97787d1-c284-4145-a198-7bb1afaf2302",
+        "id": "game:enemy_skeleton_elite_melee_turn_right_big~c97787d1",
+        "registry": "abilities"
+      },
+      {
+        "guid": "ce2c4e96-4312-4e0d-a535-04e48817ca6b",
+        "id": "game:enemy_scavenger_deepforest_heavy_block~ce2c4e96",
+        "registry": "abilities"
+      },
+      {
+        "guid": "cf32a977-1f80-4c83-befe-9b557d4d7da6",
+        "id": "game:enemy_scavenger_deepforest_heavy_death~cf32a977",
+        "registry": "abilities"
+      },
+      {
+        "guid": "d8b0665d-ac29-4c08-b126-7a208f333d2d",
+        "id": "game:enemy_scavenger_deepforest_heavy_taunt~d8b0665d",
+        "registry": "abilities"
+      },
+      {
+        "guid": "d8dbb60d-8e88-44d4-a9cb-97dc89ca2ff5",
+        "id": "game:animal_babycatdeer_turn_right_small~d8dbb60d",
+        "registry": "abilities"
+      },
+      {
+        "guid": "de815602-d823-4b21-a094-1a0dce69a351",
+        "id": "game:animal_baby_catdeer_inspect~de815602",
+        "registry": "abilities"
+      },
+      {
+        "guid": "e27e4ac9-2eaa-4e80-bae6-14fe856f8cae",
+        "id": "game:npc_barber_turn_left_small~e27e4ac9",
+        "registry": "abilities"
+      },
+      {
+        "guid": "e7e6f6dd-7196-43ee-8670-e8b061e4c0b4",
+        "id": "game:enemy_fogger_soldier_death~e7e6f6dd",
+        "registry": "abilities"
+      },
+      {
+        "guid": "f07dfbbf-b54b-4371-9a8c-0748cb77352b",
+        "id": "game:enemy_skeleton_elite_melee_turn_left_big~f07dfbbf",
+        "registry": "abilities"
+      },
+      {
+        "guid": "f24e25fc-83c4-46cf-8639-0372e3c44f6e",
+        "id": "game:lizard_melee_spear_turn_right_small~f24e25fc",
+        "registry": "abilities"
+      },
+      {
+        "guid": "f51adfa7-ccc1-4e98-a85e-1dbda6477ba9",
+        "id": "game:enemy_skeleton_elite_melee_turn_right_small~f51adfa7",
+        "registry": "abilities"
+      },
+      {
+        "guid": "f73bb0b5-c758-47a6-82dd-a3148fa8e7d6",
+        "id": "game:enemy_fogger_soldier_shout~f73bb0b5",
+        "registry": "abilities"
+      },
+      {
+        "guid": "fc51fdd8-0c8e-4390-a71d-cc2e1f576828",
+        "id": "game:lizard_melee_spear_turn_left_big~fc51fdd8",
+        "registry": "abilities"
+      },
+      {
+        "guid": "b05ee799-fe97-4206-abd8-3cd0a3d509b1",
+        "id": "game:enemy_skeleton_elite_melee01_dungeon_hound~b05ee799",
+        "registry": "creatures"
+      },
+      {
+        "guid": "f637117a-ad92-47fe-b803-7f84da5f085a",
+        "id": "game:base_animal_wildlife_flying~f637117a",
+        "registry": "creatures"
+      },
+      {
+        "guid": "32827863-1657-4539-80f3-dc9c5b40057e",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary~32827863",
+        "registry": "impacts"
+      },
+      {
+        "guid": "833a1c73-d197-4eae-9986-7d8af47947aa",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow~833a1c73",
+        "registry": "impacts"
+      },
+      {
+        "guid": "88615f56-587b-4eb8-95d0-aa2e07865623",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~88615f56",
+        "registry": "impacts"
+      },
+      {
+        "guid": "98933d96-bde3-4a98-9f35-d5b8f933bb58",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death~98933d96",
+        "registry": "impacts"
+      },
+      {
+        "guid": "9a461ca5-d73f-4ca2-808b-41a8fb3240fb",
+        "id": "game:projectile_enemy_skeleton_necromancer_summon~9a461ca5",
+        "registry": "impacts"
+      },
+      {
+        "guid": "be0cdb2c-15cb-4fc2-b663-6f80a75f3bf0",
+        "id": "game:explosion_enemy_scavenger_ranger_acid_grenade_incendiary~be0cdb2c",
+        "registry": "impacts"
+      },
+      {
+        "guid": "c4687ecb-6536-41f7-b195-8172cbcf7ad3",
+        "id": "game:projectile_enemy_fogger_heavy_berserker_homing_variant~c4687ecb",
+        "registry": "impacts"
+      },
+      {
+        "guid": "c9308b0f-1830-4ec4-9f4e-e1bcbcd634e8",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged~c9308b0f",
+        "registry": "impacts"
+      },
+      {
+        "guid": "cccbea66-f171-4df9-a3a8-ee12ca322e79",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary_encouraged~cccbea66",
+        "registry": "impacts"
+      },
+      {
+        "guid": "d66ffc3c-b2d3-428a-88ad-3e1a09f343be",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow~d66ffc3c",
+        "registry": "impacts"
+      },
+      {
+        "guid": "dd17a648-30d0-4868-8596-0718907abc1a",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged~dd17a648",
+        "registry": "impacts"
+      },
+      {
+        "guid": "e1d92262-abdd-45a9-9c43-d6ff2f024f61",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~e1d92262",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f7ae8928-2024-4204-ad11-2bb04d188429",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~f7ae8928",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f7e3f47c-d44d-449f-86fe-6d9856e0669a",
+        "id": "game:base_enemy_spawner_crittereggcluster~f7e3f47c",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f8f806ef-e290-488b-93e5-1dc260b26d47",
+        "id": "game:spawnpoint_trigger_wildbeast_cyclops_fog~f8f806ef",
+        "registry": "spawns"
+      },
+      {
+        "guid": "4bd27bda-8ab8-4065-8c57-0304c20ddc4f",
+        "id": "game:lootcontainer_enemy_heavy_key_gold_deprecated~4bd27bda",
+        "registry": "storage"
+      },
+      {
+        "guid": "1d18b507-c5ba-4d37-8c46-c58ddde298a1",
+        "id": "game:prop_wetland_bamboo_cage_02_a~1d18b507",
+        "registry": "templates"
+      },
+      {
+        "guid": "263122b4-6b01-4502-9b6d-519e6e8499e5",
+        "id": "game:prop_banner_enemy_camp_wall02b~263122b4",
+        "registry": "templates"
+      },
+      {
+        "guid": "289568d0-14c9-4ba3-bcbe-91ab3c1881a1",
+        "id": "game:enemy_weakspots_wildlife_generic_fog_head~289568d0",
+        "registry": "templates"
+      },
+      {
+        "guid": "32827863-1657-4539-80f3-dc9c5b40057e",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary~32827863",
+        "registry": "templates"
+      },
+      {
+        "guid": "40b0e14e-ee03-494c-b940-f16039a0f2ec",
+        "id": "game:nonmodalhint_07_savepoint~40b0e14e",
+        "registry": "templates"
+      },
+      {
+        "guid": "4aff5b10-2781-4838-920a-9d96a74fb64d",
+        "id": "game:prop_stairs_large_stone_01_2m_02~4aff5b10",
+        "registry": "templates"
+      },
+      {
+        "guid": "4b60f14a-539b-48d3-93b9-25f5612724b6",
+        "id": "game:prop_banner_coat_of_arms_hawk01~4b60f14a",
+        "registry": "templates"
+      },
+      {
+        "guid": "4bd27bda-8ab8-4065-8c57-0304c20ddc4f",
+        "id": "game:lootcontainer_enemy_heavy_key_gold_deprecated~4bd27bda",
+        "registry": "templates"
+      },
+      {
+        "guid": "4c30c37a-c643-40d3-b1b0-fe2603b54d86",
+        "id": "game:collider_prototype_movingplatform_8m_jumppad_test~4c30c37a",
+        "registry": "templates"
+      },
+      {
+        "guid": "655f6716-6fd2-4cdf-8001-776c295f9554",
+        "id": "game:animated_plattform_8m_jumppad_test~655f6716",
+        "registry": "templates"
+      },
+      {
+        "guid": "65792369-e6aa-43a8-91f0-1a27fccd2f00",
+        "id": "game:prop_furniture_castle_sideboard_large_broken_01~65792369",
+        "registry": "templates"
+      },
+      {
+        "guid": "677eea30-f8db-41e4-900a-e131bc8353ba",
+        "id": "game:prop_buildings_lantern_01_a_ceiling_range~677eea30",
+        "registry": "templates"
+      },
+      {
+        "guid": "702d4c54-ba26-455a-8e5b-aff2275f142d",
+        "id": "game:buildings_set_nation01_shed_4m_fence_07~702d4c54",
+        "registry": "templates"
+      },
+      {
+        "guid": "833a1c73-d197-4eae-9986-7d8af47947aa",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow~833a1c73",
+        "registry": "templates"
+      },
+      {
+        "guid": "86100fd6-7f00-4dc1-9bba-9be92b930798",
+        "id": "game:deco_ancientland_small_pomegranate_03_do_not_place~86100fd6",
+        "registry": "templates"
+      },
+      {
+        "guid": "88615f56-587b-4eb8-95d0-aa2e07865623",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~88615f56",
+        "registry": "templates"
+      },
+      {
+        "guid": "95db86a4-c7e1-42fa-9d9d-9450873329bf",
+        "id": "game:prop_desert_lantern_01_a_wall_range~95db86a4",
+        "registry": "templates"
+      },
+      {
+        "guid": "98933d96-bde3-4a98-9f35-d5b8f933bb58",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death~98933d96",
+        "registry": "templates"
+      },
+      {
+        "guid": "9a461ca5-d73f-4ca2-808b-41a8fb3240fb",
+        "id": "game:projectile_enemy_skeleton_necromancer_summon~9a461ca5",
+        "registry": "templates"
+      },
+      {
+        "guid": "a0258155-4f48-4332-a744-cf493292da49",
+        "id": "game:base_door_large_interact~a0258155",
+        "registry": "templates"
+      },
+      {
+        "guid": "a1ff5f72-2ae1-4011-ba6c-7e83338f9b88",
+        "id": "game:base_prop_destructible_ancients~a1ff5f72",
+        "registry": "templates"
+      },
+      {
+        "guid": "a7bfdeec-7293-421f-ba26-85299f9053a9",
+        "id": "game:prop_banner_enemy_camp_wall01a~a7bfdeec",
+        "registry": "templates"
+      },
+      {
+        "guid": "a7cdcdcc-1050-4ef0-aee8-327f18d49104",
+        "id": "game:buildings_set_nation01_shed_4m_fence_06~a7cdcdcc",
+        "registry": "templates"
+      },
+      {
+        "guid": "a818060b-69c5-4c43-95b9-fff5d236f287",
+        "id": "game:prop_furniture_castle_sideboard_large_broken_02~a818060b",
+        "registry": "templates"
+      },
+      {
+        "guid": "ac388a92-039b-4fda-942a-3de432086402",
+        "id": "game:prop_banner_coat_of_arms_hawk02~ac388a92",
+        "registry": "templates"
+      },
+      {
+        "guid": "b05ee799-fe97-4206-abd8-3cd0a3d509b1",
+        "id": "game:enemy_skeleton_elite_melee01_dungeon_hound~b05ee799",
+        "registry": "templates"
+      },
+      {
+        "guid": "b17408d0-ac4e-464a-b949-e0bb04ac7cb9",
+        "id": "game:prop_flowerpot_01_small_red~b17408d0",
+        "registry": "templates"
+      },
+      {
+        "guid": "b352c131-376b-466a-87bb-59974dbc68dc",
+        "id": "game:waterdrain_ground_1024_stone_player~b352c131",
+        "registry": "templates"
+      },
+      {
+        "guid": "be0cdb2c-15cb-4fc2-b663-6f80a75f3bf0",
+        "id": "game:explosion_enemy_scavenger_ranger_acid_grenade_incendiary~be0cdb2c",
+        "registry": "templates"
+      },
+      {
+        "guid": "c0fa309a-4d5a-427f-9258-53adef3620fc",
+        "id": "game:prop_ancients_illumination_03_a_wall_blue_on~c0fa309a",
+        "registry": "templates"
+      },
+      {
+        "guid": "c4687ecb-6536-41f7-b195-8172cbcf7ad3",
+        "id": "game:projectile_enemy_fogger_heavy_berserker_homing_variant~c4687ecb",
+        "registry": "templates"
+      },
+      {
+        "guid": "c9308b0f-1830-4ec4-9f4e-e1bcbcd634e8",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged~c9308b0f",
+        "registry": "templates"
+      },
+      {
+        "guid": "cc036491-6419-479a-a071-f3833b7ec808",
+        "id": "game:waterdrain_ground_1024_nature_player~cc036491",
+        "registry": "templates"
+      },
+      {
+        "guid": "cccbea66-f171-4df9-a3a8-ee12ca322e79",
+        "id": "game:explosion_enemy_scavenger_ranger_grenade_incendiary_encouraged~cccbea66",
+        "registry": "templates"
+      },
+      {
+        "guid": "d66ffc3c-b2d3-428a-88ad-3e1a09f343be",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow~d66ffc3c",
+        "registry": "templates"
+      },
+      {
+        "guid": "d6eb9891-8d98-4fc0-a25e-bd7e17f9c0c6",
+        "id": "game:prop_banner_enemy_camp_ground01a~d6eb9891",
+        "registry": "templates"
+      },
+      {
+        "guid": "d9d8b29d-d3a3-4770-95ca-cf1b68d3786b",
+        "id": "game:deco_ancientland_small_pomegranate_02_do_not_place~d9d8b29d",
+        "registry": "templates"
+      },
+      {
+        "guid": "dd17a648-30d0-4868-8596-0718907abc1a",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged~dd17a648",
+        "registry": "templates"
+      },
+      {
+        "guid": "dd3b6725-29f8-4fb8-8c2d-a911e9fde711",
+        "id": "game:base_craftingstation~dd3b6725",
+        "registry": "templates"
+      },
+      {
+        "guid": "e03539bb-816f-49be-a531-3d4abd1fde07",
+        "id": "game:prop_ancients_cultivation_rack_large_on~e03539bb",
+        "registry": "templates"
+      },
+      {
+        "guid": "e1d92262-abdd-45a9-9c43-d6ff2f024f61",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~e1d92262",
+        "registry": "templates"
+      },
+      {
+        "guid": "f058aa26-9eb8-4d6f-9681-510ef77c6146",
+        "id": "game:nonmodalhint_14_savepoint~f058aa26",
+        "registry": "templates"
+      },
+      {
+        "guid": "f3ab1f11-9c36-4d6e-9351-d261720349e4",
+        "id": "game:buildings_set_nation01_shed_4m_fence_08~f3ab1f11",
+        "registry": "templates"
+      },
+      {
+        "guid": "f637117a-ad92-47fe-b803-7f84da5f085a",
+        "id": "game:base_animal_wildlife_flying~f637117a",
+        "registry": "templates"
+      },
+      {
+        "guid": "f7ae8928-2024-4204-ad11-2bb04d188429",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~f7ae8928",
+        "registry": "templates"
+      },
+      {
+        "guid": "f7e3f47c-d44d-449f-86fe-6d9856e0669a",
+        "id": "game:base_enemy_spawner_crittereggcluster~f7e3f47c",
+        "registry": "templates"
+      },
+      {
+        "guid": "f8f806ef-e290-488b-93e5-1dc260b26d47",
+        "id": "game:spawnpoint_trigger_wildbeast_cyclops_fog~f8f806ef",
+        "registry": "templates"
+      },
+      {
+        "guid": "fa9fb660-9931-42df-86fa-9ee0a1178aed",
+        "id": "game:prop_desert_lantern_01_a_ground_range~fa9fb660",
+        "registry": "templates"
+      },
+      {
+        "guid": "ff1d4e51-48b7-4dbc-bb03-53149a5cdc89",
+        "id": "game:buildings_set_nation01_shed_4m_fence_05~ff1d4e51",
+        "registry": "templates"
+      }
+    ]
+  },
+  "exeSha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+  "gameBuild": "1326332",
+  "kinds": {
+    "abilities.buffs[].duration": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (67 entries on this build)"
+    },
+    "abilities.costs[].fuel": {
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "abilities.costs[].fuelCharges": {
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "abilities.costs[].mana": {
+      "float": "none on this build",
+      "sint32": "proven (1 entries on this build)"
+    },
+    "abilities.costs[].specialAbility": {
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "abilities.costs[].stamina": {
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "buffs.configs": {
+      "bool": "none on this build",
+      "enum": "proven (6 keys on this build)",
+      "float": "proven (169 keys on this build)",
+      "other": "read only (13 keys on this build; the raw map never writes them)",
+      "reference": "read only (67 keys on this build; the raw map never writes them)",
+      "sint32": "proven (184 keys on this build)",
+      "time": "proven (43 keys on this build)",
+      "uint32": "proven (11 keys on this build)"
+    },
+    "buffs.magnitude": {
+      "float": "proven (37 entries on this build)",
+      "sint32": "proven (19 entries on this build)"
+    },
+    "buffs.tick.interval": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (16 entries on this build)"
+    },
+    "impacts.pushBack": {
+      "enum": "proven (287 entries on this build)",
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "items.bonus.attribute": {
+      "float": "proven (17 entries on this build)",
+      "sint32": "proven (3 entries on this build)"
+    },
+    "items.bonus.fellDamage": {
+      "float": "proven (1 entries on this build)",
+      "notInWorld": "1 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.health": {
+      "float": "none on this build",
+      "notInWorld": "5 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (171 entries on this build)"
+    },
+    "items.bonus.healthRegen": {
+      "float": "none on this build",
+      "sint32": "proven (102 entries on this build)"
+    },
+    "items.bonus.magicDamage": {
+      "float": "proven (19 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.mana": {
+      "float": "none on this build",
+      "notInWorld": "6 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (101 entries on this build)"
+    },
+    "items.bonus.manaRegen": {
+      "float": "none on this build",
+      "notInWorld": "6 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (169 entries on this build)"
+    },
+    "items.bonus.meleeDamage": {
+      "float": "proven (29 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.movement": {
+      "float": "proven (2 entries on this build)",
+      "notInWorld": "2 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.rangedDamage": {
+      "float": "proven (34 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.shroudTime": {
+      "float": "none on this build",
+      "sint32": "proven (24 entries on this build)"
+    },
+    "items.bonus.stamina": {
+      "float": "none on this build",
+      "notInWorld": "10 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (144 entries on this build)"
+    },
+    "items.bonus.staminaRegen": {
+      "float": "proven (1 entries on this build)",
+      "sint32": "proven (140 entries on this build)"
+    },
+    "items.buff.duration": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (146 entries on this build)"
+    },
+    "items.chargeTime": {
+      "float": "proven (289 entries on this build)",
+      "notInWorld": "4 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.configs": {
+      "bool": "proven (171 keys on this build)",
+      "enum": "proven (9 keys on this build)",
+      "float": "proven (2254 keys on this build)",
+      "notInWorld": "51 entries not in the lab's world (no edit reaches them on this build)",
+      "other": "read only (3727 keys on this build; the raw map never writes them)",
+      "reference": "read only (1223 keys on this build; the raw map never writes them)",
+      "scaled": "read only (64 keys on this build; the raw map never writes them)",
+      "sint32": "proven (1895 keys on this build)",
+      "time": "proven (202 keys on this build)",
+      "uint32": "proven (1217 keys on this build)"
+    },
+    "items.debuff": {
+      "buff": "proven (8 entries on this build)",
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "items.debuffDuration": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (4 entries on this build)"
+    },
+    "items.drawTime": {
+      "float": "proven (289 entries on this build)",
+      "notInWorld": "4 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.fireTime": {
+      "float": "proven (263 entries on this build)",
+      "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.gem.damage": {
+      "float": "none on this build",
+      "scaledSint32": "proven (16 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.gem.debuffDamageMod": {
+      "float": "proven (2 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.gem.debuffDuration": {
+      "float": "none on this build",
+      "scaledTime": "proven (6 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.manaCost": {
+      "float": "none on this build",
+      "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (144 entries on this build)"
+    },
+    "items.overcharge": {
+      "float": "proven (59 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.parryPower": {
+      "float": "proven (254 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.restore.health": {
+      "float": "proven (2 entries on this build)",
+      "notInWorld": "2 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (10 entries on this build)"
+    },
+    "items.restore.healthShare": {
+      "float": "proven (4 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.restore.mana": {
+      "float": "none on this build",
+      "sint32": "proven (10 entries on this build)"
+    },
+    "items.restore.manaGain": {
+      "float": "proven (5 entries on this build)",
+      "sint32": "proven (8 entries on this build)"
+    },
+    "items.staminaCost": {
+      "float": "none on this build",
+      "scaledSint32": "proven (2 entries on this build)",
+      "sint32": "proven (46 entries on this build)"
+    },
+    "perks.value": {
+      "float": "proven (132 entries on this build)",
+      "sint32": "proven (225 entries on this build)"
+    },
+    "skills.amount": {
+      "float": "proven (10 entries on this build)",
+      "scaledFloat": "proven (60 entries on this build)",
+      "scaledSint32": "proven (4 entries on this build)",
+      "scaledUint32": "proven (1 entries on this build)",
+      "sint32": "proven (76 entries on this build)"
+    },
+    "skills.amountPerLevel": {
+      "float": "proven (65 entries on this build)",
+      "sint32": "none on this build"
+    }
+  },
+  "layouts": {
+    "keen::BalancingTable": "0xe9f12710",
+    "keen::BuffType": "0xa01b8063",
+    "keen::BuffTypeCollectionResource": "0x2b7d7127",
+    "keen::BuildingTerraformingConfig": "0x3b6222cc",
+    "keen::DefaultLootLabelCollectionResource": "0x8172ce2d",
+    "keen::DefaultLootSettingsResource": "0xaea7808e",
+    "keen::GameKnowledgeQueryResourceDb": "0xb2fce251",
+    "keen::GameKnowledgeResource": "0x736b333d",
+    "keen::GameSettingsPresetsResource": "0x37fe353b",
+    "keen::ItemInfo": "0x1ad982c9",
+    "keen::LootContainerResource": "0xaab836e6",
+    "keen::LootSettingsResource": "0x4d3fb8dc",
+    "keen::LootableItemInfo": "0x9b7a0aec",
+    "keen::LootableItemsResource": "0xb06a8c8c",
+    "keen::Perk": "0x924e57ea",
+    "keen::RecipeInfo": "0xdafbedd2",
+    "keen::RecipeRegistryResource": "0xff3f624c",
+    "keen::SceneRandomLootResource": "0x86cf6cd2",
+    "keen::SceneResource": "0x89f3cd52",
+    "keen::SkillPointUnlock": "0xf71622d9",
+    "keen::SkillTreeNode": "0xa0591f7c",
+    "keen::SkillTreeResource": "0x7f57a027",
+    "keen::TerraformingEfficiencyRegistryResource": "0xd2c66b2d",
+    "keen::TerrainTerraformingConfig": "0x1595ad5b",
+    "keen::WorkshopRegistryResource": "0xc76fb407",
+    "keen::WorkshopResource": "0x3c3b5834",
+    "keen::actor::ActorSequenceResource": "0xe2ccb544",
+    "keen::ecs::DefaultInventoryResource": "0xb68d740d",
+    "keen::ecs::GameSettingsPresetConfig": "0x96eb5a88",
+    "keen::ecs::TemplateResource": "0xb0d72827",
+    "keen::enemy::EnemyArsenalRegistryResource": "0xca8007d5",
+    "keen::enemy::EnemyArsenalResource": "0x3075ffa9"
+  },
+  "meaning": {
+    "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means",
+    "items.configs": "unproven: what a config does is the program that reads it (the equipment program, a weapon's or an ability's), and one config id means different things in different programs; Kiln proves an edit's read, write, add and revert on this game build, never what a key means"
+  },
+  "proof": "kilnctl regproof (2026-12-15 15:19:53Z): reflection 20 same, 479 carried, 0 new, 1 changed; formulas 10/10; round trip 479/500 fields; values 0 changed, 0 added, 0 removed (base live/shroudforge-hosted -> live/shroudforge-hosted); ids 31432 kept, 0 added, 0 removed, 0 GUID changes; rows ok 477/500 (22 unproven); Carried from regmap/server/41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3.json: abilities.buffs, abilities.buffs[].duration, abilities.buffs[].time, abilities.costs, abilities.costs[].ignore, abilities.costs[].mana, abilities.costs[].time, abilities.effects, abilities.effects[].time, abilities.hits, abilities.hits[].duration, abilities.hits[].time, abilities.impulses, abilities.impulses[].duration, abilities.impulses[].oriented.x, abilities.impulses[].oriented.y, abilities.impulses[].oriented.z, abilities.impulses[].time, abilities.impulses[].upright.x, abilities.impulses[].upright.y, abilities.impulses[].upright.z, abilities.length, abilities.noises, abilities.noises[].time, abilities.releases, abilities.releases[].chance, abilities.releases[].consume, abilities.releases[].count.max, abilities.releases[].count.min, abilities.releases[].forbiddenSkill, abilities.releases[].skill, abilities.releases[].time, abilities.shakes, abilities.shakes[].time, abilities.sounds, abilities.sounds[].time, abilities.timing.buff, abilities.timing.cost, abilities.timing.effect, abilities.timing.hit, abilities.timing.noise, abilities.timing.release, abilities.timing.shake, abilities.timing.sound, arsenals.attacks, arsenals.attacks[].chance, arsenals.attacks[].maxHeight, arsenals.attacks[].maxRange, arsenals.attacks[].minRange, arsenals.attacks[].threat, balance.altarsPerFlameLevel, balance.buildzoneSizesPerAltarLevel, balance.buildzoneSizesPerAltarLevel[].x, balance.buildzoneSizesPerAltarLevel[].y, balance.buildzoneSizesPerAltarLevel[].z, balance.durability.growth, balance.durability.start, balance.fishing.easy.advancedMinigame, balance.fishing.easy.fewerRounds, balance.fishing.easy.quickTimeEvents, balance.fishing.easy.rodEndurance, balance.fishing.easy.rodStrength, balance.fishing.hard.advancedMinigame, balance.fishing.hard.fewerRounds, balance.fishing.hard.quickTimeEvents, balance.fishing.hard.rodEndurance, balance.fishing.hard.rodStrength, balance.fishing.normal.advancedMinigame, balance.fishing.normal.fewerRounds, balance.fishing.normal.quickTimeEvents, balance.fishing.normal.rodEndurance, balance.fishing.normal.rodStrength, balance.fishing.veryEasy.advancedMinigame, balance.fishing.veryEasy.fewerRounds, balance.fishing.veryEasy.quickTimeEvents, balance.fishing.veryEasy.rodEndurance, balance.fishing.veryEasy.rodStrength, balance.fishing.veryHard.advancedMinigame, balance.fishing.veryHard.fewerRounds, balance.fishing.veryHard.quickTimeEvents, balance.fishing.veryHard.rodEndurance, balance.fishing.veryHard.rodStrength, balance.flameLevelMax, balance.fogResistance.base, balance.fogResistance.perFlameLevel, balance.gear.armorGradient, balance.gear.armorOffset, balance.gear.creep, balance.gear.seed, balance.gemSalvage, balance.levelCap, balance.rarityDurability.common, balance.rarityDurability.epic, balance.rarityDurability.legendary, balance.rarityDurability.rare, balance.rarityDurability.uncommon, balance.salvage.end, balance.salvage.start, balance.skillPoints.elixirWell, balance.skillPoints.shroudRoot, balance.skillPointsPerLevel, balance.socketChance.common, balance.socketChance.epic, balance.socketChance.legendary, balance.socketChance.rare, balance.socketChance.uncommon, balance.unlockCost.advanced, balance.unlockCost.advancedFrom, balance.unlockCost.armor, balance.unlockCost.creep, balance.unlockCost.item, balance.unlockCost.rings, balance.unlockCost.seed, balance.unlockCost.weapons, balance.waterSourcesPerFlameLevel, balance.xpCurve.end, balance.xpCurve.fromKnowledge, balance.xpCurve.levelMax, balance.xpCurve.seed, balance.xpCurve.start, balance.xpPerLevel, buffs.configs, buffs.duration, buffs.kind, buffs.magnitude, buffs.saved, buffs.stacking, buffs.tick.interval, creatures.arsenal, creatures.damage.multiplier, creatures.damage.perPlayer, creatures.faction, creatures.favoriteBait, creatures.health.levelFactor, creatures.health.perPlayer, creatures.kind, creatures.level, creatures.levelMax, creatures.loot.disabled, creatures.loot.slots.max, creatures.loot.slots.min, creatures.loot.slotsCap, creatures.resist.blunt, creatures.resist.cut, creatures.resist.explosion, creatures.resist.fire, creatures.resist.ice, creatures.resist.lightning, creatures.resist.metal, creatures.resist.physical, creatures.resist.pierce, creatures.resist.poison, creatures.resist.shroud, creatures.resist.skillShot, creatures.resist.stone, creatures.resist.wood, creatures.scale, creatures.sight.coneAngle, creatures.sight.engageRange, creatures.sight.engageRangeMoving, creatures.sight.knownTargetFactor, creatures.sight.nightFactor, creatures.sight.range, creatures.sight.waterFactor, creatures.speed.combat, creatures.speed.flee, creatures.speed.patrol, creatures.speed.run, creatures.speed.sneak, creatures.speed.sprint, creatures.speed.walk, creatures.tameable, creatures.tamingSteps, creatures.xp, difficulty.bossDamageFactor.max, difficulty.bossDamageFactor.min, difficulty.bossHealthFactor.max, difficulty.bossHealthFactor.min, difficulty.dayTimeDuration.max, difficulty.dayTimeDuration.min, difficulty.enemyDamageFactor.max, difficulty.enemyDamageFactor.min, difficulty.enemyHealthFactor.max, difficulty.enemyHealthFactor.min, difficulty.enemyPerceptionRangeFactor.max, difficulty.enemyPerceptionRangeFactor.min, difficulty.enemyStaminaFactor.max, difficulty.enemyStaminaFactor.min, difficulty.experienceCombatFactor.max, difficulty.experienceCombatFactor.min, difficulty.experienceExplorationQuestsFactor.max, difficulty.experienceExplorationQuestsFactor.min, difficulty.experienceMiningFactor.max, difficulty.experienceMiningFactor.min, difficulty.factoryProductionSpeedFactor.max, difficulty.factoryProductionSpeedFactor.min, difficulty.flameLevelFogRemoval.max, difficulty.flameLevelFogRemoval.min, difficulty.foodBuffDurationFactor.max, difficulty.foodBuffDurationFactor.min, difficulty.fromHungerToStarving.max, difficulty.fromHungerToStarving.min, difficulty.miningDamageFactor.max, difficulty.miningDamageFactor.min, difficulty.nightTimeDuration.max, difficulty.nightTimeDuration.min, difficulty.perkCostFactor.max, difficulty.perkCostFactor.min, difficulty.perkUpgradeRecyclingFactor.max, difficulty.perkUpgradeRecyclingFactor.min, difficulty.plantGrowthSpeedFactor.max, difficulty.plantGrowthSpeedFactor.min, difficulty.playerBodyHeatFactor.max, difficulty.playerBodyHeatFactor.min, difficulty.playerDivingTimeFactor.max, difficulty.playerDivingTimeFactor.min, difficulty.playerHealthFactor.max, difficulty.playerHealthFactor.min, difficulty.playerManaFactor.max, difficulty.playerManaFactor.min, difficulty.playerStaminaFactor.max, difficulty.playerStaminaFactor.min, difficulty.resourceDropStackAmountFactor.max, difficulty.resourceDropStackAmountFactor.min, difficulty.shroudTimeFactor.max, difficulty.shroudTimeFactor.min, difficulty.threatBonus.max, difficulty.threatBonus.min, difficultyPresets.aggroPoolAmount, difficultyPresets.bossDamageFactor, difficultyPresets.bossHealthFactor, difficultyPresets.curseModifier, difficultyPresets.dayTimeDuration, difficultyPresets.enableDurability, difficultyPresets.enableGliderTurbulences, difficultyPresets.enableStarvingDebuff, difficultyPresets.enemyDamageFactor, difficultyPresets.enemyHealthFactor, difficultyPresets.enemyPerceptionRangeFactor, difficultyPresets.enemyStaminaFactor, difficultyPresets.experienceCombatFactor, difficultyPresets.experienceExplorationQuestsFactor, difficultyPresets.experienceMiningFactor, difficultyPresets.factoryProductionSpeedFactor, difficultyPresets.flameLevelFogRemoval, difficultyPresets.foodBuffDurationFactor, difficultyPresets.fromHungerToStarving, difficultyPresets.miningDamageFactor, difficultyPresets.nightTimeDuration, difficultyPresets.pacifyAllEnemies, difficultyPresets.perkCostFactor, difficultyPresets.perkUpgradeRecyclingFactor, difficultyPresets.plantGrowthSpeedFactor, difficultyPresets.playerBodyHeatFactor, difficultyPresets.playerDivingTimeFactor, difficultyPresets.playerHealthFactor, difficultyPresets.playerManaFactor, difficultyPresets.playerStaminaFactor, difficultyPresets.presetId, difficultyPresets.randomSpawnerAmount, difficultyPresets.resourceDropStackAmountFactor, difficultyPresets.shroudTimeFactor, difficultyPresets.tamingStartleRepercussion, difficultyPresets.threatBonus, difficultyPresets.tombstoneMode, difficultyPresets.weatherFrequency, drops.entries, drops.entries[].chance, drops.entries[].count.max, drops.entries[].count.min, drops.entries[].item, drops.entries[].weight, impacts.gravity, impacts.kind, impacts.lifetime, impacts.pushBack, impacts.radius, items.ability, items.altarSlot, items.ammunition, items.armor.blunt, items.armor.cut, items.armor.fire, items.armor.ice, items.armor.lightning, items.armor.magical, items.armor.physical, items.armor.pierce, items.armor.shroud, items.arrowSpeed, items.attackSpeedShown, items.block, items.bonus.attribute, items.bonus.fellDamage, items.bonus.health, items.bonus.healthRegen, items.bonus.magicDamage, items.bonus.mana, items.bonus.manaRegen, items.bonus.meleeDamage, items.bonus.movement, items.bonus.rangedDamage, items.bonus.shroudTime, items.bonus.stamina, items.bonus.staminaRegen, items.buff.duration, items.category, items.chargeTime, items.comfort, items.configs, items.damage.blunt, items.damage.cut, items.damage.explosion, items.damage.fire, items.damage.healing, items.damage.ice, items.damage.lightning, items.damage.metal, items.damage.pierce, items.damage.poison, items.damage.shroud, items.damage.stone, items.damage.wood, items.debuff, items.debuffDuration, items.drawTime, items.equipSlot, items.fireTime, items.gem.damage, items.gem.debuffDamageMod, items.gem.debuffDuration, items.glider.acceleration, items.glider.dragForward, items.glider.dragSideways, items.glider.dragVertical, items.glider.pitchSpeed, items.glider.rollSpeed, items.glider.yawSpeed, items.hasArmor, items.hasDamage, items.launch.lift, items.launch.speed, items.levels.max, items.levels.min, items.manaCost, items.maxStack, items.overcharge, items.parryPower, items.perks, items.placedMaterial, items.placedTemplate, items.placedTerrain, items.power, items.rarity, items.restore.health, items.restore.healthShare, items.restore.mana, items.restore.manaGain, items.rolled, items.socket, items.speed, items.staminaCost, items.visualTemplate, knowledge.kind, knowledge.skillPoints, loot.fixedRarity, loot.rarities, loot.stack.max, loot.stack.maxScaled, loot.stack.min, loot.stack.scalable, lootRules.rarityWeights.common, lootRules.rarityWeights.epic, lootRules.rarityWeights.legendary, lootRules.rarityWeights.rare, lootRules.rarityWeights.uncommon, materials.blocksPerLoot, materials.breaks, materials.hardness, materials.health, materials.loot, movement.discoveryRange, movement.fallDamage.lethal, movement.fallDamage.start, movement.slope.fallDamage, movement.slope.sliding, movement.slope.slidingMaterial, movement.stepHeight.props, movement.stepHeight.voxels, perks.armor.blunt, perks.armor.cut, perks.armor.enabled, perks.armor.fire, perks.armor.ice, perks.armor.lightning, perks.armor.magical, perks.armor.physical, perks.armor.pierce, perks.armor.shroud, perks.damage.blunt, perks.damage.cut, perks.damage.enabled, perks.damage.fire, perks.damage.ice, perks.damage.lightning, perks.damage.pierce, perks.damage.poison, perks.damage.shroud, perks.value, randomLoot.level.mode, randomLoot.level.value, randomLoot.levelOffset.mode, randomLoot.levelOffset.value, randomLoot.levelOffsetRange.max, randomLoot.levelOffsetRange.min, randomLoot.rarity.common.mode, randomLoot.rarity.common.weight, randomLoot.rarity.epic.mode, randomLoot.rarity.epic.weight, randomLoot.rarity.legendary.mode, randomLoot.rarity.legendary.weight, randomLoot.rarity.rare.mode, randomLoot.rarity.rare.weight, randomLoot.rarity.uncommon.mode, randomLoot.rarity.uncommon.weight, recipes.duration, recipes.inputs, recipes.inputs[].category, recipes.inputs[].count, recipes.inputs[].item, recipes.outputs, recipes.outputs[].count, recipes.outputs[].item, recipes.station, skills.amount, skills.amountPerLevel, skills.class, skills.cost, skills.kind, skills.links, skills.maxLevel, skills.unlocks, spawns.amount.max, spawns.amount.min, spawns.despawnRange, spawns.maxAlive, spawns.range.max, spawns.range.min, spawns.respawn, spawns.timeout.initial, spawns.timeout.max, spawns.timeout.min, stations.item, stations.npc, storage.areaDeposit, storage.craftingStock, storage.loot.slots.max, storage.loot.slots.min, storage.loot.slotsCap, storage.water, terrainMaterials.blocksPerLoot, terrainMaterials.breaks, terrainMaterials.hardness, terrainMaterials.health, terrainMaterials.loot, world.noBuildZones, world.noBuildZones[].max.x, world.noBuildZones[].max.y, world.noBuildZones[].max.z, world.noBuildZones[].min.x, world.noBuildZones[].min.y, world.noBuildZones[].min.z, world.playableAreas, world.playableAreas[].max.x, world.playableAreas[].max.y, world.playableAreas[].max.z, world.playableAreas[].min.x, world.playableAreas[].min.y, world.playableAreas[].min.z; identical root/member layouts keen::ActionSequenceEvent=0x384b3d7d, keen::AmmunitionType=0x7be61096, keen::Angle=0xb31ec020, keen::ArmorSetup=0x54f015e1, keen::BalancingTable=0xe9f12710, keen::Bitmask16<keen::wildlife::Feature>=0xfc7eb967, keen::Bitmask8<keen::ItemRarity>=0xc46544ff, keen::Bitmask8<keen::actor::UsageCostType>=0x149ce874, keen::BlobArray<keen::BlobVariant<keen::SequenceEvent>>=0xb5e73dd4, keen::BlobArray<keen::BlobVariant<keen::ecs::ColliderData>>=0x7b1be592, keen::BlobArray<keen::BuffType>=0xb2a439b4, keen::BlobArray<keen::BuildingTerraformingConfig>=0x8df959ad, keen::BlobArray<keen::DefaultLootSettingsResource>=0xf7bbf089, keen::BlobArray<keen::GameKnowledgeQueryResource>=0xa1572a89, keen::BlobArray<keen::ImpactUiValue>=0xd8dd74e2, keen::BlobArray<keen::ItemSequence>=0x6579df12, keen::BlobArray<keen::KnowledgeQueryActionInfo>=0xde3cb5b3, keen::BlobArray<keen::LootContainerResource>=0xf62b63c8, keen::BlobArray<keen::LootSettingsResource>=0x83a77fc4, keen::BlobArray<keen::LootableItemInfo>=0x0007189d, keen::BlobArray<keen::RecipeInfo>=0x43d130b9, keen::BlobArray<keen::RecipeInputResource>=0x46579a91, keen::BlobArray<keen::RecipeItemStackResource>=0x1f25b391, keen::BlobArray<keen::SceneNoBuildZone>=0x667ecd74, keen::BlobArray<keen::ScenePlayableAreaBox>=0x007de501, keen::BlobArray<keen::SkillNodeLinkId>=0xe8d608ba, keen::BlobArray<keen::SkillPointUnlock>=0xd34735e8, keen::BlobArray<keen::SkillTreeNode>=0x0b388e1d, keen::BlobArray<keen::TerrainTerraformingConfig>=0x428b45af, keen::BlobArray<keen::WorkshopResource>=0xddce65c6, keen::BlobArray<keen::actor::ActorSubSequenceResource>=0x7202b84d, keen::BlobArray<keen::ecs::ColliderResourceData>=0x95313c25, keen::BlobArray<keen::ecs::GameSettingsPresetConfig>=0x66a63a9a, keen::BlobArray<keen::enemy01::AttackDesscriptionResource>=0x6aa931af, keen::BlobArray<keen::enemy::EnemyArsenalResource>=0xcac8e6b4, keen::BlobArray<keen::float3>=0xb91f77e4, keen::BlobArray<keen::uint8>=0x63400d8d, keen::BlobString=0x604f4858, keen::BlobVariant<keen::SequenceEvent>=0x284e153f, keen::BlobVariant<keen::ecs::ColliderData>=0xbf7ea777, keen::BuffApplyType=0x40753237, keen::BuffSlotType=0xe7fbd527, keen::BuffType=0xa01b8063, keen::BuffTypeCollectionResource=0x2b7d7127, keen::BuffTypeId=0xf28f2d51, keen::BuildingMaterialId=0x4d79f1f6, keen::BuildingTerraformingConfig=0x3b6222cc, keen::ChangeVoxelData=0xea687ba0, keen::ClassType=0x441e60cc, keen::ColliderShape=0xfa4d6974, keen::DefaultLootLabelCollectionResource=0x8172ce2d, keen::DefaultLootSettingsResource=0xaea7808e, keen::EquipmentSetup=0xa2c087b5, keen::EquipmentSlotType=0x20dd1e94, keen::FactionType=0x24745db1, keen::GameKnowledgeQueryResource=0x2738eab4, keen::GameKnowledgeQueryResourceBase=0x80d53dca, keen::GameKnowledgeQueryResourceDb=0xb2fce251, keen::GameKnowledgeResource=0x736b333d, keen::GameSettingsPresetsResource=0x37fe353b, keen::GemCraftingBalancing=0x51537ba8, keen::GemSlotOverride=0x7988cd97, keen::GemSlotProbability=0x663afcbd, keen::GliderConfig=0x7792aaff, keen::Guid=0xacc7cb2c, keen::HardnessCategory=0x01eeb803, keen::HashKey32=0x3a609d49, keen::ImpactDefinition=0xfa4d6974, keen::ImpactProgramReference=0x53ae40cd, keen::ImpactUiValue=0xc5567315, keen::ItemArmorSetup=0xa0198094, keen::ItemAttributeBase=0xfa4d6974, keen::ItemBlockSetup=0xbac9f620, keen::ItemCategory=0x0566bbb8, keen::ItemComfortSetup=0xb69e6e11, keen::ItemDamageSetup=0x021e0c23, keen::ItemId=0xf28f2d51, keen::ItemInfo=0x1ad982c9, keen::ItemLevelRange=0x10dc4ba8, keen::ItemRarity=0x55908021, keen::ItemRarityMask=0x3fdf5789, keen::ItemReference=0x707d87c3, keen::ItemSequence=0x4412ff97, keen::KnowledgeId=0x3b9f7361, keen::KnowledgeQueryActionInfo=0x0b53f31a, keen::KnowledgeQueryActionType=0xcd9660e4, keen::KnowledgeQueryData=0x8102b0a2, keen::LootContainerId=0xf28f2d51, keen::LootContainerResource=0xaab836e6, keen::LootModifierInfo=0x7558a4bb, keen::LootModifierMode=0x50043aeb, keen::LootModifierValue=0x88733c0a, keen::LootNodeResource=0x37a653ee, keen::LootSettingsResource=0x4d3fb8dc, keen::LootableItemInfo=0x9b7a0aec, keen::LootableItemsResource=0xb06a8c8c, keen::NotifierEventBase=0x654d771a, keen::ObjectReference<keen::ImpactDefinition>=0xf143349b, keen::ObjectReference<keen::ItemInfo>=0x752d2c26, keen::ObjectReference<keen::Perk>=0x7d7148a4, keen::ObjectReference<keen::RecipeInputCategoryDefinition>=0xea9f61a1, keen::ObjectReference<keen::actor::ActorSequence>=0xd1baf5b0, keen::ObjectReference<keen::ecs::DefaultInventorySetup>=0xeecd4c2b, keen::ObjectReference<keen::ecs::EnemyArsenal>=0xe27933c2, keen::ObjectReference<keen::ecs::Template>=0xa0a447a7, keen::ObjectReference<keen::skilltree_nodes::Node>=0xbb433c40, keen::Perk=0x924e57ea, keen::PerkDamageModifier=0xa715c824, keen::PerkId=0xf28f2d51, keen::PerkReference=0xfe65361a, keen::PropDamageSusceptibility=0xd1795d9b, keen::RarityDurabilityMod=0x663afcbd, keen::RecipeId=0xf28f2d51, keen::RecipeInfo=0xdafbedd2, keen::RecipeInputCategoryDefinition=0xfa4d6974, keen::RecipeInputCategoryId=0xf28f2d51, keen::RecipeInputCategoryResource=0xa1e936d2, keen::RecipeInputResource=0x2d47930e, keen::RecipeItemStackResource=0x79967f81, keen::RecipeRegistryResource=0xff3f624c, keen::SceneNoBuildZone=0x7a6da584, keen::ScenePlayableAreaBox=0x388b7a3e, keen::SceneRandomLootResource=0x86cf6cd2, keen::SceneResetPlayersOutOfBounds=0x42cb4f14, keen::SceneResource=0x89f3cd52, keen::SequenceEvent=0x85ef66a4, keen::SequenceEvents=0xa6f43134, keen::SequenceResource=0xc41d9c94, keen::SfxNotifierEvent=0xb45736e6, keen::SharedSequenceEvent=0x384b3d7d, keen::SkillNodeId=0xf28f2d51, keen::SkillNodeLinkId=0xf28f2d51, keen::SkillNodeType=0x7a34506f, keen::SkillPointUnlock=0xf71622d9, keen::SkillTreeNode=0xa0591f7c, keen::SkillTreeResource=0x7f57a027, keen::SlopeDefinition=0xdb3df656, keen::SphereColliderShape=0x3a084f5a, keen::StaticArray<keen::LootModifierValue,5>=0xa4331802, keen::StaticArray<keen::PerkId,5>=0x6cdafbce, keen::StaticArray<keen::PerkReference,5>=0x606959bc, keen::StaticArray<keen::fishing::BalancingSettings,5>=0xfd6b66ea, keen::StaticArray<keen::float32,18>=0x1264ca23, keen::StaticArray<keen::float32,19>=0x16670f06, keen::StaticArray<keen::float32,4>=0x3604c2da, keen::StaticArray<keen::float32,5>=0xf2021937, keen::StaticArray<keen::uint32,2>=0x32444a4c, keen::StaticArray<keen::uint32,5>=0x7246eda3, keen::TerraformingEfficiencyRegistryResource=0xd2c66b2d, keen::TerrainMaterialId=0x4d79f1f6, keen::TerrainTerraformingConfig=0x1595ad5b, keen::Time=0x5ae9dfa3, keen::UniqueItemAttributeBase=0xfa4d6974, keen::VfxNotifierEvent=0x32043581, keen::WorkshopId=0xf28f2d51, keen::WorkshopRegistryResource=0xc76fb407, keen::WorkshopResource=0x3c3b5834, keen::WorldPosition=0xc3897681, keen::actor::ActorSequence=0x91458b66, keen::actor::ActorSequenceReference=0xb252c6d7, keen::actor::ActorSequenceResource=0xe2ccb544, keen::actor::ActorSubSequenceResource=0x83dbacdc, keen::actor::ApplyBuffEvent=0xad139cb1, keen::actor::CameraShakeEvent=0x92da5891, keen::actor::ImpulseEvent=0x7ef887c5, keen::actor::PayUsageCost=0x57becf54, keen::actor::SequenceResourceId=0xf28f2d51, keen::actor::SpawnEntityBaseEvent=0x1fc2e63f, keen::actor::SpawnEntityCommomEvent=0xc54b18fa, keen::actor::SpawnEntityEvent=0x0ad3f1f5, keen::actor::SpawnImpact=0xc88bb464, keen::actor::TriggerNoiseEvent=0x0513d391, keen::actor::UsageCostType=0x416e4efe, keen::actor::UsageCostTypeMask=0x68dfab9c, keen::bool=0xc894953d, keen::ecs::ActiveNpcState=0x622cbc07, keen::ecs::AggroPoolAmount=0x9385b71a, keen::ecs::Animal=0xed0c9ed3, keen::ecs::AttributeComponent=0x5e46a185, keen::ecs::ColliderData=0xb339da68, keen::ecs::ColliderDataArray=0x40ea19de, keen::ecs::ColliderResourceComponent=0x5f13ae92, keen::ecs::ColliderResourceData=0x58417f3e, keen::ecs::Component=0xfa4d6974, keen::ecs::CurseModifier=0x434ca993, keen::ecs::DamageMod=0x8e5eabcf, keen::ecs::DamageSusceptibility=0xa89a5726, keen::ecs::DefaultInventory=0xdfb88ebb, keen::ecs::DefaultInventoryGroupResource=0x4ed3e489, keen::ecs::DefaultInventoryReference=0x040e92aa, keen::ecs::DefaultInventoryResource=0xb68d740d, keen::ecs::DefaultInventorySetup=0xfa4d6974, keen::ecs::Enemy01BehaviorState=0x90d6ec38, keen::ecs::EnemyArsenal=0xfa4d6974, keen::ecs::EnemyArsenalReference=0x25aa0722, keen::ecs::EnemyLevelScaling=0x350ed615, keen::ecs::EnemyScaling=0xe23db286, keen::ecs::ExperienceSource=0x2df703c5, keen::ecs::Faction=0x87f8093b, keen::ecs::FactoryStation=0xa62c7fd7, keen::ecs::FallDamage=0xb719af4e, keen::ecs::FloatAttribute=0x3c6edc97, keen::ecs::FogOfWarDiscovery=0x9a9f0f69, keen::ecs::FuelCraftingStock=0x6c36572e, keen::ecs::GameSettings=0xc32f0765, keen::ecs::GameSettingsPreset=0x1489f77e, keen::ecs::GameSettingsPresetConfig=0x96eb5a88, keen::ecs::Impact=0xf54e9a41, keen::ecs::ImpactConfiguration=0x7027c594, keen::ecs::InventoryCraftingStock=0xb195f8ad, keen::ecs::InventorySetup=0x123b0911, keen::ecs::ItemStackInfoResource=0x7fd15fe6, keen::ecs::Level=0x418bc517, keen::ecs::LifeTime=0x5fa1e653, keen::ecs::Movement=0x24c5a16c, keen::ecs::MovementColliderConfig=0xe3987ce2, keen::ecs::PlayerCountScaling=0x2dbdb298, keen::ecs::PlayerLocomotion=0x492ea953, keen::ecs::Projectile=0x6c36572e, keen::ecs::RandomLoot=0x20f05a04, keen::ecs::RandomLootSlotCount=0x77ca97ae, keen::ecs::RandomSpawner=0xc956eeb2, keen::ecs::RandomSpawnerAmount=0x2de4c4fd, keen::ecs::ScaleComponent=0x9b080588, keen::ecs::SlopeConfig=0x50b313e6, keen::ecs::SphereColliderData=0x56eb1175, keen::ecs::StaticGravityModifier=0xcb82c06f, keen::ecs::TamingStartleRepercussion=0x17c4fe1c, keen::ecs::Template=0x141c4b3d, keen::ecs::TemplateReference=0x30214fd1, keen::ecs::TemplateResource=0xb0d72827, keen::ecs::TombstoneMode=0x5ec518a5, keen::ecs::UInt32Attribute=0x3c6edc97, keen::ecs::WeatherFrequency=0x7a65b891, keen::ecs::Wildlife=0xb42d8a33, keen::enemy01::Ability=0x868ad78e, keen::enemy01::AttackDesscription=0xebbda601, keen::enemy01::AttackDesscriptionResource=0x40020427, keen::enemy01::CombatCommitmentSetup=0xde27603b, keen::enemy01::CommitmentGain=0xd4882c37, keen::enemy01::CommitmentGainInRange=0xe6938044, keen::enemy01::CommitmentViewSettings=0xf0ec47e2, keen::enemy::EnemyArsenalRegistryResource=0xca8007d5, keen::enemy::EnemyArsenalResource=0x3075ffa9, keen::fishing::BalancingSettings=0xfe45124a, keen::fishing::BalancingSettingsPerDifficulty=0x6f8e3baf, keen::float=0xb31ec020, keen::float3=0x3eacda41, keen::float32=0xe89f7410, keen::impact::ArmorDistribution=0x594da1ab, keen::impact::BuffImpactConfig=0xb2c91ba2, keen::impact::Configurations=0x349f35aa, keen::impact::DamageDistribution=0x23a6c51b, keen::impact::FloatImpactConfig=0xb64443c8, keen::impact::ImpactConfig=0x0860d348, keen::impact::ScaledFloatImpactConfig=0x59311acf, keen::impact::ScaledImpactConfig=0xe07c79f3, keen::impact::ScaledSint32ImpactConfig=0xfa707329, keen::impact::ScaledTimeImpactConfig=0x17eefeb5, keen::impact::ScaledUint32ImpactConfig=0x6b5052a9, keen::impact::Sint32ImpactConfig=0x4d86c72e, keen::impact::TimeImpactConfig=0x45074766, keen::impact::Uint32ImpactConfig=0x4b0ea9a6, keen::sint32=0x9859f31e, keen::sint64=0x1065e8f9, keen::skilltree_nodes::Node=0xa6b68d13, keen::skilltree_nodes::NodeReference=0x2061a4c0, keen::string=0xd817b32e, keen::uint16=0xae8ebef2, keen::uint32=0x32940bec, keen::uint8=0x199df2db, keen::wildlife::Feature=0x1cd44bc2, keen::wildlife::FeatureMask=0x2a8cc432, keen::wildlife::TamingSetup=0x368c7244; layout carry source regmap/server/41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3.json (canonical-json sha256 87efd9838c555c182d831696971b3d6860f1f5d8907ae258b438f3ad9ae52c28, mapping 68e67f493a485e3f6c43dd269a8e530fdb9593cb8e4da65198e7e2980d5d9905)",
+  "provenBy": "lab",
+  "reasons": {
+    "abilities.costs[].fuel": "no lab round trip of it on this build yet",
+    "abilities.costs[].fuelCharges": "no lab round trip of it on this build yet",
+    "abilities.costs[].specialAbility": "no lab round trip of it on this build yet",
+    "abilities.costs[].stamina": "no lab round trip of it on this build yet",
+    "drops.entries": "no lab round trip of it on this build yet",
+    "drops.entries[].chance": "no lab round trip of it on this build yet",
+    "drops.entries[].count.max": "no lab round trip of it on this build yet",
+    "drops.entries[].count.min": "no lab round trip of it on this build yet",
+    "drops.entries[].item": "its list field drops.entries is not proven on this build",
+    "drops.entries[].weight": "no lab round trip of it on this build yet",
+    "items.fuel.burnTime": "no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing",
+    "movement.slide.downhillAcceleration": "no game code reads the slide values on this build, so an edit of them would change nothing",
+    "movement.slide.downhillFactor": "no game code reads the slide values on this build, so an edit of them would change nothing",
+    "movement.slide.lateralAcceleration": "no game code reads the slide values on this build, so an edit of them would change nothing",
+    "movement.slide.maxUphillSpeed": "no game code reads the slide values on this build, so an edit of them would change nothing",
+    "movement.slide.uphillAcceleration": "no game code reads the slide values on this build, so an edit of them would change nothing",
+    "movement.slope.steepFloor": "no game code reads this angle on this build, so an edit of it would change nothing",
+    "perks.damage.explosion": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+    "perks.damage.healing": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+    "perks.damage.metal": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+    "perks.damage.stone": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+    "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
+  },
+  "regmap": 1,
+  "regmapDigest": "68e67f493a485e3f6c43dd269a8e530fdb9593cb8e4da65198e7e2980d5d9905",
+  "rows": {
+    "abilities.buffs": "ok",
+    "abilities.buffs[].duration": "ok",
+    "abilities.buffs[].time": "ok",
+    "abilities.costs": "ok",
+    "abilities.costs[].fuel": "unproven",
+    "abilities.costs[].fuelCharges": "unproven",
+    "abilities.costs[].ignore": "ok",
+    "abilities.costs[].mana": "ok",
+    "abilities.costs[].specialAbility": "unproven",
+    "abilities.costs[].stamina": "unproven",
+    "abilities.costs[].time": "ok",
+    "abilities.effects": "ok",
+    "abilities.effects[].time": "ok",
+    "abilities.hits": "ok",
+    "abilities.hits[].duration": "ok",
+    "abilities.hits[].time": "ok",
+    "abilities.impulses": "ok",
+    "abilities.impulses[].duration": "ok",
+    "abilities.impulses[].oriented.x": "ok",
+    "abilities.impulses[].oriented.y": "ok",
+    "abilities.impulses[].oriented.z": "ok",
+    "abilities.impulses[].time": "ok",
+    "abilities.impulses[].upright.x": "ok",
+    "abilities.impulses[].upright.y": "ok",
+    "abilities.impulses[].upright.z": "ok",
+    "abilities.length": "ok",
+    "abilities.noises": "ok",
+    "abilities.noises[].time": "ok",
+    "abilities.releases": "ok",
+    "abilities.releases[].chance": "ok",
+    "abilities.releases[].consume": "ok",
+    "abilities.releases[].count.max": "ok",
+    "abilities.releases[].count.min": "ok",
+    "abilities.releases[].forbiddenSkill": "ok",
+    "abilities.releases[].skill": "ok",
+    "abilities.releases[].time": "ok",
+    "abilities.shakes": "ok",
+    "abilities.shakes[].time": "ok",
+    "abilities.sounds": "ok",
+    "abilities.sounds[].time": "ok",
+    "abilities.timing.buff": "ok",
+    "abilities.timing.cost": "ok",
+    "abilities.timing.effect": "ok",
+    "abilities.timing.hit": "ok",
+    "abilities.timing.noise": "ok",
+    "abilities.timing.release": "ok",
+    "abilities.timing.shake": "ok",
+    "abilities.timing.sound": "ok",
+    "arsenals.attacks": "ok",
+    "arsenals.attacks[].chance": "ok",
+    "arsenals.attacks[].maxHeight": "ok",
+    "arsenals.attacks[].maxRange": "ok",
+    "arsenals.attacks[].minRange": "ok",
+    "arsenals.attacks[].threat": "ok",
+    "balance.altarsPerFlameLevel": "ok",
+    "balance.buildzoneSizesPerAltarLevel": "ok",
+    "balance.buildzoneSizesPerAltarLevel[].x": "ok",
+    "balance.buildzoneSizesPerAltarLevel[].y": "ok",
+    "balance.buildzoneSizesPerAltarLevel[].z": "ok",
+    "balance.durability.growth": "ok",
+    "balance.durability.start": "ok",
+    "balance.fishing.easy.advancedMinigame": "ok",
+    "balance.fishing.easy.fewerRounds": "ok",
+    "balance.fishing.easy.quickTimeEvents": "ok",
+    "balance.fishing.easy.rodEndurance": "ok",
+    "balance.fishing.easy.rodStrength": "ok",
+    "balance.fishing.hard.advancedMinigame": "ok",
+    "balance.fishing.hard.fewerRounds": "ok",
+    "balance.fishing.hard.quickTimeEvents": "ok",
+    "balance.fishing.hard.rodEndurance": "ok",
+    "balance.fishing.hard.rodStrength": "ok",
+    "balance.fishing.normal.advancedMinigame": "ok",
+    "balance.fishing.normal.fewerRounds": "ok",
+    "balance.fishing.normal.quickTimeEvents": "ok",
+    "balance.fishing.normal.rodEndurance": "ok",
+    "balance.fishing.normal.rodStrength": "ok",
+    "balance.fishing.veryEasy.advancedMinigame": "ok",
+    "balance.fishing.veryEasy.fewerRounds": "ok",
+    "balance.fishing.veryEasy.quickTimeEvents": "ok",
+    "balance.fishing.veryEasy.rodEndurance": "ok",
+    "balance.fishing.veryEasy.rodStrength": "ok",
+    "balance.fishing.veryHard.advancedMinigame": "ok",
+    "balance.fishing.veryHard.fewerRounds": "ok",
+    "balance.fishing.veryHard.quickTimeEvents": "ok",
+    "balance.fishing.veryHard.rodEndurance": "ok",
+    "balance.fishing.veryHard.rodStrength": "ok",
+    "balance.flameLevelMax": "ok",
+    "balance.fogResistance.base": "ok",
+    "balance.fogResistance.perFlameLevel": "ok",
+    "balance.gear.armorGradient": "ok",
+    "balance.gear.armorOffset": "ok",
+    "balance.gear.creep": "ok",
+    "balance.gear.seed": "ok",
+    "balance.gemSalvage": "ok",
+    "balance.levelCap": "ok",
+    "balance.rarityDurability.common": "ok",
+    "balance.rarityDurability.epic": "ok",
+    "balance.rarityDurability.legendary": "ok",
+    "balance.rarityDurability.rare": "ok",
+    "balance.rarityDurability.uncommon": "ok",
+    "balance.salvage.end": "ok",
+    "balance.salvage.start": "ok",
+    "balance.skillPoints.elixirWell": "ok",
+    "balance.skillPoints.shroudRoot": "ok",
+    "balance.skillPointsPerLevel": "ok",
+    "balance.socketChance.common": "ok",
+    "balance.socketChance.epic": "ok",
+    "balance.socketChance.legendary": "ok",
+    "balance.socketChance.rare": "ok",
+    "balance.socketChance.uncommon": "ok",
+    "balance.unlockCost.advanced": "ok",
+    "balance.unlockCost.advancedFrom": "ok",
+    "balance.unlockCost.armor": "ok",
+    "balance.unlockCost.creep": "ok",
+    "balance.unlockCost.item": "ok",
+    "balance.unlockCost.rings": "ok",
+    "balance.unlockCost.seed": "ok",
+    "balance.unlockCost.weapons": "ok",
+    "balance.waterSourcesPerFlameLevel": "ok",
+    "balance.xpCurve.end": "ok",
+    "balance.xpCurve.fromKnowledge": "ok",
+    "balance.xpCurve.levelMax": "ok",
+    "balance.xpCurve.seed": "ok",
+    "balance.xpCurve.start": "ok",
+    "balance.xpPerLevel": "ok",
+    "buffs.configs": "ok",
+    "buffs.duration": "ok",
+    "buffs.kind": "ok",
+    "buffs.magnitude": "ok",
+    "buffs.saved": "ok",
+    "buffs.stacking": "ok",
+    "buffs.tick.interval": "ok",
+    "creatures.arsenal": "ok",
+    "creatures.damage.multiplier": "ok",
+    "creatures.damage.perPlayer": "ok",
+    "creatures.faction": "ok",
+    "creatures.favoriteBait": "ok",
+    "creatures.health.levelFactor": "ok",
+    "creatures.health.perPlayer": "ok",
+    "creatures.kind": "ok",
+    "creatures.level": "ok",
+    "creatures.levelMax": "ok",
+    "creatures.loot.disabled": "ok",
+    "creatures.loot.slots.max": "ok",
+    "creatures.loot.slots.min": "ok",
+    "creatures.loot.slotsCap": "ok",
+    "creatures.resist.blunt": "ok",
+    "creatures.resist.cut": "ok",
+    "creatures.resist.explosion": "ok",
+    "creatures.resist.fire": "ok",
+    "creatures.resist.ice": "ok",
+    "creatures.resist.lightning": "ok",
+    "creatures.resist.metal": "ok",
+    "creatures.resist.physical": "ok",
+    "creatures.resist.pierce": "ok",
+    "creatures.resist.poison": "ok",
+    "creatures.resist.shroud": "ok",
+    "creatures.resist.skillShot": "ok",
+    "creatures.resist.stone": "ok",
+    "creatures.resist.wood": "ok",
+    "creatures.scale": "ok",
+    "creatures.sight.coneAngle": "ok",
+    "creatures.sight.engageRange": "ok",
+    "creatures.sight.engageRangeMoving": "ok",
+    "creatures.sight.knownTargetFactor": "ok",
+    "creatures.sight.nightFactor": "ok",
+    "creatures.sight.range": "ok",
+    "creatures.sight.waterFactor": "ok",
+    "creatures.speed.combat": "ok",
+    "creatures.speed.flee": "ok",
+    "creatures.speed.patrol": "ok",
+    "creatures.speed.run": "ok",
+    "creatures.speed.sneak": "ok",
+    "creatures.speed.sprint": "ok",
+    "creatures.speed.walk": "ok",
+    "creatures.tameable": "ok",
+    "creatures.tamingSteps": "ok",
+    "creatures.xp": "ok",
+    "difficulty.bossDamageFactor.max": "ok",
+    "difficulty.bossDamageFactor.min": "ok",
+    "difficulty.bossHealthFactor.max": "ok",
+    "difficulty.bossHealthFactor.min": "ok",
+    "difficulty.dayTimeDuration.max": "ok",
+    "difficulty.dayTimeDuration.min": "ok",
+    "difficulty.enemyDamageFactor.max": "ok",
+    "difficulty.enemyDamageFactor.min": "ok",
+    "difficulty.enemyHealthFactor.max": "ok",
+    "difficulty.enemyHealthFactor.min": "ok",
+    "difficulty.enemyPerceptionRangeFactor.max": "ok",
+    "difficulty.enemyPerceptionRangeFactor.min": "ok",
+    "difficulty.enemyStaminaFactor.max": "ok",
+    "difficulty.enemyStaminaFactor.min": "ok",
+    "difficulty.experienceCombatFactor.max": "ok",
+    "difficulty.experienceCombatFactor.min": "ok",
+    "difficulty.experienceExplorationQuestsFactor.max": "ok",
+    "difficulty.experienceExplorationQuestsFactor.min": "ok",
+    "difficulty.experienceMiningFactor.max": "ok",
+    "difficulty.experienceMiningFactor.min": "ok",
+    "difficulty.factoryProductionSpeedFactor.max": "ok",
+    "difficulty.factoryProductionSpeedFactor.min": "ok",
+    "difficulty.flameLevelFogRemoval.max": "ok",
+    "difficulty.flameLevelFogRemoval.min": "ok",
+    "difficulty.foodBuffDurationFactor.max": "ok",
+    "difficulty.foodBuffDurationFactor.min": "ok",
+    "difficulty.fromHungerToStarving.max": "ok",
+    "difficulty.fromHungerToStarving.min": "ok",
+    "difficulty.miningDamageFactor.max": "ok",
+    "difficulty.miningDamageFactor.min": "ok",
+    "difficulty.nightTimeDuration.max": "ok",
+    "difficulty.nightTimeDuration.min": "ok",
+    "difficulty.perkCostFactor.max": "ok",
+    "difficulty.perkCostFactor.min": "ok",
+    "difficulty.perkUpgradeRecyclingFactor.max": "ok",
+    "difficulty.perkUpgradeRecyclingFactor.min": "ok",
+    "difficulty.plantGrowthSpeedFactor.max": "ok",
+    "difficulty.plantGrowthSpeedFactor.min": "ok",
+    "difficulty.playerBodyHeatFactor.max": "ok",
+    "difficulty.playerBodyHeatFactor.min": "ok",
+    "difficulty.playerDivingTimeFactor.max": "ok",
+    "difficulty.playerDivingTimeFactor.min": "ok",
+    "difficulty.playerHealthFactor.max": "ok",
+    "difficulty.playerHealthFactor.min": "ok",
+    "difficulty.playerManaFactor.max": "ok",
+    "difficulty.playerManaFactor.min": "ok",
+    "difficulty.playerStaminaFactor.max": "ok",
+    "difficulty.playerStaminaFactor.min": "ok",
+    "difficulty.resourceDropStackAmountFactor.max": "ok",
+    "difficulty.resourceDropStackAmountFactor.min": "ok",
+    "difficulty.shroudTimeFactor.max": "ok",
+    "difficulty.shroudTimeFactor.min": "ok",
+    "difficulty.threatBonus.max": "ok",
+    "difficulty.threatBonus.min": "ok",
+    "difficultyPresets.aggroPoolAmount": "ok",
+    "difficultyPresets.bossDamageFactor": "ok",
+    "difficultyPresets.bossHealthFactor": "ok",
+    "difficultyPresets.curseModifier": "ok",
+    "difficultyPresets.dayTimeDuration": "ok",
+    "difficultyPresets.enableDurability": "ok",
+    "difficultyPresets.enableGliderTurbulences": "ok",
+    "difficultyPresets.enableStarvingDebuff": "ok",
+    "difficultyPresets.enemyDamageFactor": "ok",
+    "difficultyPresets.enemyHealthFactor": "ok",
+    "difficultyPresets.enemyPerceptionRangeFactor": "ok",
+    "difficultyPresets.enemyStaminaFactor": "ok",
+    "difficultyPresets.experienceCombatFactor": "ok",
+    "difficultyPresets.experienceExplorationQuestsFactor": "ok",
+    "difficultyPresets.experienceMiningFactor": "ok",
+    "difficultyPresets.factoryProductionSpeedFactor": "ok",
+    "difficultyPresets.fishingDifficulty": "unmapped",
+    "difficultyPresets.flameLevelFogRemoval": "ok",
+    "difficultyPresets.foodBuffDurationFactor": "ok",
+    "difficultyPresets.fromHungerToStarving": "ok",
+    "difficultyPresets.miningDamageFactor": "ok",
+    "difficultyPresets.nightTimeDuration": "ok",
+    "difficultyPresets.pacifyAllEnemies": "ok",
+    "difficultyPresets.perkCostFactor": "ok",
+    "difficultyPresets.perkUpgradeRecyclingFactor": "ok",
+    "difficultyPresets.plantGrowthSpeedFactor": "ok",
+    "difficultyPresets.playerBodyHeatFactor": "ok",
+    "difficultyPresets.playerDivingTimeFactor": "ok",
+    "difficultyPresets.playerHealthFactor": "ok",
+    "difficultyPresets.playerManaFactor": "ok",
+    "difficultyPresets.playerStaminaFactor": "ok",
+    "difficultyPresets.presetId": "ok",
+    "difficultyPresets.randomSpawnerAmount": "ok",
+    "difficultyPresets.resourceDropStackAmountFactor": "ok",
+    "difficultyPresets.shroudTimeFactor": "ok",
+    "difficultyPresets.tamingStartleRepercussion": "ok",
+    "difficultyPresets.threatBonus": "ok",
+    "difficultyPresets.tombstoneMode": "ok",
+    "difficultyPresets.weatherFrequency": "ok",
+    "drops.entries": "unproven",
+    "drops.entries[].chance": "unproven",
+    "drops.entries[].count.max": "unproven",
+    "drops.entries[].count.min": "unproven",
+    "drops.entries[].item": "unproven",
+    "drops.entries[].weight": "unproven",
+    "impacts.gravity": "ok",
+    "impacts.kind": "ok",
+    "impacts.lifetime": "ok",
+    "impacts.pushBack": "ok",
+    "impacts.radius": "ok",
+    "items.ability": "ok",
+    "items.altarSlot": "ok",
+    "items.ammunition": "ok",
+    "items.armor.blunt": "ok",
+    "items.armor.cut": "ok",
+    "items.armor.fire": "ok",
+    "items.armor.ice": "ok",
+    "items.armor.lightning": "ok",
+    "items.armor.magical": "ok",
+    "items.armor.physical": "ok",
+    "items.armor.pierce": "ok",
+    "items.armor.shroud": "ok",
+    "items.arrowSpeed": "ok",
+    "items.attackSpeed": "ok",
+    "items.attackSpeedShown": "ok",
+    "items.block": "ok",
+    "items.bonus.attribute": "ok",
+    "items.bonus.fellDamage": "ok",
+    "items.bonus.health": "ok",
+    "items.bonus.healthRegen": "ok",
+    "items.bonus.magicDamage": "ok",
+    "items.bonus.mana": "ok",
+    "items.bonus.manaRegen": "ok",
+    "items.bonus.meleeDamage": "ok",
+    "items.bonus.movement": "ok",
+    "items.bonus.rangedDamage": "ok",
+    "items.bonus.shroudTime": "ok",
+    "items.bonus.stamina": "ok",
+    "items.bonus.staminaRegen": "ok",
+    "items.buff.duration": "ok",
+    "items.category": "ok",
+    "items.chargeTime": "ok",
+    "items.comfort": "ok",
+    "items.configs": "ok",
+    "items.damage.blunt": "ok",
+    "items.damage.cut": "ok",
+    "items.damage.explosion": "ok",
+    "items.damage.fire": "ok",
+    "items.damage.healing": "ok",
+    "items.damage.ice": "ok",
+    "items.damage.lightning": "ok",
+    "items.damage.metal": "ok",
+    "items.damage.pierce": "ok",
+    "items.damage.poison": "ok",
+    "items.damage.shroud": "ok",
+    "items.damage.stone": "ok",
+    "items.damage.wood": "ok",
+    "items.debuff": "ok",
+    "items.debuffDuration": "ok",
+    "items.drawTime": "ok",
+    "items.equipSlot": "ok",
+    "items.fireTime": "ok",
+    "items.fuel.burnTime": "unproven",
+    "items.gem.damage": "ok",
+    "items.gem.debuffDamageMod": "ok",
+    "items.gem.debuffDuration": "ok",
+    "items.glider.acceleration": "ok",
+    "items.glider.dragForward": "ok",
+    "items.glider.dragSideways": "ok",
+    "items.glider.dragVertical": "ok",
+    "items.glider.pitchSpeed": "ok",
+    "items.glider.rollSpeed": "ok",
+    "items.glider.yawSpeed": "ok",
+    "items.hasArmor": "ok",
+    "items.hasDamage": "ok",
+    "items.launch.lift": "ok",
+    "items.launch.speed": "ok",
+    "items.levels.max": "ok",
+    "items.levels.min": "ok",
+    "items.manaCost": "ok",
+    "items.maxStack": "ok",
+    "items.overcharge": "ok",
+    "items.parryPower": "ok",
+    "items.perks": "ok",
+    "items.placedMaterial": "ok",
+    "items.placedTemplate": "ok",
+    "items.placedTerrain": "ok",
+    "items.power": "ok",
+    "items.rarity": "ok",
+    "items.restore.health": "ok",
+    "items.restore.healthShare": "ok",
+    "items.restore.mana": "ok",
+    "items.restore.manaGain": "ok",
+    "items.rolled": "ok",
+    "items.socket": "ok",
+    "items.speed": "ok",
+    "items.staminaCost": "ok",
+    "items.toolWear": "ok",
+    "items.visualTemplate": "ok",
+    "knowledge.kind": "ok",
+    "knowledge.skillPoints": "ok",
+    "limits.giftingRange": "ok",
+    "limits.maxAltars": "ok",
+    "loot.fixedRarity": "ok",
+    "loot.rarities": "ok",
+    "loot.stack.max": "ok",
+    "loot.stack.maxScaled": "ok",
+    "loot.stack.min": "ok",
+    "loot.stack.scalable": "ok",
+    "lootRules.rarityWeights.common": "ok",
+    "lootRules.rarityWeights.epic": "ok",
+    "lootRules.rarityWeights.legendary": "ok",
+    "lootRules.rarityWeights.rare": "ok",
+    "lootRules.rarityWeights.uncommon": "ok",
+    "materials.blocksPerLoot": "ok",
+    "materials.breaks": "ok",
+    "materials.hardness": "ok",
+    "materials.health": "ok",
+    "materials.loot": "ok",
+    "movement.discoveryRange": "ok",
+    "movement.fallDamage.lethal": "ok",
+    "movement.fallDamage.start": "ok",
+    "movement.slide.downhillAcceleration": "unproven",
+    "movement.slide.downhillFactor": "unproven",
+    "movement.slide.lateralAcceleration": "unproven",
+    "movement.slide.maxUphillSpeed": "unproven",
+    "movement.slide.uphillAcceleration": "unproven",
+    "movement.slope.fallDamage": "ok",
+    "movement.slope.sliding": "ok",
+    "movement.slope.slidingMaterial": "ok",
+    "movement.slope.steepFloor": "unproven",
+    "movement.stepHeight.props": "ok",
+    "movement.stepHeight.voxels": "ok",
+    "perks.armor.blunt": "ok",
+    "perks.armor.cut": "ok",
+    "perks.armor.enabled": "ok",
+    "perks.armor.fire": "ok",
+    "perks.armor.ice": "ok",
+    "perks.armor.lightning": "ok",
+    "perks.armor.magical": "ok",
+    "perks.armor.physical": "ok",
+    "perks.armor.pierce": "ok",
+    "perks.armor.shroud": "ok",
+    "perks.damage.blunt": "ok",
+    "perks.damage.cut": "ok",
+    "perks.damage.enabled": "ok",
+    "perks.damage.explosion": "unproven",
+    "perks.damage.fire": "ok",
+    "perks.damage.healing": "unproven",
+    "perks.damage.ice": "ok",
+    "perks.damage.lightning": "ok",
+    "perks.damage.metal": "unproven",
+    "perks.damage.pierce": "ok",
+    "perks.damage.poison": "ok",
+    "perks.damage.shroud": "ok",
+    "perks.damage.stone": "unproven",
+    "perks.damage.wood": "unproven",
+    "perks.value": "ok",
+    "randomLoot.level.mode": "ok",
+    "randomLoot.level.value": "ok",
+    "randomLoot.levelOffset.mode": "ok",
+    "randomLoot.levelOffset.value": "ok",
+    "randomLoot.levelOffsetRange.max": "ok",
+    "randomLoot.levelOffsetRange.min": "ok",
+    "randomLoot.rarity.common.mode": "ok",
+    "randomLoot.rarity.common.weight": "ok",
+    "randomLoot.rarity.epic.mode": "ok",
+    "randomLoot.rarity.epic.weight": "ok",
+    "randomLoot.rarity.legendary.mode": "ok",
+    "randomLoot.rarity.legendary.weight": "ok",
+    "randomLoot.rarity.rare.mode": "ok",
+    "randomLoot.rarity.rare.weight": "ok",
+    "randomLoot.rarity.uncommon.mode": "ok",
+    "randomLoot.rarity.uncommon.weight": "ok",
+    "recipes.duration": "ok",
+    "recipes.inputs": "ok",
+    "recipes.inputs[].category": "ok",
+    "recipes.inputs[].count": "ok",
+    "recipes.inputs[].item": "ok",
+    "recipes.outputs": "ok",
+    "recipes.outputs[].count": "ok",
+    "recipes.outputs[].item": "ok",
+    "recipes.station": "ok",
+    "skills.amount": "ok",
+    "skills.amountPerLevel": "ok",
+    "skills.class": "ok",
+    "skills.cost": "ok",
+    "skills.kind": "ok",
+    "skills.links": "ok",
+    "skills.maxLevel": "ok",
+    "skills.unlocks": "ok",
+    "spawns.amount.max": "ok",
+    "spawns.amount.min": "ok",
+    "spawns.despawnRange": "ok",
+    "spawns.maxAlive": "ok",
+    "spawns.range.max": "ok",
+    "spawns.range.min": "ok",
+    "spawns.respawn": "ok",
+    "spawns.timeout.initial": "ok",
+    "spawns.timeout.max": "ok",
+    "spawns.timeout.min": "ok",
+    "stations.item": "ok",
+    "stations.npc": "ok",
+    "storage.areaDeposit": "ok",
+    "storage.craftingStock": "ok",
+    "storage.loot.slots.max": "ok",
+    "storage.loot.slots.min": "ok",
+    "storage.loot.slotsCap": "ok",
+    "storage.water": "ok",
+    "terrainMaterials.blocksPerLoot": "ok",
+    "terrainMaterials.breaks": "ok",
+    "terrainMaterials.hardness": "ok",
+    "terrainMaterials.health": "ok",
+    "terrainMaterials.loot": "ok",
+    "world.noBuildZones": "ok",
+    "world.noBuildZones[].max.x": "ok",
+    "world.noBuildZones[].max.y": "ok",
+    "world.noBuildZones[].max.z": "ok",
+    "world.noBuildZones[].min.x": "ok",
+    "world.noBuildZones[].min.y": "ok",
+    "world.noBuildZones[].min.z": "ok",
+    "world.playableAreas": "ok",
+    "world.playableAreas[].max.x": "ok",
+    "world.playableAreas[].max.y": "ok",
+    "world.playableAreas[].max.z": "ok",
+    "world.playableAreas[].min.x": "ok",
+    "world.playableAreas[].min.y": "ok",
+    "world.playableAreas[].min.z": "ok"
+  },
+  "side": "server",
+  "steamBuild": "27410843",
+  "verified": true
+}

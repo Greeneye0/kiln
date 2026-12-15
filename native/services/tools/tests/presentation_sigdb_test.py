@@ -28,6 +28,7 @@ BUILDS = {
     "server_27094742": (27094742, "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", 0x957e50),
     # server 27235125 (2026-12-08): TerrainConfigLookup the same bytes as 27094742's, moved to 0x957ce0
     "server_27235125": (27235125, "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", 0x957ce0),
+    "server_27410843": (27410843, "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427", 0x957ec0),
 }
 
 
@@ -87,6 +88,9 @@ class MaterialLookupSignatureTest(unittest.TestCase):
 
     def test_server_27235125(self):
         self.check_build("server_27235125")
+
+    def test_server_27410843(self):
+        self.check_build("server_27410843")
 
     def test_client_selector_and_brush_frame(self):
         image = Image(self.args.client)
@@ -202,5 +206,6 @@ if __name__ == "__main__":
     parser.add_argument("--server-27054986", dest="server_27054986", help="the server 27054986 exe (d6037fd6), read as data")
     parser.add_argument("--server-27094742", dest="server_27094742", help="the server 27094742 exe (3eda8e4e), read as data")
     parser.add_argument("--server-27235125", dest="server_27235125", help="the server 27235125 exe (41bef056), read as data")
+    parser.add_argument("--server-27410843", dest="server_27410843", help="the server 27410843 exe (8fbc801b), read as data")
     MaterialLookupSignatureTest.args = parser.parse_args()
     unittest.main(argv=[sys.argv[0]], verbosity=2)

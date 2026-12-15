@@ -89,6 +89,14 @@
           },
           "offset": 7,
           "pattern": "48 8B 05 76 30 CE 01 45 33 FF 48 8B 88 D0 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "offset": 7,
+          "pattern": "48 8B 05 B6 2F CE 01 45 33 FF 48 8B 88 D0 00 00 00"
         }
       ]
     },
@@ -195,6 +203,13 @@
             "size": 1857
           },
           "pattern": "F2 0F 10 4F 10 48 8D 54 24 40 F3 0F 59 35 8D 2B 9C 00 48 8D 8D D0 00 00 00 44 88 7C 24 78 F2 0F 11 4C 24 50 0F 57 C0 0F 11 44 24 7C C7 44 24 70 02 00 00 00 0F 10 07 44 89 7C 24 60 0F 10 4C 24 70 C7 44 24 64 02 02 01 00 0F 29 44 24 40"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "F2 0F 10 4F 10 48 8D 54 24 40 F3 0F 59 35 FD 2A 9C 00 48 8D 8D D0 00 00 00 44 88 7C 24 78 F2 0F 11 4C 24 50 0F 57 C0 0F 11 44 24 7C C7 44 24 70 02 00 00 00 0F 10 07 44 89 7C 24 60 0F 10 4C 24 70 C7 44 24 64 02 02 01 00 0F 29 44 24 40"
         }
       ]
     },
@@ -396,6 +411,9 @@
         },
         {
           "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 BB B4 CC FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 EB 70 E6 FF"
+        },
+        {
+          "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 7B B4 CC FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 EB 70 E6 FF"
         }
       ]
     },
@@ -441,6 +459,14 @@
           },
           "offset": 8,
           "pattern": "F3 0F 10 3D D1 45 82 00 45 33 E4 C7 85 B0 00 00 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmFrame",
+            "size": 1856
+          },
+          "offset": 8,
+          "pattern": "F3 0F 10 3D 41 45 82 00 45 33 E4 C7 85 B0 00 00 00 00 00"
         }
       ]
     },
@@ -641,6 +667,9 @@
         },
         {
           "pattern": "48 89 54 24 10 55 53 57 41 55 41 56 48 8D AC 24 D0 F6 FF FF 48 81 EC 30 0A 00 00 48 8B 05 A6 FD"
+        },
+        {
+          "pattern": "48 89 54 24 10 55 53 57 41 55 41 56 48 8D AC 24 D0 F6 FF FF 48 81 EC 30 0A 00 00 48 8B 05 E6 FC"
         }
       ]
     },
@@ -698,6 +727,9 @@
         },
         {
           "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 DA FF FF B8 E8 26 00 00 E8 3E F9"
+        },
+        {
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 DA FF FF B8 E8 26 00 00 E8 CE FA"
         }
       ]
     },
@@ -819,6 +851,9 @@
         },
         {
           "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 EE FF FF B8 F8 12 00 00 E8 A1 A5 6E 00 48"
+        },
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 EE FF FF B8 F8 12 00 00 E8 31 A7 6E 00 48"
         }
       ]
     },
@@ -884,6 +919,9 @@
         },
         {
           "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF 48 81 EC C8 06 00 00 48 8B 0D EE B1 BE 01 48 8B 81 D0 00 00"
+        },
+        {
+          "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF 48 81 EC C8 06 00 00 48 8B 0D 2E B1 BE 01 48 8B 81 D0 00 00"
         }
       ]
     },
@@ -994,6 +1032,11 @@
           {
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
+            "level": "static"
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
             "level": "static"
           }
         ],

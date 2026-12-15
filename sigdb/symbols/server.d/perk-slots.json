@@ -65,7 +65,8 @@
           { "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "steam_build": 26430253, "constants": { "items/PerkSlots.ids": 1624 } },
           { "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "steam_build": 27054986, "constants": { "items/PerkSlots.ids": 1628 } },
           { "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "steam_build": 27094742, "constants": { "items/PerkSlots.ids": 1628 } },
-          { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "items/PerkSlots.ids": 1628 } }
+          { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "items/PerkSlots.ids": 1628 } },
+          { "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427", "steam_build": 27410843, "constants": { "items/PerkSlots.ids": 1628 } }
         ],
         "runtime_requirement": "Require a verified server world, items.gear.perks and qualified/items.gear.perks. Check the impact cache, item entity, registry, and both downstream lookup arguments before adding a build."
       }

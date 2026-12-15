@@ -170,6 +170,32 @@ BUILDS = {
         still_open=0x745,
         literal_guards=(0x28, 0x2F, 0x41, 0x48, 0x53, 0x529, 0x61C, 0x622, 0x659, 0x740, 0x742, 0x746, 0x769),
         publish="qword ptr [rip + 0x1c9fceb], rax", clear="qword ptr [rip + 0x1c9f7c8], r12", scope_end="0xa46df0"),
+    "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": dict(  # client 27410447 (27234833's code moved)
+        renderer=0xB993E0, frame=0xBDC720, renderer_size=0x789, ui_app=0x287C4D8, window_name=0x1DC9E30,
+        callers=[(0xB40B20, 0xB40D10), (0xB5C7D0, 0xB5E68F), (0xC2A990, 0xC2B96C), (0xC6EE00, 0xC709F2),
+                 (0xC6EE00, 0xC70C4A), (0xC8FD30, 0xC912B1), (0xC91390, 0xC9221F)],
+        offsets={"Renderer": 0, "Window": 0x30, "Zero": 0x142, "Title": 0x216, "Body": 0x29C,
+                 "YesText": 0x42D, "Yes": 0x51F, "NoText": 0x52F, "No": 0x612,
+                 "Answer": 0x621, "SelectedReturn": 0x658, "Return": 0x724},
+        frame_rbp=-0x788, fifth=(0x52F, 0x7B0),
+        texts=((0x216, "movups", "xmm0, xmmword ptr [r14]"), (0x224, "movsd", "xmm1, qword ptr [r14 + 0x10]"),
+               (0x29C, "movsd", "xmm1, qword ptr [rsi + 0x10]"), (0x2D0, "movups", "xmm0, xmmword ptr [rsi]"),
+               (0x42D, "movsd", "xmm1, qword ptr [rdi + 0x10]"), (0x461, "movups", "xmm0, xmmword ptr [rdi]"),
+               (0x557, "movsd", "xmm1, qword ptr [rax + 0x10]"), (0x55C, "movups", "xmm0, xmmword ptr [rax]")),
+        text_calls=((0x243, 0xB244F0), (0x2E6, 0xB244F0), (0x51F, 0xB75C50), (0x612, 0xB75C50)),
+        window_lea="rax, [rip + 0x1230a19]", window_len=(0x49, "qword ptr [rbp - 0x18], 0xb"), window_call="0xa46380",
+        answers=((0x142, "xor", "r15d, r15d"), (0x524, "test", "al, al"),
+                 (0x526, "je", 0x52F), (0x528, "mov", "al, 1"),
+                 (0x52A, "jmp", 0x61D), (0x617, "test", "al, al"),
+                 (0x619, "je", 0x65F), (0x61B, "xor", "al, al"),
+                 (0x621, "mov", "byte ptr [rbx], al"),
+                 (0x658, "xor", "bl, bl"), (0x65A, "jmp", 0x747),
+                 (0x724, "call", "0xdc0820"), (0x734, "je", 0x73E), (0x73E, "mov", "byte ptr [rbx], r15b"),
+                 (0x741, "xor", "bl, bl"), (0x743, "jmp", 0x747), (0x745, "mov", "bl, 1"),
+                 (0x767, "movzx", "eax, bl"), (0x788, "ret", "")),
+        still_open=0x745,
+        literal_guards=(0x28, 0x2F, 0x41, 0x48, 0x53, 0x529, 0x61C, 0x622, 0x659, 0x740, 0x742, 0x746, 0x769),
+        publish="qword ptr [rip + 0x1c9fc2b], rax", clear="qword ptr [rip + 0x1c9f708], r12", scope_end="0xa46ec0"),
 }
 SHA = RENDERER = FRAME = None
 CALLERS, OFFSETS, NAMES, X = [], {}, {}, {}
@@ -316,12 +342,14 @@ def cases(client, server):
             self.assertTrue(Resolver(renamed, self.doc).run()[2].get(FEATURE))
             self.assertFalse(qualified(renamed, self.doc, hashlib.sha256(renamed_raw).hexdigest()))
 
-        def test_no_other_capability_depends_on_confirmation_anchors(self):
+        def test_only_map_open_shares_the_confirm_frame_and_ui_app(self):
             self.assertIn(FEATURE, self.tree.doc["features"])
             for name, definition in self.tree.doc["features"].items():
                 if name != FEATURE:
                     with self.subTest(feature=name):
-                        self.assertFalse(set(definition.get("symbols", [])) & set(NAMES))
+                        shared = set(definition.get("symbols", [])) & set(NAMES)
+                        # map.open shares the frame insertion point and UI app, never a confirmation-window anchor.
+                        self.assertEqual(shared, {"ui/ConfirmFrameInsert", "ui/ConfirmUiApp"} if name == "map.open" else set())
 
         def test_zero_server_resolution(self):
             self.assertNotIn(FEATURE, self.server_tree.doc["features"])

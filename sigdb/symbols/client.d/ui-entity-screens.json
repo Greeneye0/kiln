@@ -77,6 +77,14 @@
           },
           "offset": 39,
           "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 90 57 F9 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 39,
+          "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 E0 59 F9 00"
         }
       ]
     },
@@ -122,6 +130,14 @@
           },
           "offset": 16,
           "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 58 6A F9 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 16,
+          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 A8 6C F9 00"
         }
       ]
     },
@@ -237,6 +253,13 @@
             "size": 6372
           },
           "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 FB BB 40 FF 48 98 0F B6 84 02 5C 52 BF 00 8B 8C 82 38 52 BF 00 48 03 CA FF E1"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 2B BB 40 FF 48 98 0F B6 84 02 2C 53 BF 00 8B 8C 82 08 53 BF 00 48 03 CA FF E1"
         }
       ]
     },
@@ -750,6 +773,17 @@
           {
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
+            "constants": {
+              "ui/entity_screens.target": 11344,
+              "ui/entity_screens.workshop": 11848,
+              "ui/entity_screens.hud": 7384,
+              "ui/entity_screens.entity": 32,
+              "ui/entity_screens.workshop_id": 12
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
             "constants": {
               "ui/entity_screens.target": 11344,
               "ui/entity_screens.workshop": 11848,

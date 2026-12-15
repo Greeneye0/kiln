@@ -22,6 +22,8 @@ byte-identical in the 1.7.9 fork pin d8a394bc. Kiln's own ports (below) are the 
 | `server/27094742.json` | d1d9b389c105912c0217bc249a94c19194d53eb428ba9ce9c55c57f2a16e82d9 | enshrouded_server.exe | 3eda8e4e…d956 | 1796228137 | 31440896 | Kiln's static port of `server/27054986.json` (2026-12-03) |
 | `client/27093864.json` | 6fdac2c91673b9bde2ed7822bed85e8b137846b8169d5b4bd01cc3ad05377e34 | enshrouded.exe | 12360f80…bc33 | 1796228141 | 44544000 | Kiln's static port of `client/27063612.json` (2026-12-03) |
 | `server/27235125.json` | 24e49a88a24a77e87bb090f48ee0b87cfe1cc38b68b4e4895e49f31a46e93915 | enshrouded_server.exe | 41bef056…5ea3 | 1796740909 | 31444992 | Kiln's static port of `server/27094742.json` (2026-12-09) |
+| `client/27410447.json` | 02a44c995892d9e7c5e2da40baa7062701ab313705c325345568566b85de9d97 | enshrouded.exe | 189a2b13…8478 | 1797334255 | 44310528 | Kiln's static port of `client/27234833.json` (2026-12-15) |
+| `server/27410843.json` | 7b08ab2ee34be42cd26728b21b67a51e192632d185ee685ce533c373328fc64d | enshrouded_server.exe | 8fbc801b…a427 | 1797334266 | 31444992 | Kiln's static port of `server/27235125.json` (2026-12-15) |
 
 One section is Kiln's own, not ShroudForge's: `engineCalls`, the reviewed engine calls of that exact build. It is added
 only by the change that brings the service calling it, and the rest of the file stays verbatim (format and review
@@ -130,3 +132,6 @@ compare the two leaf by leaf and take ShroudForge's.
   27235125): from `client/27093864.json`. No layout value changed; 19 addresses moved (5 of the change tracker and
   thread registry, 4 owner vtables/root, 3 resource and thread callbacks, 4 of the GameSettings contract, 3
   system-dependency functions). `validate.py` passes on the exact exe (96 checks). Static port only, as for 27093864.
+- Game build 1326332 (2026-12-15) passed static profile validation on client 27410447 and server 27410843.
+  In the disposable server lab, both kiln.engine and bundled ShroudForge selected the exact server profile.
+  The signed Steam client was read offline. No client game was started.

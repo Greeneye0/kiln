@@ -25,6 +25,7 @@ EXPECTED = {
     27054986: [0x713240, 0x71a330, 0x71a910, 0x702ed0, 0x741560, 0x416060, 0x7b7da0, 0x652bd0, 0x7b8ac0, 0x741f30],
     27094742: [0x7135f0, 0x71a6e0, 0x71acc0, 0x703280, 0x741910, 0x416060, 0x7b8330, 0x652d70, 0x7b9050, 0x7422e0],
     27235125: [0x713480, 0x71a570, 0x71ab50, 0x703110, 0x7417a0, 0x416070, 0x7b81c0, 0x652cf0, 0x7b8ee0, 0x742170],
+    27410843: [0x7134e0, 0x71a5d0, 0x71abb0, 0x703170, 0x741800, 0x4160c0, 0x7b8220, 0x652d50, 0x7b8f40, 0x7421d0],
 }
 FIELDS = {'labbot/save.handle': 8, 'labbot/save.state': 12, 'labbot/save.version': 0x104,
           'labbot/save.final': 0xf9, 'labbot/save.upload': 0x110, 'players/rec.stride': 0x148,
@@ -41,6 +42,7 @@ KNOWLEDGE = {
     27054986: (0x7c93ec, 0x9b1390, 0x9b65c0, 0x9b3d80),
     27094742: (0x7c997c, 0x9b1920, 0x9b6b50, 0x9b4310),
     27235125: (0x7c980c, 0x9b17b0, 0x9b69e0, 0x9b41a0),
+    27410843: (0x7c986c, 0x9b1990, 0x9b6bc0, 0x9b4380),
 }
 KNOWLEDGE_FIELDS = {
     'characters/knowledge.stride': 0x110, 'characters/knowledge.base': 0x10,
@@ -108,7 +110,7 @@ def verify(build, path, qualification, doc):
     parse = syms[PREFIX + 'ParseUpload']['rva']
     # The inversion moved into the parser on 27235125. Verify both sides of the return.
     receive = syms[PREFIX + 'Reassemble']['rva']
-    if build == 27235125:
+    if build in (27235125, 27410843):
         result = '44 39 A5 D8 00 01 00 45 88 27 0F 94 C0 41 88 47 08'
         use = '88 45 9F'
     else:

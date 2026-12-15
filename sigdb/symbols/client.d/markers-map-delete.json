@@ -96,6 +96,14 @@
               "markers/entry.custom_handle": 132,
               "markers/delete.skip": 7
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "markers/entry.custom_handle": 132,
+              "markers/delete.skip": 7
+            }
           }
         ],
         "runtime_requirement": "kiln.markers' mid at the map's Remove (surfaces.cpp) requires one of these client SHAs and their measured values (constants, decimal); map_delete_sigdb_test.py checks the site, its branch and the command it skips on each build."
