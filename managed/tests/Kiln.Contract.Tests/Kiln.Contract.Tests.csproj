@@ -36,6 +36,7 @@
     <ProjectReference Include="../../services/Kiln.Vfx/Kiln.Vfx.csproj" />
     <ProjectReference Include="../../services/Kiln.Gameplay/Kiln.Gameplay.csproj" />
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
+    <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
     <ProjectReference Include="../../services/Kiln.Skills/Kiln.Skills.csproj" />
     <ProjectReference Include="../../services/Kiln.Content/Kiln.Content.csproj" />
     <ProjectReference Include="../../services/Kiln.Creatures/Kiln.Creatures.csproj" />

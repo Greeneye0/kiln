@@ -234,6 +234,18 @@ public sealed class ServiceStartTests
         Assert.StartsWith(because, text);
     }
 
+    [Fact]
+    public void Lake_levels_are_served_by_Queries_before_any_Build_call()
+    {
+        // The regular startup fixture loads only adopted assemblies. Queries owns this feature of Build.Water.
+        var kiln = new IsolatedKiln(["Kiln.Queries"]);
+        const string feature = "queries.water_lakes";
+        Assert.False(kiln.ServedFeature(feature));
+        kiln.Step();
+        Assert.True(kiln.ServedFeature(feature));
+        Assert.Equal("Unknown", kiln.Row(feature).Reason);
+    }
+
     /// <summary>The sigdb features a service serves are handled at its start: with no Kiln core they have no row (the
     /// core reports features), and in a game a feature the core claims is lowered while its service is missing.</summary>
     [Theory]
@@ -245,7 +257,6 @@ public sealed class ServiceStartTests
     [InlineData("gameplay.craft")]
     [InlineData("content.items")]
     [InlineData("skills.functions")]
-    [InlineData("queries.water_lakes")]
     public void A_feature_a_service_serves_is_handled_at_its_start(string feature)
     {
         Assert.True(Started.Value.ServedFeature(feature));
