@@ -1153,6 +1153,7 @@ internal static class ResourceLayout
             var targetLen = EncodeComparable(knownType, value, plan.DisplayPath, target);
             return FindIndexFixed(d, list, plan, knownType, target[..targetLen]);
         }
+        Span<byte> variantTarget = stackalloc byte[16];
         for (var i = 0; i < list.Count; i++)
         {
             Spot spot;
@@ -1172,9 +1173,8 @@ internal static class ResourceLayout
                 if (string.Equals(TextAt(d, spot.Offset, plan.DisplayPath), wanted, StringComparison.Ordinal)) return i;
                 continue;
             }
-            Span<byte> target = stackalloc byte[16];
-            var targetLen = EncodeComparable(spot.Type, value, plan.DisplayPath, target);
-            if (MatchesFixed(d, spot.Offset, spot.Type.Kind, target[..targetLen])) return i;
+            var targetLen = EncodeComparable(spot.Type, value, plan.DisplayPath, variantTarget);
+            if (MatchesFixed(d, spot.Offset, spot.Type.Kind, variantTarget[..targetLen])) return i;
         }
         return -1;
     }

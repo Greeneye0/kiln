@@ -2,6 +2,7 @@
 // #307: Content.Dispatch per-mod callback timing: slow callbacks are attributed to their owner (including on exceptions),
 // handler order and error handling are unchanged, and fast dispatches stay quiet.
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Kiln.Contract.Tests;

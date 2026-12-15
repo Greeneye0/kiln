@@ -94,7 +94,11 @@ public sealed class ReflectedResourceListTests : KilnTest
 
         // FindIndex on single 10,500-entry call vs 100-entry call: copy count is 1 for both (independent of list size)
         _game.ResetCounters();
+        var findSingleAllocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var findSingleSw = Stopwatch.StartNew();
         Assert.Equal(TargetKnowledgeIndex, big.FindIndex("playerKnowledge.values", "id", TargetKnowledgeId));
+        findSingleSw.Stop();
+        var findSingleAlloc = GC.GetAllocatedBytesForCurrentThread() - findSingleAllocBefore;
         var bigCopies = _game.CopyCalls;
         var bigCalls = _game.ReadCalls;
 
@@ -129,7 +133,8 @@ public sealed class ReflectedResourceListTests : KilnTest
         Assert.Equal((byte)3, amounts[1]);
 
         TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture,
-            $"AFTER_METRICS: singleReadAlloc={bytesAlloc}, find10500PlusSpAlloc={findAlloc}, find10500PlusSpMs={findSw.Elapsed.TotalMilliseconds:F3}, " +
+            $"AFTER_METRICS: singleReadAlloc={bytesAlloc}, find10500Calls={bigCalls}, find10500Copies={bigCopies}, find10500Alloc={findSingleAlloc}, find10500Ms={findSingleSw.Elapsed.TotalMilliseconds:F3}, " +
+            $"find10500PlusSpAlloc={findAlloc}, find10500PlusSpMs={findSw.Elapsed.TotalMilliseconds:F3}, " +
             $"getAll10500Alloc={getAllAlloc}, getAll10500Ms={getAllSw.Elapsed.TotalMilliseconds:F3}"));
     }
 
