@@ -901,28 +901,31 @@ archive resource on either side. The 1,600 `WaterChunkResource` parts contain a 
 and tile masks. There is no member path from a boot resource to the target height. The producer of the server's
 lake message and the authoritative owner of its level must be identified before exposing a setter.
 
-### Water simulation and lateral transfer (server 27235125 and hosting client 27234833) [dis]
+### Water simulation and lateral transfer [dis]
 
 The game advances the world clock, schedules water work, supplies base zones and runs the later player and
-replication pass at different sites. The client column below is its **hosting** code. A joining client cannot
+replication pass at different sites. The client columns below cover **hosting** code. A joining client cannot
 set server flow speed. All addresses below are RVAs for these exact images.
 
-| Role | Dedicated | Host |
-|---|---|---|
-| GameServer update | 0x7c6710 | 0xe80920 |
-| Shared time decision on server +0x1d0 | 0x675580 | 0x9dc6b0 |
-| Early enqueue on server +0x1a8 | 0x9075f0 | 0x119e840 |
-| Task callback → batch selection | 0x8e1020 → 0x8f6c80 | 0x1178f70 → 0x118e9b0 |
-| Select work → run nonempty batch | 0x880d20 → 0x8e2080 | 0x1119990 → 0x1179f30 |
-| Schedule → job → column | 0x8a6d80 → 0x8e1370 → 0x913840 | 0x113efa0 → 0x11792c0 → 0x11aa820 |
-| Neighbour preparation → advance | 0x906b30 → 0x9071d0 | 0x119dd80 → 0x119e420 |
-| Four-direction transfer → deposit | 0x8de260 → 0x8ad0f0 | 0x11761b0 → 0x1145240 |
-| Another branch of advance | 0x8e0940 | 0x1178890 |
-| Base zones (`queries/WaterServerUpdate`) | 0x7c3430 | 0xe7d960 |
-| Later pass → refresh comparison | 0x7cda40 → 0x888a40 | 0xe87ae0 → 0x1121490 |
-| Slot fan-out → callback → per-slot work | 0x9183b0 → 0x918390 → 0x918020 | 0x11af390 → 0x11af370 → 0x11af000 |
-| Position inputs → chunk maintenance | 0x91ad50 → 0x916350 | 0x11b1d30 → 0x11ad330 |
-| Replication | 0x895980 | 0x112df30 |
+| Role | Server 27410843 | Host 27410447 | Server 27235125 | Host 27234833 |
+|---|---|---|---|---|
+| GameServer update | 0x7c6770 | 0xe809f0 | 0x7c6710 | 0xe80920 |
+| Shared time decision on server +0x1d0 | 0x6755e0 | 0x9dc780 | 0x675580 | 0x9dc6b0 |
+| Early enqueue on server +0x1a8 | 0x9077d0 | 0x119ea90 | 0x9075f0 | 0x119e840 |
+| Task callback → batch selection | 0x8e1200 → 0x8f6e60 | 0x11791c0 → 0x118ec00 | 0x8e1020 → 0x8f6c80 | 0x1178f70 → 0x118e9b0 |
+| Select work → run nonempty batch | 0x880f00 → 0x8e2260 | 0x1119be0 → 0x117a180 | 0x880d20 → 0x8e2080 | 0x1119990 → 0x1179f30 |
+| Schedule → job → column | 0x8a6f60 → 0x8e1550 → 0x913a20 | 0x113f1f0 → 0x1179510 → 0x11aaa70 | 0x8a6d80 → 0x8e1370 → 0x913840 | 0x113efa0 → 0x11792c0 → 0x11aa820 |
+| Neighbour preparation → advance | 0x906d10 → 0x9073b0 | 0x119dfd0 → 0x119e670 | 0x906b30 → 0x9071d0 | 0x119dd80 → 0x119e420 |
+| Four-direction transfer → deposit | 0x8de440 → 0x8ad2d0 | 0x1176400 → 0x1145490 | 0x8de260 → 0x8ad0f0 | 0x11761b0 → 0x1145240 |
+| Vertical advance over a gap | 0x8e0b20 | 0x1178ae0 | 0x8e0940 | 0x1178890 |
+| Resource initialization → span packing | 0x8d14b0 → 0x8ce1b0 | 0x1169470 → 0x1166170 | 0x8d12d0 → 0x8cdfd0 | 0x1169220 → 0x1165f20 |
+| Queue → consume → create on miss | 0x870d40 → 0x8a0560 → 0x89f5b0 | 0x1109a20 → 0x11389a0 → 0x11379f0 | 0x870b60 → 0x8a0380 → 0x89f3d0 | 0x11097d0 → 0x1138750 → 0x11377a0 |
+| Base zones (`queries/WaterServerUpdate`) | 0x7c3490 | 0xe7da30 | 0x7c3430 | 0xe7d960 |
+| Later pass → refresh comparison | 0x7cdaa0 → 0x888c20 | 0xe87bb0 → 0x11216e0 | 0x7cda40 → 0x888a40 | 0xe87ae0 → 0x1121490 |
+| Slot fan-out → callback → per-slot work | 0x918590 → 0x918570 → 0x918200 | 0x11af5e0 → 0x11af5c0 → 0x11af250 | 0x9183b0 → 0x918390 → 0x918020 | 0x11af390 → 0x11af370 → 0x11af000 |
+| Position inputs → maintenance | 0x91af30 → 0x916530 | 0x11b1f80 → 0x11ad580 | 0x91ad50 → 0x916350 | 0x11b1d30 → 0x11ad330 |
+| Accumulator update | 0x912930 | 0x11a9980 | 0x912750 | 0x11a9730 |
+| Replication | 0x895b60 | 0x112e180 | 0x895980 | 0x112df30 |
 
 #### Where timing enters
 
@@ -934,36 +937,86 @@ identified as the simulation update (0x917f90 on server 27054986) scans 17 entri
 simulation +0xd420, selecting up to 16 with a nonzero byte at +8. Its callback indexes a slot by that stride.
 That count controls how much work is scheduled for slots.
 
-The early path dereferences the handle and checks mode bytes +0x3e5ec/+0x3e5ed, handle +0x118, byte
-+0x3e5d2, nonzero count +0x3e5c0 and clear busy byte +0x3e5d8. It increments the 32-bit counter at
+The early path dereferences the handle and requires mode bytes +0x3e5ec/+0x3e5ed equal to 2/3,
+nonzero handle field +0x118, clear byte +0x3e5d2, nonzero count +0x3e5c0 and clear busy byte +0x3e5d8.
+The mode checks repeat after the +0x3e5d5 branch. The path increments the 32-bit counter at
 +0x3e5bc before submitting the callback. Batch selection takes the smaller of 116 and a count at
 `[sim+0x40]+0x1020`. A nonempty batch sets the busy flag, schedules column jobs and clears it on the
 completion path. Changing this limit changes the work budget. Skipping or duplicating dispatch also
 changes the counter, the busy protocol and the ordering relative to replication.
 
-#### Where spread is decided
+#### Which way water can move
 
-The transfer routine builds up to four directional records. At server 0x8df4d7–0x8df594 (host
-0x1177427–0x11774e4), each accepted record contributes a left-shifted integer to a sum and a count.
-The zero-count branch exits. Otherwise a candidate bound is `(sum / count) >> 1` with unsigned division.
-The first candidate has separate logic. Other candidates also have per-direction bounds and remaining-volume
-checks. At 0x8dfb4b (host 0x1177a9b) the selected amount is limited to the remaining amount. State 3 bypasses
-a further cap of 5,000. State 1 bypasses a minimum of 4. A separate branch checks 16 before requesting
-work at priority 4. These state numbers are local to this calculation.
+Code offsets below are relative to the named functions in the table and agree across the four images.
+A fluid layer has a 32-bit volume at +0, base height at +6 and flags at +0xf. For bases above 1,
+advance looks up a packed terrain span at `base - 1` (+0x176). On a miss it looks for a fluid layer
+there (+0x2f0). A distinct layer gets the source volume and the source gets flag 4, which subsequent
+layer searches skip. If both lookups miss, advance calls the vertical routine (+0x347). That routine
+can lower the base by one without moving volume between records. With chunk byte +2 equal to 4 it
+can also debit volume into an accumulator or queue shared with the lateral path. One branch bounds
+the amount by 256 or 1,024 according to bit 7 of the accumulator's +0x3c flags. These are separate
+decisions from the four-direction transfer.
 
-Two deposit calls (server 0x8e016d and 0x8e0654, host 0x11780bd and 0x11785a4) each subtract the remainder
-at result +0x18 from the proposed amount. The accepted amount is then added to the running total and
-subtracted from the source budget. An intervening branch accounts for the proposed amount directly
-(server 0x8e037d, host 0x11782cd). Inside deposit, a bounded case uses bits 13–14 of a packed word at +2.
-Values 1 and 2 select 0.95 and 0.8 respectively before truncation. Their correspondence to slow and fast
-drain is plausible, but the bit producer has not been proved. These factors affect only that case.
+A span underneath the source leads to lateral transfer (+0x298), subject to the source checks below.
+Transfer builds four 0x40-byte direction records per pass. The state at `[rbp + direction*0x40 + 0xe8]`
+selects the destination. For example, with both a layer and a span, +0xf93 compares their bases.
+A layer at or below the span base selects 1. Above it, a first-pass gap can select 3. Otherwise a
+layer starting exactly at the span end selects 1 and a different height selects 2. Some selections
+request a chunk update and clear the state before any transfer.
 
-No single global flow scalar was found. Altering a deposit argument without updating the caller's budget
-could lose or create volume. A candidate server policy would bound **lateral transfer per step** after
-direction selection and before accounting. First classify the alternate path and the state values, then
-verify conservation on sealed level ground, vertical drops, partial fills, blocked edges, inactive chunks,
-sources, drains and saved worlds. Check replication under join and catch-up before enabling any build.
+| State | Dispatch at transfer +0x1c5b | Bounds on a nonzero proposal |
+|---|---|---|
+| 0 | Skip the direction | No debit |
+| 1 | Index an existing fluid layer, then jump to the first deposit site | At most 5,000, no minimum of 4 |
+| 2 | Search for a layer or obtain one at the target height, then use the second deposit site | 4 to 5,000 |
+| 3 | Search below the edge. Can deposit into a layer or use separate accounting | At least 4, bypasses 5,000 |
 
-`native/services/queries/tests/water_flow_sigdb_test.py` checks both image hashes through the build records,
-the two dispatch paths, the transfer arithmetic and the packed factors. It mutates only an in-memory copy
-and rejects six independent changes per side. No signature, setting, hook or executable patch is installed.
+Each accepted direction contributes a shifted difference to the sum. If count is positive,
+`(sum / count) >> 1` gives an unsigned bound. The first candidate has separate logic. All proposals
+are bounded by remaining source volume at +0x18eb. With chunk +2 different from 4 and +0xeb set,
+the check against 16 controls a priority-4 work request. A zero count skips the division and reaches
+cleanup (+0x2563). The mask check at +0x2582 can loop back to +0x980 for another pass. Consequently
+a per-proposal limit gives no per-step guarantee.
+
+#### Volume accounting
+
+Initialization looks up `keen::WaterWorldResource` (FNV-1a 0x577a5583) and copies 256 bytes from +0x14
+to `[sim+0x40]+0x1698`. On the chunk +2 == 4 path, the span packer indexes that copy by the first
+byte of a two-byte voxel sample. It stores the low two bits of the selected byte in bits 13–14
+of the second span word (+0x202). The low 13 bits of that word hold the span base. These behaviour
+bits are independent of the direction state. With chunk +2 == 4 and mode 3 (Boil), advance at +0x1bc
+subtracts `volume >> 2` before lateral transfer when source volume exceeds 16. At 16 or less it
+sets flag 4 and skips lateral transfer.
+
+The deposit calls at transfer +0x1f0d and +0x23f4 use a proposal `P`. For a destination with at most
+10 units and a supplied lower span, deposit computes an effective amount `E` by single-precision
+multiplication and truncation for SlowDrain (0.95) and FastDrain (0.8). Otherwise `E = P`.
+For a valid layer with sufficient integer range, the returned remainder at result +0x18 is
+`R = max(0, E - free space)`, or zero without a ceiling. The destination gains `E - R`.
+The caller charges `P - R` to the direction, remaining budget and pass total, then subtracts the total
+from the source at +0x1c4f. The difference `P - E` is lost even on a partial fill. For example, with
+10 of 256 units, SlowDrain and a proposal of 300, the destination gains 246, the remainder is 39
+and the source pays 261. A pre-existing overfull layer takes a separate diagnostic and clamp path.
+
+State 3 can instead credit an object's +0x18 balance directly (+0x2074) and track step totals at
++0x44 and a peak at +0x48. A fallback can queue the proposal by position (+0x2113), accumulating
+it at +8 in a 20-byte record. Both paths charge the full proposal at +0x211d. The maintenance pass
+consumes the queue before updating accumulators. On a lookup hit the consumer adds the queued amount
+to the balance. The update can add a separate input and later stores a distribution remainder back
+at +0x18. Counting the step total or peak as additional stored water would double count transfers.
+
+**Qualification remains open.** At transfer +0x20f0 a populated secondary lookup skips the queue
+and still reaches the debit. A queue call's return value also goes unchecked. On a consumer miss
+(+0x18d) the creation path has no direct load of the queued amount at +8 before the queue is cleared.
+Reachability and compensating credits on those paths remain unproved. This is insufficient evidence
+for either a game defect or a safe speed setting.
+
+The next experiment is a sealed drop with one destination, alternating a pre-existing receiver,
+a missing receiver and two proposals at the same position. Compare layer, pending and accumulator
+balances before transfer, after consumption and after redistribution. Record the direction mask,
+skip branch, creation result and any independent inputs or losses. Repeat across a chunk boundary
+before comparing a proposed per-step bound. Replication, catch-up and save/reload remain unverified.
+
+`native/services/queries/tests/water_flow_sigdb_test.py` checks the four build records, scheduling,
+span packing, destination branches, deposit arithmetic and deferred accounting. It runs bounded
+deposit examples and mutates only in-memory image copies. No runtime setting or hook is installed.
