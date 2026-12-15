@@ -39,6 +39,7 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 | `loadBefore` | array of [id](#id) |  | Load before these mods when they are present (no requirement). |
 | `name` | string |  | Display name (default: the id). |
 | `native` | boolean |  | Legacy ModInfo.Advanced metadata. Omit in new manifests. Has no effect on API access. |
+| `settingsFor` | object |  | The gameplay mod this settings companion controls, by profile engine and id. A first add can include the other installed package. Gameplay works without the settings mod. See docs/kiln/modding/manifest.md. Kiln warns (not refused). |
 | `side` | `"server"` \| `"client"` \| `"both"` |  | Where the mod loads; mods for the other side are skipped. Default `"server"`. |
 | `steamMessages` | boolean |  | The mod talks to Steam users directly: it opens its own Steam peer message leases (Kiln.Network's SteamMessages, since 0.2.0-dev.30.3); exposed as ModInfo.SteamMessages. SteamMessages.Open refuses a mod without it. Default `false`. |
 | `systems` | object |  | What the mod does to the game's own ECS programs (Kiln.Systems, docs/kiln/services/systems.md). |

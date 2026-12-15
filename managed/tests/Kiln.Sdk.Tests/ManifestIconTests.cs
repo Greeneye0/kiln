@@ -11,7 +11,7 @@ public sealed class ManifestIconTests
 {
     private static readonly byte[] PngHead = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52];
 
-    private static (int Code, string Output, JsonObject? Manifest) Generate(string? icon, byte[]? file)
+    private static (int Code, string Output, JsonObject? Manifest) Generate(string? icon, byte[]? file, string? settingsFor = null)
     {
         var dir = Directory.CreateTempSubdirectory("kiln-manifest-icon-").FullName;
         try
@@ -27,7 +27,7 @@ public sealed class ManifestIconTests
                   <UsingTask TaskName="Kiln.Sdk.KilnManifest" AssemblyFile="{AppContext.BaseDirectory}Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" />
                   <Target Name="Manifest">
                     <KilnManifest Output="{output}" Id="flame-altars" Name="Flame Altars" Version="1.0.0" ApiVersion="0.2" Side="server"
-                                  EntryAssembly="FlameAltars.dll" Icon="$(KilnIcon)" ProjectDirectory="{dir}" />
+                                  EntryAssembly="FlameAltars.dll" Icon="$(KilnIcon)" SettingsFor="{settingsFor}" ProjectDirectory="{dir}" />
                   </Target>
                 </Project>
                 """);
@@ -48,6 +48,20 @@ public sealed class ManifestIconTests
         Assert.True(code == 0, output);
         Assert.Equal("icons/altar.png", (string?)manifest?["icon"]);
         Assert.DoesNotContain("KILN003", output);
+    }
+
+    [Fact]
+    public void SettingsFor_writes_a_qualified_identity_and_warns_on_invalid_input()
+    {
+        var (code, output, manifest) = Generate(null, null, "greeneye:radiance");
+        Assert.True(code == 0, output);
+        Assert.Equal("greeneye", (string?)manifest?["settingsFor"]?["engine"]);
+        Assert.Equal("radiance", (string?)manifest?["settingsFor"]?["id"]);
+        Assert.DoesNotContain("KILN003", output);
+        var bad = Generate(null, null, "greeneye:../radiance");
+        Assert.True(bad.Code == 0, bad.Output);
+        Assert.Contains("KILN003", bad.Output);
+        Assert.Contains("settingsFor", bad.Output);
     }
 
     [Fact]

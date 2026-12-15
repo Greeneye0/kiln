@@ -1785,3 +1785,20 @@ fn vfx_model_target_pattern_matches_ajv_and_runtime_rules() {
         }
     }
 }
+
+#[test]
+fn settings_for_matches_profile_kinds_and_warns_without_refusing_the_mod() {
+    let schema: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("schema/kiln.mod.schema.json")).unwrap()).unwrap();
+    assert_eq!(schema["properties"]["settingsFor"]["properties"]["engine"]["enum"], serde_json::json!(kiln_manage::manifest::ModKind::ALL));
+    let docs = lint::docs::schema_markdown("kiln.mod.schema.json").unwrap();
+    assert!(docs.lines().any(|l| l.starts_with("| `settingsFor`")));
+    for (i, t) in [r#"{"engine":"bogus","id":"mod"}"#, r#"{"engine":"greeneye","id":"../bad"}"#,
+                   r#"{"engine":"kiln","id":"self"}"#, r#"{"engine":"greeneye","id":"a","id":"b"}"#].iter().enumerate() {
+        let text = format!(r#"{{"id":"self","version":"1.0.0","apiVersion":"0.2","settingsFor":{t}}}"#);
+        let m = kiln_manage::manifest::parse_kiln(&text).unwrap();
+        assert!(m.settings_for.is_none());
+        let report = lint_manifest(&format!("settings-{i}"), &text);
+        assert!(report.diagnostics.iter().any(|d| d.code == "KL103" && d.message.contains("settingsFor")));
+        assert!(report.diagnostics.iter().all(|d| d.severity != Severity::Error), "{:?}", report.diagnostics);
+    }
+}

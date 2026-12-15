@@ -1130,6 +1130,7 @@ fn fallback_install_state(install: &GameInstall) -> crate::install::InstallState
         .and_then(|t| serde_json::from_str::<crate::install::InstallReceipt>(&t).ok());
     crate::install::InstallState {
         installed: receipt.is_some(),
+        greeneye: receipt.as_ref().map(|_| crate::install::GreeneyeIssue::Unverified),
         receipt,
         proxy: None,
         modified: Vec::new(),

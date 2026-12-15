@@ -112,6 +112,9 @@ fn describe(m: &KilnManifest) -> Value {
     if let Some(built) = &m.built {
         v["built"] = json!(built);
     }
+    if let Some(pair) = &m.settings_for {
+        v["settingsFor"] = json!(pair);
+    }
     if let Some(join) = &m.join_effects {
         v["joinEffects"] = json!({"changes": join.changes, "description": join.description});
     }

@@ -147,6 +147,9 @@ pub struct InstallOptions {
     /// a switched-on mod needs ([`crate::runtime_parts`]: the admin part for Kilnwarden on a game client).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub add: Vec<String>,
+    /// Confirmed Greeneye-only offer. Recheck the receipt and bundle under the install lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeneye: Option<GreeneyeIssue>,
     /// Move ShroudForge's dinput8.dll to the backup (never chained) instead of refusing. Its dbghelp.dll, winmm.dll
     /// and `shroudforge/` stay in place (Kiln's ShroudForge plugin drives the installed runtime).
     #[serde(default)]
@@ -178,6 +181,9 @@ pub struct InstallReport {
 #[serde(rename_all = "camelCase")]
 pub struct InstallState {
     pub installed: bool,
+    /// None when healthy or there is no installation to repair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeneye: Option<GreeneyeIssue>,
     pub receipt: Option<InstallReceipt>,
     /// What `dinput8.dll` is now.
     pub proxy: Option<ProxyClass>,
@@ -378,12 +384,23 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     });
     let side = side_of(install);
     let bundles = receipt.as_ref().and_then(|_| crate::bundle::list(dirs).ok());
+    let installed = receipt.as_ref().and_then(|r| {
+        let b = bundles.as_ref()?.iter().find(|b| b.version == r.runtime.version)?;
+        Some((b, crate::bundle::read(&b.file).ok()?))
+    });
+    let greeneye = receipt.as_ref().and_then(|r| {
+        let issue = greeneye_problem(&install.path, r, true)?;
+        Some(match &installed {
+            Some((b, m)) if r.side == side && greeneye_matches(r, m, Some(&b.sha256))
+                && modified.iter().all(|p| p.eq_ignore_ascii_case(GREENEYE_DLL)) => issue,
+            _ => GreeneyeIssue::Unverified,
+        })
+    });
     let missing_parts = receipt
         .as_ref()
         .and_then(|r| {
-            let b = bundles.as_ref()?.iter().find(|b| b.version == r.runtime.version)?;
-            let manifest = crate::bundle::read(&b.file).ok()?;
-            let choice = resolve_components(&manifest, side, Some(r), None).ok()?;
+            let (_, manifest) = installed.as_ref()?;
+            let choice = resolve_components(manifest, side, Some(r), None).ok()?;
             Some(
                 choice.components
                     .into_iter()
@@ -408,7 +425,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     });
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
-    Ok(InstallState { installed: receipt.is_some(), receipt, proxy, modified, missing_files, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
+    Ok(InstallState { installed: receipt.is_some(), greeneye, receipt, proxy, modified, missing_files, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
 }
 
 /// The components `requested` (None: defaults) for `side`, with everything they require.
@@ -564,8 +581,101 @@ pub const GREENEYE_OFF: &str = "GreenEye support is turned off in Runtime";
 /// receipt lists no kiln-greeneye.dll and there is none. False without a receipt (no Kiln, a deploy without one) and
 /// while the receipt lists it (a file an antivirus took is a missing file, which Runtime's Repair puts back).
 pub fn greeneye_off(game_dir: &Path) -> bool {
-    matches!(read_receipt(game_dir), Ok(Some(r)) if !r.files.iter().any(|f| f.path.eq_ignore_ascii_case(GREENEYE_DLL)))
-        && !game_dir.join(GREENEYE_DLL).is_file()
+    matches!(read_receipt(game_dir), Ok(Some(r)) if greeneye_problem(game_dir, &r, false) == Some(GreeneyeIssue::Off))
+}
+
+/// What the current receipt and the actual file establish. Quick Doctor only checks presence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GreeneyeIssue {
+    Off,
+    Missing,
+    Modified,
+    Unverified,
+}
+
+impl GreeneyeIssue {
+    pub fn advice(self) -> String {
+        match self {
+            Self::Off => crate::engine_mods::greeneye_off_text(),
+            Self::Missing => format!("{GREENEYE_DLL} is missing. Repair GreenEye support in Mods. If it disappears again, check whether antivirus quarantined it."),
+            Self::Modified => format!("{GREENEYE_DLL} differs from the installed copy. Repair GreenEye support in Mods to restore the verified file."),
+            Self::Unverified => "Kiln cannot verify GreenEye support. Check the installed version and its matching bundle in Runtime.".into(),
+        }
+    }
+}
+
+pub(crate) fn greeneye_problem(game: &Path, receipt: &InstallReceipt, hash: bool) -> Option<GreeneyeIssue> {
+    use GreeneyeIssue::*;
+    let path = game.join(GREENEYE_DLL);
+    let file = receipt.files.iter().find(|f| f.path.eq_ignore_ascii_case(GREENEYE_DLL));
+    let selected = receipt.runtime.components.iter().any(|c| c == GREENEYE_PART);
+    if refuse_symlinks(game, GREENEYE_DLL).is_err()
+        || (selected && receipt.runtime.deselected.iter().flatten().any(|c| c == GREENEYE_PART)) {
+        return Some(Unverified);
+    }
+    let size = match std::fs::symlink_metadata(&path) {
+        Ok(md) if md.is_file() => Some(md.len()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        _ => return Some(Unverified),
+    };
+    let absent = size.is_none();
+    match file {
+        None if selected || !absent => Some(Unverified),
+        None => Some(Off),
+        Some(f) if f.config || (f.component.as_deref() == Some(GREENEYE_PART) && !selected) => Some(Unverified),
+        Some(_) if absent => Some(Missing),
+        Some(f) if hash && (f.size.is_some_and(|n| Some(n) != size) || cached_sha(&path).as_deref() != Some(&f.sha256)) => Some(Modified),
+        _ => None,
+    }
+}
+
+pub fn greeneye_issue(game: &Path) -> Option<GreeneyeIssue> {
+    match read_receipt(game) {
+        Ok(Some(r)) => greeneye_problem(game, &r, true),
+        Ok(None) => None,
+        Err(_) => Some(GreeneyeIssue::Unverified),
+    }
+}
+
+/// An offer can only restore this install. Older bundles had the plugin in core. A conflicting receipt, an
+/// unowned file, a different same-version archive or an unreadable bundle requires the full Runtime page.
+fn greeneye_matches(r: &InstallReceipt, m: &RuntimeManifest, sha: Option<&str>) -> bool {
+    if r.format != 1 || r.runtime.version != m.version || r.runtime.sha256.as_deref().is_none_or(|s| Some(s) != sha) {
+        return false;
+    }
+    let mut dlls = m.files.iter().filter(|f| f.path.eq_ignore_ascii_case(GREENEYE_DLL));
+    let Some(f) = dlls.next() else { return false };
+    if dlls.next().is_some() || f.config || !matches!(f.component.as_str(), GREENEYE_PART | "core")
+        || !m.components.get(&f.component).is_some_and(|c| c.is_for(r.side)) { return false; }
+    // The ordinary transaction also rewrites the other selected files. Never turn a stale component
+    // list into a removal or overwrite a file missing from the receipt under this narrow confirmation.
+    let Ok(expected) = plan(m, r.side, Some(&r.runtime.components)) else { return false };
+    let recorded: std::collections::BTreeMap<_, _> = r.files.iter().map(|x| (x.path.as_str(), x)).collect();
+    if expected.len() != recorded.len() || recorded.len() != r.files.len() { return false; }
+    expected.iter().all(|x| recorded.get(x.path.as_str()).is_some_and(|old|
+        old.config == x.config && old.sha256 == x.sha256 && old.size.is_none_or(|s| s == x.size)
+            && old.component.as_ref().is_none_or(|part| part == &x.component)))
+        && (f.component == GREENEYE_PART || r.runtime.components.contains(&f.component))
+}
+
+fn greeneye_choice(game: &Path, r: Option<&InstallReceipt>, m: &RuntimeManifest, sha: Option<&str>, issue: GreeneyeIssue) -> Result<ComponentChoice> {
+    let conflict = || Error::new(ErrorCode::Conflict, "GreenEye support or the matching runtime changed. Check Runtime and try again.");
+    let r = r.ok_or_else(conflict)?;
+    if issue == GreeneyeIssue::Unverified || !greeneye_matches(r, m, sha) || greeneye_problem(game, r, true) != Some(issue)
+        || modified_files(game, r).iter().any(|p| !p.eq_ignore_ascii_case(GREENEYE_DLL)) {
+        return Err(conflict());
+    }
+    let mut want = r.runtime.components.clone();
+    let mut deselected = r.runtime.deselected.clone().unwrap_or_default();
+    if issue == GreeneyeIssue::Off {
+        want.push(GREENEYE_PART.into());
+        deselected.retain(|c| c != GREENEYE_PART);
+    }
+    want.sort();
+    let components = select_components(m, r.side, Some(&want))?;
+    if components != want { return Err(conflict()); }
+    Ok(ComponentChoice { components, deselected })
 }
 
 /// The parts an install offers to leave out when Windows or an antivirus refuses one of their files: only GreenEye
@@ -1171,7 +1281,14 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
     {
         return Err(Error::new(ErrorCode::Conflict, format!("the receipt says {} side, this is a {} install", side_name(o.side), side_name(side))));
     }
-    let mut choice = resolve_choice(&manifest, side, old.as_ref(), options.components.as_deref(), &options.without)?;
+    let mut choice = if let Some(issue) = options.greeneye {
+        if options.components.is_some() || !options.without.is_empty() || !options.add.is_empty() || !additions.is_empty() || options.switch_from_shroudforge {
+            return Err(Error::invalid("GreenEye support must be confirmed separately from other runtime changes."));
+        }
+        greeneye_choice(game_dir, old.as_ref(), &manifest, bundle_sha.as_deref(), issue)?
+    } else {
+        resolve_choice(&manifest, side, old.as_ref(), options.components.as_deref(), &options.without)?
+    };
     let additions: Vec<String> = additions.iter().chain(&options.add).cloned().collect();
     let additions = &additions[..];
     if !additions.is_empty() {

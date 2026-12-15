@@ -197,6 +197,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<D
     let proxy = game_file(game, crate::install::PROXY).ok().flatten().and_then(|p| proxy_class(&p));
     let st = InstallState {
         installed: true,
+        greeneye: crate::install::greeneye_problem(game, &receipt, false),
         receipt: Some(receipt),
         proxy,
         modified: missing.clone(),
@@ -207,7 +208,9 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<D
         switch_back: None,
         core_version: None,
     };
-    check_kiln_files(&st)
+    let profile = st.greeneye.and_then(|_| small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE))
+        .filter(|p| p.format == 1);
+    check_kiln_files(&st, profile.as_ref())
 }
 
 /// The launcher's log line: `quick check before Play: no problems (12 ms)` or the finding ids, what was skipped and

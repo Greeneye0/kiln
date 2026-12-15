@@ -693,9 +693,16 @@ pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]
     let (mut changes, mut already, mut notices) = (Vec::new(), Vec::new(), Vec::new());
     let name = |r: &LibraryRef| library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone());
     let lref = |kind: ModKind, m: &ProfileMod| LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-    for r in refs {
-        let after = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: true };
+    let mut expanded = refs.to_vec();
+    let paired = crate::companions::expand(dirs, mods, &mut expanded);
+    for r in &expanded {
         let list = mods_of(mods, r.kind);
+        let keep_off = paired.contains(&(r.kind, r.id.clone())) && list.iter().any(|m| m.id == r.id && !m.enabled);
+        let after = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !keep_off };
+        if keep_off {
+            notices.push(format!("{}:{} stays switched off in this profile. Turn it on in Mods when you want it.", r.kind.as_str(), r.id));
+            if list.contains(&after) { continue; }
+        }
         match list.iter().position(|m| m.id == r.id) {
             Some(i) if list[i] == after => { already.push(r.clone()); continue; }
             Some(i) => {
@@ -757,6 +764,9 @@ pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]
                 format!("{old_name} is switched off: {new_name} is another copy of the same mod with its own {}, and both would load.", new.file)
             });
         }
+    }
+    if !paired.is_empty() {
+        notices.extend(crate::companions::warnings(dirs, mods));
     }
     (changes, already, notices)
 }

@@ -736,6 +736,29 @@ fn updates_of(v: &Node) -> std::result::Result<UpdatesSpec, String> {
     }
 }
 
+/// An optional, one-hop profile association. It never participates in load order or library resolution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsFor {
+    pub engine: ModKind,
+    pub id: String,
+}
+
+pub const SETTINGS_WARNING: &str = "\"settingsFor\" must name one other profile entry by engine and id (ignored)";
+
+fn settings_for(root: &Node, owner: &str) -> Option<SettingsFor> {
+    let target = root.get("settingsFor")?;
+    // Do not resolve duplicate declarations by whichever key a JSON reader happens to keep.
+    if root.members().iter().filter(|m| m.key == "settingsFor").count() != 1 || target.members().len() != 2 {
+        return None;
+    }
+    let engine = ModKind::parse(target.get("engine")?.as_str()?)?;
+    let id = target.get("id")?.as_str()?;
+    if !id_rule(id) || (engine == ModKind::Kiln && (id == owner || RESERVED.contains(&id) || id.starts_with(NATIVE_NAMESPACE_PREFIX))) {
+        return None;
+    }
+    Some(SettingsFor { engine, id: id.into() })
+}
+
 /// A parsed, validated kiln.mod.json: the fields of schema/fixtures/manifest "expect.manifest".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -748,6 +771,8 @@ pub struct KilnManifest {
     pub api_version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<crate::community_libraries::Libraries>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_for: Option<SettingsFor>,
     /// The mod's assembly; empty for a mod of data only (no `entryAssembly`).
     pub entry_assembly: String,
     pub entry_type: Option<String>,
@@ -816,11 +841,11 @@ const RESERVED: [&str; 6] = ["kiln", "kiln.api", "game", "enshrouded", "native",
 /// Manifest.NativeNamespacePrefix: kiln.mod-values gives every native owner "native." plus a hash of its name as its
 /// namespace, and a mod's manifest id is its namespace, so ids starting with it are refused.
 const NATIVE_NAMESPACE_PREFIX: &str = "native.";
-const KNOWN: [&str; 36] = [
+const KNOWN: [&str; 37] = [
     "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
     "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
     "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate", "views", "icon",
-    "built", "joinEffects", "changelog", "libraries",
+    "built", "joinEffects", "changelog", "libraries", "settingsFor",
 ];
 
 /// The warning for a `"built"` that is not a UTC time (Manifest.cs has the same text); the mod loads.
@@ -1141,6 +1166,10 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     if let Some(why) = icon_error {
         warnings.push(icon_warning(&why));
     }
+    let settings_for = settings_for(&root, &id);
+    if root.get("settingsFor").is_some() && settings_for.is_none() {
+        warnings.push(SETTINGS_WARNING.into());
+    }
     // nor is "joinEffects": what the mod says it changes when players join is read by the launcher's asks only
     let (join_effects, join_warnings) = parse_join_effects(&root);
     warnings.extend(join_warnings);
@@ -1161,6 +1190,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     let libraries = crate::community_libraries::read(&root, &id, &api, side, &dependencies)?;
     Ok(KilnManifest {
         libraries,
+        settings_for,
         id,
         name,
         version,

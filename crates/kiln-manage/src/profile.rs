@@ -638,6 +638,16 @@ pub fn greeneye_off_warning(count: usize) -> String {
             crate::install::GREENEYE_OFF, if count == 1 { "" } else { "s" }, if count == 1 { "it" } else { "them" })
 }
 
+fn greeneye_warning(game: &Path, mods: &ProfileMods, preview: bool) -> Option<String> {
+    let ids: Vec<_> = mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
+    if ids.is_empty() { return None; }
+    let issue = crate::install::greeneye_issue(game)?;
+    if preview && issue == crate::install::GreeneyeIssue::Off {
+        return Some(greeneye_off_warning(ids.len()));
+    }
+    Some(format!("Greeneye mods affected: {}. {}", ids.join(", "), issue.advice()))
+}
+
 /// kiln.json `"mods": {"hosted": false}` keeps a client's server mods off; anything else, a missing or unreadable file
 /// too, leaves them on (Kiln.Host HostConfig.Read).
 pub fn hosted_server_mods(game: &Path) -> bool {
@@ -1115,6 +1125,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
         boot: false,
         updates: n.updates.clone(),
         icon: None,
+        settings_for: None,
         join_effects: None,
         changelog: Vec::new(),
         warnings: Vec::new(),
@@ -1241,7 +1252,12 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             continue;
         }
         match crate::manifest::read_kiln(&folder) {
-            Ok(man) => candidates.push(Candidate { dir, manifest: Some(man), error: None }),
+            Ok(man) => {
+                if let Some(t) = &man.settings_for {
+                    warnings.extend(crate::companions::warning(dirs, &profile.mods, &m.id, t));
+                }
+                candidates.push(Candidate { dir, manifest: Some(man), error: None });
+            }
             Err(e) => candidates.push(Candidate { dir, manifest: None, error: Some(e.message) }),
         }
     }
@@ -1356,13 +1372,8 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             }
         }
     }
-    // GreenEye support turned off in Runtime (install::greeneye_off): the switched-on Greeneye mods do not run. A note,
-    // never a refused start
     if let Some(game) = game {
-        let on = profile.mods.greeneye.iter().filter(|m| m.enabled).count();
-        if on > 0 && crate::install::greeneye_off(game) {
-            warnings.push(greeneye_off_warning(on));
-        }
+        warnings.extend(greeneye_warning(game, &profile.mods, true));
     }
     let mut native_env = environment(side);
     if !ncands.is_empty() {
@@ -2369,7 +2380,8 @@ fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &cr
         Err(e) => return Err(e),
     };
     let mut copied = 0;
-    let mut warnings = Vec::new();
+    let mut warnings = crate::companions::warnings(dirs, &profile.mods);
+    warnings.extend(greeneye_warning(&install.path, &profile.mods, false));
     if mode == PathMode::Copy {
         // the game's config copy of another data folder's profile with this id is that folder's: kept aside, not
         // copied back here and not deleted
