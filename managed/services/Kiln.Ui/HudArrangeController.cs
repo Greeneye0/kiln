@@ -48,10 +48,10 @@ internal sealed class HudArrangeController(IHudLease lease)
     public HudGeometry.Snapped? Guides { get; private set; }
 
     /// <summary>Anything differs from how the arrangement began.</summary>
-    public bool Dirty => Draft.Dirty(_entries);
+    public bool Dirty => Draft.Dirty(_entries) || (lease is HudBarsArrange { Dirty: true });
 
     /// <summary>How many entries differ.</summary>
-    public int ChangedCount => Draft.Changed(_entries);
+    public int ChangedCount => Draft.Changed(_entries) + (lease is HudBarsArrange bars ? bars.ExtraChangedCount(Draft, _entries) : 0);
 
     /// <summary>The selected entry is laid out inside another (buffs, shroud): moving the outer part carries it. For a hint.</summary>
     public bool SelectedIsInner => SelectedEntry is { } e && HudList.IsInner(e);
@@ -149,6 +149,7 @@ internal sealed class HudArrangeController(IHudLease lease)
     public bool Nudge(int stepsX, int stepsY, bool shift)
     {
         if (SelectedEntry is not { HasRect: true } e || (stepsX == 0 && stepsY == 0)) return false;
+        if (lease is HudBarsArrange bars && HudBarItems.IsBar(e)) return bars.Nudge(e, stepsX, stepsY, shift);
         var (x, y) = HudGeometry.Nudge(e.Rect, stepsX, stepsY, shift, Screen);
         return lease.MoveTo(e, x, y);
     }

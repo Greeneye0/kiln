@@ -274,7 +274,7 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
 namespace DocSnippets.docs_ui_39
 {
     using Kiln;
-#line 3457 "docs/kiln/ui.md"
+#line 3458 "docs/kiln/ui.md"
 
 
 public sealed class FrameRateHud : Mod
@@ -315,7 +315,7 @@ public sealed class FrameRateHud : Mod
 namespace DocSnippets.docs_ui_40
 {
     using Kiln;
-#line 3547 "docs/kiln/ui.md"
+#line 3548 "docs/kiln/ui.md"
 
 
 public sealed class PanelAdjuster : Mod
@@ -363,7 +363,7 @@ namespace DocSnippets.docs_ui_41
 {
     public sealed partial class Snippet : Mod
     {
-#line 3671 "docs/kiln/ui.md"
+#line 3672 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
     if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
@@ -380,7 +380,7 @@ namespace DocSnippets.docs_ui_42
 {
     public sealed partial class Snippet : Mod
     {
-#line 3688 "docs/kiln/ui.md"
+#line 3689 "docs/kiln/ui.md"
 private IDisposable? _compassHidden;
 
 public override void OnLoad()

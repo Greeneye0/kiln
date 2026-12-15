@@ -1269,14 +1269,13 @@
       "scale": "The game's own HUD parts cannot be resized on this game build. Moving and hiding work.",
       "paused": "The pause menu is open, and the game draws no HUD behind it. Close it, then {how}.",
       "other": "Arranging starts from the play view. Close the game's screen, then {how}.",
-      "busy": "Another HUD editor is open. Close it first."
+      "busy": "Another HUD editor is open. Close it first.",
+      "bars_pending": "You have unsaved changes to the player bars. Apply or discard them first."
     },
     "how": {
       "key": "press {key}",
       "unbound": "bind Arrange the HUD on the Keys page and press its key"
     },
-    "empty": "Nothing to arrange yet",
-    "empty_text": "The game's HUD parts show up here once the game has drawn them, and mods' panels when they register.",
     "info": {
       "caption": "Selected",
       "state": "State"
@@ -1315,6 +1314,72 @@
       "arrange": "Arrange"
     }
   },
+  "hudbars": {
+    "group": "Player bars",
+    "name": {
+      "health": "Health bar",
+      "mana": "Mana bar",
+      "stamina": "Stamina bar",
+      "all": "Panel and status list"
+    },
+    "slot": {
+      "fill": "Fill",
+      "empty": "Empty part",
+      "fillend": "Bright end",
+      "damage": "Part just lost",
+      "heal": "Part just gained"
+    },
+    "state": {
+      "moved": "Moved",
+      "colors": "Recoloured",
+      "order": "Order changed",
+      "panel": "Panel colour",
+      "status_up": "Status list up",
+      "unavailable": "Not available"
+    },
+    "whose": {
+      "all": "The dark panel behind the bars and the list of buffs and debuffs beside the food icons."
+    },
+    "right": "Right",
+    "down": "Down",
+    "right_tip": "Move right (negative: left). The pause menu hides the HUD;\nchanges show once it closes.",
+    "down_tip": "Move down (negative: up). The pause menu hides the HUD;\nchanges show once it closes.",
+    "hide": "Hidden in play",
+    "order": "From the top",
+    "order_value": "{place} of 3",
+    "order_up": "Up",
+    "order_down": "Down",
+    "colors": "Colours",
+    "default": "The game's own",
+    "game_default": "Game default",
+    "done": "Done",
+    "pick_title": "{bar}: {slot}",
+    "panel": "Panel colour",
+    "panel_title": "Panel behind the bars",
+    "status_up": "Status list grows upward",
+    "status_note": "The buffs and debuffs start at the bottom of the food icons and grow upward.",
+    "reset_bar": "Reset bar",
+    "reset_all": "Reset all bars",
+    "apply": "Apply",
+    "discard": "Discard",
+    "unavailable": "The bars cannot be changed here: {why}",
+    "unavailable_panel": "The panel's colour cannot be changed here: {why}",
+    "status": {
+      "unsaved": "Apply or Discard the changes to the bars first."
+    },
+    "why": {
+      "old": "This Kiln core is older than the bar edits (0.2.0-dev.33.5).",
+      "row": "Kiln cannot edit the bars on this game build.",
+      "off": "Kiln could not turn the bar edits on.",
+      "refused": "Kiln's core refused the bar layout (code {code})."
+    },
+    "discard_ask": {
+      "title": "Discard the bar changes?",
+      "body": "The bars go back to the layout you saved.",
+      "keep": "Keep editing",
+      "act": "Discard"
+    }
+  },
   "hudarrange": {
     "title": "Arrange the HUD",
     "key": "Arrange the HUD",
@@ -1334,6 +1399,7 @@
       "other": "{count} changes not applied"
     },
     "inner": "Inside {outer}: it moves and resizes with it.",
+    "bar_note": "A bar moves in whole UI units and keeps its size. Hiding, order and colours are on the HUD page.",
     "lost": "The HUD editor was closed: another editor took the arrangement.",
     "apply_failed": "The HUD layout could not be applied.",
     "refused": {

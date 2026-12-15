@@ -221,7 +221,7 @@ internal static unsafe class PlayerBarsNative
         public uint Size, Ready, Overrides, CueReady;
         public ulong Frame;
         public fixed byte Reason[ReasonMax];
-        public uint Shields, Reserved0;
+        public uint Shields, Edits;  // Edits: KILN_UI_PLAYERBARS_EDITS_* (set_bar_edits's, 0 until it installed them)
     }
 
     [StructLayout(LayoutKind.Sequential)]
