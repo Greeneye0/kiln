@@ -698,6 +698,21 @@ static void bar_tests() {
         Rect seen{};
         CHECK(draw(0, st, &s, kHealth, &seen, &c) && !c.push.pushed && seen.v[0] == kHealth.v[0] && eng.on());
     }
+    // extreme top scale overflow: push_shift refuses non-finite transform without pushing or faulting
+    {
+        Layer layer;
+        Node vitals;
+        layer.attach(vitals);
+        layer.game_push(1.0e36f, 0.0f, 0.0f);
+        engine_start(&layer);
+        Style st;
+        pe::Snapshot s = snapshot();
+        set_bar(s, 0, 4000.0f, 0.0f);
+        open(vitals, "vitalBars", &s);
+        pe::BarCall c;
+        Rect seen{};
+        CHECK(draw(0, st, &s, kHealth, &seen, &c) && !c.push.pushed && layer.pushes == 0 && eng.on() && eng.push_on());
+    }
     // a game rectangle that is not a number is not shifted or recorded
     {
         Layer layer;
@@ -769,6 +784,19 @@ static void order_flow_tests() {
     CHECK(draw(1, st, &h, kMana, &seen, &c) && c.hidden && near(c.dx, -20000.0f));
     CHECK(draw(2, st, &h, kStamina, &seen, &c) && near(c.dy, -18.0f));
     close(vitals, &h);
+    // a multi-frame gap without vitalBars (pause menu, world change, cleared edits): stale rectangles are not reused
+    open(vitals, "vitalBars", &s);
+    CHECK(draw(0, st, &s, kHealth, &seen, &c));
+    CHECK(draw(1, st, &s, kMana, &seen, &c));
+    CHECK(draw(2, st, &s, kStamina, &seen, &c));
+    close(vitals, &s);
+    eng.frame_end();
+    eng.frame_end();  // one full frame with no vitalBars open
+    open(vitals, "vitalBars", &s);
+    CHECK(draw(0, st, &s, kHealth, &seen, &c) && !c.push.pushed);
+    CHECK(draw(1, st, &s, kMana, &seen, &c) && !c.push.pushed);
+    CHECK(draw(2, st, &s, kStamina, &seen, &c) && !c.push.pushed);
+    close(vitals, &s);
     // the identity order with no hidden bar: nothing moves, however the floats came out
     pe::Snapshot same = snapshot();
     set_colour(same, 0, KILN_UI_PLAYERBAR_EDIT_FILL_SET, 0x112233ffu);
@@ -1315,12 +1343,15 @@ static void merge_tests() {
     // a set with nothing in it is a clear
     KilnUiPlayerBarsLayout nothing{{0, 0, 0}, 0, 0};
     CHECK(give(sets, 12, nullptr, 0, &nothing) == KILN_OK && !sets.merged().bar[2].place_set);
-    // the owner cap
+    // the owner cap: 32 mod owners, owner 0 always has room
     sets.clear();
     std::memset(g_dead, 0, sizeof g_dead);
     for (KilnOwner o = 1; o <= pe::OwnerSets::kMaxOwners; ++o) CHECK(give(sets, o, &before, 1) == KILN_OK);
     CHECK(sets.count() == 32 && KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS == 32);
     CHECK(give(sets, 33, &before, 1) == KILN_ERR_BUFFER_TOO_SMALL && sets.count() == 32);
+    CHECK(give(sets, 0, &a2, 1) == KILN_OK && sets.count() == 33 && sets.merged().bar[0].dx == 11);  // owner 0 is never locked out by 32 mods
+    CHECK(give(sets, 33, &before, 1) == KILN_ERR_BUFFER_TOO_SMALL && sets.count() == 33);
+    CHECK(give(sets, 0, nullptr, 0) == KILN_OK && sets.count() == 32);
     CHECK(give(sets, 1, &a2, 1) == KILN_OK && sets.count() == 32);  // an owner that has a set may replace it at the cap
     CHECK(give(sets, 2, nullptr, 0) == KILN_OK && give(sets, 33, &before, 1) == KILN_OK && sets.count() == 32);
 

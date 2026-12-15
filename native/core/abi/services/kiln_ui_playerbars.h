@@ -44,8 +44,8 @@
  * copy of the style: while a shield is drawn its colour is the style's last (heal) colour. Two sigdb features, each off
  * alone: ui.player_bar_edits (move, order, hide, bar colours, status list) and ui.player_bar_panel (the panel's tint).
  * Owners and the merge: every owner has its own set (a call replaces that owner's set; count 0 with a NULL layout drops it; an
- * owner's set goes when the owner unloads; a dead owner gets KILN_ERR_REVOKED; at most KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS owners
- * have a set, then KILN_ERR_BUFFER_TOO_SMALL). A set holds only what its flags say (PLACE_SET, a colour's SET, ORDER_SET,
+ * owner's set goes when the owner unloads; a dead owner gets KILN_ERR_REVOKED; at most KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS mod
+ * owners have a set, then KILN_ERR_BUFFER_TOO_SMALL; owner 0 always has room). A set holds only what its flags say (PLACE_SET, a colour's SET, ORDER_SET,
  * PANEL_COLOR_SET, STATUS_SET); the sets are merged per field (each bar's placement, each bar's five colours, the order, the
  * panel's colour, the status list's direction): owner 0 (Kiln itself: the player's saved layout, the HUD editor while it holds
  * the arrangement lease) wins where it has the field set, else the most recently set mod owner that has it, else the game's own.
@@ -107,7 +107,7 @@ extern "C" {
 #define KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET (1u << 2)       /* `order` is used (without it order must be 0, 0, 0) */
 #define KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET (1u << 3)      /* the status list's direction is said: STATUS_UP on or off */
 #define KILN_UI_PLAYERBARS_LAYOUT_FLAGS_ALL 0xfu
-#define KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS 32u              /* owners with a bar edit set at once */
+#define KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS 32u              /* mod owners with a bar edit set at once (owner 0 always has room) */
 
 /* KilnUiPlayerBarsStatus.edits (since 0.2.0-dev.33.5): what set_bar_edits works for now (installed, not faulted), in the low
  * byte; bits 8..15 (EDITS_OWNERS_SHIFT, EDITS_OWNERS_MASK) are the number of owners that have a set now */
@@ -213,7 +213,7 @@ typedef struct KilnUiPlayerBarsApi {
      * first hook briefly stops the game's other threads); prepare then reports in status->edits what works. OK, also when only
      * part of what was asked can be done (check status->edits). UNAVAILABLE: not a client, or the bar edits cannot be installed on
      * this game build (status->reason names the feature that is off and why). REVOKED: the owner is not alive.
-     * BUFFER_TOO_SMALL: KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS other owners have a set. INVALID_ARGUMENT, nothing kept: edits NULL
+     * BUFFER_TOO_SMALL: KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS other mod owners have a set (owner 0 always has room). INVALID_ARGUMENT, nothing kept: edits NULL
      * with a count, a count above 3, a bar that is not health, mana or stamina or is named twice, a flag that is unknown, a move
      * or hide without PLACE_SET, a dx or dy that is not finite or beyond the move limit, an order that is not a permutation of
      * 0, 1, 2 (or not 0, 0, 0 without ORDER_SET), STATUS_UP without STATUS_SET. */

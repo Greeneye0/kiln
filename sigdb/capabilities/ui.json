@@ -2849,12 +2849,12 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:580"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:584"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:596"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:600"
         }
       ],
       "writes": [
@@ -2863,7 +2863,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:399"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:403"
         }
       ],
       "api": [
@@ -2905,17 +2905,17 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:800"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:826"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:781"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:805"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:368"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:372"
         }
       ],
       "writes": [
@@ -2942,7 +2942,7 @@
             "ui/dl.xform_flag",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:859"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:873"
         }
       ],
       "api": [
@@ -2950,12 +2950,12 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:368",
-        "native/core/src/services/ui_playerbar_edits_core.h:570",
+        "native/core/src/services/ui_native_playerbars.cpp:372",
+        "native/core/src/services/ui_playerbar_edits_core.h:575",
         "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
       ],
       "confidence": "guess",
-      "note": "After EMF's HUD editor (MIT; its bars and status list measured on EMF's builds 1287369 and 1317040, seen in a game there). Static analysis only for Kiln's definition on client 27234833: not seen in a running game. The colour edits write nothing in the game (a private copy of the colour block is the style the bar widget is given). The older client builds have no record of these names yet."
+      "note": "After EMF's HUD editor (MIT; its bars and status list measured on EMF's builds 1287369 and 1317040, seen in a game there). Resolved offline on all seven client builds (26404966..27410447, including Hotfix 9); move, order, hide, bar colours and two-owner merging seen in a game on 27234833; STATUS_UP, stamina inside the bar block and Hotfix 9 in-game remain unverified. The colour edits write nothing in the game (a private copy of the colour block is the style the bar widget is given)."
     },
     "ui.player_bar_panel": {
       "kind": "sigdb-feature",
@@ -2979,12 +2979,12 @@
         {
           "symbol": "ui/VitalPanelCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:786"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:810"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:781"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:805"
         }
       ],
       "writes": [
@@ -2993,7 +2993,7 @@
           "via": [
             "ui/VitalPanelCall"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:641"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:650"
         }
       ],
       "api": [
@@ -3004,7 +3004,7 @@
         "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
       ],
       "confidence": "guess",
-      "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json. Static analysis only on client 27234833: not seen in a running game."
+      "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json, verified offline with kiln-fptool on all seven client builds (26404966..27410447, including Hotfix 9); panel tinting seen in a game on 27234833, Hotfix 9 in-game still unverified."
     },
     "ui.pad_rumble.usb": {
       "kind": "service-row",
@@ -3160,12 +3160,12 @@
         {
           "symbol": "ui/DrawCachedHealthWidget",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:533"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:537"
         },
         {
           "symbol": "ui/OverheadBarFill",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:539"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:543"
         }
       ],
       "writes": [
@@ -3174,7 +3174,7 @@
           "via": [
             "ui/OverheadBarFill"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:522"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:526"
         }
       ],
       "api": [

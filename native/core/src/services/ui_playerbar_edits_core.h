@@ -277,7 +277,12 @@ public:
         if (it != sets_.end()) {
             *it = set;
         } else {
-            if (sets_.size() >= kMaxOwners) return KILN_ERR_BUFFER_TOO_SMALL;
+            if (owner != 0) {
+                size_t mods = 0;
+                for (const OwnerSet& c : sets_)
+                    if (c.owner != 0) ++mods;
+                if (mods >= kMaxOwners) return KILN_ERR_BUFFER_TOO_SMALL;
+            }
             sets_.push_back(set);
         }
         return KILN_OK;
@@ -623,7 +628,11 @@ public:
         if (!mem_.read(rect, out, 4 * sizeof(float))) return fail(), false;
         if (!parts::all_finite(rect, 4)) return false;
         Vitals& v = vitals();
-        if (v.open) v.cur[static_cast<size_t>(c.bar)] = BarRect{rect[0], rect[1], rect[2], rect[3], true};
+        if (v.open) {
+            v.cur[static_cast<size_t>(c.bar)] = BarRect{rect[0], rect[1], rect[2], rect[3], true};
+            v.cur_frame = frames_.load(std::memory_order_relaxed);
+            v.cur_valid = true;
+        }
         if (c.push.pushed && (c.dx != 0 || c.dy != 0)) {
             rect[0] += c.dx;
             rect[1] += c.dy;
@@ -679,6 +688,8 @@ public:
         uintptr_t scope = 0, node = 0, layer = 0;
         bool layer_tried = false;
         std::array<BarRect, kBars> cur{}, last{};  // the game's rectangles: this frame's, and the frame before's
+        bool cur_valid = false;
+        uint64_t cur_frame = 0;
         bool health_seen = false;
         UiColour health_frame{};
     };
@@ -763,8 +774,11 @@ private:
         v.node = node;
         v.layer = 0;
         v.layer_tried = false;
-        v.last = v.cur;
+        const uint64_t now = frames_.load(std::memory_order_relaxed);
+        v.last = (v.cur_valid && now >= v.cur_frame && now - v.cur_frame <= 1) ? v.cur : std::array<BarRect, kBars>{};
         v.cur = {};
+        v.cur_valid = false;
+        v.cur_frame = now;
         v.health_seen = false;
     }
 
@@ -786,7 +800,7 @@ private:
         if (!snap->status_up || !push_on()) return;
         const uint64_t now = frames_.load(std::memory_order_relaxed), seen = food_frame_.load(std::memory_order_relaxed);
         const float food = food_h_.load(std::memory_order_relaxed);
-        if (!(food > 0) || now - seen > 1) return;
+        if (!(food > 0) || seen > now || now - seen > 1) return;
         parts::ScopeTracker& tr = tracker();
         if (!tr.has_room()) return;
         float r[4];
@@ -859,6 +873,7 @@ private:
     bool push_shift(uintptr_t layer, const parts::Xform& top, uint64_t depth, float dx, float dy, parts::ScalePush* out) {
         if (!std::isfinite(dx) || !std::isfinite(dy)) return false;
         const float xf[3] = {top.scale, top.tx + top.scale * dx, top.ty + top.scale * dy};
+        if (!parts::all_finite(xf, 3)) return false;
         if (!push_(layer, xf)) return fail(), false;
         pushes_.fetch_add(1, std::memory_order_relaxed);
         *out = parts::ScalePush{layer, depth, true};

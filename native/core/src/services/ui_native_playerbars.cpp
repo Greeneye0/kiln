@@ -335,9 +335,9 @@ void shield_before(Pending& p, const void*& style) {
     const float new_fill = seg.fill * scale;
     const uint8_t zero = 0, one = 1;
     // The game's style is shared and can be read-only. Set both halves of its rising colour (a copy: the edits' when they recolour
-    // the bar, else the game's) for just this draw.
+    // the bar, else the game's) for just this draw, only after the bar writes succeed so a failed write leaves a recoloured bar's
+    // heal colour intact.
     const pb::ShieldColour colour{pb::abgr_of_rgba(rgba), 1.0f};
-    std::memcpy(p.shield_style + l.style_rising, &colour, sizeof colour);
     p.shield_fill = new_fill != fill;
     // all or nothing: what went in is what comes back out in shield_after
     p.shield = true;
@@ -346,8 +346,12 @@ void shield_before(Pending& p, const void*& style) {
               env().write(b + static_cast<uintptr_t>(l.bar_falling), &zero, 1) &&
               env().write(b + static_cast<uintptr_t>(l.bar_rising), &one, 1);
     if (ok && p.shield_fill) ok = env().write(b + static_cast<uintptr_t>(l.bar_fill), &new_fill, sizeof new_fill);
-    if (ok) style = p.shield_style;
-    else shield_after(p);  // restore before the widget draws a partial shield
+    if (ok) {
+        std::memcpy(p.shield_style + l.style_rising, &colour, sizeof colour);
+        style = p.shield_style;
+    } else {
+        shield_after(p);  // restore before the widget draws a partial shield
+    }
 }
 
 void shield_after(Pending& p) {
@@ -688,15 +692,25 @@ void edits_refuse(uint32_t bits, const char* why) {
 
 // What the engine noticed since the last look, once each (the detours never log): prepare, copy and set_bar_edits call it.
 void edits_notices() {
-    if (!g_edits_ready.load(std::memory_order_acquire)) return;
+    const uint32_t installed = g_edits_ready.load(std::memory_order_acquire);
+    if (!installed) return;
     for (uint32_t n = g_edits.take_notice(); n; n = g_edits.take_notice()) {
         switch (n) {
             case 1:
                 logf(KILN_LOG_WARN, "ui.player_bar_edits: a read or write of the game's HUD memory failed; the player bar edits are off "
                                     "for this session (a translation already pushed is popped)");
+                {
+                    std::lock_guard lk(g_edits_mu);
+                    if (installed & KILN_UI_PLAYERBARS_EDITS_BARS)
+                        g_edits_why[0] = std::string(kEditsRow) + " is off: a read or write of the game's HUD memory failed";
+                    if (installed & KILN_UI_PLAYERBARS_EDITS_PANEL)
+                        g_edits_why[1] = std::string(kPanelRow) + " is off: a read or write of the game's HUD memory failed";
+                }
                 if (env().row_off) {
-                    env().row_off(kEditsRow, "a read or write of the game's HUD memory failed");
-                    env().row_off(kPanelRow, "the bar edits' hooks are off");
+                    if (installed & KILN_UI_PLAYERBARS_EDITS_BARS)
+                        env().row_off(kEditsRow, "a read or write of the game's HUD memory failed");
+                    if (installed & KILN_UI_PLAYERBARS_EDITS_PANEL)
+                        env().row_off(kPanelRow, "the bar edits' hooks are off");
                 }
                 break;
             case 2:
@@ -704,7 +718,8 @@ void edits_notices() {
                                     "popped as pushed (the game's transform stack did not match, or a scope did not close in the UI "
                                     "frame); moving, hiding and ordering the bars and the status list are off this session (colours "
                                     "and the panel's tint go on)");
-                if (env().row_off) env().row_off(kEditsRow, "a transform Kiln pushed for a player bar could not be popped as pushed");
+                if (env().row_off && (installed & KILN_UI_PLAYERBARS_EDITS_BARS))
+                    env().row_off(kEditsRow, "a transform Kiln pushed for a player bar could not be popped as pushed");
                 break;
             case 3:
                 logf(KILN_LOG_WARN, "ui.player_bar_panel: the game's panel call did not carry what Kiln expected (the tint, the "
@@ -734,9 +749,13 @@ uint32_t edits_state() {
 
 void edits_panel(gf::ui::hudStatus::tap_panelTint::ModifyEvent& ev) {
     if (!pbe::Engine::panel_armed()) return;  // the common case: no reads at all
-    uint64_t enable = 0, rect = 1;  // a failed read of the stack reads as a call that is not the panel's
+    uint8_t enable = 0;
+    uint64_t rect = 1;  // a failed read of the stack reads as a call that is not the panel's
     const uintptr_t sp = reinterpret_cast<uintptr_t>(ev.stackPtr);
-    if (!(rd(sp + kEnableSlot, &enable) && rd(sp + kRectSlot, &rect))) enable = rect = 0xFF;
+    if (!sp || !(rd(sp + kEnableSlot, &enable) && rd(sp + kRectSlot, &rect))) {
+        enable = 0xFF;
+        rect = 0xFF;
+    }
     g_edits.panel_tint(&ev.tint, ev.unused, enable, rect);
 }
 
@@ -773,6 +792,11 @@ uint32_t install_edits() {
         edits_refuse((bars ? KILN_UI_PLAYERBARS_EDITS_BARS : 0u) | (panel ? KILN_UI_PLAYERBARS_EDITS_PANEL : 0u), "kiln.gate.functions is not available");
         return 0;
     }
+    if (bars && (!gf::ui::uiPushTransform::is_resolved(api) || !gf::ui::uiPopTransform::is_resolved(api))) {
+        edits_refuse(KILN_UI_PLAYERBARS_EDITS_BARS, "ui.uiPushTransform or ui.uiPopTransform is unavailable (check ui.game_hud_scale)");
+        bars = false;
+        if (!panel) return 0;
+    }
     EditGfSubs& sub = *g_edit_subs;
     sub.close_after = gf::ui::uiScopeClose::after(
         api, 0, [](const gf::ui::uiScopeClose::AfterEvent& ev) { g_edits.after_close(reinterpret_cast<uintptr_t>(ev.scope), ev.unwinding()); }, 0, 0,
@@ -793,8 +817,10 @@ uint32_t install_edits() {
     }
     if (taps && !g_edits.configure(layout, pparts::Mem{&game_read_bytes, &game_write_bytes}, bars ? &edit_push : nullptr,
                                    bars ? &edit_pop : nullptr, bars, panel)) {
+        g_edits.off();
+        sub.reset();
         edits_refuse((bars ? KILN_UI_PLAYERBARS_EDITS_BARS : 0u) | (panel ? KILN_UI_PLAYERBARS_EDITS_PANEL : 0u), "the layout did not fit");
-        taps = false;
+        return 0;
     }
     if (taps) {
         sub.open_after = gf::ui::uiScopeOpen::after(
@@ -853,7 +879,10 @@ KilnResult KILN_CALL api_set_bar_edits(KilnOwner owner, const KilnUiPlayerBarEdi
         edits_notices();
         return r;
     }
-    if (!ensure_edits()) return KILN_ERR_UNAVAILABLE;
+    if (!ensure_edits() || !g_edits.on()) {
+        edits_notices();
+        return KILN_ERR_UNAVAILABLE;
+    }
     const KilnResult r = g_edits.set_edits(owner, edits, count, layout, &owner_ok, now);
     edits_notices();
     return r;

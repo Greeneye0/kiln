@@ -3113,6 +3113,25 @@ void test_playerbars_edits_gf() {
     CHECK(g_seen[0].private_style && fill == 0xffa04020u && shield_abgr == 0xffdceef4u && shield_strength == 1.0f,
           "playerbars edits: the health style is one private copy with the player's fill and the shield's colour (%08x, %08x)", fill, shield_abgr);
     CHECK(g_style_writes == 0, "playerbars edits: the shield and the edit leave the UI bundle alone");
+    // a failed shield bar write must not clobber the player's edited heal colour on the shared private copy
+    KilnUiPlayerBarEdit heal_edit{};
+    heal_edit.bar = KILN_UI_PLAYERBAR_HEALTH;
+    heal_edit.flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET | KILN_UI_PLAYERBAR_EDIT_HEAL_SET;
+    heal_edit.fill = 0x2040a000u;
+    heal_edit.heal = 0x10e030ffu;
+    CHECK(T->set_bar_edits(0, &heal_edit, 1, nullptr) == KILN_OK, "playerbars edits: heal colour set for shield rollback check");
+    const auto saved_write = kiln::uivalues::env().write;
+    kiln::uivalues::env().write = [](uintptr_t dst, const void* src, size_t n) {
+        if (dst == reinterpret_cast<uintptr_t>(g_bars[0] + 0xd5)) return false;  // bar_rising write fails
+        if (dst < 0x10000 || dst - reinterpret_cast<uintptr_t>(g_bundle) < sizeof g_bundle) return false;
+        std::memcpy(reinterpret_cast<void*>(dst), src, n);
+        return true;
+    };
+    run_frame();
+    kiln::uivalues::env().write = saved_write;
+    std::memcpy(&heal, g_seen[0].style + 40, 4);
+    CHECK(g_seen[0].private_style && heal == 0xff30e010u,
+          "playerbars edits: failed shield write keeps the player's edited heal colour (%08x)", heal);
     T->set_own_shield(0, 0);
 
     // the status list's close never comes: dropped at the frame's end, moving turns off, colours and the panel go on
@@ -3138,6 +3157,50 @@ void test_playerbars_edits_gf() {
     CHECK(T->prepare(&st) == KILN_OK && st.edits == ((1u << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) | KILN_UI_PLAYERBARS_EDITS_BARS) &&
               std::string(st.reason).find("ui.player_bar_panel is off") != std::string::npos,
           "playerbars edits: only the bars are on, and status.reason names the panel (edits %x, reason '%s')", st.edits, st.reason);
+
+    // ui.game_hud_scale off (transform calls unavailable): EDITS_BARS is cleanly refused with reason, EDITS_PANEL still works
+    playerbars_reset_for_tests();
+    g_panel_feature = true;
+    log.features.insert("ui.player_bar_panel");
+    log.features.erase("ui.game_hud_scale");
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: set_bar_edits keeps panel on when ui.game_hud_scale is off");
+    CHECK(T->prepare(&st) == KILN_OK && st.edits == ((1u << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) | KILN_UI_PLAYERBARS_EDITS_PANEL) &&
+              std::string(st.reason).find("ui.player_bar_edits is off") != std::string::npos,
+          "playerbars edits: bars refused cleanly without ui.game_hud_scale while panel stays on (edits %x, reason '%s')", st.edits, st.reason);
+    g_open = log.entry_for(kOpen);
+    g_close = log.entry_for(kClose);
+    g_bar = log.entry_for(kBar);
+    g_panel = log.tap_for(kPanel);
+    frame = log.entry_for(kFrame);
+    run_frame();
+    CHECK(g_layer.pushed.empty() && g_panel_out != g_panel_in,
+          "playerbars edits: panel tint still works when ui.game_hud_scale is off");
+
+    // a runtime HUD memory read fault turns edits off, reports the reason in status.reason, and refuses further edits (clear still OK)
+    log.features.insert("ui.game_hud_scale");
+    playerbars_reset_for_tests();
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: installed for memory-fault test");
+    g_open = log.entry_for(kOpen);
+    g_close = log.entry_for(kClose);
+    g_bar = log.entry_for(kBar);
+    g_panel = log.tap_for(kPanel);
+    frame = log.entry_for(kFrame);
+    const auto saved_read = kiln::uivalues::env().read;
+    kiln::uivalues::env().read = [](void* dst, uintptr_t src, size_t n) {
+        if (src == reinterpret_cast<uintptr_t>(g_bundle) + static_cast<uintptr_t>(kStyles[0])) return false;
+        if (src < 0x10000) return false;
+        std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+        return true;
+    };
+    run_frame();
+    kiln::uivalues::env().read = saved_read;
+    CHECK(T->prepare(&st) == KILN_OK && (st.edits & 0xffu) == 0 &&
+              std::string(st.reason).find("HUD memory failed") != std::string::npos,
+          "playerbars edits: memory fault turns edits off and explains why in status.reason (edits %x, reason '%s')", st.edits, st.reason);
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_ERR_UNAVAILABLE,
+          "playerbars edits: set_bar_edits returns UNAVAILABLE after a memory fault");
+    CHECK(T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK,
+          "playerbars edits: clearing still succeeds after a memory fault");
 
     playerbars_reset_for_tests();
     (void)push_fake;
