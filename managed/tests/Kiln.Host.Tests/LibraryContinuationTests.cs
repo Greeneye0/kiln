@@ -7,6 +7,54 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryContinuationTests : LibraryHarness
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void WithdrawingAnAncestorInterruptsOnlyItsDependentNotifications(bool deferred, bool withdraw)
+    {
+        Plan(Package("station", "arrived/notice"), Package("board", "displayed/notice", "station:arrived/notice"),
+            Package("journal", uses: "station:arrived/notice"), Package("screen", uses: "board:displayed/notice"));
+        var arrived = Notice("station:api.arrived");
+        var displayed = Notice("board:api.displayed");
+        LibraryNoticeSource<int> announce = default, display = default;
+        LibrarySubscription? board = null;
+        var notifications = new List<string>();
+        var outcomes = new List<LibraryStatus>();
+        Stage("station", api => announce = api.Define(arrived));
+        Stage("board", api =>
+        {
+            display = api.Define(displayed);
+            board = api.Subscribe(arrived, n =>
+            {
+                void Send(LibraryWorld world) => outcomes.Add(display.Publish(world, n));
+                if (deferred) Assert.Equal(LibraryStatus.Success, api.Post(api.World, Send));
+                else Send(api.World);
+            });
+        });
+        Stage("journal", api => api.Subscribe(arrived, n => notifications.Add("journal " + n)));
+        Stage("screen", api =>
+        {
+            api.Subscribe(displayed, n =>
+            {
+                if (withdraw && n == 1) board!.Dispose();
+                notifications.Add("first finished " + n);
+            });
+            api.Subscribe(displayed, n => notifications.Add("next " + n));
+        });
+        Publish();
+        Step("station", api => Assert.Equal(LibraryStatus.Success, announce.Publish(api.World, 1)));
+        Step("board", api => Assert.Equal(LibraryStatus.Success, display.Publish(api.World, 2)));
+        Assert.Equal([withdraw ? LibraryStatus.StaleGeneration : LibraryStatus.Success], outcomes);
+        var expected = new List<string> { "first finished 1" };
+        if (!withdraw) expected.Add("next 1");
+        expected.Insert(deferred ? 0 : expected.Count, "journal 1");
+        expected.AddRange(["first finished 2", "next 2"]);
+        Assert.Equal(expected, notifications);
+        Assert.Empty(Faults);
+    }
+
     [Fact]
     public void WithdrawingALinkReleasesItsEntireQueueBudgetImmediately()
     {

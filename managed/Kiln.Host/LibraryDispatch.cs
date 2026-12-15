@@ -136,6 +136,22 @@ internal sealed partial class LibraryRuntime
         }
     }
 
+    // Finishing an admitted callback is distinct from starting a child call or
+    // reaching another subscriber. Check the whole synchronous path under the
+    // same gate as Detach. A popped subscriber no longer affects its siblings.
+    private static LibraryStatus CheckCallPath(Member? next = null)
+    {
+        if (t_frame.Depth == 0) return LibraryStatus.Success;
+        for (var i = t_count; i > 0; --i)
+        {
+            ref readonly var frame = ref (i == t_count ? ref t_frame : ref t_stack![i]);
+            if (frame.Admission is { } via && (via.Removed || !via.User.Ready || !via.Target.Provider.Ready))
+                return LibraryStatus.StaleGeneration;
+            if (next != null && frame.Active == next) return LibraryStatus.Reentrant;
+        }
+        return LibraryStatus.Success;
+    }
+
     private LibraryStatus Admit(Right right, LibraryWorld world)
     {
         var target = right.Target;
@@ -150,10 +166,7 @@ internal sealed partial class LibraryRuntime
         if (status != LibraryStatus.Success) return status;
         if (target.Role != world.Role) return LibraryStatus.WrongRole;
         if (t_frame.Depth >= DepthLimit) return LibraryStatus.DepthExceeded;
-        if (t_frame.Active == target) return LibraryStatus.Reentrant;
-        for (var i = 1; i < t_count; i++)
-            if (t_stack![i].Active == target) return LibraryStatus.Reentrant;
-        return LibraryStatus.Success;
+        return CheckCallPath(target);
     }
 
     private LibraryResult<R> Invoke<T, R>(Invocation<T, R> right, Member<T, R> member, LibraryWorld world, T input, R initial,
@@ -284,7 +297,8 @@ internal sealed partial class LibraryRuntime
             lock (_gate)
             {
                 if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable, interrupted: entered);
-                if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch)
+                if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch ||
+                    t_frame.Path is { Current: false } || t_frame.Depth > 1 && CheckCallPath() != LibraryStatus.Success)
                     return new(LibraryStatus.StaleGeneration, interrupted: entered);
                 if (link.Removed || !link.User.Ready) continue;
                 handler = link.Handler;

@@ -6,6 +6,46 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryRuleTests : LibraryHarness
 {
+    [Fact]
+    public void RetiringTheCallerDuringANestedRuleClosesAdmissionToLaterListeners()
+    {
+        Plan(Package("market", "quote price/modifier"), Package("shop", uses: "market:quote"),
+            Package("guild", uses: "market:price/modifier"));
+        var key = Modifier("market:api.price");
+        var quote = Key("market:api.quote");
+        LibraryModifierSource<int, int> price = default;
+        LibraryBinding<int, int> purchase = default;
+        LibraryResult<int> nested = default;
+        Stage("market", api =>
+        {
+            price = api.Define(key);
+            api.Provide(quote, n =>
+            {
+                nested = price.Apply(api.World, n, n);
+                return LibraryAnswer<int>.Reject();
+            });
+        });
+        Stage("shop", api => purchase = api.Bind(quote));
+        int first = 0, last = 0;
+        Stage("guild", api =>
+        {
+            api.Subscribe(key, (_, _, value) =>
+            {
+                if (++first == 1) Owner("shop").Close();
+                return LibraryChange<int>.Replace(value + 1);
+            });
+            api.Subscribe(key, (_, _, value) => { last++; return LibraryChange<int>.Replace(value + 2); });
+        });
+        Publish();
+        Step("shop", api => Assert.Equal(LibraryStatus.Rejected, purchase.TryCall(api.World, 7).Status));
+        Assert.Equal((1, 0), (first, last));
+        Assert.Equal(LibraryStatus.StaleGeneration, nested.Status);
+        Assert.Equal(LibraryOutcome.Uncertain, nested.Outcome);
+        Step("market", api => Assert.Equal(10, price.Apply(api.World, 7, 7).Value));
+        Assert.Equal((2, 1), (first, last));
+        Assert.Empty(Faults);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

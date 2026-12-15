@@ -7,6 +7,89 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryRetirementTests : LibraryHarness
 {
+    [Theory]
+    [InlineData("shop")]
+    [InlineData("market")]
+    [InlineData("none")]
+    public void AnActiveAdmissionDoesNotAuthorizeFreshActionsAfterAnAncestorCloses(string retiring)
+    {
+        Plan(Package("bank", "debit/call/mutation"), Package("clerk", "record/call/mutation", "bank:debit/call/mutation"),
+            Package("market", "sell/call/mutation", "clerk:record/call/mutation"), Package("shop", uses: "market:sell/call/mutation"));
+        var debit = Key("bank:api.debit");
+        var record = Key("clerk:api.record");
+        var sell = Key("market:api.sell");
+        int debits = 0;
+        LibraryBinding<int, int> sale = default, charge = default;
+        LibraryResult<int> result = default, child = default;
+        Stage("bank", api => api.Provide(debit, n =>
+        {
+            debits++;
+            return LibraryAnswer<int>.Accept(n);
+        }));
+        Stage("clerk", api =>
+        {
+            charge = api.Bind(debit);
+            api.Provide(record, n =>
+            {
+                if (retiring != "none") Owner(retiring).Close();
+                child = charge.TryCall(api.World, n);
+                return LibraryAnswer<int>.Accept(n);
+            });
+        });
+        Stage("market", api =>
+        {
+            var log = api.Bind(record);
+            api.Provide(sell, n => LibraryAnswer<int>.Accept(log.TryCall(api.World, n).Value));
+        });
+        Stage("shop", api => sale = api.Bind(sell));
+        Publish();
+        Step("shop", api => result = sale.TryCall(api.World, 3));
+        Assert.Equal(3, result.Value); // already admitted calls can finish
+        Assert.Equal(retiring == "none" ? LibraryStatus.Success : LibraryStatus.StaleGeneration, child.Status);
+        Assert.Equal(retiring == "none" ? LibraryOutcome.Completed : LibraryOutcome.NeverEntered, child.Outcome);
+        Assert.Equal(retiring == "none" ? 1 : 0, debits);
+        Step("clerk", api => Assert.Equal(4, charge.TryCall(api.World, 4).Value));
+        Assert.Equal(retiring == "none" ? 2 : 1, debits);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void LeavingANoticeCannotStartAnotherCallFromTheWithdrawnSubscription()
+    {
+        Plan(Package("station", "arrived/notice"), Package("archive", "copy"),
+            Package("board", uses: "station:arrived/notice archive:copy"));
+        var arrived = Notice("station:api.arrived");
+        var copy = Key("archive:api.copy");
+        int recorded = 0;
+        LibraryNoticeSource<int> source = default;
+        LibrarySubscription? subscription = null;
+        LibraryBinding<int, int> log = default;
+        LibraryResult<int> child = default;
+        Stage("station", api => source = api.Define(arrived));
+        Stage("archive", api => api.Provide(copy, n =>
+        {
+            recorded++;
+            return LibraryAnswer<int>.Accept(n);
+        }));
+        Stage("board", api =>
+        {
+            log = api.Bind(copy);
+            subscription = api.Subscribe(arrived, n =>
+            {
+                subscription!.Dispose();
+                child = log.TryCall(api.World, n);
+            });
+        });
+        Publish();
+        Step("station", api => Assert.Equal(LibraryStatus.Success, source.Publish(api.World, 1)));
+        Assert.Equal(LibraryStatus.StaleGeneration, child.Status);
+        Assert.Equal(LibraryOutcome.NeverEntered, child.Outcome);
+        Assert.Equal(0, recorded);
+        Step("board", api => Assert.Equal(2, log.TryCall(api.World, 2).Value));
+        Assert.Equal(1, recorded);
+        Assert.Empty(Faults);
+    }
+
     private JsonElement ProviderFact(string id, string member)
     {
         var mod = Owner(id).Mod;

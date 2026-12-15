@@ -88,6 +88,36 @@ For example, losing the active price before a quote can give `Unavailable` with 
 
 An active member cannot re-enter itself, even through a modifier with its own grant. At most 32 calls may be active at once. If the outer call succeeds, the report keeps that result and the latest recursion or depth refusal separately. Look for `lastCallRefusal` in `mods.json` or use `kiln library status`. Its path ends with the member that refused entry. It keeps the last 16 public member names and counts any earlier calls it left out. A listener on an active modifier shares its position in that path. Finish the active call before asking for the same operation again.
 
+## Withdraw a listener
+
+Keep the `LibrarySubscription` that `Subscribe` returns. Call `Dispose()` when the
+listener's job is done. Calling it again is safe. Kiln removes the registration
+automatically when either participant unloads.
+
+A callback that already started can finish. After disposal, a fresh call through
+that callback returns `StaleGeneration`. If the callback was delivering a second
+notice, Kiln skips the remaining listeners on that dependent notice. Other
+listeners on the original notice still run. A new tick can use the surviving
+mod's own bindings. These rules also apply to work queued through `Post`.
+
+For example, log one quote per subscription by keeping its handle in a field.
+Do any work that needs the subscription before disposing it.
+
+```csharp
+private LibrarySubscription? _firstQuote;
+
+public override void OnLoad()
+{
+    _firstQuote = Context.Libraries.Subscribe(Market.Api.Quoted, OnQuoted);
+}
+
+private void OnQuoted(long price)
+{
+    Log.Info($"First quote = {price} gold");
+    _firstQuote?.Dispose();
+}
+```
+
 ## Carry work to the next tick
 
 Call `Context.Libraries.Post(world, callback)` from an admitted local entry. Check the returned status.
