@@ -34,6 +34,15 @@ internal static class HudLayouts
     /// <summary>Changes whenever a saved layout or the active profile changes (the game parts' demand rule polls it).</summary>
     internal static long Revision => Interlocked.Read(ref _revision);
 
+    /// <summary>The active profile's layout file could not be read (or was found unreadable at a save): edits stay in memory this start.</summary>
+    internal static bool IsReadOnly
+    {
+        get
+        {
+            lock (Gate) return _profile is { } p && p.Directory == KilnPaths.Config && p.ReadOnly;
+        }
+    }
+
     /// <summary>Whether the active profile has a saved layout whose key matches.</summary>
     internal static bool Any(Func<HudPanelKey, bool> match)
     {

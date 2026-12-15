@@ -11,6 +11,9 @@
 // wheel_open records the wheel and answers (or refuses) as the case says, whose subscribe_frame keeps the frame callback
 // (a case calls it, as kiln.ui does each frame) and whose draw_text records what a note or a HUD line draws.
 //
+// The kiln.emf.hud cases at the end (hud_service.h) are this file's own: the UTF-8 cut, the order of a snapshot, the generation
+// and the claim of a consumer that draws the lines, through the table kemf::hud_service() returns.
+//
 // Holds these cases of EMF's test_api.cpp (names as in EMF), by their number in the list in test_api_core.cpp: 30, 47, 48,
 // 49, 52 (the wheel_open half; the put_items_ex / take_items half is in test_api_core_items.cpp), 55 (6 of the 63), and 1
 // case of this file's own (marked in its name). Nothing left out in this area.
@@ -36,6 +39,7 @@
 #include "emf/emf.hpp"
 #include "emf_internal.h"
 #include "fork_child.h"
+#include "hud_service.h"
 #include "slow_parts.h"
 
 namespace kemf {
@@ -69,7 +73,8 @@ void mod_logf(const Mod*, int, const char* fmt, ...) {
     g_lines.push_back(vformat(fmt, ap));
     va_end(ap);
 }
-uint64_t now_ms() { return 1000; }
+uint64_t g_now = 1000;  // now_ms(); the lease cases move it
+uint64_t now_ms() { return g_now; }
 uint64_t qpc_ns() { return 0; }
 uint32_t server_session() { return 1; }
 bool windows_want_frame() { return false; }
@@ -486,5 +491,159 @@ TEST_CASE("api v12: hud_set keeps a line on screen by id; bad input is refused")
         CK(!api->hud_set("ok.id", "x", 7, 0));
         CK(!api->hud_set(nullptr, "x", 0, 0));
         CK(logged("hud_set refused"));
+    });
+}
+
+// ---- kiln.emf.hud v1 (hud_service.h; kiln-emf's own: the table has no counterpart in EMF) ----
+namespace {
+std::vector<KilnEmfHudLine> hud_lines(const KilnEmfHudApi* h, uint32_t* generation = nullptr) {
+    std::vector<KilnEmfHudLine> v(KILN_EMF_HUD_MAX_LINES);
+    uint32_t n = 99;
+    const KilnResult rc = h->snapshot(v.data(), static_cast<uint32_t>(v.size()), &n, generation);
+    if (rc != KILN_OK) n = 0;
+    v.resize(n);
+    return v;
+}
+std::string id_of(const KilnEmfHudLine& l) { return std::string(l.id, l.id_len); }
+std::string text_of(const KilnEmfHudLine& l) { return std::string(l.text, l.text_len); }
+}  // namespace
+
+TEST_CASE("kiln.emf.hud: the table's header, and the lines come out by place, then by the id's bytes") {
+    in_child("hud_service order", [](ChildChecks& ck) {
+        Fixture f;
+        const KilnEmfHudApi* h = hud_service();
+        CK(h->header.size == sizeof(KilnEmfHudApi) && h->header.version == KILN_EMF_HUD_VERSION);
+        CK(h->generation() == 0);
+        CK(hud_lines(h).empty());
+        const EmfApi* api = &f.table;
+        CK(api->hud_set("b", "bottom right b", EMF_HUD_BOTTOM_RIGHT, 0x11223344u));
+        CK(api->hud_set("z", "top z", EMF_HUD_TOP_RIGHT, 0));
+        CK(api->hud_set("a", "left a", EMF_HUD_BOTTOM_LEFT, 0));
+        CK(api->hud_set("B", "top B", EMF_HUD_TOP_RIGHT, 0xFF0000FFu));
+        CK(api->hud_set("a1", "bottom right a1", EMF_HUD_BOTTOM_RIGHT, 0));
+        uint32_t gen = 0;
+        const auto v = hud_lines(h, &gen);
+        CK(v.size() == 5);
+        CK(gen == h->generation() && gen == 5);
+        if (v.size() == 5) {
+            // top right: "B" (0x42) before "z" (0x7A); bottom right: "a1" before "b"; then bottom left
+            CK(id_of(v[0]) == "B" && v[0].place == 0 && v[0].rgba == 0xFF0000FFu && text_of(v[0]) == "top B");
+            CK(id_of(v[1]) == "z" && v[1].place == 0 && v[1].rgba == 0);
+            CK(id_of(v[2]) == "a1" && v[2].place == 1);
+            CK(id_of(v[3]) == "b" && v[3].place == 1 && v[3].rgba == 0x11223344u);
+            CK(id_of(v[4]) == "a" && v[4].place == 2 && text_of(v[4]) == "left a");
+        }
+    });
+}
+
+TEST_CASE("kiln.emf.hud: the text is cut at 160 bytes without ending inside a character") {
+    in_child("hud_service cut", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        const KilnEmfHudApi* h = hud_service();
+        // 160 ASCII bytes and more: cut at 160
+        CK(api->hud_set("ascii", std::string(200, 'x').c_str(), EMF_HUD_TOP_RIGHT, 0));
+        // 159 bytes, then a 2-byte character (bytes 160 and 161): the character would end past the cut, so it goes whole
+        const std::string two = std::string(159, 'x') + "\xC3\xA9" + "tail";
+        CK(api->hud_set("two", two.c_str(), EMF_HUD_TOP_RIGHT, 0));
+        // 157 bytes, then a 3-byte character (157..159): it fits
+        const std::string three = std::string(157, 'y') + "\xE2\x82\xAC" + "tail";
+        CK(api->hud_set("three", three.c_str(), EMF_HUD_TOP_RIGHT, 0));
+        // 156 bytes, then a 4-byte character (156..159): it fits
+        const std::string four = std::string(156, 'z') + "\xF0\x9F\x98\x80" + "tail";
+        CK(api->hud_set("four", four.c_str(), EMF_HUD_TOP_RIGHT, 0));
+        // 158 bytes, then a 4-byte character (158..161): it would be cut after two of its bytes, so it goes whole
+        const std::string split = std::string(158, 'w') + "\xF0\x9F\x98\x80";
+        CK(api->hud_set("split", split.c_str(), EMF_HUD_TOP_RIGHT, 0));
+        // a text of 160 bytes or fewer is kept as it is
+        CK(api->hud_set("exact", std::string(160, 'e').c_str(), EMF_HUD_TOP_RIGHT, 0));
+        const auto v = hud_lines(h);
+        CK(v.size() == 6);
+        for (const auto& l : v) {
+            const std::string id = id_of(l), t = text_of(l);
+            CK(t.size() <= 160);
+            if (id == "ascii") CK(t == std::string(160, 'x'));
+            if (id == "two") CK(t == std::string(159, 'x'));
+            if (id == "three") CK(t == std::string(157, 'y') + "\xE2\x82\xAC");
+            if (id == "four") CK(t == std::string(156, 'z') + "\xF0\x9F\x98\x80");
+            if (id == "split") CK(t == std::string(158, 'w'));
+            if (id == "exact") CK(t.size() == 160);
+        }
+    });
+}
+
+TEST_CASE("kiln.emf.hud: the generation moves only when a line changes; 32 lines at most; empty text removes") {
+    in_child("hud_service generation", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        const KilnEmfHudApi* h = hud_service();
+        CK(h->generation() == 0);
+        CK(api->hud_set("a", "one", EMF_HUD_TOP_RIGHT, 0));
+        CK(h->generation() == 1);
+        CK(api->hud_set("a", "one", EMF_HUD_TOP_RIGHT, 0));  // nothing changed
+        CK(h->generation() == 1);
+        CK(api->hud_set("a", "two", EMF_HUD_TOP_RIGHT, 0));
+        CK(h->generation() == 2);
+        CK(api->hud_set("a", "two", EMF_HUD_TOP_RIGHT, 5));  // the colour
+        CK(h->generation() == 3);
+        CK(api->hud_set("a", "two", EMF_HUD_BOTTOM_LEFT, 5));  // the place
+        CK(h->generation() == 4);
+        CK(api->hud_set("gone", "", EMF_HUD_TOP_RIGHT, 0));  // removing what is not there
+        CK(h->generation() == 4);
+        CK(api->hud_set("a", "", EMF_HUD_TOP_RIGHT, 0));
+        CK(h->generation() == 5);
+        CK(hud_lines(h).empty());
+        for (int i = 0; i < 32; ++i) CK(api->hud_set(("n" + std::to_string(i)).c_str(), "x", EMF_HUD_TOP_RIGHT, 0));
+        const uint32_t full = h->generation();
+        CK(!api->hud_set("n32", "x", EMF_HUD_TOP_RIGHT, 0));  // refused: the 33rd
+        CK(h->generation() == full);
+        CK(api->hud_set("n0", "y", EMF_HUD_TOP_RIGHT, 0));  // an existing id still changes
+        CK(h->generation() == full + 1);
+        CK(hud_lines(h).size() == 32);
+        // a buffer that is too small: the count, no copy
+        KilnEmfHudLine one[1];
+        std::memset(one, 0x7F, sizeof one);
+        uint32_t n = 0;
+        CK(h->snapshot(one, 1, &n, nullptr) == KILN_ERR_BUFFER_TOO_SMALL && n == 32 && one[0].place == 0x7F7F7F7Fu);
+        CK(h->snapshot(one, 1, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+        CK(h->snapshot(nullptr, 1, &n, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+        CK(h->snapshot(nullptr, 0, &n, nullptr) == KILN_ERR_BUFFER_TOO_SMALL && n == 32);
+    });
+}
+
+TEST_CASE("kiln.emf.hud: kiln-emf draws the lines until a consumer claims them, and again when the claim runs out or is given up") {
+    in_child("hud_service claim", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        const KilnEmfHudApi* h = hud_service();
+        g_now = 1000;
+        CK(api->hud_set("a", "line a", EMF_HUD_TOP_RIGHT, 0));
+        draw_frame();
+        CK(drew("line a"));  // no consumer: as before
+        h->claim(1);
+        draw_frame();
+        CK(!drew("line a"));
+        CK(api->hud_set("a", "line a2", EMF_HUD_TOP_RIGHT, 0));
+        api->notify("a note");
+        draw_frame();
+        CK(!drew("line a2") && drew("a note"));  // the notes stay kiln-emf's
+        CK(g_demand == 1);                       // frames still come: the claim can run out
+        g_now = 1000 + KILN_EMF_HUD_CLAIM_MS;    // the last moment the claim holds
+        draw_frame();
+        CK(!drew("line a2"));
+        h->claim(1);  // renewed from here
+        g_now = 1000 + KILN_EMF_HUD_CLAIM_MS + 4000;
+        draw_frame();
+        CK(!drew("line a2"));
+        g_now = 1000 + KILN_EMF_HUD_CLAIM_MS + KILN_EMF_HUD_CLAIM_MS + 1;  // not renewed: it ran out
+        draw_frame();
+        CK(drew("line a2"));
+        h->claim(1);
+        draw_frame();
+        CK(!drew("line a2"));
+        h->claim(0);  // given up
+        draw_frame();
+        CK(drew("line a2"));
+        g_now = 1000;
     });
 }

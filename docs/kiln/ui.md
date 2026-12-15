@@ -3639,7 +3639,17 @@ and keeps edits in memory for this session. Repair or remove the file and restar
 uses the staged `Reset(p)` instead. Disposing a panel or unloading its owner removes the registration and its
 pending edits. Re-register the same id after reload to pick up the applied layout.
 
-These groups cover Kiln's managed HUD lines. EMF's Lua `emf.hud` calls `hud_set` and keeps its own stacks.
+These groups cover Kiln's managed HUD lines, and so the lines of EMF's `hud_set` (Lua `emf.hud`): kiln-emf offers them to
+Kiln.Ui through its private service `kiln.emf.hud`, and Kiln.Ui shows each as a line with the id `emf:<id>` (`PlayHudOnly`)
+in the box of its place: place 0 (top right) in the `TopRight` box, place 1 (bottom right) in `BottomRight`, place 2 (bottom
+left) in `BottomLeft`. The player moves, scales and hides these boxes in Kiln's HUD editor like any other, and the lines share
+a box with the lines of Kiln mods at the same anchor. EMF's order is kept: a box draws its lines in the order they were
+registered, so the lines of one place come in place-then-id order (the id's bytes, so `B` before `a`), and when an id arrives
+that sorts before one already shown, Kiln.Ui registers the later lines again in order. A colour of 0 is the line's default
+(white); another is `0xRRGGBBAA`. Without Kiln.Ui's claim (an older Kiln.Ui, no client, Kiln.Ui not running) kiln-emf draws the
+lines itself as before, at fixed places that the HUD editor cannot move. The claim holds for five seconds and Kiln.Ui renews it
+every second from the game's UI tick: if the tick stops, kiln-emf draws the lines again. EMF's `notify` notes stay kiln-emf's.
+Seen in a game on client 27234833 (single player): the lines of four EMF mods in the bottom left, bottom right and top right boxes, and nothing drawn at kiln-emf's old places. Not seen: the hand-back to kiln-emf's own drawing when Kiln.Ui stops, and the order when a line comes or goes.
 The game's own HUD pieces are arranged separately: see [The game's own HUD parts](#the-games-own-hud-parts).
 Native panel authors can use
 `kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/frostdev-ops/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
@@ -3880,6 +3890,83 @@ following the pointer, nudged with the arrow keys, saved by **Apply** and put ba
 bar (the test character shows stamina as a ring), a controller on the page, in the picker and in the arrange mode, other
 resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
 through the debug bridge), and the unavailable states on an older core or game build.
+
+## The EMF HUD layout, read once
+
+A player who arranged the HUD with EMF's HUD editor has `<game>/emf/hud/<name>.json` files (format 1). The first time Kiln runs
+for a profile that has no layout of its own, it reads the active one into that profile, so the HUD looks as it did. This is
+Kiln.Ui's own step (`EmfHudImport.cs`): no API, and EMF's files are only read, never changed.
+
+**When.** Once per profile (the layout file is per profile), at a game UI tick, when all of these hold:
+
+1. there is no marker `emf/hud-import.json` in the profile's config folder;
+2. the profile's `_hud-layout.json` was read and has no entry of a game part (`@kiln` / `game-*`) and no `bars` section (a
+   profile that has them gets the marker `existing-layout` and is never imported into);
+3. an EMF layout file exists, and the game's UI space has been measured. The measurement comes from the game's HUD parts read
+   (`HudPanels.MeasuredGameWidth`); with a layout file present Kiln asks for that read at each tick until it has one, so nothing
+   hooks the game's HUD for a player who has no EMF layout. Where the HUD parts are not available on the game build, the import
+   waits for ever and nothing is written.
+
+The file is `emf/hud/<slug>.json` under the game folder for the layout named in `emf/emf_core.ini`, `[hud_editor]
+active_layout` (EMF's own default is `Default`), the slug being EMF's file-name rule (lower-case ASCII letters and digits,
+other runs become `-`, a name with other letters gets a hash after it); when that file is missing, `default.json`. Only the
+active layout is read, not the others. The file's text is taken as UTF-8 or UTF-16 with a byte order mark; an `emf_core.ini` in
+the system's ANSI code page is read as UTF-8, so a non-ASCII layout name in it may not find its file (the fallback is
+`default.json`).
+
+**Afterwards** Kiln writes the marker `emf/hud-import.json` (under the profile's config folder, next to the EMF mods' ini files)
+and one `info` line to `kiln.log`. The marker says what was done (`imported`, `nothing`, `no-layout`, `existing-layout` or
+`refused`), when, from which file and layout, the UI width it used, the game parts, whether bars were imported, the line boxes
+set and the ones left out, and the fields dropped. Writing the marker for a profile with no EMF layout (or one that already has a
+layout, or a file Kiln cannot use) is deliberate: it keeps Kiln from looking in EMF's folder every session, and from importing
+into a layout the player emptied later. Delete the marker to have Kiln look again (a profile that still has no layout of its
+own). If `_hud-layout.json` could not be read (Kiln keeps edits in memory this start), nothing is imported and no marker is
+written.
+
+**What becomes what.** EMF's `x` and `y` are percents (-100 to 100, in hundredths) of the game's UI space, 1080 units high and
+1080 times the aspect ratio wide; the file does not say which aspect ratio it was made on, so the width measured now is used.
+
+| EMF `elements` key | Kiln |
+|---|---|
+| the 13 game parts: `playerStatusParent` (vitals), `buffRow`, `doActionbar` (hotbar), `compassSurvivalMeterParent`, `meterParent` (shroud), `journalInfo` (quests), `headDiveAndGliderParent` (oxygen), `lootLogRoot`, `bossRoot`, `crosshairAligner`, `chatParent`, `notificationParent`, `multiToolRoot` | the game part's layout (`@kiln` / `game-<part>`, top left): `offsetX = x / 100 × width`, `offsetY = y / 100 × 1080`, at most 4000 either way, `scale` 0.5 to 2, `hidden` as it is. An element at the defaults makes no entry. |
+| `bar:health`, `bar:mana`, `bar:stamina` | the bar's `dx`, `dy` (the same two products, rounded to whole units, at most 4000) and `hidden`. A scale is ignored (a bar has none). |
+| `lines:top_right`, `lines:bottom_right`, `lines:bottom_left` | only `scale` and `hidden` of the matching line box (`TopRight`, `BottomRight`, `BottomLeft`), and only when that box has been drawn already (see the limits). |
+
+| EMF top-level field | Kiln |
+|---|---|
+| `vitals_order` | the `bars` section's `order`, unless it is the game's order (health, mana, stamina). |
+| `buffs_up` | `statusUp` when `true`. |
+| `colours.<bar>.fill`, `.empty`, `.end`, `.damage`, `.heal` | the bar's `fill`, `empty`, `fillEnd`, `damage`, `heal`. `"game"` leaves the colour unset. `"#rrggbb"` keeps the game's alpha, as in Kiln. An explicit alpha of `00` (EMF: see-through) is stored as `01`, because Kiln reads alpha 0 as "the game's alpha". |
+| `colours.panel` | `panel`. |
+| `format`, `name`, `build`, unknown keys | `format` above 1 imports nothing, and the marker says why; the rest is not read. |
+
+The reader is forgiving, as EMF's: names are read in any case, a field that is not understood (not a number, outside the range,
+not a colour, a bad order) drops only itself and is listed in the marker's `notes`, an unknown element is skipped, and a
+repeated name keeps its last value.
+
+**Limits.**
+
+- The stacks' places are not imported: a saved line box is absolute (an anchor and an offset from it), and Kiln's boxes start
+  where its look puts them, which is known only after a box has been drawn. Their `scale` and `hidden` are saved only if the
+  box was already drawn when the import ran, at the box's own default place; at the first tick of a profile that is seldom the
+  case, so the marker lists them under `lineBoxesLeftOut` and they stay as Kiln has them.
+- The aspect ratio of the screen EMF's layout was made on is not recorded, so a layout made on another ratio lands elsewhere.
+- Only the active layout is read, and only once; later changes in EMF's editor are not followed.
+
+Seen in a game once (client 27234833, 2560x1440): a hand-written layout with the vitals moved and scaled, the hotbar moved, a bar moved, the bar order, two colours, the panel colour and the status list's direction was read into an empty profile, drawn as written, and the marker was written. Not seen: a second start, a layout an EMF install wrote, another aspect ratio, the refusals. The rest is tested without a game: the converter, the run-once rules and the files it reads are
+unit tests (`EmfHudImportTests`). To try it, put a hand-written `emf/hud/default.json` in the game folder (for example the one
+under Format below), start Kiln with a profile that has no HUD layout, and look at the HUD page and `emf/hud-import.json`.
+
+Format of the file (EMF's, format 1):
+
+```json
+{"format":1,"name":"Default","build":1317040,
+ "vitals_order":["mana","health","stamina"],"buffs_up":true,
+ "colours":{"health":{"fill":"#ff4040","end":"#ff9090","damage":"#ffc0a0"},"mana":{"empty":"#00000000"},"panel":"#20202080"},
+ "elements":{"playerStatusParent":{"x":5,"y":-2.5,"scale":1.25,"hidden":false},
+             "bar:mana":{"x":1,"y":0,"scale":1,"hidden":false},
+             "lines:top_right":{"x":-3,"y":4,"scale":0.8,"hidden":false}}}
+```
 
 ## Floating damage numbers
 
