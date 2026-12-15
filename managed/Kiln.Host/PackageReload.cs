@@ -70,7 +70,9 @@ internal sealed partial class ModManager
     {
         if (_packageFailures.TryGetValue(path, out var previous) && previous == error) return;
         _packageFailures[path] = error;
-        _host.Log(LogLevel.Error, error);
+        // Also covers a participant that failed setup and no longer has a live owner.
+        // Do not lose the rest of the rollback to a failure in its status log.
+        LogLifecycle(_records.Find(r => SourceComparer.Equals(r.Directory, path))?.Manifest, LogLevel.Error, error);
         // Retain the running instance, but show why its update did not take effect.
         if (_records.Find(r => SourceComparer.Equals(r.Directory, path) && r.Mod is not null) is { } record)
         { record.Error = error; PublishSnapshot(); }

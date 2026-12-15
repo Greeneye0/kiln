@@ -538,11 +538,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private List<string> ActivateCandidates(IReadOnlyList<ModCandidate> candidates, bool joint)
     {
         var result = ResolveRuntime(candidates);
-        foreach (var (_, _, why) in result.OptionalLibraries) _host.Log(LogLevel.Warn, $"optional library: {why}");
+        foreach (var (_, _, why) in result.OptionalLibraries) LogLibraryDiagnostic(LogLevel.Warn, $"optional library: {why}");
         foreach (var c in candidates)
             if (c.Manifest is { } m)
                 foreach (var w in m.Warnings)
-                    _host.Log(LogLevel.Warn, $"mod {m.Id}: {w}");
+                    LogLifecycle(m, LogLevel.Warn, $"mod {m.Id}: {w}");
         foreach (var r in result.Rejected)
         {
             var reason = r.Reason;
@@ -552,8 +552,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 reason = _options.HostedServerMods ? HostedReason : HostedOffReason;
             SetRecord(r.Candidate, r.State, reason, blockedBy: r.BlockedBy);
             PublishSnapshot(writeFile: false);
-            if (r.State == ModState.Skipped) _host.Log(LogLevel.Info, $"mod {r.Candidate} skipped: {reason}");
-            else _host.Log(LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
+            if (r.State == ModState.Skipped) LogLifecycle(r.Candidate.Manifest, LogLevel.Info, $"mod {r.Candidate} skipped: {reason}");
+            else LogLifecycle(r.Candidate.Manifest, LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
             if (r.State == ModState.Failed)
             {
                 _options.Probation?.Failed(r.Candidate.Directory, reason);
@@ -585,11 +585,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 var reason = $"dependency {failedDep.Id} failed to load";
                 SetRecord(c, ModState.Failed, reason, blockedBy: failedDep.Id);
-                _host.Log(LogLevel.Error, $"mod {c} not loaded: {reason}");
+                LogLifecycle(m, LogLevel.Error, $"mod {c} not loaded: {reason}");
                 continue;
             }
             if (m.BuiltWith is { } built && _options.KilnBuild is { } runtime && built.IsNewerThan(runtime))
-                _host.Log(LogLevel.Warn, $"mod {m.Id} {m.Version} was built against Kiln {built.Version}, newer than this runtime ({runtime.Version}): " +
+                LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} {m.Version} was built against Kiln {built.Version}, newer than this runtime ({runtime.Version}): " +
                                          "if it fails, update Kiln on the launcher's Runtime page");
             SetRecord(c, ModState.Pending, null);
             PublishSnapshot(writeFile: false);  // a mod's OnLoad sees the mods loaded before it in Mods.All
@@ -601,7 +601,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 var why = $"dependency {retiringDependency} is unloading; wait for its retirement before loading {m.Id}";
                 SetRecord(c, ModState.Failed, why);
-                _host.Log(LogLevel.Warn, $"mod {m.Id} not loaded: {why}");
+                LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} not loaded: {why}");
                 continue;
             }
             _options.Probation?.Loading(c.Directory);
@@ -614,10 +614,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             if (m.Libraries is null) _options.Probation?.Loaded(c.Directory);
             loaded.Add(m.Id);
-            var activated = Find(m.Id)!;
-            var shared = activated.ResolvedDependencies;
+            var shared = Find(m.Id)!.ResolvedDependencies;
             var (check, code, onLoad) = _loadSplit;
-            LogLifecycle(activated, LogLevel.Info, $"mod {m.Id} {m.Version} loaded in {sw.Elapsed.TotalMilliseconds:F1} ms" +
+            LogLifecycle(m, LogLevel.Info, $"mod {m.Id} {m.Version} loaded in {sw.Elapsed.TotalMilliseconds:F1} ms" +
                                      (m.HasCode ? $" (layout check {check:F1} ms, assemblies {code:F1} ms, OnLoad {onLoad:F1} ms)" : " (data only: no entryAssembly)") +
                                      (shared.Count > 0 ? $" (after {string.Join(", ", shared.Order(StringComparer.Ordinal))})" : ""));
         }
@@ -628,7 +627,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 var why = publications[id].Refusal ??
                     $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.";
-                _host.Log(LogLevel.Error, why);
+                LogLibraryDiagnostic(LogLevel.Error, why);
                 if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
                 loaded.Remove(id);
             }
@@ -869,7 +868,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (publication is not null)
             {
                 error = $"mod {manifest.Id} {manifest.Version}: library construction failed. Check the entry type and its compatible bindings.";
-                _host.Log(LogLevel.Error, error);
+                LogLibraryDiagnostic(LogLevel.Error, error);
             }
             else if (NewerRuntime.MissingKilnMember(e) is { } member)
             {
@@ -1495,7 +1494,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (activation is not null)
         {
             if (!activation.Ok) ReportPackageFailure(directories[0], activation.Message);
-            else _host.Log(LogLevel.Info, activation.Message);
+            else LogLibraryDiagnostic(LogLevel.Info, activation.Message);
             PostEvent(new ModReloadedEvent(id, Find(id)?.Manifest.Version ?? "?", activation.Ok, cascade));
             return activation;
         }
@@ -1814,9 +1813,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     // ---- fault policy ----
 
-    private void LogLifecycle(LoadedMod mod, LogLevel level, string message)
+    private void LogLifecycle(LoadedMod mod, LogLevel level, string message) => LogLifecycle(mod.Manifest, level, message);
+
+    private void LogLifecycle(Manifest? manifest, LogLevel level, string message)
     {
-        if (mod.Library is null) _host.Log(level, message);
+        if (manifest?.Libraries is null) _host.Log(level, message);
         else LogLibraryDiagnostic(level, message);
     }
 

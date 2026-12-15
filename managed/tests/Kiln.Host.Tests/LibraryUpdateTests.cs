@@ -61,8 +61,12 @@ public sealed partial class LibraryIntegrationTests
         Assert.True(host.Has("Shop quote = 100 gold"), host.Dump());
     }
 
-    [Fact]
-    public void AFailedLateSetupRestoresAllOldPackagesIncludingBoundOptionalsUnderFreshGenerations()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mod late-failure: OnLoad failed")]
+    [InlineData("library activation failed for")]
+    [InlineData("The previous packages were restored")]
+    public void AFailedLateSetupRestoresAllOldPackagesIncludingBoundOptionalsUnderFreshGenerations(string? failAt)
     {
         var market = Sample("Market", true);
         Sample("Shop", true);
@@ -75,15 +79,25 @@ public sealed partial class LibraryIntegrationTests
         Assert.True(manager.Mods.Count == 5, host.Dump());
         var before = manager.Mods.ToDictionary(m => m.Id, m => (m.Owner, m.PackageHash));
         var staged = new List<bool>();
+        var events = new List<ModReloadedEvent>();
+        using var observer = Events.On<ModReloadedEvent>(events.Add);
+        int errors = 0;
         host.OnLine = line =>
         {
             if (line.Contains("Final participant staging"))
                 staged.Add(manager.Mods.Any(m => m.Id != "travel" && m.Library!.Ready));
+            if (failAt != null && errors == 0 && line.Contains(failAt))
+            {
+                errors++;
+                throw new IOException("status sink unavailable");
+            }
         };
         Change(market, m => m["version"] = "2.3.2");
         Change(final, m => m["version"] = "1.0.1");
-        Assert.False(manager.Reload("market", out var why));
-        host.OnLine = null;
+        string why;
+        try { Assert.False(manager.Reload("market", out why)); }
+        finally { host.OnLine = null; }
+        Assert.Equal(failAt == null ? 0 : 1, errors);
         Assert.Contains("restored", why);
         Assert.DoesNotContain("fixture-private-user-data", host.Dump());
         Assert.Equal(new[] { false, false }, staged);
@@ -96,6 +110,9 @@ public sealed partial class LibraryIntegrationTests
         }
         manager.LibraryWorldChanged(LibraryRole.Authority, 2, "test-world");
         manager.Pre(Tick(2), []);
+        var outcome = Assert.Single(events);
+        Assert.Equal(("market", "2.3.1", false), (outcome.Id, outcome.Version, outcome.Ok));
+        Assert.Contains("restored", Assert.Single(manager.Records, r => r.Key == "market").Error);
         Assert.Single(host.Lines, line => line.Contains("Final participant observed 100"));
         Assert.Single(host.Lines, line => line.Contains("Ledger saw 100 gold"));
     }
