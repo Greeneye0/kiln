@@ -596,6 +596,12 @@
             "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
             "steam_build": 27235125,
             "constants": {}
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {},
+            "evidence": "Hotfix 9 vs 27235125. Receive, take, free, caller, send, session thread, step and packet pool bodies match apart from relocations. Take and free each release the provider lock before returning. The caller sends immediately after receive and the session thread yields on overrun. test_net_health.py pins the loop, caller, locks and pool."
           }
         ],
         "runtime_requirement": "kiln.net (init_health, through KilnApi.feature \"qualified/net.receive_budget\", since 0.2.0-dev.32.9) installs the receive budget only on these exact server SHAs. The budget sets rip on the game's session thread, and its safety rests on more than the patterns hold: the take (0xa05fb0) and the free (0x9e3680) each take and drop their own lock, the turn before the take has freed its packet and holds nothing, the caller (0xa22a20) ignores the step's return value and sends right after it, and the session thread's own loop (0xa1b830) calls the next step at once when a step overran. Server 27094742 (3eda8e4e): the take (0xa06540), the free (0x9e3c10), the caller (0xa22fb0), the session thread's loop (0xa1bdc0), the receive loop (0xa23840) and the pool functions are the same bodies as on 27054986 (addresses masked), and so are their callees but for the CRT memset's relocated table. A new build stays on the game's own receive step until that is re-read on its exe and one entry is added here (and in test_net_health.py BUILDS, which checks each entry against its exe)."
