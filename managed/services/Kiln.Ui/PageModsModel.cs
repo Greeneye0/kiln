@@ -532,6 +532,8 @@ internal sealed record ModDetail
     /// <summary>The mod's place on disk as the catalog has it, whole (its folder; the file of a mod that is one DLL): what
     /// "Copy path" puts on the clipboard, whatever the pane wraps. Null: no place known, no action.</summary>
     public string? Path { get; init; }
+    /// <summary>The row of <see cref="Raw"/> that shows <see cref="Path"/> ("Copy path" goes under it); -1: none.</summary>
+    public int PathRow { get; init; } = -1;
     public IReadOnlyList<(string Text, UiTone Tone)> Needs { get; init; } = [];
     /// <summary>What the engine is and what it says about itself this start (shown with the ids and paths).</summary>
     public string EngineNotes { get; init; } = "";
@@ -636,7 +638,9 @@ internal sealed record ModDetail
         var engineWord = m.Word.Length > 0 && !string.Equals(m.Word, m.Engine, StringComparison.OrdinalIgnoreCase)
             ? ModCatalog.EngineName(m.Engine) + " · " + m.Word : ModCatalog.EngineName(m.Engine);
         raw.Add((KilnText.T("modspage.detail.raw_engine"), engineWord));
-        if (m.Folder is { Length: > 0 } folder) raw.Add((KilnText.T("modspage.detail.raw_folder"), folder));
+        var path = m.Folder is { Length: > 0 } folder ? folder : null;
+        var pathRow = path is null ? -1 : raw.Count;
+        if (path is not null) raw.Add((KilnText.T("modspage.detail.raw_folder"), path));
         var note = f.Snapshot.Engines.FirstOrDefault(e => e.Kind == m.Engine)?.Note;
         var notes = string.Join(" ", new[] { ModCatalog.EngineAbout(m.Engine), note ?? "" }.Where(t => t.Length > 0));
 
@@ -663,7 +667,8 @@ internal sealed record ModDetail
             InstallationLabel = installLabel,
             Settings = f.HasSettings,
             Raw = raw,
-            Path = m.Folder is { Length: > 0 } ? m.Folder : null,
+            Path = path,
+            PathRow = pathRow,
             Needs = needs,
             EngineNotes = notes,
             DoNotSave = row.DoNotSave,

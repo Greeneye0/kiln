@@ -207,7 +207,11 @@ internal sealed partial class PageMods : IKilnPage
     // UiWidgets.HeldBack); X / Square clears a term from the focused box.
     public bool Back(ShellPageContext ctx) => !UiWidgets.Available && Legacy.Back(ctx);
 
-    public void Hidden() => ClearClick();
+    public void Hidden()
+    {
+        ClearClick();
+        _copiedKey = null;
+    }
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {

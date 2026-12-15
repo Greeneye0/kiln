@@ -57,7 +57,10 @@ each with its icon (or its framework's emblem), its name, its author and framewo
 - **Filters**: the framework selector (All, Kiln, ShroudForge, EML, XHL, Other) and the state tabs (All, On, Off,
   Error, Needs restart) work together. The counter under the list ("12-19 of 46") says which rows you see.
 - **The mod's page** on the right: its description, what is wrong and what to do about it (a missing requirement, an
-  error), where it runs and its load order. Its ids and folder show on demand.
+  error), where it runs and its load order. Its ids and folder show on demand, with **Copy path** under the folder: it
+  puts the whole path on the clipboard (of a mod that is one DLL: the file's). When a mod's author and description change
+  on disk, the open page shows the new ones within a few seconds. A manifest it cannot read keeps the last readable ones
+  and says why.
 - **WHAT'S NEW** (since 0.2.0-dev.32.28), on a Kiln mod's page when its author wrote notes for its versions
   ([the manifest's `changelog`](modding/manifest.md#changelog)): the newest version's notes, a line **Show every version
   (5)** that lists them all (**Show only the newest** takes it back), and the switch **Show after updates**. Off, the

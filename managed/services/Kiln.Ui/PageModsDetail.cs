@@ -28,16 +28,22 @@ internal sealed partial class PageMods
 
     private bool _focusPrimary, _focusSettings;
     private string? _rawKey;  // the mod whose ids and paths show (the installation action)
+    private ModDetail? _detail;
+    private (string? Key, long Snap, long Facts, int Text, bool Raw, bool? Switch, int Entries, bool Settings, bool Muted) _detailOf;
+    private string? _allKey;  // the mod whose every version's notes show (WHAT'S NEW)
+
+    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
     /// <summary>The clipboard ("Copy path"; tests give their own).</summary>
     internal Func<string, bool> CopyText = ClipboardText.Set;
-    /// <summary>The clock of "Copied" (milliseconds; tests give their own).</summary>
+    /// <summary>The page's clock in milliseconds: "Copied", and the looks at the manifests (tests give their own).</summary>
     internal Func<long> NowMs = () => Environment.TickCount64;
     /// <summary>How long the action says "Copied" after a copy.</summary>
     internal const long CopiedMs = 1500;
     private string? _copiedKey;  // the mod whose path was asked for last
     private long _copiedAtMs;
     private bool _copyFailed;  // that copy did not reach the clipboard
+    private ulong _copyFrame;  // the last frame that drew the action
 
     /// <summary>Puts the mod's whole path on the clipboard (the "Copy path" action); false when it has none or the
     /// clipboard refused. The line then says "Could not copy" for a moment where it would say "Copied".</summary>
@@ -56,11 +62,6 @@ internal sealed partial class PageMods
     internal bool CopyFailedLately(ModsRow row) => _copyFailed && AskedLately(row);
 
     private bool AskedLately(ModsRow row) => _copiedKey == row.Key && NowMs() - _copiedAtMs is >= 0 and < CopiedMs;
-    private ModDetail? _detail;
-    private (string? Key, long Snap, long Facts, int Text, bool Raw, bool? Switch, int Entries, bool Settings, bool Muted) _detailOf;
-    private string? _allKey;  // the mod whose every version's notes show (WHAT'S NEW)
-
-    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
     private void DrawDetail(UiDraw ui, ShellPageContext ctx, PageRect r, CatalogSnapshot snap)
     {
@@ -399,11 +400,15 @@ internal sealed partial class PageMods
     }
 
     // "Copy path" under the folder: a quiet line like the details' own (a selectable: the pointer, A / Enter), "Copied"
-    // for a moment after it, "Could not copy" when the clipboard refused.
+    // for a moment after it, "Could not copy" when the clipboard refused. The moment ends when the line is gone for a frame
+    // (another mod, closed details) or the page is (Hidden): what shows when the player comes back offers the copy again.
     private void CopyPathAction(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d, float width)
     {
+        if (ui.FrameNumber - _copyFrame > 1) _copiedKey = null;
+        _copyFrame = ui.FrameNumber;
         var failed = CopyFailedLately(row);
-        var words = KilnText.T(failed ? "modspage.detail.path_not_copied" : CopiedLately(row) ? "modspage.detail.path_copied" : "modspage.detail.copy_path");
+        var words = Fit(ui, KilnText.T(failed ? "modspage.detail.path_not_copied" : CopiedLately(row) ? "modspage.detail.path_copied" : "modspage.detail.copy_path"),
+            GameTextStyle.UiSecondary, 17, width - U(8));
         var (tw, th) = Measure(ui, words, GameTextStyle.UiSecondary, 17);
         var h = th + U(16);
         using (ui.PushColor(UiColorSlot.Header, Color.Black.WithAlpha(0)))
@@ -495,15 +500,15 @@ internal sealed partial class PageMods
     // dependencies with their state.
     private void Raw(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d, float width)
     {
-        foreach (var (key, value) in d.Raw)
+        for (var i = 0; i < d.Raw.Count; i++)
         {
+            var (key, value) = d.Raw[i];
             var c = ui.Cursor;
             var kw = Measure(ui, key, GameTextStyle.UiControl).W;
-            var path = d.Path is not null && value == d.Path;
             if (Measure(ui, value, GameTextStyle.UiControl).W <= width - kw - U(18))
             {
                 ui.ValueRow(key, value);
-                if (path) CopyPathAction(ui, ctx, row, d, width);
+                if (i == d.PathRow) CopyPathAction(ui, ctx, row, d, width);
                 continue;
             }
             // a long value (a folder): the key, then the value wrapped under it
@@ -512,7 +517,7 @@ internal sealed partial class PageMods
             y += Paragraph(ui, c.ScreenX, y, width, value, GameTextStyle.UiSecondary, 17, UiToken.Ink) + U(10);
             ui.DrawRect(UiLayer.Window, c.ScreenX, y - MathF.Max(1, U(1)), c.ScreenX + width, y, _t[UiToken.Rule]);
             Advance(ui, c, y);
-            if (path) CopyPathAction(ui, ctx, row, d, width);
+            if (i == d.PathRow) CopyPathAction(ui, ctx, row, d, width);
         }
         if (d.EngineNotes.Length > 0)
         {
