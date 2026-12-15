@@ -69,6 +69,33 @@ public sealed class KilnPackPathTests
     }
 
     [Fact]
+    public void A_service_consumer_omits_host_service_dependencies_but_keeps_its_own_files()
+    {
+        InRoot(root =>
+        {
+            string service = Path.Combine(root, "managed", "services", "Kiln.SharedService");
+            Directory.CreateDirectory(service);
+            File.WriteAllText(Path.Combine(service, "Kiln.SharedService.csproj"), "<Project />");
+            string bin = Path.Combine(root, "mod", "bin", "Release", "net10.0");
+            Directory.CreateDirectory(Path.Combine(bin, "assets"));
+            foreach (var file in new[] { "Kiln.SharedService.dll", "Kiln.SharedService.xml", "Kiln.SharedService.pdb",
+                "Kiln.SharedService.json", "Kiln.Custom.dll", "Kiln.Ui.dll", "assets/Kiln.SharedService.xml" })
+                File.WriteAllText(Path.Combine(bin, file), "fixture");
+            var (code, output, _, _, zips) = Pack(root, "-p:KilnServices=Ui");
+            Assert.True(code == 0, output);
+            using var pack = ZipFile.OpenRead(Assert.Single(zips));
+            var names = pack.Entries.Select(e => e.FullName).ToArray();
+            Assert.DoesNotContain("Kiln.Ui.dll", names);
+            Assert.DoesNotContain("Kiln.SharedService.dll", names);
+            Assert.DoesNotContain("Kiln.SharedService.xml", names);
+            Assert.DoesNotContain("Kiln.SharedService.pdb", names);
+            Assert.Contains("Kiln.SharedService.json", names);
+            Assert.Contains("Kiln.Custom.dll", names);
+            Assert.Contains("assets/Kiln.SharedService.xml", names);
+        });
+    }
+
+    [Fact]
     public void The_zip_goes_next_to_the_projects_output_folder_whatever_folder_the_build_runs_from()
     {
         InRoot(root =>

@@ -227,6 +227,13 @@
     <ItemGroup>
       <_KilnModFile Include="$(OutDir)**/*"
                     Exclude="$(OutDir)**/*.deps.json;$(OutDir)**/*.runtimeconfig.json;$(OutDir)Kiln.Api.*;$(OutDir)Kiln.Host.*;$(OutDir)Kiln.Testing.*;$(OutDir)Kiln.Game.*;@(_KilnService->'$(OutDir)Kiln.%(Identity).*')" />
+      <!-- In a source checkout MSBuild may copy indirect service references
+           beside the mod even for a compile-only project reference. The host
+           already supplies these assemblies. Match exact service output names
+           at the root so an author's other Kiln.* files and assets survive. -->
+      <_KilnSharedService Include="$(KilnRepoRoot)managed/services/Kiln.*/Kiln.*.csproj"
+                          Condition="'$(KilnRepoMode)' == 'true' and '$(KilnRepoRoot)' != '' and '@(_KilnRepoService)' != ''" />
+      <_KilnModFile Remove="@(_KilnSharedService->'$(OutDir)%(Filename).dll');@(_KilnSharedService->'$(OutDir)%(Filename).pdb');@(_KilnSharedService->'$(OutDir)%(Filename).xml')" />
     </ItemGroup>
   </Target>
 
