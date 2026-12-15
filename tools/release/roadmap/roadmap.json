@@ -7441,6 +7441,25 @@
           "gamePending": true
         },
         {
+          "title": "Server Characters on Hotfix 9",
+          "text": "Dedicated servers on build 27410843 accept players again with Server Characters enabled. Thanks to Maskinen for the fix and for testing a join and a return visit.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Reopening your own world",
+          "text": "A mod stopped after repeated errors no longer locks you out of your own world. When a server requires a missing mod, the refusal tells you which one.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Editors with their own loader",
+          "text": "The launcher checks an editor’s files together before import. Doctor explains which loader files conflict and what repairing Kiln can restore.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
           "title": "Game files after a Steam update",
           "text": "Doctor warns before Play if an update leaves old modded files behind. It offers a repair when it can verify the original files and Kiln’s changes. Otherwise it names the affected mods and directs you to Steam’s file check.",
           "area": "launcher",
@@ -7450,6 +7469,13 @@
           "title": "Arrange your HUD",
           "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Move EMF text with the other lines in its corner. Thanks to Maskinen for the editor, player bars and EMF support.",
           "area": "content"
+        },
+        {
+          "title": "Minimap and EMF canvases",
+          "text": "EMF mods can draw pictures, text and markers on the HUD. Minimap can use the game map under its own frame. Thanks to Maskinen for the canvas support.",
+          "area": "compat",
+          "kind": "new",
+          "gamePending": true
         },
         {
           "title": "Return to your last setting",
@@ -7515,19 +7541,33 @@
         },
         {
           "title": "Greeneye support",
-          "text": "The launcher offers to install or repair Greeneye support when a mod needs it. You can retry from the Mods list if the file goes missing again.",
+          "text": "The launcher offers to install or repair Greeneye support when a mod needs it. You can also install it again from Runtime if the file goes missing or you turned support off.",
           "area": "launcher",
           "kind": "improved"
         },
         {
           "title": "Settings and gameplay mods",
-          "text": "A mod can name its gameplay partner by engine and ID. If you have both installed, the launcher adds them together the first time and keeps their switches independent.",
+          "text": "A mod can name its gameplay partner by engine and ID. If you have both installed, the launcher adds them together the first time and keeps their switches independent. It warns you before removing the gameplay mod if its settings would stay behind.",
           "area": "launcher",
           "kind": "new"
         },
         {
+          "title": "Finding a mod",
+          "text": "Open a mod’s homepage from its details. Sort Installed Mods by name, author, load order or date added. Entries without a Library date appear last.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Find a setting",
           "text": "Filter the settings inside a mod, or search across mods by setting name. Reset tells you how many hidden values it will change.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Preview a setting",
+          "text": "Highlight a choice to see the picture or animation its author supplied. Reduced motion keeps the first frame still.",
           "area": "content",
           "kind": "new",
           "gamePending": true
