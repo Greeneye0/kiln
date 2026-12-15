@@ -3707,6 +3707,94 @@ int main(int argc, char** argv) {
                   first_click ? 1 : 0, leaked_second ? 1 : 0);
         }
 
+        // 6. Mouse5 Forward capture, post-close release suppression, window-thread consume, closed-menu pass-through, and focus loss.
+        {
+            kui::g_menu_open = true;
+            kui::input_capture_changed();
+            kui::input_replay();
+            imgui_events_taken();
+            kui::g_consume_vk = 0;
+            Run dbl5 = run([] {
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_DOWN));
+                send(WM_XBUTTONDOWN, MAKEWPARAM(MK_XBUTTON2, XBUTTON2), 0);
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_UP));
+                send(WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON2), 0);
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_DOWN));
+                send(WM_XBUTTONDBLCLK, MAKEWPARAM(MK_XBUTTON2, XBUTTON2), 0);
+                // Capture ends before UP arrives: paired release still stays hidden from the game.
+                kui::g_menu_open = false;
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_UP));
+                send(WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON2), 0);
+            }, nullptr);
+            kui::input_replay();
+            const int x2_presses = imgui_presses(4);
+            imgui_events_taken();
+            check(dbl5.game.empty(),
+                  "Mouse5 Forward double-click (even if capture ends before release): zero presses or releases leak to game:%s",
+                  game_text(dbl5).c_str());
+            check(x2_presses == 2,
+                  "Mouse5 click + WM_XBUTTONDBLCLK feeds two distinct ImGui Mouse5 presses (got %d)", x2_presses);
+
+            // Window-thread consumer (PageKeys rebind taking Mouse5): zero game leaks and zero ImGui presses.
+            kui::g_menu_open = true;
+            kui::input_capture_changed();
+            kui::input_replay();
+            imgui_events_taken();
+            kui::g_consume_vk = VK_XBUTTON2;
+            Run cap5_consume = run([] {
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_DOWN));
+                send(WM_XBUTTONDOWN, MAKEWPARAM(MK_XBUTTON2, XBUTTON2), 0);
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_UP));
+                send(WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON2), 0);
+            }, nullptr);
+            kui::input_replay();
+            const int consumed5_imgui = imgui_presses(4);
+            imgui_events_taken();
+            kui::g_consume_vk = 0;
+            kui::g_menu_open = false;
+            kui::input_capture_changed();
+            kui::input_replay();
+            imgui_events_taken();
+            check(cap5_consume.game.empty() && consumed5_imgui == 0,
+                  "captured Mouse5 taken on window thread (PageKeys rebind): zero game leaks and zero ImGui presses (got %d)",
+                  consumed5_imgui);
+
+            // While menu is closed, Mouse5 passes untouched to the game and never feeds ImGui.
+            Run closed5 = run([] {
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_DOWN));
+                send(WM_XBUTTONDOWN, MAKEWPARAM(MK_XBUTTON2, XBUTTON2), 0);
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_UP));
+                send(WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON2), 0);
+            }, nullptr);
+            kui::input_replay();
+            const int closed5_imgui = imgui_presses(4);
+            imgui_events_taken();
+            check(closed5_imgui == 0 && closed5.game.size() == 4,
+                  "closed-menu Mouse5 reaches game untouched and never reaches ImGui (imgui=%d, game=%zu):%s",
+                  closed5_imgui, closed5.game.size(), game_text(closed5).c_str());
+
+            // Focus loss while Mouse5 is held during capture clears g_x2_hide_up so later release is not trapped.
+            kui::g_menu_open = true;
+            kui::input_capture_changed();
+            kui::input_replay();
+            imgui_events_taken();
+            Run focus5_drop = run([] {
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_DOWN));
+                send(WM_XBUTTONDOWN, MAKEWPARAM(MK_XBUTTON2, XBUTTON2), 0);
+                send(WM_KILLFOCUS, 0, 0);
+                kui::g_menu_open = false;
+                send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_BUTTON_5_UP));
+                send(WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON2), 0);
+                send(WM_SETFOCUS, 0, 0);
+            }, nullptr);
+            kui::input_capture_changed();
+            kui::input_replay();
+            imgui_events_taken();
+            check(!contains(focus5_drop.game, "020b ") && contains(focus5_drop.game, "020c 20000 0"),
+                  "focus loss while Mouse5 held during capture clears g_x2_hide_up so later release is not trapped:%s",
+                  game_text(focus5_drop).c_str());
+        }
+
         ImGui_ImplWin32_Shutdown();
         ImGui::DestroyContext();
     }
