@@ -881,12 +881,14 @@ def newest(records):
 def vfx_catalog_problem(svn, catalog):
     """The managed VFX reader requires the running data build in the TSV header."""
     try:
-        with catalog.open(encoding="utf-8") as stream:
-            header = stream.readline()
+        with catalog.open(encoding="utf-8-sig") as stream:
+            header = next((line for line in stream if line.startswith("#")), "")
     except (OSError, UnicodeError) as e:
         return f"cannot read game VFX parameter catalog {catalog.name}: {e}"
-    marker = re.search(r"\bsvn=([0-9]+(?:,[0-9]+)*)", header)
-    if type(svn) is int and svn > 0 and marker and str(svn) in marker[1].split(","):
+    # Match VfxLayouts.DataBuildsOf, including the end of the list and Int32 range.
+    marker = re.search(r"\bsvn=([0-9]+(?:,[0-9]+)*)(?=[;)\s]|$)", header)
+    if (type(svn) is int and 0 < svn <= 2147483647 and marker
+            and any(x.lstrip("0") == str(svn) for x in marker[1].split(","))):
         return None
     return (f"game VFX parameter catalog {catalog.name} does not cover data build {svn}. "
             "Regenerate with tools/kfc/kfc.py vfx-params using the matching client. "
@@ -910,6 +912,13 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
         texts = {p: p.read_text() for p in files}
         recs = [(p, json.loads(texts[p])) for p in files]
         top_path, top = newest(recs)
+        # An offline port can be newer than the build players run. External build
+        # directories do not have an associated managed catalog.
+        verified = [(p, r) for p, r in recs if r.get("verified") is True]
+        vfx_path, vfx_issue = None, None
+        if Path(builds_dir).resolve() == BUILDS.resolve() and verified:
+            vfx_path, record = newest(verified)
+            vfx_issue = vfx_catalog_problem(record.get("svn"), REPO / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv")
         features = holdable_features(side, symbols_dir) if any("holds" in r for _p, r in recs) else set()
         for p, r in recs:
             if p != top_path:
@@ -917,19 +926,17 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
                 # record's are checked
                 hp = hold_problems(r["holds"], features, caps) if "holds" in r else []
                 hp += qualified_problems(r["qualified"], caps) + qualified_twice(texts[p]) if "qualified" in r else []
+                if p == vfx_path and vfx_issue:
+                    hp.append(vfx_issue)
                 lines.append(f"{'FAIL' if hp else '    '} {side} {p.stem[:8]}… (steam build {r.get('steam_build', '?')}): "
-                             f"superseded by {top_path.stem[:8]}…, not checked"
-                             + ("; its holds and qualifications are" if hp else ""))
+                             f"superseded by {top_path.stem[:8]}…, skipping symbol checks")
                 lines += [f"  {x}" for x in hp]
                 ok = ok and not hp
         tag = f"{side} {top_path.stem[:8]}… (steam build {top.get('steam_build', '?')})"
         bad = hold_problems(top["holds"], features, caps) if "holds" in top else []
         bad += qualified_problems(top["qualified"], caps) + qualified_twice(texts[top_path]) if "qualified" in top else []
-        # Synthetic and external build directories have no associated managed data.
-        if Path(builds_dir).resolve() == BUILDS.resolve() and top.get("verified") is True:
-            problem = vfx_catalog_problem(top.get("svn"), REPO / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv")
-            if problem:
-                bad.append(problem)
+        if top_path == vfx_path and vfx_issue:
+            bad.append(vfx_issue)
         if top.get("record") != RECORD:
             bad.append(f"record format {top.get('record', 1)}, not {RECORD}: run build_record.py {side} <exe> --refresh")
         declarer, captured = declared_split(side, symbols_dir)
@@ -970,7 +977,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             ok = False
             lines.append(f"FAIL {tag}: {counts}; levels {lv or '-'}")
             lines += [f"  {b}" for b in bad + must]
-            if any(not b.startswith(("hold", "holds", "qualified")) for b in bad):
+            if any(b != vfx_issue and not b.startswith(("hold", "holds", "qualified")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh")
             if any(b.startswith(("hold", "holds")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh --hold/--unhold "

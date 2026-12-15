@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -661,7 +662,7 @@ class Collect(unittest.TestCase):
         self.assertFalse(r["services"]["gone"]["tests"]["y-test"]["finished"])
 
 
-class VfxCatalog(unittest.TestCase):
+class VfxCatalog(Fixture):
     def test_only_explicit_builds_in_the_header_qualify(self):
         with tempfile.TemporaryDirectory() as d:
             catalog = Path(d) / "game-vfx-params.tsv"
@@ -673,6 +674,34 @@ class VfxCatalog(unittest.TestCase):
                 self.assertTrue(br.vfx_catalog_problem(build, catalog))
             catalog.write_text("# no data build\n", encoding="utf-8")
             self.assertTrue(br.vfx_catalog_problem(100, catalog))
+            for header in ("row svn=100", "# svn=100x", "# svn=100,200oops", "# svn=100,", "# svn=100.1"):
+                with self.subTest(header=header):
+                    catalog.write_text(header + "\n", encoding="utf-8")
+                    self.assertTrue(br.vfx_catalog_problem(100, catalog))
+            catalog.write_text("# svn=2147483648;\n", encoding="utf-8")
+            self.assertTrue(br.vfx_catalog_problem(2147483648, catalog))
+            catalog.write_text("\n# svn=100,200;\n", encoding="utf-8-sig")
+            self.assertIsNone(br.vfx_catalog_problem(100, catalog))
+
+    def test_verified_build_with_missing_catalog_fails_without_a_record_refresh_hint(self):
+        self.new_record("--verified", "--svn", "200")
+        with patch.object(br, "BUILDS", self.builds), patch.object(br, "vfx_catalog_problem", return_value="missing VFX"):
+            rc, lines = self.check()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("missing VFX", lines)
+        self.assertNotIn("--refresh", lines)
+        self.assertNotIn("ok   server", lines)
+
+    def test_unverified_record_does_not_hide_newest_verified_build(self):
+        future = self.new_record("--verified", "--svn", "200")
+        future.update(verified=False, svn=201, steam_build=101)
+        self.path.with_name("future.json").write_text(json.dumps(future))
+        self.assertEqual(self.check()[0], 0)  # external build directory
+        with patch.object(br, "BUILDS", self.builds), patch.object(br, "vfx_catalog_problem", return_value="missing VFX") as gate:
+            rc, lines = self.check()
+        self.assertNotEqual(rc, 0)
+        gate.assert_called_once_with(200, br.REPO / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv")
+        self.assertIn("missing VFX", lines)
 
 
 class RepositoryRecords(unittest.TestCase):
