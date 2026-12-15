@@ -4339,9 +4339,15 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
     std::shared_ptr<const State::Publication> pin;
     const auto* captured = s.capture(guard, pin);
     if (after_capture) after_capture(context);
+    auto& engine = *s.core.impl_;
+    if (!s.account && captured->plan->kind == PlanKind::Empty) {
+        return engine.dispatch_empty(guard, [&] {
+            if (s.action) s.action(s.context, value);
+            return captured->generation;
+        });
+    }
     KilnCallFrame frame{};
     frame.gpr[0] = value;
-    auto& engine = *s.core.impl_;
     engine.dispatch_entry_with_plan<false, State>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
         guard, &frame, 0, OrigMode::LiveHook, 0, false, 0);
     return captured->generation;

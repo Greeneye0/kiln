@@ -60,6 +60,23 @@ struct Mock {
     explicit Mock(Accounts* a = nullptr) : accounts(a), site(this, action, fault, a ? Accounts::find : nullptr) {}
 };
 
+void unobserved(bool pinned, bool timed) {
+    Mock::Accounts accounts;
+    Mock m(timed ? &accounts : nullptr);
+    const auto publication = m.site.publish();
+    m.unwind = true;
+    try {
+        m.site.dispatch(0xffffffff, pinned);
+        expect(false, "an unobserved action must still propagate its failure");
+    } catch (uint32_t item) {
+        expect(item == 0xffffffff && m.originals == 1, "forward the full value exactly once even on unwind");
+    }
+    m.unwind = false;
+    expect(m.site.dispatch(71, pinned) == publication && m.originals == 2 && !m.faults,
+           "fresh unobserved action after unwind keeps the captured generation");
+    expect(!accounts.lookups, "no synthetic subscriber for an unobserved action");
+}
+
 struct Observer {
     std::atomic<unsigned> hits{}, closed{}, disabled{}, last{};
     bool fail = false;
@@ -230,6 +247,8 @@ void stress() {
 
 void community_actions();
 int main() {
+    for (bool pinned : {false, true})
+        for (bool timed : {false, true}) unobserved(pinned, timed);
     for (bool flag : {false, true}) { alias_lifetime(flag); paused_admission(flag); }
     for (bool throws : {false, true})
         for (bool pinned : {false, true})
