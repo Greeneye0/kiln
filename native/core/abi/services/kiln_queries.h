@@ -547,14 +547,16 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* coverage)(uint32_t realm, const KilnVec3* min, const KilnVec3* max, KilnQueryCoverage* out);
 
     /* ---- since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ----
-     * water_lakes: tick thread, between server water updates. Copies up to `capacity` live lakes into `out` and sets
-     *   result->total to the count of live lakes (capacity 0 queries the count; out may be NULL only when capacity is 0).
-     *   Charged as one read against `owner`'s Gate frame-read budget (owner 0 counts for nobody).
-     * water_lake_set: tick thread, between server water updates. Sets or releases keep-level on the live lake matching
-     *   request->id and synchronizes linked KeepLakeLevel dispensers. Use a fresh id in the same server tick.
-     *   No save regions or history. The server can later replace a lake. BUSY means retry after a new snapshot,
-     *   AMBIGUOUS means more than one live record has that id. A fault disables this feature for the process.
-     *   Charged as one read against the same budget.
+     * water_lakes: tick thread, between server water updates when no water worker job is queued or active. Copies up to
+     *   `capacity` live lakes into `out` and sets result->total to the count of live lakes (capacity 0 queries the count;
+     *   out may be NULL only when capacity is 0). Charged as one read against `owner`'s Gate frame-read budget (owner 0
+     *   counts for nobody).
+     * water_lake_set: tick thread, between server water updates when no water worker job is queued or active and no lake
+     *   calculation is suspended. Sets or releases keep-level on the live lake matching request->id: setting updates enabled
+     *   linked KeepLakeLevel dispensers without re-enabling disabled ones; releasing pauses and unlinks linked KeepLakeLevel
+     *   dispensers before clearing keep-level. Use a fresh id in the same server tick. No save regions or history. The server
+     *   can later replace a lake. BUSY means retry after a new snapshot, AMBIGUOUS means more than one live record has that
+     *   id. A fault disables this feature for the process. Charged as one read against the same budget.
      *   Native callers must check base and zone permissions before changing the simulation. */
     KilnResult(KILN_CALL* water_lakes)(KilnOwner owner, KilnQueryWaterLake* out, uint32_t capacity,
                                        KilnQueryWaterLakesResult* result);

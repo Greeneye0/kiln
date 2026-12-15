@@ -75,9 +75,11 @@ public sealed class BootLoweringTests : IDisposable
         Assert.True(d.Define("charge", WaterPatches.ChargeAmount(table, 32)).Ok);
         Assert.True(d.Define("tap", WaterPatches.Dispenser(source, 512)).Ok);
         Assert.True(d.Define("sink", WaterPatches.Drain(drain, 0)).Ok);
+        Assert.True(d.Define("tap-max", WaterPatches.Dispenser(Guid.NewGuid(), uint.MaxValue)).Ok);
+        Assert.True(d.Define("sink-max", WaterPatches.Drain(Guid.NewGuid(), uint.MaxValue)).Ok);
         var lowered = Lower(Request(boot.Staged));
         var docs = lowered["docs"]!["patches"]!.AsArray().ToDictionary(x => x!["key"]!.GetValue<string>(), x => x!["document"]!);
-        Assert.Equal(4, docs.Count);
+        Assert.Equal(6, docs.Count);
         Assert.All(docs.Values, doc => Assert.Null(doc["personal"]));
         var world = docs["terrain"];
         Assert.Equal(water, world["resource"]!.GetValue<Guid>());
@@ -95,7 +97,10 @@ public sealed class BootLoweringTests : IDisposable
         Assert.Equal("keen::ecs::TemplateResource", (string?)docs["tap"]["type"]);
         Assert.Equal(512, (int)docs["tap"]["set"]!["WaterDispenser.sourceVolume"]!);
         Assert.Equal(drain, docs["sink"]["resource"]!.GetValue<Guid>());
+        Assert.Equal("keen::ecs::TemplateResource", (string?)docs["sink"]["type"]);
         Assert.Equal(0, (int)docs["sink"]["set"]!["WaterDrain.drainVolume"]!);
+        Assert.Equal((long)uint.MaxValue, (long)docs["tap-max"]["set"]!["WaterDispenser.sourceVolume"]!);
+        Assert.Equal((long)uint.MaxValue, (long)docs["sink-max"]["set"]!["WaterDrain.drainVolume"]!);
     }
 
     [Fact]

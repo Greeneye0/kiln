@@ -294,10 +294,12 @@ An id can be reused. Fetch a fresh snapshot after any wait. If another edit chan
 or bounds in the same tick, read it again before retrying a `StaleLake` refusal.
 
 - `Water.SetLakeLevel(lake, surfaceY)` sets an absolute target in world metres, rounded to 1/256 of
-  a simulation cell. The target must be above the lake floor with room for the game's probe above
+  a simulation cell, and updates enabled keep-level dispensers linked to that lake without re-enabling
+  disabled ones. The target must be above the lake floor with room for the game's probe above
   the surface. The simulation decides when to refill.
-- `Water.ReleaseLakeLevel(lake)` clears the keep flag and pauses linked keep-level dispensers.
-  Setting a target again re-arms those links. A newly registered source can establish another target.
+- `Water.ReleaseLakeLevel(lake)` clears the keep flag and pauses and unlinks linked keep-level dispensers
+  so a later lake removal never leaves a dangling link. Calling `SetLakeLevel` again maintains the target
+  directly on the lake without re-enabling those dispensers. A newly registered source can establish another target.
 - Both return a `WaterLakeChange`. On success, `Lake` contains the updated target. On refusal,
   inspect `Reason`. Retry `WaterBusy`, `WorldNotReady` or `FrameBudget` with a fresh list on a later tick.
   A changed target alone does not establish a physical change in the water.

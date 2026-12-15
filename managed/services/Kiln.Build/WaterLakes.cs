@@ -69,17 +69,19 @@ public static partial class Water
     public static WaterLakeList Lakes()
     {
         Services.RequireTickThread("Water.Lakes");
+        if (Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle) return new([], "WorldNotReady");
         var (rows, reason) = QueriesNative.ReadLakes();
         return new(rows, reason);
     }
 
     /// <summary>Set a tracked lake's target surface in world metres. Use a lake read this tick. Only InBases and
-    /// RespectZones apply. No journal or save region is added. Since 0.2.0-dev.33.7.</summary>
+    /// RespectZones apply. No journal or save region is added. Disabled keep-level dispensers stay disabled.
+    /// Since 0.2.0-dev.33.7.</summary>
     [TickThreadOnly, RequiresCapability("queries.water_lakes")]
     public static WaterLakeChange SetLakeLevel(WaterLake lake, double surfaceY, BuildFlags flags = BuildFlags.None,
         EntityId actor = default) => ChangeLakeLevel(lake, surfaceY, flags, actor);
 
-    /// <summary>Stop keeping this lake at a target and pause its linked keep-level dispensers until re-armed.
+    /// <summary>Stop keeping this lake at a target and pause and unlink its keep-level dispensers.
     /// Same rules as SetLakeLevel. Since 0.2.0-dev.33.7.</summary>
     [TickThreadOnly, RequiresCapability("queries.water_lakes")]
     public static WaterLakeChange ReleaseLakeLevel(WaterLake lake, BuildFlags flags = BuildFlags.None,
@@ -92,7 +94,9 @@ public static partial class Water
         if ((flags & ~(BuildFlags.InBases | BuildFlags.RespectZones)) != 0)
             throw new ArgumentOutOfRangeException(nameof(flags));
         if (surfaceY is double y && !double.IsFinite(y)) throw new ArgumentOutOfRangeException(nameof(surfaceY));
-        bool Stale() => lake.Session != Lifecycle.ServerSession || lake.Step != ServiceTick.Step;
+        bool Stopping() => Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
+        bool Stale() => lake.Session != Lifecycle.ServerSession || lake.Step != ServiceTick.Step || ModContext.CurrentMod?.Unloading == true;
+        if (Stopping()) return new("WorldNotReady");
         if (Stale()) return new("StaleLake");
         if (!LakesAvailable) return new("LakeServiceUnavailable");
         if (surfaceY <= lake.Min.Y) return new("InvalidLakeHeight");
@@ -115,12 +119,17 @@ public static partial class Water
         if (!Build.Editing(BuildEditKind.Water, box, options.BuildOptions)) return new("the water edit was canceled");
         var denial = World.Check(box, options);
         if (denial.Length != 0) return new(denial);
+        if (Stopping()) return new("WorldNotReady");
         if (Stale()) return new("StaleLake");
         // Editing handlers can change a lake in the same tick. Never act on a box checked for an old target.
         var (current, refusal) = QueriesNative.ReadLakes();
         if (refusal != null) return new(refusal);
-        var same = Array.Find(current, item => item.Id == lake.Id);
-        if (same.Id != lake.Id || same.Min.Position != lake.Min || same.Max.Position != lake.Max ||
+        QueriesNative.Lake same = default;
+        var matches = 0;
+        foreach (var item in current)
+            if (item.Id == lake.Id && ++matches == 1) same = item;
+        if (matches > 1) return new("AmbiguousLake");
+        if (matches == 0 || same.Min.Position != lake.Min || same.Max.Position != lake.Max ||
             same.Columns != lake.ColumnCount || (same.Keep != 0 ? same.TargetY : (double?)null) != lake.KeepHeightY)
             return new("StaleLake");
         var (row, reason) = QueriesNative.ChangeLake(lake.Id, surfaceY);
