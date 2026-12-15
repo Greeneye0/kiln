@@ -243,10 +243,20 @@ public sealed class SchematicSitePlan : IKilnResult
     private static CellBox Union(CellBox a, CellBox b)
     {
         if (a.IsEmpty) return b;
+        if (b.IsEmpty) return a;
         var x = Math.Min(a.X, b.X);
         var y = Math.Min(a.Y, b.Y);
         var z = Math.Min(a.Z, b.Z);
         return new(x, y, z, Math.Max(a.End.X, b.End.X) - x, Math.Max(a.End.Y, b.End.Y) - y, Math.Max(a.End.Z, b.End.Z) - z);
+    }
+
+    private static CellBox Align(CellBox box, int edge)
+    {
+        if (box.IsEmpty || edge <= 1) return box;
+        int Down(int v) => Math.DivRem(v, edge, out var r) is var q && r < 0 ? (q - 1) * edge : q * edge;
+        int Up(long v) => checked((int)((v >= 0 ? (v + edge - 1) / edge : -((-v) / edge)) * edge));
+        int x0 = Down(box.X), y0 = Down(box.Y), z0 = Down(box.Z);
+        return new(x0, y0, z0, Up((long)box.X + box.SizeX) - x0, Up((long)box.Y + box.SizeY) - y0, Up((long)box.Z + box.SizeZ) - z0);
     }
 
     private bool Extend(CellBox box)
@@ -280,7 +290,8 @@ public sealed class SchematicSitePlan : IKilnResult
             o.Authorize != null && string.IsNullOrWhiteSpace(o.PolicyId) || o.InBases && o.Authorize == null)
         { Block("Options", "Check rotation, limits and the named server authorization policy."); return; }
         if (!double.IsFinite(Grid.CellSize) || Grid.CellSize <= 0 || Grid.CellSize != s.CellSize ||
-            !new WorldAabb(Grid.Origin, Grid.Origin).Valid || Grid.CellsX <= 0 || Grid.CellsZ <= 0 || CellsY <= 0)
+            !new WorldAabb(Grid.Origin, Grid.Origin).Valid || Grid.CellsX <= 0 || Grid.CellsZ <= 0 || CellsY <= 0 ||
+            Grid.BlockEdge < 0)
         { Block("Grid", "The schematic and destination need the same valid grid scale."); return; }
         var source = new CellBox(0, 0, 0, s.SizeX, s.SizeY, s.SizeZ);
         if (!source.Contains(s.Anchor))
@@ -312,10 +323,12 @@ public sealed class SchematicSitePlan : IKilnResult
         using var sink = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
         using var buffer = new BufferedStream(sink);
         using var w = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true);
+        static double Canon(double v) => v == 0 ? 0 : v;
+        static float CanonF(float v) => v == 0 ? 0 : v;
         void Pos(CellPos p) { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); }
-        void Point(WorldPosition p) { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); }
+        void Point(WorldPosition p) { w.Write(Canon(p.X)); w.Write(Canon(p.Y)); w.Write(Canon(p.Z)); }
         w.Write("kiln.site/1"); Pos(target); Pos(s.Anchor); Pos(o.Offset); w.Write(o.Rotation);
-        w.Write(s.SizeX); w.Write(s.SizeY); w.Write(s.SizeZ); w.Write(Grid.CellSize); Point(Grid.Origin);
+        w.Write(s.SizeX); w.Write(s.SizeY); w.Write(s.SizeZ); w.Write(Canon(Grid.CellSize)); Point(Grid.Origin);
         w.Write(Grid.CellsX); w.Write(CellsY); w.Write(Grid.CellsZ);
         w.Write(o.MaxDepth); w.Write(o.SupportMaterial); w.Write(o.MaxWrites); w.Write(o.MaxProps);
         w.Write(o.ReplaceBuildings); w.Write(o.Props); w.Write(o.InBases); w.Write(o.Actor.Value);
@@ -351,6 +364,12 @@ public sealed class SchematicSitePlan : IKilnResult
             if (support && !Probe(p, o, read)) return;
         }
         Bounds = WriteBox;
+        if (!WriteBox.IsEmpty && Grid.BlockEdge > 1)
+        {
+            try { Build.CheckBox(Align(WriteBox, Grid.BlockEdge)); }
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            { Block("Size", e.Message, WriteBox.Min); return; }
+        }
         if (_writes.Count > o.MaxWrites) Block("Cost", $"{_writes.Count} changes exceed the limit of {o.MaxWrites}.");
         if (o.Props && s.Props.Count != 0 && !Furniture(s, o, read)) return;
 
@@ -365,7 +384,7 @@ public sealed class SchematicSitePlan : IKilnResult
         foreach (var p in _props)
         {
             w.Write(p.Template.ToByteArray()); w.Write(p.ItemId); Point(p.Position);
-            w.Write(p.Rotation.X); w.Write(p.Rotation.Y); w.Write(p.Rotation.Z); w.Write(p.Rotation.W);
+            w.Write(CanonF(p.Rotation.X)); w.Write(CanonF(p.Rotation.Y)); w.Write(CanonF(p.Rotation.Z)); w.Write(CanonF(p.Rotation.W));
             Point(p.Bounds.Min); Point(p.Bounds.Max);
         }
         w.Write(PropCells.Count);
@@ -410,25 +429,32 @@ public sealed class SchematicSitePlan : IKilnResult
             3 => new(s.SizeZ * size - p.Z, p.Y, p.X),
             _ => p,
         });
-        // As in Schematic.Rotated, including its quaternion convention.
-        if (s.Props.Any(p => p is null || p.Template == Guid.Empty ||
-            !float.IsFinite(p.Rotation.LengthSquared()) || p.Rotation.LengthSquared() < 1e-12f))
-        { Block("PropBounds", "Unknown template or invalid prop rotation."); return false; }
-        var rotated = s.Rotated(o.Rotation);
+        // Match Schematic.Rotate90's quaternion convention without allocating rotated cell arrays,
+        // and transform both origin and bounds in double so tight origin-on-face boxes stay consistent.
+        var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
         var final = _writes.ToDictionary(c => c.Cell, c => c.After!.Value);
-        for (var i = 0; i < rotated.Props.Count; i++)
+        for (var i = 0; i < s.Props.Count; i++)
         {
-            var prop = rotated.Props[i];
+            var prop = s.Props[i];
+            if (prop is null || prop.Template == Guid.Empty ||
+                !float.IsFinite(prop.Offset.X) || !float.IsFinite(prop.Offset.Y) || !float.IsFinite(prop.Offset.Z) ||
+                !float.IsFinite(prop.Rotation.LengthSquared()) || prop.Rotation.LengthSquared() < 1e-12f)
+            { Block("PropBounds", $"Unknown template or invalid transform for prop {i}."); return false; }
             var src = o.PropBounds![i];
-            var position = Translate(new(prop.Offset.X, prop.Offset.Y, prop.Offset.Z));
+            var srcOrigin = new WorldPosition(prop.Offset.X, prop.Offset.Y, prop.Offset.Z);
             if (src is not { Valid: true } || src.Min.X >= src.Max.X || src.Min.Y >= src.Max.Y || src.Min.Z >= src.Max.Z)
             { Block("PropBounds", $"Missing or invalid bounds for prop {i}."); return false; }
+            if (!src.Contains(srcOrigin))
+            { Block("PropBounds", $"Bounds do not contain the origin of prop {i}."); return false; }
+            var position = Turn(srcOrigin);
             var a = Turn(src.Min); var b = Turn(src.Max);
             var bounds = new WorldAabb(new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z)),
                 new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z)));
-            if (!bounds.Contains(position))
-            { Block("PropBounds", $"Bounds do not contain the origin of prop {i}."); return false; }
-            // Test the cells with positive volume in the box. A prop resting on a floor does not occupy it.
+            if (!bounds.Valid || bounds.Min.X >= bounds.Max.X || bounds.Min.Y >= bounds.Max.Y || bounds.Min.Z >= bounds.Max.Z ||
+                !bounds.Contains(position))
+            { Block("PropBounds", $"Transformed bounds are invalid or exclude the origin of prop {i}."); return false; }
+            // Test the cells with positive volume in the box. A prop resting on a floor or flush against a wall
+            // does not occupy the neighbouring solid cell; the origin itself must still land on the grid.
             int Low(double v, double origin) => checked((int)Math.Floor((v - origin) / size));
             int High(double v, double origin) => checked((int)Math.Ceiling((v - origin) / size) - 1);
             CellPos lo, hi, origin;
@@ -440,16 +466,18 @@ public sealed class SchematicSitePlan : IKilnResult
             }
             catch (OverflowException) { Block("Outside", $"Prop {i} extends outside the grid."); return false; }
             if (lo.X < 0 || lo.Y < 0 || lo.Z < 0 || hi.X >= Grid.CellsX || hi.Y >= CellsY || hi.Z >= Grid.CellsZ ||
-                origin.X >= Grid.CellsX || origin.Y >= CellsY || origin.Z >= Grid.CellsZ ||
+                origin.X < 0 || origin.Y < 0 || origin.Z < 0 || origin.X >= Grid.CellsX || origin.Y >= CellsY || origin.Z >= Grid.CellsZ ||
                 hi.X < lo.X || hi.Y < lo.Y || hi.Z < lo.Z)
             { Block("Outside", $"Prop {i} extends outside the grid.", lo); return false; }
-            // An origin on a high face belongs to the next cell, even when the box ends exactly there.
-            var box = Union(CellBox.FromCorners(lo, hi), One(origin));
+            var box = CellBox.FromCorners(lo, hi);
             if (!Extend(box)) return false;
             Bounds = Union(Bounds, box);
             foreach (var other in _props)
                 if (bounds.Intersects(other.Bounds)) Block("Occupied", $"Prop {i} overlaps another proposed prop.", lo);
-            _props.Add(new(prop.Template, prop.ItemId, position, Quaternion.Normalize(prop.Rotation), bounds));
+            var rotation = prop.Rotation;
+            if (o.Rotation == 0) rotation = Quaternion.Normalize(rotation);
+            else for (var turn = 0; turn < o.Rotation; turn++) rotation = Quaternion.Normalize(quarter * rotation);
+            _props.Add(new(prop.Template, prop.ItemId, position, rotation, bounds));
             void CheckVolume(CellPos p)
             {
                 if (PropCells.ContainsKey(p)) return;
@@ -457,7 +485,6 @@ public sealed class SchematicSitePlan : IKilnResult
                 PropCells.Add(p, v);
                 if (Occupied(final.GetValueOrDefault(p, v))) Block("Occupied", $"Prop {i} would occupy matter at {p}.", p);
             }
-            CheckVolume(origin);
             for (var z = lo.Z; z <= hi.Z; z++)
             for (var y = lo.Y; y <= hi.Y; y++)
             for (var x = lo.X; x <= hi.X; x++)

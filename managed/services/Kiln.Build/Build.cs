@@ -711,7 +711,7 @@ public static partial class Build
             entry?.AddPlaced(e);
             Finish(BuildEditKind.PlaceProp, box, o, null, entry);
         }
-        else
+        else if (!e.IsNone)
         {
             into!.AddPlaced(e);
         }

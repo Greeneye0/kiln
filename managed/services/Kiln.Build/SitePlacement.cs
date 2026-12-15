@@ -17,13 +17,13 @@ public static partial class Build
         ArgumentNullException.ThrowIfNull(options);
         var session = Lifecycle.ServerSession;
         var grid = G;
-        var height = SiteHeight(grid);
+        var height = SiteHeight(grid, "Build.PlanSite");
         // Cache small reads, including off-box probes. Never read to the configured maximum depth
         // just to size an allocation. A column can stop immediately even with an enormous limit.
+        var edge = SiteReadEdge(grid);
         var blocks = new Dictionary<CellPos, BuildSnapshot?>();
         Voxel? ReadSite(CellPos p)
         {
-            var edge = Math.Clamp(grid.BlockEdge, 1, 128);
             var low = new CellPos(p.X / edge * edge, p.Y / edge * edge, p.Z / edge * edge);
             if (!blocks.TryGetValue(low, out var snapshot))
             {
@@ -39,7 +39,7 @@ public static partial class Build
         try
         {
             var player = PlayerRef.Of(plan.Actor);
-            if (CheckSite(plan, session, player, out _) is { } conflict)
+            if (CheckSite(plan, session, player, "Build.PlanSite", out _) is { } conflict)
                 plan.Block(conflict.Code, conflict.Reason, conflict.Cell, conflict.Prop);
             else plan.Binding = (Caller, ModContext.CurrentMod, session, player);
         }
@@ -47,16 +47,37 @@ public static partial class Build
         return plan;
     }
 
-    // VoxelGrid predates the Y extent. Read the actual server limits, and reject a stale cached grid.
-    private static unsafe int SiteHeight(VoxelGrid grid)
+    private static int SiteReadEdge(VoxelGrid grid)
     {
-        var t = Require("Build.PlanSite");
+        var edge = grid.BlockEdge > 0 ? Math.Min(grid.BlockEdge, 32) : 8;
+        if (grid.TileCells > 0)
+        {
+            int a = edge, b = grid.TileCells;
+            while (b != 0) (a, b) = (b, a % b);
+            edge = Math.Max(1, a);
+        }
+        return edge;
+    }
+
+    // VoxelGrid predates the Y extent. Read the actual server limits, and reject a stale cached grid.
+    private static unsafe int SiteHeight(VoxelGrid grid, string api)
+    {
+        var t = Require(api);
         var g = new BuildNative.Grid { Size = (uint)sizeof(BuildNative.Grid) };
         Check(t->GetGrid(&g), "site grid");
         return g.CellsMin[0] == 0 && g.CellsMin[1] == 0 && g.CellsMin[2] == 0 &&
             g.CellsMax[0] == grid.CellsX && g.CellsMax[2] == grid.CellsZ &&
-            g.CellSize == grid.CellSize && g.Origin.ToPosition() == grid.Origin && g.Level == grid.Level
+            g.CellSize == grid.CellSize && g.Origin.ToPosition() == grid.Origin && g.Level == grid.Level &&
+            g.TileCells[0] == (uint)grid.TileCells && (int)Math.Min(g.Block, 4096u) == grid.BlockEdge
             ? g.CellsMax[1] : 0;
+    }
+
+    private static bool SameActor(EntityId actor, PlayerRef bound)
+    {
+        if (actor.IsNone) return true;
+        if (!actor.IsPlayer || bound.Entity.Id != actor) return false;
+        var current = PlayerRef.Of(actor);
+        return current == bound && bound.IsSamePerson(current);
     }
 
     private static BuildOptions SiteOptions(SchematicSitePlan plan, bool dry = false) => new()
@@ -75,26 +96,30 @@ public static partial class Build
         public int Index(CellPos p) => Box.Index(p.X - Box.X, p.Y - Box.Y, p.Z - Box.Z);
     }
 
-    private static unsafe SiteConflict? CheckSite(SchematicSitePlan plan, long session, PlayerRef player, out SiteWrite? write)
+    private static unsafe SiteConflict? CheckSite(SchematicSitePlan plan, long session, PlayerRef player, string api, out SiteWrite? write)
     {
         write = null;
-        if (!Lifecycle.IsServerRunning || session != Lifecycle.ServerSession)
-            return new("Session", "The original server world is no longer running.");
-        if (!plan.Actor.IsNone && (!plan.Actor.IsPlayer || player.Entity.Id != plan.Actor ||
-            !player.IsSamePerson(PlayerRef.Of(plan.Actor))))
+        if (!Lifecycle.IsServerRunning || session != Lifecycle.ServerSession || G != plan.Grid || SiteHeight(G, api) != plan.CellsY)
+            return new("Session", "The original server world or voxel grid changed.");
+        if (!SameActor(plan.Actor, player))
             return new("Actor", "The original player is no longer present.");
 
         // The final mod callback runs before *all* the live checks. A handler can edit the destination,
         // revoke permission, disable history or close the world while the preview is on screen.
         if (plan.Authorize?.Invoke(plan) is { } reason)
             return new("Denied", string.IsNullOrWhiteSpace(reason) ? "Server policy denied the site." : reason);
-        if (!Lifecycle.IsServerRunning || session != Lifecycle.ServerSession || G != plan.Grid || SiteHeight(G) != plan.CellsY)
+        if (!Lifecycle.IsServerRunning || session != Lifecycle.ServerSession || G != plan.Grid || SiteHeight(G, api) != plan.CellsY)
             return new("Session", "The server world or voxel grid changed.");
-        if (!plan.Actor.IsNone && PlayerRef.Of(plan.Actor) != player)
+        if (!SameActor(plan.Actor, player))
             return new("Actor", "The player changed after preview.");
 
         var area = plan.Footprint;
         var min = CornerOf(area.Min); var max = CornerOf(area.End);
+        foreach (var p in plan.Props)
+        {
+            min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
+            max = new(Math.Max(max.X, p.Bounds.Max.X), Math.Max(max.Y, p.Bounds.Max.Y), Math.Max(max.Z, p.Bounds.Max.Z));
+        }
         var zones = CheckPlacementZones(min, max, min, max);
         if (zones != PlacementZones.None) return new("Protected", $"Placement zone refused the footprint ({zones}).", area.Min);
         if (!plan.InBases)
@@ -107,7 +132,8 @@ public static partial class Build
                     max.Z >= b.Center.Z - b.Half.Z && min.Z <= b.Center.Z + b.Half.Z)
                     return new("Protected", $"The site touches base {b.Altar}.", CellOf(b.Center));
         }
-        if (DeniedAt(area, plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor) is { } denied)
+        var sphereBudget = 2048;
+        if (DeniedAt(area, plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor, ref sphereBudget) is { } denied)
             return new("Protected", $"Protected site at {denied}.", denied);
 
         if (!TryRead(area, out var current)) return new("Unloaded", "The full site is not loaded.", area.Min);
@@ -124,8 +150,12 @@ public static partial class Build
         // can still have an origin here. Neither an incomplete read nor unknown geometry proves clearance.
         var overlap = PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All);
         foreach (var hit in overlap.Matches)
-            if (Obstruction(plan, hit.Collider!) is { } p)
+        {
+            if (hit.Collider is not { } collider)
+                return new("Coverage", $"Prop {hit.Prop.Entity} is missing collider bounds.", CellOf(hit.Prop.Position), hit.Prop.Entity);
+            if (Obstruction(plan, collider) is { } p)
                 return new("Occupied", $"Prop {hit.Prop.Entity} reaches {p}.", p, hit.Prop.Entity);
+        }
         if (!overlap.Complete) return new("Coverage", $"Prop coverage is incomplete. {overlap.Reason}");
         foreach (var prop in Props(min, max, PropFilter.All))
             if (Obstruction(plan, new(prop.Position, prop.Position)) is { } p)
@@ -134,7 +164,7 @@ public static partial class Build
         var dry = SiteOptions(plan, dry: true);
         foreach (var prop in plan.Props)
         {
-            var (rc, _) = SubmitProp(Require("Build.PlanSite"), prop.Template, null, prop.Position, prop.Rotation, prop.ItemId, dry);
+            var (rc, _) = SubmitProp(Require(api), prop.Template, null, prop.Position, prop.Rotation, prop.ItemId, dry);
             if (rc != BuildNative.Ok) return new("Prop", $"Prop {prop.Template} failed preflight ({rc}).", CellOf(prop.Position));
         }
         if (plan.Writes.Count != 0)
@@ -158,9 +188,12 @@ public static partial class Build
     }
 
     // Sphere coverage includes small zones missed by the native box's sampling. Split on a possible
-    // hit so that a distant protected cellar outside the box doesn't block the entire site.
-    private static CellPos? DeniedAt(CellBox box, EntityId actor)
+    // hit so that a distant protected cellar outside the box doesn't block the entire site, with a hard
+    // per-tick node budget that fails closed if a large face sits right beside a denied zone.
+    private static CellPos? DeniedAt(CellBox box, EntityId actor, ref int budget)
     {
+        if (budget <= 0) return box.Min;
+        budget--;
         var min = CornerOf(box.Min); var max = CornerOf(box.End);
         var center = new WorldAabb(min, max).Center;
         var radius = center.DistanceTo(max);
@@ -170,10 +203,10 @@ public static partial class Build
         if (box.Count == 1) return box.Min;
         int x = box.SizeX / 2, y = box.SizeY / 2, z = box.SizeZ / 2;
         if (x >= y && x >= z)
-            return DeniedAt(box with { SizeX = x }, actor) ?? DeniedAt(box with { X = box.X + x, SizeX = box.SizeX - x }, actor);
+            return DeniedAt(box with { SizeX = x }, actor, ref budget) ?? DeniedAt(box with { X = box.X + x, SizeX = box.SizeX - x }, actor, ref budget);
         if (y >= z)
-            return DeniedAt(box with { SizeY = y }, actor) ?? DeniedAt(box with { Y = box.Y + y, SizeY = box.SizeY - y }, actor);
-        return DeniedAt(box with { SizeZ = z }, actor) ?? DeniedAt(box with { Z = box.Z + z, SizeZ = box.SizeZ - z }, actor);
+            return DeniedAt(box with { SizeY = y }, actor, ref budget) ?? DeniedAt(box with { Y = box.Y + y, SizeY = box.SizeY - y }, actor, ref budget);
+        return DeniedAt(box with { SizeZ = z }, actor, ref budget) ?? DeniedAt(box with { Z = box.Z + z, SizeZ = box.SizeZ - z }, actor, ref budget);
     }
 
     private static CellPos? Obstruction(SchematicSitePlan plan, WorldAabb bounds)
@@ -206,9 +239,13 @@ public static partial class Build
             SiteWrite? write;
             try
             {
+                if (G != plan.Grid || SiteHeight(G, "Build.ApplySite") != plan.CellsY)
+                    return Stop(new("Session", "The server world or voxel grid changed."));
+                if (!SameActor(plan.Actor, binding.Player))
+                    return Stop(new("Actor", "The original player is no longer present."));
                 if (!Editing(BuildEditKind.Paste, plan.Footprint, options))
                     return Stop(new("Canceled", "The editing event canceled the site."));
-                if (CheckSite(plan, binding.Session, binding.Player, out write) is { } conflict)
+                if (CheckSite(plan, binding.Session, binding.Player, "Build.ApplySite", out write) is { } conflict)
                     return Stop(conflict);
             }
             catch (Exception e) when (e is not OutOfMemoryException) { return Stop(new("Unavailable", e.Message)); }
@@ -250,6 +287,7 @@ public static partial class Build
                         unknown = plan.Writes;
                         entry.AddCells(write.Box, write.Before, write.After);
                         failure = new("Unverified", "Write readback unavailable. Undo will compare attempted values.");
+                        result = result is null ? new(0, 0, false, false, write.Box, 0) : result with { Verified = false };
                     }
                     else
                     {
@@ -276,7 +314,6 @@ public static partial class Build
                     var id = PlacePropCore(prop.Template, null, prop.Position, prop.Rotation, prop.ItemId, tx.Options, entry);
                     if (id.IsNone)
                     {
-                        entry.Placed.Remove(EntityId.None);
                         failure = new("Prop", $"Could not place {prop.Template}.", CellOf(prop.Position));
                         break;
                     }

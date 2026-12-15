@@ -527,4 +527,175 @@ public sealed class SchematicSiteTests
         Assert.True(undo!.Complete, undo.Reason);
         Assert.Null(kit.Run(() => Build.Prop(prop)));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Wall_mounted_prop_with_tight_origin_bounds_is_rotationally_invariant(int rotation)
+    {
+        // Wall at (0,1,0); wall-mounted prop sits in adjacent air cell (1,1,0) with origin on the wall face x=0.5,
+        // and a second prop has a float-rounding tight bound on its origin at x=0.3f.
+        var cells = new Voxel[12];
+        cells[0] = cells[1] = cells[2] = cells[6] = cells[7] = cells[8] = Wood; // bottom floor
+        cells[3] = Wood; // wall at (0, 1, 0)
+        var torch = new SchematicProp(Stool, "Torch", new Vector3(.5f, .75f, .25f), Quaternion.Identity, 71);
+        var tightX = .3f;
+        var candle = new SchematicProp(Stool, "Candle", new Vector3(tightX, .6f, .75f), Quaternion.Identity, 71);
+        var s = new Schematic(3, 2, 2, cells, [torch, candle], new(1, 0, 0));
+        var opts = new SchematicSiteOptions
+        {
+            Rotation = rotation,
+            PropBounds =
+            [
+                new(new(.5, .6, .1), new(.8, .9, .4)),
+                new(new(tightX, .5, .6), new((double)tightX + .3, .9, .9)),
+            ],
+        };
+        var plan = SchematicSitePlan.Create(s, Target, opts, Grid, 8192, Ground);
+        Assert.True(plan.Ok, $"rotation {rotation}: {plan.Reason}");
+        Assert.Equal(2, plan.Props.Count);
+        Assert.Equal(s.Rotated(rotation).Props[0].Rotation, plan.Props[0].Rotation);
+        Assert.Equal(s.Rotated(rotation).Props[1].Rotation, plan.Props[1].Rotation);
+        Assert.True(plan.Props[0].Bounds.Contains(plan.Props[0].Position));
+        Assert.True(plan.Props[1].Bounds.Contains(plan.Props[1].Position));
+    }
+
+    [Fact]
+    public void Unaligned_write_box_that_exceeds_native_aligned_limits_fails_with_size()
+    {
+        var strip = Enumerable.Repeat(Wood, 4096).ToArray();
+        var wide = new Schematic(4096, 1, 1, strip, anchor: new(0, 0, 0));
+        var widePlan = SchematicSitePlan.Create(wide, new(1, 102, 64), new(), Grid, 8192, Ground);
+        Assert.False(widePlan.Ok);
+        Assert.Contains(widePlan.Conflicts, c => c.Code == "Size");
+
+        // 257x1x257 with two corners and one 61-cell drop: Footprint (257x63x257 = 4,161,087) and WriteBox (4,095,038)
+        // fit Build.CheckBox, while the 8-aligned native write box (264x64x264 = 4,460,544) exceeds 4,194,304.
+        var slabCells = new Voxel[257 * 257];
+        slabCells[0] = Wood;
+        slabCells[slabCells.Length - 1] = Wood;
+        var supports = new bool[slabCells.Length];
+        supports[0] = true;
+        var slab = new Schematic(257, 1, 257, slabCells, anchor: new(0, 0, 0));
+        var slabOpts = new SchematicSiteOptions { Supports = supports, SupportMaterial = 155, MaxDepth = 61 };
+        var slabPlan = SchematicSitePlan.Create(slab, new(1, 102, 1), slabOpts, Grid, 8192,
+            p => p.Y <= 40 ? Voxel.Of(1) : Voxel.Air);
+        Assert.False(slabPlan.Ok);
+        Assert.Contains(slabPlan.Conflicts, c => c.Code == "Size");
+    }
+
+    [Fact]
+    public void Gameplay_sphere_subdivision_is_bounded_and_fails_closed_near_a_large_zone()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        var slab = new Schematic(64, 1, 64, Enumerable.Repeat(Wood, 64 * 64).ToArray(), anchor: new(0, 0, 0));
+        var calls = 0;
+        // Denied half-space 1 cell below the 64x1x64 slab: outside every 1x1x1 circumsphere (r=0.433m),
+        // inside every 2x1x2 circumsphere (r=0.75m), which would visit all 4,096 leaves without a budget.
+        Build.OfflineSiteDenial = (_, center, radius, _) => { calls++; return center.Y - radius <= 50.5; };
+        var plan = kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new()));
+        Assert.False(plan.Ok);
+        Assert.Contains(plan.Conflicts, c => c.Code == "Protected");
+        Assert.True(calls <= 4096, $"Expected bounded sphere probes, got {calls}");
+    }
+
+    [Fact]
+    public void Stale_or_reconnected_actor_fails_before_editing_event_and_authorization()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        var first = kit.Players.Join("One", 76561198000000191);
+        kit.Step();
+        var authCalls = 0;
+        var opts = Options() with { Actor = first.Entity, PolicyId = "actor-v1", Authorize = _ => { authCalls++; return null; } };
+        var plan = kit.Run(() => Build.PlanSite(House(), Target, opts));
+        Assert.True(plan.Ok, plan.Reason);
+        Assert.Equal(1, authCalls);
+        var id = first.Entity;
+
+        // Reconnect the SAME SteamId on the same entity slot (new session/serial).
+        first.Leave();
+        kit.Step();
+        var rejoined = kit.Players.Join("One", 76561198000000191);
+        kit.Step();
+        Assert.Equal(id, rejoined.Entity);
+
+        var editingFired = 0;
+        kit.Run(() =>
+        {
+            using var on = Events.On<BuildEditingEvent>(_ => editingFired++);
+            var res = Build.ApplySite(plan);
+            Assert.Equal("Actor", res.Conflict?.Code);
+        });
+        Assert.Equal(0, editingFired);
+        Assert.Equal(1, authCalls);
+
+        // Reusing the slot for a different SteamId also fails before BuildEditingEvent and Authorize.
+        rejoined.Leave();
+        kit.Step();
+        var other = kit.Players.Join("Two", 76561198000000192);
+        kit.Step();
+        Assert.Equal(id, other.Entity);
+        kit.Run(() =>
+        {
+            using var on = Events.On<BuildEditingEvent>(_ => editingFired++);
+            var res = Build.ApplySite(plan);
+            Assert.Equal("Actor", res.Conflict?.Code);
+        });
+        Assert.Equal(0, editingFired);
+        Assert.Equal(1, authCalls);
+        Assert.Equal(0, FakeBuildTable.Commits);
+    }
+
+    [Fact]
+    public async Task Lost_readback_posts_unverified_event_and_partial_undo_leaves_unwritten_later_changes_alone()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        var plan = kit.Run(() => Build.PlanSite(House(), Target, Options()));
+        Assert.True(plan.Ok, plan.Reason);
+        BuildEditEvent? seen = null;
+        var lost = kit.Run(() =>
+        {
+            using var on = Events.On<BuildEditEvent>(e => seen = e);
+            FakeBuildTable.LoseReadback = true;
+            return Build.ApplySite(plan);
+        });
+        FakeBuildTable.Loaded = true;
+        FakeBuildTable.LoseReadback = false;
+        Assert.Equal("Unverified", lost.Conflict?.Code);
+        Assert.NotNull(seen?.Result);
+        Assert.False(seen!.Result!.Verified);
+        var undo1 = await kit.Run(() => Build.UndoEntry(lost.JournalId));
+        Assert.True(undo1!.Complete, undo1.Reason);
+
+        // Partial write: fault after first cell, then edit both an exterior cell and an unwritten planned cell.
+        var plan2 = kit.Run(() => Build.PlanSite(House(), Target, Options()));
+        Assert.True(plan2.Ok, plan2.Reason);
+        FakeBuildTable.FailAfterFirstCell = true;
+        var partial = kit.Run(() => Build.ApplySite(plan2));
+        Assert.False(partial.Ok);
+        var written = Assert.Single(partial.Applied);
+        var unwritten = plan2.Writes.First(c => c.Cell != written.Cell);
+        var exterior = new CellPos(66, 103, 64);
+        kit.Run(() => { Put(exterior, Voxel.Of(7)); Put(unwritten.Cell, Voxel.Of(9)); });
+        var undo2 = await kit.Run(() => Build.UndoEntry(partial.JournalId));
+        Assert.True(undo2!.Complete, undo2.Reason);
+        Assert.Equal(written.Before, FakeBuildTable.Get(written.Cell));
+        Assert.Equal(Voxel.Of(7), FakeBuildTable.Get(exterior));
+        Assert.Equal(Voxel.Of(9), FakeBuildTable.Get(unwritten.Cell));
+    }
+
+    [Fact]
+    public void Negative_zero_coordinates_produce_the_same_plan_identity()
+    {
+        var negGrid = Grid with { Origin = new(-0.0, -0.0, -0.0) };
+        var posPlan = SchematicSitePlan.Create(House(), Target, Options(), Grid, 8192, Ground);
+        var negPlan = SchematicSitePlan.Create(House(), Target, Options(), negGrid, 8192, Ground);
+        Assert.True(posPlan.Ok && negPlan.Ok);
+        Assert.Equal(posPlan.Id, negPlan.Id);
+    }
 }

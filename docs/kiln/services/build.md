@@ -1030,8 +1030,8 @@ schematic low corner. Include its origin, orientation, scale and parts as they w
 matching source pose and scale you can subtract the capture corner from both corners of a known
 `Build.PropColliderBounds` box and expand it to include the origin. A template GUID alone cannot
 establish its future extent. Missing or invalid bounds block placement. Set `Props = false` to omit
-furniture explicitly. Prop volumes need clear cells after the proposed voxel changes. A floor under
-a prop can touch its bottom face. Proposed prop boxes must be disjoint.
+furniture explicitly. Prop volumes need clear cells after the proposed voxel changes. A floor, wall or ceiling beside
+a prop can touch its outer face while its volume stays in clear cells. Proposed prop boxes must be disjoint.
 
 Server checks cover the grid, loaded tiles, placement zones, bases and gameplay protection across the
 footprint. Box and sphere checks are conservative near boundaries. Existing prop origins and
