@@ -280,8 +280,6 @@ internal sealed partial class LibraryRuntime
                 }
             }
             else answer = RunLinks(member, snapshot, input, initial, ref entered);
-            if (answer.Succeeded && inputs is { Current: false })
-                answer = new(LibraryStatus.Unavailable, interrupted: entered);
         }
         finally
         {
@@ -290,8 +288,13 @@ internal sealed partial class LibraryRuntime
                 // Commit the reply under the same gate as world transitions. A
                 // previously admitted callback may finish. Its value belongs
                 // only to the world and applied inputs that authorized it.
-                if (answer.Succeeded && WorldFor(world.Role).Epoch != world.Epoch)
-                    answer = new(LibraryStatus.StaleGeneration, interrupted: entered);
+                if (answer.Outcome == LibraryOutcome.Completed)
+                {
+                    if (WorldFor(world.Role).Epoch != world.Epoch)
+                        answer = new(LibraryStatus.StaleGeneration, interrupted: entered);
+                    else if (inputs is { Current: false })
+                        answer = new(LibraryStatus.Unavailable, interrupted: entered);
+                }
                 if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
                 member.LastCaller = right.User.Id;
                 member.LastStatus = answer.Status;
