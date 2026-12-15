@@ -178,7 +178,7 @@ def invoke(mode, command, arm, rows, trial):
             path.unlink()
 
 
-def collect(mode, out, commands, smoke):
+def collect(mode, out, commands, smoke, precision=False):
     if smoke:
         for arm in ARMS:
             invoke(mode, commands[arm], arm, out / f"{arm}.tsv", 0)
@@ -191,7 +191,10 @@ def collect(mode, out, commands, smoke):
     with (out / "measurements.tsv").open("x") as raw:
         writer = csv.writer(raw, delimiter="\t", lineterminator="\n")
         writer.writerow(["pair", "position", "arm", "start_utc", *FIELDS])
-        for trial in range(1, 73):
+        # Independent follow-up to the standard study. Select the fixed
+        # sample count before collection and retain every paired trial.
+        checkpoints = (480,) if precision else (24, 72)
+        for trial in range(1, checkpoints[-1] + 1):
             for position, arm in enumerate(ARMS if trial % 2 else reversed(ARMS)):
                 rows = out / "trial.tmp"
                 start = time.time_ns()
@@ -209,7 +212,7 @@ def collect(mode, out, commands, smoke):
                 check_matrix(mode, schema)
             if trial % 6 == 0:
                 print(f"Completed pair {trial}", flush=True)
-            if trial in (24, 72) and not report(out, series, trial):
+            if trial in checkpoints and not report(out, series, trial):
                 break
 
 
@@ -219,7 +222,7 @@ if __name__ == "__main__":
         print("Paired threshold, interpolation and incomplete-trial controls passed")
     else:
         mode, directory, baseline, candidate, *args = sys.argv[1:]
-        if args not in ([], ["--smoke"]):
+        if args not in ([], ["--smoke"], ["--precision"]):
             raise ValueError(args)
         root = Path(directory).resolve()
         with (root / "machine.txt").open("a") as info:
@@ -232,4 +235,4 @@ if __name__ == "__main__":
                               "-class", "Kiln.Host.Tests.LibraryMeasurements", "-silent"] for arm in ARMS}
         else:
             raise ValueError(mode)
-        collect(mode, root, commands, bool(args))
+        collect(mode, root, commands, args == ["--smoke"], args == ["--precision"])
