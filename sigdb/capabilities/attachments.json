@@ -212,7 +212,7 @@
       "api": [],
       "evidence": [
         "native/services/world/creature_visual.h:20-27",
-        "native/core/src/api.cpp:396-403"
+        "native/core/src/api.cpp:417-424"
       ],
       "confidence": "checked",
       "note": "Private table for the managed host. Requests use the attachments.visuals gate. Ordinary plugins cannot resolve it.",

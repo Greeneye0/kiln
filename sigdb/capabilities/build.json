@@ -36,7 +36,7 @@
         "managed/services/Kiln.Build/Water.cs:12-17",
         "managed/services/Kiln.Build/Water.cs:172-180",
         "managed/services/Kiln.Build/WaterWorld.cs:91-109",
-        "managed/services/Kiln.Build/Journal.cs:418-484"
+        "managed/services/Kiln.Build/Journal.cs:434-500"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.17. Requested base/zone/persistence rules are checked per operation, and again before every undo, redo or rollback water write. WaterBehaviour is read from reflected data by name. No managed game offsets, material-id tables or new native hook. Runtime behavior remains unverified in a game."
@@ -1203,7 +1203,7 @@
       "writes": [
         {
           "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
-          "at": "managed/services/Kiln.Build/Journal.cs:230"
+          "at": "managed/services/Kiln.Build/Journal.cs:246"
         }
       ],
       "api": [
@@ -1214,7 +1214,7 @@
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:61-62",
         "managed/services/Kiln.Build/Jobs.cs:367",
-        "managed/services/Kiln.Build/Journal.cs:230"
+        "managed/services/Kiln.Build/Journal.cs:246"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
@@ -1237,7 +1237,7 @@
       "writes": [
         {
           "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
-          "at": "managed/services/Kiln.Build/Journal.cs:230"
+          "at": "managed/services/Kiln.Build/Journal.cs:246"
         }
       ],
       "api": [
@@ -1250,7 +1250,7 @@
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:61-62",
         "managed/services/Kiln.Build/Jobs.cs:367",
-        "managed/services/Kiln.Build/Journal.cs:230"
+        "managed/services/Kiln.Build/Journal.cs:246"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values. Since 0.2.0-dev.32.18 the same row covers a job's own pace (BuildOptions.CellsPerTick/MillisecondsPerTick) and BuildJob.Hold: managed scheduling only, nothing a game build can turn off."

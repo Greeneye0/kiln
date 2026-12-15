@@ -3,7 +3,7 @@
   "area": "worldtables",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/worldtables.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Blocks/Blocks.cs:79": "[TickThreadOnly,RequiresCapability",
+    "managed/services/Kiln.Blocks/Blocks.cs:80": "[TickThreadOnly,RequiresCapability",
     "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs:19-30": {"text": "public static CapacityQueryResult GetMaterialBudget", "offset": 1},
     "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs:85-121": "private static BlockHandle",
     "native/core/abi/services/kiln_worldtables.h:10": "* Ids. A building material",
