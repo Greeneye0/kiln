@@ -136,6 +136,21 @@ public sealed partial class LibraryIntegrationTests
         Assert.Equal(2, manager.Mods.Count);
     }
 
+    private void SwapMarket(string market, string project, string version)
+    {
+        if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir &&
+            File.Exists(Path.Combine(dir, "updates", $"market-{version}.kiln")))
+            File.Copy(Path.Combine(dir, "updates", $"market-{version}.kiln"), market, overwrite: true);
+        else
+        {
+            var from = Install(project, "staged");
+            File.Delete(market);
+            ZipFile.CreateFromDirectory(from, market);
+            Directory.Delete(from, true);
+        }
+        Assert.Equal(version, ModCandidate.Read(market).Manifest!.Version);
+    }
+
     [Fact]
     public void OriginalShopAcceptsAnIndependentAdditionAndRejectsASelfConsistentUnitsBreak()
     {
@@ -148,25 +163,11 @@ public sealed partial class LibraryIntegrationTests
         using var manager = NewManager(host, Options);
         manager.LoadAll();
         manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
-        void Swap(string project, string version)
-        {
-            if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir &&
-                File.Exists(Path.Combine(dir, "updates", $"market-{version}.kiln")))
-                File.Copy(Path.Combine(dir, "updates", $"market-{version}.kiln"), market, overwrite: true);
-            else
-            {
-                var from = Install(project, "staged");
-                File.Delete(market);
-                ZipFile.CreateFromDirectory(from, market);
-                Directory.Delete(from, true);
-            }
-            Assert.Equal(version, ModCandidate.Read(market).Manifest!.Version);
-        }
-        Swap("MarketNext", "2.4.0");
+        SwapMarket(market, "MarketNext", "2.4.0");
         Assert.True(manager.Reload("market", out var why), why);
         var marketNext = manager.Find("market")!;
         Assert.True(marketNext.Manifest.Libraries!.Provides.ContainsKey("market:api.accepts"));
-        Swap("ChangedQuote", "2.4.1");
+        SwapMarket(market, "ChangedQuote", "2.4.1");
         Assert.False(manager.Reload("market", out why));
         Assert.Contains("market:api.quote", why);
         Assert.Contains("units", why);
