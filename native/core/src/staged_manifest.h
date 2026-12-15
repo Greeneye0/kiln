@@ -63,11 +63,13 @@ inline Probe package_manifest(const std::filesystem::path& path, std::string& te
     uint64_t end = length - tail_size + e;
     uint64_t count = word(tail, e + 10), size = dword(tail, e + 12), pos = dword(tail, e + 16);
     if (count == 0xffff || size == 0xffffffff || pos == 0xffffffff) {
+        // The ZIP64 locator immediately precedes the end of central directory record.
+        constexpr uint64_t locator_size = 20;
         std::string z;
-        if (end < 20 || !read(end - 20, 20, z)) return Probe::Unknown;
+        if (end < locator_size || !read(end - locator_size, locator_size, z)) return Probe::Unknown;
         if (dword(z, 0) == 0x07064b50) {
             const auto loc = qword(z, 8);
-            if (loc > end - 20 || !read(loc, 56, z) || dword(z, 0) != 0x06064b50) return Probe::Unknown;
+            if (loc > end - locator_size || !read(loc, 56, z) || dword(z, 0) != 0x06064b50) return Probe::Unknown;
             count = qword(z, 32);
             size = qword(z, 40);
             pos = qword(z, 48);
