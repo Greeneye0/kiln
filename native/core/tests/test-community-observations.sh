@@ -10,6 +10,7 @@ for mode in address,undefined thread; do
     echo "== community observation test ($mode)"
     "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize="$mode" -fno-sanitize-recover=undefined \
         -I"$here/../abi" -I"$here/../src" -I"$here/../../third_party" \
-        "$here/community_observations_test.cpp" "$here/../src/services/game_functions_core.cpp" -o "$out/observation-test-$mode"
+        "$here/community_observations_test.cpp" "$here/community_actions_test.cpp" \
+        "$here/../src/services/game_functions_core.cpp" -o "$out/observation-test-$mode"
     TSAN_OPTIONS="halt_on_error=1 second_deadlock_stack=1 ${TSAN_OPTIONS:-}" "$out/observation-test-$mode"
 done

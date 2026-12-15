@@ -2,7 +2,7 @@
 // gate: binder raw (kiln.gate.functions portable core multiplexer engine)
 // Portable C++20 core multiplexer for kiln.gate.functions v1 (game_functions_core.h).
 #include "game_functions_core.h"
-#include "community_observations.h"
+#include "community_site.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,8 +13,10 @@
 #include <limits>
 #include <mutex>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -3681,7 +3683,7 @@ const KilnGateFunctionsApi* GameFunctionsCore::table() noexcept {
 
 // This host-private view shares the exact EntryPlan, admission and reclamation machinery
 // above. It never binds the global v1 table or treats a community record as a built-in id.
-struct CommunityObservations::State {
+struct CommunitySite::State {
     // Each private core numbers its own v1 subscriptions from one. Those numbers
     // must never authenticate a registration in a different or recreated view.
     static KilnHandle issue() noexcept {
@@ -3695,20 +3697,51 @@ struct CommunityObservations::State {
         Observer observer;
     };
     // Never registered in the generated catalog. The stable id is private to this one-row view.
-    inline static constexpr functions_schema::FuncDesc descriptor{
+    inline static constexpr functions_schema::FuncDesc observation{
         "fixture.observation", "Community observation", "", "", 1, KILN_GF_SIDE_SERVER,
         KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, KILN_GF_MODE_OBSERVE,
         1, 0, KILN_SIG_VOID, 0, false, nullptr, 0
     };
+    static functions_schema::FuncDesc direct(Function original, uint32_t modes) {
+        constexpr uint32_t supported = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE;
+        if (!original || !modes || (modes & ~supported)) throw std::invalid_argument("unsupported community modes");
+        return {"fixture.action", "Community action", "", "", 1, KILN_GF_SIDE_SERVER,
+            KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, modes,
+            2, 0, KILN_SIG_U32, 4, false, nullptr, 0};
+    }
+    struct Caller {
+        KilnOwner owner;
+        KilnHandle ticket;
+        std::atomic<bool> active{true};
+        Lease lease{};
+        Caller(KilnOwner who, KilnHandle key) : owner(who), ticket(key) {}
+        ~Caller() { if (lease.destroy) lease.destroy(lease.context); }
+    };
     struct Publication {
         uint64_t generation = 0;
         std::shared_ptr<const EntryPlan> plan;
+        std::vector<std::shared_ptr<Caller>> callers;
     };
+    struct Invocation {
+        inline static thread_local Invocation* top = nullptr;
+        State* site;
+        Invocation* parent;
+        explicit Invocation(State& state) : site(&state), parent(top) { top = this; }
+        ~Invocation() { top = parent; }
+        static bool contains(State& state) {
+            for (auto* p = top; p; p = p->parent) if (p->site == &state) return true;
+            return false;
+        }
+    };
+    const functions_schema::FuncDesc descriptor;
+    const std::thread::id tick = std::this_thread::get_id();
     void* context;
-    Action action;
+    Action action = nullptr;
+    Function function = nullptr;
     Fault fault;
     GameFunctionsCore core;
     std::mutex writer;
+    std::vector<std::shared_ptr<Caller>> callers;
     std::shared_ptr<const Publication> published;
     std::atomic<const Publication*> admission{nullptr};
 
@@ -3733,7 +3766,9 @@ struct CommunityObservations::State {
         env.owner_access = [](void*, KilnOwner owner) { return OwnerAccess{owner != 0, true}; };
         env.call_original_frame = [](void* ctx, KilnCallFrame* frame) -> KilnResult {
             auto& s = *static_cast<State*>(ctx);
-            if (s.action) s.action(s.context, static_cast<uint32_t>(frame->gpr[0]));
+            if (s.function)
+                frame->rax = s.function(s.context, {static_cast<uint32_t>(frame->gpr[0]), static_cast<uint32_t>(frame->gpr[1])});
+            else if (s.action) s.action(s.context, static_cast<uint32_t>(frame->gpr[0]));
             return KILN_OK;
         };
         env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
@@ -3744,28 +3779,39 @@ struct CommunityObservations::State {
         };
         env.report_fault = [](void* ctx, const GameFunctionFault& detail) {
             auto& s = *static_cast<State*>(ctx);
+            {
+                std::lock_guard lock(s.writer);
+                for (const auto& link : s.callers)
+                    if (link->owner == detail.owner) link->active.store(false, std::memory_order_release);
+            }
             if (s.fault) s.fault(s.context, detail.owner, detail.also_disabled);
         };
         return env;
     }
     State(void* ctx, Action original, Fault report)
-        : context(ctx), action(original), fault(report), core(environment(), &descriptor, 1) {}
+        : descriptor(observation), context(ctx), action(original), fault(report), core(environment(), &descriptor, 1) {}
+    State(void* ctx, Function original, Fault report, uint32_t modes)
+        : descriptor(direct(original, modes)), context(ctx), function(original), fault(report), core(environment(), &descriptor, 1) {}
 };
 
-CommunityObservations::CommunityObservations(void* context, Action original, Fault fault)
+CommunitySite::CommunitySite(void* context, Action original, Fault fault)
     : state_(std::make_unique<State>(context, original, fault)) {
     publish(); // permanent inert forwarding view
 }
-CommunityObservations::~CommunityObservations() = default;
+CommunitySite::CommunitySite(void* context, Function original, Fault fault, uint32_t modes)
+    : state_(std::make_unique<State>(context, original, fault, modes)) {
+    publish();
+}
+CommunitySite::~CommunitySite() = default;
 
-KilnHandle CommunityObservations::stage(KilnOwner owner, int32_t priority, Observer observer) {
+KilnHandle CommunitySite::stage(KilnOwner owner, int32_t priority, Observer observer) {
     if (!owner || !observer.notify) return 0;
     const auto ticket = State::issue();
     if (!ticket) return 0;
     auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, observer});
     KilnGameFuncSubDesc spec{};
     spec.size = sizeof(spec);
-    spec.func_id = State::descriptor.stable_id;
+    spec.func_id = state_->descriptor.stable_id;
     spec.phase = KILN_GF_PHASE_OBSERVE;
     spec.flags = KILN_GF_SUB_ADVANCED_MOD | KILN_GF_SUB_CHECKED;
     spec.priority = priority;
@@ -3777,8 +3823,32 @@ KilnHandle CommunityObservations::stage(KilnOwner owner, int32_t priority, Obser
     return ticket;
 }
 
-bool CommunityObservations::close(KilnOwner owner, KilnHandle ticket) {
+KilnHandle CommunitySite::stage_call(KilnOwner owner, Lease lease) {
+    if (!owner || !lease.enter || !lease.exit || !(state_->descriptor.modes & KILN_GF_MODE_CALL)) return 0;
+    const auto ticket = State::issue();
+    if (!ticket) return 0;
+    auto link = std::make_shared<State::Caller>(owner, ticket);
+    std::lock_guard lock(state_->writer);
+    if (state_->callers.size() >= 256) return 0;
+    state_->callers.push_back(link);
+    link->lease = lease;
+    return ticket;
+}
+
+bool CommunitySite::close(KilnOwner owner, KilnHandle ticket) {
     if (!owner || !ticket) return false;
+    std::shared_ptr<State::Caller> retired;
+    {
+        std::lock_guard lock(state_->writer);
+        auto& list = state_->callers;
+        for (auto it = list.begin(); it != list.end(); ++it) {
+            if ((*it)->owner != owner || (*it)->ticket != ticket) continue;
+            retired = std::move(*it);
+            retired->active.store(false, std::memory_order_release);
+            list.erase(it);
+            return true;
+        }
+    }
     auto& engine = *state_->core.impl_;
     KilnHandle local = 0;
     {
@@ -3795,7 +3865,7 @@ bool CommunityObservations::close(KilnOwner owner, KilnHandle ticket) {
     return local && state_->core.unsubscribe(local) == KILN_OK;
 }
 
-uint64_t CommunityObservations::publish() {
+uint64_t CommunitySite::publish() {
     auto next = std::make_shared<State::Publication>();
     auto& s = *state_;
     auto& engine = *s.core.impl_;
@@ -3804,6 +3874,7 @@ uint64_t CommunityObservations::publish() {
         std::lock_guard lock(s.writer);
         std::lock_guard l(engine.mu);
         next->plan = engine.cold_funcs[0].plan;
+        next->callers = s.callers;
         next->generation = s.published ? s.published->generation + 1 : 1;
         prior = std::move(s.published);
         s.published = next;
@@ -3813,15 +3884,31 @@ uint64_t CommunityObservations::publish() {
     return next->generation;
 }
 
-bool CommunityObservations::ready(KilnOwner owner, KilnHandle ticket) const {
+bool CommunitySite::ready(KilnOwner owner, KilnHandle ticket) const {
     std::lock_guard lock(state_->writer);
+    for (const auto& link : state_->published->callers)
+        if (link->owner == owner && link->ticket == ticket) return link->active.load(std::memory_order_acquire);
     for (const auto& sub : state_->published->plan->keep)
         if (sub->owner == owner && static_cast<const State::Subscription*>(sub->user)->ticket == ticket)
             return sub->active.load(std::memory_order_acquire);
     return false;
 }
 
-uint64_t CommunityObservations::dispatch(uint32_t value, bool no_slot, void* context, Capture after_capture) {
+uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Capture after_capture) {
+    return execute(0, 0, {value, 0}, no_slot, context, after_capture).generation;
+}
+
+CommunitySite::Result CommunitySite::call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
+                                          void* context, Capture after_capture) {
+    if (!(state_->descriptor.modes & KILN_GF_MODE_CALL)) return {Status::Unsupported};
+    if (!owner || !ticket || !input.item || !input.amount || input.amount > 1000000) return {Status::Invalid};
+    if (state_->tick != std::this_thread::get_id()) return {Status::WrongThread};
+    if (State::Invocation::contains(*state_)) return {Status::Recursive};
+    return execute(owner, ticket, input, no_slot, context, after_capture);
+}
+
+CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
+                                             void* context, Capture after_capture) {
     auto& s = *state_;
     ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
     std::shared_ptr<const State::Publication> pin;
@@ -3834,12 +3921,31 @@ uint64_t CommunityObservations::dispatch(uint32_t value, bool no_slot, void* con
         captured = pin.get();
     }
     if (after_capture) after_capture(context);
+    State::Invocation current(s);
+    struct Exit {
+        State::Caller* caller = nullptr;
+        ~Exit() { if (caller) caller->lease.exit(caller->lease.context); }
+    } exit;
+    if (ticket) {
+        for (const auto& link : captured->callers) {
+            if (link->ticket != ticket || link->owner != owner) continue;
+            if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
+            if (!link->lease.enter(link->lease.context)) return {Status::Denied};
+            exit.caller = link.get();
+            if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
+            break;
+        }
+        if (!exit.caller) return {Status::Closed};
+    }
     KilnCallFrame frame{};
-    frame.gpr[0] = value;
+    frame.gpr[0] = input.item;
+    frame.gpr[1] = input.amount;
     auto& engine = *s.core.impl_;
-    engine.dispatch_entry_with_plan(0, engine.hot_funcs[0], captured->plan.get(), nullptr, guard,
-                                    &frame, 0, OrigMode::LiveHook, 0, false, 0);
-    return captured->generation;
+    const auto result = engine.dispatch_entry_with_plan(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
+                                                        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0);
+    if (result != KILN_OK || (exit.caller && !exit.caller->active.load(std::memory_order_acquire)))
+        return {Status::Interrupted, 0, captured->generation};
+    return {Status::Ok, static_cast<uint32_t>(frame.rax), captured->generation};
 }
 
 }  // namespace kiln::gate

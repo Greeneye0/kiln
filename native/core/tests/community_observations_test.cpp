@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Synthetic action and owner numbers. The transport reuses the existing v1 dispatch engine.
 // A committed view must outlive every admitted callback even when the last alias disappears.
-#include "services/community_observations.h"
+#include "services/community_site.h"
 
 #include <array>
 #include <atomic>
@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-using kiln::gate::CommunityObservations;
+using kiln::gate::CommunitySite;
 namespace {
 std::atomic<int> checks{};
 void expect(bool good, const char* where) {
@@ -42,7 +42,7 @@ struct Mock {
         m.also_disabled += others;
         ++m.faults;
     }
-    CommunityObservations site{this, action, fault};
+    CommunitySite site{this, action, fault};
 };
 
 struct Observer {
@@ -203,10 +203,12 @@ void stress() {
 }
 } // namespace
 
+void community_actions();
 int main() {
     for (bool flag : {false, true}) { alias_lifetime(flag); paused_admission(flag); }
     fault_and_unwind();
     cross_site_ownership();
     stress();
+    community_actions();
     std::printf("community observations: %d checks passed\n", checks.load());
 }

@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// gate: binder translation (process-private synthetic action adapter, no executable access)
+// One permanent site with an immutable descriptor. No address, signature lookup, public
+// service or installer. Only the controlled fixture host can supply an original action.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include "services/kiln_gate_functions.h"
+
+namespace kiln::gate {
+class CommunitySite {
+public:
+    using Action = void(*)(void*, uint32_t);
+    using Fault = void(*)(void*, KilnOwner, unsigned);
+    using Capture = void(*)(void*);
+    struct Input { uint32_t item, amount; };
+    using Function = uint32_t(*)(void*, Input);
+    enum class Status { Ok, Unsupported, Invalid, Closed, Denied, WrongThread, Recursive, Interrupted };
+    struct Result {
+        Status status;
+        uint32_t value = 0;
+        uint64_t generation = 0;
+    };
+    // Issued by the loader after tier and mapping checks. The lease also validates
+    // that exact consumer, provider, subscription and world at point of use.
+    struct Lease {
+        void* context;
+        bool (*enter)(void*) noexcept;
+        void (*exit)(void*) noexcept;
+        void (*destroy)(void*) noexcept;
+    };
+    struct Observer {
+        void* context;
+        int32_t (*notify)(void*, uint32_t);  // exactly 1 for success, including a skipped closed grant
+        void (*destroy)(void*);             // exactly once after successful transfer and last reader
+        void (*disabled)(void*);            // only on owner fault, after closing all affected rights
+    };
+
+    CommunitySite(void* context, Action original, Fault fault);
+    CommunitySite(void* context, Function original, Fault fault, uint32_t modes);
+    ~CommunitySite();
+    CommunitySite(const CommunitySite&) = delete;
+    CommunitySite& operator=(const CommunitySite&) = delete;
+
+    // The loader serializes a stage/commit group. A nonzero result transfers ownership,
+    // never grants readiness. Closing a right always takes effect before publication.
+    KilnHandle stage(KilnOwner owner, int32_t priority, Observer observer);
+    KilnHandle stage_call(KilnOwner owner, Lease lease);
+    bool close(KilnOwner owner, KilnHandle ticket);
+    uint64_t publish();
+    bool ready(KilnOwner owner, KilnHandle ticket) const;
+
+    // Returns the immutable generation actually captured. The last arguments are test seams.
+    uint64_t dispatch(uint32_t value, bool no_slot = false, void* context = nullptr, Capture after_capture = nullptr);
+    Result call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot = false, void* context = nullptr,
+                Capture after_capture = nullptr);
+private:
+    Result execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot, void* context, Capture after_capture);
+    struct State;
+    std::unique_ptr<State> state_;
+};
+} // namespace kiln::gate

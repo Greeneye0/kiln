@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Built only by the portable integration fixture. The synthetic action increments a counter.
 // No catalog lookup, executable mapping, live installation or public ABI.
-#include "services/community_observations.h"
+#include "services/community_site.h"
 #include <atomic>
 #include <cstdint>
 
 namespace {
-using kiln::gate::CommunityObservations;
+using kiln::gate::CommunitySite;
 struct Fixture {
     std::atomic<uint32_t> originals{0};
     std::atomic<uint32_t> faults{0};
-    CommunityObservations site{
+    CommunitySite site{
         this,
         [](void* ctx, uint32_t) { ++static_cast<Fixture*>(ctx)->originals; },
         [](void* ctx, KilnOwner, unsigned) { ++static_cast<Fixture*>(ctx)->faults; }
