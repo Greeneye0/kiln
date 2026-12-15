@@ -479,7 +479,12 @@ public static unsafe partial class Content
             for (var i = 0; i < handlers.Length; i++)
             {
                 var (mod, handler) = handlers[i];
-                if (!mod.Alive) continue;
+                if (!mod.Alive)
+                {
+                    durations[i] = 0;
+                    flags[i] = 0;
+                    continue;
+                }
                 outer.SwitchTo(mod);
                 SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
                 var start = ReadyNow();
@@ -494,7 +499,7 @@ public static unsafe partial class Content
                 {
                     elapsed = ReadyNow() - start;
                     threw = true;
-                    mod.Log.Error(e, "Content.OnReady handler threw");
+                    try { mod.Log.Error(e, "Content.OnReady handler threw"); } catch { }
                 }
                 if (elapsed < 0) elapsed = 0;
                 durations[i] = elapsed;
@@ -536,7 +541,7 @@ public static unsafe partial class Content
     private static void WarnSlowReadyTotals((ModContext Mod, Action<ContentReadyEvent> Handler)[] handlers,
         ReadOnlySpan<long> durations, ReadOnlySpan<byte> flags, long totalTicks, long warnTicks)
     {
-        var totals = new List<(ModContext Mod, long Ticks, int Ran, int Threw, bool Warned, int Order)>();
+        var totals = new List<(ModContext Mod, long Ticks, long UnwarnedTicks, int Ran, int Threw, int Order)>();
         var indexByMod = new Dictionary<ModContext, int>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < handlers.Length; i++)
         {
@@ -544,33 +549,29 @@ public static unsafe partial class Content
             if ((state & 1) == 0) continue;
             var mod = handlers[i].Mod;
             var threw = (state & 2) != 0 ? 1 : 0;
-            var warned = (state & 4) != 0;
+            var unwarned = (state & 4) != 0 ? 0L : durations[i];
             if (indexByMod.TryGetValue(mod, out var idx))
             {
                 var cur = totals[idx];
-                totals[idx] = (cur.Mod, cur.Ticks + durations[i], cur.Ran + 1, cur.Threw + threw, cur.Warned || warned, cur.Order);
+                totals[idx] = (cur.Mod, cur.Ticks + durations[i], cur.UnwarnedTicks + unwarned, cur.Ran + 1, cur.Threw + threw, cur.Order);
             }
             else
             {
                 indexByMod[mod] = totals.Count;
-                totals.Add((mod, durations[i], 1, threw, warned, totals.Count));
+                totals.Add((mod, durations[i], unwarned, 1, threw, totals.Count));
             }
         }
-        var anyModWarned = false;
+        long remainingUnwarnedTicks = 0;
         foreach (var entry in totals)
         {
-            if (entry.Warned)
+            if (entry.UnwarnedTicks >= warnTicks)
             {
-                anyModWarned = true;
+                WarnSlowReady(entry.Mod.Owner, FormatSlowReadyModHandlers(entry.Mod.Info.Id, ReadyMsOf(entry.Ticks), entry.Ran, entry.Threw));
                 continue;
             }
-            if (entry.Ticks >= warnTicks)
-            {
-                anyModWarned = true;
-                WarnSlowReady(entry.Mod.Owner, FormatSlowReadyModHandlers(entry.Mod.Info.Id, ReadyMsOf(entry.Ticks), entry.Ran, entry.Threw));
-            }
+            remainingUnwarnedTicks += entry.UnwarnedTicks;
         }
-        if (anyModWarned || totals.Count == 0) return;
+        if (remainingUnwarnedTicks < warnTicks || totals.Count == 0) return;
         totals.Sort(static (a, b) =>
         {
             var cmp = b.Ticks.CompareTo(a.Ticks);

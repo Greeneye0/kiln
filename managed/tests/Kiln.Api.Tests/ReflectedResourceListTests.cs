@@ -165,10 +165,12 @@ public sealed class ReflectedResourceListTests : KilnTest
             if (k.Item1 == shrinkGuid && cap < (nuint)initialBig.Length && phase++ == 0)
                 _game.Resources[k] = shrunk;
         };
+        _game.ResetCounters();
         var readShrunk = ResourceStore.Read(new ResourceId(shrinkGuid, FakeListGame.SmallHash, 0));
         _game.OnReadHook = null;
         Assert.NotNull(readShrunk);
         Assert.Equal(shrunk, readShrunk);
+        Assert.Equal(2, _game.ReadCalls); // probe saw 1024, copy saw 300 and trimmed
 
         // Resource that grows once between probe and copy: retries and succeeds
         var growGuid = Guid.Parse("7a1c0de7-1111-4222-8333-444455556666");
@@ -178,13 +180,15 @@ public sealed class ReflectedResourceListTests : KilnTest
         phase = 0;
         _game.OnReadHook = (k, cap) =>
         {
-            if (k.Item1 == growGuid && cap == (nuint)initialBig.Length && phase++ == 0)
+            if (k.Item1 == growGuid && cap < (nuint)initialBig.Length && phase++ == 0)
                 _game.Resources[k] = grown;
         };
+        _game.ResetCounters();
         var readGrown = ResourceStore.Read(new ResourceId(growGuid, FakeListGame.SmallHash, 0));
         _game.OnReadHook = null;
         Assert.NotNull(readGrown);
         Assert.Equal(grown, readGrown);
+        Assert.Equal(3, _game.ReadCalls); // probe saw 1024, retry saw 2048, third call copied 2048
 
         // Resource that disappears between probe and copy: returns null
         var vanishGuid = Guid.Parse("7a1c0de8-1111-4222-8333-444455556666");
@@ -194,7 +198,9 @@ public sealed class ReflectedResourceListTests : KilnTest
             if (k.Item1 == vanishGuid && cap < (nuint)initialBig.Length)
                 _game.Resources.Remove(k);
         };
+        _game.ResetCounters();
         Assert.Null(ResourceStore.Read(new ResourceId(vanishGuid, FakeListGame.SmallHash, 0)));
+        Assert.Equal(2, _game.ReadCalls); // probe saw 1024, copy saw NotFound
         _game.OnReadHook = null;
 
         // 0-byte resource
@@ -420,6 +426,135 @@ public sealed class ReflectedResourceListTests : KilnTest
         Assert.Equal([10, 20, 555, 20], small.GetAll<int>("nums"));
     }
 
+    [Fact]
+    public void Malformed_paths_fail_consistently_including_through_variants_and_empty_lists()
+    {
+        var rich = ReflectedResources.Get(RichGuid, "Test::RichResource")!;
+        var empty = ReflectedResources.Get(EmptyRichGuid, "Test::RichResource")!;
+
+        string[] badFieldPaths =
+        [
+            "part.x[0",
+            "part.x]",
+            "part.[0]",
+            "part.x[0]foo",
+            "part.a[0]b[1]",
+            "part.a[[0]",
+            "part. ",
+            "part. x",
+            "part.x ",
+            "id[0",
+            "id]",
+            "[0]",
+            "id[0]foo",
+            "id. ",
+            " id",
+            "extra.a.b[bad]",
+        ];
+
+        foreach (var bad in badFieldPaths)
+        {
+            var findRich = Assert.Throws<ArgumentException>(() => rich.FindIndex("entries", bad, 42));
+            Assert.Equal(typeof(ArgumentException), findRich.GetType());
+            var findEmpty = Assert.Throws<ArgumentException>(() => empty.FindIndex("entries", bad, 42));
+            Assert.Equal(typeof(ArgumentException), findEmpty.GetType());
+            var getEmpty = Assert.Throws<ArgumentException>(() => empty.GetAll<int>("entries", bad));
+            Assert.Equal(typeof(ArgumentException), getEmpty.GetType());
+            var indexer = Assert.Throws<ArgumentException>(() => rich[$"entries[0].{bad}"]);
+            Assert.Equal(typeof(ArgumentException), indexer.GetType());
+            var findBy = Assert.Throws<ArgumentException>(() => ReflectedResources.FindByField("Test::RichResource", $"entries[0].{bad}", 42));
+            Assert.Equal(typeof(ArgumentException), findBy.GetType());
+        }
+
+        string[] badListPaths = ["entries[0", "entries]", "[0]", "entries[0]foo", "entries ", " entries", "entries . id"];
+        foreach (var bad in badListPaths)
+        {
+            Assert.Equal(typeof(ArgumentException), Assert.Throws<ArgumentException>(() => rich.FindIndex(bad, 1)).GetType());
+            Assert.Equal(typeof(ArgumentException), Assert.Throws<ArgumentException>(() => rich.GetAll<int>(bad)).GetType());
+        }
+    }
+
+    [Fact]
+    public void FindIndex_string_matches_UTF8_decoding_for_unpaired_surrogates_invalid_utf8_and_emoji()
+    {
+        var strGuid = Guid.Parse("7a1c0deb-1111-4222-8333-444455556666");
+        _game.Resources[(strGuid, FakeListGame.RichHash, 0)] = FakeListGame.BuildDirectNamesResource(
+        [
+            [0xEF, 0xBF, 0xBD],                    // literal U+FFFD
+            [0xFF],                                // invalid UTF-8 byte -> decodes to U+FFFD
+            Encoding.UTF8.GetBytes("🔥"),          // valid supplementary plane surrogate pair
+        ]);
+        var r = ReflectedResources.Get(strGuid, "Test::RichResource")!;
+
+        Assert.Equal(["\uFFFD", "\uFFFD", "🔥"], r.GetAll<string>("directNames"));
+        Assert.Equal(-1, r.FindIndex("directNames", "\uD800"));
+        Assert.Equal(-1, r.FindIndex("directNames", "\uDC00"));
+        Assert.Equal(-1, r.FindIndex("directNames", "a\uD800b"));
+        Assert.Equal(0, r.FindIndex("directNames", "\uFFFD"));
+        Assert.Equal(2, r.FindIndex("directNames", "🔥"));
+    }
+
+    [Fact]
+    public void FindByField_FindIndex_and_GetAll_agree_on_bool_and_float_edge_values_single_snapshot_and_oversized_reads()
+    {
+        // Query consistency: raw bool byte 2 == true and -0.0f == 0.0f across FindByField, FindIndex, GetAll, and this[]
+        Assert.Contains(ReflectedResources.FindByField("Test::RichResource", "entries[2].active", true), x => x.Guid == RichGuid);
+        Assert.Contains(ReflectedResources.FindByField("Test::RichResource", "entries[0].ratio", 0.0f), x => x.Guid == RichGuid);
+
+        // One-snapshot guarantee even when the backing resource changes immediately after the snapshot copy
+        var r = ReflectedResources.Get(RichGuid, "Test::RichResource")!;
+        var mutated = FakeListGame.BuildRichResource(empty: true);
+        var saved = _game.Resources[(RichGuid, FakeListGame.RichHash, 0)];
+        try
+        {
+            _game.ResetCounters();
+            _game.OnReadHook = (k, cap) =>
+            {
+                if (k.Item1 == RichGuid && cap >= (nuint)saved.Length)
+                    _game.Resources[k] = mutated;
+            };
+            var allIds = r.GetAll<uint>("entries", "id");
+            Assert.Equal([100u, 200u, 200u, 300u], allIds);
+            Assert.Equal(1, _game.CopyCalls);
+
+            // Restore and verify single snapshot for FindIndex across dynamic variant path and Describe
+            _game.Resources[(RichGuid, FakeListGame.RichHash, 0)] = saved;
+            _game.ResetCounters();
+            Assert.Equal(2, r.FindIndex("entries", "part.x", 42));
+            Assert.Equal(1, _game.CopyCalls);
+
+            _game.Resources[(RichGuid, FakeListGame.RichHash, 0)] = saved;
+            _game.ResetCounters();
+            var desc = r.Describe();
+            Assert.Contains("entries = [4 elements]", desc);
+            Assert.Equal(1, _game.CopyCalls);
+        }
+        finally
+        {
+            _game.OnReadHook = null;
+            _game.Resources[(RichGuid, FakeListGame.RichHash, 0)] = saved;
+        }
+
+        // Detached byte[] output from GetAll<byte> never mutates the backing resource
+        var big = ReflectedResources.Get(KnowledgeGuid, "Test::GameKnowledgeResource")!;
+        var amounts = big.GetAll<byte>("skillPoints", "amount");
+        amounts[0] = 250;
+        Assert.Equal((byte)1, big.Get<byte>("skillPoints[0].amount"));
+
+        // ResourceStore.Read rejects oversized native length (> int.MaxValue) with InvalidOperationException, not OverflowException
+        var badGuid = Guid.Parse("7a1c0dec-1111-4222-8333-444455556666");
+        _game.Resources[(badGuid, FakeListGame.SmallHash, 0)] = FakeListGame.BuildSmallResource(1, 2, 3, 4);
+        _game.OverrideReadResult = (k, _) => k.Item1 == badGuid ? (0, (nuint)int.MaxValue + 16) : null;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => ResourceStore.Read(new ResourceId(badGuid, FakeListGame.SmallHash, 0)));
+        }
+        finally
+        {
+            _game.OverrideReadResult = null;
+        }
+    }
+
     private sealed class FakeListGame : IDisposable
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CountFn();
@@ -445,6 +580,7 @@ public sealed class ReflectedResourceListTests : KilnTest
         public readonly Dictionary<(Guid, uint, uint), byte[]> Resources = new();
         public readonly List<(ulong Owner, (Guid, uint, uint) Key, byte[] Bytes)> OverridesList = [];
         public Action<(Guid, uint, uint), nuint>? OnReadHook;
+        public Func<(Guid, uint, uint), nuint, (int Rc, nuint OutLen)?>? OverrideReadResult;
         public int ReadCalls, CopyCalls;
         public long CopiedBytes;
 
@@ -642,8 +778,13 @@ public sealed class ReflectedResourceListTests : KilnTest
         {
             ReadCalls++;
             var k = KeyAt(key);
-            OnReadHook?.Invoke(k, capacity);
+            if (OverrideReadResult?.Invoke(k, capacity) is { } forced)
+            {
+                Marshal.WriteIntPtr(outLength, unchecked((nint)forced.OutLen));
+                return forced.Rc;
+            }
             var bytes = OverridesList.LastOrDefault(o => o.Key == k).Bytes ?? Resources.GetValueOrDefault(k);
+            OnReadHook?.Invoke(k, capacity);
             if (bytes == null) return 2;
             Marshal.WriteIntPtr(outLength, bytes.Length);
             if (capacity < (nuint)bytes.Length) return 5;
@@ -829,6 +970,31 @@ public sealed class ReflectedResourceListTests : KilnTest
             FillEntry(allSetStart + 0 * 96, 1, 0, 0, 0, 0, 0, 0, 0, RefA, "a", 10, (true, 3, 0f), [1]);
             FillEntry(allSetStart + 1 * 96, 2, 0, 0, 0, 0, 0, 0, 0, RefB, "b", 20, (true, 4, 0f), [2]);
 
+            return d.ToArray();
+        }
+
+        public static byte[] BuildDirectNamesResource(byte[][] rawStrings)
+        {
+            var d = new List<byte>(new byte[48]);
+            void Align4() { while ((d.Count & 3) != 0) d.Add(0); }
+            void PutI32(int at, int v) => BinaryPrimitives.WriteInt32LittleEndian(CollectionsMarshal.AsSpan(d).Slice(at, 4), v);
+            void PutU32(int at, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(CollectionsMarshal.AsSpan(d).Slice(at, 4), v);
+
+            var start = d.Count;
+            PutI32(32, start - 32);
+            PutU32(36, (uint)rawStrings.Length);
+            d.AddRange(new byte[rawStrings.Length * 8]);
+            for (var i = 0; i < rawStrings.Length; i++)
+            {
+                var raw = rawStrings[i];
+                if (raw.Length == 0) continue;
+                Align4();
+                var fieldAt = start + i * 8;
+                PutI32(fieldAt, d.Count - fieldAt);
+                PutU32(fieldAt + 4, (uint)raw.Length);
+                d.AddRange(raw);
+                Align4();
+            }
             return d.ToArray();
         }
 

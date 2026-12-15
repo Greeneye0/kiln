@@ -202,8 +202,9 @@ public sealed class ReflectedResource
     /// next read.</para>
     /// </remarks>
     /// <exception cref="KeyNotFoundException">The resource is no longer served.</exception>
-    /// <exception cref="ArgumentException"><paramref name="listPath"/> is not a list, the element type is not a readable
-    /// value, or <paramref name="value"/> does not fit the element type (checked even on an empty list).</exception>
+    /// <exception cref="ArgumentException"><paramref name="listPath"/> is empty, malformed, not a list, or leads through
+    /// missing data; the element type is not a readable value; or <paramref name="value"/> does not fit the element type
+    /// (checked even on an empty list).</exception>
     /// <exception cref="InvalidDataException">The resource's bytes contain out-of-bounds list or text references.</exception>
     public int FindIndex<T>(string listPath, T value)
     {
@@ -245,8 +246,8 @@ public sealed class ReflectedResource
     /// so a later game update or override appears in the next read.
     /// </remarks>
     /// <exception cref="KeyNotFoundException">The resource is no longer served.</exception>
-    /// <exception cref="ArgumentException"><paramref name="listPath"/> is not a list or the element type is not a readable
-    /// value (checked even on an empty list).</exception>
+    /// <exception cref="ArgumentException"><paramref name="listPath"/> is empty, malformed, not a list, or leads through
+    /// missing data, or the element type is not a readable value (checked even on an empty list).</exception>
     /// <exception cref="InvalidCastException"><typeparamref name="T"/> is not compatible with the element's reflected kind
     /// (checked even on an empty list).</exception>
     /// <exception cref="OverflowException">An element's numeric value does not fit in <typeparamref name="T"/>.</exception>
@@ -413,7 +414,8 @@ internal static unsafe class ResourceStore
             if (rc == NotFound) return false;
             if (rc == Ok)
             {
-                length = checked((int)n);
+                if (n > (nuint)buffer.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {buffer.Length}-byte buffer");
+                length = (int)n;
                 return true;
             }
             if (rc != BufferTooSmall || n > int.MaxValue / 2) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: error {rc}");
@@ -434,21 +436,29 @@ internal static unsafe class ResourceStore
         if (rc == NotFound) return null;
         if (rc == Ok)
         {
-            var len = checked((int)n);
-            if (len > small.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {small.Length}-byte buffer");
+            if (n > (nuint)small.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {small.Length}-byte buffer");
+            var len = (int)n;
             return len == 0 ? [] : small[..len].ToArray();
         }
         if (rc != BufferTooSmall || n > int.MaxValue / 2) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: error {rc}");
         for (var attempt = 1; attempt < 3; attempt++)
         {
-            var size = checked((int)n);
+            var size = (int)n;
             var buffer = size == 0 ? [] : GC.AllocateUninitializedArray<byte>(size);
-            fixed (byte* p = buffer) rc = t->ResourceRead(&k, p, (nuint)buffer.Length, &n);
+            if (size == 0)
+            {
+                byte dummy = 0;
+                rc = t->ResourceRead(&k, &dummy, 0, &n);
+            }
+            else
+            {
+                fixed (byte* p = buffer) rc = t->ResourceRead(&k, p, (nuint)buffer.Length, &n);
+            }
             if (rc == NotFound) return null;
             if (rc == Ok)
             {
-                var length = checked((int)n);
-                if (length > buffer.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {buffer.Length}-byte buffer");
+                if (n > (nuint)buffer.Length) throw new InvalidOperationException($"kiln.assets: reading {id.Guid}: returned {n} bytes for a {buffer.Length}-byte buffer");
+                var length = (int)n;
                 // buffer is freshly allocated for this call alone and never retained or pooled: return directly when exact.
                 return length == buffer.Length ? buffer : length == 0 ? [] : buffer.AsSpan(0, length).ToArray();
             }
@@ -628,30 +638,20 @@ internal static class ResourceLayout
     /// <summary>Finds a field by path. The result is the field's own type and offset (a variant or an optional is not entered).</summary>
     internal static Spot Locate(ReadOnlySpan<byte> d, GameType root, string path)
     {
-        if (string.IsNullOrEmpty(path) || path.Length > 4096) throw new ArgumentException("a field path is required", nameof(path));
+        var segments = ParsePath(path, nameof(path));
         var t = root.Resolved;
         long off = 0;
         var throughVariant = false;   // below a variant the struct depends on the data: a missing field is a miss, not an error
-        foreach (var part in path.Split('.'))
+        foreach (var seg in segments)
         {
-            var name = part;
-            var indexes = new List<int>();
-            while (name.EndsWith(']') && name.LastIndexOf('[') is var b and > 0)
-            {
-                if (!int.TryParse(name[(b + 1)..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index))
-                    throw new ArgumentException($"invalid array index in {path}");
-                indexes.Insert(0, index);
-                name = name[..b];
-            }
-            if (name.Length == 0) throw new ArgumentException($"{path} has an empty field name");
             (t, off) = Enter(d, t, off, path, ref throughVariant);
-            var f = t.Field(name) ?? throw (throughVariant
-                ? new ResourcePathMiss($"{path}: the {t.Name} this resource holds has no field '{name}'")
-                : new ArgumentException($"{t.Name} has no field '{name}'"));
+            var f = t.Field(seg.Name) ?? throw (throughVariant
+                ? new ResourcePathMiss($"{path}: the {t.Name} this resource holds has no field '{seg.Name}'")
+                : new ArgumentException($"{t.Name} has no field '{seg.Name}'"));
             if (f.Offset < 0 || f.Offset > t.Size || f.Type.Size > t.Size - f.Offset) throw new ArgumentException($"{path} lies outside {t.Name}");
             off += f.Offset;
             t = f.Type.Resolved;
-            foreach (var i in indexes) (t, off) = Element(d, t, off, i, name, path);
+            foreach (var i in seg.Indexes) (t, off) = Element(d, t, off, i, seg.Name, path);
         }
         // A struct of one field that holds a plain value (HashKey32 {value}, ProgramId) reads and writes as that value.
         for (var depth = 0; depth < 8 && t.Kind == GameTypeKind.Struct && SoleValueField(t) is { } sole; depth++)
@@ -664,13 +664,14 @@ internal static class ResourceLayout
         return new Spot(t, (int)off);
     }
 
-    private static GameField? SoleValueField(GameType t)
+    private static GameField? SoleValueField(GameType t, int depth = 0)
     {
+        if (depth >= 8) return null;
         var fields = t.AllFields.Take(2).ToArray();
         if (fields.Length != 1) return null;
         var inner = fields[0].Type.Resolved;
         var plain = GameValueCodec.IsScalar(inner.Kind) || inner.Kind is GameTypeKind.Guid or GameTypeKind.ObjectReference or GameTypeKind.BlobString
-            || (inner.Kind == GameTypeKind.Struct && SoleValueField(inner) != null);
+            || (inner.Kind == GameTypeKind.Struct && SoleValueField(inner, depth + 1) != null);
         return plain ? fields[0] : null;
     }
 
@@ -829,9 +830,9 @@ internal static class ResourceLayout
         var t = s.Type;
         if (t.Kind == GameTypeKind.BlobString)
             return value is string wanted && string.Equals(TextAt(d, s.Offset, path), wanted, StringComparison.Ordinal);
-        if (!GameValueCodec.IsScalar(t.Kind) && !(t.Kind is GameTypeKind.Guid or GameTypeKind.ObjectReference && t.Size == 16))
-            throw new ArgumentException($"{path} is a {t.Kind}: find by one of its fields (numbers, enums, flags, text and GUIDs can be compared)");
-        return d.Slice(s.Offset, t.Size).SequenceEqual(Encode(s, value, path));
+        Span<byte> target = stackalloc byte[16];
+        var len = EncodeComparable(t, value, path, target);
+        return MatchesFixed(d, s.Offset, t.Kind, target[..len]);
     }
 
     internal static string Describe(byte[] data, GameType root, int maxArray)
@@ -967,9 +968,18 @@ internal static class ResourceLayout
                 name = name[..b];
             }
             if (name.Length == 0) throw new ArgumentException($"{path} has an empty field name");
+            if (name.IndexOfAny('[', ']') >= 0) throw new ArgumentException($"invalid array index in {path}");
+            if (HasWhitespace(name)) throw new ArgumentException($"invalid field name in {path}");
             segments[p] = new PathSegment(name, indexes is null ? [] : indexes.ToArray());
         }
         return segments;
+    }
+
+    private static bool HasWhitespace(string name)
+    {
+        for (var i = 0; i < name.Length; i++)
+            if (char.IsWhiteSpace(name[i])) return true;
+        return false;
     }
 
     private static ElementFieldPlan PlanElementField(GameType elementType, string listPath, string? fieldPath)
@@ -1264,13 +1274,32 @@ internal static class ResourceLayout
         return -1;
     }
 
+    private static bool CanCompareRawUtf8(string s)
+    {
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (c == '\uFFFD') return false;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return false;
+                i++;
+            }
+            else if (char.IsLowSurrogate(c))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static int FindIndexString(ReadOnlySpan<byte> d, ListSpan list, ElementFieldPlan plan, string wanted)
     {
         if (list.Count == 0) return -1;
-        var exactUtf8 = !wanted.Contains('\uFFFD');
-        var wantedUtf8 = exactUtf8 ? Encoding.UTF8.GetBytes(wanted) : [];
         if (plan.IsStatic)
         {
+            var exactUtf8 = CanCompareRawUtf8(wanted);
+            var wantedUtf8 = exactUtf8 ? Encoding.UTF8.GetBytes(wanted) : [];
             var firstAt = list.Start + plan.StaticOffset;
             var lastEnd = list.Start + (long)(list.Count - 1) * list.Stride + plan.StaticOffset + 8;
             if (firstAt < 0 || lastEnd > d.Length)
@@ -1327,8 +1356,9 @@ internal static class ResourceLayout
             var result = new T[list.Count];
             if (plan.IsStatic)
             {
+                var leafSize = knownType.Kind == GameTypeKind.BlobString ? Math.Max(knownType.Size, 8) : knownType.Size;
                 var firstAt = list.Start + plan.StaticOffset;
-                var lastEnd = list.Start + (long)(list.Count - 1) * list.Stride + plan.StaticOffset + knownType.Size;
+                var lastEnd = list.Start + (long)(list.Count - 1) * list.Stride + plan.StaticOffset + leafSize;
                 if (firstAt < 0 || lastEnd > d.Length)
                     throw new InvalidDataException($"{plan.DisplayPath} lies outside the resource's {d.Length} bytes");
                 ReadAllStatic(d, (int)firstAt, list.Stride, list.Count, knownType, plan.DisplayPath, result);

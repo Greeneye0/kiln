@@ -223,4 +223,100 @@ public sealed unsafe class ContentReadyTimingTests : FakeTableTest
         var posC = warn.Text.IndexOf("mod-c 5 ms", StringComparison.Ordinal);
         Assert.True(posB >= 0 && posA > posB && posC > posA, $"unexpected order in: {warn.Text}");
     }
+
+    [Fact]
+    public void Slow_mod_plus_heavy_subthreshold_mods_still_attributes_remaining_stall()
+    {
+        var a = AddMod("mod-a");
+        var b = AddMod("mod-b");
+        var c = AddMod("mod-c");
+        RegisterReady(a, _ => Spend(260));
+        RegisterReady(b, _ => Spend(200));
+        RegisterReady(c, _ => Spend(200));
+
+        Content.Dispatch(6, reload: false);
+
+        var warns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        Assert.Equal(2, warns.Count);
+        Assert.Equal(a.Owner, warns[0].Owner);
+        Assert.Contains("mod-a", warns[0].Text);
+        Assert.Contains("260 ms", warns[0].Text);
+        Assert.Equal(0UL, warns[1].Owner);
+        Assert.Contains("660 ms", warns[1].Text);
+        Assert.Contains("mod-a 260 ms", warns[1].Text);
+        Assert.Contains("mod-b 200 ms", warns[1].Text);
+        Assert.Contains("mod-c 200 ms", warns[1].Text);
+
+        // One mod with an individually-slow handler plus additional sub-threshold handlers summing >= 250 ms
+        a.Retire();
+        b.Retire();
+        c.Retire();
+        _recording.Entries.Clear();
+
+        var multi = AddMod("multi-heavy");
+        RegisterReady(multi, _ => Spend(260));
+        RegisterReady(multi, _ => Spend(180));
+        RegisterReady(multi, _ => Spend(180));
+
+        Content.Dispatch(7, reload: false);
+
+        var multiWarns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        Assert.Equal(2, multiWarns.Count);
+        Assert.All(multiWarns, w => Assert.Equal(multi.Owner, w.Owner));
+        Assert.Contains("260 ms", multiWarns[0].Text);
+        Assert.Contains("620 ms", multiWarns[1].Text);
+        Assert.Contains("3 handlers", multiWarns[1].Text);
+    }
+
+    [Fact]
+    public void Throwing_logger_retired_mod_and_outer_contexts_preserve_order_attribution_and_restoration()
+    {
+        var outerMod = AddMod("outer-mod");
+        var outerSync = new SynchronizationContext();
+        var prevMod = HostAccess.Current;
+        var prevSync = SynchronizationContext.Current;
+        var first = AddMod("first-mod");
+        var retired = AddMod("retired-mod");
+        var bad = AddMod("bad-mod");
+        var after = AddMod("after-mod");
+        var seen = new List<string>();
+
+        RegisterReady(first, _ => { Spend(2); seen.Add($"first:{ModContext.CurrentMod?.Info.Id}"); });
+        RegisterReady(retired, _ => { Spend(500); seen.Add("retired"); });
+        RegisterReady(bad, _ => { seen.Add("bad"); Spend(300); throw new InvalidOperationException("handler boom"); });
+        RegisterReady(after, _ =>
+        {
+            Spend(2);
+            seen.Add($"after:{ModContext.CurrentMod?.Info.Id}:{ReferenceEquals(SynchronizationContext.Current, after.Scheduler.SynchronizationContext)}");
+        });
+        retired.Retire();
+
+        _recording.OnLog = (_, level, _) =>
+        {
+            if (level == LogLevel.Error) throw new InvalidOperationException("logger boom");
+        };
+
+        HostAccess.Current = outerMod;
+        SynchronizationContext.SetSynchronizationContext(outerSync);
+        try
+        {
+            Content.Dispatch(8, reload: false);
+            Assert.Same(outerMod, ModContext.CurrentMod);
+            Assert.Same(outerSync, SynchronizationContext.Current);
+        }
+        finally
+        {
+            _recording.OnLog = null;
+            HostAccess.Current = prevMod;
+            SynchronizationContext.SetSynchronizationContext(prevSync);
+        }
+
+        Assert.Equal(["first:first-mod", "bad", "after:after-mod:True"], seen);
+        var warns = _recording.Entries.Where(e => e.Level == LogLevel.Warn).ToList();
+        var warn = Assert.Single(warns);
+        Assert.Equal(bad.Owner, warn.Owner);
+        Assert.Contains("bad-mod", warn.Text);
+        Assert.Contains("300 ms", warn.Text);
+        Assert.Contains("before throwing", warn.Text);
+    }
 }

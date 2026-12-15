@@ -164,8 +164,9 @@ rewards, prefer the [knowledge registry](registries/knowledge.md) over scanning 
   order, keeping duplicates.
 - **Empty lists:** `listPath`, `fieldPath`, leaf readability and the value or target type `T` are still checked (for non-variant
   paths); a valid empty list returns `-1` from `FindIndex` and an empty array from `GetAll<T>`.
-- **Missing fields:** an unknown field name on a struct throws `ArgumentException` (even on an empty list). A `listPath` that
-  goes through an unset optional, empty/different variant or out-of-range outer array throws `ArgumentException`. Inside list
+- **Missing fields and malformed paths:** empty or malformed paths (unmatched brackets, invalid array indices, or whitespace in a
+  field name) and unknown field names on a struct throw `ArgumentException` (even on an empty list or through variants). A `listPath`
+  that goes through an unset optional, empty/different variant or out-of-range outer array throws `ArgumentException`. Inside list
   elements, an unset optional, empty/different variant or shorter nested list does not match in `FindIndex` (scanning continues)
   and throws `ArgumentException` in `GetAll<T>`.
 - **Type errors:** a `listPath` that is not a list (`BlobArray` or `StaticArray`), or a field that resolves to a non-leaf
