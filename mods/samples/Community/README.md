@@ -31,6 +31,20 @@ bash managed/tests/LibraryFixtures/library-install.sh "$PWD/community-checked"
 
 This repository's shared wave runners wrap these scripts with `tools/run exec`. Use `--need dotnet` plus `--need cargo` for the second script and a fresh output path under the runner's `KILN_OUT`.
 
+## Check a provider in CI
+
+Save the previous public contract separately. Run [check-contract.sh](check-contract.sh) with a trusted local CLI, that saved JSON, your SDK project and a new output directory. For example, in a checkout with the local CLI path in `KILN_CLI` run the following.
+
+```sh
+bash mods/samples/Community/check-contract.sh "$KILN_CLI" \
+    mods/samples/Community/contracts/market.contract.json \
+    mods/samples/Community/Market/Market.csproj "$PWD/market-review"
+```
+
+The script packs the project, extracts the exact public projection and compares it with the baseline. Keep `identity.json`, `current.contract.json` and `changes.json` as build artifacts even on failure. A changed shape or removed member fails the job. Review added operations, changed member versions and the actual provider behavior separately. A passing comparison cannot certify the current game, data or client.
+
+[The source-tree rehearsal](../../../managed/tests/LibraryFixtures/author-ci.sh) builds the CLI and runs all three cases offline. Market 2.3.1 matches the pin. Market 2.4.0 adds an operation and changes a member version. Market 2.4.1 changes quote units, which must fail. In a shared wave, run this script through `tools/run exec` with both the Cargo and .NET requirements.
+
 ## New money from a data pack
 
 [Mint](Mint/README.md) converts a [JSON currency](Amber/registries/currencies.json)
