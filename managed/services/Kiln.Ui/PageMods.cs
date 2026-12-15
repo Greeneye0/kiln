@@ -87,6 +87,9 @@ internal sealed partial class PageMods : IKilnPage
     private ulong _menuFrame;
     private long _wantedVersion = long.MinValue;
     private long _wantedInvalidation = long.MinValue;
+    // how often the open page looks whether a manifest changed, as the mods' pictures are looked at
+    private const long AboutLookMs = 2000;
+    private long _aboutLookedMs;
     private UiTokens _t = UiGameLook.Tokens;
     private float _s = 1;
 
@@ -167,6 +170,12 @@ internal sealed partial class PageMods : IKilnPage
             _wantedVersion = snap.Version;
             _wantedInvalidation = invalidation;
             AboutCache.Want(snap.Mods);  // authors and descriptions, read on a worker
+        }
+        var nowMs = Environment.TickCount64;
+        if (nowMs - _aboutLookedMs >= AboutLookMs)
+        {
+            _aboutLookedMs = nowMs;
+            AboutCache.Refresh(snap.Mods);  // a manifest written again since (a reload, an author's edit): read again
         }
         _facts.Refresh(ui.FrameNumber);
         if (_menuFrame == 0 || ui.FrameNumber - _menuFrame >= 15 || ui.FrameNumber < _menuFrame)

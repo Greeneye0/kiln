@@ -671,9 +671,10 @@ internal sealed record ModDetail
 
 /// <summary>The authors and descriptions of the mods, read from their manifests on a worker (kiln.mod.json or .kiln
 /// archive for Kiln mods, native.json for native mods, mod.json for ShroudForge, EML, XHL, EMF, Shroudtopia and
-/// Greeneye mods). The render thread asks <see cref="Get"/> / <see cref="Failure"/> (never a file read) and
+/// Greeneye mods). The render thread asks <see cref="Get"/> / <see cref="Failure"/> (never a file read),
 /// <see cref="Want"/> (drops removed mods and schedules a coalescing worker pass that refreshes changed or invalidated
-/// manifests by content digest, even when the folder, file size and coarse timestamp stay the same).</summary>
+/// manifests by content digest, even when the folder, file size and coarse timestamp stay the same) and
+/// <see cref="Refresh"/> (starts one look at the known mods' manifests, and reads again those whose size or time changed).</summary>
 internal sealed class ModAboutCache
 {
     /// <summary>The largest manifest read, in bytes.</summary>
@@ -717,7 +718,8 @@ internal sealed class ModAboutCache
         ModAboutFailure? Failure,
         string ContentDir,
         string? CheckedDigest,
-        long CommitGen);
+        long CommitGen,
+        (long Length, long Ticks) ReadAt = default);  // the manifest's size and time just before its read (-1, 0: no file)
 
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<(string Engine, string Folder), Entry> _entries = new();
@@ -731,6 +733,7 @@ internal sealed class ModAboutCache
     private long _requestGen;
     private long _invalidationStamp;
     private Task? _worker;
+    private bool _lookOnly;  // the pass to come is a look (Refresh): a known manifest of the same size and time is not read
     private long _stamp;
     private int _failSaid;
 
@@ -807,10 +810,31 @@ internal sealed class ModAboutCache
             }
             _latestRequested = requested;
             _requestGen++;
+            _lookOnly = false;
             if (requested.Count > 0 && _worker is null)
                 _worker = Task.Run(RunWorker);
         }
         if (removedAny) Interlocked.Increment(ref _stamp);
+    }
+
+    /// <summary>Starts a look at the manifests of the mods of <paramref name="mods"/> already known, and reads again
+    /// those whose size or time is not what it was at their read: a manifest written again, one that came later, one that
+    /// is gone (one look at a time, and none while a read runs; render thread). <see cref="Stamp"/> moves when what a mod
+    /// says changed.</summary>
+    public void Refresh(IReadOnlyList<CatalogMod> mods)
+    {
+        lock (_gate)
+        {
+            if (_worker is not null) return;
+            var known = new List<(string Engine, string Folder, string ModId)>();
+            foreach (var m in mods)
+                if (m.Folder is { Length: > 0 } folder && _entries.ContainsKey((m.Engine, folder))) known.Add((m.Engine, folder, m.Id));
+            if (known.Count == 0) return;
+            _latestRequested = known;
+            _requestGen++;
+            _lookOnly = true;
+            _worker = Task.Run(RunWorker);
+        }
     }
 
     /// <summary>Marks every cached entry stale so the next worker pass re-reads manifests even if nothing on disk appears changed.</summary>
@@ -912,6 +936,7 @@ internal sealed class ModAboutCache
             while (true)
             {
                 long passGen;
+                bool look;
                 List<(string Engine, string Folder, string ModId)> items;
                 lock (_gate)
                 {
@@ -921,6 +946,7 @@ internal sealed class ModAboutCache
                         return;
                     }
                     passGen = _requestGen;
+                    look = _lookOnly;
                     items = req;
                 }
 
@@ -941,6 +967,8 @@ internal sealed class ModAboutCache
                     }
 
                     var forceReread = existing is null || existing.CommitGen < requiredGen;
+                    var at = StampOf(engine, folder);
+                    if (look && !forceReread && existing!.ReadAt == at) continue;
                     var outcome = ReadOne(engine, folder, existing, forceReread);
                     if (outcome is null)
                     {
@@ -949,7 +977,7 @@ internal sealed class ModAboutCache
                         {
                             if (_requestGen != passGen) { superseded = true; break; }
                             if (_entries.TryGetValue(key, out var cur) && cur.CommitGen < passGen)
-                                _entries[key] = cur with { CommitGen = passGen };
+                                _entries[key] = cur with { CommitGen = passGen, ReadAt = at };
                             ClearFulfilledLocked(key, modId, passGen);
                         }
                         continue;
@@ -966,7 +994,7 @@ internal sealed class ModAboutCache
                         }
                         if (_entries.TryGetValue(key, out var current) && current.CommitGen > passGen) continue;
 
-                        var next = CommitEntry(current, outcome.Value, passGen);
+                        var next = CommitEntry(current, outcome.Value, passGen) with { ReadAt = at };
                         _entries[key] = next;
                         if (current is null || !Equals(current.About, next.About) || !Equals(current.Failure, next.Failure))
                             changedAny = true;
@@ -1048,6 +1076,9 @@ internal sealed class ModAboutCache
             if (!forceReread && existing is not null && existing.ContentDir == probe.ContentDir &&
                 probeDigest is not null && existing.CheckedDigest == probeDigest)
                 return null;
+            if (probe.Status == ProbeStatus.Absent && existing is { EverHadManifest: true })
+                return new ReadOutcome(false, false, ModAbout.None, ModAboutFailureKind.Missing,
+                    probe.ContentDir, probe.FileName, null, true, "manifest disappeared");
             try
             {
                 var about = _customRead(engine, probe.ContentDir);
@@ -1084,6 +1115,21 @@ internal sealed class ModAboutCache
             default:
                 return new ReadOutcome(false, false, ModAbout.None, probe.FailureKind ?? ModAboutFailureKind.Unreadable,
                     probe.ContentDir, probe.FileName, null, true, probe.LogDetail);
+        }
+    }
+
+    // A manifest's size and time; (-1, 0) when there is no file or it cannot be asked.
+    private static (long Length, long Ticks) StampOf(string engine, string folder)
+    {
+        try
+        {
+            if (engine == "kiln") folder = ModFiles.ContentDirectory(folder);
+            var info = new FileInfo(Path.Combine(folder, ManifestFileName(engine)));
+            return info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (-1, 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return (-1, 0);
         }
     }
 

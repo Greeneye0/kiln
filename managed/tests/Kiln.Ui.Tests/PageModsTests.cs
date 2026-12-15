@@ -729,6 +729,65 @@ public sealed class AboutTests
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
     }
+
+    /// <summary>A manifest written again while the game runs (a mod reload, an author editing it) is read again at the
+    /// next refresh, and only that one: the page shows the new authors and description without a game restart.</summary>
+    [Fact]
+    public void ARefreshReadsAManifestAgainWhenTheFileChanged()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kiln-modabout-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var kiln = Directory.CreateDirectory(Path.Combine(root, "altars")).FullName;
+            var manifest = Path.Combine(kiln, "kiln.mod.json");
+            File.WriteAllText(manifest, """{"id": "altars", "authors": ["Iona Vale"], "description": "Ledger."}""");
+            var sf = Directory.CreateDirectory(Path.Combine(root, "satchel")).FullName;
+            File.WriteAllText(Path.Combine(sf, "mod.json"), """{"id": "satchel", "author": "Fern & Flint"}""");
+            var late = Directory.CreateDirectory(Path.Combine(root, "late")).FullName;
+            var reads = 0;
+            var cache = new ModAboutCache((e, f) =>
+            {
+                Interlocked.Increment(ref reads);
+                return ModAboutCache.Read(e, f);
+            });
+            CatalogMod a = Fixture.Mod("kiln", "altars", "Altars", folder: kiln), s = Fixture.Mod("shroudforge", "satchel", "Satchel", folder: sf),
+                l = Fixture.Mod("eml", "late", "Late", folder: late);
+            cache.Refresh([a, s, l]);  // nothing known yet: a refresh reads nothing (Want does)
+            cache.WaitForReads();
+            Assert.Equal(0, reads);
+            cache.Want([a, s, l]);
+            cache.WaitForReads();
+            Assert.Equal(3, reads);
+            Assert.Same(ModAbout.None, cache.Get(l));
+            var stamp = cache.Stamp;
+            cache.Refresh([a, s, l]);  // no file changed: nothing read, nothing rebuilt
+            cache.WaitForReads();
+            Assert.Equal(3, reads);
+            Assert.Equal(stamp, cache.Stamp);
+
+            File.WriteAllText(manifest, """{"id": "altars", "authors": ["Iona Vale"], "description": "A ledger of every altar."}""");
+            File.WriteAllText(Path.Combine(late, "mod.json"), """{"id": "late", "author": "Wren"}""");  // a manifest that came later
+            cache.Refresh([a, s, l]);
+            cache.WaitForReads();
+            Assert.Equal(new ModAbout("Iona Vale", "A ledger of every altar."), cache.Get(a));
+            Assert.Equal(new ModAbout("Wren", ""), cache.Get(l));
+            Assert.Equal(new ModAbout("Fern & Flint", ""), cache.Get(s));
+            Assert.Equal(5, reads);
+            Assert.NotEqual(stamp, cache.Stamp);
+
+            stamp = cache.Stamp;
+            File.Delete(manifest);  // gone: the last readable words stay, and the detail says the file is missing
+            cache.Refresh([a, s, l]);
+            cache.WaitForReads();
+            Assert.Equal(new ModAbout("Iona Vale", "A ledger of every altar."), cache.Get(a));
+            Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(a)?.Kind);
+            Assert.NotEqual(stamp, cache.Stamp);
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
 }
 
 public sealed class PagePlumbingTests
