@@ -17,10 +17,11 @@
 //   KILN_MARKER_COMPASS (Kiln's strip: the direction and the distance), EMF_MARKER_GAME_MAP = KILN_MARKER_MAP with an
 //   icon of Kiln's catalog: `game_icon` when the catalog has it for the map, else one of the game's own pin types by
 //   `shape` (diamond, circle, square = the first, second, third custom-pin type by id); EMF_MARKER_NONE gets no map icon
-//   (Kiln's map has no text). DISTANCE adds a world-label line; MINIMAP is retained metadata.
+//   (Kiln's map has no text). DISTANCE adds a world-label line; MINIMAP puts a marker of marker_set on the canvases with a
+//   MARKERS command (g_mini below, canvas_host.cpp).
 // - The optional appearance tail carries local PNG glyphs, shape, world distance and graphical bars. Schema 3
 //   carries the non-image fields to receiving clients; old native hosts retain the ten-cell text-bar fallback.
-//   Minimap metadata is retained, but drawing it still needs a canvas renderer.
+//   A received marker (marker_send) is not on a canvas: kiln.markers does not tell this client's records of other publishers.
 // - `entity`: a lease from capture_anchor on that world (the server's for sends), released once the record holds its
 //   own reference. An entity the world does not know yet is drawn at x, y, z and tried again once a second (EMF: "where
 //   it is drawn until the game knows the entity"); a set from another thread than the client world's is placed at
@@ -141,6 +142,7 @@ struct Mini {
     double x = 0, z = 0;
     uint32_t rgba = 0, entity = 0;
     uint8_t shape = 0;
+    std::string key;  // kiln.markers' name of it
 };
 std::mutex g_mini_mu;
 std::map<std::pair<std::string, Mod*>, Mini> g_mini;  // (EMF id, mod)
@@ -152,7 +154,7 @@ void mini_set(Mod* m, const Want& w) {
         g_mini.erase(key);
         return;
     }
-    g_mini[key] = Mini{w.x, w.z, w.rgba, w.entity, w.shape};
+    g_mini[key] = Mini{w.x, w.z, w.rgba, w.entity, w.shape, w.key};
 }
 void mini_erase(Mod* m, const std::string& id) {
     std::lock_guard lock(g_mini_mu);
@@ -593,8 +595,16 @@ void drain_ops(const KilnMarkersApi* k) {  // g_mu held, on the server's tick th
 }
 
 void KILN_CALL on_changed(const KilnMarkerChange* c, void*) {
+    if (!c || c->size < sizeof(KilnMarkerChange)) return;
+    // the player removed a marker of marker_set on the game's map: kiln.markers has taken the record, so it is not on a minimap
+    // either until the mod sets it again. The leaf mutex alone: this comes from the game's UI
+    if (c->cause == KILN_MARKER_PLAYER_DELETED && c->audience == KILN_MARKER_LOCAL) {
+        std::lock_guard lock(g_mini_mu);
+        std::erase_if(g_mini, [c](const auto& kv) { return kv.second.key == c->key && ns_of(kv.first.second) == c->owner; });
+        return;
+    }
     // a player left: kiln.markers dropped what was sent to them only; their entries go here too
-    if (!c || c->size < sizeof(KilnMarkerChange) || c->cause != KILN_MARKER_PEER_LEFT || c->audience != KILN_MARKER_SERVER_TARGET ||
+    if (c->cause != KILN_MARKER_PEER_LEFT || c->audience != KILN_MARKER_SERVER_TARGET ||
         !c->recipient)
         return;
     std::lock_guard lock(g_mu);

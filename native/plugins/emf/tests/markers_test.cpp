@@ -504,8 +504,43 @@ static void test_minimap_mirror(const EmfApi& t) {
     v.clear();
     kemf::minimap_markers(&v);
     CHECK(v[0].x == 7);
+    // the player removes a marker with the game's own map Remove: kiln.markers has taken its record, the minimap lets it go too
+    EmfMarker pin = marker("pin", EMF_MARKER_WORLD | EMF_MARKER_MINIMAP);
+    pin.x = 44;
+    EmfMarker comma = marker("pin,1", EMF_MARKER_WORLD | EMF_MARKER_MINIMAP);  // its key is not its id
+    comma.x = 55;
+    CHECK(t.marker_set(&pin) && t.marker_set(&comma));
+    const auto minimap = [] {
+        std::set<int> xs;
+        std::vector<kemf::canvas::MiniMarker> m;
+        kemf::minimap_markers(&m);
+        for (const auto& k : m) xs.insert(static_cast<int>(k.x));
+        return xs;
+    };
+    const auto removed = [](const char* owner, const char* key, uint32_t audience, uint32_t cause) {
+        KilnMarkerChange c{};
+        c.size = sizeof c;
+        c.kind = KILN_MARKER_REMOVED;
+        c.audience = audience;
+        c.cause = cause;
+        c.recipient = 1;
+        c.affected = 1;
+        std::snprintf(c.owner, sizeof c.owner, "%s", owner);
+        std::snprintf(c.key, sizeof c.key, "%s", key);
+        if (sub_changed) sub_changed(&c, sub_user);
+    };
+    CHECK(sub_changed != nullptr && minimap() == (std::set<int>{7, 11, 44, 55}));
+    removed("emf:mod-b", "pin", KILN_MARKER_LOCAL, KILN_MARKER_PLAYER_DELETED);     // another mod's of that key
+    removed("emf:mod-a", "pin", KILN_MARKER_LOCAL, KILN_MARKER_API);                // not the player
+    removed("emf:mod-a", "pin", KILN_MARKER_RECEIVED, KILN_MARKER_PLAYER_DELETED);  // one a server sent under that key
+    CHECK(minimap() == (std::set<int>{7, 11, 44, 55}));
+    removed("emf:mod-a", "pin", KILN_MARKER_LOCAL, KILN_MARKER_PLAYER_DELETED);
+    CHECK(minimap() == (std::set<int>{7, 11, 55}));
+    removed("emf:mod-a", "pin.1::000000000008", KILN_MARKER_LOCAL, KILN_MARKER_PLAYER_DELETED);
+    CHECK(minimap() == (std::set<int>{7, 11}));
+    CHECK(t.marker_set(&pin) && minimap() == (std::set<int>{7, 11, 44}));  // the mod sets it again: it is there again
     // marker_clear takes the mod's own; a world's end takes the client world's
-    CHECK(t.marker_clear() == 4u);
+    CHECK(t.marker_clear() == 6u);
     v.clear();
     kemf::minimap_markers(&v);
     CHECK(v.empty() && !kemf::minimap_markers_follow());
