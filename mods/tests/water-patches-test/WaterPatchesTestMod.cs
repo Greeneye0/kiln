@@ -99,10 +99,13 @@ public sealed class WaterPatchesTestMod : Mod
                     return false;
                 }
                 var after = Water.Lakes().Lakes.SingleOrDefault(x => x.Id == lake.Id);
+                var released = Water.ReleaseLakeLevel(updated);
+                var free = Water.Lakes().Lakes.SingleOrDefault(x => x.Id == lake.Id);
                 var restored = lake.KeepHeightY is double prior
-                    ? Water.SetLakeLevel(updated, prior) : Water.ReleaseLakeLevel(updated);
-                Log.Info($"water-patches-test lake id={lake.Id} prior={lake.KeepHeightY} changed={after?.KeepHeightY} restored={restored.Lake?.KeepHeightY} reason={restored.Reason}");
-                return after?.KeepHeightY == target && restored.Ok && restored.Lake?.KeepHeightY == lake.KeepHeightY;
+                    ? Water.SetLakeLevel(released.Lake ?? updated, prior) : released;
+                Log.Info($"water-patches-test lake id={lake.Id} prior={lake.KeepHeightY} changed={after?.KeepHeightY} released={released.Ok} restored={restored.Lake?.KeepHeightY} reason={released.Reason ?? restored.Reason}");
+                return after?.KeepHeightY == target && released.Ok && free is { KeepHeightY: null }
+                    && restored.Ok && restored.Lake?.KeepHeightY == lake.KeepHeightY;
             }
             // A headless server starts ticking mods well before its water simulation is ready.
             for (var tick = 0; tick < 4; ++tick) await Context.Scheduler.NextTick();

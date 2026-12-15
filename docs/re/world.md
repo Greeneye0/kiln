@@ -910,7 +910,9 @@ lake types still have no rows. The two KeepLakeLevel templates both start with z
 
 The server's simulation maintains its own vector of lake pointers. The game uses the target
 directly during refill, so no message interception is required. These are Hotfix 9 RVAs.
-The client column covers its hosting server.
+The client column covers its hosting server. The same nine routines, including the worker
+batch and server update, matched on 27235125 and 27234833 after normalizing RIP-relative
+references and external branch destinations. Their measured field offsets and cell size also match.
 
 | Role | Dedicated | Host |
 |---|---|---|
@@ -943,6 +945,12 @@ Runtime access checks the exact build qualification, the server tick thread and 
 batch busy flag. Writes also wait out a suspended lake calculation. A release clears the
 keep flag and pauses only occupied type-2 entries linked to the selected pointer.
 Kiln edits no lake message, chunk file or save record.
+
+On a fresh Windows dedicated server 27235125, the disposable water-patches-test probe
+saw an empty list at first. When a kept lake appeared it set its target from 760.498046875
+to 760.623046875 metres, read the change through a separate list, released it, read the
+cleared flag and restored the old value in the same tick. This checks target readback
+only. The test did not wait for refill.
 
 ### Water simulation and lateral transfer (server 27235125 and hosting client 27234833) [dis]
 

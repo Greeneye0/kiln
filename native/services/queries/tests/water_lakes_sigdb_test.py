@@ -161,9 +161,12 @@ class WaterLakesSigdbTest(unittest.TestCase):
                     self.assertEqual(constants[name]["value"], want, f"{build} {name}")
                 qualified = lake_doc["features"][LAKES]["qualification"]["builds"]
                 matches = [q for q in qualified if q["exe_sha256"] == record["sha256"]]
-                self.assertEqual(len(matches), int(build in (27410843, 27410447)))
+                self.assertEqual(len(matches), int(build in (27235125, 27234833, 27410843, 27410447)))
                 for q in matches:
                     self.assertEqual(q["steam_build"], build)
+                    guards = {"lake_busy", "lake_resume", "lakes_data", "lakes_count", "lake_keep", "lake_keep_height",
+                              "lake_delta", "lake_max_y", "disp_volume", "disp_disabled"}
+                    self.assertTrue({"queries/water." + field for field in guards} <= q["constants"].keys())
                     for name, want in q["constants"].items():
                         self.assertEqual(constants[name]["value"], want, name)
                 cell = symbols["queries/WaterCellSize"]["rva"]

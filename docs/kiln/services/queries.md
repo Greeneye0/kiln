@@ -443,9 +443,10 @@ reached active) and how soon players see the change.
 
 ## Runtime lakes
 
-`queries.water_lakes` uses the existing server update observer. Hotfix 9 has static layout
-qualification on the dedicated server and hosting client. A joining client has no authoritative
-world. The [managed API](build.md#lake-levels) checks build permissions and uses the following
+`queries.water_lakes` uses the existing server update observer. The dedicated servers
+27235125 and 27410843 and hosting clients 27234833 and 27410447 have static layout
+qualification. A joining client has no authoritative world.
+The [managed API](build.md#lake-levels) checks build permissions and uses the following
 optional slots in `KilnQueriesApi` v1. Check for at least 216 bytes and both pointers before use.
 
 | Offset | Member | Contract |
@@ -632,6 +633,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.crops` | `Crops` and `CropStageEvent`: needs `kiln.world` (with template reads), `world.entities`, `world.find`, and `DynamicUpgrade.entityId`, `spawnedLevel` and `Growth` in `kiln.types`; off on a game joined to a server; not the ray |
 | `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
 | `queries.water_write` | the water writes (since 0.2.0-dev.32.17): the game's Add, Remove, ClearBox, area test and the server's update resolved on this build (a sigdb feature); off for the process after a fault or an answer Kiln does not know |
+| `queries.water_lakes` | [Runtime lakes](#runtime-lakes) require a qualified simulation layout and the server update observer. A memory fault disables this feature for the rest of the process. |
 | `queries.playable_bounds` | `playable_bounds` (kiln#142 G2): the reset-box setter and its captures resolved on this build (a sigdb feature), kiln.types' `keen::SceneResetPlayersOutOfBounds` agreeing with them, and the setter's observer hook in; off for the process if reading a source faults |
 | `queries.shroud` | `shroud_sample` (kiln#142 G2): the game's FogSample and its captures resolved on this build (a sigdb feature) and `keen::ecs::ServerProgressSystem.progressLevel` in kiln.types; off for the process after a fault, or a FogQuery whose mapping is not the world's |
 

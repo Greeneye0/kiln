@@ -38,7 +38,7 @@ namespace gf = kiln::gate::functions;
 constexpr char kWaterFeature[] = "queries.water";
 constexpr char kWriteFeature[] = "queries.water_write";
 constexpr char kLakesFeature[] = "queries.water_lakes";
-constexpr uint8_t kKeepLakeDispenserType = 2;      // kiln-game-value: verified by sigdb @queries/WaterDispenserTick.fields (3C 02)
+constexpr uint8_t kKeepLakeDispenserType = 2;      // kiln-game-value: sigdb @queries/WaterDispenserTick.fields matches the type comparison (3C 02)
 constexpr uint64_t kMaxSanityLakes = 65536;        // kiln-game-value: not a game value: SEH walk bound against corrupt counts
 constexpr uint64_t kMaxSanityDispensers = 1u << 20;  // kiln-game-value: not a game value: SEH walk bound against corrupt counts
 
@@ -413,14 +413,14 @@ KilnResult with_lakes(KilnOwner owner, Result* out, bool writing, Visit visit) {
     uintptr_t state = 0;
     uint8_t busy = 0, resume = 0;
     if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &table.sim, sizeof table.sim) ||
-        table.sim < 0x10000 || table.sim > UINTPTR_MAX - 0x100000 ||
+        table.sim < 0x10000 || table.sim > UINTPTR_MAX - 0x100000 ||  // kiln-game-value: not a game value: prevent pointer wrap for sim_offset captures
         !seh_copy(table.sim + g_lakes.busy, &busy, sizeof busy) ||
         !seh_copy(table.sim + g_lakes.resume, &resume, sizeof resume))
         return lake_fault(out, "reading the water simulation state faulted");
     if (busy || (writing && resume)) return lake_status(out, KILN_QUERY_WATER_LAKE_BUSY);
     if (!seh_copy(table.sim + g_lakes.sim_state, &state, sizeof state)) return lake_fault(out, "reading lake state faulted");
     if (!state) return lake_status(out, KILN_QUERY_WATER_LAKE_NOT_READY);
-    if (state < 0x10000 || state > UINTPTR_MAX - 0x100000 ||
+    if (state < 0x10000 || state > UINTPTR_MAX - 0x100000 ||  // kiln-game-value: not a game value: prevent pointer wrap for sim_offset captures
         !seh_copy(state + g_lakes.lakes_data, &table.data, sizeof table.data) ||
         !seh_copy(state + g_lakes.lakes_count, &table.count, sizeof table.count) ||
         table.count > kMaxSanityLakes || (table.count && (table.data < 0x10000 ||

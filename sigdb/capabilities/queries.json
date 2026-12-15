@@ -462,12 +462,12 @@
         "Water.LakesAvailable", "Water.Lakes", "Water.SetLakeLevel", "Water.ReleaseLakeLevel"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/water-lakes.json:143-153",
+        "sigdb/symbols/server.d/water-lakes.json:143-157",
         "native/services/queries/water.cpp:336-365",
         "native/services/queries/water.cpp:719-765"
       ],
       "confidence": "checked",
-      "note": "Qualified by exact Hotfix 9 image and field captures. The server tick thread checks for busy work and a suspended calculation before staging bounded scalar stores. Managed callers check the conservative box against base and zone rules. No save region is added."
+      "note": "Qualified by exact build and field captures. The server tick thread checks for busy work and a suspended calculation before staging bounded scalar stores. Managed callers check the conservative box against base and zone rules. No save region is added."
     },
     "queries.water_write": {
       "kind": "sigdb-feature",
@@ -493,7 +493,7 @@
         ],
         "literals": [
           "native/services/queries/water_core.h:106 the simulation's area: 0 <= world + origin * cell < size * cell per axis (InArea's test and ClearBox's clamp, decompiled); origin and size each read as the game's movsd reads them, x then y",
-          "native/services/queries/water.cpp:192 the server's water pointer is a handle whose first 8 bytes are the simulation (every pattern's mov reg,[rcx])"
+          "native/services/queries/water.cpp:226 the server's water pointer is a handle whose first 8 bytes are the simulation (every pattern's mov reg,[rcx])"
         ]
       },
       "hooks": [
