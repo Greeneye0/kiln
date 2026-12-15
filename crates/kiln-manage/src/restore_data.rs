@@ -574,6 +574,7 @@ mod tests {
     }
     #[test]
     fn restore_data_shroudforge_is_refused_only_while_it_writes() {
+        let _sf_env = crate::own_loaders::test_shroudforge_env(None);
         let d = fixture();
         let r = d.path();
         // ShroudForge's folder from an earlier profile: kiln-eml was the writer whose start failed
@@ -606,6 +607,7 @@ mod tests {
     #[cfg(feature = "sfi-scan")]
     #[test]
     fn restore_data_refusal_under_kilns_interpreter_says_so() {
+        let _sf_env = crate::own_loaders::test_shroudforge_env(None);
         let d = fixture();
         let r = d.path();
         fs::write(
