@@ -101,6 +101,7 @@ pub mod data_folder;
 pub mod data_folder_move;
 pub mod launcher_peers;
 pub mod engines;
+pub mod mixed_inventory;
 pub mod dllmod;
 pub mod pe;
 pub mod proc;

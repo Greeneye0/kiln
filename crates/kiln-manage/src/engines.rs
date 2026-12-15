@@ -777,6 +777,7 @@ fn detected(kind: DetectKind, engine: Option<Engine>, path: &Path, reason: Strin
         reason,
         items: vec![], asi_omit: vec![],
         engine,
+        inventory: None,
     }
 }
 

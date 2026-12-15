@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -83,6 +83,43 @@ describe("Kiln Doctor", () => {
         expect(ual.text, name + " ual").not.toContain("Backend English");
         expect(ual.text, name + " ual").not.toContain("{");
         if (plugins) expect(ual.text, name + " ual").toContain(plugins);
+      }
+
+      const kfMixed = doctorWords((key, ...values) => fill(table[key], values, tag), {
+        id: "kiln-files",
+        check: "kiln-files",
+        level: "problem",
+        title: "Backend title",
+        text: "Backend English",
+        args: { proxy: "another mod", version: "0.2.0-dev.33.6", missing: "0", changed: "1", files: "dinput8.dll", mixedPaired: "xinput1_4.dll" },
+      });
+      expect(kfMixed.text, name + " kiln-files mixedPaired").toContain("xinput1_4.dll");
+      expect(kfMixed.text, name + " kiln-files mixedPaired").not.toContain("{");
+
+      for (const reason of ["mixedReplacement", "unverifiedChaining", "caseCollision", "incomplete", "unresolvedBinary"]) {
+        const mc = doctorWords((key, ...values) => fill(table[key], values, tag), {
+          id: "mixed-components",
+          check: "mixed-components",
+          level: reason === "mixedReplacement" || reason === "caseCollision" ? "problem" : "warning",
+          title: "Backend title",
+          text: "Backend English",
+          args: {
+            reason,
+            files: "dinput8.dll, xinput1_4.dll",
+            owner: "Kiln (kiln/.install.json, replaced outside Kiln)",
+            missing: "missing_input.dll",
+          },
+        });
+        expect(mc.title, name + " mc " + reason).toBe(table[`doctor.finding.mixed-components.${reason}Title`]);
+        expect(mc.title, name + " mc " + reason).not.toContain("Backend title");
+        expect(mc.title, name + " mc " + reason).not.toContain("{");
+        expect(mc.text, name + " mc " + reason).toContain("dinput8.dll, xinput1_4.dll");
+        expect(mc.text, name + " mc " + reason).not.toContain("Backend English");
+        expect(mc.text, name + " mc " + reason).not.toContain("{");
+        if (reason === "incomplete") expect(mc.text, name + " mc incomplete").toContain("missing_input.dll");
+        if (reason === "mixedReplacement" || reason === "unresolvedBinary") {
+          expect(mc.text, name + " mc " + reason).toContain("Kiln (kiln/.install.json, replaced outside Kiln)");
+        }
       }
 
       for (const reason of ["startup", "emlBackup", "sfStale", "size", "missing", "different"]) {

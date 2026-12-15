@@ -10180,7 +10180,8 @@
       "kiln-files": {
         "foreign": {
           "title": "Instalator innego moda zastąpił dinput8.dll Kiln",
-          "text": "dinput8.dll w folderze gry nie jest już plikiem Kiln ({proxy}), więc Kiln się nie uruchamia. Otwórz Środowisko, aby zobaczyć opcje naprawy dla Kiln {version}."
+          "text": "dinput8.dll w folderze gry nie jest już plikiem Kiln ({proxy}), więc Kiln się nie uruchamia. Otwórz Środowisko, aby zobaczyć opcje naprawy dla Kiln {version}.",
+          "mixedNote": "Powiązane pliki DLL proxy ({mixedPaired}) pozostają w folderze gry. Naprawa przywraca loader Kilna, ale sama w sobie nie potwierdza działania edytora przez łańcuchowanie."
         },
         "missing": {
           "title": "Brakuje niektórych plików Kiln",
@@ -10229,6 +10230,20 @@
       "community-libraries": {
         "title": "Biblioteki społeczności wymagają konfiguracji lub sprawdzenia",
         "text": "Pakiety bibliotek społeczności wymagają zweryfikowanego pakietu Kiln z pasującymi plikami hosta i API, włączonego mods.community_libraries w kiln/kiln.json oraz zgodnych dostawców."
+      },
+      "mixed-components": {
+        "title": "Mieszane lub niekompletne składniki loadera w folderze gry",
+        "text": "Sprawdź {files} w folderze gry przed kontynuacją. Kiln pozostawia Twoje pliki i schematy bez zmian.",
+        "mixedReplacementTitle": "Mieszany pakiet loadera zastąpił dinput8.dll wraz z powiązanym plikiem DLL proxy",
+        "mixedReplacement": "{files} (właściciel: {owner}) zajmują miejsce loadera Kilna wraz z powiązanym plikiem DLL proxy. Naprawa Kilna przywraca dinput8.dll Kilna, zachowując Twoje schematy i pliki innych instalatorów, ale sama naprawa nie potwierdza działania edytora przez łańcuchowanie.",
+        "unverifiedChainingTitle": "Loader Kilna jest sprawny, ale współistnienie łańcuchowanego edytora nie jest zweryfikowane",
+        "unverifiedChaining": "Własny plik dinput8.dll Kilna został przywrócony i jest sprawny, ale {files} nadal znajdują się w folderze gry. Sama naprawa Kilna nie potwierdza, że edytor działa przez łańcuchowanie. Usuń kolidujące pliki edytora według jego instrukcji odinstalowania (zachowując pliki Kilna i swoje schematy) albo przełącz się na osobne pobranie Kiln/EMF bez zastępczego dinput8.dll.",
+        "caseCollisionTitle": "Dwa pliki współdzielą tę samą nazwę proxy Windows",
+        "caseCollision": "Dwa pliki pasują do jednego gniazda proxy Windows ({files}). Przenieś lub usuń dodatkową kopię, aby Windows i Proton wybierały jeden plik.",
+        "incompleteTitle": "Natywnemu składnikowi w folderze gry brakuje wymaganej towarzyszącej biblioteki DLL",
+        "incomplete": "Składnikowi {files} brakuje wymaganych towarzyszących plików DLL ({missing}), przez co jest niekompletny. Zainstaluj kompletne pobranie lub usuń niekompletne pliki, zachowując pliki Kilna i swoje schematy.",
+        "unresolvedBinaryTitle": "Nierozpoznany plik używa nazwy loadera lub proxy",
+        "unresolvedBinary": "{files} (właściciel: {owner}) używa znanej nazwy loadera lub proxy, ale nie pasuje do żadnego rozpoznanego loadera. Kiln pozostawia plik bez zmian zamiast traktować go jak standardowy loader."
       }
     },
     "steps": {

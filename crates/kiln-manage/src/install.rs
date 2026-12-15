@@ -356,34 +356,95 @@ pub fn modified_files(game_dir: &Path, receipt: &InstallReceipt) -> Vec<String> 
         .collect()
 }
 
+enum ProxyOnDisk {
+    Missing,
+    Single(PathBuf, String),
+    Collision(Vec<String>),
+}
+
+fn find_proxy_on_disk(game_dir: &Path) -> ProxyOnDisk {
+    let mut variants = crate::mixed_inventory::find_proxy_variants(game_dir, PROXY);
+    match variants.len() {
+        0 => ProxyOnDisk::Missing,
+        1 => {
+            let path = variants.pop().expect("single");
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| PROXY.into());
+            ProxyOnDisk::Single(path, name)
+        }
+        _ => {
+            let names = variants
+                .into_iter()
+                .map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+                .collect();
+            ProxyOnDisk::Collision(names)
+        }
+    }
+}
+
 /// Of `modified` (from [`modified_files`]), the files that are not in `game_dir` at all, as opposed to there with other
 /// bytes. Only "not found" counts: a file the system refuses to read (a lock, a permission) is there, so it stays a
-/// changed file.
+/// changed file. A case-variant proxy (such as `DINPUT8.DLL` on Linux) counts as replaced, not missing.
 pub fn missing_files(game_dir: &Path, modified: &[String]) -> Vec<String> {
     modified
         .iter()
-        .filter(|p| matches!(std::fs::metadata(game_dir.join(p)), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+        .filter(|p| {
+            if p.eq_ignore_ascii_case(PROXY) {
+                return matches!(find_proxy_on_disk(game_dir), ProxyOnDisk::Missing);
+            }
+            matches!(std::fs::metadata(game_dir.join(p)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        })
         .cloned()
         .collect()
 }
 
 pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let receipt = read_receipt(&install.path)?;
-    let proxy = crate::pe::classify_proxy(&install.path.join(PROXY)).ok();
+    let proxy_disk = find_proxy_on_disk(&install.path);
+    let proxy = match &proxy_disk {
+        ProxyOnDisk::Missing => crate::pe::classify_proxy(&install.path.join(PROXY)).ok(),
+        ProxyOnDisk::Single(path, _) => crate::pe::classify_proxy(path).ok(),
+        ProxyOnDisk::Collision(names) => {
+            let classes: Vec<_> = names
+                .iter()
+                .filter_map(|n| crate::pe::classify_proxy(&install.path.join(n)).ok())
+                .collect();
+            classes
+                .iter()
+                .find(|c| c.kind != ProxyKind::Kiln)
+                .or_else(|| classes.first())
+                .cloned()
+        }
+    };
     let modified = receipt.as_ref().map(|r| modified_files(&install.path, r)).unwrap_or_default();
     let missing_files = missing_files(&install.path, &modified);
-    let repair_blocked = modified.iter().find_map(|rel| {
-        let path = install.path.join(rel);
-        let check = || -> Result<()> {
-            refuse_symlinks(&install.path, rel)?;
-            if !missing_files.contains(rel) {
-                if !path.is_file() { return Err(Error::new(ErrorCode::Refused, format!("{rel} is not a regular file; move it away first"))); }
-                std::fs::File::open(&path).map_err(crate::blocked::io_at(&path, "reading", rel))?;
-                if rel == PROXY { proxy_chain_slot(&install.path, &crate::pe::classify_proxy(&path)?)?; }
-            }
-            Ok(())
-        };
-        check().err().map(|e| e.message)
+    let collision_block = match &proxy_disk {
+        ProxyOnDisk::Collision(names) => Some(format!(
+            "two files match one Windows proxy slot ({}); remove or move the extra copy before repairing",
+            names.join(" and ")
+        )),
+        _ => None,
+    };
+    let repair_blocked = collision_block.or_else(|| {
+        modified.iter().find_map(|rel| {
+            let (path, actual_rel): (PathBuf, String) = if rel == PROXY {
+                match &proxy_disk {
+                    ProxyOnDisk::Single(p, name) => (p.clone(), name.clone()),
+                    _ => (install.path.join(rel), rel.clone()),
+                }
+            } else {
+                (install.path.join(rel), rel.clone())
+            };
+            let check = || -> Result<()> {
+                refuse_symlinks(&install.path, &actual_rel)?;
+                if !missing_files.contains(rel) {
+                    if !path.is_file() { return Err(Error::new(ErrorCode::Refused, format!("{actual_rel} is not a regular file; move it away first"))); }
+                    std::fs::File::open(&path).map_err(crate::blocked::io_at(&path, "reading", &actual_rel))?;
+                    if rel == PROXY { proxy_chain_slot(&install.path, &crate::pe::classify_proxy(&path)?)?; }
+                }
+                Ok(())
+            };
+            check().err().map(|e| e.message)
+        })
     });
     let side = side_of(install);
     let bundles = receipt.as_ref().and_then(|_| crate::bundle::list(dirs).ok());
@@ -1033,7 +1094,11 @@ pub fn ual_over_proxy(game_dir: &Path) -> Option<String> {
 
 pub(crate) fn ual_refusal(game_dir: &Path) -> Option<Error> {
     read_receipt(game_dir).ok().flatten()?;
-    let c = crate::pe::classify_proxy(&game_dir.join(PROXY)).ok()?;
+    let proxy_path = match find_proxy_on_disk(game_dir) {
+        ProxyOnDisk::Single(p, _) => p,
+        _ => game_dir.join(PROXY),
+    };
+    let c = crate::pe::classify_proxy(&proxy_path).ok()?;
     if c.kind == ProxyKind::Emf {
         return Some(Error::new(ErrorCode::Refused,
             "EMF's loader replaced Kiln's dinput8.dll. Repair Kiln on the Runtime page: Kiln runs EMF mods itself and keeps EMF's loader in a backup, not in the chain.")
@@ -1554,8 +1619,24 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
             restored_shroudforge.push(rel.to_owned());
             progress.report(None, &format!("restored {rel} from the earlier switch-from-ShroudForge backup"));
         }
-        // 1. dinput8.dll: what is there now decides
-        let proxy_path = game_dir.join(PROXY);
+        // 1. dinput8.dll: what is there now decides (case-insensitively on POSIX so DINPUT8.DLL is never duplicated)
+        let pre_inventory = crate::mixed_inventory::inspect_game(game_dir, old.as_ref(), None);
+        let (proxy_path, proxy_name) = match find_proxy_on_disk(game_dir) {
+            ProxyOnDisk::Missing => (game_dir.join(PROXY), PROXY.to_string()),
+            ProxyOnDisk::Single(p, name) => {
+                refuse_symlinks(game_dir, &name)?;
+                (p, name)
+            }
+            ProxyOnDisk::Collision(names) => {
+                return Err(Error::new(
+                    ErrorCode::Refused,
+                    format!(
+                        "two files match one Windows proxy slot ({}); remove or move the extra copy before installing",
+                        names.join(" and ")
+                    ),
+                ));
+            }
+        };
         let class = crate::pe::classify_proxy(&proxy_path)?;
         let ours = class.sha256.as_deref().is_some_and(|h| old_files.get(PROXY).is_some_and(|f| f.sha256 == h));
         // (KR-NXM5) Ultimate ASI Loader at dinput8.dll while its chained copy is already under xinput9_1_0.dll: an
@@ -1579,7 +1660,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     (Some(_), None) => true,
                     _ => false,
                 };
-                let backup_d = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
+                let backup_d = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
                 std::fs::create_dir_all(&prev_dir).map_err(io_at(&prev_dir, "creating"))?;
                 let ver = |v: &Option<String>| v.as_ref().map(|v| format!(" {v}")).unwrap_or_default();
                 // (31.25 review) an installed Kiln's proxy came back; a first install (the launcher offered Install, not
@@ -1642,7 +1723,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     format!("{put} and moved the second copy of Ultimate ASI Loader to {backup_x}: the newer copy{} from \
                         dinput8.dll now runs as {slot_rel} in place of the older{}. {again}", ver(&ver_d), ver(&ver_x))
                 } else {
-                    let hold = prev_dir.join(PROXY);
+                    let hold = prev_dir.join(&proxy_name);
                     std::fs::rename(&proxy_path, &hold).map_err(io_at(&proxy_path, "moving"))?;
                     steps.push(Step::Moved { from: proxy_path.clone(), to: hold });
                     replaced.push(ReplacedFile {
@@ -1684,7 +1765,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                 warnings.push(note); // said in the log with the other warnings once the install worked
             }
             ProxyKind::Emf => {
-                let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
+                let backup = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
                 replaced.push(ReplacedFile {
                     path: PROXY.into(), sha256: class.sha256.clone().unwrap_or_default(), size: class.size,
                     class: Some(ReplacedClass::Emf), action: ReplacedAction::BackedUp,
@@ -1693,7 +1774,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                 warnings.push("EMF's own loader is not needed: Kiln runs EMF mods itself. Its files are kept in the install backup.".into());
             }
             ProxyKind::Kiln => {
-                let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
+                let backup = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
                 replaced.push(ReplacedFile {
                     path: PROXY.into(),
                     sha256: class.sha256.clone().unwrap_or_default(),
@@ -1718,8 +1799,8 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                 // shroudforge/ stay (Kiln's ShroudForge plugin drives the installed runtime; its repair check only
                 // looks for the files)
                 let (sha, size) = file_sha(&proxy_path).ok_or_else(|| Error::not_found(format!("{} vanished", proxy_path.display())))?;
-                let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
-                let hold = prev_dir.join(PROXY);
+                let backup = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
+                let hold = prev_dir.join(&proxy_name);
                 std::fs::create_dir_all(&prev_dir).map_err(io_at(&prev_dir, "creating"))?;
                 std::fs::rename(&proxy_path, &hold).map_err(io_at(&proxy_path, "moving"))?;
                 steps.push(Step::Moved { from: proxy_path.clone(), to: hold });
@@ -1738,7 +1819,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                 let (chain_rel, _) = chain.expect("checked");
                 let sha = class.sha256.clone().unwrap_or_default();
                 let chain_path = game_dir.join(crate::paths::game::CHAIN);
-                let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
+                let backup = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
                 let dst = game_dir.join(&chain_rel);
                 if let Some(p) = dst.parent() {
                     std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?;
@@ -1774,7 +1855,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
             }
             _ => {
                 // a Wine builtin copied into the folder: kept in the backup, never chained
-                let backup = copy_into_backup(game_dir, &backup_rel, PROXY, Some(&mirror))?;
+                let backup = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
                 replaced.push(ReplacedFile {
                     path: PROXY.into(),
                     sha256: class.sha256.clone().unwrap_or_default(),
@@ -1785,6 +1866,36 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     backup: Some(backup),
                     engine: None,
                 });
+            }
+        }
+        // On case-sensitive filesystems, ensure a case-variant proxy (e.g. DINPUT8.DLL) is never left beside dinput8.dll.
+        if proxy_name != PROXY && std::fs::symlink_metadata(&proxy_path).is_ok() {
+            std::fs::create_dir_all(&prev_dir).map_err(io_at(&prev_dir, "creating"))?;
+            let hold = prev_dir.join(&proxy_name);
+            std::fs::rename(&proxy_path, &hold).map_err(io_at(&proxy_path, "moving"))?;
+            steps.push(Step::Moved { from: proxy_path.clone(), to: hold });
+        }
+        if pre_inventory.layout == crate::mixed_inventory::DistributionLayout::MixedReplacement
+            && !matches!(class.kind, ProxyKind::None | ProxyKind::Kiln)
+            && !ours
+        {
+            let paired: Vec<&str> = pre_inventory
+                .components
+                .iter()
+                .filter(|c| {
+                    c.role == crate::mixed_inventory::ComponentRole::NativeProxy
+                        && !c.path.contains('/')
+                        && !c.filename.eq_ignore_ascii_case(PROXY)
+                        && c.owner != crate::mixed_inventory::FileOwner::KilnGameFile
+                        && c.group.as_deref().is_some_and(|g| g.starts_with("mixed-native:"))
+                })
+                .map(|c| c.filename.as_str())
+                .collect();
+            if !paired.is_empty() {
+                warnings.push(format!(
+                    "Kiln restored its own dinput8.dll and moved the replaced {proxy_name}, while {} stayed in the game folder. Repairing Kiln restores Kiln's loader, but repair alone does not establish that an editor works through chaining.",
+                    paired.join(", ")
+                ));
             }
         }
         // every other loader under its own proxy name is left in place, said once

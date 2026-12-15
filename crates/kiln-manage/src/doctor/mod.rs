@@ -82,6 +82,8 @@ pub enum Check {
     IncompleteEmfMods,
     /// Conditional startup check when a prior start failed early with an identified third-party loader present.
     StartupLoader,
+    /// Unified component inventory findings (mixed replacement proxies, unverified chaining, missing companions, unresolved loader names).
+    MixedComponents,
 }
 
 /// Who carries a fix out.
@@ -171,7 +173,7 @@ pub struct Fix {
 #[serde(rename_all = "camelCase")]
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
-    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`,
+    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
     /// `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
@@ -267,6 +269,9 @@ pub struct Scan {
     /// Checks that could not look, and why (English).
     #[serde(default)]
     pub skipped: Vec<String>,
+    /// Unified component inventory for the game folder (`crate::mixed_inventory`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory: Option<crate::mixed_inventory::ComponentInventory>,
 }
 
 /// What [`scan`] reads besides the game folder.
@@ -332,12 +337,18 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
         Some(s) => Some(s.clone()),
         None => crate::install::status(input.dirs, install).ok(),
     };
+    let inv = crate::mixed_inventory::inspect_game(
+        game,
+        state.as_ref().and_then(|s| s.receipt.as_ref()),
+        None,
+    );
     if let Some(st) = &state {
-        findings.extend(check_kiln_files(st, profile_file.as_ref()));
+        findings.extend(check_kiln_files(st, profile_file.as_ref(), Some(&inv)));
         findings.extend(check_kiln_update(input, st, profile_file.as_ref()));
     } else {
         skipped.push("Kiln could not check the installed runtime.".into());
     }
+    findings.extend(check_mixed_components(&inv));
     let found = scan_found();
     if profile_file.is_some() {
         findings.extend(unlisted_mods_finding(found));
@@ -384,7 +395,8 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
             r.state = RecordState::Done;
         }
     }
-    Scan { game_id: install.id.clone(), at: crate::util::now_rfc3339(), game_running: running, steam_updating, findings, history, skipped }
+    let inventory = (!inv.components.is_empty() || !inv.issues.is_empty()).then_some(inv);
+    Scan { game_id: install.id.clone(), at: crate::util::now_rfc3339(), game_running: running, steam_updating, findings, history, skipped, inventory }
 }
 
 /// The finding `id` of a fresh check (None: not found now).
@@ -1007,7 +1019,11 @@ pub fn switch_off_lines(text: &str, entries: &[String]) -> String {
 
 // ---------------------------------------------------------------- registered repairs (the launcher's own)
 
-fn check_kiln_files(st: &InstallState, profile: Option<&crate::profile::ProfileFile>) -> Option<DoctorFinding> {
+fn check_kiln_files(
+    st: &InstallState,
+    profile: Option<&crate::profile::ProfileFile>,
+    inventory: Option<&crate::mixed_inventory::ComponentInventory>,
+) -> Option<DoctorFinding> {
     let receipt = st.receipt.as_ref()?;
     let version = receipt.runtime.version.clone();
     let proxy = st.proxy.as_ref().map(|p| p.kind);
@@ -1028,6 +1044,22 @@ fn check_kiln_files(st: &InstallState, profile: Option<&crate::profile::ProfileF
         });
     }
     let sf = proxy == Some(crate::pe::ProxyKind::ShroudForge);
+    let mixed_paired: Vec<&str> = inventory
+        .filter(|inv| inv.layout == crate::mixed_inventory::DistributionLayout::MixedReplacement)
+        .map(|inv| {
+            inv.components
+                .iter()
+                .filter(|c| {
+                    c.role == crate::mixed_inventory::ComponentRole::NativeProxy
+                        && !c.path.contains('/')
+                        && !c.filename.eq_ignore_ascii_case(crate::install::PROXY)
+                        && c.owner != crate::mixed_inventory::FileOwner::KilnGameFile
+                        && c.group.as_deref().is_some_and(|g| g.starts_with("mixed-native:"))
+                })
+                .map(|c| c.filename.as_str())
+                .collect()
+        })
+        .unwrap_or_default();
     let mut args = BTreeMap::new();
     args.insert("version".into(), version.clone());
     args.insert("missing".into(), missing.len().to_string());
@@ -1037,10 +1069,20 @@ fn check_kiln_files(st: &InstallState, profile: Option<&crate::profile::ProfileF
     let (title, text) = if foreign {
         let who = proxy.and_then(crate::engines::Engine::of_proxy).map(|e| e.name()).unwrap_or("another mod").to_string();
         args.insert("proxy".into(), who.clone());
+        let follow = if sf {
+            "Runtime's \"Switch from ShroudForge\" puts Kiln back and keeps ShroudForge running through Kiln.".to_string()
+        } else if !mixed_paired.is_empty() {
+            let paired = mixed_paired.join(", ");
+            args.insert("mixedPaired".into(), paired.clone());
+            format!(
+                "Repair puts Kiln's dinput8.dll back and moves the replaced DLL aside, while {paired} stays in the game folder. \
+                 Repair restores Kiln's loader, but repair alone does not establish that an editor works through chaining."
+            )
+        } else {
+            "Repair puts Kiln's file back and keeps the other DLL: Kiln loads it after itself.".to_string()
+        };
         ("Another mod's installer replaced Kiln's dinput8.dll.".to_string(),
-         format!("dinput8.dll in the game folder is not Kiln's now ({who}), so Kiln doesn't start. {}",
-            if sf { "Runtime's \"Switch from ShroudForge\" puts Kiln back and keeps ShroudForge running through Kiln." }
-            else { "Repair puts Kiln's file back and keeps the other DLL: Kiln loads it after itself." }))
+         format!("dinput8.dll in the game folder is not Kiln's now ({who}), so Kiln doesn't start. {follow}"))
     } else if !missing.is_empty() && !changed.is_empty() {
         ("Some Kiln files are missing and others have changed.".into(),
          format!("{} missing and {} changed. Repair reinstalls Kiln {version} and backs up the files it replaces.", missing.len(), changed.len()))
@@ -1080,6 +1122,112 @@ fn check_kiln_files(st: &InstallState, profile: Option<&crate::profile::ProfileF
             steps: Vec::new(),
             token: token_of(&["kiln-files".into(), version, files.join(",")]),
             blocked: st.repair_blocked.clone(),
+        }),
+    })
+}
+
+fn check_mixed_components(inv: &crate::mixed_inventory::ComponentInventory) -> Option<DoctorFinding> {
+    use crate::mixed_inventory::{DistributionLayout, InventoryIssueKind};
+    let issue = inv
+        .issues
+        .iter()
+        .find(|i| i.kind == InventoryIssueKind::LoaderSlotCollision && i.missing_effect.as_deref().is_some_and(|m| m.contains("two files share")))
+        .or_else(|| inv.issues.iter().find(|i| i.kind == InventoryIssueKind::LoaderSlotCollision))
+        .or_else(|| inv.issues.iter().find(|i| i.kind == InventoryIssueKind::UnverifiedChainedCoexistence))
+        .or_else(|| inv.issues.iter().find(|i| i.kind == InventoryIssueKind::IncompleteComponent))
+        .or_else(|| inv.issues.iter().find(|i| i.kind == InventoryIssueKind::UnresolvedProxyName))?;
+
+    let files = issue.files.join(", ");
+    let mut args = BTreeMap::new();
+    args.insert("files".into(), files.clone());
+    if let Some(owner) = &issue.installed_owner {
+        args.insert("owner".into(), owner.clone());
+    }
+
+    let (level, reason_key, title, steps) = match issue.kind {
+        InventoryIssueKind::LoaderSlotCollision
+            if issue.missing_effect.as_deref().is_some_and(|m| m.contains("two files share")) =>
+        {
+            (
+                Level::Problem,
+                "caseCollision",
+                "Two files share one Windows proxy filename.",
+                vec![
+                    format!("With the game closed, move or remove the extra copy among {files} so only one file occupies that slot."),
+                    "If Kiln's dinput8.dll was replaced, run Repair on the Runtime page afterward.".into(),
+                ],
+            )
+        }
+        InventoryIssueKind::LoaderSlotCollision if inv.layout == DistributionLayout::MixedReplacement => (
+            Level::Problem,
+            "mixedReplacement",
+            "A mixed loader package replaced dinput8.dll alongside a paired proxy DLL.",
+            vec![
+                "Repair Kiln on the Runtime page to restore Kiln's own dinput8.dll (Kiln leaves your blueprints and other installers' files intact).".into(),
+                "Repair alone does not establish that an editor works through chaining. Remove the conflicting editor files per its own uninstall steps, or use a separate Kiln/EMF download without a replacement dinput8.dll.".into(),
+            ],
+        ),
+        InventoryIssueKind::UnverifiedChainedCoexistence => (
+            Level::Warning,
+            "unverifiedChaining",
+            "Kiln's loader is healthy, but chained editor coexistence is unverified.",
+            vec![
+                "Kiln's own dinput8.dll is restored and healthy; only the displaced chained DLL and its paired proxy remain unverified.".into(),
+                "Remove the conflicting editor files per its own uninstall steps (keeping Kiln's files and your blueprints), or switch to a separate Kiln/EMF download without a replacement dinput8.dll.".into(),
+            ],
+        ),
+        InventoryIssueKind::IncompleteComponent => {
+            let missing: Vec<&str> = inv
+                .components
+                .iter()
+                .filter(|c| c.owner == crate::mixed_inventory::FileOwner::Missing)
+                .map(|c| c.path.as_str())
+                .collect();
+            let missing_joined = missing.join(", ");
+            if !missing_joined.is_empty() {
+                args.insert("missing".into(), missing_joined);
+            }
+            (
+                Level::Warning,
+                "incomplete",
+                "A native component in the game folder is missing a required companion DLL.",
+                vec![
+                    "Install the complete package that matches your setup, or remove the incomplete component's files (keeping Kiln's files and your blueprints).".into(),
+                ],
+            )
+        }
+        InventoryIssueKind::UnresolvedProxyName => (
+            Level::Warning,
+            "unresolvedBinary",
+            "An unrecognized file uses a loader or proxy filename.",
+            vec![
+                format!("Kiln left {files} untouched because its bytes do not match a recognized loader."),
+                "Check which installer placed it before removing or replacing it.".into(),
+            ],
+        ),
+        _ => return None,
+    };
+    args.insert("reason".into(), reason_key.into());
+
+    Some(DoctorFinding {
+        id: "mixed-components".into(),
+        check: Check::MixedComponents,
+        level,
+        title: title.into(),
+        text: issue.explanation.clone(),
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Advice,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: None,
+            steps,
+            token: token_of(&["mixed-components".into(), reason_key.into(), files]),
+            blocked: None,
         }),
     })
 }
@@ -2096,6 +2244,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::SteamSystem32 => "restart Steam",
                 Check::IncompleteEmfMods => "replace incomplete EMF mods",
                 Check::StartupLoader => "check startup loader",
+                Check::MixedComponents => "review mixed loader components",
             };
             format!("{label} ({})", f.id)
         })

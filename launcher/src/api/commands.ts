@@ -903,6 +903,54 @@ export type DetectKind = "kiln" | "native" | "plugin" | "emf" | "modpack" | "run
 export type EngineId = "kiln" | "emf" | "shroudforge" | "eml" | "eml-r" | "set" | "enshwick" | "greeneye" | "shroudtopia" | "flame"
   | "shroudlink" | "ember" | "dllmod" | "mod-loader-proxy" | "ultimate-asi-loader" | "aldrich" | "live-map" | "shared-xp" | "reshade"
   | "chain-loader" | "native-folders" | "optiscaler";
+export type ComponentRole =
+  | "kiln-loader" | "stock-loader" | "modified-loader" | "game-runtime"
+  | "native-proxy" | "native-companion" | "mod-package" | "user-data" | "unresolved-binary";
+export type FileOwner =
+  | "kiln-receipt" | "kiln-receipt-replaced" | "kiln-chained-backup" | "kiln-game-file"
+  | "external-loader" | "external-file" | "package-only" | "missing";
+export type InventoryIssueKind =
+  | "loader-slot-collision" | "multi-proxy-conflict" | "incomplete-component"
+  | "unresolved-proxy-name" | "unverified-chained-coexistence";
+export type DistributionLayout =
+  | "standard" | "chained-companion" | "single-proxy" | "mixed-replacement" | "incomplete";
+export interface InventoryComponent {
+  path: string;
+  filename: string;
+  role: ComponentRole;
+  owner: FileOwner;
+  engine?: EngineId;
+  evidence: string;
+  group?: string;
+  dependencies?: string[];
+  independent?: boolean;
+  incomplete?: boolean;
+  ownerLabel: string;
+}
+export interface ComponentGroup {
+  id: string;
+  label: string;
+  members: string[];
+  missing?: string[];
+  clean: boolean;
+  incomplete: boolean;
+}
+export interface InventoryIssue {
+  kind: InventoryIssueKind;
+  files: string[];
+  installedOwner?: string;
+  missingEffect?: string;
+  explanation: string;
+}
+export interface ComponentInventory {
+  layout: DistributionLayout;
+  blocksReady: boolean;
+  kilnLoaderHealthy?: boolean;
+  compatibilityUnverified?: boolean;
+  components: InventoryComponent[];
+  groups?: ComponentGroup[];
+  issues?: InventoryIssue[];
+}
 export interface Detected {
   kind: DetectKind;
   path: string;
@@ -913,6 +961,8 @@ export interface Detected {
   items: Detected[];
   /** The engine it was made for (other engines' kinds and loaders). */
   engine?: EngineId;
+  /** Unified component inventory shared with Kiln Doctor (kiln_manage::mixed_inventory). */
+  inventory?: ComponentInventory;
 }
 export interface ImportReport {
   imported: LibraryRef[];
@@ -2839,7 +2889,7 @@ export interface FoundReport {
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -2874,7 +2924,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -2910,6 +2960,8 @@ export interface DoctorScan {
   /** Newest first. */
   history: DoctorRecord[];
   skipped: string[];
+  /** Unified component inventory for the game folder (kiln_manage::mixed_inventory). */
+  inventory?: ComponentInventory;
 }
 export const doctorScan = (gameId: GameId) => call<DoctorScan>("doctor_scan", { gameId });
 export const doctorRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorRecord>("doctor_repair", { gameId, findingId, token });

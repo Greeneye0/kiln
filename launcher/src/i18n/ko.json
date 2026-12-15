@@ -8436,7 +8436,8 @@
       "kiln-files": {
         "foreign": {
           "title": "다른 모드의 설치 프로그램이 Kiln의 dinput8.dll을 교체했습니다",
-          "text": "게임 폴더의 dinput8.dll은 이제 Kiln의 것이 아니므로({proxy}) Kiln이 시작되지 않습니다. 런타임을 열어 Kiln {version} 버전의 복구 옵션을 확인하세요."
+          "text": "게임 폴더의 dinput8.dll은 이제 Kiln의 것이 아니므로({proxy}) Kiln이 시작되지 않습니다. 런타임을 열어 Kiln {version} 버전의 복구 옵션을 확인하세요.",
+          "mixedNote": "짝을 이루는 프록시 DLL({mixedPaired})이 게임 폴더에 남아 있습니다. 복구로 Kiln 로더는 되돌릴 수 있지만, 복구만으로 에디터가 체이닝으로 동작하는지 보장되지는 않습니다."
         },
         "missing": {
           "title": "Kiln 파일 일부가 없습니다",
@@ -8479,6 +8480,20 @@
       "community-libraries": {
         "title": "커뮤니티 라이브러리에 설정 또는 확인이 필요합니다",
         "text": "커뮤니티 라이브러리 패키지는 일치하는 호스트 및 API 파일이 있는 검증된 Kiln 번들, kiln/kiln.json의 mods.community_libraries 활성화, 호환 가능한 공급자가 필요합니다."
+      },
+      "mixed-components": {
+        "title": "게임 폴더에 혼합되거나 불완전한 로더 구성 요소가 있습니다",
+        "text": "계속하기 전에 게임 폴더의 {files}을(를) 확인하세요. Kiln은 사용자 파일과 설계도를 건드리지 않습니다.",
+        "mixedReplacementTitle": "혼합 로더 패키지가 짝을 이루는 프록시 DLL과 함께 dinput8.dll을 덮어썼습니다",
+        "mixedReplacement": "{files}(소유자: {owner})가 짝을 이루는 프록시 DLL과 함께 Kiln 로더 슬롯을 차지하고 있습니다. Kiln 복구는 설계도와 다른 설치 프로그램의 파일을 유지한 채 Kiln의 dinput8.dll을 되돌리지만, 복구만으로 에디터가 체이닝으로 동작하는지는 확인되지 않습니다.",
+        "unverifiedChainingTitle": "Kiln 로더는 정상이지만 체이닝된 에디터 공존은 검증되지 않았습니다",
+        "unverifiedChaining": "Kiln 자체 dinput8.dll은 복구되어 정상이지만 {files}이(가) 게임 폴더에 남아 있습니다. Kiln 복구만으로 에디터가 체이닝으로 동작하는지는 확인되지 않습니다. 해당 에디터의 제거 절차에 따라 충돌 파일을 제거하거나(Kiln 파일과 설계도는 유지) dinput8.dll을 교체하지 않는 별도의 Kiln/EMF 다운로드로 전환하세요.",
+        "caseCollisionTitle": "두 파일이 동일한 Windows 프록시 파일 이름을 공유합니다",
+        "caseCollision": "두 파일이 하나의 Windows 프록시 슬롯({files})과 일치합니다. Windows와 Proton이 단일 파일만 해석하도록 여분의 복사본을 이동하거나 제거하세요.",
+        "incompleteTitle": "게임 폴더의 네이티브 구성 요소에 필수 동반 DLL이 없습니다",
+        "incomplete": "{files}에 필수 동반 DLL({missing})이 없어 구성 요소가 불완전합니다. 완전한 다운로드를 설치하거나 Kiln 파일과 설계도를 유지한 채 불완전한 파일을 제거하세요.",
+        "unresolvedBinaryTitle": "인식되지 않은 파일이 로더 또는 프록시 파일 이름을 사용합니다",
+        "unresolvedBinary": "{files}(소유자: {owner})가 알려진 로더 또는 프록시 파일 이름을 사용하지만 인식된 로더와 일치하지 않습니다. Kiln은 이를 기본 로더로 취급하지 않고 그대로 둡니다."
       }
     },
     "steps": {

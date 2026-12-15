@@ -187,6 +187,7 @@ pub(crate) fn detect(dir: &Path) -> Option<Detected> {
         items: vec![],
         engine: kinds.first().and_then(|k| k.engine()),
         asi_omit: vec![],
+        inventory: None,
     })
 }
 

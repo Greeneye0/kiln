@@ -77,7 +77,7 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
         // not the check before Play
         ("loaders", Box::new(move || if windows { outside_loaders(game, t0, budget) } else { Ok(Vec::new()) })),
         ("chain.ini", Box::new(|| Ok(local_chain_missing(game, t0, budget).into_iter().collect()))),
-        ("Kiln's files", Box::new(|| Ok(kiln_files_present(game, t0, budget).into_iter().collect()))),
+        ("Kiln's files", Box::new(|| Ok(kiln_files_present(game, t0, budget)))),
     ];
     for (name, step) in steps {
         if t0.elapsed() >= budget {
@@ -178,10 +178,13 @@ fn local_chain_missing(game: &Path, start: Instant, budget: Duration) -> Option<
 }
 
 /// Kiln's files by presence only: each file of the install receipt is there (config files aside) and `dinput8.dll` is
-/// Kiln's. The same finding as the page's [`super::check_kiln_files`], built without hashing any file.
-fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<DoctorFinding> {
-    let receipt: crate::install::InstallReceipt = small_json(game, crate::paths::game::RECEIPT)?;
-    if receipt.format != 1 || receipt.files.len() > 4096 { return None; }
+/// Kiln's. The same finding as the page's [`super::check_kiln_files`], built without hashing any file. When the proxy
+/// slot is replaced, case-colliding, or chained-displaced, also runs a bounded mixed-component inventory check.
+fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<DoctorFinding> {
+    let Some(receipt) = small_json::<crate::install::InstallReceipt>(game, crate::paths::game::RECEIPT) else {
+        return Vec::new();
+    };
+    if receipt.format != 1 || receipt.files.len() > 4096 { return Vec::new(); }
     let missing: Vec<String> = receipt
         .files
         .iter()
@@ -193,8 +196,40 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<D
             && matches!(game_file(game, &f.path), Ok(None)))
         .map(|f| f.path.clone())
         .collect();
-    if start.elapsed() >= budget { return None; }
-    let proxy = game_file(game, crate::install::PROXY).ok().flatten().and_then(|p| proxy_class(&p));
+    if start.elapsed() >= budget { return Vec::new(); }
+    let proxy_variants = crate::mixed_inventory::find_proxy_variants(game, crate::install::PROXY);
+    let proxy_collision = proxy_variants.len() > 1;
+    let safe_proxy = |p: &Path| {
+        crate::engine_mods::refuse_symlink_path(game, p).ok()?;
+        proxy_class(p)
+    };
+    let proxy = if proxy_variants.len() == 1 {
+        safe_proxy(&proxy_variants[0])
+    } else if proxy_collision {
+        proxy_variants
+            .iter()
+            .filter_map(|p| safe_proxy(p))
+            .find(|c| c.kind != crate::pe::ProxyKind::Kiln)
+            .or_else(|| proxy_variants.first().and_then(|p| safe_proxy(p)))
+    } else {
+        None
+    };
+    let foreign = proxy.as_ref().is_some_and(|p| !matches!(p.kind, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
+    let inv = if (foreign || proxy_collision) && start.elapsed() < budget {
+        Some(crate::mixed_inventory::inspect_game(game, Some(&receipt), Some((start, budget))))
+    } else {
+        None
+    };
+    let repair_blocked = proxy_collision.then(|| {
+        let names: Vec<String> = proxy_variants
+            .iter()
+            .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string))
+            .collect();
+        format!(
+            "two files match one Windows proxy slot ({}); remove or move the extra copy before repairing",
+            names.join(" and ")
+        )
+    });
     let st = InstallState {
         installed: true,
         greeneye: crate::install::greeneye_problem(game, &receipt, false),
@@ -203,7 +238,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<D
         proxy,
         modified: missing.clone(),
         missing_files: missing,
-        repair_blocked: None,
+        repair_blocked,
         upgrade_available: None,
         missing_parts: Vec::new(),
         switch_back: None,
@@ -211,7 +246,16 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<D
     };
     let profile = st.greeneye.and_then(|_| small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE))
         .filter(|p| p.format == 1);
-    check_kiln_files(&st, profile.as_ref())
+    let mut out = Vec::new();
+    if let Some(f) = check_kiln_files(&st, profile.as_ref(), inv.as_ref()) {
+        out.push(f);
+    }
+    if let Some(i) = inv.as_ref().filter(|i| i.blocks_ready)
+        && let Some(f) = check_mixed_components(i)
+    {
+        out.push(f);
+    }
+    out
 }
 
 /// The launcher's log line: `quick check before Play: no problems (12 ms)` or the finding ids, what was skipped and

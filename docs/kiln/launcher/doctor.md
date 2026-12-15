@@ -18,7 +18,8 @@ protection only when the player chooses that item on its own.
 | `outside-loader-<engine>` | A recognized loader on disk or in Kiln's chain list, with enabled mods of that kind in the active profile | Set aside the listed files or switch off the listed lines |
 | `chain-missing` | Kiln's chain list refers to missing DLLs | Comment out the affected lines |
 | `greeneye-support` | Enabled Greeneye mods in the active profile need support that is off or cannot be verified | Review the named mods. Retry in Mods or check the matching installation in Runtime. A general repair preserves a deliberate opt-out. |
-| `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` | Open Runtime for Repair or Switch from ShroudForge |
+| `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` (when paired with another native proxy such as `xinput1_4.dll`, explains that repair restores Kiln's loader without establishing editor chaining compatibility) | Open Runtime for Repair or Switch from ShroudForge |
+| `mixed-components` | Unified component inventory (`kiln_manage::mixed_inventory`): detects mixed replacement `dinput8.dll` + paired proxy layouts, post-repair unverified chained coexistence, dual-case proxy slot collisions, missing companion DLLs, and unrelated binaries occupying proxy/loader filenames | Review the listed files and owners; repair Kiln for loader health, remove conflicting editor files (keeping Kiln's files and player blueprints), or switch to a separate Kiln/EMF download without a replacement `dinput8.dll` |
 | `incomplete-emf-mods` | A full scan finds EMF mod folders missing required files. The quick check skips this folder scan. | Add the complete download in Library. Doctor leaves the original files in place. |
 | `startup-loader-ual` | A full client scan sees an early pre-device startup stop while a PE-identified Ultimate ASI Loader DLL is present (skipped in quick checks, healthy starts, and post-device failures such as later Vulkan device loss) | Temporarily move the listed DLL aside to test one start (noting this also stops its `.asi` plugins, so it does not isolate loader vs plugin). Doctor never removes it automatically. |
 | `unlisted-mods` | Mods in the game folder that the profile does not load | Open Play to review and add them |
@@ -87,6 +88,17 @@ handoff only means the request was sent. While a request is waiting, the page ch
 An idle scan with a positive file match displays **Done**. Read-only scans leave the stored request and the
 support report at `waiting`, so a later scan without evidence can display **Waiting for Steam** again.
 
+### Mixed loader packages and chained companions
+
+Launcher preview (`library::detect` / `library::detect_for_game`) and Kiln Doctor (`doctor::scan` / `doctor::quick`) share one component inventory (`kiln_manage::mixed_inventory`). Files are classified by binary/manifest evidence and installed ownership rather than archive or mod names:
+
+- **Mixed replacement layouts** (e.g. a replacement `dinput8.dll` shipped or installed alongside a coupled input proxy such as `xinput1_4.dll`, with optional stock EML `dbghelp.dll` and `mods/`): before any writes, preview explains the `dinput8.dll` collision and why skipping `dinput8.dll` leaves the paired component incomplete, and blocks partial editor imports while leaving known independent Kiln/EMF mods visible and preserving non-mod user folders such as `blueprints/`.
+- **Clean chained companions** (`dinput8-chain.ini` referencing a companion DLL without replacing `dinput8.dll`): dependencies are grouped as a single native component without triggering a `dinput8.dll` replacement conflict.
+- **After Kiln repair**: once Kiln restores its own `dinput8.dll` (and moves or chains the displaced file, handling case variants such as `DINPUT8.DLL` without duplicating files), `kiln-files` clears while `mixed-components` reports a non-blocking `Warning` distinguishing Kiln's restored loader health from unverified editor chaining compatibility. Repair alone does not establish that an editor works through chaining.
+- **Unresolved proxy names and missing companions**: an unrelated binary or non-DLL under a proxy/loader name (such as `dbghelp.dll` without recognized loader markers) is reported as unresolved and left untouched rather than mistaken for a stock loader. Missing companions in `dinput8-chain.ini` or custom PE imports are flagged as incomplete.
+- **Quick check before Play**: keeps its 100 ms budget and 4 steps; the bounded mixed-component check runs inside the Kiln-files step only when `dinput8.dll` is replaced or case-colliding, surfacing blocking collisions without reading archives or hashing files.
+- **Preservation**: rollback, repair, and uninstall honor receipts and current file identity, leaving player creations (`blueprints/`) and other installers' files (`dxgi.dll`, `xinput1_4.dll`, `dbghelp.dll`) untouched.
+
 ### Loader and chain repairs
 
 `set-aside-loader` checks the bytes of recognized proxy DLLs and relative `[chain]` targets. It excludes
@@ -143,7 +155,7 @@ game-data problems. This also covers Deck Home and a modpack's Launch.
 - On Windows, inspect local proxy DLLs and relative chain entries against enabled profile kinds. The check skips
   DLLs over 8 MiB and profiles or receipts over 2 MiB. It does not enumerate mod folders, hash DLLs or read
   archives. Under Wine and Proton only the full page considers previous loader activity.
-- Check for missing relative chain entries, missing installed files and a replaced `dinput8.dll`.
+- Check for missing relative chain entries, missing installed files and a replaced or case-colliding `dinput8.dll` (running the bounded mixed-component check only when `dinput8.dll` is replaced or case-colliding).
 
 The quick result has no repair token. **Fix** cancels this start and opens `/doctor?fix=<finding>&game=<id>`.
 Only a successful fresh scan of the same game can open a repair confirmation. On Deck this switches to the

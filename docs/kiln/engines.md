@@ -85,6 +85,19 @@ Kiln owns only `dinput8.dll`.
   changed it, another tool wrote over it) fails the install with its name, `dinput8.dll` first, and the folder goes
   back as it was. The launcher's `server_deploy` then checks the folder as `runtime_install` does.
 
+- (0.2.0-dev.33) **Mixed replacement packages vs clean chained companions** (`kiln_manage::mixed_inventory`):
+  packages and game folders are classified by binary/manifest role and receipt ownership rather than archive or mod
+  names. A single proxy with optional non-proxy helpers keeps the existing single-proxy flow, and a clean
+  `dinput8-chain.ini` companion package without a replacement `dinput8.dll` groups its companion DLL and helpers into
+  one native mod. A mixed replacement package carrying a replacement `dinput8.dll` alongside a coupled input proxy
+  (such as `xinput1_4.dll`) is flagged before any writes: preview explains the `dinput8.dll` slot conflict and why
+  omitting `dinput8.dll` leaves the paired component incomplete, blocks partial editor imports, keeps known independent
+  Kiln/EMF mods visible, and preserves non-mod user folders such as `blueprints/`. Case variants of `dinput8.dll`
+  (e.g. `DINPUT8.DLL` on Linux/Proton) are recognized without creating duplicate proxy files, and dual-case collisions
+  are refused until the duplicate is removed. Repairing Kiln restores Kiln's own `dinput8.dll` while keeping player
+  blueprints and other installers' files intact; Kiln adds no new DLL loading path and does not claim live in-game
+  coexistence or chaining compatibility for displaced mixed editors.
+
 ## Proxy
 
 The proxy reads `dinput8-chain.ini` `[Chain]` and `[EMF]` (the DLLs EMF 0.5's installer renamed) in file order. A

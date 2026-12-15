@@ -204,6 +204,59 @@ pub fn parse(b: &[u8]) -> Result<PeInfo> {
     Ok(PeInfo { machine, characteristics, magic, exports })
 }
 
+/// Byte span of the PE export directory's internal module `Name` string (`.edata` `Name` RVA), if present.
+/// Used to avoid mistaking a DLL's own internal export name for an external dependency reference.
+pub(crate) fn export_module_name_span(b: &[u8]) -> Option<std::ops::Range<usize>> {
+    if b.get(0..2) != Some(b"MZ") {
+        return None;
+    }
+    let nt = u32_at(b, 0x3c)? as usize;
+    if b.get(nt..nt.checked_add(4)?) != Some(b"PE\0\0") {
+        return None;
+    }
+    let coff = nt + 4;
+    let nsect = u16_at(b, coff + 2)? as usize;
+    let opt_size = u16_at(b, coff + 16)? as usize;
+    let opt = coff + 20;
+    let magic = u16_at(b, opt)?;
+    let (ndirs_rel, dirs_rel) = match magic {
+        PE32_PLUS => (108, 112),
+        0x10b => (92, 96),
+        _ => return None,
+    };
+    let optional = b.get(opt..opt.checked_add(opt_size)?)?;
+    let ndirs = (u32_at(optional, ndirs_rel)? as usize).min(opt_size.saturating_sub(dirs_rel) / 8);
+    if ndirs == 0 {
+        return None;
+    }
+    let exp_rva = u32_at(optional, dirs_rel)?;
+    if exp_rva == 0 {
+        return None;
+    }
+    let sections = opt + opt_size;
+    let mut list = Vec::new();
+    for i in 0..nsect.min(96) {
+        let s = sections + i * 40;
+        let (Some(va), Some(raw_size), Some(raw)) = (u32_at(b, s + 12), u32_at(b, s + 16), u32_at(b, s + 20)) else { break };
+        let len = raw_size as usize;
+        if (raw as usize).checked_add(len).is_some_and(|e| e <= b.len()) {
+            list.push((va, raw as usize, len));
+        }
+    }
+    let rva_to_off = |rva: u32| -> Option<usize> {
+        list.iter().find_map(|&(va, raw, size)| {
+            let d = rva.checked_sub(va)? as usize;
+            (d < size).then_some(raw + d)
+        })
+    };
+    let exp_off = rva_to_off(exp_rva)?;
+    let name_rva = u32_at(b, exp_off.checked_add(12)?)?;
+    let name_off = rva_to_off(name_rva)?;
+    let tail = b.get(name_off..)?;
+    let len = tail.iter().take(512).position(|&c| c == 0)?;
+    Some(name_off..name_off + len)
+}
+
 /// What a PE image imports, and whether it is a .NET assembly (the pack analysis' code scan, modpack::check).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeFacts {
@@ -706,6 +759,63 @@ pub fn build_test_import_dll(imports: &[(&str, &[&str])], managed: bool) -> Vec<
     b
 }
 
+/// A PE32+ x64 DLL with both exports and imports plus trailing marker bytes, for synthetic mixed-component tests;
+/// never meant to be loaded.
+#[doc(hidden)]
+pub fn build_test_dll_with_imports(exports: &[&str], imports: &[(&str, &[&str])], extra: &[u8]) -> Vec<u8> {
+    if imports.is_empty() {
+        return build_test_dll(exports, extra);
+    }
+    let mut b = build_test_dll(exports, b"");
+    let edata_raw = (b.len() - 0x200) as u32;
+    let idata_va = 0x1000u32 + edata_raw.div_ceil(0x1000) * 0x1000;
+    let idata_file_off = b.len() as u32;
+    let mut data = vec![0u8; 20 * (imports.len() + 1)];
+    let mut fixups = Vec::new();
+    for (k, (dll, fns)) in imports.iter().enumerate() {
+        let ilt = idata_va + data.len() as u32;
+        let mut ilt_bytes = vec![0u8; 8 * (fns.len() + 1)];
+        let ilt_at = data.len();
+        data.extend_from_slice(&ilt_bytes);
+        for (i, f) in fns.iter().enumerate() {
+            let hint = idata_va + data.len() as u32;
+            data.extend_from_slice(&[0, 0]);
+            data.extend_from_slice(f.as_bytes());
+            data.push(0);
+            ilt_bytes[i * 8..i * 8 + 8].copy_from_slice(&(hint as u64).to_le_bytes());
+        }
+        data[ilt_at..ilt_at + ilt_bytes.len()].copy_from_slice(&ilt_bytes);
+        let name = idata_va + data.len() as u32;
+        data.extend_from_slice(dll.as_bytes());
+        data.push(0);
+        fixups.push((k, ilt, name));
+    }
+    for (k, ilt, name) in fixups {
+        data[k * 20..k * 20 + 4].copy_from_slice(&ilt.to_le_bytes());
+        data[k * 20 + 12..k * 20 + 16].copy_from_slice(&name.to_le_bytes());
+        data[k * 20 + 16..k * 20 + 20].copy_from_slice(&ilt.to_le_bytes());
+    }
+    let size = data.len() as u32;
+    let raw = size.div_ceil(0x200) * 0x200;
+    data.resize(raw as usize, 0);
+    let coff = 0x84;
+    b[coff + 2..coff + 4].copy_from_slice(&2u16.to_le_bytes()); // two sections: .edata + .idata
+    let opt = coff + 20;
+    let dirs = opt + 112;
+    b[dirs + 8..dirs + 12].copy_from_slice(&idata_va.to_le_bytes());
+    b[dirs + 12..dirs + 16].copy_from_slice(&size.to_le_bytes());
+    let sec2 = opt + 240 + 40;
+    b[sec2..sec2 + 8].copy_from_slice(b".idata\0\0");
+    b[sec2 + 8..sec2 + 12].copy_from_slice(&size.to_le_bytes());
+    b[sec2 + 12..sec2 + 16].copy_from_slice(&idata_va.to_le_bytes());
+    b[sec2 + 16..sec2 + 20].copy_from_slice(&raw.to_le_bytes());
+    b[sec2 + 20..sec2 + 24].copy_from_slice(&idata_file_off.to_le_bytes());
+    b[sec2 + 36..sec2 + 40].copy_from_slice(&0x4000_0040u32.to_le_bytes());
+    b.extend_from_slice(&data);
+    b.extend_from_slice(extra);
+    b
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -727,6 +837,15 @@ mod tests {
         assert!(!f.managed);
         assert_eq!(f.imports, vec![("ws2_32.dll".to_string(), vec!["connect".to_string(), "WSAStartup".to_string()]),
                                    ("kernel32.dll".to_string(), vec!["CreateProcessW".to_string()])]);
+        let both = build_test_dll_with_imports(&["DirectInput8Create"], &[("xinput1_4.dll", &["EditorToggleMenu"])], b"marker");
+        assert!(is_pe64_dll(&both));
+        assert_eq!(parse(&both).unwrap().exports, vec!["DirectInput8Create"]);
+        assert_eq!(code_facts(&both).unwrap().imports, vec![("xinput1_4.dll".to_string(), vec!["EditorToggleMenu".to_string()])]);
+        assert!(contains_text(&both, "marker"));
+        let plain_ver = build_test_dll(&["GetFileVersionInfoW"], b"plain");
+        let span = export_module_name_span(&plain_ver).expect("export module name span");
+        assert_eq!(&plain_ver[span.clone()], b"dinput8.dll");
+        assert!(!contains_text(&plain_ver[..span.start], "dinput8.dll") && !contains_text(&plain_ver[span.end..], "dinput8.dll"));
         let m = code_facts(&build_test_import_dll(&[("mscoree.dll", &["_CorDllMain"])], true)).unwrap();
         assert!(m.managed);
         assert_eq!(code_facts(&build_test_dll(&["x"], b"")).unwrap(), CodeFacts::default());
