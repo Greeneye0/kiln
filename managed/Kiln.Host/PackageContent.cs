@@ -20,6 +20,7 @@ internal sealed partial class ModManager
         internal readonly Dictionary<string, ModCandidate> Sources = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FileStream> Leases = new(StringComparer.Ordinal);
         internal Dictionary<string, SourcePin>? Preflight;
+        internal Dictionary<string, SourcePin>? Hosted;
         internal Dictionary<string, LibraryDataPack>? LibraryPacks;
     }
     private PreparedPackages _packages = new();
@@ -39,7 +40,18 @@ internal sealed partial class ModManager
                 if (pack.Id == c.Id || SourceComparer.Equals(pack.Directory, path))
                     return new ModCandidate { Directory = path, Error =
                         $"libraries: {pack.Id} changed from a JSON-only data pack to code. Verify the package and restart." };
-        if (_packages.Preflight is not { } pins) return c;
+        return CheckSource(c, _packages.Preflight);
+    }
+
+    // A hosted world is the deferred activation of a server set selected in the menu.
+    // Only successful explicit activation can advance its pins between worlds. Keep
+    // normal runtime update previews independent, so they can stage a candidate.
+    private ModCandidate ReadHostedCandidate(string path) => CheckSource(ReadCandidate(path), _packages.Hosted);
+
+    private ModCandidate CheckSource(ModCandidate c, Dictionary<string, SourcePin>? pins)
+    {
+        if (pins is null) return c;
+        var path = c.Directory;
         var pin = pins.GetValueOrDefault(path);
         if (pin is null && c.LibraryDigest is null && !pins.Values.Any(p => p.Id == c.Id)) return c;
         if (pin is not null && pin.Id == c.Id && pin.Digest == c.LibraryDigest &&
@@ -116,6 +128,7 @@ internal sealed partial class ModManager
                 if (c.LibraryDigest is { } digest) pins[c.Directory] = new(c.Id, digest, _options.Side,
                     _options.HostedServerMods, reasons.GetValueOrDefault(c));
             _packages.Preflight = pins;
+            if (_options.Side == ManifestSide.Client && _options.HostedServerMods) _packages.Hosted = pins;
             if (pins.Count != 0) _packages.LibraryPacks = LibraryDataPack.Capture(resolved.Order);
         }
         if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))

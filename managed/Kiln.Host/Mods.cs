@@ -632,6 +632,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
                 loaded.Remove(id);
             }
+            if (Hosting && _packages.Hosted is { } pins)
+                foreach (var c in result.Order)
+                    if (c.LibraryDigest is { } digest && Find(c.Id) is { Library.Ready: true } active &&
+                        SourceComparer.Equals(active.Directory, c.Directory))
+                        pins[c.Directory] = new(c.Id, digest, _options.Side, _options.HostedServerMods, null);
             foreach (var id in loaded)
             {
                 if (Find(id) is not { Library: not null } mod) continue;
@@ -1549,10 +1554,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             .Select(r => r.Directory).Distinct().ToList();
         if (dirs.Count == 0) return [];
         var sw = Stopwatch.StartNew();
-        var loaded = LoadSet(dirs.Select(ReadCandidate).ToList());
+        var loaded = LoadSet(dirs.Select(ReadHostedCandidate).ToList());
         // Client and both mods that require a server mod failed in the menu ("dependency ... did not load"): now.
         var dependents = FailedDependents(loaded).Select(r => r.Directory).Where(d => !dirs.Contains(d)).Distinct().ToList();
-        if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ReadCandidate).ToList()));
+        if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ReadHostedCandidate).ToList()));
         _host.Log(LogLevel.Info, $"hosting: {loaded.Count} of {dirs.Count} server-side mod folder(s) loaded for the hosted world " +
                                  $"in {sw.Elapsed.TotalMilliseconds:F1} ms{(loaded.Count > 0 ? ": " + string.Join(", ", loaded) : "")}" +
                                  (dependents.Count > 0 ? $" (with {dependents.Count} mod(s) that need them)" : ""));

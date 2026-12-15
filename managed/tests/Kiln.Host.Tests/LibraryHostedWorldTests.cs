@@ -8,6 +8,86 @@ namespace Kiln.Host.Tests;
 public sealed partial class LibraryIntegrationTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DeferredHostingCannotSubstituteAnotherServerImage(bool packed, bool secondWorld)
+    {
+        var market = Sample("Market", packed);
+        Sample("Shop", packed);
+        Sample("Travel", packed);
+        var host = new FakeHost();
+        using var manager = NewManager(host, new() { Side = ManifestSide.Client,
+            HostedServerMods = true, Libraries = LibraryTarget.Fixture });
+        manager.PreparePackageFiles();
+        manager.LoadAll();
+        Assert.Empty(manager.Mods);
+        if (secondWorld)
+        {
+            Assert.Equal(3, manager.StartHosting().Count);
+            Assert.Equal(3, manager.StopHosting("switch").Count);
+        }
+        var grants = host.OwnerIds.Values.Count(id => id == "market");
+        if (packed) Change(market, m => m["version"] = "2.3.9");
+        else
+        {
+            // Replacing the provider with a legacy entry must not bypass the pin.
+            Directory.Delete(market, true);
+            Install("Hello", "market");
+            WriteManifest("market", """
+                {"id":"market","version":"2.3.9","apiVersion":"0.1","side":"server","entryAssembly":"Hello.dll"}
+                """);
+        }
+        Assert.Equal(["travel"], manager.StartHosting());
+        Assert.True(host.Has("market changed since preflight"), host.Dump());
+        Assert.Equal(grants, host.OwnerIds.Values.Count(id => id == "market"));
+        Assert.DoesNotContain(manager.Mods, m => m.Id is "market" or "shop");
+        Assert.Single(manager.StopHosting("end"));
+        manager.UnloadAll("done");
+    }
+
+    [Fact]
+    public void UnrelatedLegacyFolderStillLoadsAtItsNormalHostingBoundary()
+    {
+        InstallHello();
+        Sample("Market", true);
+        using var manager = NewManager(new FakeHost(), new() { Side = ManifestSide.Client,
+            HostedServerMods = true, Libraries = LibraryTarget.Fixture });
+        manager.PreparePackageFiles();
+        manager.LoadAll();
+        WriteManifest("hello", """
+            {"id":"hello","version":"0.1.4","apiVersion":"0.1","side":"server","entryAssembly":"Hello.dll"}
+            """);
+        Assert.Equal(["hello", "market"], manager.StartHosting().Order().ToArray());
+        Assert.Equal("0.1.4", manager.Find("hello")!.Manifest.Version);
+        manager.UnloadAll("done");
+    }
+
+    [Fact]
+    public void AnAcceptedServerUpdateIsTheSourceOfTheNextHostedWorld()
+    {
+        var market = Sample("Market", true);
+        Sample("Shop", true);
+        var host = new FakeHost();
+        using var manager = NewManager(host, new() { Side = ManifestSide.Client,
+            HostedServerMods = true, Libraries = LibraryTarget.Fixture });
+        manager.PreparePackageFiles();
+        manager.LoadAll();
+        Assert.Equal(2, manager.StartHosting().Count);
+        Change(market, m => m["version"] = "2.3.9");
+        Assert.True(manager.Reload("market", out var why), why);
+        Assert.Equal("2.3.9", manager.Find("market")!.Manifest.Version);
+        Assert.Equal(2, manager.StopHosting("transition").Count);
+        Assert.Equal(2, manager.StartHosting().Count);
+        Assert.Equal("2.3.9", manager.Find("market")!.Manifest.Version);
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "new-save");
+        manager.Pre(Tick(1), []);
+        Assert.True(host.Has("Shop quote = 100 gold"), host.Dump());
+        manager.UnloadAll("done");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void MenuTwoHostedWorldsAndAJoinNeverLeakClientOrServerAuthority(bool packed)
