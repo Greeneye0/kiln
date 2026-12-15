@@ -74,7 +74,7 @@ public sealed unsafe class GameplayRowTruthTests : FakeTableTest
 }
 
 /// <summary>assets.textures and the parts of kiln.assets whose hooks can be off.</summary>
-public sealed unsafe class AssetsRowTruthTests : FakeTableTest
+public sealed unsafe class AssetsRowTruthTests : ManagedReflectionTest
 {
     private sealed class OnSide(ModSide side) : IModsBackend
     {
@@ -108,10 +108,37 @@ public sealed unsafe class AssetsRowTruthTests : FakeTableTest
         return 0;
     }
 
+    private static AssetKey _textureKey;
+    private static byte[] _textureBytes = [];
+    private static int _textureCalls;
+    private static Guid _waterOwner;
+    private static int _waterCount;
+    private static uint _waterPart;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ResourceList(uint type, AssetsNative.Key* keys, nuint cap, nuint* count)
+    {
+        *count = type == 0x3d429775u ? (nuint)_waterCount : 0;
+        if (cap < *count) return 5;
+        for (nuint i = 0; i < *count; i++)
+        {
+            keys[i].Type = type;
+            keys[i].Part = _waterPart;
+            _waterOwner.TryWriteBytes(new Span<byte>(keys[i].Guid, 16));
+        }
+        return 0;
+    }
+
     // native texture_override_img: client only, and both the resource and the content hooks
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeTexture(ulong owner, AssetsNative.Key* key, void* png, nuint len) =>
-        _client && _resources && _content ? 0 : 3;
+    private static int FakeTexture(ulong owner, AssetsNative.Key* key, void* png, nuint len)
+    {
+        ++_textureCalls;
+        if (!_client || !_resources || !_content) return 3;
+        _textureKey = new AssetKey(new Guid(new ReadOnlySpan<byte>(key->Guid, 16)), key->Type, key->Part);
+        _textureBytes = new ReadOnlySpan<byte>(png, (int)len).ToArray();
+        return 0;
+    }
 
     private void UseTable(ModSide side, bool resources, bool content, string why = "")
     {
@@ -123,6 +150,10 @@ public sealed unsafe class AssetsRowTruthTests : FakeTableTest
         t->Header = new ServiceHeader { Size = (uint)sizeof(AssetsNative.Table), Version = 1 };
         t->Status = &FakeStatus;
         t->TextureOverridePng = &FakeTexture;
+        t->ResourceList = &ResourceList;
+        _waterOwner = Guid.Parse("4ae2414d-c834-49b5-9321-0d45ae5a9b83");
+        _waterCount = 1;
+        _waterPart = 0;
         Serve("kiln.assets", t, typeof(Assets), "_table");
         Swap(typeof(ModsBackend), "<Current>k__BackingField", new OnSide(side));
         // Refresh, not Ensure: the first read of Assets' table field above may have run its static constructor, which
@@ -131,6 +162,94 @@ public sealed unsafe class AssetsRowTruthTests : FakeTableTest
     }
 
     private static void OverrideTexture() => Assets.OverrideTexture(new AssetKey(Guid.NewGuid(), AssetKey.UiTextureType), [1, 2, 3]);
+
+    [Fact]
+    public void Water_textures_use_the_renderer_owner_and_cooked_parts_in_the_existing_texture_call()
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        EnumType("keen::RenderWaterTexture", 1, ("Caustics", 1), ("WaterwaveNormal", 2), ("WaterflowNormal", 3),
+            ("WaterflowMask", 4), ("WaterfallNormal", 5), ("WaterfallMask", 6), ("ShorelineNormal", 7),
+            ("ShorelineMask", 8), ("ShorelineWave", 9));
+        WaterTextureSlot[] slots =
+        [
+            WaterTextureSlot.Caustics, WaterTextureSlot.WaveNormal, WaterTextureSlot.FlowNormal,
+            WaterTextureSlot.FlowMask, WaterTextureSlot.WaterfallNormal, WaterTextureSlot.WaterfallMask,
+            WaterTextureSlot.ShorelineNormal, WaterTextureSlot.ShorelineMask, WaterTextureSlot.ShorelineWave,
+        ];
+        var before = _textureCalls;
+        for (int i = 0; i < slots.Length; ++i)
+        {
+            byte[] bytes = [137, 80, 78, 71, (byte)i];
+            Assets.OverrideWaterTexture(slots[i], bytes);
+            Assert.Equal(before + i + 1, _textureCalls);
+            Assert.Equal(Guid.Parse("4ae2414d-c834-49b5-9321-0d45ae5a9b83"), _textureKey.Guid);
+            Assert.Equal(0x3002d39du, _textureKey.Type);
+            Assert.Equal((uint)i + 1, _textureKey.Part);
+            Assert.Equal(bytes, _textureBytes);
+        }
+    }
+
+    [Fact]
+    public void Water_uses_the_current_enum_and_owner_and_refuses_ambiguous_archives()
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        EnumType("keen::RenderWaterTexture", 1, ("WaterflowMask", 57));
+        _waterOwner = Guid.NewGuid();
+        Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, [1]);
+        Assert.Equal(_waterOwner, _textureKey.Guid);
+        Assert.Equal(57u, _textureKey.Part);
+        var before = _textureCalls;
+        foreach (int count in new[] { 0, 2 })
+        {
+            _waterCount = count;
+            AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, [1]));
+        }
+        _waterCount = 1;
+        _waterPart = 4;
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, [1]));
+        _waterPart = 0;
+        _waterOwner = Guid.Empty;
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, [1]));
+        Assert.Equal(before, _textureCalls);
+    }
+
+    [Theory]
+    [InlineData("Unknown", 2, "Other", 1)]
+    [InlineData("Caustics", 2, "Caustics", 3)]
+    [InlineData("Caustics", 1, "Alias", 1)]
+    [InlineData("Caustics", 0, "Other", 1)]
+    [InlineData("Caustics", 256, "Other", 1)]
+    public void Water_refuses_missing_duplicate_aliased_or_invalid_parts(string first, long value, string other, long second)
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        EnumType("keen::RenderWaterTexture", 1, (first, value), (other, second));
+        var before = _textureCalls;
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1]));
+        Assert.Equal(before, _textureCalls);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public void Water_requires_a_reflected_byte_enum(int width)
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        if (width != 0) EnumType("keen::RenderWaterTexture", width, ("Caustics", 1));
+        var before = _textureCalls;
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1]));
+        Assert.Equal(before, _textureCalls);
+    }
+
+    [Fact]
+    public void Water_rejects_missing_or_unknown_parts_before_registration()
+    {
+        UseTable(ModSide.Client, resources: true, content: true);
+        var before = _textureCalls;
+        foreach (int i in new[] { -1, 0, 10, 257 })
+            Assert.Throws<ArgumentOutOfRangeException>(() => Assets.OverrideWaterTexture((WaterTextureSlot)i, [1]));
+        Assert.Throws<ArgumentNullException>(() => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, null!));
+        Assert.Equal(before, _textureCalls);
+    }
 
     [Fact]
     public void Textures_are_unavailable_on_a_client_whose_content_hooks_are_off_and_the_call_says_the_same()
@@ -143,6 +262,7 @@ public sealed unsafe class AssetsRowTruthTests : FakeTableTest
         Assert.Contains("ReadContent", row.ReasonText);  // kiln.assets' own reason
         Assert.False(Capabilities.Is("assets.content"));
         AssertUnavailable("assets.textures", OverrideTexture);
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, [1]));
     }
 
     [Fact]
@@ -168,6 +288,7 @@ public sealed unsafe class AssetsRowTruthTests : FakeTableTest
         UseTable(ModSide.Server, resources: true, content: true);
         Assert.Equal(CapabilityReason.WrongSide, Capabilities.Get("assets.textures").Reason);
         AssertUnavailable("assets.textures", OverrideTexture);
+        AssertUnavailable("assets.textures", () => Assets.OverrideWaterTexture(WaterTextureSlot.WaveNormal, [1]));
     }
 }
 

@@ -47,6 +47,7 @@ public sealed class AssetsContractTests : ContractTest
         AssertUnavailable("kiln.assets", () => Assets.Register(Key, [1, 2, 3]));
         AssertUnavailable("kiln.assets", () => Assets.RegisterIcon(Key.Guid, [1, 2, 3]));
         AssertUnavailable("kiln.assets", () => Assets.OverrideTexture(Key, [1, 2, 3]));
+        AssertUnavailable("kiln.assets", () => Assets.OverrideWaterTexture(WaterTextureSlot.Caustics, [1, 2, 3]));
         AssertUnavailable("kiln.assets", () => Assets.AddBlob([1, 2, 3]));
         AssertUnavailable("kiln.assets", () => Assets.Dump("x"));
         AssertUnavailable("kiln.assets", () => Assets.LoadManifest("x"));
@@ -73,6 +74,9 @@ public sealed class AssetsContractTests : ContractTest
         var texture = Method(typeof(Assets), "OverrideTexture", typeof(AssetKey), typeof(byte[]));
         AssertHas<ClientOnlyAttribute>(texture);
         AssertRequires(texture, "assets.textures");
+        var water = Method(typeof(Assets), "OverrideWaterTexture", typeof(WaterTextureSlot), typeof(byte[]));
+        AssertHas<ClientOnlyAttribute>(water);
+        AssertRequires(water, "assets.textures");
         AssertRequires(Method(typeof(Assets), "Register", typeof(AssetKey), typeof(byte[]), typeof(bool?)), "assets.resources");
         AssertRequires(Method(typeof(Assets), "AddBlob", typeof(byte[])), "assets.content");
         AssertRequires(Method(typeof(Assets), "Dump", typeof(string)), "kiln.assets");

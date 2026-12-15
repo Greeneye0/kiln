@@ -1,1 +1,12 @@
 #nullable enable
+Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.Caustics = 1 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.FlowMask = 4 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.FlowNormal = 3 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.ShorelineMask = 8 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.ShorelineNormal = 7 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.ShorelineWave = 9 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.WaterfallMask = 6 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.WaterfallNormal = 5 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.WaveNormal = 2 -> Kiln.WaterTextureSlot
+static Kiln.Assets.OverrideWaterTexture(Kiln.WaterTextureSlot slot, byte[]! png) -> void

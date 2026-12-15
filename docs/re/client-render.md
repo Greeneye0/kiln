@@ -303,6 +303,36 @@ collision exclusion was tested. Full configuration layouts, scratch signatures (
 `camera/RenderPoseGetter`) and proposed profile/transport designs remain in dossier chapter 03.
 
 
+## Shared water textures (client 27234833)
+
+Static client image `598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6` and its
+unmodified KFC. These addresses are RVAs for this client. There was no visual observation.
+
+- `WaterVoxelMaterialResolvedList` describes a 16-byte GUID with no standalone entries in this archive.
+  `MaterialFeedbackCollectionResource` fields at +88 and +104 point to the two
+  `WaterSurfaceEffectMaterialResource` rows for players and enemies. Each has two knee-height thresholds,
+  nine 36-byte sound/effect records and VFX references. The lookups in `0xee4fe0` use type `0xfae9a8b8`.
+- The one `RenderResources.water` field at +128 names `4ae2414d-c834-49b5-9321-0d45ae5a9b83`.
+  Its `RenderWaterResource` (type `0x3d429775`, part 0) has nine image references and the float
+  `causticsNormalization` at +16. Each image GUID appeared once in the 92,960 resource payloads, in that
+  record itself. None has a standalone resource key. Changing those references cannot select another cooked part.
+- The setup at `0x1eea40` loads the same 16-byte GUID at `0x1548070`, calls `0x10a9120` with the water
+  key and stores the handle at +0x60. The refresh at `0x1fc5a0` reads that handle, resolves it at
+  `0x1fc619` and compares the returned revision with +0x64. On change, it copies the float to +0x6c
+  and makes nine requests to `0x18b020`. Each request uses **the same GUID**, type
+  `keen::RenderTextureResource` (`0x3002d39d`) and one part from `keen::RenderWaterTexture`. Each old
+  handle is released through `0x18c480`. The replacement handles go to +0x68 and +0x70 through +0x8c.
+- All nine debug names match the reflected enum names with the first letter lowercased. Each part has its
+  own content hash, a non-tiled, non-bindless 2D texture and a full mip chain. Four normal maps use BC5
+  UNORM and the other five use BC4 UNORM. These textures can use the existing client PNG override path.
+  The renderer keeps a shared set, so a replacement affects all users of the slot. The request sequence
+  gives no per-lake selector or cache refresh guarantee.
+
+[Asset guide](../kiln/services/assets.md#water-textures) lists the slots and formats. For a port, run
+`native/services/assets/tests/water_texture_test.py` with the client image and archive directory. It
+checks the setup, all nine acquire sites, reflected values, texture keys, content sizes and mip ranges.
+The numeric parts and owner above are evidence for this build. Managed code resolves both on the running client.
+
 ## Highlight groups (outlines)
 
 Client 26430625 (`enshrouded.exe` sha256 `5d9ef2f1…`, svn 1287369). Static (python capstone, the exe's reflection,
