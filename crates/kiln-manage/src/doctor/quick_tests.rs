@@ -135,6 +135,67 @@ fn quick_check_compares_the_data_files_by_size_and_never_hashes_them() {
 }
 
 #[test]
+fn hotfix9_hosted_writer_with_three_mods_and_old_backups_requires_steam_before_play() {
+    // Steam replaced only the header. A hosted writer left the resources and its receipts.
+    // The two backup sizes still match the current depot. Only their header tag dates them.
+    let mut fx = Fx::new("hosted-writer-old-pair");
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(acf, text.replace("777", "27410447")).unwrap();
+    fx.install.build_id = Some("27410447".into());
+    fx.write(crate::paths::game::PROFILE, br#"{
+        "format":1, "id":"profile", "generation":1, "dropins":false, "mods":{
+            "shroudforge":[
+                {"id":"tweaks-one","path":"mods/one","enabled":true},
+                {"id":"tweaks-two","path":"mods/two","enabled":true},
+                {"id":"speed","path":"mods/three","enabled":true}
+            ],
+            "kiln":[{"id":"healthy-kiln","path":"mods/healthy","enabled":true}]
+        }
+    }"#);
+    fx.write("kiln/plugins/kiln-shroudforge.dll", b"host");
+    fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"runtime");
+    let header = |tag: &[u8]| {
+        let mut bytes = vec![0u8; 9_469_952];
+        bytes[..4].copy_from_slice(b"KFC4");
+        bytes[16..20].copy_from_slice(&8u32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&(tag.len() as u32).to_le_bytes());
+        bytes[24..24 + tag.len()].copy_from_slice(tag);
+        bytes
+    };
+    let new = header(b"1326332|release_1.0|2026-12-15");
+    let old = header(b"1321983|release_1.0|2026-12-08");
+    let clean = 217_018_368u64;
+    let modified = 219_238_400u64;
+    fx.steam_lists(&[(DATA_FILES[0], new.len() as u64, Some(sha1_of(&new))), (DATA_FILES[1], clean, None)]);
+    fx.write(DATA_FILES[0], &new);
+    fx.write(BACKUP_FILES[0], &old);
+    std::fs::File::create(fx.game.join(DATA_FILES[1])).unwrap().set_len(modified).unwrap();
+    std::fs::File::create(fx.game.join(BACKUP_FILES[1])).unwrap().set_len(clean).unwrap();
+    fx.write("enshrouded.kfc.prepared.json", br#"{"scheme":"kiln-sf-prepared 3","target":"enshrouded","build":"27234833"}"#);
+    fx.write("enshrouded.kfc.change-journal.json", br#"{"format":2,"dialect":"shroudforge"}"#);
+
+    // The files alone should suffice, even before a fresh startup failure is logged.
+    let quick = fx.quick();
+    assert!(!quick.timed_out, "{} ms", quick.ms);
+    for (findings, before_play) in [(quick.findings, true), (scan(&fx.input()).findings, false)] {
+        let f = findings.iter().find(|f| f.id == "game-data-not-steam").expect("stale hosted pair");
+        assert_eq!(f.args["mods"], "tweaks-one, tweaks-two, speed");
+        assert_eq!(f.args["file"], DATA_FILES[1]);
+        let fix = f.fix.as_ref().unwrap();
+        assert_eq!(fix.action.as_deref(), Some("steam-verify"));
+        assert_eq!(fix.token.is_empty(), before_play);
+    }
+    assert_eq!(std::fs::metadata(fx.game.join(DATA_FILES[1])).unwrap().len(), modified);
+    assert_eq!(std::fs::read(fx.game.join(BACKUP_FILES[0])).unwrap(), old);
+    // Steam repaired the pair. No standalone writer can put it back in this fixture.
+    std::fs::OpenOptions::new().write(true).open(fx.game.join(DATA_FILES[1])).unwrap().set_len(clean).unwrap();
+    let quick = fx.quick();
+    assert!(!quick.timed_out && !ids(&quick).contains(&"game-data-not-steam"));
+    assert!(!scan(&fx.input()).findings.iter().any(|f| f.id == "game-data-not-steam"));
+}
+
+#[test]
 fn quick_check_finds_outside_loaders_chain_lines_and_missing_kiln_files() {
     let fx = Fx::new("cheap");
     fx.profile_with_eml();
