@@ -1,4 +1,20 @@
 {
+  "companions": {
+    "off": "ランタイムで GreenEye サポートがオフになっています",
+    "missing": "kiln-greeneye.dll が見つかりません",
+    "modified": "kiln-greeneye.dll が変更されています",
+    "unverified": "ランタイムで対応する Kiln のバージョンを確認してください",
+    "install": "GreenEye サポートをインストール",
+    "repair": "GreenEye サポートを修復",
+    "affected": "次の MOD の実行には GreenEye サポートが必要です。{mods}",
+    "quarantine": "ファイルが再び消えた場合は、ウイルス対策ソフトが隔離していないか確認してください。",
+    "wait": "ゲームを終了し、Steam の更新が完了してから MOD で再試行してください。次回の起動時に反映されます。",
+    "done": "次回の起動時に GreenEye を使用できます",
+    "retry": "再試行",
+    "inactive": "設定のみです。ゲームで使用するには {id} をインポートするか有効にしてください。",
+    "controls": "{id} の設定",
+    "label": "設定 · {name}"
+  },
   "updates": {
     "crucible": {
       "from": "Crucible パック {pack} から",

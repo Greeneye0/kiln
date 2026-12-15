@@ -1,4 +1,20 @@
 {
+  "companions": {
+    "off": "运行时中已关闭 GreenEye 支持",
+    "missing": "缺少 kiln-greeneye.dll",
+    "modified": "kiln-greeneye.dll 已更改",
+    "unverified": "请在运行时中检查匹配的 Kiln 版本",
+    "install": "安装 GreenEye 支持",
+    "repair": "修复 GreenEye 支持",
+    "affected": "以下模组需要 GreenEye 支持才能运行。{mods}",
+    "quarantine": "如果文件再次消失，请检查杀毒软件是否将其隔离。",
+    "wait": "游戏关闭且 Steam 更新完成后，请在模组中重试。更改将在下次启动时生效。",
+    "done": "下次启动时即可使用 GreenEye 支持",
+    "retry": "重试",
+    "inactive": "仅提供设置。请导入或启用 {id} 以使用游戏功能。",
+    "controls": "{id} 的设置",
+    "label": "设置 · {name}"
+  },
   "updates": {
     "crucible": {
       "from": "来自 Crucible 整合包 {pack}",

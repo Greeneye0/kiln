@@ -5,13 +5,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import * as api from "../api/commands";
-import type { GameInstall, ModSet, Profile, ProfileMod } from "../api/commands";
+import type { GameInstall, ModSet, Profile } from "../api/commands";
 import { qk, useActiveProfile, useGameStatus, useLaunchState, useLibrary, useProfiles } from "../api/hooks";
 import { onProfileSwitch } from "../api/oneActivation";
 import { engineStatusKey } from "../components/EngineStatus";
 import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
-import { applyBulk, buildRows, bulkPlan, changeKey, countLine, defaultVersion, keepModSet, restorePlan, revertBulk, type BulkChange, type BulkPlan, type ModRow, type ModSetAction } from "./mods";
+import { applyBulk, buildRows, bulkPlan, changeKey, countLine, keepModSet, restorePlan, revertBulk, type BulkChange, type BulkPlan, type ModRow, type ModSetAction } from "./mods";
+import { offerGreeneye } from "./greeneye";
 import { useRetained } from "./notices";
 import { t } from "../i18n";
 
@@ -79,7 +80,8 @@ export function useMods(game: GameInstall | null) {
   const hasGreeneye = !!profile?.mods.greeneye?.some((m) => m.enabled);
   const engines = useQuery({ queryKey: engineStatusKey(gameId ?? ""), queryFn: () => api.engineStatus(gameId!), enabled: !!gameId && installed && (hasXhl || hasEmf || hasGreeneye) });
   const xhl = engines.data?.find((s) => s.kind === "xhl")?.prerequisite;
-  const greeneyeOff = engines.data?.find((s) => s.kind === "greeneye")?.prerequisite?.available === false;
+  const greeneye = status.data?.runtime.greeneye;
+  const greeneyeOff = !status.data?.runtime.receipt && engines.data?.find((s) => s.kind === "greeneye")?.prerequisite?.available === false;
   const emfState = engines.data?.find((s) => s.kind === "emf")?.state ?? null;
   // a new start wrote boot.json: read the engines' state files again (kiln-emf writes emf.json in the same run)
   const bootWritten = launch.data?.boot?.written;
@@ -97,26 +99,50 @@ export function useMods(game: GameInstall | null) {
   // an unreadable Library is said as such: never rows that call every mod gone (the profile's entries without it)
   const rows = useMemo(() => lib.error ? [] : buildRows({
     library: lib.data ?? [], profile, preview: preview.data ?? null, found: found.data?.mods ?? [], launch: launch.data ?? null,
-    retained: retained ?? [], xhlHost: xhl ? xhl.available : null, greeneyeOff, emfState, age: age.data ?? null,
-  }), [lib.error, lib.data, profile, preview.data, found.data, launch.data, retained, xhl, greeneyeOff, emfState, age.data]);
+    retained: retained ?? [], xhlHost: xhl ? xhl.available : null, greeneye, greeneyeOff, emfState, age: age.data ?? null,
+  }), [lib.error, lib.data, profile, preview.data, found.data, launch.data, retained, xhl, greeneye, greeneyeOff, emfState, age.data]);
   const count = useMemo(() => countLine(rows), [rows]);
   const summary = profiles.data?.find((p) => p.id === pid) ?? null;
+
+  // Offer after the save succeeds. A toggle, a pair or a bulk plan each produces exactly one batch.
+  const offer = (changes: BulkChange[]) => {
+    if (!game) return;
+    const ids = changes.filter((c) => c.kind === "greeneye" && c.after.enabled && !c.before?.enabled).map((c) => c.after.id);
+    if (!ids.length) return;
+    void edit.flush().then((ok) => {
+      if (!ok || !profile) return;
+      const saved = qc.getQueryData<Profile>(qk.profile(profile.id));
+      const items = rows.filter((r) => r.kind === "greeneye" && ids.includes(r.id) && saved?.mods.greeneye?.some((m) => m.enabled && m.id === r.id));
+      void offerGreeneye(qc, game, items.map((r) => ({ kind: "greeneye", id: r.id, name: r.name })));
+    });
+  };
+  const switchOn = (r: ModRow, changes = bulkPlan([r], true).change) => {
+    if (!changes.length) return;
+    edit.update((p) => applyBulk(p, changes));
+    offer(changes);
+  };
 
   /** On: in the loaded profile and enabled. Switching on a mod the profile lacks adds the Library's newest version;
    *  switching off keeps the entry, disabled, so its version, order and settings stay. */
   const toggle = (r: ModRow, on: boolean) => {
     if (!profile || !r.kind || r.found) return;
-    if (r.entry) { edit.toggle(r.kind, r.id, on); return; }
-    const v = defaultVersion(r.lib);
-    if (!on || !v) return;
-    const mod: ProfileMod = { id: r.id, version: v.version, hash: v.hash, enabled: true };
-    edit.add(r.kind, mod);
+    if (on) switchOn(r);
+    else if (r.entry) edit.toggle(r.kind, r.id, false);
   };
   /** Another Library version: a mod in the profile keeps its switch; one the profile lacks goes in with it, on. */
   const setVersion = (r: ModRow, version: string, hash: string) => {
     if (!profile || !r.kind || r.found) return;
     const kind = r.kind;
-    if (!r.entry) { edit.add(kind, { id: r.id, version, hash, enabled: true }); return; }
+    if (!r.entry) {
+      const other = r.lib?.versions.find((v) => v.version === version && v.hash === hash)?.companion;
+      const changes: BulkChange[] = [{ kind, before: null, after: { id: r.id, version, hash, enabled: true } }];
+      if (other && !profile.mods[other.kind]?.some((m) => m.id === other.id)) {
+        const { kind, id, version, hash } = other;
+        changes.push({ kind, before: null, after: { id, version, hash, enabled: true }, companion: true });
+      }
+      switchOn(r, changes);
+      return;
+    }
     edit.update((p) => { p.mods[kind] = (p.mods[kind] ?? []).map((m) => (m.id === r.id ? { ...m, version, hash } : m)); });
   };
   /** Out of the loaded profile (the Library keeps it). */
@@ -128,6 +154,7 @@ export function useMods(game: GameInstall | null) {
     const at = new Date().toISOString();
     const change: Edit = (p) => { keepModSet(p, what, at); applyBulk(p, plan.change); };
     edit.update(change);
+    offer(plan.change);
     const rec: BulkUndo = { gameId, profileId: profile.id, profileName: profile.name, created: profile.created, changes: plan.change, edit: change, touched: new Set(), over: null };
     undos.add(rec);
     return rec;

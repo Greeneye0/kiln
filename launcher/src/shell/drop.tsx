@@ -19,6 +19,7 @@ import { addTitle, goneBefore, removedLine } from "./addWords";
 import { t, useT } from "../i18n";
 import { useCrucibleUi } from "../crucible/state";
 
+import { offerAdded, offerGreeneye } from "./greeneye";
 import { takePackFiles } from "./modFiles";
 
 /** "Night Owl", "Night Owl and Dawn Lamp", "3 mods". */
@@ -89,6 +90,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
       if (!files.length) return null;
       const r = await runTask<ImportReport>(() => api.libraryImport(files), { quiet: true });
       refresh(null);
+      if (game) void offerGreeneye(qc, game, [...r.imported, ...r.existing]);
       const sum = summarize(r);
       const d = { heading: t("shell.drop.headingAddedOff"), summary: sum };
       const more = detailsAction(d);
@@ -114,6 +116,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
   /** After the player picked a profile for a mod that only reached the Library. */
   const pickedAdd = (r: AddReport, game: GameInstall) => {
     refresh(r.profileId, game.id);
+    offerAdded(qc, game, r);
     notifyAdd(r); // what writing the picked profile again kept in the game folder, and what else changed in it
     const loaded = r.applied || qc.getQueryData<Activation | null>(qk.active(game.id))?.profileId === r.profileId;
     const load = !loaded && !r.running && r.profileId ? [{ label: t("shell.drop.loadIt"), onClick: () => void loadPicked(r, game) }] : [];
@@ -143,6 +146,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
       r = await runTask<AddReport>(() => api.libraryAdd(game.id, paths), { failed: t("shell.catalogInstall.notAdded") });
     } catch { return null; }
     refresh(r.profileId, game.id);
+    offerAdded(qc, game, r);
     notifyAdd(r); // what writing the profile again kept in the game folder, and what else changed in it
     if (r.modpacks.length) offerModpacks(game, r.modpacks);
     const found = [...r.import.imported, ...r.import.existing];

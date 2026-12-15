@@ -9,6 +9,7 @@
 // menu's button then names them, with an ember dot, and a link that leaves or comes back flies: the genie (./barMore.tsx,
 // ./barGenie.ts; HadToRegister 12-02).
 // A bulk switch's Undo shows at once under the bar, and only there (HadToRegister 12-01). It scrolls inside the page.
+import { offerAdded, offerGreeneye } from "../../shell/greeneye";
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
@@ -31,7 +32,7 @@ import { cookAgain } from "../../shell/cook";
 import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
-import { bulkPlan, filterRows, kindsOf, modSetsOf, restorePlan, sideCounts, sideNow as sideAsShown, sidesOf, type BulkPlan, type ModRow, type RowSide } from "../../shell/mods";
+import { bulkPlan, filterRows, groupMods, kindsOf, modSetsOf, restorePlan, sideCounts, sideNow as sideAsShown, sidesOf, type BulkPlan, type ModRow, type RowSide } from "../../shell/mods";
 import { SideChips } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
@@ -442,6 +443,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     try {
       const rep = await runTask<AddReport>(() => api.foundAdd(game.id, pid, f.path), { quiet: true });
       const skipped = rep.import.skipped[0];
+      offerAdded(qc, game, rep);
       notifyAdd(rep);
       if (!rep.added.length && !rep.already.length && skipped) toast.error({ code: "refused", message: skipped.reason }, t("mods.list.libraryRefused", { name: f.name }));
       else toast.ok(t("mods.list.isOn", { name: f.name }), rep.applied ? t("mods.list.writtenToGame") : undefined);
@@ -650,9 +652,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ) : (
         <div className={"k-mods-body" + (detailMod ? " has-detail" : "")}>
           <ul ref={listEl} className="k-mods-list" aria-label={t("mods.list.mods")}>
-            {shown.map((r, i) => (
+            {groupMods(shown).map((group) => {
+              const items = group.map((r) => (
               <li key={r.key}
-                className={"k-mod" + (r.on ? " on" : "") + (r.found ? " found" : "") + (i === foundStart && i > 0 ? " first-found" : "") + (sel.keys.includes(r.key) ? " picked" : "") + (detailMod?.key === r.key ? " inspected" : "")}
+                className={"k-mod" + (r.on ? " on" : "") + (r.found ? " found" : "") + (r === shown[foundStart] && foundStart > 0 ? " first-found" : "") + (sel.keys.includes(r.key) ? " picked" : "") + (detailMod?.key === r.key ? " inspected" : "")}
                 data-kind={r.kind ?? undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='switch'], [role='checkbox'], [role='menu'], [role='menuitem'], [role='dialog'], [data-k-menu]")) return;
@@ -681,7 +684,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                     // menu's Details, so the keyboard need not Tab past every row after it to reach it (Escape comes back);
                     // a pointer's click leaves the focus on the name
                     onClick={(e) => { if (e.detail === 0 && detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
-                    {r.name}
+                    {r.settingsFor ? t("companions.label", { name: r.name }) : r.name}
                   </button>
                   {(r.found || r.note || r.age || (r.lib && noticeable(statusOf(updates.data, r.kind, r.id), r.entry?.version))) && (
                     <span className="k-mod-note">
@@ -695,6 +698,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                         <button type="button" className="k-link" title={r.note.link.title}
                           onClick={() => { const url = r.note?.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
                           {r.note.link.label}
+                        </button>
+                      )}
+                      {r.greeneye && r.greeneye !== "unverified" && (
+                        <button type="button" className="k-link" onClick={() => void offerGreeneye(qc, game, [{ kind: "greeneye", id: r.id, name: r.name }])}>
+                          {t("companions.retry")}
                         </button>
                       )}
                       {r.changed && (
@@ -717,7 +725,13 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 <span className="k-mono k-mod-ver" title={(r.lib?.versions.length ?? 0) > 1 ? t("mods.list.versionsInLibrary", { count: r.lib!.versions.length }) : r.version ?? undefined}>{r.version ?? ""}{replacedNote(r)}</span>
                 <Menu key={pid} label={t("mods.list.moreFor", { name: r.name })} icon={<MoreHorizontal />} size="s" items={menu(r)} />
               </li>
-            ))}
+              ));
+              return group.length === 1 ? items[0] : (
+                <li key={group[0].key} className="k-mod-pair">
+                  <ul aria-label={group[0].name}>{items}</ul>
+                </li>
+              );
+            })}
             {!shown.length && <li className="k-mods-none">{t("mods.list.noMatch")}</li>}
           </ul>
           {detailMod && (

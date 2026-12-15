@@ -216,7 +216,8 @@ pub async fn runtime_install(app: AppHandle, game_id: String, version: String, o
         after_change(&a, &game_id);
         let (r, report) = r?;
         check_applied(&g, &b.version, &r, p)?;
-        let resumed = resume_profile(&d, &g, p);
+        // A Greeneye-only offer must never activate a remembered, currently inactive profile.
+        let resumed = if options.greeneye.is_none() { resume_profile(&d, &g, p) } else { (None, None, None) };
         let mut v = install_result(&r, &report)?;
         add_resumed(&mut v, resumed);
         Ok(v)

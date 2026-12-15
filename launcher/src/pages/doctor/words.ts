@@ -12,12 +12,19 @@ export function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "change
 
 /** The finding's words in the player's language (the backend's English when this launcher has no words for it). */
 export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; text: string } {
+  if (f.id === "greeneye-support") return {
+    title: f.args.support === "off" ? t("companions.off") : t("companions.unverified"),
+    text: [t("companions.affected", { mods: f.args.mods }), f.args.support === "off" ? t("companions.install") : t("common.openRuntime")].join(" "),
+  };
   const base = f.check === "kiln-files" ? `doctor.finding.kiln-files.${kilnFilesCase(f)}` : `doctor.finding.${f.check}`;
   if (!hasKey(`${base}.title`)) return { title: f.title, text: f.text };
   const count = Number(f.args.count ?? f.args.missing ?? f.args.changed ?? 0);
   const args = { ...f.args, count };
   const title = t(`${base}.title`, args);
   const text = t(`${base}.text`, args);
+  if (f.check === "kiln-files" && f.args.greeneye) {
+    return { title, text: [text, t("companions.affected", { mods: f.args.greeneye }), f.args.greeneyeMissing ? t("companions.quarantine") : ""].filter(Boolean).join(" ") };
+  }
   if (f.check === "startup-loader") {
     const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";
     return { title, text: [text, plugins].filter(Boolean).join(" ") };

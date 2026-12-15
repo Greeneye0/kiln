@@ -1,4 +1,20 @@
 {
+  "companions": {
+    "off": "Obsługa GreenEye jest wyłączona w środowisku uruchomieniowym",
+    "missing": "Brakuje pliku kiln-greeneye.dll",
+    "modified": "Plik kiln-greeneye.dll został zmieniony",
+    "unverified": "Sprawdź wersję Kiln w środowisku uruchomieniowym",
+    "install": "Zainstaluj obsługę GreenEye",
+    "repair": "Napraw obsługę GreenEye",
+    "affected": "Te mody wymagają obsługi GreenEye. {mods}",
+    "quarantine": "Jeśli plik znów zniknie, sprawdź kwarantannę programu antywirusowego.",
+    "wait": "Po zamknięciu gry i zakończeniu aktualizacji Steam spróbuj ponownie w sekcji Mody. Zmiana zadziała przy następnym uruchomieniu.",
+    "done": "Obsługa GreenEye będzie dostępna przy następnym uruchomieniu",
+    "retry": "Spróbuj ponownie",
+    "inactive": "Tylko ustawienia. Zaimportuj lub włącz {id}, aby używać moda w grze.",
+    "controls": "Ustawienia dla {id}",
+    "label": "Ustawienia · {name}"
+  },
   "updates": {
     "crucible": {
       "from": "z paczki Crucible {pack}",

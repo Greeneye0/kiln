@@ -14,6 +14,7 @@ import { invalidateGame, qk, useGame, useGameStatus, useNexusEnabled } from "../
 import * as nx from "../api/nexus";
 import type { CatalogFile, InstallReport, NexusAccount } from "../api/nexus";
 import { runTask, toast } from "../ui";
+import { offerAdded } from "./greeneye";
 import { notifyAdd } from "./notices";
 import { goneBefore, removedLine } from "./addWords";
 import { t } from "../i18n";
@@ -75,8 +76,10 @@ export function useCatalogInstall() {
     const why = blocked();
     if (why) { toast.info(why); return { kind: "none" }; }
     try {
-      const r = await runTask<InstallReport>(() => nx.nexusDownload(ref.current!.id, mod.id, file.versionGsid), { failed: t("shell.catalogInstall.notAdded") });
+      const g = ref.current!;
+      const r = await runTask<InstallReport>(() => nx.nexusDownload(g.id, mod.id, file.versionGsid), { failed: t("shell.catalogInstall.notAdded") });
       refresh(r);
+      offerAdded(qc, g, r.add);
       notifyAdd(r.add);
       return { kind: "added", report: r };
     } catch (e) {
@@ -94,6 +97,7 @@ export function useCatalogInstall() {
     try {
       const r = await runTask<InstallReport>(() => nx.nexusLinkInstall(g.id, linkId), { failed: t("shell.catalogInstall.notAdded") });
       refresh(r);
+      offerAdded(qc, g, r.add);
       notifyAdd(r.add);
       return r;
     } catch { refresh(null); return null; }

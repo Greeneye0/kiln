@@ -1,5 +1,5 @@
 import { stopIds } from "./stoppedStart";
-import type { LibraryReport } from "../api/commands";
+import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 // The one list of mods the main screen and the Deck's Mods screen show (docs/kiln/launcher/app.md, "Play"): every
 // Library entry of every kind, the loaded profile's entries the Library lacks, and the mods a player put in the game
 // folder that the launcher did not place (kiln_manage::found). A row is on when its mod is in the loaded profile and
@@ -56,6 +56,11 @@ export interface ModRow {
   age?: ModNote | null;
   /** Most recent matching boot, including one that has already exited. Never a current grant. */
   lastLibrary?: LibraryReport;
+  /** Validated, exact-version link to the gameplay row. */
+  settingsFor?: string;
+  /** The other package a first add would bring into this profile. */
+  firstAdd?: LibraryRef;
+  greeneye?: GreeneyeIssue;
 }
 
 export interface ModInputs {
@@ -75,10 +80,20 @@ export interface ModInputs {
   /** GreenEye support is turned off in Runtime in this game (engine_status: the greeneye row's prerequisite,
    *  kiln_manage::install::greeneye_off): its mods do not run. A note, never a refused start. */
   greeneyeOff?: boolean;
+  greeneye?: GreeneyeIssue;
   /** kiln/state/emf.json of this game (engine_status): what kiln-emf decided at the last start; null: not read. */
   emfState?: Json | null;
   /** mod_age of this game: the Library versions and game-folder mods made before its current update; null: not read. */
   age?: ModAgeView | null;
+}
+
+export function greeneyeText(issue: GreeneyeIssue) {
+  switch (issue) {
+    case "off": return t("companions.off");
+    case "missing": return t("companions.missing");
+    case "modified": return t("companions.modified");
+    case "unverified": return t("companions.unverified");
+  }
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -300,6 +315,10 @@ export function buildRows(x: ModInputs): ModRow[] {
       } else if (kind === "xhl" && x.xhlHost === false) {
         row.wontRun = t("shell.mods.xhlWhy");
         row.note = { text: t("shell.mods.needsXhl"), tone: "warn", title: t("shell.mods.xhlTip") };
+      } else if (kind === "greeneye" && x.greeneye) {
+        row.greeneye = x.greeneye;
+        row.wontRun = greeneyeText(x.greeneye);
+        row.note = { text: row.wontRun, tone: "warn", title: x.greeneye === "missing" ? t("companions.quarantine") : row.wontRun, link: openRuntime() };
       } else if (kind === "greeneye" && x.greeneyeOff) {
         row.wontRun = t("shell.mods.greeneyeOffWhy");
         row.note = { text: t("shell.mods.greeneyeOff"), tone: "idle", title: t("shell.mods.greeneyeOffTip"), link: openRuntime() };
@@ -345,11 +364,15 @@ export function buildRows(x: ModInputs): ModRow[] {
       if (kept) row.note = { text: t("shell.mods.leftInFolder"), tone: "warn", title: kept.r.reason };
     }
     // its files were changed in its Library folder (a mod.json edited by hand): what Play would refuse, so it comes first
-    const used = entry ? lib?.versions.find((v) => v.hash === entry.hash) : defaultVersion(lib);
+    const used = entry ? lib?.versions.find((v) => v.hash === entry.hash && v.version === entry.version) : defaultVersion(lib);
     // an EML mod whose package carried a modified EML loader (Holster Toggle's dbghelp.dll): only its EML part runs
     if (on && !row.note && used?.loaderPart) {
       row.note = { text: t("shell.mods.partly"), tone: "warn", title: asSentence(used.loaderPart) };
     }
+    const target = used?.settingsFor;
+    if (kind === "kiln" && target) row.settingsFor = `${target.engine}/${target.id}`;
+    const partner = used?.companion;
+    if (!entry && partner && !p?.mods[partner.kind]?.some((m) => m.id === partner.id)) row.firstAdd = partner;
     // an add-on (kiln_manage::addons): no mod of its own, its files go into its mod's folder with that mod, so it does
     // nothing while that mod is off (said under another note too: the row would otherwise count as running)
     const addon = used?.addonFor;
@@ -386,6 +409,21 @@ export function buildRows(x: ModInputs): ModRow[] {
     for (const m of entries) add(kind, m.id, null, m);
   }
   rows.sort(byName);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  for (const r of rows) {
+    if (!r.settingsFor) continue;
+    const game = byKey.get(r.settingsFor);
+    const id = r.settingsFor.replace("/", ":");
+    const selected = game?.entry;
+    const installed = game?.lib?.versions.find((v) => v.hash === selected?.hash && v.version === selected.version);
+    const ready = installed && installed.side !== "server" && installed.source?.packagedFor !== "server" && !installed.addonFor
+      && game?.on && !game.settingsFor && !game.wontRun && !game.changed && !game.staysOff;
+    if (r.on && !ready) {
+      r.wontRun ??= t("companions.inactive", { id });
+      if (!r.changed) r.note = { text: r.wontRun, tone: "warn", title: game?.wontRun ?? r.wontRun };
+    } else r.note ??= { text: t("companions.controls", { id }), tone: "info" };
+    if (game?.settingsFor) delete r.firstAdd;
+  }
 
   // A previous boot reports the source class, but no game-folder path. Never
   // assign that observation to two local copies with the same owner.
@@ -405,7 +443,19 @@ export function buildRows(x: ModInputs): ModRow[] {
     return row;
   });
   folder.sort(byName);
-  return [...rows, ...folder];
+  return [...groupMods(rows).flat(), ...folder];
+}
+
+export function groupMods(rows: ModRow[]): ModRow[][] {
+  const games = new Set(rows.filter((r) => !r.settingsFor && !r.found && r.lib).map((r) => r.key));
+  const controls = new Map<string, ModRow | null>();
+  for (const row of rows) if (row.settingsFor && games.has(row.settingsFor)) {
+    controls.set(row.settingsFor, controls.has(row.settingsFor) ? null : row);
+  }
+  return rows.filter((r) => !r.settingsFor || controls.get(r.settingsFor) !== r).map((r) => {
+    const child = controls.get(r.key);
+    return child ? [r, child] : [r];
+  });
 }
 
 function foundWord(state: FoundMod["state"]): { text: string; tone: NoteTone } {
@@ -465,7 +515,7 @@ export function kindsOf(rows: ModRow[]): ModKind[] {
 }
 
 /** One entry "All on" or "All off" changes: as it was (null: the profile lacked it) and as it becomes. */
-export interface BulkChange { kind: ModKind; before: ProfileMod | null; after: ProfileMod }
+export interface BulkChange { kind: ModKind; before: ProfileMod | null; after: ProfileMod; companion?: boolean }
 export interface BulkPlan {
   /** The rows whose switch changes, as profile changes. */
   change: BulkChange[];
@@ -486,6 +536,16 @@ export function bulkPlan(rows: ModRow[], on: boolean): BulkPlan {
     if (!v) { plan.left.push({ name: r.name, why: r.lib?.versions.length ? t("shell.mods.bulkOnlyKept") : t("shell.mods.bulkNoVersion") }); continue; }
     plan.change.push({ kind: r.kind, before: null, after: { id: r.id, version: v.version, hash: v.hash, enabled: true } });
   }
+  if (on) {
+    const keys = new Set(plan.change.map(changeKey));
+    for (const r of rows) {
+      const other = r.firstAdd;
+      if (!other || !keys.has(r.key) || keys.has(`${other.kind}/${other.id}`)) continue;
+      const { kind, id, version, hash } = other;
+      plan.change.push({ kind, before: null, after: { id, version, hash, enabled: true }, companion: true });
+      keys.add(`${kind}/${id}`);
+    }
+  }
   return plan;
 }
 
@@ -495,6 +555,8 @@ export function applyBulk(p: Profile, changes: BulkChange[]): void {
   for (const c of changes) {
     const list = p.mods[c.kind] ?? [];
     const i = list.findIndex((m) => m.id === c.after.id);
+    // A player choice that arrived while the save was queued wins over a proposed first add.
+    if (i >= 0 && c.companion) continue;
     if (i >= 0) list[i] = { ...list[i], enabled: c.after.enabled };
     else list.push(c.after);
     p.mods[c.kind] = list;

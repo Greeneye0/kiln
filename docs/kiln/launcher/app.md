@@ -1359,7 +1359,20 @@ need it. When an antivirus blocks or removes that file, the Runtime page and Pla
 support (kiln-greeneye.dll). Kiln works without it; you only need it for Greeneye mods." and offer **Install without
 GreenEye support**. You can also turn the `greeneye` part off yourself: Runtime, Install (or Update), switch off "Keep
 my parts" and untick `greeneye`. Updates keep it off until you turn it on again the same way. While it is off, Greeneye
-mods in your profile say "GreenEye support is turned off in Runtime" and do not run; everything else starts as usual.
+mods in your profile say "GreenEye support is turned off in Runtime" and do not run. Everything else starts as usual.
+
+When you import or switch on Greeneye mods, Kiln offers to install the part once for the batch. If the selected
+DLL is missing or has changed, Kiln offers to repair it. **Cancel** keeps your choice. The affected mods keep
+a warning and **Retry** checks again, including if you start through Steam. Close the game and let Steam finish
+updating before retrying. Changes take effect on the next start. If the DLL disappears again, check your antivirus
+quarantine. If Kiln cannot verify the matching bundle, check the installed version in **Runtime**.
+
+**Settings and gameplay** appear together when the author [declares the pair](../modding/manifest.md#settings-for-a-gameplay-mod-settingsfor).
+On first add, Kiln can enable both from the Library in one step. Each keeps its own switch, version and menu.
+An existing selection, including an off switch, takes precedence. If you have only the settings, the warning
+names the gameplay mod to import or switch on. You can use the gameplay mod alone. Kiln never pairs by name
+or by archive. `kilnctl profile add` also uses installed pairs and reports missing gameplay without prompting.
+Activation warns about missing support and leaves your runtime choices alone.
 That note, and Logs > Engines' "Turned off in Runtime", have an **Open Runtime** link (Runtime's tab is hidden by
 default).
 

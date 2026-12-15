@@ -1440,6 +1440,16 @@ files.
 - KAP: `schema/fixtures/kap/handshake.json`.
 
 ## 9. Tauri commands
+
+`InstallState.greeneye?` reports `off`, `missing`, `modified` or `unverified` for an installed runtime that
+needs attention. A confirmed `runtime_install` can pass that value alone as `InstallOptions.greeneye`.
+The installer refuses `unverified`, stale offers and combinations with other part changes. It checks the
+installed bundle version, SHA-256 and Greeneye file against the receipt under the install lock.
+
+`LibraryVersion.settingsFor?` carries a validated `{engine, id}` from that exact Kiln version. An all-kinds
+`library_list` can include `LibraryVersion.companion?: LibraryRef` for a first add. Check the profile for
+both identities before adding another package. Keep explicit selections and never follow the link recursively.
+
 One file per area in `launcher/src-tauri/src/commands/`; the TypeScript wrappers in `launcher/src/api/commands.ts`
 have the same names in camelCase (`profile_get` -> `profileGet`). Arguments are passed by name in camelCase (Tauri maps
 them to the Rust snake_case parameters). Every command rejects with `KilnError` (section 11). `TaskId` commands start

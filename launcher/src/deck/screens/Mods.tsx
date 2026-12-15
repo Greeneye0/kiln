@@ -4,6 +4,7 @@
 // doing its one fix. Chips above the list (All, Server, Both, Client, Unknown: where each mod runs, from its manifest's
 // `side`, as the desktop list's side filter) keep one side; the pad reaches them with Up from the first row. The count covers every kind. Saves right away; the game's profile.json follows (applies at the
 // next start while the game runs). Profiles are in the desktop UI's Settings.
+import { offerAdded, offerGreeneye } from "../../shell/greeneye";
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
@@ -67,6 +68,7 @@ export default function Mods() {
     setBusy(r.key);
     try {
       const rep = await runTask<AddReport>(() => api.foundAdd(game.id, mods.profileId!, f.path), { quiet: true });
+      offerAdded(qc, game, rep);
       notifyAdd(rep);
       if (rep.added.length || rep.already.length) toast.ok(t("deck.shared.isOn", { name: f.name }));
       else toast.error({ code: "refused", message: rep.import.skipped[0]?.reason ?? t("deck.mods.notTaken") }, t("deck.mods.notTakenTitle", { name: f.name }));
@@ -136,6 +138,7 @@ export default function Mods() {
   const selOn = bulkPlan(picked, true);
   const selOff = bulkPlan(picked, false);
   const toRemove = picked.filter(removable);
+  const retry = listed.filter((r) => r.greeneye && r.greeneye !== "unverified");
 
   const actions: DeckAction[] = [];
   if (focus && gid) {
@@ -179,6 +182,11 @@ export default function Mods() {
       <SfSelfHostedNotice profile={mods.profile} found={mods.found.data} />
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} deck />
+      {game && retry.length > 0 && (
+        <DeckButton id="retry-greeneye" onClick={() => void offerGreeneye(qc, game, retry.map((r) => ({ kind: "greeneye", id: r.id, name: r.name })))}>
+          {retry[0].greeneye === "off" ? t("companions.install") : t("companions.repair")}
+        </DeckButton>
+      )}
       <ForeignClashNotice game={game} mods={mods} deck />
       {(params.has("filter") || ackedClashes.length > 0) && (
         <div className="deck-places">

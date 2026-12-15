@@ -570,7 +570,9 @@ export interface InstallResult extends InstallReceipt {
   /** ... and its activation (what it kept in the game folder). */
   activation?: Activation | null;
 }
+export type GreeneyeIssue = "off" | "missing" | "modified" | "unverified";
 export interface InstallOptions {
+  greeneye?: GreeneyeIssue;
   components?: string[] | null;
   /** Parts left out on purpose (kiln_manage::install::InstallOptions::without): recorded as turned off. With
    *  `components`, the offered parts the player unticked; GreenEye support counts as off only when named here. */
@@ -581,6 +583,7 @@ export interface InstallOptions {
   switchFromShroudforge?: boolean;
 }
 export interface InstallState {
+  greeneye?: GreeneyeIssue;
   installed: boolean;
   receipt: InstallReceipt | null;
   proxy: ProxyClass | null;
@@ -813,6 +816,8 @@ export interface RemoveReport {
   failed: { entry: LibraryRef; error: KilnError }[];
 }
 export interface LibraryVersion {
+  settingsFor?: { engine: ModKind; id: string };
+  companion?: LibraryRef;
   version: string;
   hash: string;
   folder: string;
@@ -2502,7 +2507,7 @@ export interface EngineStatus {
   /** Only ShroudForge: per-mod effect/error details, with heartbeat freshness checked by the backend. */
   effects?: SfEffects | null;
   /** External-host presence only, not a successful runtime/gameplay report. */
-  prerequisite?: { available: boolean; text: string } | null;
+  prerequisite?: { available: boolean; text: string; greeneye?: GreeneyeIssue } | null;
   /** ShroudForge's startup pass failed at the last start (sf_startup.rs): on the shroudforge row whoever ran it, on the
    *  eml row as a pointer while ShroudForge runs the EML mods. */
   startupFailed?: SfStartupNote | null;

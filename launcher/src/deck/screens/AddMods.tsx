@@ -2,6 +2,7 @@
 // (deck_browse), and browses other folders (SD card, Desktop, Home) without a file dialog. A on a mod: library_add
 // imports it, switches it on in the mods list ("My mods" for a first-time player) and writes the game's profile.json;
 // a modpack zip asks for consent first. A on a folder opens it; B goes back up.
+import { offerAdded } from "../../shell/greeneye";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -64,6 +65,7 @@ export default function AddMods() {
       qc.invalidateQueries({ queryKey: ["profile_resolve"] });
       if (r.profileId) qc.invalidateQueries({ queryKey: qk.profile(r.profileId) });
       invalidateGame(qc, game.id);
+      offerAdded(qc, game, r);
       notifyAdd(r); // what writing the profile again kept in the game folder, and what else changed in it
       // kept for "Last adds" (the desktop's main list, after the Deck's toast is gone)
       rememberAdd({ heading: r.added.length ? t("deck.addMods.addedOn") : r.already.length ? t("deck.addMods.alreadyOn") : r.libraryOnly ? t("deck.addMods.addedOff") : t("deck.addMods.nothingAdded"),

@@ -1,4 +1,20 @@
 {
+  "companions": {
+    "off": "런타임에서 GreenEye 지원이 꺼져 있습니다",
+    "missing": "kiln-greeneye.dll 파일이 없습니다",
+    "modified": "kiln-greeneye.dll 파일이 변경되었습니다",
+    "unverified": "런타임에서 일치하는 Kiln 버전을 확인하세요",
+    "install": "GreenEye 지원 설치",
+    "repair": "GreenEye 지원 복구",
+    "affected": "다음 모드를 실행하려면 GreenEye 지원이 필요합니다. {mods}",
+    "quarantine": "파일이 다시 사라지면 백신에서 격리했는지 확인하세요.",
+    "wait": "게임이 종료되고 Steam 업데이트가 끝나면 모드에서 다시 시도하세요. 다음 실행부터 적용됩니다.",
+    "done": "다음 실행부터 GreenEye를 사용할 수 있습니다",
+    "retry": "다시 시도",
+    "inactive": "설정만 있습니다. 게임에서 사용하려면 {id} 모드를 가져오거나 켜세요.",
+    "controls": "{id} 설정",
+    "label": "설정 · {name}"
+  },
   "updates": {
     "crucible": {
       "from": "Crucible 팩 {pack}에서",

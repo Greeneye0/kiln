@@ -47,7 +47,7 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
       // until the fresh status names one: the backend decides it (a release build offers only the Kiln it ships, never a
       // newer test build's left in the Library; src-tauri state.rs runtime_policy), and the newest bundle here made Play's
       // Update game banner offer that one for a moment (0.2.0-dev.31.12)
-      const fix = (s: InstallState | undefined) => s && { ...s, installed: true, receipt: r, modified: [], missingFiles: [], repairBlocked: undefined, upgradeAvailable: null, missingParts: [] };
+      const fix = (s: InstallState | undefined) => s && { ...s, installed: true, receipt: r, greeneye: undefined, modified: [], missingFiles: [], repairBlocked: undefined, upgradeAvailable: null, missingParts: [] };
       qc.setQueryData<InstallState>(qk.runtimeStatus(gid), fix);
       qc.setQueryData<api.GameStatus>(qk.gameStatus(gid), (s) => s && { ...s, runtime: fix(s.runtime)! });
     }
