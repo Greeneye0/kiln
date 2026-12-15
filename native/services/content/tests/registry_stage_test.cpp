@@ -550,7 +550,7 @@ void stock_text_stage(const std::string& dir) {
 }
 
 void stock_perk_buff_stage(const std::string& dir) {
-    auto run = [&](const std::string& side, const std::string& missing, bool private_mod) {
+    auto run = [&](const std::string& side, const std::string& bad_type, uint32_t bad_layout, bool private_mod, bool verified = true) {
         TreeView view = world();
         view.add("keen::Perk", g(901), {{"debugName", "Frost"}});
         view.add("keen::BuffTypeCollectionResource", g(902), {{"buffs", json::array({{{"buffTypeId", 0x1234u}}})}});
@@ -560,10 +560,12 @@ void stock_perk_buff_stage(const std::string& dir) {
         e.exe_sha256 = side == "client" ? kClientExe : kExe;
         e.prepare_live = true;
         e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
-            return map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+            const bool ok = map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+            if (!verified) rm->build.verified = false;
+            return ok;
         };
         e.game_text_layout = [&](const std::string& type) {
-            if (type == missing) return 0u;
+            if (type == bad_type) return bad_layout;
             if (type == "keen::Perk") return 0xeb00eef2u;
             if (type == "keen::BuffType") return 0x77585fabu;
             if (type == "keen::BuffTypeCollectionResource") return 0x0d8b0231u;
@@ -585,10 +587,10 @@ void stock_perk_buff_stage(const std::string& dir) {
         runner.run({});
         runner.finish({});
         auto report = json::parse(files.report);
-        const bool perk = missing != "keen::Perk";
-        const bool buff = missing != "keen::BuffType" && missing != "keen::BuffTypeCollectionResource";
+        const bool perk = verified && bad_type != "keen::Perk";
+        const bool buff = verified && bad_type != "keen::BuffType" && bad_type != "keen::BuffTypeCollectionResource";
         check(live.can_receive_perk_texts == (side == "client" && perk) && live.can_receive_buff_texts == (side == "client" && buff),
-              "per-registry receive gates require each live layout");
+              "per-registry receive gates require each live layout and verified regmap");
         check(live.game_text_rows.size() == size_t(perk) + size_t(buff), "only proven rows handed off: " + report["refused"].dump());
         for (const auto& row : live.game_text_rows) {
             check(row.broadcast == private_mod, "only a server-only edit goes over content sync");
@@ -596,16 +598,20 @@ void stock_perk_buff_stage(const std::string& dir) {
             else check(row.registry == "buffs" && buff && row.num == 0x1234 && row.guid.empty() && row.slot == "description",
                        "buff uses buffTypeId without a per-row GUID");
         }
-        if (!missing.empty()) check(!report.contains("bootSync"), "a refused shared row suppresses a partial comparison");
+        if (!verified || !bad_type.empty()) check(!report.contains("bootSync"), "a refused shared row suppresses a partial comparison");
         return report["bootSync"];
     };
-    const auto a = run("server", "", false), b = run("client", "", false);
+    const auto a = run("server", "", 0, false), b = run("client", "", 0, false);
     check(a == b && a.at("fields").contains("perks.game_texts") && a.at("fields").contains("buffs.game_texts"),
           "client and server compare the same shared perk and buff inputs");
-    run("server", "", true);
-    run("client", "keen::Perk", false);
-    run("client", "keen::BuffType", false);
-    run("server", "keen::BuffTypeCollectionResource", false);
+    run("server", "", 0, true);
+    run("client", "keen::Perk", 0, false);
+    run("client", "keen::Perk", 0xdeadbeefu, false);
+    run("client", "keen::BuffType", 0, false);
+    run("client", "keen::BuffType", 0xdeadbeefu, false);
+    run("server", "keen::BuffTypeCollectionResource", 0, false);
+    run("client", "", 0, false, false);
+    run("server", "", 0, false, false);
 }
 
 void client_only_stage(const std::string& dir) {

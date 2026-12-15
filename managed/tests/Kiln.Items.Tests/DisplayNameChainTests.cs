@@ -183,6 +183,11 @@ public sealed class DisplayNameChainTests : IDisposable
         Assert.Equal(("Kälte", DisplayNameSource.Game), DisplayNames.Buff(0x1a2b3c4d));
         DisplayNames.StockBuffLabel = null;
         Assert.Equal(("Kälte", DisplayNameSource.Game), DisplayNames.Buff(0x25e2886a));
+
+        // Early buff tag cache holding a private tag is rebased to the original tag on reader install.
+        GameNameTags.Buffs.UseForTests(new() { [0x25e2886a] = 777 });
+        DisplayNames.InstallStockTextReaders((_, _, _) => null, (_, _, _) => null, tag => tag == 777 ? 20u : tag);
+        Assert.Equal(("Kälte", DisplayNameSource.Game), DisplayNames.Buff(0x25e2886a));
     }
 
     // ---- items ---------------------------------------------------------------------------------------------------

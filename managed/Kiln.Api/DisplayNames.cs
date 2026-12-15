@@ -453,6 +453,23 @@ public static class DisplayNames
     internal static volatile Func<uint, bool, string, string?>? StockBuffLabel;
     internal static volatile Func<uint, bool, string, string?>? StockPerkLabel;
 
+    internal static void InstallStockTextReaders(
+        Func<uint, bool, string, string?> perkLabel,
+        Func<uint, bool, string, string?> buffLabel,
+        Func<uint, uint> originalTag)
+    {
+        StockPerkLabel = perkLabel;
+        StockBuffLabel = buffLabel;
+        StockOriginalTag = originalTag;
+        lock (ResourceTags)
+        {
+            if (ResourceTags.Count > 0)
+                foreach (var key in ResourceTags.Keys.ToArray())
+                    ResourceTags[key] = originalTag(ResourceTags[key]);
+        }
+        GameNameTags.Buffs.Rebase(originalTag);
+    }
+
     internal static string? EditedBuff(uint id, bool description, string? language) =>
         StockBuffLabel?.Invoke(id, description, GameTextStore.Resolve(language)) is { } raw &&
         GameTextData.Plain(raw) is { Length: > 0 } plain ? plain : null;
@@ -856,6 +873,15 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
 
     internal void ResetForTests() => UseForTests(null);
 
+    internal void Rebase(Func<uint, uint> original)
+    {
+        lock (_gate)
+        {
+            if (_tags is null) return;
+            foreach (var key in _tags.Keys.ToArray()) _tags[key] = original(_tags[key]);
+        }
+    }
+
     /// <summary>The name tag of element <paramref name="id"/>; 0 when unknown or not read yet (this starts the read).</summary>
     public uint Tag(uint id)
     {
@@ -880,7 +906,7 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
                     {
                         tags = Read(bytes, layout);
                         if (tags != null && ReferenceEquals(this, Buffs) && DisplayNames.StockOriginalTag is { } original)
-                            foreach (var key in tags.Keys) tags[key] = original(tags[key]);
+                            foreach (var key in tags.Keys.ToArray()) tags[key] = original(tags[key]);
                         break;
                     }
         }

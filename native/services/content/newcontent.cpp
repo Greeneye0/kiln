@@ -6275,28 +6275,58 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
                 ++it;
                 continue;
             }
-            if (!it->second.retiring && state == GameTagState::Relocated) {
-                auto& a = it->second;
-                const uintptr_t off = a.addr - a.record;
-                const uintptr_t new_addr = relocated.record + off;
-                const uintptr_t new_orig_addr = relocated.orig + off;
-                uint8_t under[16];
-                const bool ok_store = !store_game_original(new_orig_addr, 16, under) && !store_game_original(new_addr, 16, under);
-                // Restore the source first. A failed destination write leaves two original tags,
-                // never a second private tag that might outlive its undo record.
-                if (ok_store && write_game_tag(a.addr, a.original) && write_game_tag(new_addr, a.written)) {
-                    a.table = relocated.table;
-                    a.record = relocated.record;
-                    a.orig_record = relocated.orig;
-                    a.addr = new_addr;
-                    a.orig_addr = new_orig_addr;
-                    a.mirrored = true;
-                    ++it;
-                    continue;
-                }
-            }
             const uint8_t reg_kind = std::get<0>(it->first);
             const uint32_t id = std::get<1>(it->first);
+            if (!it->second.retiring && state == GameTagState::Relocated) {
+                // Verify every slot of this entry can relocate before touching either source or mirror.
+                auto end_it = slots.upper_bound({reg_kind, id, 2});
+                struct MovePlan {
+                    decltype(it) slot_it;
+                    GameTextEntryLoc loc;
+                    uintptr_t new_addr = 0, new_orig_addr = 0;
+                };
+                std::vector<MovePlan> moves;
+                bool can_move = true;
+                for (auto jt = slots.lower_bound({reg_kind, id, 0}); jt != end_it; ++jt) {
+                    GameTextEntryLoc jloc;
+                    if (jt->second.retiring || game_tag_state(ws, jt->first, jt->second, &jloc) != GameTagState::Relocated) {
+                        can_move = false;
+                        break;
+                    }
+                    const uintptr_t off = jt->second.addr - jt->second.record;
+                    const uintptr_t new_addr = jloc.record + off;
+                    const uintptr_t new_orig_addr = jloc.orig + off;
+                    uint8_t under[16];
+                    if (store_game_original(new_orig_addr, 16, under) || store_game_original(new_addr, 16, under)) {
+                        can_move = false;
+                        break;
+                    }
+                    moves.push_back({jt, jloc, new_addr, new_orig_addr});
+                }
+                if (can_move) {
+                    bool moved_all = true;
+                    for (const auto& m : moves) {
+                        auto& a = m.slot_it->second;
+                        // Restore the source first. A failed destination write leaves two original tags,
+                        // never a second private tag that might outlive its undo record.
+                        if (write_game_tag(a.addr, a.original) && write_game_tag(m.new_addr, a.written)) {
+                            a.table = m.loc.table;
+                            a.record = m.loc.record;
+                            a.orig_record = m.loc.orig;
+                            a.addr = m.new_addr;
+                            a.orig_addr = m.new_orig_addr;
+                            a.mirrored = true;
+                        } else {
+                            moved_all = false;
+                            break;
+                        }
+                    }
+                    if (moved_all) {
+                        it = end_it;
+                        continue;
+                    }
+                }
+            }
             if (!it->second.retiring)
                 LOGW("registry texts: %s %u changed or disappeared, retiring its text edits", game_text_reg_name(reg_kind), id);
             game_texts_restore(ws, std::pair{reg_kind, id});
@@ -6549,12 +6579,12 @@ void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::
         }
         if (client && !reg_ok[reg_kind]) { (*failed)[key] = registry + " " + id + ": " + reg_why[reg_kind]; continue; }
         if (!num) { (*failed)[key] = registry + " " + id + " has no stable numeric identity on this build"; continue; }
-        std::string why;
-        if (client && !nc_registry_game_text_slot(registry, slot, texts, &why)) { (*failed)[key] = registry + " " + id + ": " + why; continue; }
         if (slot != "name" && slot != "description") { (*failed)[key] = registry + " " + id + ": unknown text slot " + slot; continue; }
-        const int index = slot == "name" ? 0 : 2;
         TextSet t;
         for (const auto& [lang, text] : texts) t[lang_key(lang)] = text;
+        std::string why;
+        if (client && !nc_registry_game_text_slot(registry, slot, t, &why)) { (*failed)[key] = registry + " " + id + ": " + why; continue; }
+        const int index = slot == "name" ? 0 : 2;
         std::array<uint8_t, 16> expected{};
         if (reg_kind == kGameTextItems || reg_kind == kGameTextPerks) {
             if (!guid_parse(guid, expected.data()) || expected == std::array<uint8_t, 16>{}) {
@@ -6619,6 +6649,7 @@ KilnResult KILN_CALL nc_game_item_text_api(uint32_t item, uint32_t description, 
 }
 
 KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len) {
+    retire_game_text_owners();
     std::lock_guard lock(store_mutex());
     return textnames::copy_out(g_game_export, buf, cap, len);
 }

@@ -1332,6 +1332,31 @@ void foreign_mirror() {
     check(tag_at(buff, 16) == kNameTag && tag_at(mirror, 16) == kDescTag && tag_at(mirror, 32) == kDescTag &&
           item_label(num, 4).empty() && item_label(num, 5).empty(), "a different mirror tag retires both slots, preserving the other writer");
 }
+void foreign_mirror_second_slot() {
+    start();
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows(), &failed);
+    move();
+    // Slot 0 (name) matches the original, but slot 2 (description) was replaced by another writer.
+    // Relocation must check every slot of the entry before writing any private tag to the mirror.
+    std::memcpy(mirror + 32, kSharedName, 16);
+    const auto puts_before = fake::puts;
+    step();
+    check(fake::puts == puts_before + 2 && tag_at(buff, 16) == kNameTag && tag_at(buff, 32) == kDescTag &&
+          tag_at(mirror, 16) == kNameTag && tag_at(mirror, 32) == kNameTag &&
+          item_label(num, 4).empty() && item_label(num, 5).empty(),
+          "a conflict on the second mirror slot retires the entry without writing to the first mirror slot");
+}
+void uppercase_en_without_lang_selector() {
+    start();
+    kc::g_loca_lang_off = 0;
+    std::map<std::string, std::string> failed;
+    Rows r = {{"perks", "game:frost", num, "name", {{"EN", "Frost"}}, "words", kLvl5Guid, 14, false},
+              {"buffs", "game:chill", num, "name", {{"EN", "Chill"}}, "words", {}, 15, false}};
+    submit_and_step(r, &failed);
+    check(failed.empty() && fake::ui_draws(tag_at(perk, 0)) == "Frost" && fake::ui_draws(tag_at(buff, 16)) == "Chill",
+          "single uppercase EN text is normalized before language-selector gating");
+}
 void changed_mirror() {
     start();
     move();
@@ -1411,6 +1436,12 @@ void server() {
           std::string(buf).find(R"(["words","perks","game:frost","name",{"en":"Perk"}])") != std::string::npos &&
           std::string(buf).find(R"(["words","buffs","game:chill","description",{"en":"Buff details"}])") != std::string::npos &&
           item_label(num, 2) == "Perk" && item_label(num, 5) == "Buff details" && !fake::puts, "server exports stable registry keys and never patches records");
+    kc::nc_game_text_owner_gone(14);
+    check(kc::nc_export_game_texts_api(buf, sizeof buf, &len) == KILN_OK &&
+          std::string(buf).find("game:frost") == std::string::npos &&
+          std::string(buf).find("game:chill") != std::string::npos && item_label(num, 2).empty() &&
+          item_label(num, 5) == "Buff details",
+          "revoked server owner drops immediately from export and labels before the next tick");
 }
 }  // namespace stock
 
@@ -1532,6 +1563,8 @@ int main() {
     const std::pair<const char*, void (*)()> cases[] = {
         {"stock perk and buff private slots and mirror", &stock::shared},
         {"conflicting buff mirror", &stock::foreign_mirror},
+        {"conflicting buff mirror second slot", &stock::foreign_mirror_second_slot},
+        {"uppercase EN without language selector", &stock::uppercase_en_without_lang_selector},
         {"buff mirror changed by another writer", &stock::changed_mirror},
         {"underlying stock buff changed", &stock::changed_source},
         {"detached perk and buff", &stock::detached},

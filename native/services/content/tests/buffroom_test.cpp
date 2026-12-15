@@ -108,13 +108,16 @@ const TType* type_named(const std::string& n) {
     if (n == "keen::Perk") return &perk_type;
     return n == "keen::BuffTypeCollectionResource" ? &coll_type : nullptr;
 }
+bool g_res_ready = true;
 uintptr_t g_coll = 0;
 bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>* out) {
+    if (!g_res_ready) return false;
     out->assign(1, std::array<uint8_t, 16>{1});
     return true;
 }
 uintptr_t g_perk = 0;
 uintptr_t res_data(const uint8_t*, uint32_t type, uint64_t* size) {
+    if (!g_res_ready) return 0;
     if (g_perk && type == perk_type.hash) {
         if (size) *size = perk_type.size;
         return g_perk;
@@ -202,7 +205,7 @@ const GEntry* GRegistry::lookup(const std::string& key) const {
     return nullptr;
 }
 bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string*, bool*) { unreachable("resolve"); }
-bool res_ready() { return true; }
+bool res_ready() { return g_res_ready; }
 const char* section_name(uint32_t) { return "buffs"; }
 void sequence_clone_entries(GRegistry&, const uint8_t*, const std::string&, uintptr_t, uint32_t, size_t) { unreachable("sequences"); }
 const TType* type_hash(uint32_t) { return nullptr; }
@@ -985,6 +988,10 @@ void test_stock_text_records() {
         std::memcpy(reinterpret_cast<void*>(entries + (keys[i] & (kBuckets0 - 1)) * 8), bucket, sizeof bucket);
     }
     auto resolve_buff = [&] { return gd_text_resolve(kc::kGameTextBuffs, 0x7000, keys[1], collection, &loc, &transient, &why); };
+    // Real client Pre ticks before build_sections initializes res_ready(); resolution must retry transiently, never refuse permanently.
+    g_res_ready = false;
+    check(!resolve_buff() && transient, "unready resource reader marks buff lookup transient");
+    g_res_ready = true;
     check(resolve_buff() && loc.record == recs + kStride && !loc.mirrored, "stock buff resolves by id and row");
     const auto bucket = entries + (keys[1] & (kBuckets0 - 1)) * 8;
     const auto old_key = keys[2];
@@ -1020,6 +1027,12 @@ void test_stock_text_records() {
     records[index] = g_perk;
     set(8, &bits); set(16, uint64_t{64}); set(40, ids + 0); set(64, records + 0); set(84, 1u);
     auto resolve_perk = [&] { return gd_text_resolve(kc::kGameTextPerks, 0x7000, id, base.guid, &loc, &transient, &why); };
+    g_res_ready = false;
+    check(!resolve_perk() && transient, "unready resource reader marks perk lookup transient");
+    g_res_ready = true;
+    g_perk_grow = 0;
+    check(!resolve_perk() && !transient, "unverified perk map layout fails non-transiently");
+    g_perk_grow = 1;
     check(resolve_perk() && loc.record == g_perk, "lookup agrees with the resource for this GUID");
     set(64, moved + 0);
     moved[index] = g_perk + 4;

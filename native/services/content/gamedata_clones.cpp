@@ -3133,6 +3133,11 @@ bool gd_buff_live_colls_locked(uintptr_t client_world, const BuffCollSpec& spec,
                                uintptr_t* orig_ptr_out, uint32_t* stock_n_out, uintptr_t* live_coll_out,
                                bool* mirrored_out, bool* transient, std::string* why) {
     *transient = false;
+    if (!res_ready()) {
+        *transient = true;
+        *why = "the world's game data is not ready yet";
+        return false;
+    }
     uint64_t bytes = 0;
     const uintptr_t stock_coll = guid ? res_data(guid, spec.ct->hash, &bytes) : 0;
     uintptr_t orig_ptr = 0;
@@ -3189,6 +3194,10 @@ bool gd_text_resolve(uint8_t reg_kind, uintptr_t client_world, uint32_t num, con
     }
     std::lock_guard lock(g_mu);
     if (reg_kind == kGameTextPerks) {
+        if (g_perk_grow != 1 || g_perkreg_map <= 0) {
+            *why = "the perk map layout is not verified";
+            return false;
+        }
         const TType* pt = type_named("keen::Perk");
         if (!pt || pt->kind != K_STRUCT || pt->size < 32) {
             *why = "keen::Perk layout is not verified";
@@ -3200,6 +3209,11 @@ bool gd_text_resolve(uint8_t reg_kind, uintptr_t client_world, uint32_t num, con
         }
         if (find_def(guid) != g_defs.end()) {
             *why = "the perk id belongs to a mod clone, not a game perk";
+            return false;
+        }
+        if (!res_ready()) {
+            *transient = true;
+            *why = "the world's game data is not ready yet";
             return false;
         }
         uint64_t res_sz = 0;
