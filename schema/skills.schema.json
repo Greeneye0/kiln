@@ -170,7 +170,7 @@
         "color": { "$ref": "#/$defs/nodeColor", "description": "Its colour on the SKILLS page (kiln#283), as a node definition's \"color\"." }
       },
       "additionalProperties": false,
-      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden, color"
+      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden, color, linkColor"
     },
     "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", "x-kiln-message": "a colour \"#rrggbb\" or \"#rrggbbaa\"" },
     "nodeColor": {

@@ -18,6 +18,7 @@
 // Every offset comes from sigdb via look.cpp.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -190,8 +191,39 @@ struct LinkLayout {
         return entries >= 0 && entries < (1 << 18) && stride >= 4 && stride <= 4096 && id >= 0 && id <= stride - 4 &&
                capacity > 0 && capacity <= 0xffff && configs >= 0 && configs < (1 << 20) &&
                size > 0 && size <= static_cast<int64_t>(sizeof(LinkStyle)) && core >= 0 && core <= size - 8 &&
-               glow >= core + 8 && glow <= size - 8;
+               glow >= 0 && glow <= size - 8 && (glow >= core + 8 || core >= glow + 8);
     }
+};
+
+// Lifecycle of the checked link-style tap: init -> mark_hooked -> ready -> on. disable() from any phase
+// (including before ready() or racing with init/ready) keeps it off permanently and returns true exactly once
+// so the caller logs and lowers the capability once.
+struct LinkTapState {
+    std::atomic<bool> hooked{false};
+    std::atomic<bool> on{false};
+    std::atomic<bool> disabled{false};
+    std::atomic<bool> lowered{false};
+
+    void mark_hooked() {
+        hooked.store(true);
+        if (disabled.load()) hooked.store(false);
+    }
+    bool ready() {
+        if (!hooked.load() || disabled.load()) return false;
+        if (on.exchange(true)) return false;
+        if (disabled.load()) {
+            on.store(false);
+            return false;
+        }
+        return true;
+    }
+    bool disable() {
+        disabled.store(true);
+        hooked.store(false);
+        on.store(false);
+        return !lowered.exchange(true);
+    }
+    bool is_on() const { return on.load(std::memory_order_acquire); }
 };
 
 using LinkColors = std::unordered_map<uint32_t, Paint>;

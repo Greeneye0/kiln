@@ -14,11 +14,13 @@ Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Don
      colours"): classHints is a BlobArray (offset, count) at bundle+0xf080, its rows 36 bytes with direction, colour,
      distance and isPrimary at +0x1c / +0x14 / +0x20 / +0x10; the four glow pairs (16 bytes) sit back to back right
      before it, mage first; the four key colours (8 bytes) right after it; the canvas floats are 8000 / 8000 / 0.5;
-     skills/HintTagId is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193);
+     skills/HintTagId is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193); linkConfigs at bundle+0xf248 holds three
+     80-byte FbUiLinkConfig rows (coreTint +0x18, glowTint +0x40) selected before DrawLinkStyle at TreePageLinkStyle;
   4. the offsets they share with skills-page.json are the same captures;
   5. 27054636, 27063612, 27093864, 27234833 and 27410447 are each feature's qualification, each row's constants this exe's;
   6. with 27093864 (where the hooks were read) and another qualified build both given: the hooked functions
-     (skills/ClassHints, skills/TreePageDrawNodeVisual, skills/TreePageDrawTooltip) and skills/HintTagId, and every function
+     (skills/ClassHints, skills/TreePageDrawNodeVisual, skills/TreePageDrawTooltip, skills/TreePageInit,
+     skills/TreePageDrawLink, skills/DrawLinkStyle) and skills/HintTagId, and every function
      they call, are the same instructions on both, relocations aside (canvas_sigdb_test.same_code).
 """
 import copy
@@ -50,7 +52,7 @@ FEATURES = ('skills.labels', 'skills.node_colors', 'skills.link_colors')
 QUALIFIED = (27054636, 27063612, 27093864, 27234833, 27410447)
 MEASURED = 27093864  # the build the hooked functions were read on (docs/re/game-ui.md, kiln#283)
 HOOKED = ('skills/ClassHints', 'skills/TreePageDrawNodeVisual', 'skills/TreePageDrawTooltip', 'skills/HintTagId',
-          'skills/TreePageDrawLink', 'skills/DrawLinkStyle')
+          'skills/TreePageInit', 'skills/TreePageDrawLink', 'skills/DrawLinkStyle')
 SEEN = {}
 checks = 0
 
@@ -142,7 +144,7 @@ def one(exe, parts, doc):
     body = image.img[tag:tag + 0x60]
     check(body.startswith(bytes.fromhex('0FB6014C8BC935C59D1C81')) and bytes.fromhex('93010001') in body,
           f'{build}: skills/HintTagId @ {tag:#x} is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193)')
-    for a in ('skills/page.entry_record', 'skills/page.canvas_centre'):
+    for a in ('skills/page.entry_record', 'skills/page.canvas_centre', 'skills/page.entries'):
         # the resolver refuses a constant whose captures disagree: skills-look.json's agree with skills-page.json's
         check(consts[a].get('ok') and 'captures agree' in consts[a].get('source', ''),
               f'{build}: {a} ({c(a):#x}): skills-look.json\'s captures agree with skills-page.json\'s ({consts[a]["source"]})')

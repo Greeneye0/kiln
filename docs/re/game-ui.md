@@ -1578,19 +1578,23 @@ the same on all five); nothing run. Features `ui.shield_bars` / `ui.shield_overh
 
 ## The SKILLS page's spec labels and node colours (kiln#283; clients 27054636, 27063612, 27093864, 27234833; 0.2.0-dev.33.4) [dis]
 
-Read statically on 27093864 (addresses below are that build's unless a table gives all four). On the other three builds,
+Read statically on 27093864 for labels/nodes and 27234833 for links (addresses below are those builds' unless the table
+gives all five). Across all five qualified builds (27054636, 27063612, 27093864, 27234833 and 27410447),
 `native/services/skills/tests/look_sigdb_test.py` checks that the functions below and every function they call are the same
 instructions, and that every constant has the same value. Names: `sigdb/symbols/client.d/skills-look.json`. 26430625 is
 not covered.
 
-| Name | 27054636 | 27063612 | 27093864 | 27234833 |
-|---|---|---|---|---|
-| `skills/ClassHints` (draws the labels) | `0xb7ccb0` | `0xb7cc60` | `0xb7d1c0` | `0xb7d430` |
-| `skills/TreePageDrawNodeVisual` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` |
-| `skills/TreePageDrawTooltip` | `0xccec20` | `0xcceab0` | `0xccf0f0` | `0xccf370` |
-| `skills/HintTagId` (FNV-1a-32 of 16 bytes) | `0x433b50` | `0x433b50` | `0x433c80` | `0x433de0` |
-| `skills/TreeCanvasW` / `H` (floats, 8000) | `0x2024f08` / `f0c` | `0x2026f08` / `f0c` | `0x2025f08` / `f0c` | `0x2026f08` / `f0c` |
-| `skills/TreeCanvasHalf` (float, 0.5) | `0x13ffc94` | `0x1400c94` | `0x13ffc94` | `0x1400c94` |
+| Name | 27054636 | 27063612 | 27093864 | 27234833 | 27410447 |
+|---|---|---|---|---|---|
+| `skills/ClassHints` (draws the labels) | `0xb7ccb0` | `0xb7cc60` | `0xb7d1c0` | `0xb7d430` | `0xb7d500` |
+| `skills/TreePageDrawNodeVisual` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` | `0xd22170` |
+| `skills/TreePageDrawTooltip` | `0xccec20` | `0xcceab0` | `0xccf0f0` | `0xccf370` | `0xccf440` |
+| `skills/TreePageDrawLink` | `0xd22590` | `0xd22420` | `0xd22a70` | `0xd22cf0` | `0xd22dc0` |
+| `skills/TreePageLinkStyle` (tap site) | `0xd22894` | `0xd22724` | `0xd22d74` | `0xd22ff4` | `0xd230c4` |
+| `skills/DrawLinkStyle` | `0xd1fe90` | `0xd1fd20` | `0xd20370` | `0xd205f0` | `0xd206c0` |
+| `skills/HintTagId` (FNV-1a-32 of 16 bytes) | `0x433b50` | `0x433b50` | `0x433c80` | `0x433de0` | `0x433de0` |
+| `skills/TreeCanvasW` / `H` (floats, 8000) | `0x2024f08` / `f0c` | `0x2026f08` / `f0c` | `0x2025f08` / `f0c` | `0x2026f08` / `f0c` | `0x2026f08` / `f0c` |
+| `skills/TreeCanvasHalf` (float, 0.5) | `0x13ffc94` | `0x1400c94` | `0x13ffc94` | `0x1400c94` | `0x1400cd4` |
 
 ### The labels: `FbUiBundle.menu.skilltree.classHints`
 - The UI bundle is `*(*(preview/UiContext) + 0xc8)` (`keen::FbUiBundle`). `menu` is at +0xefe8, and `menu.skilltree`
@@ -1631,12 +1635,14 @@ not covered.
   inactive; `FbUiLinkConfig` is 80 bytes: `coreThickness` +0, `coreTexture` +8, `coreTint` UiColor +0x18,
   `coreAlphaScale` +0x20, `glowThickness` +0x28, `glowTexture` +0x30, `glowTint` UiColor +0x40, `glowAlphaScale` +0x48)
   by the link's state. The game never colours a link by class.
-- On 27234833, `TreePageInit` reads link_from and link_to at `0xd6e312` and stores their indices in that order
-  at `0xd6e396`. At `TreePageDrawLink` (`0xd22cf0`) RDI holds the page, RSI points to the destination entry
-  (`page + 0x80 + pair[1] * 80`, id at +0). By `0xd22ff4` RDX holds one of the three styles above. The five-byte
-  `movss xmm3,[rax+0x10]` immediately before `call 0xd205f0` leaves all three registers intact.
-  The callee consumes glow (`0xd20688`) and core (`0xd2076a`) by value in this draw. Its image helper
-  (`0xa52800`) takes a GUID by value from the texture field when it needs one.
+- On 27234833, `TreePageInit` (`0xd6e150`; `0xd6e220` on 27410447) reads `link_from` and `link_to` at `0xd6e312` and
+  stores their indices in that order at `0xd6e396`. At `TreePageDrawLink` (`0xd22cf0`; `0xd22dc0` on 27410447) RDI
+  holds the page, RSI points to the destination entry (`page + 0x80 + pair[1] * 80`, id at +0). By `0xd22ff4`
+  (`0xd230c4` on 27410447) RDX holds one of the three styles above. The five-byte `movss xmm3,[rax+0x10]` immediately
+  before `call 0xd205f0` (`0xd206c0` on 27410447) leaves all three registers intact. The callee consumes glow
+  (`0xd20688`) and core (`0xd2076a`) by value in this draw. Its image helper (`0xa52800`) takes a GUID by value from
+  the texture field when it needs one. All five qualified builds (including 27410447) have identical instructions in
+  `TreePageInit`, `TreePageDrawLink`, `DrawLinkStyle` and their callees, and pass the `fptool` register-site check.
 
 ### What Kiln does with it (`native/services/skills/look.cpp`)
 - Labels: from the `ClassHints` hook, when the mods' labels changed, Kiln writes a copy of the rows into near memory
@@ -1651,4 +1657,4 @@ not covered.
   bundle (only the pages holding its bytes, logged). Any other protection (a guard page, a mapped or image page, no
   access) turns the row off. How the game protects the bundle on a real client is not yet seen.
 - Unconfirmed: none of this has run in a game. Whether the bundle's pages are read-only on a real client, and how the
-  labels and glows look, are still to be seen.
+  labels, glows and link tints look, are still to be seen.

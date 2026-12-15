@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (the SKILLS page's look on the client: the UI bundle's classHints header pointed at Kiln's copy of
-// the spec labels, and a node's class glow and hover-card colours swapped for its own around its draw; kiln#283)
+// the spec labels, a node's class glow and hover-card colours swapped for its own around its draw, and a checked tap at
+// skills/TreePageLinkStyle redirecting incoming link draws to a thread-local style copy; kiln#283)
 // gate: raw-function hooks three internal SKILLS-page UI helpers (skills/ClassHints, skills/TreePageDrawNodeVisual,
 // skills/TreePageDrawTooltip) and reads preview/UiContext and skills/TreeCanvasW / TreeCanvasH / TreeCanvasHalf (not public
 // kiln.gate.functions; every address and layout constant is instruction-captured per build in
@@ -74,7 +75,7 @@ kiln::RawHook g_hk_visual;
 kiln::RawHook g_hk_tooltip;
 std::atomic<bool> g_labels_hooked{false}, g_colors_hooked{false};
 std::atomic<bool> g_labels_on{false}, g_colors_on{false};
-std::atomic<bool> g_links_hooked{false}, g_links_on{false};
+LinkTapState g_links_state;
 
 KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -124,6 +125,14 @@ void turn_off(const char* feature, std::atomic<bool>& on, uint32_t reason, const
     std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", feature, what);
     logf(KILN_LOG_WARN, "skills: %s", why);
     lower(feature, reason, why);
+}
+
+void disable_links(const char* what) {
+    if (!g_links_state.disable()) return;
+    char why[240];
+    std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", kLinks, what);
+    logf(KILN_LOG_WARN, "skills: %s", why);
+    lower(kLinks, KILN_CAP_REASON_FAULTED, why);
 }
 
 // ---- the bundle's bytes Kiln writes: made writable once per bundle ----
@@ -333,21 +342,24 @@ void hk_hints(void* state) {
 
 std::shared_ptr<const std::unordered_map<uint32_t, NodeColor>> g_colors;
 std::atomic<size_t> g_color_count{0};
-LinkColors g_links;
+std::shared_ptr<const LinkColors> g_links;
 std::atomic<bool> g_has_links{false};
 
 // The game has already selected both the destination and the style. This is inside the original DrawLink, so
 // page_overflow has already placed the actual endpoints in its scratch entries. Nothing is written to the bundle.
 void on_link(LinkTap::ModifyEvent& ev) {
-    if (!g_links_on.load(std::memory_order_relaxed) || !g_has_links.load(std::memory_order_relaxed)) return;
+    if (!g_links_state.is_on() || !g_has_links.load(std::memory_order_acquire)) return;
     const uintptr_t bundle = current_bundle();
     if (!bundle) return;
-    thread_local LinkStyle scratch;
+    std::shared_ptr<const LinkColors> links;
     {
         std::lock_guard lock(g_mu);
-        if (tint_link(ev, L.link, bundle, g_links, scratch, rdn)) return;
+        links = g_links;
     }
-    turn_off(kLinks, g_links_on, KILN_CAP_REASON_FAULTED, "a link's destination or style could not be read");
+    if (!links || links->empty()) return;
+    thread_local LinkStyle scratch;
+    if (tint_link(ev, L.link, bundle, *links, scratch, rdn)) return;
+    disable_links("a link's destination or style could not be read");
 }
 
 struct Swap {
@@ -547,16 +559,19 @@ void init(const KilnApi* api, KilnOwner owner) {
     }
     if (want_links) {
         if (const char* why = load_links()) {
+            logf(KILN_LOG_WARN, "skills: the SKILLS page's link colours stay the game's: %s", why);
             lower(kLinks, KILN_CAP_REASON_SYMBOL_MISSING, why);
         } else {
             auto sub = LinkTap::modify(owner, &on_link, 0, KILN_GF_SUB_CHECKED, "skills/TreePageLinkStyle", [](KilnHandle) {
-                g_links_hooked = false;
-                turn_off(kLinks, g_links_on, KILN_CAP_REASON_FAULTED, "the checked link style tap was disabled");
+                disable_links("the checked link style tap was disabled");
             });
             if (sub.ok()) {
                 (void)sub.detach();
-                g_links_hooked = true;
-            } else lower(kLinks, KILN_CAP_REASON_FAULTED, "the checked link style tap did not install");
+                g_links_state.mark_hooked();
+            } else {
+                logf(KILN_LOG_WARN, "skills: the SKILLS page's link colours stay the game's: the checked link style tap did not install");
+                lower(kLinks, KILN_CAP_REASON_FAULTED, "the checked link style tap did not install");
+            }
         }
     }
     if (!want_labels && !want_colors) return;
@@ -598,7 +613,7 @@ void ready() {
         logf(KILN_LOG_INFO, "skills: mods can move, recolour, retext and hide the SKILLS page's labels and add their own (skills.labels)");
     if (g_colors_hooked && !g_colors_on.exchange(true))
         logf(KILN_LOG_INFO, "skills: mods can give the SKILLS page's nodes their own colours (skills.node_colors)");
-    if (g_links_hooked && !g_links_on.exchange(true))
+    if (g_links_state.ready())
         logf(KILN_LOG_INFO, "skills: mods can tint incoming links on the SKILLS page (skills.link_colors)");
 }
 
@@ -614,11 +629,14 @@ void set_labels(std::vector<LabelDef> defs) {
 }
 
 void set_colors(std::unordered_map<uint32_t, NodeColor> colors, LinkColors links) {
+    const bool any_links = !links.empty();
+    auto next_colors = std::make_shared<const std::unordered_map<uint32_t, NodeColor>>(std::move(colors));
+    auto next_links = std::make_shared<const LinkColors>(std::move(links));
     std::lock_guard lock(g_mu);
-    g_color_count = colors.size();
-    g_colors = std::make_shared<const std::unordered_map<uint32_t, NodeColor>>(std::move(colors));
-    g_links = std::move(links);
-    g_has_links = !g_links.empty();
+    g_color_count = next_colors->size();
+    g_colors = std::move(next_colors);
+    g_links = std::move(next_links);
+    g_has_links.store(any_links, std::memory_order_release);
 }
 
 KilnResult labels(std::vector<KilnSkillsCanvasLabel>* out) {

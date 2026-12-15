@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.skills look (kiln#283): the SKILLS page's labels and node colours, their pure part (look_logic.h, with tree.cpp's
-# "color" fields) on the host (test_look.cpp; --vanilla, the game alone, must fail the checks a mod's labels need), then
-# their sigdb names on read-only client exe copies (look_sigdb_test.py; skipped without them). No game.
+# kiln.skills look (kiln#283): the SKILLS page's labels, node colours and incoming link tints, their pure part
+# (look_logic.h, with tree.cpp's "color" and "linkColor" fields) on the host (test_look.cpp; --vanilla, the game alone,
+# must fail the checks a mod's labels need), then their sigdb names on read-only client exe copies (look_sigdb_test.py;
+# skipped without them). No game.
 #   native/services/skills/tests/look_test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

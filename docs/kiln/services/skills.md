@@ -881,7 +881,7 @@ if (Capabilities.Is(SkillTreeCanvas.LabelsCapability))
         Log.Info($"{l.DisplayName} at {l.Position} ({l.Direction} deg, {l.Distance}) {l.Source} {l.Mod}");
 // from code: labels replace this mod's earlier code labels ([] takes them back); never baked
 GameTree.DefineJson("""{"labels": [{"name": "spellblade", "text": "Spellblade", "position": [7000, 4000], "class": "Mage"}]}""");
-GameTree.Define(new GameNodeDefinition { Guid = new Guid("0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01"), Name = "sb_start", Entry = true, Position = (7000, 4300), Color = new Color(0xb0, 0x4c, 0xff) });
+GameTree.Define(new GameNodeDefinition { Guid = new Guid("0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01"), Name = "sb_start", Entry = true, Position = (7000, 4300), Color = new Color(0xb0, 0x4c, 0xff), LinkColor = new Color(0x80, 0x72, 0xff) });
 GameTree.Edit(new GameNodeEdit(0x81d8b64f) { Color = new Color(0x6a, 0x3d, 0x8f), LinkColor = new Color(0x80, 0x72, 0xff) });
 ```
 
@@ -966,15 +966,16 @@ not the page is open. It is empty while the game has not loaded its UI data yet.
 `KilnUnavailableException` naming `skills.labels` when that row is off or on a dedicated server.
 C: `kiln.skills.canvas` v2 `labels(out, capacity, out_count)` (`KilnSkillsCanvasLabel`, 120 bytes).
 
-The class 4 client capabilities `skills.labels` and `skills.node_colors` in `client.d/skills-look.json` are
-statically qualified on 27054636, 27063612, 27093864, 27234833 and 27410447. The original qualification for
-`skills.link_colors` covers the first four builds. The labels and nodes were measured on 27093864 and links
-on 27234833. Across those four builds every constant matches, and the hooked functions and what they call are the same instructions
-(`native/services/skills/tests/look_sigdb_test.py`). 26430625 stays off. A row is lowered on an unqualified build, a
-missing name, a hook that does not install, or a fault (a read or write Kiln could not make, until the game restarts:
-the page draws the game's own). Host tests: `native/services/skills/tests/test_look.cpp` (the game's twelve labels:
-moves, recolours, retexts, hides, new labels, several mods, sections' colours) and
-`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs`. **Not yet tried in a real game.**
+The class 4 client capabilities `skills.labels`, `skills.node_colors` and `skills.link_colors` in
+`client.d/skills-look.json` are statically qualified on 27054636, 27063612, 27093864, 27234833 and 27410447. Labels
+and node colours were measured on 27093864 and links on 27234833. Across all five builds every constant matches, and
+the hooked functions and what they call are the same instructions (`native/services/skills/tests/look_sigdb_test.py`).
+26430625 stays off. A row is lowered on an unqualified build, a missing name, a hook or tap that does not install, or a
+fault (a read or write Kiln could not make, until the game restarts: the page draws the game's own). Host tests:
+`native/services/skills/tests/test_look.cpp` (the game's twelve labels: moves, recolours, retexts, hides, new labels,
+several mods, sections' colours, incoming link tints and tap lifecycle),
+`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs` and `managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`.
+**Not yet tried in a real game.**
 
 For links a checked tap runs inside `skills/TreePageDrawLink` after the game selects the destination and style.
 That also covers the stand-in entries used by `skills.page_overflow` on trees over 256 nodes. The renderer gets

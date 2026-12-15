@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "look_logic.h"
@@ -146,6 +147,11 @@ void sections() {
     const auto incoming = node_colors<Paint>({{E, blue.key}, {K2, green.idle}, {K2, red.idle}}, {E, F}, kiln, links);
     check(incoming.at(K1).abgr == blue.key.abgr && incoming.at(K2).abgr == red.idle.abgr && !incoming.count(G),
           "link tints inherit independently, the last edit wins, and a game node does not inherit");
+    // Entry F tinted only for links while E is tinted only for node glow: union entry list {E, F} keeps them independent.
+    const auto f_only = node_colors<Paint>({{F, green.idle}}, {E, F}, kiln, links);
+    check(f_only.at(K5).abgr == green.idle.abgr && f_only.at(K1).abgr == green.idle.abgr && f_only.at(E).abgr == green.idle.abgr &&
+          !f_only.count(G) && !f_only.count(K4),
+          "a link-only entry spreads through the Kiln section when another entry only has a node colour");
 }
 
 void link_draw() {
@@ -198,9 +204,52 @@ void link_draw() {
     auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
     check(!tint_link(ev, l, b, colors, scratch, [](uintptr_t, void*, size_t) { return false; }) &&
           reinterpret_cast<uintptr_t>(ev.style) == style, "a failed read is reported without redirecting the call");
+    // Entry id read succeeds (node is tinted), then style copy fails: must report fault without redirecting.
+    auto ev_style_fail = Tap::ModifyEvent::from_regs_(&regs, 0);
+    check(!tint_link(ev_style_fail, l, b, colors, scratch, [&](uintptr_t a, void* out, size_t n) {
+              if (a == slot(1)) { std::memcpy(out, reinterpret_cast<void*>(a), n); return true; }
+              return false;
+          }) && reinterpret_cast<uintptr_t>(ev_style_fail.style) == style,
+          "a failed style read after matching destination is reported without redirecting");
+    // Null page / destination / style are ignored without reading or faulting.
+    for (auto [rp, rs, rd] : std::vector<std::tuple<uintptr_t, uintptr_t, uintptr_t>>{
+             {0, slot(1), style}, {p, 0, style}, {p, slot(1), 0}}) {
+        KilnRegisters nr{};
+        nr.rdi = rp, nr.rsi = rs, nr.rdx = rd;
+        auto nev = Tap::ModifyEvent::from_regs_(&nr, 0);
+        check(tint_link(nev, l, b, colors, scratch, [](uintptr_t, void*, size_t) { return false; }) &&
+              reinterpret_cast<uintptr_t>(nev.style) == rd, "null pointers are ignored without reading");
+    }
     auto broken = l;
     broken.core = broken.size;
     check(!broken.ok(), "out-of-range tint refused");
+    auto overlap = l;
+    overlap.glow = overlap.core + 4;
+    check(!overlap.ok(), "overlapping core and glow tints refused");
+    auto swapped = l;
+    swapped.core = 64;
+    swapped.glow = 24;
+    check(swapped.ok(), "non-overlapping core after glow is accepted");
+
+    // LinkTapState lifecycle regressions (early disable before ready, race before mark_hooked, single lower).
+    {
+        LinkTapState st;
+        st.mark_hooked();
+        check(!st.is_on() && st.ready() && st.is_on() && !st.ready(), "tap enables once at ready()");
+        check(st.disable() && !st.is_on() && !st.disable(), "tap disables and lowers exactly once");
+    }
+    {
+        LinkTapState st;
+        st.mark_hooked();
+        check(st.disable() && !st.is_on(), "early on_disabled before ready() lowers immediately");
+        check(!st.ready() && !st.is_on() && !st.disable(), "ready() after early disable stays off without double-lowering");
+    }
+    {
+        LinkTapState st;
+        check(st.disable(), "on_disabled firing before mark_hooked() lowers immediately");
+        st.mark_hooked();
+        check(!st.ready() && !st.is_on(), "mark_hooked() after disable does not re-arm the tap");
+    }
 }
 
 void definitions() {

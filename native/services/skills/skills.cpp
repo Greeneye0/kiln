@@ -477,8 +477,10 @@ void push_colors_locked(const Built& b) {
         for (RepairNode& n : native_graph(t.data(), t.size())) links[n.id] = std::move(n.links);
     }
     auto colors = look::node_colors(own, entries, kiln_ids, links);
+    auto link_colors = look::node_colors(incoming, entries, kiln_ids, links);
     if (!colors.empty()) SI("%zu node(s) of the SKILLS page have a colour of their own or their section's", colors.size());
-    look::set_colors(std::move(colors), look::node_colors(incoming, entries, kiln_ids, links));
+    if (!link_colors.empty()) SI("%zu node(s) of the SKILLS page have an incoming link colour of their own or their section's", link_colors.size());
+    look::set_colors(std::move(colors), std::move(link_colors));
 }
 
 // `boot`: a boot generation's prepare. A required participant (kiln_boot_collector.hpp, entry_error) is refused for a file that
@@ -765,7 +767,6 @@ void rebuild_locked(const char* why) {
     Built b = build(g_vanilla.data(), g_vanilla.size(), ds, false, g_set_texts != nullptr, shadow_on, &ls, &es);
     ++g_builds;
     g_dirty = false;
-    if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node colours (look only)
     for (const auto& p : b.problems) SW("%s", p.c_str());
     for (auto& l : g_links)
         if (l->state == kError) SW("the link %s -> %s of %s is not in the tree: %s", l->from.c_str(), l->to.c_str(), l->owner_id.c_str(), l->error.c_str());
@@ -812,6 +813,7 @@ void rebuild_locked(const char* why) {
             register_texts();
         }
     }
+    if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node and link colours (look only)
     shadow::set_tree(g_served ? b.shadow : std::vector<ShadowNode>{});
     {
         // kiln#236: the login guard repairs every joining character's list against the tree the worlds load, edits or not: a save made
