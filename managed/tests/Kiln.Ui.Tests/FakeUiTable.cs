@@ -52,6 +52,18 @@ internal static unsafe class FakeUiTable
     public static readonly List<double> Values = [];
     /// <summary>The slider or checkbox call with this index in <see cref="Values"/> changes its value to this (once).</summary>
     public static (int Index, double Value)? Set;
+    /// <summary>Optional cursor customizer for scroll/layout tests (null: default 600x400 cursor).</summary>
+    public static Func<UiNative.Cursor, UiNative.Cursor>? CustomCursor;
+    /// <summary>Optional observer for SetCursorPos calls (scroll-restore tests).</summary>
+    public static Action<float, float>? OnSetCursorPos;
+    /// <summary>Optional observer for SetScrollHereY calls (scroll-restore tests).</summary>
+    public static Action<float>? OnScrollHereY;
+    /// <summary>Optional observer for BeginChildEx calls (scroll-restore tests).</summary>
+    public static Action<string, float, float>? OnBeginChild;
+    /// <summary>Optional observer for EndChild calls (scroll-restore tests).</summary>
+    public static Action? OnEndChild;
+    /// <summary>Optional observer for SetKeyboardFocusHere calls (focus-restore tests).</summary>
+    public static Action<int>? OnFocusKeyboardHere;
     private static bool _lastWasField;
 
     public sealed class Backend : IKilnBackend
@@ -110,7 +122,16 @@ internal static unsafe class FakeUiTable
     private static void FloatFloat(float a, float b) { }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void SetCursorPos(float x, float y) => OnSetCursorPos?.Invoke(x, y);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Float(float a) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ScrollHereY(float ratio) => OnScrollHereY?.Invoke(ratio);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void EndChild() => OnEndChild?.Invoke();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void ColorStr(uint c, NativeStr s) { lock (Texts) Texts.Add(s.ToString()); }
@@ -189,11 +210,16 @@ internal static unsafe class FakeUiTable
     private static void GetCursor(UiNative.Cursor* c)
     {
         var size = c->Size;
-        *c = default;
-        c->Size = size;
-        c->AvailWidth = 600;
-        c->AvailHeight = 400;
-        c->FontSize = 16;
+        var cur = new UiNative.Cursor
+        {
+            Size = size,
+            AvailWidth = 600,
+            AvailHeight = 400,
+            FontSize = 16,
+        };
+        if (CustomCursor is { } custom) cur = custom(cur);
+        cur.Size = size;
+        *c = cur;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -212,20 +238,25 @@ internal static unsafe class FakeUiTable
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte KeyPressed(uint key, uint flags) =>
-        (key == (uint)UiDraw.KeyMouseBack && Mods != KeyMods.None) ? (byte)0
+        ((key == (uint)UiDraw.KeyMouseBack || key == (uint)UiDraw.KeyMouseForward) && Mods != KeyMods.None) ? (byte)0
         : Pressed.Contains((UiKey)key) ? (byte)1 : (byte)0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint NoMods() => (uint)Mods;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte BeginChildEx(NativeStr id, float w, float h, uint flags, uint windowFlags) { _lastWasField = false; return 1; }
+    private static byte BeginChildEx(NativeStr id, float w, float h, uint flags, uint windowFlags)
+    {
+        _lastWasField = false;
+        OnBeginChild?.Invoke(id.ToString(), w, h);
+        return 1;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h) { _lastWasField = false; return 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void Int(int n) { }
+    private static void Int(int n) => OnFocusKeyboardHere?.Invoke(n);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void DrawRectIn(uint layer, float x0, float y0, float x1, float y1, uint c, float r, float t) { }
@@ -309,7 +340,7 @@ internal static unsafe class FakeUiTable
         t3.PopVar = &U32;
         t3.KeyPressed = &KeyPressed;
         t3.KeyMods = &NoMods;
-        t3.SetCursorPos = &FloatFloat;
+        t3.SetCursorPos = &SetCursorPos;
         t3.BeginChildEx = &BeginChildEx;
         t3.SelectableEx = &SelectableEx;
         t3.SetKeyboardFocusHere = &Int;
@@ -317,8 +348,8 @@ internal static unsafe class FakeUiTable
         t3.DrawRectIn = &DrawRectIn;
         t3.DrawTextIn = &DrawTextIn;
         t3.TextSizeEx = &TextSizeEx;
-        t3.SetScrollHereY = &Float;
-        t.EndChild = &Void;
+        t3.SetScrollHereY = &ScrollHereY;
+        t.EndChild = &EndChild;
         t.IsItemHovered = &Hovered;
         t.SetTooltip = &Str;
         t.Separator = &Void;
@@ -342,6 +373,12 @@ internal static unsafe class FakeUiTable
         OpenTables = false;
         Values.Clear();
         Set = null;
+        CustomCursor = null;
+        OnSetCursorPos = null;
+        OnScrollHereY = null;
+        OnBeginChild = null;
+        OnEndChild = null;
+        OnFocusKeyboardHere = null;
         _lastWasField = false;
         Fields.Clear();
         lock (Texts) Texts.Clear();

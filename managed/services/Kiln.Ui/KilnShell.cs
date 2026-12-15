@@ -135,6 +135,19 @@ internal static class ShellKeys
         return (Back(backClicked, claimed, pageHeld, holds, gameDialogWas, escape, padB, mouseBack),
             Steps(queued, lb, rb, stepClicked, modal, holds));
     }
+
+    /// <summary>Mouse4 (Back) and Mouse5 (Forward) history navigation this frame (KilnShell.Input): suppressed while the page
+    /// held keys last frame or holds them now (text field, key capture, letter board), a game-look widget had this press
+    /// (drop-down, text edit, drag), or the game's error popup closed this frame. Mouse5 Forward is also suppressed while the
+    /// shell's modal is up (Mouse4 dismisses the modal first). At most one direction fires per frame.</summary>
+    public static (bool Back, bool Forward) MouseHistory(ulong frame, bool pageHolds, bool pageHeld, bool modal,
+        bool gameDialogWas, bool mouseBack, bool mouseForward)
+    {
+        var holds = pageHolds || UiWidgets.HeldBack(frame);
+        if (pageHeld || holds || gameDialogWas) return (false, false);
+        if (mouseBack) return (true, false);
+        return (false, !modal && mouseForward);
+    }
 }
 
 /// <summary>The full-screen Kiln menu: header, section rail, hint bar, motion, sounds, backdrop, navigation.</summary>
@@ -198,6 +211,7 @@ internal static partial class KilnShell
     private static volatile bool _open;     // the model is open (the window thread's view)
 
     private static bool _padBack, _heldKeysBefore;  // this frame's B press; the page held the keys last frame (a text field)
+    private static ulong? _mouseBackHandledFrame;  // frame where the unclaimed fallback path already handled Mouse4
     private static bool _started, _claimed, _closeAsked, _appearing, _navVisible, _disabled, _visibleWas;
     // the shell asked the game to leave its main-menu page; frames since (the page shows until the game's next UI frame)
     private static bool _leaving;
@@ -320,7 +334,7 @@ internal static partial class KilnShell
                 BadgeTexts[(int)slot] = null;
             }
         Volatile.Write(ref _modSlots, slots);
-        Nav.SetModSections(order, reset);
+        Nav.SetModSections(order, reset, slots);
     }
 
     /// <summary>Puts Commands on the rail while the game is in a world (<see cref="PageCommands.Listed"/>; a server's commands mean
@@ -377,18 +391,54 @@ internal static partial class KilnShell
         Interlocked.Exchange(ref _letters, 0);
     }
 
+    /// <summary>Clears in-memory session navigation state (history, reopen target, per-section routes/focus and
+    /// Settings scroll/selection state) on profile change or restart.</summary>
+    internal static void ResetSession()
+    {
+        Nav.ResetSession();
+        if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+    }
+
+    private static void CheckProfile()
+    {
+        string? dir;
+        try { dir = KilnPaths.Config; }
+        catch (Exception) { return; }
+        if (!Nav.CheckProfile(dir)) return;
+        if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+    }
+
+    private static bool IsLocationValid(ShellLocation loc)
+    {
+        if (!Nav.IsListed(loc.Section)) return false;
+        if (ShellNav.IsMod(loc.Section) && Provided(loc.Section) is not ModMenuPage) return false;
+        var page = PageFor(loc.Section);
+        try { return page.IsValidLocation(loc.Route, loc.Detail); }
+        catch (Exception) { return false; }
+    }
+
+    private static void RestoreDetailFor(ShellLocation loc)
+    {
+        if (loc.Detail is null) return;
+        var page = PageFor(loc.Section);
+        try { page.RestoreDetail(loc.Detail, Ctx); }
+        catch (Exception e) { PageFault(loc.Section, page, "RestoreDetail", e); }
+    }
+
     /// <summary>Tests: the shell closed, on and back on Mods, every section at its root (an earlier test's routes do not
     /// leak into the next one's <c>Nav.Go</c>).</summary>
     internal static void ResetForTests()
     {
         Nav.ForgetRoutesForTests();
+        if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
         _disabled = _leaving = _gameDialog = _backMuted = false;
+        _mouseBackHandledFrame = null;
         _shown = null;
         MenuSections.ResetForTests();
         SyncMenuSections();
         Nav.SetListed(ShellSection.Commands, false);  // the main menu's rail
-        SetForTests(open: true, section: ShellSection.Mods);
         SetForTests(open: false);
+        Nav.ForgetRoutesForTests();
         Motion.Stop();
     }
 
@@ -444,6 +494,7 @@ internal static partial class KilnShell
     {
         var now = Clock.Elapsed.TotalMilliseconds;
         _t = UiGameLook.Tokens;
+        CheckProfile();
         SyncMenuSections();  // the mods' sections on the rail, before an open or a request names one
         SyncListed();  // Commands: on the rail in a world
         if (!_started)
@@ -471,14 +522,28 @@ internal static partial class KilnShell
         else if (!nativeOpen && Nav.IsOpen)
         {
             // kiln.ui closed the menu: its key, code, the game page left; or, on a kiln-ui.dll without the Back claim (or
-            // after a hitch longer than its lease), Escape / B. A press that only unwound a level (a modal, the page's own
-            // layer, a route), or that a game-look widget had (a drop-down it closed), opens it again there.
-            if (!_closeAsked && !_claimed && _lastHost == MenuHost.Standalone &&
-                (ui.KeyPressed(UiKey.Escape) || padBack || ui.MouseBackPressed()) &&
-                (UiWidgets.HeldBack(ui.FrameNumber) || ShellNav.Unwound(DoBack(now))))
+            // after a hitch longer than its lease), Escape / B (or Mouse4 on an older 32.34-33.6 kiln-ui.dll).
+            if (!_closeAsked && _lastHost == MenuHost.Standalone)
             {
-                Ui.MenuOpen = true;
-                host = MenuHost.Standalone;
+                if (ui.MouseBackPressed())
+                {
+                    // An older 32.34-33.6 kiln-ui.dll closed the menu on Mouse4 when unclaimed (or after a lease lapse).
+                    // Mouse4 never closes the Kiln menu at history root: handle history Back once and keep the menu open.
+                    _mouseBackHandledFrame = ui.FrameNumber;
+                    if (!UiWidgets.HeldBack(ui.FrameNumber) && !_heldKeysBefore && !_backMuted) DoMouseBack(now);
+                    Ui.MenuOpen = true;
+                    host = MenuHost.Standalone;
+                }
+                else if (!_claimed && (ui.KeyPressed(UiKey.Escape) || padBack))
+                {
+                    if (UiWidgets.HeldBack(ui.FrameNumber) || ShellNav.Unwound(DoBack(now)))
+                    {
+                        Ui.MenuOpen = true;
+                        host = MenuHost.Standalone;
+                    }
+                    else CloseCore(now, asked: false, fromBack: true);
+                }
+                else CloseNow(now, asked: false);
             }
             else CloseNow(now, asked: false);
         }
@@ -508,9 +573,14 @@ internal static partial class KilnShell
 
     private static void OpenNow(double now, MenuHost host)
     {
+        CheckProfile();
         Array.Clear(Faulted);  // try each page again on a new menu visit; another throw falls back and logs once again
         var want = Volatile.Read(ref _request);
-        Nav.Open(want is null ? null : Resolve(want));
+        var hasPendingMods = want is null && ModManagerHost.Page.PendingRequest is not null;
+        var explicitSection = want is not null ? Resolve(want) : hasPendingMods ? ShellSection.Mods : (ShellSection?)null;
+        var hasTarget = want?.Target is not null || hasPendingMods;
+        Nav.Open(explicitSection, IsLocationValid, recordHistory: !hasTarget);
+        if (!hasTarget) RestoreDetailFor(Nav.CurrentLocation);
         Motion.Open(now, _t);
         _open = true;
         _closeAsked = _leaving = false;
@@ -523,10 +593,14 @@ internal static partial class KilnShell
 
     /// <summary>Closes the shell: the model, the motion and the sound; <paramref name="asked"/>: the shell decided it (Back, a
     /// page), so kiln.ui's menu is closed (or the game page left) too.</summary>
-    private static void CloseNow(double now, bool asked)
+    private static void CloseNow(double now, bool asked) => CloseCore(now, asked, fromBack: false);
+
+    /// <summary>Closes the shell. <paramref name="fromBack"/>: closed via Esc / B / the Back hint rather than a direct close
+    /// (menu key, code), so an unwound route can be restored on reopen.</summary>
+    private static void CloseCore(double now, bool asked, bool fromBack)
     {
         Showing(null);
-        Nav.Close();
+        Nav.Close(fromBack);
         Motion.Close(now, _t);
         _open = false;
         _holdKeys = false;
@@ -568,6 +642,51 @@ internal static partial class KilnShell
         var step = Nav.Back(modalTook, pageTook);
         if (ShellNav.Unwound(step)) UiGameLook.PlaySound(UiSound.Back);
         return step;
+    }
+
+    // Mouse4 (XBUTTON1): modal, page layer, then session history backward; at the start of history does nothing and leaves
+    // the menu open (GitHub kiln#300).
+    private static bool DoMouseBack(double now)
+    {
+        var modal = ActiveModal();
+        if (modal is not null)
+        {
+            var modalTook = false;
+            try { modalTook = modal.Back(); }
+            catch (Exception e) { ModalFault(null, "Back", e); }
+            if (modalTook)
+            {
+                UiGameLook.PlaySound(UiSound.Back);
+                return true;
+            }
+        }
+        var section = Nav.Section;
+        var page = PageFor(section);
+        var pageTook = false;
+        try { pageTook = page.Back(Ctx); }
+        catch (Exception e) { PageFault(section, page, "Back", e); }
+        if (pageTook)
+        {
+            UiGameLook.PlaySound(UiSound.Back);
+            return true;
+        }
+        var prevSection = Nav.Section;
+        if (!Nav.HistoryBack(IsLocationValid)) return false;
+        RestoreDetailFor(Nav.CurrentLocation);
+        if (Nav.Section != prevSection) Motion.SectionChanged(now);
+        UiGameLook.PlaySound(UiSound.Back);
+        return true;
+    }
+
+    // Mouse5 (XBUTTON2): session history forward (blocked while modal/text/dropdown/capture holds input).
+    private static bool DoMouseForward(double now)
+    {
+        var prevSection = Nav.Section;
+        if (!Nav.HistoryForward(IsLocationValid)) return false;
+        RestoreDetailFor(Nav.CurrentLocation);
+        if (Nav.Section != prevSection) Motion.SectionChanged(now);
+        UiGameLook.PlaySound(UiSound.Open);
+        return true;
     }
 
     // The shell's modal when it shows something now (a modal whose state throws counts as none).
@@ -635,13 +754,17 @@ internal static partial class KilnShell
     private static void Navigate(ShellSection section, string? target, double now)
     {
         if (ShellNav.IsMod(section) && !Nav.IsListed(section)) return;  // a mod's section no longer on the rail: never its slot's next one
-        if (section != Nav.Section && Nav.Go(section, ShellEntry.Requested)) SectionChanged(now);
-        if (target is null) return;
-        var page = PageFor(section);
-        var known = false;
-        try { known = page.Open(target, Ctx); }
-        catch (Exception e) { PageFault(section, page, "Open", e); }
-        if (!known) UiEngine.Log(LogLevel.Debug, $"the {section} page does not know '{target}'");
+        using (Nav.BatchNavigation())
+        {
+            if (section != Nav.Section && Nav.Go(section, ShellEntry.Requested)) SectionChanged(now);
+            if (target is null) return;
+            var page = PageFor(section);
+            var known = false;
+            try { known = page.Open(target, Ctx); }
+            catch (Exception e) { PageFault(section, page, "Open", e); }
+            if (!known) UiEngine.Log(LogLevel.Debug, $"the {section} page does not know '{target}'");
+        }
+        Nav.EnsureHistorySeeded();
     }
 
     private static void Go(ShellSection section, double now)
@@ -838,18 +961,34 @@ internal static partial class KilnShell
         }
     }
 
-    // Shell keys after the page drew (it may hold them): Q / E, LB / RB, Back from the window thread or the Back hint.
+    // Shell keys after the page drew (it may hold them): Q / E, LB / RB, Back from the window thread or the Back hint,
+    // and Mouse4 / Mouse5 session history navigation.
     private static void Input(UiDraw ui, double now, bool modal, bool backClicked, bool stepClicked)
     {
         var queued = Interlocked.Exchange(ref _steps, 0);
         var lb = ui.KeyPressed(UiKey.GamepadLB, claim: true);
         var rb = ui.KeyPressed(UiKey.GamepadRB, claim: true);
         var escape = ui.KeyPressed(UiKey.Escape);
-        var mouseBack = ui.MouseBackPressed();
+        var mouseHandled = _mouseBackHandledFrame == ui.FrameNumber;
+        var mouseBack = !mouseHandled && ui.MouseBackPressed();
+        var mouseForward = !mouseHandled && ui.MouseForwardPressed();
         var (back, steps) = ShellKeys.Press(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _claimed, _backMuted, escape, _padBack,
-            backClicked, queued, lb, rb, stepClicked, mouseBack);
+            backClicked, queued, lb, rb, stepClicked);
+        var (historyBack, historyForward) = ShellKeys.MouseHistory(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _backMuted,
+            mouseBack, mouseForward);
         if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
-        if (back && DoBack(now) == ShellBackStep.Close) CloseNow(now, asked: true);
+        if (back)
+        {
+            if (DoBack(now) == ShellBackStep.Close) CloseCore(now, asked: true, fromBack: true);
+        }
+        else if (historyBack)
+        {
+            DoMouseBack(now);
+        }
+        else if (historyForward)
+        {
+            DoMouseForward(now);
+        }
         if (Ctx.Requested is { } go) Navigate(go.Section, go.Target, now);
         if (Ctx.CloseRequested && Nav.IsOpen) CloseNow(now, asked: true);
     }

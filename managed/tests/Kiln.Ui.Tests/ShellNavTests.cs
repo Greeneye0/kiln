@@ -461,3 +461,224 @@ public sealed class HintTests
         Assert.True(d.Observe(false, true, reported: ShellDevice.Gamepad));  // the input snapshot's word wins
     }
 }
+
+/// <summary>Session navigation history (Mouse4/Mouse5) and reopen-location memory (including Esc unwinding) —
+/// GitHub kiln#299 and kiln#300.</summary>
+public sealed class MenuHistoryAndReopenTests
+{
+    private static ShellNav Opened(ShellSection? at = null)
+    {
+        var n = new ShellNav();
+        n.Open(at);
+        return n;
+    }
+
+    [Fact]
+    public void ReopenAfterEscExitFromFormRestoresOwnerFocusAndDoesNotDuplicateHistoryOrDropForward()
+    {
+        var n = Opened(ShellSection.Mods);
+        n.VisitDetail("engine:kiln;mod:worst-map-controls");
+        n.Go(ShellSection.Settings);
+        n.Push("owner:worst-map-controls");
+        n.Focused("field:worst-map-controls/pinSize");
+        n.Go(ShellSection.Keys);
+        // Walk back once so Forward (Keys) is live before Esc unwinding
+        Assert.True(n.HistoryBack());
+        Assert.Equal((ShellSection.Settings, "owner:worst-map-controls"), (n.Section, n.Route));
+        Assert.True(n.CanGoForward());
+        var countBefore = n.HistoryCount;
+
+        // First Esc unwinds the form to Settings directory; second Esc closes the menu
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        Assert.Equal((ShellSection.Settings, ""), (n.Section, n.Route));
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
+        n.Close(fromBack: true);
+
+        // Reopen without an explicit destination restores the unwound form, its focus, and keeps Forward intact without duplicates
+        n.Open();
+        Assert.Equal(ShellSection.Settings, n.Section);
+        Assert.Equal("owner:worst-map-controls", n.Route);
+        Assert.Equal("field:worst-map-controls/pinSize", n.FocusWanted);
+        Assert.Equal(countBefore, n.HistoryCount);
+        Assert.True(n.CanGoForward());
+
+        // Forward still reaches Keys after close and reopen
+        Assert.True(n.HistoryForward());
+        Assert.Equal((ShellSection.Keys, ""), (n.Section, n.Route));
+    }
+
+    [Fact]
+    public void DirectCloseRestoresCurrentLocationWhereasDeliberateNavigationAfterBackingOutWins()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.Push("owner:mod-a");
+        n.Focused("field:mod-a/farDown");
+
+        // Direct close (Insert / code) restores owner:mod-a directly
+        n.Close(fromBack: false);
+        n.Open();
+        Assert.Equal((ShellSection.Settings, "owner:mod-a"), (n.Section, n.Route));
+        Assert.Equal("field:mod-a/farDown", n.FocusWanted);
+
+        // Esc backs out to Settings directory; closing directly there (Insert) commits directory as the reopen target
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        Assert.Equal("", n.Route);
+        n.Close(fromBack: false);
+        n.Open();
+        Assert.Equal((ShellSection.Settings, ""), (n.Section, n.Route));
+
+        // Esc backs out of owner:mod-a, then user deliberately navigates to Mods -> Mods wins on Esc close + reopen
+        n.Push("owner:mod-a");
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        n.Go(ShellSection.Mods);
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
+        n.Close(fromBack: true);
+        n.Open();
+        Assert.Equal((ShellSection.Mods, ""), (n.Section, n.Route));
+    }
+
+    [Fact]
+    public void ExplicitShortcutWinsOverRememberedReopenLocation()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.Push("owner:worst-map-controls");
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
+        n.Close(fromBack: true);
+
+        // Explicit open to Keys wins over the unwound Settings form
+        n.Open(ShellSection.Keys);
+        Assert.Equal((ShellSection.Keys, ""), (n.Section, n.Route));
+    }
+
+    [Fact]
+    public void BackAndForwardWalkAcrossModsDetailsAndSettingsAcrossClosesAndNewBranchDiscardsForward()
+    {
+        var n = Opened(ShellSection.Mods);
+        n.SyncDetail("engine:kiln;mod:alpha");
+        n.VisitDetail("engine:kiln;mod:worst-map-controls");
+        // Atomic Mods -> Settings/owner:worst-map-controls jump
+        using (n.BatchNavigation())
+        {
+            n.Go(ShellSection.Settings);
+            n.Push("owner:worst-map-controls");
+        }
+        Assert.Equal(3, n.HistoryCount);
+        Assert.Equal(2, n.HistoryIndex);
+
+        // Mouse4 Back: Settings/owner -> Mods(worst-map-controls) -> Mods(alpha)
+        Assert.True(n.HistoryBack());
+        Assert.Equal((ShellSection.Mods, "", "engine:kiln;mod:worst-map-controls"), (n.Section, n.Route, n.Detail));
+        Assert.True(n.HistoryBack());
+        Assert.Equal((ShellSection.Mods, "", "engine:kiln;mod:alpha"), (n.Section, n.Route, n.Detail));
+
+        // Extra Mouse4 at history root does nothing and keeps open, section, route, detail, and focus untouched
+        n.Focused("mod:alpha");
+        Assert.False(n.CanGoBack());
+        Assert.False(n.HistoryBack());
+        Assert.True(n.IsOpen);
+        Assert.Equal((ShellSection.Mods, "", "engine:kiln;mod:alpha"), (n.Section, n.Route, n.Detail));
+        Assert.Equal("mod:alpha", n.Remembered(ShellSection.Mods, ""));
+
+        // Close and reopen preserves Forward branch across closes for this session
+        n.Close(fromBack: false);
+        n.Open();
+        Assert.True(n.CanGoForward());
+        Assert.True(n.HistoryForward());
+        Assert.Equal((ShellSection.Mods, "", "engine:kiln;mod:worst-map-controls"), (n.Section, n.Route, n.Detail));
+        Assert.True(n.HistoryForward());
+        Assert.Equal((ShellSection.Settings, "owner:worst-map-controls"), (n.Section, n.Route));
+        Assert.False(n.CanGoForward());
+
+        // Go back once, then take a fresh branch -> forward branch is discarded
+        Assert.True(n.HistoryBack());
+        Assert.True(n.CanGoForward());
+        n.Go(ShellSection.Keys);
+        Assert.False(n.CanGoForward());
+        Assert.Equal((ShellSection.Keys, ""), (n.Section, n.Route));
+        Assert.True(n.HistoryBack());
+        Assert.Equal((ShellSection.Mods, "", "engine:kiln;mod:worst-map-controls"), (n.Section, n.Route, n.Detail));
+    }
+
+    [Fact]
+    public void DuplicateVisitsAndFocusChangesDoNotPolluteHistoryAndHistoryIsBounded()
+    {
+        var n = Opened(ShellSection.Mods);
+        n.SyncDetail("engine:kiln;mod:a");
+        Assert.Equal(1, n.HistoryCount);
+        n.VisitDetail("engine:kiln;mod:a");  // duplicate detail ignored
+        n.Focused("row:1");
+        n.Focused("row:2");
+        Assert.Equal(1, n.HistoryCount);
+
+        for (var i = 0; i < ShellNav.HistoryLimit + 20; i++)
+            n.VisitDetail("engine:kiln;mod:m" + i);
+        Assert.Equal(ShellNav.HistoryLimit, n.HistoryCount);
+        Assert.Equal(ShellNav.HistoryLimit - 1, n.HistoryIndex);
+    }
+
+    [Fact]
+    public void RemovedOwnerAndRecycledModSectionAreSkippedInHistoryAndFallBackToValidParentOnReopen()
+    {
+        var mod0 = (ShellSection)ShellNav.Count;
+        var n = Opened(ShellSection.Mods);
+        n.SetModSections([mod0], reset: []);
+        n.Go(ShellSection.Settings);
+        n.Push("owner:vanished-mod");
+        n.Go(mod0);
+        n.Go(ShellSection.Keys);
+
+        // Now vanished-mod unloads and mod0 is recycled to a new instance sequence
+        var loaded = new HashSet<string>(StringComparer.Ordinal) { "kiln" };
+        bool Valid(ShellLocation loc) =>
+            loc.Section != ShellSection.Settings || !loc.Route.StartsWith("owner:", StringComparison.Ordinal) ||
+            loaded.Contains(loc.Route[6..]);
+        n.SetModSections([mod0], reset: [mod0]);
+
+        // Back from Keys skips recycled mod0 AND unloaded owner:vanished-mod, landing on Settings directory
+        Assert.True(n.HistoryBack(Valid));
+        Assert.Equal((ShellSection.Settings, ""), (n.Section, n.Route));
+
+        // Esc exit from an owner that subsequently unloads falls back to Settings directory on reopen
+        loaded.Add("temp-mod");
+        n.Push("owner:temp-mod");
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
+        n.Close(fromBack: true);
+        loaded.Remove("temp-mod");
+        n.Open(isValid: Valid);
+        Assert.Equal((ShellSection.Settings, ""), (n.Section, n.Route));
+    }
+
+    [Fact]
+    public void ProfileSwitchAndSessionRestartClearHistoryAndReopenState()
+    {
+        var n = new ShellNav();
+        Assert.False(n.CheckProfile("/profiles/a/config"));  // first observation adopts profile without wiping
+        n.Open(ShellSection.Settings);
+        n.Push("owner:kiln");
+        n.Focused("field:look.size");
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        n.Close(fromBack: true);
+
+        // Same profile keeps session state
+        Assert.False(n.CheckProfile("/profiles/a/config"));
+        // Switching profile wipes session history, routes, focus, and reopen target
+        Assert.True(n.CheckProfile("/profiles/b/config"));
+        Assert.Equal(0, n.HistoryCount);
+        Assert.False(n.CanGoBack());
+        Assert.False(n.CanGoForward());
+        n.Open();
+        Assert.Equal((ShellSection.Mods, ""), (n.Section, n.Route));
+        Assert.Null(n.Remembered(ShellSection.Settings, "owner:kiln"));
+
+        // Explicit ResetSession (restart) also clears everything
+        n.Go(ShellSection.Settings);
+        n.Push("owner:kiln");
+        n.Close(fromBack: false);
+        n.ResetSession();
+        Assert.Equal(0, n.HistoryCount);
+        n.Open();
+        Assert.Equal((ShellSection.Mods, ""), (n.Section, n.Route));
+    }
+}
