@@ -336,7 +336,7 @@ void abi_and_availability() {
     fake::tick();
     s = state_now(&rc);
     const uint32_t want = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB) |
-                          (1u << KILN_MAP_OP_CENTER);
+                          (1u << KILN_MAP_OP_CENTER) | (1u << KILN_MAP_OP_OPEN_MENU);
     CHECK(rc == KILN_OK && s.ops == want && s.flags == (KILN_MAP_STATE_ZOOM | KILN_MAP_STATE_HOVER) && s.generation == 0 && s.zoom_step == -1 &&
               s.zoom_steps == 0,
           "measured: close, open, switch-tab and centre available, the zoom steps and the hover read, nothing shown yet");
@@ -359,15 +359,19 @@ void abi_and_availability() {
     huds.erase("InGameMenu");
     ready();
     s = state_now(&rc);
-    CHECK(!(s.ops & (1u << KILN_MAP_OP_OPEN)) && std::string(s.reason).find("InGameMenu") != std::string::npos,
-          "a HUD screen name kiln.types lacks: open off with its reason");
+    CHECK(!(s.ops & (1u << KILN_MAP_OP_OPEN)) && !(s.ops & (1u << KILN_MAP_OP_OPEN_MENU)) &&
+              ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY) == KILN_ERR_UNAVAILABLE &&
+              std::string(s.reason).find("InGameMenu") != std::string::npos,
+          "a HUD screen name kiln.types lacks: open and open-menu off with its reason");
     huds["InGameMenu"] = kMenu;
 
     reset();
     fake::constants.erase("map/tab.journal");
     ready();
     s = state_now(&rc);
-    CHECK(!(s.ops & (1u << KILN_MAP_OP_SWITCH_TAB)) && (s.ops & (1u << KILN_MAP_OP_CLOSE)),
+    CHECK(!(s.ops & (1u << KILN_MAP_OP_SWITCH_TAB)) && (s.ops & (1u << KILN_MAP_OP_CLOSE)) &&
+              !(s.ops & (1u << KILN_MAP_OP_OPEN_MENU)) &&
+              ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY) == KILN_ERR_UNAVAILABLE,
           "a missing tab capture: switch-tab off, close stays");
 
     reset();
@@ -385,6 +389,11 @@ void arguments_and_threads() {
     CHECK(ask(KILN_MAP_OP_CLOSE, &id, 0, 0, 0, 0, 0) == KILN_ERR_INVALID_ARGUMENT && id == 0, "owner 0: invalid");
     CHECK(ask(9, &id) == KILN_ERR_INVALID_ARGUMENT, "an unknown op: invalid");
     CHECK(ask(KILN_MAP_OP_OPEN, &id, 0, 7) == KILN_ERR_INVALID_ARGUMENT, "OPEN with an unknown screen: invalid");
+    CHECK(ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_STANDALONE, KILN_MAP_TAB_MAP) == KILN_ERR_INVALID_ARGUMENT &&
+              ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_NONE) == KILN_ERR_INVALID_ARGUMENT &&
+              ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_OTHER) == KILN_ERR_INVALID_ARGUMENT &&
+              ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_SOCIAL) == KILN_ERR_UNAVAILABLE &&
+              ask(KILN_MAP_OP_REVEAL, &id) == KILN_ERR_INVALID_ARGUMENT && id == 0, "OPEN_MENU validates screen and tab, reveal stays separate");
     CHECK(ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, 0) == KILN_ERR_INVALID_ARGUMENT, "SWITCH_TAB to no tab: invalid");
     CHECK(ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, KILN_MAP_TAB_SOCIAL) == KILN_ERR_UNAVAILABLE,
           "SWITCH_TAB to Social: unavailable (its gate is not mapped)");
@@ -780,6 +789,260 @@ bool closed_view() {
     KilnMapView v{};
     v.size = sizeof v;
     return map_table()->view(&v) == KILN_OK && !(v.flags & KILN_MAP_VIEW_OPEN);
+}
+
+void open_on_tab() {
+    FakeGame g;
+    zoom_view(g);
+    uint64_t id = 0;
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    g_ui.minimap = true;
+    frame(g);
+    CHECK(ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY) == KILN_OK && id,
+          "OPEN_MENU from a minimap HUD");
+    frame(g);
+    frame(g);
+    CHECK(ended.empty() && toggles.size() == 1 && toggles[0].type == kMenu, "one menu toggle, no early completion");
+    g_ui = Ui{kMenu, true, kTabMap};  // the game's remembered tab
+    g_ui.minimap = g_ui.minimap_late = true;
+    frame(g);
+    KilnMapState s = state_now();
+    CHECK(g_ui.tab == kTabInventory && s.tab == KILN_MAP_TAB_INVENTORY && (s.flags & KILN_MAP_STATE_MENU) &&
+              !(s.flags & KILN_MAP_STATE_OPEN) && closed_view() && ended.size() == 1 &&
+              ended[0].r.id == id && ended[0].r.op == KILN_MAP_OP_OPEN_MENU && ended[0].r.status == KILN_MAP_DONE,
+          "Inventory on the first draw, no map frame and no second request");
+    ended.clear();
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_MAP);
+    frame(g);
+    CHECK(g_ui.tab == kTabMap && (state_now().flags & KILN_MAP_STATE_OPEN) && ended.size() == 1 &&
+              ended[0].r.status == KILN_MAP_DONE && toggles.size() == 1, "already in the menu, show Map once");
+    ended.clear();
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_SKILLS);
+    frame(g);
+    CHECK(g_ui.tab == kTabSkills && ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE && toggles.size() == 1,
+          "Map already showing does not satisfy a Skills request");
+    ended.clear();
+    ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    frame(g);
+    CHECK(g_ui.tab == kTabMap && ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE, "legacy OPEN ignores tab");
+
+    reset();
+    ready();
+    g_ui = Ui{kChest};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_JOURNAL);
+    frame(g);
+    CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_BUSY &&
+              std::string(ended[0].r.reason).find("menu was not opened") != std::string::npos,
+          "OPEN_MENU leaves a chest alone (%s)", ended.empty() ? "" : ended[0].r.reason);
+
+    // OPEN_MENU when the game's remembered tab already matches the requested tab
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    g_ui = Ui{kMenu, true, kTabInventory};
+    frame(g);
+    CHECK(g_ui.tab == kTabInventory && ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE &&
+              toggles.size() == 1 && !(state_now().flags & KILN_MAP_STATE_OPEN),
+          "OPEN_MENU when the remembered tab already matches completes on first draw");
+
+    // OPEN_MENU while the standalone M map is open: switches in place without toggling
+    reset();
+    ready();
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_MAP);
+    frame(g);
+    CHECK(toggles.empty() && g_ui.tab == kTabMap && (state_now().flags & KILN_MAP_STATE_OPEN) &&
+              ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE,
+          "OPEN_MENU(Map) on standalone M map completes without toggling");
+    ended.clear();
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    CHECK(toggles.empty() && g_ui.tab == kTabInventory && !(state_now().flags & KILN_MAP_STATE_OPEN) &&
+              ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE,
+          "OPEN_MENU(Inventory) on standalone M map switches to Inventory without toggling");
+
+    // Main menu, stale session and timeout
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    fake::screen.ui_state = 2;
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_NOT_IN_GAME,
+          "OPEN_MENU from main menu: NOT_IN_GAME");
+
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY, 2);
+    frame(g);
+    CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_STALE_SESSION,
+          "OPEN_MENU with stale session: STALE_SESSION");
+
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    for (uint32_t i = 0; i <= KILN_MAP_FRAMES + 1; ++i) frame(g);
+    CHECK(toggles.size() == 1 && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_NOT_SEEN,
+          "OPEN_MENU when menu never opens: NOT_SEEN");
+
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_CHARACTER);
+    uint64_t next = 0;
+    ask(KILN_MAP_OP_OPEN_MENU, &next, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_JOURNAL);
+    frame(g);
+    frame(g);
+    CHECK(toggles.size() == 1 && ended.empty(), "two pending tab requests never toggle the menu twice");
+    g_ui = Ui{kMenu, true, kTabMap};
+    frame(g);
+    CHECK(g_ui.tab == kTabCharacter && ended.size() == 1 && ended[0].r.id == id, "first requested tab draws first");
+    frame(g);
+    CHECK(g_ui.tab == kTabJournal && ended.size() == 2 && ended[1].r.id == next, "second requested tab draws second");
+    g_ui.bl = true;
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_CRAFTING);
+    frame(g);
+    CHECK(g_ui.tab == kTabJournal && ended.size() == 3 && ended.back().r.why == KILN_MAP_WHY_CLOSING,
+          "a closing menu keeps its tab");
+
+    // Regression: OPEN_MENU queued behind SWITCH_TAB on a menu that starts closing in the same frame must refuse
+    // CLOSING right away rather than deferring switch_tab and hanging for KILN_MAP_FRAMES when the menu closes.
+    reset();
+    ready();
+    g_ui = Ui{kMenu, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, KILN_MAP_TAB_JOURNAL);
+    ask(KILN_MAP_OP_OPEN_MENU, &next, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    g_ui.bl = true;
+    frame(g);
+    CHECK(g_ui.tab == kTabJournal && ended.size() == 2 && ended[0].r.id == id && ended[0].r.status == KILN_MAP_DONE &&
+              ended[1].r.id == next && ended[1].r.why == KILN_MAP_WHY_CLOSING && state_now().pending == 0,
+          "OPEN_MENU behind SWITCH_TAB on a closing menu refuses CLOSING immediately");
+
+    // Regression: OPEN_MENU deferred at on_insertion_body behind SWITCH_TAB must recover (not hang 120 frames)
+    // if the menu closes before the next frame's tab read.
+    reset();
+    ready();
+    g_ui = Ui{kMenu, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, KILN_MAP_TAB_JOURNAL);
+    ask(KILN_MAP_OP_OPEN_MENU, &next, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    CHECK(g_ui.tab == kTabJournal && ended.size() == 1 && ended[0].r.id == id && state_now().pending == 1,
+          "(set up: SWITCH_TAB ran, OPEN_MENU deferred to next tab read)");
+    ended.clear();
+    g_ui = Ui{kInGame};
+    fake::screen.hud_screen = kInGame;
+    frame(g);
+    CHECK(toggles.size() == 1 && toggles[0].type == kMenu && ended.empty(),
+          "menu closed before next tab read: stale switch_tab clears and OPEN_MENU toggles the menu open");
+    g_ui = Ui{kMenu, true, kTabMap};
+    frame(g);
+    CHECK(g_ui.tab == kTabInventory && ended.size() == 1 && ended[0].r.id == next &&
+              ended[0].r.status == KILN_MAP_DONE && state_now().pending == 0,
+          "recovered OPEN_MENU lands on Inventory on first draw");
+
+    // Same recovery when the menu vanishes while another screen (e.g. chest) is up: BUSY, not a 120-frame hang.
+    reset();
+    ready();
+    g_ui = Ui{kMenu, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, KILN_MAP_TAB_JOURNAL);
+    ask(KILN_MAP_OP_OPEN_MENU, &next, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    ended.clear();
+    g_ui = Ui{kChest};
+    frame(g);
+    CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.id == next && ended[0].r.why == KILN_MAP_WHY_BUSY &&
+              state_now().pending == 0,
+          "menu replaced before deferred tab read: refuses BUSY immediately");
+
+    reset();
+    ready();
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_CHARACTER);
+    tabs_off_after_fault();
+    frame(g);
+    CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE,
+          "tab hook lost before insertion, no toggle");
+
+    // Mid-flight fault: tab hook lost after toggleHudScreen already ran ends UNAVAILABLE right away, not NOT_SEEN.
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    CHECK(toggles.size() == 1 && ended.empty(), "(set up: toggleHudScreen already asked)");
+    tabs_off_after_fault();
+    frame(g);
+    CHECK(ended.size() == 1 && ended[0].r.id == id && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              !(state_now().ops & (1u << KILN_MAP_OP_OPEN_MENU)),
+          "tab hook lost after toggle: OPEN_MENU ends UNAVAILABLE immediately");
+
+    // toggleHudScreen fault during OPEN_MENU: reports menu fault, turns OPEN and OPEN_MENU off, ends queued sibling.
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    toggle_faults = true;
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    ask(KILN_MAP_OP_OPEN_MENU, &next, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_JOURNAL);
+    frame(g);
+    s = state_now();
+    CHECK(ended.size() == 2 && ended[0].r.id == id && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              std::string(ended[0].r.reason).find("opening the menu faulted") != std::string::npos &&
+              ended[1].r.id == next && ended[1].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              !(s.ops & (1u << KILN_MAP_OP_OPEN)) && !(s.ops & (1u << KILN_MAP_OP_OPEN_MENU)) &&
+              ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY) == KILN_ERR_UNAVAILABLE,
+          "toggleHudScreen fault on OPEN_MENU disables OPEN and OPEN_MENU and ends queued waiters (%s)",
+          ended.empty() ? "" : ended[0].r.reason);
+
+    // Tab write fault during OPEN_MENU: turns SWITCH_TAB and OPEN_MENU off and ends UNAVAILABLE.
+    reset();
+    ready();
+    g_ui = Ui{kMenu, true, kTabMap};
+    frame(g);
+    auto keep_write = env().write;
+    env().write = [](uintptr_t, const void*, size_t) { return false; };
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    env().write = keep_write;
+    s = state_now();
+    CHECK(g_ui.tab == kTabMap && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              !(s.ops & (1u << KILN_MAP_OP_SWITCH_TAB)) && !(s.ops & (1u << KILN_MAP_OP_OPEN_MENU)),
+          "tab write fault on OPEN_MENU disables SWITCH_TAB and OPEN_MENU");
+
+    // toggleHudScreen fault when the owning mod retires during the unlocked call still turns OPEN and OPEN_MENU off.
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    auto keep_toggle = env().call_map_toggle;
+    env().call_map_toggle = [](uintptr_t, uintptr_t, uint8_t) {
+        map_owner_retired(9);
+        return false;
+    };
+    ask(KILN_MAP_OP_OPEN_MENU, &id, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY);
+    frame(g);
+    env().call_map_toggle = keep_toggle;
+    s = state_now();
+    CHECK(ended.empty() && !(s.ops & (1u << KILN_MAP_OP_OPEN)) && !(s.ops & (1u << KILN_MAP_OP_OPEN_MENU)),
+          "toggleHudScreen fault after owner retirement still disables OPEN and OPEN_MENU");
 }
 
 void minimap_is_not_the_map() {
@@ -1346,18 +1609,25 @@ void individual_hook_failures_end_waiters() {
         CHECK(ask(ops[i], &failed, 0, KILN_MAP_SCREEN_STANDALONE, KILN_MAP_TAB_MAP) == KILN_OK &&
                   center(&unaffected, 10, 10) == KILN_OK,
               "a request for op %u and an unaffected CENTER queue before the tick", ops[i]);
-        uint64_t dependent = 0;
-        const size_t refused = ops[i] == KILN_MAP_OP_SWITCH_TAB ? 2 : 1;
+        uint64_t dependent = 0, open_menu_dep = 0;
+        const size_t refused = ops[i] == KILN_MAP_OP_SWITCH_TAB ? 3 : (ops[i] == KILN_MAP_OP_OPEN ? 2 : 1);
         if (ops[i] == KILN_MAP_OP_SWITCH_TAB)
             CHECK(ask(KILN_MAP_OP_OPEN, &dependent, 0, KILN_MAP_SCREEN_MENU_TAB) == KILN_OK,
                   "OPEN as a menu tab also queues while the tab hook is planned");
+        if (ops[i] == KILN_MAP_OP_OPEN || ops[i] == KILN_MAP_OP_SWITCH_TAB)
+            CHECK(ask(KILN_MAP_OP_OPEN_MENU, &open_menu_dep, 0, KILN_MAP_SCREEN_MENU_TAB, KILN_MAP_TAB_INVENTORY) == KILN_OK,
+                  "OPEN_MENU also queues while both open and tab hooks are planned");
         fake::tick();
         CHECK(ended.size() == refused && ended[0].r.id == failed && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
                   state_now().pending == 1 && !(state_now().ops & (1u << ops[i])),
               "op %u's mid refused independently: its waiter ends UNAVAILABLE at the tick, CENTER stays", ops[i]);
         if (dependent)
-            CHECK(ended.size() == 2 && ended[1].r.id == dependent && ended[1].r.why == KILN_MAP_WHY_UNAVAILABLE,
+            CHECK(ended[1].r.id == dependent && ended[1].r.why == KILN_MAP_WHY_UNAVAILABLE,
                   "a failed tab hook also ends the queued OPEN as a menu tab UNAVAILABLE before any toggle");
+        if (open_menu_dep)
+            CHECK(ended.back().r.id == open_menu_dep && ended.back().r.why == KILN_MAP_WHY_UNAVAILABLE &&
+                      !(state_now().ops & (1u << KILN_MAP_OP_OPEN_MENU)),
+                  "a failed open or tab hook also ends the queued OPEN_MENU UNAVAILABLE and drops its bit");
         g_ui = Ui{kMap, true, kTabMap};
         frame(g);
         CHECK(ended.size() == refused + 1 && ended.back().r.id == unaffected && ended.back().r.status == KILN_MAP_DONE &&
@@ -1377,6 +1647,7 @@ void run() {
     close_refusals();
     switch_tabs();
     open_map();
+    open_on_tab();
     minimap_is_not_the_map();
     minimap_without_the_tab_read();
     the_rule_is_logged_once();

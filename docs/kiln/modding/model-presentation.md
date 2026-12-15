@@ -19,14 +19,17 @@ The model is a [`GameModelRef`](prop-geometry-and-attachments.md): an item's ico
 may hold or drop the item with a different model) or a template's model, by its name (`GameModelRef.Prop("Prop_Lantern_01")`).
 It draws with the game's own materials and shadows, like the game's own model particles.
 
-**Kiln learns a model the first time a world is loaded, then keeps it for that game build.** VFX are built when the game
-starts, before any world exists, so a model you name for the first time draws from the **next** start. The build says so in
-kiln.log as a warning, not an error, and the effect still plays: until then the model particle draws nothing, and the other
-particles of the effect draw as usual. This works the same in a hosted world and in a joined one: each player's game learns
-the models when it loads a world.
+**On the first start, each new model particle shows a soft round glow.** To give it a different appearance, set
+`"fallbackTexture": "vfx/lantern.png"` or `FallbackTexture = "vfx/lantern.png"` on that particle. The camera-facing sprite
+follows the particle's path and keeps its colour, alpha and size (in metres). Spin turns it in its own plane. The model's
+orbit and spin axis take effect when the model draws.
+
+Each player's client learns the model in a hosted or joined world. The game registers effects once at startup, so the
+model replaces the sprite on the next game start. A game update starts a fresh table. Other particles in the same
+effect keep drawing as usual.
 
 The same effect in a data file (`blocks/*.json`) and in C#. Three lanterns circle the effect's centre, each turning about its own
-upright axis, and fade out over four seconds:
+upright axis, and fade out over four seconds. Include `vfx/lantern.png` in your mod or omit the fallback field for the glow.
 
 ```jsonc
 { "format": 1,
@@ -35,6 +38,7 @@ upright axis, and fade out over four seconds:
       "particles": [ {
         "burst": 3, "lifetime": 4, "speed": 0,
         "model": "prop:Prop_Lantern_01",
+        "fallbackTexture": "vfx/lantern.png",
         "spin": 90, "spinAxis": [0, 1, 0],
         "orbit": { "axis": [0, 1, 0], "radius": 1.5, "degreesPerSecond": [60, 120] },
         "alpha": { "linear": [1, 0] }
@@ -60,6 +64,7 @@ public sealed class LanternRing : Mod
                 {
                     Burst = 3, Lifetime = 4f, Speed = 0f,
                     Model = GameModelRef.Prop("Prop_Lantern_01"),
+                    FallbackTexture = "vfx/lantern.png",
                     Spin = 90f, SpinAxis = Vector3.UnitY,                                  // degrees per second, about the effect's up
                     Orbit = new ParticleOrbit(Vector3.UnitY, 1.5f, (60f, 120f)),          // 1.5 m out, each at its own speed
                     Alpha = Curve.Linear(1f, 0f),
@@ -83,8 +88,8 @@ What each field does on a model particle:
 
 - **`model`**: `"item:0x1234abcd"` (an item id in hex, or `"item:305441741"` in decimal) or `"prop:<template name>"`. C# writes
   the hex form. `"none"` and `"live"` are refused.
-- **`size`**: scales the model. 1 (the default for a model) is its own size. A quad's size is metres across, with a default of
-  0.25.
+- **`size`**: scales the model. 1 (the default for a model) is its own size. While the fallback sprite is shown, `size` is in
+  metres across (so omitting `size` draws the fallback at 1 m, not a quad's default of 0.25).
 - **`color`** tints the model. **`alpha`** fades it out through the material's dissolve, as the game's own model particles do.
   A material that can't dissolve should draw whole until alpha reaches 0 (not yet checked in a real client).
 - **`spin`** (degrees per second) and **`roll`** (degrees at spawn) turn the model about **`spinAxis`**. The default axis is up,
@@ -101,8 +106,9 @@ model turns about its own centre first, then moves on its orbit. The orbit moves
 that doesn't spin keeps facing the same way all the way round. An orbit's 0 degrees is the effect's x axis, flattened onto the orbit's plane, or the z axis
 when the orbit's axis is x.
 
-**What draws nothing.** A model the game has no rigid model for: a skinned creature, an item with no model, or a key the game
-doesn't know. kiln.log names the particle and the reason. A model particle never falls back to a quad.
+**If the sprite stays.** Check `kiln.log` for the particle and the reason. A skinned creature, an item without a model
+or an unknown key keeps the fallback. The optional PNG follows the [usual texture rules](vfx.md#textures). If Kiln
+can't read the file or build the texture, it logs a warning and uses the glow.
 
 ## Not in this release: a model chosen per play
 
@@ -110,12 +116,17 @@ An effect that shows a model chosen when it plays, for example the sword a creat
 that live model for every player who sees the effect. Kiln does not have one yet, so there is no API for it: a model particle
 always draws the `model` its block names.
 
-## Not in this release: a preview of another character
+## Preview a villager or NPC wearing its gear
 
-`Ui.CreateCharacterPreview(width, height)` previews your own character ([ui.md](../ui.md)), and its `DisplayName` is
-"Local character preview". A preview of another entity, such as a villager, an NPC or another player wearing its own gear,
-needs Kiln to prove where the game keeps that character's appearance and equipment for the preview renderer. That is not
-done yet, so there is no API for it.
+Since 0.2.0-dev.33.8, pass the character's **client** entity id to `Ui.CreateCharacterPreview(subject, 256, 384)`.
+First check `Capabilities.Is(Ui.CharacterPreviewEntityCapability)`. Keep the preview while the window is open,
+draw with `draw.CharacterPreview(preview)`, then dispose it when you close the window or change subjects.
+See [the UI guide](../ui.md) for rotation and drawing on the HUD.
+
+`preview.Subject` identifies the character even when it cannot draw. Show a placeholder while `State` is
+`Waiting`. A nearby character with an equipment model can become ready as the client resolves its gear.
+Some villagers use a fixed body model and may never supply equipment. Check `Detail` for the reason and
+create a new handle after `Ended`. The two-argument overload still shows your local character.
 
 ## Not in this release: a silhouette of your own pose
 

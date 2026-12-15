@@ -115,6 +115,49 @@ public sealed unsafe class GameTreeEditTests
     }
 
     [Fact]
+    public void Link_colour_can_be_replaced_or_cleared_and_unknown_nodes_keep_the_refusal()
+    {
+        WithFake(() =>
+        {
+            var color = new Color(12, 34, 56);
+            var result = GameTree.Edit(0x81d8b64f, e => e.LinkColor = color);
+            Assert.Equal("defined", result.State);
+            Assert.Equal("#0c2238", (string?)LastEdit()["linkColor"]);
+            GameTree.Edit(0x81d8b64f, e => e.LinkColor = null);
+            Assert.False(LastEdit().ContainsKey("linkColor"));
+            var bad = GameTree.Edit(0xdeadbeef, e => e.LinkColor = color);
+            Assert.Equal("error", bad.State);
+            Assert.Contains("not a node", bad.Error);
+        });
+    }
+
+    [Fact]
+    public void Link_colour_is_preserved_when_baking_nodes_and_edits()
+    {
+        GameTree.Baking = true;
+        try
+        {
+            GameTree.ForgetBaked("");
+            var guid = Guid.NewGuid();
+            GameTree.Define(new GameNodeDefinition
+            {
+                Guid = guid, Name = "link_bake", Entry = true, Position = (7000, 4300),
+                LinkColor = new Color(0x80, 0x72, 0xff, 0x40),
+            });
+            GameTree.Edit(new GameNodeEdit(0x81d8b64f) { LinkColor = new Color(0x10, 0x20, 0x30) });
+            Assert.Equal("#8072ff40", (string?)Assert.Single(GameTree.BakedOf("").Nodes)["linkColor"]);
+            Assert.Equal("#102030", (string?)Assert.Single(GameTree.BakedEditsOf(""))["linkColor"]);
+            GameTree.Edit(new GameNodeEdit(0x81d8b64f) { LinkColor = null });
+            Assert.False(Assert.Single(GameTree.BakedEditsOf("")).ContainsKey("linkColor"));
+        }
+        finally
+        {
+            GameTree.ForgetBaked("");
+            GameTree.Baking = false;
+        }
+    }
+
+    [Fact]
     public void Hide_and_a_refused_edit_read_back_with_their_reason()
     {
         WithFake(() =>

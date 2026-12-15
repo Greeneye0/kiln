@@ -14,9 +14,11 @@
 //     scaled with the zoom and faded by how far the view looks away from it.
 //   - A node's glow takes the {idle, activated} pair of its class (glowColors.warrior / mage / ranger / neutral), and its
 //     hover card the class's key colour, both chosen in code by the class byte of the node's page record.
-// Every offset comes from sigdb (HintLayout, filled by look.cpp); nothing here is a game value.
+//   - A link's state selects one style for its core and glow. Link colours follow the destination node.
+// Every offset comes from sigdb via look.cpp.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -77,6 +79,7 @@ struct Paint {
     bool set = false;
     uint32_t abgr = 0;
     bool has_alpha = false;
+    bool any() const { return set; }
 };
 
 inline UiColor paint(UiColor game, const Paint& p) {
@@ -143,10 +146,11 @@ inline json color_json(const NodeColor& c) {
 // `entries`: Kiln's section entry nodes, in definition order. `kiln`: Kiln's own nodes (the ones a section is made of).
 // `links`: every node's linked nodes, both ways (tree.h native_graph). A section entry with a colour gives it to the Kiln
 // nodes linked to it through Kiln nodes that have none of their own, the nearest entry first (ties: the earlier entry).
-inline std::unordered_map<uint32_t, NodeColor> node_colors(const std::vector<std::pair<uint32_t, NodeColor>>& own,
-                                                          const std::vector<uint32_t>& entries, const std::set<uint32_t>& kiln,
-                                                          const std::unordered_map<uint32_t, std::vector<uint32_t>>& links) {
-    std::unordered_map<uint32_t, NodeColor> out;
+template <class Color = NodeColor>
+inline std::unordered_map<uint32_t, Color> node_colors(const std::vector<std::pair<uint32_t, Color>>& own,
+                                                      const std::vector<uint32_t>& entries, const std::set<uint32_t>& kiln,
+                                                      const std::unordered_map<uint32_t, std::vector<uint32_t>>& links) {
+    std::unordered_map<uint32_t, Color> out;
     for (const auto& [id, c] : own)
         if (c.any()) out[id] = c;
     std::unordered_map<uint32_t, uint32_t> section;  // node -> the entry whose section it is in
@@ -169,6 +173,80 @@ inline std::unordered_map<uint32_t, NodeColor> node_colors(const std::vector<std
         }
     }
     return out;
+}
+
+// ---- incoming links ----
+
+// LinkStyle is per UI thread. DrawLink consumes the selected style synchronously, with no recursive page draw
+// or retained pointer. Redirect the one call's RDX. The shared bundle, link state and page entries are read-only.
+struct alignas(16) LinkStyle {
+    uint8_t bytes[256];  // kiln-game-value: not a game value: local storage bound, actual size from sigdb
+};
+
+struct LinkLayout {
+    int64_t entries = -1, stride = -1, id = -1, capacity = -1;
+    int64_t configs = -1, size = -1, core = -1, glow = -1;
+    bool ok() const {
+        // kiln-game-value: not a game value: sanity bounds on displacements, u16 indices and private scratch
+        return entries >= 0 && entries < (1 << 18) && stride >= 4 && stride <= 4096 && id >= 0 && id <= stride - 4 &&
+               capacity > 0 && capacity <= 0xffff && configs >= 0 && configs < (1 << 20) &&
+               size > 0 && size <= static_cast<int64_t>(sizeof(LinkStyle)) && core >= 0 && core <= size - 8 &&
+               glow >= 0 && glow <= size - 8 && (glow >= core + 8 || core >= glow + 8);
+    }
+};
+
+// Lifecycle of the checked link-style tap: init -> mark_hooked -> ready -> on. disable() from any phase
+// (including before ready() or racing with init/ready) keeps it off permanently and returns true exactly once
+// so the caller logs and lowers the capability once.
+class LinkTapState {
+    // Make Disabled terminal even if ready() was interrupted before publishing On.
+    enum class Phase : uint8_t { Initial, Hooked, On, Disabled };
+    std::atomic<Phase> phase{Phase::Initial};
+
+public:
+    void mark_hooked() {
+        auto expected = Phase::Initial;
+        phase.compare_exchange_strong(expected, Phase::Hooked);
+    }
+    bool ready() {
+        auto expected = Phase::Hooked;
+        return phase.compare_exchange_strong(expected, Phase::On);
+    }
+    bool disable() {
+        return phase.exchange(Phase::Disabled) != Phase::Disabled;
+    }
+    bool is_on() const { return phase.load(std::memory_order_acquire) == Phase::On; }
+};
+
+using LinkColors = std::unordered_map<uint32_t, Paint>;
+
+// false is a failed read. An unrecognised entry or a style another subscriber already redirected is left alone.
+template <class Event, class Read>
+bool tint_link(Event& ev, const LinkLayout& l, uintptr_t bundle, const LinkColors& colors, LinkStyle& scratch, Read&& read) {
+    const uintptr_t page = reinterpret_cast<uintptr_t>(ev.page);
+    const uintptr_t dest = reinterpret_cast<uintptr_t>(ev.destination);
+    const uintptr_t style = reinterpret_cast<uintptr_t>(ev.style);
+    if (colors.empty() || !page || !bundle || !l.ok()) return true;
+    const uintptr_t stride = static_cast<uintptr_t>(l.stride), size = static_cast<uintptr_t>(l.size);
+    const uintptr_t first = page + static_cast<uintptr_t>(l.entries), base = bundle + static_cast<uintptr_t>(l.configs);
+    // Bounds are against the physical inline storage, not the current node count. For a large tree the pager draws
+    // links with a pair of scratch entries near the end of that storage even when its visible count is small.
+    if (first < page || dest < first || (dest - first) % stride || (dest - first) / stride >= static_cast<uintptr_t>(l.capacity) ||
+        dest > UINTPTR_MAX - stride || base < bundle || style < base || style > UINTPTR_MAX - size ||
+        (style - base) % size || (style - base) / size >= 3) return true;  // kiln-game-value: sigdb @skills/TreePageDrawLink.layout
+    uint32_t id = 0;
+    if (!read(dest + static_cast<uintptr_t>(l.id), &id, sizeof id)) return false;
+    const auto it = colors.find(id);
+    if (it == colors.end() || !it->second.set) return true;
+    if (!read(style, scratch.bytes, size)) return false;
+    for (const auto offset : {l.core, l.glow}) {
+        UiColor c;
+        std::memcpy(&c.value, scratch.bytes + offset, sizeof c.value);
+        c = paint(c, it->second);
+        std::memcpy(scratch.bytes + offset, &c.value, sizeof c.value);
+    }
+    ev.style = scratch.bytes;
+    return true;
 }
 
 // ---- labels ----

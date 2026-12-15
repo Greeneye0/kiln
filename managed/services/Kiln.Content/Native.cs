@@ -142,6 +142,11 @@ internal static unsafe class ContentNative
 
         // ---- appended to v4 since dev.33 (check Header.Size): custom offer text snapshot ----
         public delegate* unmanaged[Cdecl]<NativeStr, int> ReplaceOfferTexts;
+
+        // Stock item presentation and the server-only layer of a content sync.
+        public delegate* unmanaged[Cdecl]<uint, uint, NativeStr, byte*, nuint, nuint*, int> GameItemText;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> ExportGameTexts;
+        public delegate* unmanaged[Cdecl]<uint, NativeStr, int> ReplaceGameTexts;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -162,6 +167,11 @@ internal static unsafe class ContentNative
     /// <summary>The v4 table includes the offer-text slot. The client lookups can still be unavailable.</summary>
     internal static bool HasOfferTexts(Table* t) =>
         Has(t, 4) && t->Header.Size >= (uint)Marshal.OffsetOf<Table>(nameof(Table.ReplaceOfferTexts)) + (uint)sizeof(nint) && t->ReplaceOfferTexts != null;
+
+    private static readonly uint GameTextEnd = (uint)Marshal.OffsetOf<Table>(nameof(Table.GameItemText)) + (uint)sizeof(nint);
+    internal static bool HasGameItemText(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd && t->GameItemText != null;
+    internal static bool HasGameExport(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd + sizeof(nint) && t->ExportGameTexts != null;
+    internal static bool HasGameImport(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd + 2 * sizeof(nint) && t->ReplaceGameTexts != null;
 
     /// <summary>The table has the OwnText slot (appended to v4 in 0.2.0-dev.32.37).</summary>
     internal static bool HasOwnText(Table* t) =>

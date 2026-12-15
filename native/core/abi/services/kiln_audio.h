@@ -187,7 +187,7 @@ typedef struct KilnAudioVibration {
     float intensity;        /* the container's vibration intensity (gamepadVibrationIntensity: 1 in most, up to 10) */
     float min_distance;     /* the container's distances (meters), when positional */
     float max_distance;
-    uint32_t reserved0;
+    uint32_t reserved0;     /* Kiln's opaque sound-container token for repeat detection. Zero on older hosts. */
     int64_t duration_ns;    /* the clip's length; 0 when unknown */
     KilnVec3 position;      /* where it plays (meters, world), when positional */
     char name[64];          /* the clip's debug name (UTF-8, NUL-terminated, may be cut or empty) */

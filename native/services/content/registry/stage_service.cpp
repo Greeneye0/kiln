@@ -559,7 +559,10 @@ Env make_env() {
     e.names = &report_name;  // state/registry.json's names (dev.32): kiln.registry set_names' callback
     e.prepare_live = true;
     e.template_span_overflow = [] { return gd::span_arena::active(); };  // asked at the journal read, after on_ready armed it
-    e.owner_gone = &registry_live_owner_gone;
+    e.owner_gone = [](uint64_t owner) {
+        nc_game_text_owner_gone(owner);
+        registry_live_owner_gone(owner);
+    };
     e.pid = GetCurrentProcessId();
     e.now = &utc_now;
     e.build = kiln_build_stamp();  // this DLL's own build (cmake/kiln_build_stamp.cpp): part of the plan cache's key
@@ -1175,21 +1178,27 @@ void look_for_other_hooks(bool force) {
 // 0.2.0-dev.33.3 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
 // record a text tag of its own on the client world; what this side cannot do is refused by name (each mod that gave a text) and
 // leaves the plan's texts. An unchanged set does nothing there, so the same start's handoff again (a world load) is free.
-void hand_game_texts(RegistryLive& in) {
-    Result* result = &in.result;
-    std::vector<GameTextRow> rows;
-    for (const auto& [ref, texts] : result->game_texts) {
-        const std::string key = ref.registry + "|" + ref.id;
-        const auto num = in.nums.find(key);
-        const auto guid = in.ids.find(key);
-        std::string mods;
-        for (const auto& mod : texts.mods) mods += (mods.empty() ? "" : ", ") + mod;
-        for (const auto& [slot, set] : texts.texts)
-            rows.push_back({ref.registry, ref.id, num == in.nums.end() ? 0u : num->second, slot,
-                            {set.begin(), set.end()}, mods, guid == in.ids.end() ? std::string() : guid->second});
+GameTextCatalog item_text_catalog(const std::map<std::string, uint32_t>& nums, const std::map<std::string, std::string>& ids) {
+    GameTextCatalog catalog;
+    // Numeric identifiers and GUIDs are always local to the verified game build.
+    for (auto it = nums.lower_bound("items|game:"); it != nums.end() && it->first.starts_with("items|game:"); ++it) {
+        const auto guid = ids.find(it->first);
+        if (guid != ids.end() && it->second) catalog.emplace(it->first.substr(6), std::pair{it->second, guid->second});
     }
+    return catalog;
+}
+
+void hand_game_texts(RegistryLive& in, const LiveHandoff& h) {
+    Result* result = &in.result;
+    if (h.can_receive_item_texts) {
+        nc_game_text_catalog(item_text_catalog(in.nums, in.ids), [prepare = h.prepare] {
+            LiveData data;
+            std::string why;
+            return prepare && prepare(&data, &why) ? item_text_catalog(data.nums, data.ids) : GameTextCatalog{};
+        });
+    } else nc_game_text_catalog({});
     std::map<std::string, std::string> failed;
-    nc_registry_game_texts(rows, &failed);
+    nc_registry_game_texts(h.game_text_rows, &failed);
     for (auto it = result->game_texts.begin(); it != result->game_texts.end();) {
         const auto why = failed.find(it->first.registry + "|" + it->first.id);
         if (why == failed.end()) { ++it; continue; }
@@ -1446,7 +1455,7 @@ void bind_service() {
         in.runtime_writes = &runtime_writes_now;
         wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
         registry_entries_start(&in);  // the added entries, and the links between game skill nodes (review-gate-g6b: with no entry too)
-        hand_game_texts(in);
+        hand_game_texts(in, h);
         Result reconciled = in.result;
         const auto schema = in.schema;
         registry_live_install(std::move(in));

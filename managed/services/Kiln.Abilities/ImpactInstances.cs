@@ -694,10 +694,10 @@ internal static unsafe class ImpactTracking
     internal static void InMod(ModContext? mod, Action a, string what)
     {
         if (mod is { Alive: false }) return;
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = mod;
+            outer.SwitchTo(mod);
             a();
         }
         catch (Exception e)
@@ -707,7 +707,7 @@ internal static unsafe class ImpactTracking
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

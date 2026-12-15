@@ -26,6 +26,7 @@
 #include <unordered_map>
 
 #include "look_logic.h"  // kiln#283: a node's "color"
+#include "tooltip_values.h"
 
 namespace kiln::skills {
 
@@ -227,6 +228,14 @@ bool attribute_shorthand(const json& j, bool has_like_or_program, std::vector<st
     return true;
 }
 
+bool link_color(const json& j, json* out, std::string* why) {
+    if (!j.contains("linkColor")) return true;
+    look::Paint tint;
+    if (!look::parse_paint(j["linkColor"], &tint)) return *why = "\"linkColor\" must be \"#rrggbb\" or \"#rrggbbaa\"", false;
+    *out = j["linkColor"];
+    return true;
+}
+
 bool pair_of(const json& v, float* a, float* b) {
     if (v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number()) {
         *a = v[0].get<float>();
@@ -301,6 +310,7 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         if (j.contains("perLevel")) t["perLevel"] = j["perLevel"];
         d->texts = json{{"*", t}};
     }
+    if (j.contains("tooltipValues") && !tooltip::parse(j["tooltipValues"], *d, *why)) return false;
     if (j.contains("unlocksAbility")) {
         if (!guid_parse(str("unlocksAbility"), d->ability))
             return *why = "\"unlocksAbility\" must be the ability item's GUID (its ItemId is FNV-1a of it)", false;
@@ -317,6 +327,7 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         if (!look::parse_node_color(j["color"], &c, why)) return false;
         d->color = j["color"];
     }
+    if (!link_color(j, &d->link_color, why)) return false;
     if (d->from.empty() && d->to.empty() && !d->entry)
         return *why = "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a section's start)", false;
     if (d->entry && !d->has_pos && d->near_ref.empty() && d->from.empty() && d->to.empty())
@@ -331,7 +342,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         return *why = "\"node\" must be the game node's \"0x<id>\" (a Kiln node changes through its own definition)", false;
     static const char* const kKnown[] = {"node", "position", "move", "cost", "maxLevel", "type", "class", "like", "program", "configs",
                                          "scales", "refs", "attribute", "amount", "texts", "displayName", "description", "perLevel",
-                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "comment"};
+                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "linkColor", "comment"};
     for (auto& [k, _] : j.items()) {
         bool known = false;
         for (const char* n : kKnown) known |= k == n;
@@ -410,7 +421,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         if (!look::parse_node_color(j["color"], &c, why)) return false;
         d->color = j["color"];
     }
-    return true;
+    return link_color(j, &d->link_color, why);
 }
 
 namespace {
@@ -1319,7 +1330,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const bool own_texts = texts_ok && nd.texts.is_object() && !nd.texts.empty();
         for (int s = 0; s < 3; ++s) {
             const size_t f = s == 0 ? F::name : s == 1 ? F::desc : F::perlvl;
-            const uint32_t tag = own_texts ? text_tag(nd.guid, s) : (eff ? rd32(eff + f) : 0);
+            const uint32_t tag = own_texts ? tooltip::tag_for(nd, s) : (eff ? rd32(eff + f) : 0);
             wr32(n + f, tag);
             d->tag[s] = tag;
         }
@@ -1361,6 +1372,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         n[F::cls] = static_cast<uint8_t>(nd.cls >= 0 ? nd.cls : (like ? like[F::cls] : 3));
         // shadow nodes keep their max level (the screen shows it) with levelIndex 0: the game never reads their level
         n[F::max_level] = static_cast<uint8_t>(d->level_index >= 0 || d->shadow ? (nd.max_level >= 0 ? nd.max_level : (like ? like[F::max_level] : 0)) : 0);
+        d->built_max_level = n[F::max_level];
         n[F::level_index] = static_cast<uint8_t>(d->level_index >= 0 ? d->level_index : 0);
     }
 

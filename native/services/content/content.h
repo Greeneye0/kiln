@@ -774,6 +774,9 @@ void item_names_world_stops(uintptr_t client_world); // KILN_WORLD_STOPPING of t
 void text_language_boot();                           // nc_text_boot: the rows content.text_language and content.item_names
 KilnResult KILN_CALL nc_text_language_api(KilnContentTextLanguage* out);  // the table's text_language()
 KilnResult KILN_CALL nc_item_name_api(uint32_t item_id, uint32_t flags, char* buffer, size_t cap, size_t* out_len);  // item_name()
+KilnResult KILN_CALL nc_game_item_text_api(uint32_t item, uint32_t description, KilnStr language, char* buf, size_t cap, size_t* len);
+KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len);
+KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapshot);
 KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* buffer, size_t cap, size_t* out_len, uint32_t* stands_for);  // own_text() (32.37)
 // kiln.assets (any side; client for icons), looked up lazily: it may register after kiln.content. nullptr = none yet.
 const KilnAssetsApi* assets_api();

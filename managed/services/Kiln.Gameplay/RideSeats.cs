@@ -717,10 +717,10 @@ public static class RideSeats
 
         private T AsOwner<T>(Func<T> operation)
         {
-            var previous = ModContext.CurrentMod;
-            ModContext.CurrentMod = _owner;
+            var previous = ModAttribution.Capture();
+            previous.SwitchTo(_owner);
             try { return operation(); }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
 
         private sealed class LeaseRelease(LiveRide ride) : IDisposable

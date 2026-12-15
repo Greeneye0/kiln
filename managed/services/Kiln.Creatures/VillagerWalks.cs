@@ -155,18 +155,18 @@ public sealed class VillagerWalk : IDisposable
         var r = new VillagerWalkResult(state, at, state == VillagerWalkState.Arrived ? null : reason ?? state.DisplayName());
         // ExecuteSynchronously continuations run inline, even when the pump or another mod ended us.
         // Keep a retired caller identifiable too, so its continuation cannot acquire a service-owned walk.
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var sync = SynchronizationContext.Current;
         try
         {
-            ModContext.CurrentMod = Mod;
+            outer.SwitchTo(Mod);
             SynchronizationContext.SetSynchronizationContext(Mod is { Alive: true, Unloading: false } ? Mod.Scheduler.SynchronizationContext : null);
             _done.TrySetResult(r);
         }
         finally
         {
             SynchronizationContext.SetSynchronizationContext(sync);
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
         return r;
     }
@@ -757,11 +757,11 @@ internal sealed class VillagerWalks
         // PathPump keys cancellation by the submitting mod and server session. A pump or a different
         // mod's explicit order usually has a different ambient caller. Closed worlds retire their own tickets.
         if (!ServerThread() || w.Session != Session() || w.Mod is { Alive: false }) return;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = w.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(w.Mod);
         try { CancelPath(request); }
         catch (Exception x) when (VillagerFights.Refusal(x)) { }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     // Ends a walk exactly once. The return to a post always belongs to the combat order.

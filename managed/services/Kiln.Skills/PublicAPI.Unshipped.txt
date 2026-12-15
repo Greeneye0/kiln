@@ -1,1 +1,12 @@
 #nullable enable
+Kiln.GameNodeDefinition.LinkColor.get -> Kiln.Color?
+Kiln.GameNodeDefinition.LinkColor.init -> void
+Kiln.GameNodeDefinition.TooltipValues.get -> System.Collections.Generic.IReadOnlyList<(double PerLevel, Kiln.GameNodeTooltipFormat Format)>?
+Kiln.GameNodeDefinition.TooltipValues.init -> void
+Kiln.GameNodeEdit.LinkColor.get -> Kiln.Color?
+Kiln.GameNodeEdit.LinkColor.set -> void
+Kiln.GameNodeTooltipFormat
+Kiln.GameNodeTooltipFormat.Integer = 0 -> Kiln.GameNodeTooltipFormat
+Kiln.GameNodeTooltipFormat.Percent = 1 -> Kiln.GameNodeTooltipFormat
+const Kiln.SkillTreeCanvas.LinkColorsCapability = "skills.link_colors" -> string!
+const Kiln.SkillTreeCanvas.TooltipValuesCapability = "skills.tooltip_values" -> string!

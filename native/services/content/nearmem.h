@@ -12,8 +12,7 @@
 //   2. a new chunk from an arena: address space reserved earlier and committed a chunk at a time. Arenas are set aside
 //      at boot (boot()), before the game and the runtime fill the address space near their resources: one at a fixed
 //      low address (under Wine the game's data lands in the low 4 GB) and a ladder of them above 4 GB, spaced so that
-//      every address up to the ladder's end has one within reach (on Windows the data lands above 4 GB, far from the low
-//      arena);
+//      adjacent rungs overlap in reach. Smaller reservations cover a missed rung and the space just below the first;
 //   3. a new arena found around the target: a walk of the whole window, both directions, nearest first.
 // When all three fail the log line says what the scan saw (see Failure text in nearmem.cpp).
 #pragma once
@@ -60,8 +59,18 @@ public:
     virtual uint64_t now_us() = 0;
 };
 
+// Callers store a signed 32-bit offset. Leave 16 MB for the distance from the target to their field.
+constexpr uintptr_t kReach = 0x7F000000;
+struct Window { uintptr_t lo, hi; };  // hi is exclusive
+inline Window window_around(uintptr_t target, uintptr_t reach, Limits lim) {
+    const uintptr_t lo = target > reach + lim.lowest ? target - reach : lim.lowest;
+    const uintptr_t top = lim.highest == ~uintptr_t(0) ? lim.highest : lim.highest + 1;
+    const uintptr_t hi = target + reach;
+    return {lo, hi < target || hi > top ? top : hi};
+}
+
 struct Config {
-    uintptr_t reach = 0x7F000000;       // callers store a signed 32-bit offset: 2 GB less 16 MB for how far their field is from the target
+    uintptr_t reach = kReach;
     uintptr_t near_reach = 0x40000000;  // a chunk further off than this is used only when there is no room for a new one
     uintptr_t chunk = 0x40000;          // what a chunk is made of when the arena has it
     uintptr_t arena_found = 0x200000;   // an arena made around a target: 2 MB when the free run has it, else the run (holes are scarce under Wine)

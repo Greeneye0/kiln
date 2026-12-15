@@ -167,7 +167,9 @@ public record PropBlock : IBlock, ITweakable
 /// recipes and no others.</summary>
 public sealed record StationBlock : PropBlock
 {
-    /// <summary>The game's station it starts from: its model, collision and sound, and the menu it opens. Null: a drying rack with <see cref="Processing"/>, else a workbench.</summary>
+    /// <summary>The game's station it starts from. <c>Visual.Like</c> borrows only the placed model for the station,
+    /// leaving its collision, crafting, interactions and menu with this kind. A liked game item must have a placed model.
+    /// Null chooses a drying rack with <see cref="Processing"/>, otherwise a workbench.</summary>
     public StationKind? Kind { get; init; }
     /// <summary>A workshop of its own, which is what decides which recipes it runs. Null: yes when it works on its own and has <see cref="Processing"/> or <see cref="Recipes"/>. False: it shares its kind's,
     /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one, but the server doesn't check a player's craft against a bench's workshop: only its menu changes.</summary>

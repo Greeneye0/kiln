@@ -75,15 +75,15 @@ internal static unsafe class RulesRuntime
     // Kiln's own, whichever mod's call starts it: the config is <configDir>/rules.json and outlives every mod
     private static void AsKiln(Action start)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(null);
         try
         {
             start();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -785,15 +785,15 @@ internal static unsafe class RulesRuntime
 
     private static T RunAsData<T>(Func<T> f)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = DataOwner;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(DataOwner);
         try
         {
             return f();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

@@ -328,7 +328,7 @@ internal static unsafe class LootDispatch
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Dispatch(LootNative.Roll* native, void* user)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (native == null || native->Size < LootNative.V1Size || native->Kind != (uint)LootRollKind.Container ||
@@ -337,7 +337,7 @@ internal static unsafe class LootDispatch
             try
             {
                 if (Volatile.Read(ref entry.Active) == 0 || Volatile.Read(ref entry.State.Closed) != 0 || entry.Mod is { Alive: false }) return;
-                ModContext.CurrentMod = entry.Mod;
+                outer.SwitchTo(entry.Mod);
                 _inside++;
                 try
                 {
@@ -375,6 +375,6 @@ internal static unsafe class LootDispatch
             finally { Interlocked.Decrement(ref entry.State.Inflight); }
         }
         catch { /* no managed exception may cross the unmanaged callback boundary */ }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 }

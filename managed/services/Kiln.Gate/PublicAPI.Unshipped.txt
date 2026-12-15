@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX032]static readonly Kiln.CreatureState.Attributes.ShroudTime -> Kiln.GateField<int>!

@@ -151,6 +151,44 @@ AttributeIds? ids = Attributes.Ids(GameAttribute.Stamina);              // the g
 - `Kiln.Abilities.Attributes` (health, mana, stamina, special ability by built-in ids, `Add` without a clamp of its own)
   still works; use `Kiln.Attributes` for the clamp, body heat and oxygen, and for non-player reads.
 
+### Restore remaining Shroud time
+
+On the **server** in `Context.Tick.Post`, check `Attributes.ShroudTimeRestoreAvailable` (capability
+`combat.shroud_restore`). Keep the `PlayerInputSession` from `PlayerStates.InputSessionOf(player)` when
+selecting the collector. A reconnect can reuse the player id. Never save a token across processes.
+
+```csharp
+// One instance per pickup. The mod checks range, visibility and cooldown first.
+bool open = true;
+bool Collect(PlayerInputSession collector)
+{
+    if (!open || !Attributes.ShroudTimeRestoreAvailable) return false;
+    open = false; // reserve before calling, including during a change event
+    ShroudTimeGain gain = Attributes.RestoreShroudTime(collector, seconds: 10);
+    if (gain.AppliedSeconds > 0) return true; // retire this pickup once
+    open = gain.Outcome != ShroudTimeOutcome.Indeterminate;
+    return false;
+}
+```
+
+The default `ShroudTimeAreas.Dangerous` accepts ordinary dangerous Shroud only. Pass `Outside` to allow
+clear or temporarily clear air, or combine the flags. Death fog, unknown or inconsistent readings,
+underwater, death, spawning, expired timers and stale connections always prevent a grant. The mod owns the
+claim, including retirement after success. On `Indeterminate`, set the pickup aside and log the attempt.
+A write may have happened. Never award it again automatically.
+
+The call runs synchronously after world jobs and this step's drain and expiry checks. It checks the live
+session, sensor, actor, health and timer, gives at most the missing whole seconds through the game's
+attribute code and reads back before returning. `Before`, `After` and `Maximum` describe that call.
+Readings default to zero if unavailable. Only `AppliedSeconds` counts as confirmed. A request for 10 at
+296/300 grants 4. Full and over-cap timers stay untouched, even after removing gear. Nothing is queued,
+held or replayed. The next step drains normally. The game copies vitals to the HUD on its own schedule.
+A snapshot, a buff to the maximum and a change notification cannot confirm a pickup.
+
+The five `GameAttribute` pairs and their numeric setters stay unchanged. A confirmed grant posts
+`CombatChangedEvent` with `What` equal to `Attribute.ShroudTime` and records an action under the caller
+on `creatureState.attributes.shroudTime`. Unloading the mod leaves the countdown alone.
+
 ### Maximum health (since 0.2.0-dev.32.11)
 
 `Combat.RaiseMaxHealth` raises a creature's maximum health on the server through the game's own max-health modifier: the

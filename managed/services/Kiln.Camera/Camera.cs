@@ -347,7 +347,7 @@ public static unsafe class Camera
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnChanged(CameraNative.Change* c, void* user)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             var handlers = Volatile.Read(ref _handlers);
@@ -358,7 +358,7 @@ public static unsafe class Camera
             foreach (var h in handlers)
             {
                 if (h.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = h.Mod;
+                outer.SwitchTo(h.Mod);
                 try
                 {
                     h.Fn(change);
@@ -375,7 +375,7 @@ public static unsafe class Camera
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

@@ -299,13 +299,34 @@ public:
             } else ++it;
         }
     }
+    uint64_t bound_session() const { std::lock_guard lock(mu_); return session_; }
+    bool is_live(KilnHandle h) const {
+        std::lock_guard lock(mu_);
+        const auto it = entries_.find(h);
+        return it != entries_.end() && it->second.live;
+    }
+    enum class Source { Ready, Waiting, Ended };
+    using SelectInputs = Source (*)(KilnHandle, void*);
     // One recording stage: create missing instances, apply the newest size (new targets; the old ones queue with their
     // fences), produce. A skipped frame changes nothing; READY stays until a resize or the end of the handle.
-    void produce_all(uint64_t frame) {
+    void produce_all(uint64_t frame, SelectInputs select = nullptr, void* context = nullptr) {
         std::lock_guard lock(mu_);
         if (!backend_ || !live_ || disabled_) return;
         for (auto& [h, e] : entries_) {
             if (!e.live || !e.info.session || !e.info.player) continue;
+            if (select) {
+                const auto source = select(h, context);
+                if (source == Source::Ended) {
+                    end(e, KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the preview entity disappeared or changed");
+                    continue;
+                }
+                if (source == Source::Waiting) {
+                    if (e.has_published) { e.has_published = false; e.published = {}; ++publish_gen_; }
+                    e.info.state = KILN_PREVIEW_WAITING;
+                    detail(e.info.detail, "waiting for the client's equipped character model");
+                    continue;
+                }
+            }
             if (!e.instance) {
                 const KilnResult made = backend_->create_instance(e.info.width, e.info.height, e.info.session, e.info.player, e.instance);
                 if (made != KILN_OK || !e.instance) {

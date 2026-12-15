@@ -106,6 +106,9 @@ test("a failed install by itself: the banner stays with the reason, in one strip
   // the failure is said once: no second "Update to ... failed" strip
   await expect(page.locator(".k-banner", { hasText: `Update to ${NEXT} failed` })).toHaveCount(0);
   await expect(button(page)).toBeEnabled();
+  await expect(page.getByTestId("live-update-strip").getByRole("button", { name: "OK" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+  await page.getByRole("button", { name: "Launcher update: Updated", exact: true }).click();
   await page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" }).getByRole("button", { name: "Later" }).click();
   await shot(page, "play-game-behind-failed");
   expect(await game(page, "installs")).toEqual([NEXT]);
@@ -162,6 +165,9 @@ test("a failed click before the update status answered counts as the try: no ins
   await button(page).click();
   await expect(banner(page).getByTestId("game-behind-failed")).toContainText("No space left on device", { timeout: 15_000 });
   await upd(page, "justUpdated", "0.2.0-dev.41");
+  await expect(page.getByTestId("live-update-strip").getByRole("button", { name: "OK" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /^Updated to / })).toHaveCount(0);
+  await page.getByRole("button", { name: "Launcher update: Updated", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" })).toBeVisible();
   await page.waitForTimeout(1500);
   expect(await game(page, "installs")).toEqual([NEXT]);

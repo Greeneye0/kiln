@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+extern alias kbuild;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -32,8 +33,8 @@ public sealed class BuildHistoryTests
     {
         FakeBuildTable.Use();
         var kiln = new KilnHarness(); kiln.Step(2); FakeBuildTable.Reset();
-        // These small reversals are awaited without stepping: do not inherit a prior test's two-cell budget.
-        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
+        // The harness resets the budget. Keep the history trim that ConfigureJobs used to do here.
+        kiln.Run(kbuild::Kiln.Journal.TrimServer);
         return kiln;
     }
 

@@ -41,6 +41,7 @@ void note_value(KilnOwner owner, uint32_t field, const KilnGateKey& key, const K
 // an old API's hit (damage() with its caller's owner) and heal, counted as noted actions
 void note_hit(KilnOwner owner, uint64_t id, uint32_t target, bool kill, int32_t amount, const char* source);
 void note_heal(KilnOwner owner, uint32_t e, int32_t amount, int32_t healed, int32_t health, const char* source);
+void note_shroud(KilnOwner owner, uint32_t e, const KilnShroudTimeGain& gain);
 // Combat.SetInvulnerable: the holder's Gate pin (session only), taken and released with its god-mode entry
 void god_hold(KilnOwner owner, uint32_t e, bool on);
 void owner_released(KilnOwner owner);

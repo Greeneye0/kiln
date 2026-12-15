@@ -5,6 +5,7 @@
  * table's tail), KILN_VISUAL_KEEP (keep the worn item, change only its dye or colours) and KILN_VISUAL_FLAG_BASE_LAYER.
  * Since 0.2.0-dev.33.3 (version still 2; check header.size): creature_attachments lists a creature's rigid
  * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
+ * At 120 bytes v2 also exposes timed client visibility for independent creature models.
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -101,7 +102,8 @@ typedef struct KilnVisualsStatus {
 /* KilnVisualsAttachment.flags */
 enum KilnVisualsAttachmentFlags {
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
-    KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4  /* the slot came from ServerSlotAttachment (else SlotAttachment) */
+    KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4, /* the slot came from ServerSlotAttachment (else SlotAttachment) */
+    KILN_VISUALS_ATTACH_DYNAMIC       = 1u << 5  /* independent model with a dynamic visibility input */
 };
 
 /* KilnVisualsAttachmentList.reason */
@@ -116,10 +118,10 @@ enum KilnVisualsAttachmentReason {
     KILN_VISUALS_ATTACH_MODEL          = 8  /* a child's model could not be told now (kiln.internal.model_ref not ready) */
 };
 
-/* One rigid visual attachment: a direct child of a creature (its engine record's parent) with a template whose
+/* One visual attachment: a direct child of a creature (its engine record's parent) with a template whose
  * ModelResource names a model, a slot from ServerSlotAttachment or SlotAttachment, and neither CombatFlags nor
- * DamageSusceptibility (hit zones and weak spots). Children without a model (VFX links, helpers) and children whose
- * model has a skeleton (skinned parts) are not listed. Fixed layout. */
+ * DamageSusceptibility (hit zones and weak spots). The original rigid list excludes skinned models. The dynamic
+ * list can include a child's own animated model. Neither can address part of the creature's mesh. Fixed layout. */
 typedef struct KilnVisualsAttachment {
     uint32_t size;               /* sizeof(KilnVisualsAttachment) = 232 */
     uint32_t child;              /* the child's EntityId in the server world */
@@ -140,10 +142,17 @@ typedef struct KilnVisualsAttachmentList {
     uint32_t size;     /* sizeof(KilnVisualsAttachmentList) = 24 */
     uint32_t ok;       /* 1: a valid list (total may be 0); 0: no list, see reason */
     uint32_t reason;   /* KILN_VISUALS_ATTACH_* when ok == 0 */
-    uint32_t total;    /* rigid attachments found; only min(total, capacity) rows were written */
+    uint32_t total;    /* matching attachments found; only min(total, capacity) rows were written */
     uint32_t skipped;  /* slotted children excluded by the attachment filters */
     uint32_t reserved; /* 0 */
 } KilnVisualsAttachmentList;
+
+/* A short-lived client display request. The originating server identity is in attachment. */
+typedef struct KilnVisualsAttachmentHide {
+    KilnVisualsAttachment attachment;
+    uint32_t remaining_ms; /* positive, measured from receipt on the client */
+    uint32_t reserved;     /* zero */
+} KilnVisualsAttachmentHide;
 
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
@@ -176,6 +185,18 @@ typedef struct KilnVisualsApi {
      *   or why there is none (ok 0, reason KILN_VISUALS_ATTACH_*); the first min(total, capacity) rows are written. */
     KilnResult (KILN_CALL* creature_attachments)(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
                                                  KilnVisualsAttachmentList* result);
+    /* Appended at 96. Same list contract as creature_attachments, for independently drawn models with a dynamic
+     * visibility input. A dedicated server reads the template model identity without requiring renderer data. */
+    KilnResult (KILN_CALL* creature_drawables)(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
+                                              KilnVisualsAttachmentList* result);
+    /* Server tick. KILN_OK only while both incarnations, session, template, slot and parent still match.
+     * KILN_ERR_NOT_FOUND if no longer current, KILN_ERR_UNAVAILABLE without the required readers. */
+    KilnResult (KILN_CALL* attachment_current)(const KilnVisualsAttachment* attachment);
+    /* Client presentation only. Replaces this owner's whole set in the specified KilnClientState.client_session.
+     * Count zero clears the owner, even during shutdown. Also cleared by clear_owner or owner retirement.
+     * No component, combat, item or save writes. KILN_ERR_NOT_FOUND without the expected active client world. */
+    KilnResult (KILN_CALL* hide_attachments)(KilnOwner owner, uint32_t client_session,
+                                            const KilnVisualsAttachmentHide* rows, uint32_t count);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -185,7 +206,9 @@ static_assert(sizeof(KilnVisualColors) == 16, "KilnVisualColors ABI v2 size mism
 static_assert(offsetof(KilnVisualsApi, status) == 56, "KilnVisualsApi v1 tail (status) moved");
 static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex after the v1 table");
 static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 0.2.0-dev.33.3 tail after the v2 table");
-static_assert(sizeof(KilnVisualsApi) == 96, "KilnVisualsApi size mismatch");
+static_assert(offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, attachment_current) == 104 &&
+              offsetof(KilnVisualsApi, hide_attachments) == 112 && sizeof(KilnVisualsApi) == 120, "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "KilnVisualsAttachmentHide layout");
 static_assert(sizeof(KilnVisualsAttachment) == 232 && offsetof(KilnVisualsAttachment, session) == 32 &&
                   offsetof(KilnVisualsAttachment, point) == 72 && offsetof(KilnVisualsAttachment, template_name) == 104,
               "KilnVisualsAttachment layout (x64)");

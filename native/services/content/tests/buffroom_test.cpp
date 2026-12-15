@@ -43,6 +43,8 @@ uint8_t* arena(size_t n) {
     return g_arena + at;
 }
 std::string g_last_log;
+std::string g_last_error;
+uint32_t g_room_errors = 0;
 }  // namespace
 
 namespace kc {
@@ -68,13 +70,17 @@ std::string guid_text(const uint8_t* g) {  // the game's byte order, as content.
     return b;
 }
 std::string owner_label(KilnOwner) { return "mod test"; }
-void logf(int, const char* fmt, ...) {
+void logf(int level, const char* fmt, ...) {
     char b[1024];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
     g_last_log = b;
+    if (level == KILN_LOG_ERROR && g_last_log.find("no near memory") != std::string::npos) {
+        g_last_error = b;
+        ++g_room_errors;
+    }
     if (std::getenv("BUFFROOM_LOG")) std::fprintf(stderr, "log: %s\n", b);
 }
 void* near_alloc(uintptr_t, size_t n) {
@@ -511,6 +517,114 @@ kc::gjson with(kc::gjson d, const char* key, kc::gjson v) {
 }
 std::string why(const Answer& a) { return a.report.is_object() && a.report["reason"].is_string() ? a.report["reason"].get<std::string>() : ""; }
 
+// #292: two failed reservations are final for the process. This is not a timing refusal.
+void test_no_room_results() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::remove_all(kc::data_dir(), ec);
+    make_game();
+    g_defs.clear();
+    g_receipts.clear();
+    g_receipt_age.clear();
+    g_gone.clear();
+    g_budget = KilnCapacityInfo{};
+    make_world();
+    g_room_errors = 0;
+    g_last_error.clear();
+    g_alloc_limit = 64;
+    kc::g_test_world = 0;
+    const auto defs = clone_list(0, 41, "0x9e3779b9");
+    for (size_t i = 0; i < 39; ++i) {
+        std::string rep;
+        check(clones_define(5, KILN_GD_BUFFS, defs[i].dump(), false, "", &rep) == KILN_OK, "OnLoad accepts a pending definition");
+    }
+    auto pending = define(5, defs[39], KILN_DEFINE_ALLOW_NEXT_START);
+    check(pending.r.ok, "storage is allowed while the room is still unknown");
+    kc::g_test_world = 0x7000;
+    clones_world_ready(0x7000, KILN_WORLD_SERVER);
+    check(g_defs.size() == 39 && !registered() && !BM.array && !BM.used, "no partial registration or slot charges");
+    for (const auto& d : g_defs)
+        check(d.state == "error" && d.refusal == KILN_DEFINE_CAPACITY_EXCEEDED && d.problem == BM.why && !d.problem.empty(),
+              "OnLoad refusal identifies the missing room for " + d.name);
+    const auto rows = kc::gjson::parse(clones_json());
+    check(rows.size() == 39 && std::all_of(rows.begin(), rows.end(), [](const auto& row) {
+        return row.at("state") == "error" && row.at("error") == BM.why;
+    }), "Definitions reports all 39 errors and the actual reason");
+    std::string report;
+    check(clones_define(5, KILN_GD_BUFFS, defs[0].dump(), false, "", &report) != KILN_OK &&
+          kc::gjson::parse(report).at("error") == BM.why, "a fresh plain definition also refuses immediately");
+    for (auto timing : {KILN_DEFINE_REQUIRE_REGISTERED, KILN_DEFINE_ALLOW_NEXT_START}) {
+        auto a = define(5, defs[timing == KILN_DEFINE_REQUIRE_REGISTERED ? 39 : 40], timing);
+        check(a.rc == KILN_OK && !a.r.ok && a.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED &&
+              a.r.disposition == KILN_DEFINITION_REFUSED && !a.r.slots_consumed && why(a) == BM.why, "direct no-room refusal: " + why(a));
+        auto r = receipt(a.r.registration_id);
+        check(!r.r.ok && r.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED && why(r) == BM.why, "receipt agrees with the refusal");
+    }
+    size_t files = 0;
+    for (auto it = fs::recursive_directory_iterator(kc::data_dir(), ec); !ec && it != fs::recursive_directory_iterator(); ++it)
+        if (it->is_regular_file()) ++files;
+    check(files == 1, "leave the accepted file intact and never queue a new one on a known capacity failure");
+    check(g_room_errors == 1 && g_last_error.find("no near memory") != std::string::npos &&
+          g_last_error.find("collection ") != std::string::npos && g_last_error.find("window ") != std::string::npos &&
+          g_last_error.find("buff") != std::string::npos, "one actionable no-room error for all the definitions");
+
+    // Between worlds (after a world reset), a brand-new plain definition still refuses immediately once BM.no_room is known.
+    clones_world_reset();
+    kc::g_test_world = 0;
+    const auto post_reset = clone_list(41, 1, "0x9e3779b9");
+    report.clear();
+    check(clones_define(5, KILN_GD_BUFFS, post_reset[0].dump(), false, "", &report) != KILN_OK &&
+          kc::gjson::parse(report).at("error") == BM.why && g_defs.back().state == "error" &&
+          g_defs.back().refusal == KILN_DEFINE_CAPACITY_EXCEEDED,
+          "plain definition refuses immediately after world reset once no-room is permanent");
+
+    // Next-start replay from disk when the new process also has no near memory: receipt settles to Refused/CapacityExceeded
+    // while leaving the pending file on disk for a later restart.
+    make_game();
+    g_defs.clear();
+    {
+        std::lock_guard rl(g_rc_mu);
+        g_receipts.clear();
+        g_receipt_age.clear();
+    }
+    g_gone.clear();
+    g_budget = KilnCapacityInfo{};
+    g_pending_boot_captured = false;
+    g_pending_boot_files.clear();
+    g_pending_filter_known = false;
+    g_pending_mods.clear();
+    g_pending_replayed.clear();
+    g_pending_standins.clear();
+    g_pending_real_owners.clear();
+    g_pending_owners.clear();
+    make_world();
+    g_fake_api.owner_create = [](KilnStr) -> KilnOwner { return 77; };
+    g_alloc_limit = 64;
+    kc::g_test_world = 0;
+    pending_replay();
+    g_pending_filter_known = true;
+    g_pending_mods = {"test"};
+    pending_replay();
+    kc::g_test_world = 0x7000;
+    clones_world_ready(0x7000, KILN_WORLD_SERVER);
+    auto replayed = receipt(pending.r.registration_id);
+    check(replayed.rc == KILN_OK && !replayed.r.ok && replayed.r.disposition == KILN_DEFINITION_REFUSED &&
+          replayed.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED && why(replayed) == BM.why,
+          "replayed pending file settles to CapacityExceeded when room fails: " + why(replayed));
+    files = 0;
+    for (auto it = fs::recursive_directory_iterator(kc::data_dir(), ec); !ec && it != fs::recursive_directory_iterator(); ++it)
+        if (it->is_regular_file()) ++files;
+    check(files == 1, "replayed pending file stays on disk after a no-room failure (" + std::to_string(files) + ")");
+    g_pending_boot_captured = false;
+    g_pending_boot_files.clear();
+    g_pending_filter_known = false;
+    g_pending_mods.clear();
+    g_pending_replayed.clear();
+    g_pending_standins.clear();
+    g_pending_real_owners.clear();
+    g_pending_owners.clear();
+}
+
 // The result-bearing define (chapter 17 I1): registered now, the same again, refusals that take nothing, a definition
 // stored for the next start and replayed there, receipts that follow what became of a definition, the budget.
 void test_results() {
@@ -640,10 +754,20 @@ void test_results() {
     check(!a.r.ok && a.r.reason_code == KILN_DEFINE_OWNER_INACTIVE && BM.used == used_before_retire,
           "retiring notice before Define: refuse without spending an immortal record");
 
-    // full: CapacityExceeded before anything is taken, also for AllowNextStart
+    // full: CapacityExceeded before anything is taken, also for AllowNextStart and for a repeat of a pre-world AllowNextStart receipt
+    kc::g_test_world = 0;
+    auto pre_full = define(7, def(13), KILN_DEFINE_ALLOW_NEXT_START);
+    check(pre_full.r.ok && pre_full.r.disposition == KILN_DEFINITION_ACCEPTED_NEXT_START,
+          "pre-world AllowNextStart accepted before testing full-room repeat");
+    kc::g_test_world = 0x7000;
     BM.used = BM.room;
     a = define(7, def(8), KILN_DEFINE_ALLOW_NEXT_START);
     check(!a.r.ok && a.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED && a.r.slots_consumed == 0, "full: CapacityExceeded, also with AllowNextStart");
+    auto repeat_full = define(7, def(13), KILN_DEFINE_REQUIRE_REGISTERED);
+    check(!repeat_full.r.ok && repeat_full.r.disposition == KILN_DEFINITION_REFUSED &&
+          repeat_full.r.reason_code == KILN_DEFINE_CAPACITY_EXCEEDED && repeat_full.r.slots_consumed == 0,
+          "full: repeat of pre-world AllowNextStart refuses CapacityExceeded instead of masking with AcceptedNextStart");
+    fs::remove(u8path(pending_file("test", pre_full.r.definition_guid)), ec);
     b = budget();
     check(b.readiness == KILN_CAPACITY_ACCOUNTING_MISMATCH || b.readiness == KILN_CAPACITY_VALID, "the budget stays a valid reply");
     std::string big(9000, 'x');
@@ -777,6 +901,7 @@ int main() {
         test_sizes();
         test_slots_and_map();
         test_batches();
+        test_no_room_results();
         test_results();
         test_unchanged_live_fields();
     } catch (const std::exception& e) {

@@ -677,10 +677,10 @@ internal static unsafe class WorldWrites
             Pending? p;
             lock (Gate) PendingById.TryGetValue((long)user, out p);
             if (p?.Change is not { } change || p.Mod is { Alive: false }) return 0;
-            var previous = ModContext.CurrentMod;
+            var previous = ModAttribution.Capture();
             try
             {
-                ModContext.CurrentMod = p.Mod;
+                previous.SwitchTo(p.Mod);
                 if (change((byte*)data, size)) return 1;
                 p.ChangeSize = true;
                 return 0;
@@ -690,7 +690,7 @@ internal static unsafe class WorldWrites
                 p.ChangeError = e;
                 return 0;
             }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
         catch { return 0; /* no managed exception may cross the game's frame */ }
     }

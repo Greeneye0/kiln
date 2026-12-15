@@ -328,12 +328,12 @@ public static unsafe class GrappleTargets
     {
         var state = sub.State;
         Interlocked.Increment(ref state.Inflight);
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (!sub.Live)
                 return GrappleDecision.Original;
-            ModContext.CurrentMod = sub.Mod;
+            outer.SwitchTo(sub.Mod);
             _inside++;
             try
             {
@@ -357,7 +357,7 @@ public static unsafe class GrappleTargets
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             Interlocked.Decrement(ref state.Inflight);
         }
     }

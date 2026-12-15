@@ -235,9 +235,9 @@ internal static class ServiceTick
     {
         if (tick.Step == _lastStep && _lastStep != 0) return;
         _lastStep = tick.Step;
-        var previousMod = ModContext.CurrentMod;
+        var previousMod = ModAttribution.Capture();
         var previousSync = SynchronizationContext.Current;
-        ModContext.CurrentMod = null;
+        previousMod.SwitchTo(null);
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
@@ -289,7 +289,7 @@ internal static class ServiceTick
         }
         finally
         {
-            ModContext.CurrentMod = previousMod;
+            previousMod.Restore();
             SynchronizationContext.SetSynchronizationContext(previousSync);
         }
     }

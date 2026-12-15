@@ -219,6 +219,10 @@ and `"native": false` stay out of it. Field reference: [schemas/kiln-quests.md](
 }
 ```
 
+A quest clone has its own template and NPC id. Kiln copies the base template **after** startup patches, so a
+[combat body](villager-bodies.md) on the original carries over to the clone, even when another mod supplied it.
+Orders still apply to each entity separately.
+
 ### From a graph to the game's menu
 
 The game's dialogue is one flat list of topics, and each line has exactly one knowledge query. So:
@@ -353,6 +357,42 @@ one entity per NpcId, and a **locked roster NPC is destroyed** (about a second a
   entity already in the world is used and nothing spawns.
 - Granting a game NPC's unlock is a real change to that world: it shows in the NPC directory and stays.
 - The engine is told the entity (`Quests.BindNpc`), so `talk` and `deliver` objectives find it.
+
+### Several persistent copies of one villager
+
+The game accepts one villager per NPC ID. `Quests.DefineNpcCopies` gives every slot its own non-roster
+quest clone, so the original NPC keeps its identity. Each copy inherits the source template at boot,
+including any installed [combat body](villager-bodies.md). The copies use no roster slots, beds, unlocks
+or summon tools of their own by default.
+
+Declare the group once during mod setup, where the [SDK bake](../modding/baked.md) can see it.
+Set `"clients": "mod"` and install the same build on both sides. For example,
+`NpcCopies fishers = Quests.DefineNpcCopies("dock", "NPC_Workshop_Fisher_Trader", 6);`
+reserves six identities. This creates no villagers until your mod places them. Keep the group ID and
+template stable. The names `dock_copy_0` through `dock_copy_5` belong to this group. To make room for
+more, increase the count, rebuild and restart. Remove unwanted copies before shrinking the group.
+
+From the defining mod on the server tick, after the world loads, use the returned handle.
+
+| Call | Result |
+| --- | --- |
+| `fishers.Spawn(3, point, wanderRadius: 8, yawDegrees: 90)` | Requests three free copies at the exact ground point with an eight-metre roaming range. For different homes, call once per point. |
+| `fishers.List()` | A fresh snapshot of live copies by slot. Each has its clone GUID, current entity, position, label and saved radius when readable. |
+| `fishers.Remove(slot)` | Removes the current occupant of that slot and makes it reusable. An empty slot returns false. |
+
+Check `NpcCopyResult.Ok`, `Reason` and `Copies`. Too few free slots place nothing. A later game refusal
+leaves earlier successes in `Copies`. A spawn result means the game accepted creation. Use `List()` when
+you need to confirm a villager is still present. The game saves the entities, restores them with new
+entity IDs and replicates them to clients. Save a slot number if you need a long-lived reference.
+Keep this mod installed for the world. A missing or stale bake stops placement and makes list and
+removal unavailable so the group cannot fall back to the original villager.
+
+The radius controls ordinary roaming, including zero for no roaming distance. Tasks, pathfinding,
+other commands and the game's home leash still apply. Kiln supplies the home and range at creation
+through `spawn.components`. The reflected layout must match. Both pinned archives have 58 active
+villager templates with an initially empty 48-byte `ActiveNpcStateSaved`. Tests cover the real quest
+builder and simulated placement, removal and restart. Walking, an actual save reload and a joining
+client still need a game check.
 
 ### Vendors
 

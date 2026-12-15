@@ -502,12 +502,18 @@ void stock_text_stage(const std::string& dir) {
         runner.finish({});
         json report = json::parse(files.report);
         const bool accepted = verified && !missing_id && layout == 0x07009d37u && (side != "client" || client_support == KILN_CAP_REASON_NONE);
+        check(live.can_receive_item_texts == (side == "client" && verified && layout == 0x07009d37u && client_support == KILN_CAP_REASON_NONE),
+              "remote stock labels require the same verified client mapping as an installed edit");
         if (!accepted) {
             // the other peer may accept the same shared edit: a start that refused it compares nothing (network.md), never a part without it
             check(!report.contains("bootSync"), "a refused shared stock edit sends no registry boot part: " + report.value("bootSync", json()).dump());
             check(!report.contains("gameTexts") && report["counts"]["refused"] == 1 &&
                   live.result && live.result->game_texts.empty(), "unproven builds and items hand no tag to the writer");
         } else {
+            check(live.game_text_rows.size() == (local.empty() ? 1 : 2) && !live.game_text_rows.back().broadcast &&
+                  live.game_text_rows.front().texts.at("de") == name &&
+                  live.game_text_rows.back().texts.at("de") == (local.empty() ? name : local),
+                  "the client receives accepted layers in order without exporting a player's text");
             check(report.contains("gameTexts") && report["gameTexts"].size() == 1 && report["counts"]["refused"] == 0,
                   "a stock text plan reaches the live handoff: " + report["refused"].dump());
         }

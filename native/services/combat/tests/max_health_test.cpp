@@ -36,7 +36,7 @@ static int g_fail = 0, g_pass = 0;
 // ---------------------------------------------------------------- ABI (append-only) ----------------------------------
 static_assert(offsetof(KilnCombatApi, attribute_add_by) == 152);  // the last member before this lane
 static_assert(offsetof(KilnCombatApi, max_health_raise) == 160 && offsetof(KilnCombatApi, max_health_release) == 168 &&
-              offsetof(KilnCombatApi, max_health_get) == 176 && sizeof(KilnCombatApi) == 232);
+              offsetof(KilnCombatApi, max_health_get) == 176 && sizeof(KilnCombatApi) == 248);
 static_assert(offsetof(KilnMaxHealth, size) == 0 && offsetof(KilnMaxHealth, refusal) == 4 && offsetof(KilnMaxHealth, current) == 8 &&
               offsetof(KilnMaxHealth, max) == 12 && offsetof(KilnMaxHealth, natural) == 16 && offsetof(KilnMaxHealth, bonus) == 20 &&
               offsetof(KilnMaxHealth, target) == 24 && offsetof(KilnMaxHealth, own_target) == 28 && sizeof(KilnMaxHealth) == 32);

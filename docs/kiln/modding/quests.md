@@ -14,6 +14,25 @@ This page is the guide. The API and how it works are in [services/quests.md](../
 the [generated schema reference](schemas/kiln-quests.md). `mods/samples/quests-sample` is a complete chain. The same quests as building blocks, in C# or in
 `blocks/*.json`: "Quests as blocks" below.
 
+## Let a player summon a particular survivor
+
+A server mod can reserve one roster survivor while a quest is running. Prepare the id on the tick thread.
+In this example, the rule applies to placement and movement. Bed assignments still go through.
+
+```csharp
+var reserved = new SurvivorId(0x672da6c9u);
+if (Capabilities.Is(Survivors.SummoningCapability))
+{
+    Events.On<SurvivorSummoningEvent>(e =>
+    {
+        if (e.Survivor == reserved && e.Position.HasValue) e.Cancel();
+    });
+}
+```
+
+`e.Player` identifies the player using the staff. Use a thread-safe snapshot for per-player rules because the
+decision runs on a game worker. To include beds, remove the position check. See [the staff events](../services/survivors.md#summoning-staff).
+
 ## A first quest
 `mymod/quests/errand.json` (any file name; comments and trailing commas are fine):
 ```jsonc
@@ -116,6 +135,8 @@ A `spawn` **action** is a one-off for what no objective needs. It also settles o
 "place": { "near": "player", "distance": [25, 45], "once": true, "unlock": true }     // or "at": [x, y, z]; "inBase": true for an NPC that belongs in one
 ```
 The game keeps **one entity per named NPC**, and it destroys a named NPC this world has not unlocked. A spawned Hugo Vanderhall was gone within 3 s in the lab; a second Balthazar goes the same way. `place` handles this: it grants a game NPC's unlock for that world first (it stays unlocked, also after the mod is removed), unless `"unlock": false`; a clone in the roster waits for its own unlock unless `"unlock": true`. Kiln checks 3 s later that the NPC is still there, tries again up to 5 times, and says so. New NPCs of your own are clones: `npcs.<id>.clone` and `roster`, [services/npcs.md](../services/npcs.md).
+
+A quest NPC with `"clone": true` inherits any [combat body](../services/villager-bodies.md) a mod applied to its base villager at startup. The clone stays peaceful until a mod gives it a combat order.
 
 ## Conditions
 `requires` (a quest) and `if` (an option) are checked on the server, also when an option is chosen: a client cannot pick

@@ -1143,8 +1143,8 @@ public static unsafe partial class GameFunctions
                 else
                 {
                     haveSaved = true;
-                    var outer = ModContext.CurrentMod;
-                    ModContext.CurrentMod = reg.Mod;
+                    var outer = ModAttribution.Capture();
+                    outer.SwitchTo(reg.Mod);
                     try
                     {
                         var managed = new GameFunctionCall(call, &entryState);
@@ -1152,7 +1152,7 @@ public static unsafe partial class GameFunctions
                     }
                     finally
                     {
-                        ModContext.CurrentMod = outer;
+                        outer.Restore();
                     }
                 }
             }
@@ -1219,10 +1219,10 @@ public static unsafe partial class GameFunctions
                 if (!TapSubs.TryGetValue(key, out var again) || !ReferenceEquals(again, reg) ||
                     !reg.Mod.Alive || reg.Mod.Unloading)
                     return;
-                var outer = ModContext.CurrentMod;
-                ModContext.CurrentMod = reg.Mod;
+                var outer = ModAttribution.Capture();
+                outer.SwitchTo(reg.Mod);
                 try { reg.Handler(ref Unsafe.AsRef<Registers>(regs), caller); }
-                finally { ModContext.CurrentMod = outer; }
+                finally { outer.Restore(); }
             }
             finally
             {
@@ -1264,10 +1264,10 @@ public static unsafe partial class GameFunctions
             try
             {
                 if (!reg.Mod.Alive || reg.Mod.Unloading) return;
-                var outer = ModContext.CurrentMod;
-                ModContext.CurrentMod = reg.Mod;
+                var outer = ModAttribution.Capture();
+                outer.SwitchTo(reg.Mod);
                 try { cb(); }
-                finally { ModContext.CurrentMod = outer; }
+                finally { outer.Restore(); }
             }
             finally
             {

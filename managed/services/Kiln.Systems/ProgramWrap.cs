@@ -670,12 +670,12 @@ internal sealed unsafe class ManagedStage
     {
         var replace = Kind == WrapStage.Replace;
         var mod = Wrap.Mod;
-        var previous = ModContext.CurrentMod;
+        var previous = ModAttribution.Capture();
         SliceGuard.Depth++;
         OriginalCalled = false;
         try
         {
-            ModContext.CurrentMod = mod;
+            previous.SwitchTo(mod);
             string? off = null;
             var changed = false;
             if (_disabled != 0 || Removing || mod is { Alive: false } || !Wrap.Accepts(s, out off, out changed))
@@ -699,7 +699,7 @@ internal sealed unsafe class ManagedStage
         }
         finally
         {
-            ModContext.CurrentMod = previous;
+            previous.Restore();
             SliceGuard.Depth--;
         }
     }

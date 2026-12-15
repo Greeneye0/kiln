@@ -570,11 +570,25 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `chat_tell`, `chat_broadcast` | partial | `kiln.chat` typed lines: a private copy under each recipient's own name; the local host gets a `kiln.ui` note. No line budget (EMF has one; Kiln sets no arbitrary limit). Unspawned broadcast recipients still differ; see [parity](emf-parity.md#c-api). |
 | `player_name`, `on_chat` | full | `kiln.chat` |
 | `register_command`, `register_command_ex`, `command_reply`, `command_sender` | full | Kiln's command system via `kiln.chat.commands` ([Commands](#commands)); the chat line itself on an older core; `emf/commands.txt` |
-| `on_save`, `on_load`, `request_save` | full | `kiln.saves` events / request |
+| `on_save`, `on_load`, `request_save` | full | [World saves](#world-saves) through `kiln.saves` |
 | `world_setting_get/set/reset/info`, `on_world_setting_changed` | full | `kiln.settings` (short names, minutes; `persist` per world slot) |
 | `setting_*`, `on_setting_changed`, `mod_info`, `mod_info_at` | full | kept by kiln-emf (`<configDir>/emf/<id>.ini`) |
 | `hud_set`, `notify` | partial | `kiln.ui` overlay on the client (`hud_set` verified in game with clock; `notify` not yet seen); a server keeps HUD lines and logs notes |
 | `wheel_open` | full | radial wheel through `kiln.ui`; host checks pass, client drawing/input still need a player |
+
+## World saves
+
+The host calls `on_load(slot)` on the server thread at the start of a step after the world loads.
+`request_save()` asks the game to save. Wait for `on_save(slot)` to confirm a successful world write.
+Each completed write gets one callback on the server thread at the start of the next step. If the
+last player leaves or the server shuts down and the game writes without another step (including
+back-to-back player-left and shutdown writes), each completed write runs `on_save` in order before
+the server world closes. Keep your mod's sidecar state ready to commit when `on_save` runs; the
+callback confirms a write and cannot change the snapshot the game already took.
+
+Failed attempts do not trigger callbacks. At shutdown Kiln allows outstanding writes up to 250 ms
+more to report completion. A write still missing at teardown is logged and never replayed in the
+next world, even if you open the same slot again.
 
 ## Client checklist (needs a joined player)
 - A mod of a current EMF runs with no EMF installed: put EMF 0.6.20's `lua` mod (1.41.0) and a Lua mod (Kill Counter) in

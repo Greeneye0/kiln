@@ -269,7 +269,7 @@ internal static unsafe class JumpDispatch
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Dispatch(JumpNative.Choice* native, void* user)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (native == null || native->Size < sizeof(JumpNative.Choice) || native->World > 1 ||
@@ -279,7 +279,7 @@ internal static unsafe class JumpDispatch
             {
                 if (Volatile.Read(ref entry.Active) == 0 || Volatile.Read(ref entry.State.Closed) != 0 || entry.Mod is { Alive: false }) return;
                 if (!entry.Types.TryPublic(native->Original, out var original) || !entry.Types.TryPublic(native->Chosen, out var chosen)) return;
-                ModContext.CurrentMod = entry.Mod;
+                outer.SwitchTo(entry.Mod);
                 _inside++;
                 try
                 {
@@ -298,6 +298,6 @@ internal static unsafe class JumpDispatch
             finally { Interlocked.Decrement(ref entry.State.Inflight); }
         }
         catch { /* no managed exception may cross the unmanaged callback boundary */ }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 }

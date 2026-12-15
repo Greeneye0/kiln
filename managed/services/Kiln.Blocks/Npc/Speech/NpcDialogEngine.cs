@@ -611,10 +611,10 @@ internal static partial class NpcSpeechEngine
 
     private static int Choose(Func<NpcLineContext, int> choose, NpcLineContext ctx)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = ModContext.OwnerOf(choose);
+            outer.SwitchTo(ModContext.OwnerOf(choose));
             var i = choose(ctx);
             return i >= -1 && i < ctx.Lines ? i : -1;
         }
@@ -626,7 +626,7 @@ internal static partial class NpcSpeechEngine
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -789,10 +789,10 @@ internal static partial class NpcSpeechEngine
     {
         var e = Book.EffectiveTopics(npc, SpeechLayer.Local).FirstOrDefault(t => t.Wire == id);
         if (e?.Topic.OnPick is not { } onPick) return;
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = ModContext.OwnerOf(onPick);
+            outer.SwitchTo(ModContext.OwnerOf(onPick));
             onPick(new NpcTopicContext(new EntityId(npc), player, e.Topic, e.Owner));
         }
         catch (Exception ex)
@@ -802,7 +802,7 @@ internal static partial class NpcSpeechEngine
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

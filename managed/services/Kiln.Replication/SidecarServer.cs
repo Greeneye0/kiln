@@ -494,10 +494,10 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         if (pick >= 0 && pick < providers.Count)
         {
             var provider = providers[pick];
-            var outer = ModContext.CurrentMod;
+            var outer = ModAttribution.Capture();
             try
             {
-                ModContext.CurrentMod = provider.Mod;
+                outer.SwitchTo(provider.Mod);
                 value = provider.Provide(new EntityId(entity));
             }
             catch (Exception e)
@@ -508,7 +508,7 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
             }
             finally
             {
-                ModContext.CurrentMod = outer;
+                outer.Restore();
             }
         }
         return true;

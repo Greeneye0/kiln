@@ -1,0 +1,123 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Client drawing only. A checked call inside dynamic_render_model reads two visibility bytes. When a live attachment matches, direct that one read to an always-hidden value. The server Hide component and the original client input remain untouched. See docs/re/models.md.",
+  "symbols": {
+    "visuals/DynamicRenderModel": {
+      "comment": "dynamic_render_model begins the 0xb8-byte iterator and saves ProgramContext in R14.",
+      "find": [
+        {
+          "pattern": "40 55 41 56 48 8D AC 24 D8 FE FF FF 48 81 EC 28 02 00 00 41 B8 B8 00 00 00 48 8D 54 24 30 4C 8B F1 E8 ?? ?? ?? ?? 41 B8 B8 00 00 00 48 8D 54 24 30 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84 9B 05 00 00"
+        }
+      ]
+    },
+    "visuals/AttachmentHideCall": {
+      "comment": "The model GUID in RBX and RDI is nonzero. Only RCX, the optional Hide pointer at the five-byte call, may change.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/DynamicRenderModel",
+            "size": 640
+          },
+          "pattern": "66 0F 6F C6 66 48 0F 7E F3 66 0F 73 D8 08 66 48 0F 7E C7 48 8B C3 48 0B C7 0F 84 92 03 00 00 48 8B 4C 24 58 E8 {visuals/IsHidden:rel32} 84 C0 0F 85 BC 02 00 00 48 8B 54 24 50 48 85 D2 74 7E",
+          "offset": 36
+        }
+      ],
+      "site": {
+        "reads": {
+          "r14": [
+            "mov r14, rcx"
+          ],
+          "rbx": [
+            "movq rbx, xmm6"
+          ],
+          "rdi": [
+            "movq rdi, xmm0"
+          ],
+          "rcx": [
+            "mov rcx, qword [rsp+?]"
+          ]
+        },
+        "writes": {
+          "rcx": [
+            "use: call rel"
+          ]
+        }
+      }
+    },
+    "@visuals/IsHidden.read": {
+      "comment": "The whole synchronous predicate reads only Hide.isHidden and Hide.isLocallyHidden, then returns.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/IsHidden",
+            "size": 22
+          },
+          "pattern": "48 85 C9 74 0B 80 39 00 75 09 80 79 01 00 75 03 32 C0 C3 B0 01 C3"
+        }
+      ]
+    }
+  },
+  "features": {
+    "visuals.attachment_draw": {
+      "symbols": [
+        "visuals/DynamicRenderModel",
+        "visuals/AttachmentHideCall",
+        "visuals/IsHidden",
+        "@visuals/IsHidden.read",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "spawn/record.parent"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "spawn/record.parent": 20
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "spawn/record.parent": 20
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "spawn/record.parent": 20
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "spawn/record.parent": 20
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "spawn/record.parent": 20
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "spawn/record.parent": 20
+            }
+          }
+        ]
+      }
+    }
+  }
+}

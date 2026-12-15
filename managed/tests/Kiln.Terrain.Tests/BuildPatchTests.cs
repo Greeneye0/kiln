@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+extern alias kbuild;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -19,7 +20,7 @@ public sealed class BuildPatchTests : IDisposable
 
     public void Dispose() => FakeBuildTable.PatchRows(false);
 
-    // cellsPerTick: the job budget for this test (null resets to default so we do not inherit a prior test's 2-cell budget)
+    // Only the paced jobs override the harness's default budget.
     private static KilnHarness Start(bool patches = true, int? cellsPerTick = null)
     {
         FakeBuildTable.Use();
@@ -29,9 +30,10 @@ public sealed class BuildPatchTests : IDisposable
         kiln.Capabilities.Override("build.write", true);
         kiln.Step(2);
         FakeBuildTable.Reset();
-        kiln.Run(() => Build.ConfigureJobs(cellsPerTick is { } budget
-            ? new BuildJobSettings { CellsPerTick = budget, MinimumTicksPerSecond = 0 }
-            : new BuildJobSettings()));
+        if (cellsPerTick is { } budget)
+            kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = budget, MinimumTicksPerSecond = 0 }));
+        else
+            kiln.Run(kbuild::Kiln.Journal.TrimServer);  // ConfigureJobs also trims history.
         return kiln;
     }
 

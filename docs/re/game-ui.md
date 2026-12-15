@@ -1576,21 +1576,37 @@ the same on all five); nothing run. Features `ui.shield_bars` / `ui.shield_overh
   Overhead bars use their current `size.x` and the same scale when available. A world change invalidates a pending
   frame so it cannot restore an old shield or width after the snapshots are cleared.
 
+## The player's bars moved, hidden and recoloured; the panel's tint; the status list (clients 26404966..27410447; 0.2.0-dev.33.5) [dis]
+
+Static analysis of all seven client builds (`26404966`, `26430625`, `27054636`, `27063612`, `27093864`, `27234833`, and Hotfix 9 `27410447`; RVAs below are client `27234833`, with Hotfix 9 `27410447` noted alongside). Move, order, hide, bar colours, panel tint and two-owner merging were seen in a game on client `27234833`; `STATUS_UP`, stamina inside the bar block, and Hotfix 9 (`27410447`) are static-only so far. The method and the first measurements are EMF's HUD editor (MIT; `docs/engine_parts/re_ui_scopes.md` in the EMF repository, "The vitals' bars and the status list", seen in a game on EMF's builds 1287369 and 1317040). Features `ui.player_bar_edits` / `ui.player_bar_panel` (`sigdb/symbols/client.d/ui-player-bar-edits.json`), service `kiln.ui.playerbars` `set_bar_edits`.
+
+- **The three bar calls.** In the HUD status pass (`0xc79700` on `27234833`; `0xc797d0` on Hotfix 9 `27410447`), `vitalBars` opens at `[rbp+0x50]` (`0xc7a14b` / `0xc7a21b`), sets its vertical spacing immediate `0x40c00000` (`6.0f`, `kBarGap`), and calls `ResourceBar` for health, mana (guarded by a flag byte) and stamina (guarded by a flag byte), in that order (EMF's `Sig::PlayerVitalBar`, one match at `0xc7a1a9` / `0xc7a279`), each with its style at `[UiApp]+0xc8` (the UI bundle) + `0xe1c8`, `0xe228` or `0xe1f8` (`0xdbf8` for health on `26404966` / `26430625`). Kiln tells the bar by that style (the existing `bar_of_style`), not by the widget's data pointer as EMF does.
+- **A translation, not a position.** The bar's own scopes (`resourceBarRange`, `resourceBarFill`) are clipped by the game to their old slot, so moving their nodes does not work (EMF, live). A translation pushed with the game's `UiPushTransform` on the layer of the `vitalBars` scope's node (`[[node + 0x50] + 0x18]`, the HUD parts' rules) around the whole call moves the bar, its fill and its end mark; the same offset added to the rectangle the call returns moves the bar's piece of the panel (the loop after `VitalPanelCall` clips each returned rect against the panel bounds, so a hidden bar at `-20000` leaves no panel piece).
+- **The colour block** the widget is passed by pointer (`style`) is six `UiColor {u32 ABGR; f32 intensity}`: frame, range, fill, fill end, damage, heal, 0x30 bytes (the shields' rising colour is the last, at `+0x28`). The widget reads it by value and keeps no pointer, so a private copy can stand in for it for one call.
+- **The panel call.** After the third bar call the pass closes `vitalBars` (`[rbp+0x50]`, `UiScopeClose` at `0xc7a24a` / `0xc7a31a`) and the outer scope (`[rbp]`, `0xc7a27e` / `0xc7a34e`), and then opens the layer of the panel behind the bars; that is the only `UiLayerOpen` call from the bar calls to the end of the panel call: `UiLayerOpen(state, scope, unused, tint, enable, margins, rect)` (`0xa43630` on `27234833`; `0xa43700` on `27410447`; prologue `4C 8B DC 53 48 81 EC A0 00 00 00 33 C0 48 89 54 24 20`), called at `0xc7a2d4` / `0xc7a3a4` (`ui/VitalPanelCall`, `HudStatus+0xbd4`): `r8d` 0 (`xor r8d, r8d`), `r9` the 8-byte tint `mov r9, [rax+0xc8]; ...; mov r9, [r9+ui/pb.style_health]` (the first colour of health's block: health's frame colour, by value), the enable byte `mov byte [rsp+0x20], 1`, the margins `[rsp+0x28] = rsp+0x40` and `mov [rsp+0x30], r12` (null rectangle pointer). EMF's `Sig::PanelLayerOpen` matches the 30 bytes up to the call once (`0xc7a2b7` / `0xc7a387`, the call `0x1d` bytes on), and `sigdb_check.py --fptool` confirms the site contract on all seven client builds. Kiln taps the call site (a mid link, `r9` read and written) and not `UiLayerOpen` itself. The UI bundle is read-only memory: nothing is written.
+- **The status list.** `buffDebuffParent` (the Rested box and `buffDebuffListing`) beside the food column `foodIconParent` (3 icons, 120 units high in EMF's run), both inside `buffRow`. In `.text`, all three scope hashes appear consecutively in order `buffRow` -> `foodIconParent` -> `buffDebuffParent` (`0xbf81c4`, `0xbf81ff`, `0xbf8268` on `27234833`; `0xbf8294`, `0xbf82cf`, `0xbf8338` on Hotfix 9 `27410447`), each followed by a `UiScopeOpen` call (`ui_player_bar_edits_sigdb_test.py`). The list grows downward; a translation of (food column height - list height) on `buffDebuffParent` puts its bottom on the column's.
+
+Open (needs a real game): `STATUS_UP` and stamina inside the vital-bars block in a live client; Hotfix 9 (`27410447`) live verification; the tint argument in frames where the game blinks or fades health; shield rising colour composed with a colour edit; and HUD part (`vitals` / `buffs`) transforms composed with bar edits.
+
 ## The SKILLS page's spec labels and node colours (kiln#283; clients 27054636, 27063612, 27093864, 27234833; 0.2.0-dev.33.4) [dis]
 
-Read statically on 27093864 (addresses below are that build's unless a table gives all four). On the other three builds,
+Read statically on 27093864 for labels/nodes and 27234833 for links (addresses below are those builds' unless the table
+gives all five). Across all five qualified builds (27054636, 27063612, 27093864, 27234833 and 27410447),
 `native/services/skills/tests/look_sigdb_test.py` checks that the functions below and every function they call are the same
 instructions, and that every constant has the same value. Names: `sigdb/symbols/client.d/skills-look.json`. 26430625 is
 not covered.
 
-| Name | 27054636 | 27063612 | 27093864 | 27234833 |
-|---|---|---|---|---|
-| `skills/ClassHints` (draws the labels) | `0xb7ccb0` | `0xb7cc60` | `0xb7d1c0` | `0xb7d430` |
-| `skills/TreePageDrawNodeVisual` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` |
-| `skills/TreePageDrawTooltip` | `0xccec20` | `0xcceab0` | `0xccf0f0` | `0xccf370` |
-| `skills/HintTagId` (FNV-1a-32 of 16 bytes) | `0x433b50` | `0x433b50` | `0x433c80` | `0x433de0` |
-| `skills/TreeCanvasW` / `H` (floats, 8000) | `0x2024f08` / `f0c` | `0x2026f08` / `f0c` | `0x2025f08` / `f0c` | `0x2026f08` / `f0c` |
-| `skills/TreeCanvasHalf` (float, 0.5) | `0x13ffc94` | `0x1400c94` | `0x13ffc94` | `0x1400c94` |
+| Name | 27054636 | 27063612 | 27093864 | 27234833 | 27410447 |
+|---|---|---|---|---|---|
+| `skills/ClassHints` (draws the labels) | `0xb7ccb0` | `0xb7cc60` | `0xb7d1c0` | `0xb7d430` | `0xb7d500` |
+| `skills/TreePageDrawNodeVisual` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` | `0xd22170` |
+| `skills/TreePageDrawTooltip` | `0xccec20` | `0xcceab0` | `0xccf0f0` | `0xccf370` | `0xccf440` |
+| `skills/TreePageDrawLink` | `0xd22590` | `0xd22420` | `0xd22a70` | `0xd22cf0` | `0xd22dc0` |
+| `skills/TreePageLinkStyle` (tap site) | `0xd22894` | `0xd22724` | `0xd22d74` | `0xd22ff4` | `0xd230c4` |
+| `skills/DrawLinkStyle` | `0xd1fe90` | `0xd1fd20` | `0xd20370` | `0xd205f0` | `0xd206c0` |
+| `skills/HintTagId` (FNV-1a-32 of 16 bytes) | `0x433b50` | `0x433b50` | `0x433c80` | `0x433de0` | `0x433de0` |
+| `skills/TreeCanvasW` / `H` (floats, 8000) | `0x2024f08` / `f0c` | `0x2026f08` / `f0c` | `0x2025f08` / `f0c` | `0x2026f08` / `f0c` | `0x2026f08` / `f0c` |
+| `skills/TreeCanvasHalf` (float, 0.5) | `0x13ffc94` | `0x1400c94` | `0x13ffc94` | `0x1400c94` | `0x1400cd4` |
 
 ### The labels: `FbUiBundle.menu.skilltree.classHints`
 - The UI bundle is `*(*(preview/UiContext) + 0xc8)` (`keen::FbUiBundle`). `menu` is at +0xefe8, and `menu.skilltree`
@@ -1631,6 +1647,14 @@ not covered.
   inactive; `FbUiLinkConfig` is 80 bytes: `coreThickness` +0, `coreTexture` +8, `coreTint` UiColor +0x18,
   `coreAlphaScale` +0x20, `glowThickness` +0x28, `glowTexture` +0x30, `glowTint` UiColor +0x40, `glowAlphaScale` +0x48)
   by the link's state. The game never colours a link by class.
+- On 27234833, `TreePageInit` (`0xd6e150`; `0xd6e220` on 27410447) reads `link_from` and `link_to` at `0xd6e312` and
+  stores their indices in that order at `0xd6e396`. At `TreePageDrawLink` (`0xd22cf0`; `0xd22dc0` on 27410447) RDI
+  holds the page, RSI points to the destination entry (`page + 0x80 + pair[1] * 80`, id at +0). By `0xd22ff4`
+  (`0xd230c4` on 27410447) RDX holds one of the three styles above. The five-byte `movss xmm3,[rax+0x10]` immediately
+  before `call 0xd205f0` (`0xd206c0` on 27410447) leaves all three registers intact. The callee consumes glow
+  (`0xd20688`) and core (`0xd2076a`) by value in this draw. Its image helper (`0xa52800`) takes a GUID by value from
+  the texture field when it needs one. All five qualified builds (including 27410447) have identical instructions in
+  `TreePageInit`, `TreePageDrawLink`, `DrawLinkStyle` and their callees, and pass the `fptool` register-site check.
 
 ### What Kiln does with it (`native/services/skills/look.cpp`)
 - Labels: from the `ClassHints` hook, when the mods' labels changed, Kiln writes a copy of the rows into near memory
@@ -1638,8 +1662,27 @@ not covered.
   it restores the game's header. The header stays redirected between frames because `ClassHints` is its only reader.
 - Colours: around `DrawNodeVisual` and `DrawTooltip` for a coloured node, Kiln swaps the class's 16-byte glow pair or
   8-byte key colour and restores it after the call.
+- Links use the checked `skills/TreePageLinkStyle` tap at that `movss`, inside the original draw even when the
+  overflow hook uses stand-in entries. For a tinted destination it redirects RDX to a thread-local copy for this
+  call alone. Only the two packed RGBA words change. The shared styles remain read-only.
 - If the pages holding these bytes are plain `PAGE_READONLY` private memory, Kiln makes them `PAGE_READWRITE` once per
   bundle (only the pages holding its bytes, logged). Any other protection (a guard page, a mapped or image page, no
   access) turns the row off. How the game protects the bundle on a real client is not yet seen.
 - Unconfirmed: none of this has run in a game. Whether the bundle's pages are read-only on a real client, and how the
-  labels and glows look, are still to be seen.
+  labels, glows and link tints look, are still to be seen.
+
+### SKILLS description values (kiln#289, client 27234833) [dis]
+
+- The resource has separate description and per-level tags at node +0x10 and +0x14. TreeUi (0x31bc30)
+  puts them at +0xc and +0x10 of the page record. TreePageDrawTooltip (0xccf370) calls the same description
+  helper (0xd4ad30) for measurement (0xccffc9) and drawing (0xcd1beb). R14 holds the entry throughout the
+  lookup. At 0xd4ade1 the game loads EDX from record +0xc and calls 0xb05590 at 0xd4ade4.
+- The argument path at 0xd31c98..0xd31ccf uses level one for a locked or single-unlock node and for
+  the per-level line (separate lookup near 0xcd1c96). An unlocked levelled description uses record +0x41
+  plus the pending byte at +0x42. The config lookup follows at 0xd31d10. The game's Healer node
+  (`0xab7d6537`) has a scaled percentage config `0x0a0c87e7` with factor 0.15 and an empty `uiValues` list.
+  That predicts 15% at 0/3 and 30% at 2/3.
+- Kiln's custom localization records carry plain text. The service prepares one tag per level and changes
+  only the description lookup's EDX when both the entry id and original tag match. The per-level lookup
+  uses its original tag. See [the author example](../kiln/services/skills.md#showing-a-level-total-without-adding-an-effect).
+  The signatures and register flow were checked statically on four clients. Rendering still needs a client check.

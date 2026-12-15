@@ -138,7 +138,7 @@ internal static class RenderDispatch
     /// <summary>Runs <paramref name="subs"/> for <paramref name="ev"/> with the budget rules (also the unit tests' entry).</summary>
     internal static void Dispatch(RenderFrameEvent ev, EventSubscription[] subs)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
         var frameStart = Stopwatch.GetTimestamp();
         try
@@ -149,7 +149,7 @@ internal static class RenderDispatch
                 if (sub.Filter is { } filter && !filter.Passes(ev)) continue;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
-                ModContext.CurrentMod = mod;
+                outer.SwitchTo(mod);
                 SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext ?? outerSync);
                 var start = Stopwatch.GetTimestamp();
                 Exception? error = null;
@@ -180,7 +180,7 @@ internal static class RenderDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         var ms = (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency;

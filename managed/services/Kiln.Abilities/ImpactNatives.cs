@@ -310,10 +310,10 @@ internal static class GeneratedNatives
 
     private static void Run(ModContext mod, Action register)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = mod;
+            outer.SwitchTo(mod);
             register();
         }
         catch (KilnUnavailableException e)
@@ -326,7 +326,7 @@ internal static class GeneratedNatives
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 }

@@ -22,6 +22,7 @@
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
 
+#include "attachment_visibility.h"
 #include "creature_attachments.h"
 #include "model_ref.h"
 #include "seh.h"
@@ -42,6 +43,15 @@ KilnHandle          g_entity_prog = 0;
 kvis::Store&               g_store = *new kvis::Store();
 kvis::EntityVisualTracker& g_entity_tracker = *new kvis::EntityVisualTracker();
 kvis::VisualLayout         g_layout;
+
+using AttachmentDraw = gf::visuals::dynamicRenderModel::tap_attachmentHide;
+struct DrawState {
+    std::mutex mu;
+    std::atomic<bool> ready{false};
+    gf::Subscription hook;
+    kav::VisibilityPlan plan;
+};
+DrawState& g_draw = *new DrawState();
 
 constexpr uintptr_t kMinUserAddr = 0x10000; // kiln-game-value: not a game value: Win64 null-guard page floor
 constexpr size_t    kEqStackCap = 16;
@@ -396,6 +406,10 @@ bool mem_current_entity_id(const void* ctx, uint32_t* out_id, void*) {
         *out_id = 0;
         return false;
     }
+    // CurrentEntityId can also return a pointer to the result. Follow the
+    // same contract as kiln.world's guarded_entity for that calling form.
+    if (r.value && r.value != &id)
+        return kvis::seh::copy_in(reinterpret_cast<uintptr_t>(r.value), out_id, sizeof *out_id);
     *out_id = id;
     return true;
 }
@@ -709,8 +723,44 @@ void sync_visual_hooks(bool force_disarm = false) {
     g_subs.armed = true;
 }
 
+void on_attachment_draw(AttachmentDraw::ModifyEvent& event) {
+    g_draw.plan.apply(event, [](void* ctx, uint32_t* id) { return mem_current_entity_id(ctx, id, nullptr); },
+                      &kav::draw_matches);
+}
+
+void disable_attachment_draw(KilnHandle) {
+    g_draw.ready.store(false);
+    report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+               "dynamic model visibility hook could not run");
+}
+
+KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, const KilnVisualsAttachmentHide* rows,
+                                          uint32_t count) {
+    if (!owner || (count && (!client || !rows))) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_draw.mu);
+    if (count && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    if (count && !g_draw.ready.load()) return KILN_ERR_UNAVAILABLE;
+    const auto world = count ? kav::draw_world(client) : 0;
+    if (count && !world) return KILN_ERR_NOT_FOUND;
+    const auto rc = g_draw.plan.replace(owner, client, world, rows, count);
+    if (rc != KILN_OK) return rc;
+    if (g_draw.plan.empty()) {
+        g_draw.hook.reset();
+    } else if (!g_draw.hook && count) {
+        g_draw.hook = AttachmentDraw::modify<&on_attachment_draw>(
+            g_owner, 0, 0, "visuals/AttachmentHideCall", &disable_attachment_draw);
+        if (!g_draw.hook) {
+            g_draw.plan.clear();
+            disable_attachment_draw(0);
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
+    return KILN_OK;
+}
+
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
+    (void)api_hide_attachments(owner, 0, nullptr, 0);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -742,6 +792,7 @@ KilnResult KILN_CALL api_clear_entity(KilnOwner owner, uint32_t entity_id, uint3
 }
 
 KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
+    (void)api_hide_attachments(owner, 0, nullptr, 0);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -786,9 +837,18 @@ const KilnVisualsApi kVisualsTable = {
     &api_set_batch_ex,
     &api_get_effective_ex,
     &kav::creature_attachments,  // 33.x (api-geometry): creature_attachments.cpp
+    &kav::creature_drawables,
+    &kav::attachment_current,
+    &api_hide_attachments,
 };
 
 void KILN_CALL on_unload(void*) {
+    {
+        std::lock_guard lock(g_draw.mu);
+        g_draw.ready.store(false);
+        g_draw.plan.clear();
+        g_draw.hook.reset();
+    }
     {
         std::lock_guard lk(g_subs.mu);
         g_subs.ready = false;
@@ -813,6 +873,20 @@ void KILN_CALL on_ready(void*) {
     kmr::model_ref_report(g_caps);
     kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
+        report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
+    } else if (!feat("qualified/visuals.attachment_draw") || !AttachmentDraw::is_resolved() ||
+               !gf::world::currentEntityId::is_resolved()) {
+        report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+                   "need the qualified dynamic model visibility decision and current entity");
+    } else if (!kav::bind_draw_readers()) {
+        report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                   "need client state, validated world reads and the attachment layout");
+    } else {
+        g_draw.ready.store(true);
+        report_cap("visuals.attachment_draw", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                   "client display of independently drawn attachment models");
+    }
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
 
     const bool have_common_syms =

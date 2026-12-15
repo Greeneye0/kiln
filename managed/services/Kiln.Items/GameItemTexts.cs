@@ -22,6 +22,13 @@ public readonly record struct ItemTextTags(uint Name, uint Caption, uint Descrip
 /// <summary>Reads an item type's tags from its ItemInfo (Kiln.Items' GameNames knows the game items' GUIDs).</summary>
 internal static class GameItemTexts
 {
+    // Installed by Kiln.Content if it has the immutable per-item lookup. A stock tag remains shared and
+    // can never identify which item a translation belongs to. Clones deliberately inherit the stock tag.
+    internal static volatile Func<uint, bool, string, string?>? StockLabel;
+    internal static string? Edited(uint item, bool description, string? language) =>
+        StockLabel?.Invoke(item, description, Language(language)) is { } raw &&
+        GameTextData.Plain(raw) is { Length: > 0 } plain ? plain : null;
+
     private const uint ItemInfoType = 0xb5ce8765;
 
     /// <summary>Test seam (the test kit, host tests): an item's tags; null: the game's ItemInfo again.</summary>
@@ -126,7 +133,8 @@ public static unsafe partial class Items
     public static string? Description(ItemId item) => DescriptionIn(item, null);
 
     /// <summary>
-    /// The item's description in <paramref name="language"/> without the game's markup: a game item's from the game's own
+    /// The item's description in <paramref name="language"/> without game markup. A per-item registry translation
+    /// takes priority, including its fallback. Otherwise a game item's description comes from the game's own
     /// text table of that language, a new item's (kiln.content) from its definition's texts (that language, its primary
     /// language, <c>"*"</c>, English; else its base item's). <paramref name="language"/> is a key the game ships
     /// (<c>"de-de"</c>; <c>"de"</c> or <c>"De_De"</c> work too: <c>Content.TextLanguages</c> lists them); null is the player's
@@ -140,12 +148,15 @@ public static unsafe partial class Items
     /// </summary>
     /// <remarks>Any thread, also a draw callback: it never waits for a read.</remarks>
     [AnyThread]
-    public static string? DescriptionIn(ItemId item, string? language)
+    public static string? DescriptionIn(ItemId item, string? language) => DescriptionCore(item, language, true);
+
+    internal static string? DescriptionCore(ItemId item, string? language, bool edited)
     {
         if (item.Value == 0) return null;
         try
         {
             var lang = GameItemTexts.Language(language);
+            if (edited && GameItemTexts.Edited(item.Value, true, lang) is { } description) return description;
             if (GameItemTexts.Of(item) is { } tags) return GameItemTexts.Plain(tags.Description, lang);
             if (GameNames.ItemGuid(item) is null) return DefinedNames.DescriptionOf(item.Value, lang);
         }
@@ -158,7 +169,8 @@ public static unsafe partial class Items
 
     /// <summary>
     /// The item's name in <paramref name="language"/> (a key the game ships, <c>"de-de"</c>; null: the player's game
-    /// language), as <see cref="DisplayName(ItemId)"/> gives it for the player's language: a game item's from the game's
+    /// language), as <see cref="DisplayName(ItemId)"/> gives it for the player's language. A per-item registry
+    /// translation takes priority, including its fallback. Otherwise a game item's name comes from the game's
     /// own table of that language, a new item's from its definition. Unlike <see cref="DisplayName(ItemId)"/> it does not
     /// answer English for another language: null until that language's table is read (the first call starts that in the
     /// background) and on a dedicated server, except for English (<c>"en-us"</c>, <c>"en-gb"</c>), where the English name
@@ -175,6 +187,7 @@ public static unsafe partial class Items
         try
         {
             lang = GameItemTexts.Language(language);
+            if (GameItemTexts.Edited(item.Value, false, lang) is { } edited) return edited;
             if (GameItemTexts.Of(item) is { } tags && GameItemTexts.Plain(tags.Name, lang) is { } name) return name;
             if (GameNames.ItemGuid(item) is null && DefinedNames.Of(item.Value, lang) is { Length: > 0 } defined) return defined;
         }

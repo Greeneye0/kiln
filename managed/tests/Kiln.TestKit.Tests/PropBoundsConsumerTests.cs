@@ -77,6 +77,41 @@ public sealed class PropBoundsConsumerTests
     }
 
     [Fact]
+    public void AuthoredShapesWorkWithoutRenderedModelsAndPreserveIncompleteHits()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step();
+        var landmark = Prop(4001, PropFlags.Placed, false) with
+        {
+            ColliderKnown = true, Collider = new WorldAabb(new(-1, 0, 0), new(1, 2, 3)),
+        };
+        var empty = Prop(4002, PropFlags.Placed) with { ColliderKnown = true };
+        var missing = Prop(4003, PropFlags.Placed);
+        kiln.SetPropBounds([missing, empty, landmark]);
+        kiln.Capabilities.Override("build.prop_model_bounds", false);
+        var query = () => kiln.Run(() => Build.PropsOverlapping(new(2, 2, 3), new(1, 0, 0), PropExtent.Collider));
+        var partial = query();
+        Assert.False(partial.Complete);
+        Assert.Equal(1, partial.Undecided);
+        var hit = Assert.Single(partial.Matches);
+        Assert.Equal(PropExtent.Collider, hit.MatchedBy);
+        Assert.Equal(landmark.Collider, hit.Collider);
+        Assert.Null(hit.HasVisibleModel);
+        Assert.False(hit.ModelKnown);
+        Assert.True(kiln.Run(() => Build.PropColliderBounds(new(4002)))!.ColliderKnown);
+        Assert.Null(kiln.Run(() => Build.PropBounds(new(4001)))!.Model);
+        kiln.SetPropBounds([landmark, empty]);
+        Assert.True(query().Complete);
+        kiln.SetPropBounds([landmark, empty], resident: false);
+        Assert.False(query().Complete);
+        Assert.Single(query().Matches);
+        kiln.Capabilities.Override("build.prop_collider_bounds", false);
+        Assert.Empty(query().Matches);
+        Assert.False(kiln.Run(() => Build.PropColliderBounds(new(4001)))!.ColliderKnown);
+    }
+
+    [Fact]
     public void PropBounds_ExcludesPlayerAndMissingIds()
     {
         using var kiln = new KilnHarness();
@@ -88,6 +123,38 @@ public sealed class PropBoundsConsumerTests
         var hits = kiln.Run(() => Build.PropsOverlapping(default, new(10, 1, 1)));
         Assert.Equal(1024u, Assert.Single(hits.Matches).Prop.Entity.Value);
         Assert.Equal(1, hits.Scanned);
+    }
+
+    [Fact]
+    public void VisualAttachment_HideComposesAndStopsOnDisposeExpiryReplacementAndUnload()
+    {
+        using var kiln = new KilnHarness();
+        var a = kiln.Load<VisualsFakeModA>(new ModManifest("attachment-a"));
+        var b = kiln.Load<VisualsFakeModB>(new ModManifest("attachment-b"));
+        kiln.Boot();
+        kiln.Step();
+        var creature = new EntityRef(new(5000), 7);
+        kiln.SetCreatureAttachments(creature, 7, (new(new(6000), 3), "HandR", "Lantern"));
+        var hand = Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(creature)));
+        Assert.True(kiln.Run(() => Capabilities.Is(CreatureAttachments.VisibilityCapability)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => kiln.As(a, () => hand.Hide(TimeSpan.Zero)));
+        IDisposable? first = null;
+        kiln.As(a, () => first = hand.Hide(TimeSpan.FromSeconds(5)));
+        kiln.As(b, () => hand.Hide(TimeSpan.FromMilliseconds(100)));
+        first!.Dispose();
+        first.Dispose();
+        Assert.True(kiln.IsAttachmentHidden(hand));
+        kiln.Step(3);
+        Assert.False(kiln.IsAttachmentHidden(hand));
+        kiln.As(a, () => hand.Hide(TimeSpan.MaxValue));
+        Assert.True(kiln.IsAttachmentHidden(hand));
+        kiln.Unload(a);
+        Assert.False(kiln.IsAttachmentHidden(hand));
+        kiln.As(b, () => hand.Hide(TimeSpan.FromSeconds(5)));
+        kiln.SetCreatureAttachments(creature, 7, (new(new(6000), 4), "HandR", "Lantern"));
+        Assert.False(kiln.IsAttachmentHidden(hand));
+        Assert.Throws<InvalidOperationException>(() => kiln.As(b, () => hand.Hide(TimeSpan.FromSeconds(5))));
+        Assert.False(kiln.IsAttachmentHidden(Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(creature)))));
     }
 
     [Fact]

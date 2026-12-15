@@ -163,8 +163,8 @@ internal static class VillagerAttackChoices
 
     private static VillagerAttackChoice Run(Reg r, VillagerAttackAsk ask)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = r.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(r.Mod);
         try
         {
             return r.Fn(ask) ?? VillagerAttackChoice.Default;
@@ -174,7 +174,7 @@ internal static class VillagerAttackChoices
             Warn(r, $"Kiln.Creatures: a villager attack chooser of {r.Mod?.Info.Id ?? "Kiln"} threw and counts as Default: {x.Message}");
             return VillagerAttackChoice.Default;
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     private static void Start(EntityId e, VillagerAttackChoice c, Reg? by)
@@ -193,8 +193,8 @@ internal static class VillagerAttackChoices
         }
         var before = Game.Running(e);
         var started = false;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = by?.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(by?.Mod);
         try
         {
             started = c.Kind == VillagerAttackChoiceKind.Sequence
@@ -205,7 +205,7 @@ internal static class VillagerAttackChoices
         {
             if (by != null) Warn(by, $"Kiln.Creatures: {c.DisplayName} chosen for villager {e} could not start, the attack is skipped: {x.Message}");
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
         Game.Allow(e, false);
         if (started) Hold(e, now, MaxHoldMs, true, before);
         else Hold(e, now, SkipMs, false, null);

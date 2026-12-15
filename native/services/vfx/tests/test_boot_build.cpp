@@ -20,11 +20,12 @@
 #define KV_W(...) ((void)0)
 #define KV_E(...) ((void)0)
 #define KV_D(...) ((void)0)
-static unsigned refusals = 0;
+static unsigned refusals = 0, mp_forgets = 0;
 static const char* fingerprint = "ok";
 static void set_status(const char*, const std::string&, const kvb::CookResult*) {}
 static void refuse_required(bool, bool, const std::string&) { ++refusals; }
 void build_forget();
+namespace kvx::mp { void forget() { ++mp_forgets; } }
 namespace ledger = kvx::ledger;  // boot.cpp's code is in namespace kvx; here it is included at file scope
 using kvx::BuildFailure;
 #include "boot_build_impl.inc"
@@ -105,7 +106,9 @@ int main() {
         subscribe_reskins(&api, 1);
         g_material_records[{"reskin", "m"}] = {};
         g_reskin_watch.store(true); g_late_done.store(false); g_off.store(true);
+        const unsigned forgets_before = mp_forgets;
         build_forget();
+        check(mp_forgets == forgets_before + 1, "rollback clears queued model-particle keys");
         check(resources.empty() && blobs.empty() && g_reskins.empty() && g_material_records.empty(), "rollback clears reskins and material records");
         check(!g_reskin_watch && g_late_done && !g_off, "rollback clears late and owner-watch flags");
     }

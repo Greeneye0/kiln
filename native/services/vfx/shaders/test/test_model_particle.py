@@ -26,6 +26,7 @@ from kfc.vfx import check_module  # noqa: E402
 
 BUILD = HERE.parent / "build"
 EMITTER = (BUILD / "kiln_emitter.spv").read_bytes()
+SPRITE = (BUILD / "kiln_sprite.spv").read_bytes()
 MODEL = (BUILD / "kiln_model.spv").read_bytes()
 
 INSTANCES, PREV, COUNTER, PREV_SRC, HASH_SRC, HASH_DST, PREV_DST = (1, 24), (1, 25), (1, 26), (1, 37), (1, 43), (1, 44), (1, 45)
@@ -244,6 +245,64 @@ class Motion(unittest.TestCase):
         r = w.frame()[0]   # half a second: a quarter turn of spin, a quarter of orbit
         self.assertVec(r["position"], (0.0, 0.0, -1.0), 3)
         self.assertVec(rotate(r["orientation"], (1.0, 0.0, 0.0)), (0.0, 0.0, -1.0), 3)
+
+
+class FallbackSprite(unittest.TestCase):
+    """Unseen/refused client model particle cooked as a camera-facing sprite on kiln_emitter + kiln_sprite."""
+
+    def test_fallback_sprite_emits_transparent_quad_draws_and_spins_in_plane(self):
+        # cook/build.cpp builds an unseen model particle with KS_STATE_SIZE, KS_FLAG_FACE_CAMERA, default model size 1.0 m,
+        # and the quad mesh + soft-glow or fallbackTexture image patch points.
+        entries = [
+            Entry(sim(EMITTER), depth=0, child=1, state_size=P["KE_STATE_SIZE"],
+                  params=emitter_block(burst=3, child_state=P["KS_STATE_SIZE"])),
+            Entry(sim(SPRITE), depth=1, parent=0, max_count=8, state_size=P["KS_STATE_SIZE"],
+                  params=sprite_block(life=(2.0, 2.0), speed=(0.0, 0.0), flags=P["KS_FLAG_FACE_CAMERA"],
+                                      image=7, sampler=2, mesh=1, size=[1.0] * P["KS_CURVE_SAMPLES"],
+                                      color=[(1.0, 0.25, 0.5)] * P["KS_CURVE_SAMPLES"],
+                                      alpha=[0.75] * P["KS_CURVE_SAMPLES"], spin=(math.pi, math.pi))),
+        ]
+        w = World(entries, seed=5, position=(1.0, 2.0, 3.0))
+        w.tick()
+        w.check()
+        first = w.draws()
+        self.assertEqual(len(first), 3)
+        for d in first:
+            self.assertEqual(d["meshIndex"], 1)
+            self.assertEqual(d["indexCount"], 6)
+            self.assertEqual(d["image"], 7)
+            self.assertEqual(d["imageSampler"], 2)
+            self.assertAlmostEqual(d["scale"][0], 1.0, 5)
+            self.assertAlmostEqual(d["color"][0], 1.0, 5)
+            self.assertAlmostEqual(d["color"][1], 0.25, 5)
+            self.assertAlmostEqual(d["alpha"], 0.75, 5)
+        for _ in range(14):
+            w.tick()
+            w.check()
+        later = w.draws()
+        self.assertEqual(len(later), 3)
+        self.assertNotEqual(first[0]["rotation"], later[0]["rotation"])
+
+    def test_fallback_sprite_honours_play_tint_alpha_and_size(self):
+        entries = [
+            Entry(sim(EMITTER), depth=0, child=1, state_size=P["KE_STATE_SIZE"],
+                  params=emitter_block(burst=1, child_state=P["KS_STATE_SIZE"])),
+            Entry(sim(SPRITE), depth=1, parent=0, max_count=4, state_size=P["KS_STATE_SIZE"],
+                  params=sprite_block(life=(2.0, 2.0), speed=(0.0, 0.0), flags=P["KS_FLAG_FACE_CAMERA"],
+                                      image=9, sampler=2, mesh=1, size=[1.0] * P["KS_CURVE_SAMPLES"],
+                                      color=[(1.0, 1.0, 1.0)] * P["KS_CURVE_SAMPLES"],
+                                      alpha=[1.0] * P["KS_CURVE_SAMPLES"])),
+        ]
+        w = World(entries, seed=7)
+        w.set_play(color=(255, 0, 0, 128), size=2.0)
+        w.tick()
+        w.check()
+        d = w.draws()[0]
+        self.assertEqual(d["image"], 9)
+        self.assertAlmostEqual(d["scale"][0], 2.0, 5)
+        self.assertAlmostEqual(d["color"][0], 1.0, 5)
+        self.assertAlmostEqual(d["color"][1], 0.0, 5)
+        self.assertAlmostEqual(d["alpha"], 128 / 255.0, 2)
 
 
 if __name__ == "__main__":

@@ -388,12 +388,9 @@ public static class Pacing
     private static bool Call(PacingHandler h, Invoker invoke, ref long wait, in LoopWait loop)
     {
         var mod = h.Owner;
-        var previous = ModContext.CurrentMod;
-        if (mod is not null)
-        {
-            if (!mod.Alive) return false;
-            ModContext.CurrentMod = mod;
-        }
+        if (mod is { Alive: false }) return false;
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(mod);
         try
         {
             invoke(h.Handler, ref wait, in loop);
@@ -407,7 +404,7 @@ public static class Pacing
         }
         finally
         {
-            if (mod is not null) ModContext.CurrentMod = previous;
+            previous.Restore();
         }
     }
 

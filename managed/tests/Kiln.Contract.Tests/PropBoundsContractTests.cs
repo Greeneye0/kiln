@@ -16,6 +16,7 @@ public sealed class PropBoundsContractTests : ContractTest
     public void PropBounds_WithoutKilnBuild_ThrowsUnavailableNamingIt()
     {
         AssertUnavailable("kiln.build", () => Build.PropBounds(new EntityId(5000)));
+        AssertUnavailable("kiln.build", () => Build.PropColliderBounds(new EntityId(5000)));
         AssertUnavailable("kiln.build", () => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1)));
     }
 
@@ -26,13 +27,17 @@ public sealed class PropBoundsContractTests : ContractTest
         Assert.Throws<ArgumentException>(() => Build.PropsOverlapping(new(double.NaN, 0, 0), new(1, 1, 1)));
         Assert.Throws<ArgumentException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, double.PositiveInfinity, 1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1), (PropExtent)0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1), (PropExtent)2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(default, default, (PropExtent)3));
     }
 
     [Fact]
     public void PropBounds_MembersCarryTheirContract()
     {
         var bounds = Method(typeof(Build), "PropBounds", typeof(EntityId));
+        var collider = Method(typeof(Build), "PropColliderBounds", typeof(EntityId));
+        AssertHas<TickThreadOnlyAttribute>(collider);
+        AssertHas<ServerOnlyAttribute>(collider);
+        AssertRequires(collider, "kiln.build");
         var overlap = Method(typeof(Build), "PropsOverlapping", typeof(WorldPosition), typeof(WorldPosition), typeof(PropExtent), typeof(PropFilter));
         AssertHas<TickThreadOnlyAttribute>(bounds);
         AssertHas<TickThreadOnlyAttribute>(overlap);

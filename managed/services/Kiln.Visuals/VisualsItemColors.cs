@@ -63,15 +63,15 @@ internal sealed class LiveItemColorHost : IItemColorHost
     /// <summary>The key, declared again whenever kiln.saves started another session (the same name returns the same key).</summary>
     internal static InstanceKey<ItemColorsValue> Key()
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = Context;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(Context);
         try
         {
             return InstanceData.Key<ItemColorsValue>(KeyName);
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

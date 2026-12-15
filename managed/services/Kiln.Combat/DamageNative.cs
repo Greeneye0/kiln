@@ -277,13 +277,13 @@ internal static unsafe class DamageDispatch
         var handlers = Volatile.Read(ref _handlers);
         if (handlers.Length > 0)
         {
-            var outer = ModContext.CurrentMod;
+            var outer = ModAttribution.Capture();
             try
             {
                 foreach (var e in handlers)
                 {
                     if (!e.Active || e.Mod is { Alive: false }) continue;
-                    ModContext.CurrentMod = e.Mod;
+                    outer.SwitchTo(e.Mod);
                     var amount = h->Amount;
                     var crit = h->Crit;
                     try
@@ -306,7 +306,7 @@ internal static unsafe class DamageDispatch
             }
             finally
             {
-                ModContext.CurrentMod = outer;
+                outer.Restore();
             }
         }
         if (GemDamageCalcObserver is { } gemCalc && (h->Flags & DamageNative.FlagHealing) == 0 && (h->Flags & DamageNative.FlagImmune) == 0 && h->Amount < 0)

@@ -203,6 +203,11 @@ std::string body_of(const std::string& src, const std::string& head) {
 void no_disk_on_tick(const std::string& dir) {
     const std::string plugin = read(dir + "/plugin.cpp"), commands = read(dir + "/commands.cpp"), game = read(dir + "/api_game.cpp");
     check(!plugin.empty() && !commands.empty() && !game.empty(), "the sources are readable");
+    const std::string world = body_of(plugin, "void KILN_CALL on_world_event(");
+    const auto drain = world.find("if (e->kind == KILN_WORLD_SERVER) saves_world_stopping();");
+    check(world.find("if (e->kind == KILN_WORLD_SERVER) saves_world_started(e->session);") != std::string::npos &&
+              world.find("if (e->event != KILN_WORLD_STOPPING) return;") < drain && drain < world.find("net_world_stopping("),
+          "the server world starts a save session and drains it at STOPPING before EMF teardown");
     const char* kDisk[] = {"std::filesystem::exists", "std::filesystem::file_size", "std::filesystem::remove",
                            "std::filesystem::rename", "std::filesystem::create", "std::filesystem::last_write_time",
                            "read_file(", "write_file_atomic(", "ofstream", "ifstream", "MoveFile", "CreateFile", "fopen"};
@@ -214,7 +219,9 @@ void no_disk_on_tick(const std::string& dir) {
         {&plugin, "void write_status() {"},
         {&commands, "void commands_server_pre() {"},
         {&game, "void game_server_pre(SlowParts* parts) {"},
-        {&game, "void poll_saves() {"},
+        {&game, "void poll_saves(bool stopping) {"},
+        {&game, "void saves_world_started(uint32_t session) {"},
+        {&game, "void saves_world_stopping() {"},
         {&game, "void apply_ws_queue() {"},
         {&game, "void poll_ready() {"},
     };

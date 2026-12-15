@@ -550,10 +550,10 @@ public static unsafe partial class Abilities
             {
                 WaitingNatives.TryRemove(new KeyValuePair<uint, ModContext?>(hash, mod));
                 if (mod is { Alive: false }) return false;  // unloaded before the server world
-                var outer = ModContext.CurrentMod;
+                var outer = ModAttribution.Capture();
                 try
                 {
-                    ModContext.CurrentMod = mod;
+                    outer.SwitchTo(mod);
                     register();
                     return true;
                 }
@@ -566,7 +566,7 @@ public static unsafe partial class Abilities
                 }
                 finally
                 {
-                    ModContext.CurrentMod = outer;
+                    outer.Restore();
                 }
             }, mod);
             if (mod is not null) AbilitiesDispatch.Watch(mod);

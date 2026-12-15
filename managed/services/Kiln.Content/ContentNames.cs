@@ -193,7 +193,7 @@ internal static class ContentNames
         _depth++;
         try
         {
-            return Items.DescriptionIn(new ItemId(NewContent.IdOf(b)), language);
+            return Items.DescriptionCore(new ItemId(NewContent.IdOf(b)), language, edited: false);
         }
         finally
         {

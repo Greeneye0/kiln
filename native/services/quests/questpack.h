@@ -50,6 +50,10 @@ struct ModInput {
     // and the items every mod tracks with a player object (tracked_items; since 0.2.0-dev.32.36) or recorded (since 0.2.0-dev.33.4):
     // their ItemKnowledge rows
     std::vector<std::pair<std::string, std::vector<uint32_t>>> auto_items;
+    // Winning NPC blocks only (by original key). A quests file cannot opt into a private clone patch.
+    std::set<size_t> block_files;
+    std::set<std::string> block_clones;
+    bool shared_npcs = false;  // side:both and clients:mod
 };
 // The one verified roster-body chassis (chapter 16f section 5.1): Bodies.Fisher and Bodies.Villager both lower to it.
 constexpr const char* kBodyChassis = "NPC_Workshop_Fisher_Trader";
@@ -66,6 +70,8 @@ struct GameData {
     // 16f: the running game's type registry still has the verified body layout (bodypack.h check_body_layout). Not set:
     // an NPC with an admitted "body" refuses its mod. Asked only when such an NPC is built.
     std::function<bool(std::string* why)> body_layout;
+    // Apply a prepared combat body to this clone's snapshot. An empty copy keeps the served bytes.
+    std::function<bool(const std::string&, const Guid&, const uint8_t*, size_t, Bytes*, std::string*)> combat;
 };
 
 struct TemplateOut {

@@ -1258,15 +1258,15 @@ internal static unsafe class GameDataMissing
 
     private static T AsKiln<T>(Func<T> fn)
     {
-        var prev = ModContext.CurrentMod;
-        ModContext.CurrentMod = _ctx;
+        var prev = ModAttribution.Capture();
+        prev.SwitchTo(_ctx);
         try
         {
             return fn();
         }
         finally
         {
-            ModContext.CurrentMod = prev;
+            prev.Restore();
         }
     }
 

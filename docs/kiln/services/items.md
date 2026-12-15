@@ -299,11 +299,11 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 - Blocks give items from an effect with `gives: { item, count }` ([blocks.md](../modding/blocks.md)).
 
 ## Water in containers (`Items.Fuel`)
-Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute, 64 units per
+Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute. The default is 64 units per
 charge (a can of 100 charges holds 6,400). `Items.Fuel` reads it and changes it through the game's tracked write, so
 players see the new amount and the next save keeps it, like after the game's own fill or pour. A raw write
 (`World.TryWrite`) reaches players too, but the save skips it on a container that was already saved
-(docs/re/items.md section 12).
+(docs/re/items.md section 12). With [water boot settings](../modding/resource-patches.md#water-settings), use `Items.Fuel.ReadUnitsPerCharge()` on the tick thread for the active scale. It returns null if the table cannot be read.
 
 ```csharp
 FuelLevel? w = Items.Fuel.Read(can);                       // (Units, Max), Charges, IsFull; null: it holds no water
@@ -1667,6 +1667,31 @@ details window for a confirmed copy.
 Each confirmed change also writes one `kiln.log` line on the server,
 `kiln.items: perk change on item <type>@<entity> by <mod>: slot 2 -> mymod:sharpness-t5`, with each changed slot (the
 index `Items.SetPerk` takes, 0 through 4) and the perk it now has.
+
+### Give one copy a numeric perk
+
+On the server tick, use `Items.SetPerkValue` for an absolute value. For example, `await Items.SetPerkValue(item, 0,
+"game:perk_recharge_mana_t6", 150)` assigns 150 mana recharge to slot zero of that copy. You can calculate the number
+from the item's level at the time of a roll. It stays fixed until you change it. To add frost damage equal to 20% of
+the weapon's base damage, use `await Items.SetPerkValue(item, 1, "game:perk_damage_ice", 0.20)`.
+
+| Game perk | Value to pass |
+| --- | --- |
+| One unscaled integer config with its own matching number | A whole number from −100000 through 100000. A millisecond row uses whole milliseconds. |
+| One unscaled percentage config with a matching percentage row | A fraction in the same range. The game stores a float and rounds the label to a whole percent. |
+| One armour or damage share | A fraction from 0 through 10 in the perk's existing channel. |
+
+Use a game perk name or GUID. A complex, scaled or mod-defined effect needs its own definition. This call leaves the
+item type, base buffs and equipment bonuses alone. Slot availability, unlocking and the conditions on the game perk
+still apply. Read `Items.GearOf(item)?.Perks[0].ValueOverride` and `.ValueSource` for the stored float and original
+game perk by GUID. Both are null without a numeric override. Use `Items.SetPerk(item, 0, null)` to inherit again.
+
+Check `GearResult.Ok` and `Reason`. Registration requires game-data clones and can wait for a later tick when the
+game needs room. Retry a waiting result on a later server tick. Kiln saves the choice with this copy and reuses a
+single registered variant for every equal roll. Different amounts consume different perk IDs for the process.
+Prefer a discrete set of values to a new random float on each tick. Once the game needs a larger list, joining
+clients need a Kiln build with `gamedata.perk_room`. The same client identification and compare limits as for
+`SetPerk` apply. A nearby client awaiting the definition can show a fallback line until it resolves the game row.
 
 ## Upgrading rarity (v8, since 0.2.0-dev.30)
 

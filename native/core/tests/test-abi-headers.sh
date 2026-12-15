@@ -166,12 +166,12 @@ cmp -s "$here/../abi/services/kiln_net.h" "$pub/services/kiln_net.h" ||
   { echo "abi headers: FAIL the SDK's kiln_net.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
 check_view kiln_visuals.h '' \
-  'KILN_TEST_ASSERT(sizeof(KilnVisualsApi) == 96, "the SDK kiln.visuals table is 96 bytes (v2 colours since 0.2.0-dev.32.35, creature attachments since 0.2.0-dev.33.3)"); KILN_TEST_ASSERT(offsetof(KilnVisualsApi, set) == 8 && offsetof(KilnVisualsApi, status) == 56 && offsetof(KilnVisualsApi, set_ex) == 64 && offsetof(KilnVisualsApi, get_effective_ex) == 80 && offsetof(KilnVisualsApi, creature_attachments) == 88, "visuals table layout"); KILN_TEST_ASSERT(sizeof(KilnVisualsAttachment) == 232 && sizeof(KilnVisualsAttachmentList) == 24, "with the attachment records"); KILN_TEST_ASSERT(sizeof(KilnVisualOverride) == 32 && sizeof(KilnVisualsStatus) == 148, "with their records");'
+  'KILN_TEST_ASSERT(sizeof(KilnVisualsApi) == 120, "the SDK kiln.visuals table with the attachment visibility tail"); KILN_TEST_ASSERT(offsetof(KilnVisualsApi, set) == 8 && offsetof(KilnVisualsApi, status) == 56 && offsetof(KilnVisualsApi, set_ex) == 64 && offsetof(KilnVisualsApi, get_effective_ex) == 80 && offsetof(KilnVisualsApi, creature_attachments) == 88 && offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, hide_attachments) == 112, "visuals table layout"); KILN_TEST_ASSERT(sizeof(KilnVisualsAttachment) == 232 && sizeof(KilnVisualsAttachmentList) == 24, "with the attachment records"); KILN_TEST_ASSERT(sizeof(KilnVisualOverride) == 32 && sizeof(KilnVisualsStatus) == 148, "with their records");'
 cmp -s "$here/../abi/services/kiln_visuals.h" "$pub/services/kiln_visuals.h" ||
   { echo "abi headers: FAIL the SDK's kiln_visuals.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
 check_view kiln_preview.h '' \
-  'KILN_TEST_ASSERT(KILN_PREVIEW_VERSION == 2, "kiln.preview v2"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, status) == 48 && offsetof(KilnPreviewApi, status) + sizeof(void*) == 56, "v1 prefix stays 56 bytes"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, set_rotation) == 56 && sizeof(KilnPreviewApi) == 64, "v2 appends set_rotation at 56");'
+  'KILN_TEST_ASSERT(KILN_PREVIEW_VERSION == 2, "kiln.preview v2"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, status) == 48 && offsetof(KilnPreviewApi, status) + sizeof(void*) == 56, "v1 prefix stays 56 bytes"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, set_rotation) == 56 && offsetof(KilnPreviewApi, create_entity) == 64 && sizeof(KilnPreviewApi) == 72, "v2 rotation and optional entity tail");'
 cmp -s "$here/../abi/services/kiln_preview.h" "$pub/services/kiln_preview.h" ||
   { echo "abi headers: FAIL the SDK's kiln_preview.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))

@@ -1744,6 +1744,29 @@ def cases(client, server):
             for name in self.symbols:
                 self.assertIn(name, tree.doc["symbols"] if name in self.doc["symbols"] else feature["symbols"])
 
+        def test_equipped_subject_inputs(self):
+            # The optional program site is independent of the local backend. The typed call takes the exact
+            # selections, item registry and character preset registry used by the stock local producer.
+            doc = json.loads((ROOT / "sigdb/symbols/client.d/character-preview-subject.json").read_text())
+            feature = doc["features"]["ui.character_preview_subject_inputs"]
+            builds = {row["exe_sha256"]: row for row in feature["qualification"]["builds"]}
+            self.assertNotIn("ui.character_preview_subject_inputs", Tree(ROOT / "sigdb/symbols/server.json").doc["features"])
+            if self.sha not in builds:
+                self.assertEqual(BUILDS[self.sha]["steam"], 26430625)
+                return
+            symbols, constants, _ = Resolver(self.client, doc).run()
+            at = symbols["preview/SubjectResolveReturn"]["rva"]
+            call = next(self.decoder.disasm(self.client.img[at-5:at], self.client.base + at - 5))
+            self.assertEqual(call.mnemonic, "call")
+            self.assertEqual(call.operands[0].imm - self.client.base, self.F["captured"]["SelectionTarget"])
+            layout = {key: constants[key]["value"] for key in feature["constants"]}
+            self.assertEqual(layout, builds[self.sha]["constants"])
+            self.assertEqual([layout["preview/subject." + name] - layout["preview/subject.params"]
+                              for name in ("setup", "items", "presets")], [32, 64, 80])
+            self.assertEqual(self.client.img[at-9:at-5], (24).to_bytes(4, "little"))
+            self.assertEqual(self.constants["preview/play.hair_color"]["value"] - self.constants["preview/play.setup"]["value"], 20)
+            self.assertEqual(self.constants["preview/play.beard_color"]["value"] - self.constants["preview/play.setup"]["value"], 24)
+
         def test_measured_build_qualification(self):
             # kiln.preview installs only where KilnApi.feature("qualified/ui.character_preview_backend") is true: the
             # feature on (not held) and the running exe one of its qualification's builds with each of that build's

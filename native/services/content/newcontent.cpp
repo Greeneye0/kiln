@@ -1176,6 +1176,8 @@ std::map<std::string, missing::Texts> g_missing_langs;
 // The client world's copies and lacking set (the "ids this game does not know" section below): states other code reads.
 std::atomic<bool> g_prepare_wanted{false};  // the lacking set or a copy may have changed: the client world's Pre does missing_prepare_step
 
+void game_labels_applied(const WorldState& ws);
+void forget_remote_texts(uint32_t keep_session);
 void drop_game_text(const GameTextApplied& a, bool original_only = false);
 
 // A failed STOPPING undo or a registry replacement without STOPPING can leave a resident
@@ -1185,11 +1187,13 @@ void abandon_game_texts(WorldState& ws) {
     LOGW("registry texts: lost the client registry with unresolved tags, keeping their original translations until restart");
     for (const auto& [key, a] : ws.game_text_applied) drop_game_text(a, true);
     ws.game_text_applied.clear();
+    game_labels_applied(ws);
 }
 
 void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
     std::lock_guard store_lock(store_mutex());  // nc_export_fingerprint / nc_definitions_json may read membership on any thread
     abandon_game_texts(g_ws[kind]);
+    if (kind == KILN_WORLD_CLIENT) forget_remote_texts(session);
     std::lock_guard lock(g_ui_mu);
     if (!g_ws[kind].items.empty() || !g_ws[kind].recipes.empty()) ++g_export_changes;
     g_ws[kind] = WorldState{};
@@ -2177,6 +2181,7 @@ bool sync_world(uint32_t kind, uintptr_t world) {
 }
 
 void game_texts_sync(uint32_t kind, WorldState& ws);
+void retire_game_text_owners();
 void game_texts_stop(WorldState& ws);
 
 bool sync_world_pass(uint32_t kind, uintptr_t world) {
@@ -3127,6 +3132,7 @@ void world_tick(uint32_t kind, uintptr_t world, uint64_t step) {
 }
 
 void KILN_CALL on_server_pre(const KilnTickInfo* t, void*) {
+    retire_game_text_owners();
     world_tick(KILN_WORLD_SERVER, g_api->server_world(), t->step);
     if (t->step % 256 == 31) {
         pre_parts::Laps laps;
@@ -5830,12 +5836,90 @@ struct GameTextWant {
     TextSet texts;
     std::string mods;          // contributors in load order
     std::array<uint8_t, 16> guid;
+    uint64_t owner = 0;
+    bool broadcast = false;
     bool operator==(const GameTextWant&) const = default;
 };
 std::vector<GameTextWant> g_game_text_want;
 std::atomic<uint64_t> g_game_text_gen{0};
 decltype(&write_batch) g_game_text_write = nullptr;  // installed with the handoff, as for the menu writer
 bool g_game_text_linked = false;
+
+// All changes to the plan run under store_mutex. Only client Pre touches the item registry.
+// A draw callback reads a complete, immutable set of applied labels, without waiting for the world thread.
+using GameLabels = std::map<GameTextKey, TextSet>;
+std::atomic<std::shared_ptr<const GameLabels>> g_game_labels;
+std::vector<GameTextWant> g_game_local, g_game_remote;
+GameTextCatalog g_game_catalog;
+std::function<GameTextCatalog()> g_game_prepare;
+uint64_t g_game_catalog_generation = 0;
+std::set<uint64_t> g_game_gone;
+std::mutex g_game_retiring_mu;
+std::set<uint64_t> g_game_retiring;
+std::atomic<bool> g_game_retire_pending{false};
+uint32_t g_game_remote_session = 0;
+std::string g_game_export = "[]";
+
+void game_labels_applied(const WorldState& ws) {
+    auto next = std::make_shared<GameLabels>();
+    for (const auto& [key, a] : ws.game_text_applied)
+        if (!a.retiring && a.entry) next->emplace(key, a.entry->set);
+    g_game_labels.store(next->empty() ? nullptr : std::move(next));
+}
+
+void rebuild_game_texts() {
+    // The server contributes a lower layer, so a player's installed translation keeps precedence.
+    std::map<GameTextKey, GameTextWant> merged;
+    for (const auto* group : {&g_game_remote, &g_game_local}) for (const auto& row : *group) {
+        auto [it, added] = merged.emplace(GameTextKey{row.num, row.slot}, row);
+        if (!added) {
+            auto& dst = it->second;
+            if (dst.guid != row.guid) { dst = row; continue; }
+            for (const auto& [lang, value] : row.texts) dst.texts[lang] = value;
+            dst.mods = row.mods;
+        }
+    }
+    json wire = json::array();
+    for (const auto& row : g_game_local) if (row.broadcast)
+        wire.push_back({row.mods, row.id, row.slot == 0 ? "name" : "description", row.texts});
+    const auto exported = wire.dump();
+    if (exported != g_game_export) {
+        g_game_export = exported;
+        ++g_export_changes;
+    }
+    if (g_api && g_api->side() == KILN_SIDE_CLIENT) {
+        std::vector<GameTextWant> want;
+        for (auto& [key, row] : merged) want.push_back(std::move(row));
+        if (want != g_game_text_want) {
+            g_game_text_want = std::move(want);
+            g_game_text_gen.fetch_add(1);
+        }
+    } else {
+        auto labels = std::make_shared<GameLabels>();
+        for (const auto& [key, row] : merged) labels->emplace(key, row.texts);
+        g_game_labels.store(labels->empty() ? nullptr : std::move(labels));
+    }
+}
+
+void forget_remote_texts(uint32_t keep_session) {
+    if (!g_game_remote_session || keep_session == g_game_remote_session) return;
+    g_game_remote_session = 0;
+    g_game_remote.clear();
+    rebuild_game_texts();
+}
+
+void retire_game_text_owners() {
+    if (!g_game_retire_pending.load()) return;
+    std::lock_guard lock(store_mutex());
+    {
+        std::lock_guard pending(g_game_retiring_mu);
+        g_game_gone.merge(g_game_retiring);
+        g_game_retiring.clear();
+        g_game_retire_pending.store(false);
+    }
+    if (std::erase_if(g_game_local, [](const auto& row) { return row.owner && g_game_gone.count(row.owner); }))
+        rebuild_game_texts();
+}
 
 // A clone of a stock item must still inherit the unmodified tag, even on the hosted server thread.
 void game_text_originals(uint32_t id, uintptr_t info, uint8_t* copy) {
@@ -5855,6 +5939,16 @@ const TextEntry* publish_game_text_locked(uint32_t tag, const TextSet& texts, ui
     auto& views = g_game_text_views[tag];
     auto found = std::find_if(views.begin(), views.end(), [&](const auto& e) { return e.set == texts; });
     if (found == views.end()) {
+        // The game can retain returned views. Limit distinct, process-lifetime texts from successive hosts.
+        static size_t count = 0, bytes = 0;
+        size_t added = 0;
+        for (const auto& [lang, text] : texts) added += lang.size() + text.size();
+        if (count >= 8192 || added > 8 * 1024 * 1024 - bytes) {
+            if (views.empty()) g_game_text_views.erase(tag);
+            return nullptr;
+        }
+        bytes += added;
+        ++count;
         TextEntry entry;
         fill_text_entry(&entry, tag, texts, pick_text(texts, ""));
         views.push_back(std::move(entry));
@@ -5982,19 +6076,23 @@ bool game_texts_restore(WorldState& ws, uint32_t only_item = 0) {
         drop_game_text(a, state == GameTagState::Detached);
         it = slots.erase(it);
     }
+    game_labels_applied(ws);
     return done;
 }
 
 void game_texts_stop(WorldState& ws) {
     std::lock_guard lock(store_mutex());
     if (!ws.game_text_applied.empty()) game_texts_restore(ws);
+    forget_remote_texts(0);
 }
 
 void game_texts_sync(uint32_t kind, WorldState& ws) {
+    retire_game_text_owners();
     static thread_local bool syncing = false;
     if (kind != KILN_WORLD_CLIENT || syncing || !g_game_text_gen.load() || !g_api || !g_api->on_world_thread ||
         !g_api->on_world_thread(KILN_WORLD_CLIENT)) return;
     std::lock_guard lock(store_mutex());
+    forget_remote_texts(ws.session);
     const auto generation = g_game_text_gen.load();
     auto& slots = ws.game_text_applied;
     const bool current = ws.game_text_done == generation;
@@ -6125,7 +6223,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         if (ready) {
             std::lock_guard text_lock(g_text_mu);
             ready = !game_text_claimed_locked(applied.tag);
-            if (ready) applied.entry = publish_game_text_locked(applied.tag, w.texts, applied.fallback);
+            if (ready) ready = (applied.entry = publish_game_text_locked(applied.tag, w.texts, applied.fallback)) != nullptr;
         }
         if (ready) {
             auto [it, inserted] = slots.emplace(GameTextKey{w.num, w.slot}, applied);
@@ -6138,6 +6236,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
     }
     ws.game_text_attempts.clear();
     ws.game_text_done = ws.game_text_search;
+    game_labels_applied(ws);
 }
 }  // namespace
 
@@ -6159,22 +6258,23 @@ bool nc_registry_game_text_slot(const std::string& slot, const TextSet& texts, s
 bool nc_registry_game_text_support(const std::string& registry, std::string* why);
 
 void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::string, std::string>* failed) {
+    retire_game_text_owners();
     std::lock_guard lock(store_mutex());
     const bool client = g_api && g_api->side() == KILN_SIDE_CLIENT;
     std::string items_why;
     const bool items_ok = nc_registry_game_text_support("items", &items_why);
     std::vector<GameTextWant> want;
-    for (const auto& [registry, id, num, slot, texts, mods, guid] : rows) {
+    for (const auto& [registry, id, num, slot, texts, mods, guid, owner, broadcast] : rows) {
+        if (owner && g_game_gone.count(owner)) continue;
         const std::string key = registry + "|" + id;
         if (registry != "items") {
             (*failed)[key] = registry + " " + id + ": this kiln.content has no record text backend for " + registry + " yet; its texts stay the game's";
             continue;
         }
-        if (!client) continue;  // a dedicated server shows no texts: each Kiln client gives its own records their tags
-        if (!items_ok) { (*failed)[key] = "items " + id + ": " + items_why; continue; }
+        if (client && !items_ok) { (*failed)[key] = "items " + id + ": " + items_why; continue; }
         if (!num) { (*failed)[key] = "items " + id + " has no stable numeric identity on this build"; continue; }
         std::string why;
-        if (!nc_registry_game_text_slot(slot, texts, &why)) { (*failed)[key] = "items " + id + ": " + why; continue; }
+        if (client && !nc_registry_game_text_slot(slot, texts, &why)) { (*failed)[key] = "items " + id + ": " + why; continue; }
         const int index = slot == "name" ? 0 : 2;
         TextSet t;
         for (const auto& [lang, text] : texts) t[lang_key(lang)] = text;
@@ -6183,14 +6283,115 @@ void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::
             (*failed)[key] = "items " + id + " has no stable object identity on this build";
             continue;
         }
-        if (!t.empty()) want.push_back({registry, id, num, index, std::move(t), mods, expected});
+        if (!t.empty()) want.push_back({registry, id, num, index, std::move(t), mods, expected, owner, broadcast});
     }
     // A refusal is reported per item. Never publish its other slot as a successful edit.
     std::erase_if(want, [&](const auto& w) { return failed->count(w.registry + "|" + w.id); });
-    if (want != g_game_text_want) {
-        g_game_text_write = &write_batch;
-        g_game_text_want = std::move(want);
-        g_game_text_gen.fetch_add(1);
+    g_game_local = std::move(want);
+    g_game_text_write = &write_batch;
+    rebuild_game_texts();
+}
+
+void nc_game_text_catalog(GameTextCatalog catalog, std::function<GameTextCatalog()> prepare) {
+    std::lock_guard lock(store_mutex());
+    ++g_game_catalog_generation;
+    g_game_text_write = &write_batch;
+    g_game_prepare = std::move(prepare);
+    if (catalog != g_game_catalog) {
+        forget_remote_texts(0);
+        g_game_catalog = std::move(catalog);
+    }
+}
+
+void nc_game_text_owner_gone(uint64_t owner) {
+    if (!owner) return;
+    // The core can call from an unload thread. As in registry_live_owner_gone, enqueue only.
+    std::lock_guard pending(g_game_retiring_mu);
+    g_game_retiring.insert(owner);
+    g_game_retire_pending.store(true);
+}
+
+KilnResult KILN_CALL nc_game_item_text_api(uint32_t item, uint32_t description, KilnStr language, char* buf, size_t cap, size_t* len) {
+    if (len) *len = 0;
+    if (buf && cap) *buf = 0;
+    if (description > 1 || (language.len && !language.ptr) || language.len > 32) return KILN_ERR_INVALID_ARGUMENT;
+    const auto labels = g_game_labels.load();
+    if (!labels) return KILN_ERR_NOT_FOUND;
+    const auto it = labels->find({item, description ? 2 : 0});
+    if (it == labels->end()) return KILN_ERR_NOT_FOUND;
+    const auto key = lang_key(std::string(language.ptr ? language.ptr : "", language.len));
+    if (!key.empty() && !valid_lang(key)) return KILN_ERR_INVALID_ARGUMENT;
+    const auto* result = pick_text(it->second, key);
+    return result ? textnames::copy_out(*result, buf, cap, len) : KILN_ERR_NOT_FOUND;
+}
+
+KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len) {
+    std::lock_guard lock(store_mutex());
+    return textnames::copy_out(g_game_export, buf, cap, len);
+}
+
+KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapshot) {
+    if (!snapshot.ptr || !snapshot.len || snapshot.len > 1024 * 1024) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        const auto doc = json::parse(snapshot.ptr, snapshot.ptr + snapshot.len, nullptr, false);
+        if (!doc.is_array() || doc.size() > 2048) return KILN_ERR_INVALID_ARGUMENT;
+        std::unique_lock lock(store_mutex());
+        if (doc.empty()) {
+            if (session && g_game_remote_session && session != g_game_remote_session) return KILN_ERR_UNAVAILABLE;
+            forget_remote_texts(0);
+            return KILN_OK;
+        }
+        KilnSessionInfo si{};
+        si.size = sizeof si;
+        std::string why;
+        auto current = [&] {
+            return session && nc_registry_game_text_support("items", &why) && g_api->session(&si) == KILN_OK &&
+                   si.worlds[KILN_WORLD_CLIENT] && si.sessions[KILN_WORLD_CLIENT] == session;
+        };
+        if (!current()) return KILN_ERR_UNAVAILABLE;
+        if (g_game_catalog.empty() && g_game_prepare) {
+            // A client without registry declarations may not have decoded any entries yet. Its ordinary
+            // first-use read can call other services. Never hold the content store while waiting for it.
+            const auto prepare = g_game_prepare;
+            const auto generation = g_game_catalog_generation;
+            lock.unlock();
+            auto catalog = prepare();
+            lock.lock();
+            if (generation != g_game_catalog_generation || !current()) return KILN_ERR_UNAVAILABLE;
+            if (catalog.empty()) return KILN_ERR_UNAVAILABLE;
+            g_game_catalog = std::move(catalog);
+            g_game_prepare = {};
+        }
+        if (g_game_catalog.empty()) return KILN_ERR_UNAVAILABLE;
+        std::vector<GameTextWant> next;
+        std::set<GameTextKey> seen;
+        for (const auto& r : doc) {
+            if (!r.is_array() || r.size() != 3 || !r[0].is_string() || !r[1].is_string() ||
+                !r[2].is_object() || r[2].empty() || r[2].size() > 64) return KILN_ERR_INVALID_ARGUMENT;
+            const auto id = r[0].get<std::string>();
+            const auto slot = r[1].get<std::string>();
+            const auto found = g_game_catalog.find(id);
+            std::array<uint8_t, 16> guid{};
+            if (found == g_game_catalog.end() || !found->second.first || !guid_parse(found->second.second, guid.data()) ||
+                guid == std::array<uint8_t, 16>{}) return KILN_ERR_NOT_FOUND;
+            TextSet texts;
+            for (const auto& [lang, text] : r[2].items()) {
+                if (!valid_lang(lang) || !text.is_string()) return KILN_ERR_INVALID_ARGUMENT;
+                const auto& value = text.get_ref<const std::string&>();
+                if (value.empty() || value.size() > 4096 || value.find('\0') != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+                texts.emplace(lang, value);
+            }
+            const int index = slot == "name" ? 0 : 2;
+            if (!nc_registry_game_text_slot(slot, texts, &why) || !seen.emplace(found->second.first, index).second)
+                return KILN_ERR_INVALID_ARGUMENT;
+            next.push_back({"items", id, found->second.first, index, std::move(texts), "server sync", guid});
+        }
+        g_game_remote_session = session;
+        g_game_remote = std::move(next);
+        rebuild_game_texts();
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INVALID_ARGUMENT;
     }
 }
 
@@ -7064,6 +7265,10 @@ extern "C" __declspec(dllexport) KilnResult KILN_CALL kc_nc_boot_pack_v1(
                 if (world.world) return reply(KILN_ERR_UNAVAILABLE, "a content registry is bound to a world");
         }
         const std::string text(document ? document : "", length);
+        if (operation == bootpack::NpcBlocks) {
+            bootpack::npc_blocks = text;
+            return reply(KILN_OK, "prepared");
+        }
         if (operation == bootpack::Begin) {
             const json input = json::parse(text, nullptr, false, true);
             if (!input.is_object() || !input.contains("mod") || !input["mod"].is_string() ||

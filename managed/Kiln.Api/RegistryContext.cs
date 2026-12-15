@@ -247,9 +247,9 @@ public sealed class RegistryContext
     private sealed class Scope : IDisposable
     {
         private readonly RegistryContext? _previous = Current;
-        private readonly ModContext? _mod = ModContext.CurrentMod;
-        internal Scope(RegistryContext frame) { Current = frame; ModContext.CurrentMod = frame.Owner; }
-        public void Dispose() { Current = _previous; ModContext.CurrentMod = _mod; }
+        private readonly ModAttribution.Dispatch _mod = ModAttribution.Capture();
+        internal Scope(RegistryContext frame) { Current = frame; _mod.SwitchTo(frame.Owner); }
+        public void Dispose() { Current = _previous; _mod.Restore(); }
     }
 }
 

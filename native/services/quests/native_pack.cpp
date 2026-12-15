@@ -282,6 +282,7 @@ qb::ojson npcs_from_blocks(const std::string& mod, const std::vector<qb::ojson>&
             const std::string key = n.contains("was") && n["was"].is_string() ? n["was"].get<std::string>() : name;
             const std::string clone = qb::guid_text(qb::derive_guid(mod, "npc", key));
             qb::ojson o = {{"template", b.tmpl}, {"clone", {{"guid", clone}, {"name", "Kiln_" + mod + "_" + key}}}};
+            if (n.contains("combat") && !n["combat"].is_null()) o["combat"] = n["combat"];
             if (b.own) {
                 // 16f: admitted at the build against this machine's cook (bodyadmit.cpp), never published as it stands
                 const qb::ojson spec = qb::bodyadmit::resolve_spec(mod, n, body_blocks, animation_blocks, motion_blocks);
@@ -523,6 +524,11 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         }
         qb::ModInput m;
         m.id = mf["id"].get<std::string>();
+        // Match Manifest.cs: omitted/null side defaults to server (clients: none); only explicit side: both defaults clients to mod.
+        const bool explicit_both = mf.contains("side") && mf["side"].is_string() && mf["side"].get_ref<const std::string&>() == "both";
+        const bool clients_mod = !mf.contains("clients") || mf["clients"].is_null() ||
+                                 (mf["clients"].is_string() && mf["clients"].get_ref<const std::string&>() == "mod");
+        m.shared_npcs = explicit_both && clients_mod;
         m.recipes = std::move(recipes);
         m.items = std::move(items);
         m.authored_body = authored_body;
@@ -558,6 +564,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         const bool has_blocks = !block_npcs.empty() || !block_quests.empty();
         const auto push_blocks = [&]() {
             if (!block_npcs.empty()) {
+                m.block_files.insert(m.documents.size());
                 m.documents.push_back(qb::ojson{{"format", 1}, {"npcs", block_npcs}});
                 m.files.push_back("blocks/*.json");
             }
@@ -599,6 +606,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
                 if (i < own_files) strict((i < own_files - generated.size() ? "quests/" : "quests/generated/") + name, readable ? "not valid JSON" : "cannot be read");
                 continue;
             }
+            if (i >= own_files && f == npc_blocks) m.block_files.insert(m.documents.size());
             m.documents.push_back(std::move(doc));
             m.files.push_back(reinterpret_cast<const char*>(f.filename().u8string().c_str()));
         }
@@ -747,6 +755,38 @@ Stop g_pack_failure;  // a failed abort requires a restart; never rebuild over p
 kc::bootpack::Call content_boot_bridge() {
     const HMODULE module = GetModuleHandleW(L"kiln-content.dll");
     return module ? reinterpret_cast<kc::bootpack::Call>(GetProcAddress(module, kc::bootpack::kExport)) : nullptr;
+}
+
+kc::bootpack::Combat combat_bridge() {
+    const HMODULE module = GetModuleHandleW(L"kiln-content.dll");
+    return module ? reinterpret_cast<kc::bootpack::Combat>(GetProcAddress(module, kc::bootpack::kCombatExport)) : nullptr;
+}
+
+// Index the winning definition just as compile_pack does. File provenance is tracked by position, never by
+// a filename or by a flag a quests document could forge. A cached C# block must still use its derived id.
+qb::ojson npc_block_index(std::vector<qb::ModInput>& mods) {
+    qb::ojson rows = qb::ojson::object();
+    for (auto& mod : mods) {
+        if (mod.block_files.empty()) continue;
+        std::set<std::string> seen;
+        for (size_t i = 0; i < mod.documents.size(); ++i) {
+            const auto& doc = mod.documents[i];
+            if (!doc.contains("npcs") || !doc["npcs"].is_object()) continue;
+            for (const auto& [key, npc] : doc["npcs"].items()) {
+                if (!npc.is_object() || !seen.insert(key).second || !mod.block_files.count(i)) continue;
+                const auto id = mod.id + ":" + key;
+                const bool eligible = mod.shared_npcs && !(npc.contains("body") && !npc["body"].is_null()) && npc.contains("template") && npc["template"].is_string() &&
+                    npc.contains("clone") && npc["clone"].is_object() && npc["clone"].contains("guid") &&
+                    npc["clone"]["guid"] == qb::guid_text(qb::derive_guid(mod.id, "npc", key));
+                if (eligible) {
+                    mod.block_clones.insert(key);
+                    rows[id]["template"] = npc["template"];
+                }
+                if (npc.contains("combat") && !npc["combat"].is_null()) rows[id]["combat"] = npc["combat"];
+            }
+        }
+    }
+    return rows;
 }
 
 bool content_boot_call(kc::bootpack::Call bridge, uint32_t operation, KilnOwner owner, uint32_t kind,
@@ -1152,6 +1192,22 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     game.template_by_name = &template_by_name;
     game.roster_max = &roster_max;  // 64, or 128 with the second unlock page (installed only when a roster needs it)
     game.body_layout = &body_layout_ok;  // 16f: asked only when an admitted authored body is built
+    if (const auto copy = combat_bridge()) {
+        game.combat = [copy](const std::string& block, const qb::Guid& base, const uint8_t* data, size_t len,
+                             qb::Bytes* out, std::string* why) {
+            const uint8_t* p = nullptr;
+            size_t n = 0;
+            KilnStr error{};
+            const auto rc = copy({block.data(), block.size()}, base.b, data, len, &p, &n, &error);
+            if (rc == KILN_ERR_NOT_FOUND) return true;
+            if (rc != KILN_OK || !p || !n) {
+                *why = error.ptr ? std::string(error.ptr, error.len) : "kiln.content could not prepare its combat body";
+                return false;
+            }
+            out->assign(p, p + n);
+            return true;
+        };
+    }
     if (bridge) {
         build_per_mod(mods, game, bridge, required, left_out, stop, client);
         return;  // the legacy publisher must never run before or after this path
@@ -1440,6 +1496,12 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     plan->required = input.required;
     try {
         collect_mods(&plan->mods, bi.side == KILN_SIDE_CLIENT, &input);
+        if (const auto bridge = content_boot_bridge(); bridge && combat_bridge()) {
+            const auto rows = npc_block_index(plan->mods);
+            std::string why;
+            if (!content_boot_call(bridge, kc::bootpack::NpcBlocks, g_owner, 0, rows.dump(), &why))
+                throw std::runtime_error("cannot index NPC blocks for combat: " + why);
+        }
     } catch (const kiln::boot::Refusal& r) {
         delete plan;
         return kiln::boot::refuse(out, issue, r.mod, r.kind, r.key, r.what());

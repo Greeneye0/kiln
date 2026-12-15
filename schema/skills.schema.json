@@ -83,6 +83,18 @@
         "x-kiln-unknownKeys": "warning"
       }
     },
+    "tooltipValue": {
+      "type": "object",
+      "description": "A number per skill level. In a description the page shows the total, with one level as the locked preview. In the perLevel line it always shows one level.",
+      "required": ["perLevel", "format"],
+      "properties": {
+        "perLevel": { "type": "number", "description": "A fraction for percent (0.04 for 4%), or a whole amount for integer." },
+        "format": { "enum": ["percent", "integer"] }
+      },
+      "if": { "properties": { "format": { "const": "integer" } } },
+      "then": { "properties": { "perLevel": { "multipleOf": 1 } } },
+      "additionalProperties": false
+    },
     "gameNode": {
       "type": "object",
       "description": "A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.",
@@ -121,6 +133,10 @@
         "icon": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "A UiTexture GUID (\"iconFile\" takes a PNG)." },
         "iconFile": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png" },
         "texts": { "$ref": "#/$defs/nodeTexts" },
+        "tooltipValues": {
+          "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tooltipValue" },
+          "description": "One value per %k in the node's own description or perLevel text, in order. With `{\"description\": \"Gain %k.\", \"perLevel\": \"%k per level\", \"tooltipValues\": [{\"perLevel\": 0.04, \"format\": \"percent\"}]}`, levels 1, 2 and 3 show 4%, 8% and 12%. Adds no effect or configs."
+        },
         "displayName": { "type": "string" },
         "description": { "type": "string" },
         "perLevel": { "type": "string" },
@@ -129,6 +145,7 @@
         "attribute": { "$ref": "#/$defs/nodeAttribute" },
         "amount": { "type": "number", "description": "The amount of the node's effect (its 0x0a0c87e7 config: +n of the attribute, a passive's share)." },
         "entry": { "type": "boolean", "description": "A mod section's start. Give it a \"position\". It needs no learned neighbour. Kiln links the nearest game root to the entry unless \"from\" already includes a root. The whole section uses shadow storage: the entry and every Kiln node linked to it through Kiln nodes, links to game nodes or not." },
+        "linkColor": { "$ref": "#/$defs/color", "description": "Tint links leading to this node on the SKILLS page. An entry gives its section a default. The game keeps the link state and intensity." },
         "color": { "$ref": "#/$defs/nodeColor", "description": "Its colour on the SKILLS page (kiln#283): the glow, idle and lit, and the hover card, where the game uses the class's. An entry's colour is its section's: the Kiln nodes it leads to without one of their own take it. Look only: \"class\" stays for the rules." }
       },
       "x-kiln-unknownKeys": "warning",
@@ -165,10 +182,11 @@
         "addLinks": { "$ref": "#/$defs/nodeRefs", "description": "Links to add." },
         "removeLinks": { "$ref": "#/$defs/nodeRefs", "description": "Links to take away (either way)." },
         "hidden": { "type": "boolean", "description": "true: the node leaves the tree (saved unlocks of it, and of what no root reaches without it, come back at the next join); false: shown again." },
+        "linkColor": { "$ref": "#/$defs/color", "description": "Tint the SKILLS page links leading to this game node. RGB keeps the game's own alpha. RGBA replaces it." },
         "color": { "$ref": "#/$defs/nodeColor", "description": "Its colour on the SKILLS page (kiln#283), as a node definition's \"color\"." }
       },
       "additionalProperties": false,
-      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden, color"
+      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden, color, linkColor"
     },
     "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", "x-kiln-message": "a colour \"#rrggbb\" or \"#rrggbbaa\"" },
     "nodeColor": {

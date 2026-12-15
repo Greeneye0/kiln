@@ -33,19 +33,26 @@ public sealed class TkGameTextMod : Mod
   match, the original game translation remains. Omit a slot to keep the original name or description.
   `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
 - **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
-  `gameTexts`. Remove the declaration and restart to withdraw an accepted GameStart edit. Unloading the
-  mod during play leaves that edit in the startup plan.
+  `gameTexts`. Unloading the code owner withdraws its slot and language contributions on the next client
+  step. Restart to change GameStart declarations, including file-based edits. The startup report and shared
+  fingerprint describe the original declarations.
 - **World changes.** The client applies the plan on its own step. When the world stops, Kiln restores only
   tags it still owns. If it cannot safely restore a tag, that tag falls back to the original game text.
   Editing an item that still carries such a tag requires a restart.
-- **Kiln's item names.** The edit changes what the game shows: tooltips, the inventory and the client's
-  `item_name()` copy. Kiln's managed item names, such as `Items.DisplayName`, `Items.DisplayNameIn` and
-  `Items.Description`, read the game's shipped texts. They keep the stock text, so a mod's own list or search
-  shows the original name.
-- **Multiplayer.** Install the translation on each client. Peers with the same shared mods and registry boot
-  comparison check shared text values on join. If a peer refuses a shared edit, it skips that comparison and the
-  mod lists decide the join. Personal translations stay on that client. A dedicated
-  server displays no text and a vanilla player keeps the game's translation.
+- **Kiln's item names.** `Items.DisplayName`, `Items.DisplayNameIn`, `Items.Description` and `Items.DescriptionIn`
+  consult the applied per-item texts first. On a dedicated server they read the accepted local plan. A changed
+  name has source `Mod`. When a translation is missing, the normal naming rules apply. `Items.TextTags` and
+  lookups by the original shared tag still describe the shipped data. Clones keep the original tag.
+- **Multiplayer.** Declare shared edits on both peers. When the same shared mods participate in registry boot
+  comparison, their values are compared. A refused shared edit skips this comparison and the mod lists decide
+  the join. A server-only mod can instead declare `"side": "server"` and `"clients": "kiln"`. Content sync
+  carries that mod's translations to compatible clients when sending and accepting content are enabled. A
+  client's installed edits win for the same slot and language. Leaving clears all translations received from
+  the server. An older client or a vanilla player keeps its own texts.
+- **Limits.** A received state can include 2,048 item slots and 1 MiB of item text JSON within the usual
+  content limit. Kiln refuses an invalid snapshot as a unit. Repeated joins reuse stable text views. The
+  client keeps up to 8,192 distinct tag translations and 8 MiB of language keys and text over its lifetime.
+  A further edit that needs a new view waits for a restart.
 - **Availability.** Check `registry.items.game_texts` for client presentation. Kiln needs a verified build,
   matching item layout, working text hooks and the client world lifecycle. It checks the name and description
   separately. If you request both and either fails, Kiln keeps the original texts. A single English or wildcard value works

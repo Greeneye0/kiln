@@ -57,7 +57,7 @@ internal interface IVisualsHost
     void Log(LogLevel level, string text);
 }
 
-internal static unsafe class VisualsRuntime
+internal static unsafe partial class VisualsRuntime
 {
     private readonly record struct ServerEntryVal(byte Mode, byte SyncFlags, uint ItemId, uint DyeItemId, int Priority,
         bool BaseLayer = false, VisualsNative.ColorsData Colors = default);
@@ -377,6 +377,8 @@ internal static unsafe class VisualsRuntime
                     ch.Ready += OnChannelReadyV2;
                     _channelV2 = ch;
                 }
+                try { OpenAttachmentChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"attachment sync unavailable ({ex.Message})"); }
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
                 if (!_netDisconnectedHooked && Client.Available && Client.IsClient)
@@ -411,6 +413,7 @@ internal static unsafe class VisualsRuntime
             _channel = null;
             try { _channelV2?.Dispose(); } catch { /* closing on reset */ }
             _channelV2 = null;
+            ResetAttachmentsLocked();
 
             SlotOwners.Clear();
             OwnerSlots.Clear();
@@ -1344,6 +1347,7 @@ internal static unsafe class VisualsRuntime
 
     internal static void ServerPump()
     {
+        PumpAttachments();
         var serverSession = _host.ServerWorldSession;
         List<uint>? allOnSessionReset = null;
         List<uint>? despawned = null;
@@ -1391,6 +1395,7 @@ internal static unsafe class VisualsRuntime
         List<uint>? all = null;
         lock (StateLock)
         {
+            StopAttachmentsLocked();
             if (ServerEntities.Count > 0)
                 all = [.. ServerEntities.Keys];
         }
@@ -1408,6 +1413,7 @@ internal static unsafe class VisualsRuntime
 
     internal static void OnClientDisconnected()
     {
+        lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();
     }
@@ -1418,6 +1424,7 @@ internal static unsafe class VisualsRuntime
     {
         lock (StateLock)
         {
+            PumpAttachmentClientLocked();
             if (PreviewOwnerMasks.Count == 0 && PendingPreviews.Count == 0 && SyncedClientEntities.Count == 0)
                 return;
         }
@@ -1505,6 +1512,8 @@ internal static unsafe class VisualsRuntime
     internal static void OnOwnerUnloaded(ulong owner)
     {
         if (owner == 0) return;
+        lock (StateLock)
+            if (HiddenAttachments.RemoveWhere(h => h.Owner == owner) != 0) _attachmentDirty = true;
 
         if (_host.NativeAvailable)
             _host.NativeClearOwner(owner);
@@ -1743,7 +1752,7 @@ internal static unsafe class VisualsRuntime
         lock (StateLock) handlers = _effectiveChanged;
         if (handlers.Length == 0) return;
 
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             for (var c = 0; c < changes.Count; c++)
@@ -1753,7 +1762,7 @@ internal static unsafe class VisualsRuntime
                 {
                     var sub = handlers[h];
                     if (sub.Mod is { Alive: false }) continue;
-                    ModContext.CurrentMod = sub.Mod;
+                    outer.SwitchTo(sub.Mod);
                     try
                     {
                         sub.Fn(entity, slot);
@@ -1777,7 +1786,7 @@ internal static unsafe class VisualsRuntime
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

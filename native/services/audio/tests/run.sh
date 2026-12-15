@@ -7,7 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:?set KILN_OUT}/audio-host-test
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/retire_test.cpp" -o "$out/retire_test"
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/retire_test.cpp" "$here/vibration_test.cpp" -o "$out/retire_test"
 "$out/retire_test"
 # the SoundStart probe's window and KILN_AUDIO_PROBE (audio.h)
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

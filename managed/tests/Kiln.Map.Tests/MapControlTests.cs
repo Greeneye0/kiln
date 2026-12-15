@@ -18,8 +18,8 @@ public sealed class MapControlTests : MapTestBase
     internal readonly List<ulong> Owners = new();
     internal int AskRc = MapNative.Ok;
 
-    // every operation here (close, open, switch-tab, centre)
-    private const uint AllOps = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4);
+    private const uint LegacyOps = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4);
+    private const uint AllOps = LegacyOps | (1u << (int)MapNative.OpOpenMenu);
 
     public MapControlTests()
     {
@@ -40,6 +40,31 @@ public sealed class MapControlTests : MapTestBase
     internal static MapStateData State(uint flags, ulong gen = 12, ulong session = 3, uint screen = 0, uint tab = 0,
         uint ops = AllOps, string reason = "") =>
         new(flags | MapNative.StateZoom, 41, session, gen, screen, tab, ops, 0, reason) { ZoomStep = 2, ZoomSteps = 4 };
+
+    [Fact]
+    public void EquipmentRequiresAConfirmedCharacterMenuAndCurrentFrameForActions()
+    {
+        const uint menu = MapNative.StateMenu, character = (uint)MapMenuTab.Character;
+        StateData = State(menu, tab: character); // the map itself is closed
+        Assert.Equal(12ul, MapRuntime.CharacterMenu(41, false));
+        Assert.Equal(12ul, MapRuntime.CharacterMenu(42, true)); // only to wake the draw callback
+        Assert.Equal(0ul, MapRuntime.CharacterMenu(42, false));
+        Assert.Equal(0ul, MapRuntime.CharacterMenu(43, true));
+        Assert.Equal(0ul, MapRuntime.CharacterMenu(40, true));
+        foreach (var tab in Enum.GetValues<MapMenuTab>().Where(t => t != MapMenuTab.Character))
+        {
+            StateData = State(menu, tab: (uint)tab);
+            Assert.Equal(0ul, MapRuntime.CharacterMenu(41, false));
+        }
+        foreach (var bad in new[] { State(0, tab: character), State(menu, tab: uint.MaxValue),
+            State(menu | MapNative.StateInGame, tab: character), State(menu | MapNative.StateClosing, tab: character),
+            State(menu | MapNative.StateKilnClosing, tab: character), State(menu, gen: 0, tab: character),
+            State(menu, tab: character) with { Frame = 0 }, null })
+        {
+            StateData = bad;
+            Assert.Equal(0ul, MapRuntime.CharacterMenu(41, true));
+        }
+    }
 
     private static unsafe MapNative.Result Result(uint status, uint why, string text)
     {
@@ -253,6 +278,72 @@ public sealed class MapControlTests : MapTestBase
         var t = Map.CenterOn(new WorldPosition(1, 0, 1));
         Dones[1](Result(MapNative.Refused, 8, "the map is closing: not centred"));
         Assert.Equal(MapControlRefusal.Closing, (await t).Refusal);
+    }
+
+    [Fact]
+    public async Task OpenMenuChoosesItsFirstTabInOneRequest()
+    {
+        StateData = State(MapNative.StateInGame);
+        Assert.True(Map.CanControl(MapOperation.OpenMenu));
+        foreach (var tab in new[] { MapMenuTab.Inventory, MapMenuTab.Map, MapMenuTab.Skills, MapMenuTab.Character,
+                     MapMenuTab.Crafting, MapMenuTab.Journal })
+        {
+            var pending = Map.OpenMenu(tab);
+            Assert.False(pending.IsCompleted);
+            var request = Assert.Single(Asked);
+            Assert.Equal(MapNative.OpOpenMenu, request.Op);
+            Assert.Equal(MapNative.ScreenMenuTab, request.Screen);
+            Assert.Equal((uint)tab, request.Tab);
+            Assert.Equal(0ul, request.Generation);
+            Assert.Single(Dones)(Result(MapNative.Done, 0, "selected"));
+            var result = await pending;
+            Assert.True(result.Ok);
+            Assert.Equal(MapOperation.OpenMenu, result.Operation);
+            Asked.Clear();
+            Dones.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task OpenMenuRefusesInvalidTabsAndOlderCoresBeforeQueueing()
+    {
+        foreach (var tab in new[] { MapMenuTab.None, MapMenuTab.Other, (MapMenuTab)(-1), (MapMenuTab)99 })
+            Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Map.OpenMenu(tab); });
+        Assert.Equal(MapControlRefusal.Unavailable, (await Map.OpenMenu(MapMenuTab.Social)).Refusal);
+        MapControl.MainThreadOverride = () => false;
+        Assert.Equal(MapControlRefusal.WrongThread, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
+        MapControl.MainThreadOverride = () => true;
+        MapRuntime.IsClientOverride = () => false;
+        Assert.Equal(MapControlRefusal.NotOnClient, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
+        Assert.False(Map.CanControl(MapOperation.OpenMenu));
+        MapRuntime.IsClientOverride = () => true;
+        StateData = State(MapNative.StateInGame, ops: LegacyOps, reason: "map.hover is off");
+        Assert.True(Map.CanControl(MapOperation.Open));
+        Assert.False(Map.CanControl(MapOperation.OpenMenu));
+        Assert.Contains("kiln-core", Map.ControlUnavailableReason(MapOperation.OpenMenu));
+        var oldCore = await Map.OpenMenu(MapMenuTab.Inventory);
+        Assert.Equal(MapControlRefusal.Unavailable, oldCore.Refusal);
+        Assert.Contains("kiln-core", oldCore.Reason);
+        Assert.Empty(Asked);
+
+        // Native refusals and mod unload cancellation for OpenMenu
+        StateData = State(MapNative.StateInGame);
+        var busyTask = Map.OpenMenu(MapMenuTab.Journal);
+        Dones[0](Result(MapNative.Refused, 5, "another game screen is up: the menu was not opened"));
+        var busy = await busyTask;
+        Assert.False(busy.Ok);
+        Assert.Equal(MapOperation.OpenMenu, busy.Operation);
+        Assert.Equal(MapControlRefusal.Busy, busy.Refusal);
+
+        var mod = HostAccess.CreateContext(new ModInfo("modTab", "Mod Tab", "1.0.0", Path.GetTempPath()), 88, Path.GetTempPath());
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        Task<MapControlResult> pending;
+        try { pending = Map.OpenMenu(MapMenuTab.Skills); }
+        finally { ModContext.CurrentMod = previous; }
+        Assert.Equal(88ul, Owners[^1]);
+        mod.Retire();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
     }
 
     [Fact]

@@ -5,7 +5,7 @@
 //
 // Why a carried table: the game registers VFX once, at its start, before any world, and a model key is answered only once
 // kiln.gamedata is ready in a world (server or client). So the boot cook reads what an earlier session learned; a key it has no
-// answer for is built drawing nothing and draws from the next start. Each session resolves every key again (packs or a game
+// answer for uses a sprite until the next start after learning. Each session resolves every key again (packs or a game
 // update may change the answer), and the file changes only when an answer did.
 //
 // The file is a hint, never trusted: one of another format, game build (exe SHA-256) or side is not used; a key that is not a
@@ -200,7 +200,17 @@ struct Queue {
     std::set<std::string> wanted;   // every canonical key a cook asked for (at most kMaxKeys)
     std::set<std::string> pending;  // to resolve in this generation
     uint64_t generation = ~0ull;
+    size_t in_flight = 0;           // keys taken by a tick and not yet returned via finish()
+    uint64_t epoch = 0;             // bumped by reset() so stale ticks cannot alter a fresh queue
 
+    // Clears queued keys and resets generation tracking (on prepare rollback or reload).
+    void reset() {
+        wanted.clear();
+        pending.clear();
+        generation = ~0ull;
+        in_flight = 0;
+        ++epoch;
+    }
     // A cook asked for `key`: queued when it is a canonical model key the queue has room for. true: it is wanted (now or before).
     bool want(const std::string& key) {
         KilnModelRef ref;
@@ -213,7 +223,7 @@ struct Queue {
     }
     // Up to n keys to resolve now: every wanted key again when the resolver generation moved (a world session started or
     // ended, or content applied again: a world becoming ready is one).
-    std::vector<std::string> take(uint64_t gen, size_t n) {
+    std::vector<std::string> take(uint64_t gen, size_t n, uint64_t* out_epoch = nullptr) {
         if (gen != generation) {
             generation = gen;
             pending = wanted;
@@ -223,12 +233,50 @@ struct Queue {
             out.push_back(*it);
             it = pending.erase(it);
         }
+        in_flight += out.size();
+        if (out_epoch) *out_epoch = epoch;
         return out;
     }
     // Keys this tick's thread could not resolve (Decision::Elsewhere): back for the next tick.
     void again(const std::vector<std::string>& keys) {
         for (const std::string& k : keys)
             if (wanted.count(k)) pending.insert(k);
+    }
+    // Completes a batch from take(): drops its in-flight count and puts back any Decision::Elsewhere keys.
+    void finish(size_t taken, const std::vector<std::string>& back, uint64_t take_epoch) {
+        if (take_epoch != epoch) return;
+        in_flight = taken < in_flight ? in_flight - taken : 0;
+        again(back);
+    }
+};
+
+// Bounded retry with linear backoff when writing the learned table fails (e.g. a transient sharing or antivirus lock).
+struct WriteRetry {
+    static constexpr uint32_t kMaxAttempts = 3;
+    static constexpr uint64_t kBackoffMs = 2000;
+    uint32_t failures = 0;
+    uint64_t next_at_ms = 0;
+    bool warned = false;
+
+    void reset() {
+        failures = 0;
+        next_at_ms = 0;
+        warned = false;
+    }
+    // A new learned answer resets the retry budget while keeping the warning latch until a write succeeds.
+    void arm_new_change() {
+        failures = 0;
+        next_at_ms = 0;
+    }
+    bool ready(uint64_t now_ms) const { return failures == 0 || now_ms >= next_at_ms; }
+    // Records a failed write. Returns true when dirty should be re-armed for another attempt; sets *should_warn once per failure episode.
+    bool on_failure(uint64_t now_ms, bool* should_warn) {
+        *should_warn = !warned;
+        warned = true;
+        if (failures >= kMaxAttempts) return false;
+        ++failures;
+        next_at_ms = now_ms + kBackoffMs * failures;
+        return true;
     }
 };
 
@@ -255,11 +303,11 @@ void resolve_batch(const std::vector<std::string>& todo, Resolve&& resolve, std:
 }
 
 // After a tick's answers are in (under the learner's lock): true when the table is to be written now, which is when no key is
-// pending and an answer changed. *dirty is cleared then, and also when there is no file to write (no game build known: load() never
-// ran, or the build has no hash). The learner then idles (it polls twice a second) instead of asking the resolver on every step of
-// both worlds for the rest of the session.
+// pending or in flight and an answer changed. *dirty is cleared then, and also when there is no file to write (no game build known:
+// load() never ran, or the build has no hash). The learner then idles (it polls twice a second) instead of asking the resolver on
+// every step of both worlds for the rest of the session.
 inline bool due(const Queue& q, const Header& h, bool* dirty) {
-    if (!q.pending.empty() || !*dirty) return false;
+    if (!q.pending.empty() || q.in_flight != 0 || !*dirty) return false;
     *dirty = false;
     return !h.game.empty();
 }
@@ -306,7 +354,7 @@ inline kvb::CookOptions::ModelAnswer answer_of(const Table& t, const std::string
 }
 
 // model_of (under the learner's lock): the cook's answer for a key, which this session learns again. A key past the queue's
-// bound is never learned, so one the carried table doesn't answer draws nothing (not "from the next start").
+// bound is never learned, so one the carried table doesn't answer keeps the fallback sprite.
 inline kvb::CookOptions::ModelAnswer ask(Queue& q, const Table& carried, const std::string& key, kvb::Guid* model, std::string* why) {
     const bool learns = q.want(key);
     const auto answer = answer_of(carried, key, model, why);

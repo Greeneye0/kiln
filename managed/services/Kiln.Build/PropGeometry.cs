@@ -2,7 +2,6 @@
 // Prop extents (33.x, api-geometry): Build.PropBounds and Build.PropsOverlapping over kiln.build's prop_geometry and
 // props_overlapping (native/core/abi/services/kiln_build.h "Prop extents"; docs/kiln/services/prop-geometry-and-attachments.md).
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Kiln;
 
@@ -11,6 +10,10 @@ public enum PropExtent
 {
     /// <summary>The prop's model: the box enclosing every part's drawn model.</summary>
     Model = 1,
+
+    /// <summary>The template's authored collision shapes at each part's current pose. This cannot prove physics
+    /// registration, contact or clearance.</summary>
+    Collider = 2,
 }
 
 /// <summary>Names for <see cref="PropExtent"/>. Since 0.2.0-dev.33.3.</summary>
@@ -21,6 +24,7 @@ public static class PropExtents
     public static string DisplayName(PropExtent extent) => extent switch
     {
         PropExtent.Model => "Model",
+        PropExtent.Collider => "Collider",
         _ => $"Extent {(int)extent}",
     };
 }
@@ -62,14 +66,21 @@ public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
 /// transform); null when unknown or when the prop has no model.</param>
 /// <param name="HasVisibleModel">True: some part draws known geometry and is not hidden (the game's Hide flag); false:
 /// known to draw nothing (no model, an empty model, or hidden); null: not known. Independent of camera and occlusion.</param>
-/// <param name="Reason">Why the model extent is unknown. A known extent can still have unknown visibility.</param>
+/// <param name="Reason">Why the requested extent is unknown. A known extent can still have unknown visibility.</param>
 public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVisibleModel, string Reason)
 {
     /// <summary>The model extent is known: <see cref="Model"/> is the box, or null because the prop has no model.</summary>
     public bool ModelKnown { get; init; } = Model is not null;
 
+    /// <summary>The authored collider box when queried with <see cref="PropExtent.Collider"/>. Null for a known
+    /// empty set of shapes, an unknown extent or a model-only query. See <see cref="ColliderKnown"/>.</summary>
+    public WorldAabb? Collider { get; init; }
+
+    /// <summary>True if every loaded part's authored shapes were measured or known absent.</summary>
+    public bool ColliderKnown { get; init; }
+
     /// <summary>Which extent matched the query box (<see cref="Build.PropsOverlapping"/> only; null from
-    /// <see cref="Build.PropBounds"/>).</summary>
+    /// <see cref="Build.PropBounds"/> and <see cref="Build.PropColliderBounds"/>).</summary>
     public PropExtent? MatchedBy { get; init; }
 
     /// <summary>The entities measured: the prop and its loaded parts (children).</summary>
@@ -102,15 +113,17 @@ public sealed record PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Compl
 public static partial class Build
 {
     // Like Terrain.BackendFactory, installed only by an offline harness and cleared when it ends.
-    internal static Func<EntityId, PropGeometry?>? OfflineBounds { get; set; }
-    internal static Func<WorldAabb, PropFilter, PropOverlap>? OfflineOverlap { get; set; }
+    internal static Func<EntityId, PropExtent, PropGeometry?>? OfflineBounds { get; set; }
+    internal static Func<WorldAabb, PropFilter, PropExtent, PropOverlap>? OfflineOverlap { get; set; }
 
     /// <summary>The capability rows of prop extents (kiln.build reports them; Kiln.Build lowers them for an older table).</summary>
     internal static class GeometryCaps
     {
         public const string ModelBounds = "build.prop_model_bounds";
         public const string Overlap = "build.props_overlap";
-        public static readonly string[] All = [ModelBounds, Overlap];
+        public const string ColliderBounds = "build.prop_collider_bounds";
+        public const string ColliderOverlap = "build.props_overlap_collider";
+        public static readonly string[] All = [ModelBounds, Overlap, ColliderBounds, ColliderOverlap];
     }
 
     /// <summary>A prop's model extent and whether it draws anything, read on the server world's step (a host's
@@ -123,25 +136,42 @@ public static partial class Build
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
-    public static unsafe PropGeometry? PropBounds(EntityId entity)
+    public static PropGeometry? PropBounds(EntityId entity) => ReadPropBounds(entity, PropExtent.Model);
+
+    /// <summary>Measure the authored collision shapes of a prop and its loaded children in world metres, including
+    /// on dedicated servers. Uses the current part transforms and leaves model visibility unknown. Returns null for
+    /// a missing entity, player, creature or NPC. Read <see cref="PropGeometry.Reason"/> for an unknown extent.</summary>
+    /// <exception cref="KilnUnavailableException">The service or requested extent API is missing.</exception>
+    /// <exception cref="BuildException">The server world is not available.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("kiln.build")]
+    public static PropGeometry? PropColliderBounds(EntityId entity) => ReadPropBounds(entity, PropExtent.Collider);
+
+    private static unsafe PropGeometry? ReadPropBounds(EntityId entity, PropExtent extent)
     {
+        var collider = extent == PropExtent.Collider;
+        var operation = collider ? "Build.PropColliderBounds" : "Build.PropBounds";
         if (OfflineBounds is { } offline)
         {
-            Services.RequireTickThread("Build.PropBounds");
-            return offline(entity);
+            Services.RequireTickThread(operation);
+            return offline(entity, extent);
         }
-        var t = PropGeometryNative.Of(Require("Build.PropBounds"));
+        var t = PropGeometryNative.Of(Require(operation));
+        var ct = collider ? PropGeometryNative.Colliders(t) : null;
+        if (collider && ct == null) throw GeometryOlder(GeometryCaps.ColliderBounds);
         if (t == null) throw GeometryOlder(GeometryCaps.ModelBounds);
         if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);
         PropGeometryNative.Geometry g = default;
         g.Size = (uint)sizeof(PropGeometryNative.Geometry);
-        var rc = t->PropGeometry(entity.Value, &g);
+        var rc = collider ? ct->PropColliderBounds(entity.Value, &g) : t->PropGeometry(entity.Value, &g);
         if (rc is BuildNative.NotFound or PropGeometryNative.InvalidArgument) return null;
-        Check(rc, "prop_geometry");
+        Check(rc, collider ? "prop_collider_bounds" : "prop_geometry");
         var prop = ToProp(&g.Prop);
         if (prop.Entity != entity || entity.IsNone || entity.IsPlayer || prop.Kind is TemplateKind.Creature or TemplateKind.Npc)
             throw new BuildException("invalid prop identity in bounds reply");
-        return PropGeometryNative.ToGeometry(&g, prop, matchable: false);
+        return PropGeometryNative.ToGeometry(&g, prop, matchable: false, extent);
     }
 
     /// <summary>The props of <paramref name="filter"/> whose <paramref name="extent"/> meets the closed box between
@@ -149,7 +179,9 @@ public static partial class Build
     /// too). Every loaded prop is compared by its extent, never by its origin: a large prop whose origin is outside the box
     /// still matches. Known matches are listed even when another prop's extent is unknown; <see cref="PropOverlap.Complete"/>
     /// says whether the list is all of them. Since 0.2.0-dev.33.3.</summary>
-    /// <remarks>Scans the loaded entities even for a small box. A full result buffer can require another scan.</remarks>
+    /// <remarks>Scans the loaded entities even for a small box. A full result buffer can require another scan.
+    /// Use <see cref="PropExtent.Collider"/> for authored shapes, including on dedicated servers. Each match
+    /// carries just the requested extent. A matching box cannot establish a physics contact or placement clearance.</remarks>
     /// <exception cref="ArgumentException">A coordinate is NaN or infinite.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="extent"/> is not a <see cref="PropExtent"/> or the filter has unknown bits.</exception>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
@@ -162,7 +194,7 @@ public static partial class Build
         PropFilter filter = PropFilter.Placed)
     {
         if (!Finite(min) || !Finite(max)) throw new ArgumentException("a corner is NaN or infinite", nameof(min));
-        if (extent != PropExtent.Model)
+        if (extent is not (PropExtent.Model or PropExtent.Collider))
             throw new ArgumentOutOfRangeException(nameof(extent), extent, "not a PropExtent");
         if ((filter & ~(PropFilter.All | PropFilter.Saved | PropFilter.Placed)) != 0)
             throw new ArgumentOutOfRangeException(nameof(filter), filter, "unrecognized prop filter bits");
@@ -171,9 +203,10 @@ public static partial class Build
         if (OfflineOverlap is { } offline)
         {
             Services.RequireTickThread("Build.PropsOverlapping");
-            return offline(box, filter);
+            return offline(box, filter, extent);
         }
         var t = PropGeometryNative.Of(Require("Build.PropsOverlapping"));
+        if (extent == PropExtent.Collider && PropGeometryNative.Colliders(t) == null) throw GeometryOlder(GeometryCaps.ColliderOverlap);
         if (t == null) throw GeometryOlder(GeometryCaps.Overlap);
         if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);
         var q = new PropGeometryNative.OverlapQuery
@@ -203,8 +236,8 @@ public static partial class Build
                 throw new BuildException("invalid prop overlap count");
             var list = new List<PropGeometry>((int)r.Count);
             fixed (PropGeometryNative.Geometry* b = buf)
-                for (var i = 0; i < (int)r.Count; i++) list.Add(PropGeometryNative.ToGeometry(b + i, ToProp(&b[i].Prop), matchable: true));
-            return PropGeometryNative.ToOverlap(list, r, box, filter);
+                for (var i = 0; i < (int)r.Count; i++) list.Add(PropGeometryNative.ToGeometry(b + i, ToProp(&b[i].Prop), matchable: true, extent));
+            return PropGeometryNative.ToOverlap(list, r, box, filter, extent);
         }
         throw new BuildException("prop overlap changed during the server step");
     }
@@ -214,7 +247,8 @@ public static partial class Build
     private static KilnUnavailableException GeometryOlder(string capability)
     {
         Rows.Ensure();
-        return ServiceCaps.Unavailable(capability, "kiln.build is older than prop extents (0.2.0-dev.33.3)");
+        return ServiceCaps.Unavailable(capability, capability is GeometryCaps.ColliderBounds or GeometryCaps.ColliderOverlap
+            ? "kiln.build is older than authored collider bounds" : "kiln.build is older than prop extents (0.2.0-dev.33.3)");
     }
 }
 
@@ -223,10 +257,10 @@ internal static unsafe class PropGeometryNative
 {
     public const int InvalidArgument = 1;
 
-    public const uint FModel = 1u << 0, FVisibleKnown = 1u << 2, FVisible = 1u << 3,
-        FMatchModel = 1u << 4, FModelNone = 1u << 6;
+    public const uint FModel = 1u << 0, FCollider = 1u << 1, FVisibleKnown = 1u << 2, FVisible = 1u << 3,
+        FMatchModel = 1u << 4, FMatchCollider = 1u << 5, FModelNone = 1u << 6, FColliderNone = 1u << 7;
 
-    public const uint IModelUnknown = 1u << 0, IUnloaded = 1u << 2, IUnproved = 1u << 3,
+    public const uint IModelUnknown = 1u << 0, IColliderUnknown = 1u << 1, IUnloaded = 1u << 2, IUnproved = 1u << 3,
         IParts = 1u << 4, IFilter = 1u << 5;
 
     // KilnBuildPropGeometry (288 bytes)
@@ -273,6 +307,17 @@ internal static unsafe class PropGeometryNative
             ? (Table*)t
             : null;
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ColliderTable
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<uint, Geometry*, int> PropColliderBounds;
+    }
+
+    public static ColliderTable* Colliders(Table* t) =>
+        t != null && sizeof(ColliderTable) == 272 && ((BuildNative.Table*)t)->Header.Size >= sizeof(ColliderTable) &&
+        ((ColliderTable*)t)->PropColliderBounds != null ? (ColliderTable*)t : null;
+
     /// <summary>A reason code as players read it.</summary>
     public static string ReasonText(uint reason) => reason switch
     {
@@ -285,38 +330,46 @@ internal static unsafe class PropGeometryNative
         7 => "a part's transform is not finite",
         8 => "a part changed or its parent chain could not be followed",
         9 => "not qualified on this game build",
+        10 => "collider data is missing or a shape, mode or slot is unsupported",
         _ => $"unknown ({reason})",
     };
 
-    public static PropGeometry ToGeometry(Geometry* g, PlacedProp prop, bool matchable)
+    public static PropGeometry ToGeometry(Geometry* g, PlacedProp prop, bool matchable, PropExtent extent = PropExtent.Model)
     {
-        var hasModel = (g->Flags & FModel) != 0;
-        var empty = (g->Flags & FModelNone) != 0;
+        // The reply has always been 288 bytes. A collider request reuses its
+        // two corner slots with a distinct set of flags and no model claims.
+        var collider = extent == PropExtent.Collider;
+        var present = (g->Flags & (collider ? FCollider : FModel)) != 0;
+        var empty = (g->Flags & (collider ? FColliderNone : FModelNone)) != 0;
         var visibleSet = (g->Flags & FVisible) != 0;
         var visibleKnown = (g->Flags & FVisibleKnown) != 0;
-        var modelKnown = g->Size >= sizeof(Geometry) && g->Prop.Size >= sizeof(BuildNative.PropInfo) &&
-                         g->Parts is > 0 and <= int.MaxValue && hasModel != empty && g->ModelReason == 0 &&
-                         (!visibleSet || (visibleKnown && hasModel));
-        for (var i = 0; hasModel && modelKnown && i < 3; i++)
-            modelKnown = double.IsFinite(g->ModelMin[i]) && double.IsFinite(g->ModelMax[i]) && g->ModelMin[i] <= g->ModelMax[i];
-        WorldAabb? model = modelKnown && hasModel
+        var conflicts = collider ? FModel | FModelNone | FMatchModel | FVisible | FVisibleKnown
+                                 : FCollider | FColliderNone | FMatchCollider;
+        var known = g->Size >= sizeof(Geometry) && g->Prop.Size >= sizeof(BuildNative.PropInfo) &&
+                    g->Parts is > 0 and <= int.MaxValue && present != empty && g->ModelReason == 0 &&
+                    (g->Flags & conflicts) == 0 && (!visibleSet || (visibleKnown && present));
+        for (var i = 0; present && known && i < 3; i++)
+            known = double.IsFinite(g->ModelMin[i]) && double.IsFinite(g->ModelMax[i]) && g->ModelMin[i] <= g->ModelMax[i];
+        WorldAabb? box = known && present
             ? new(new(g->ModelMin[0], g->ModelMin[1], g->ModelMin[2]), new(g->ModelMax[0], g->ModelMax[1], g->ModelMax[2]))
             : null;
-        bool? visible = modelKnown && visibleKnown ? visibleSet : null;
-        var reason = new StringBuilder();
-        if (!modelKnown) reason.Append("model: ").Append(ReasonText(g->ModelReason == 0 ? 3 : g->ModelReason));
-        PropExtent? matched = matchable && model is not null && (g->Flags & FMatchModel) != 0 ? PropExtent.Model : null;
-        return new PropGeometry(prop, model, visible, reason.ToString())
+        bool? visible = known && visibleKnown ? visibleSet : null;
+        var reason = known ? "" : (collider ? "collider: " : "model: ") +
+            ReasonText(g->ModelReason == 0 ? (collider ? 10u : 3u) : g->ModelReason);
+        return new PropGeometry(prop, collider ? null : box, visible, reason)
         {
-            ModelKnown = modelKnown, MatchedBy = matched, Parts = g->Parts <= int.MaxValue ? (int)g->Parts : 0,
+            ModelKnown = !collider && known, Collider = collider ? box : null, ColliderKnown = collider && known,
+            MatchedBy = matchable && box is not null && (g->Flags & (collider ? FMatchCollider : FMatchModel)) != 0 ? extent : null,
+            Parts = g->Parts <= int.MaxValue ? (int)g->Parts : 0,
         };
     }
 
     public static PropOverlap ToOverlap(IReadOnlyList<PropGeometry> matches, OverlapResult r,
-        WorldAabb? box = null, PropFilter filter = PropFilter.All)
+        WorldAabb? box = null, PropFilter filter = PropFilter.All, PropExtent extent = PropExtent.Model)
     {
         var parts = new List<string>();
         if ((r.Incomplete & IModelUnknown) != 0) parts.Add("some props' model extents are unknown");
+        if ((r.Incomplete & IColliderUnknown) != 0) parts.Add("some props' collider extents are unknown");
         if ((r.Incomplete & IUnloaded) != 0) parts.Add("a streaming cell of the box is not loaded");
         if ((r.Incomplete & IUnproved) != 0) parts.Add("cell residency could not be checked");
         if ((r.Incomplete & IParts) != 0) parts.Add("a prop's parts could not be followed");
@@ -328,8 +381,9 @@ internal static unsafe class PropGeometryNative
         {
             var m = matches[i];
             var p = m.Prop;
-            if (m.ModelKnown && m.MatchedBy == PropExtent.Model && m.Model is { } model &&
-                (box == null || model.Intersects(box)) && p.Entity.Value > previous && !p.Entity.IsPlayer &&
+            var measured = extent == PropExtent.Collider ? m.Collider : m.Model;
+            if ((extent == PropExtent.Collider ? m.ColliderKnown : m.ModelKnown) && m.MatchedBy == extent &&
+                measured != null && (box == null || measured.Intersects(box)) && p.Entity.Value > previous && !p.Entity.IsPlayer &&
                 p.Kind is not (TemplateKind.Creature or TemplateKind.Npc) &&
                 (p.Kind != TemplateKind.Pickup || filter.HasFlag(PropFilter.All)) &&
                 (!filter.HasFlag(PropFilter.Placed) || p.Flags.HasFlag(PropFlags.Placed)) &&

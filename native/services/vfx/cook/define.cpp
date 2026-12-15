@@ -274,7 +274,7 @@ const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
                                              "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
-                                             "orbit", "comment"};
+                                             "orbit", "fallbackTexture", "comment"};
 
 // .NET's char.IsWhiteSpace, what GameModelRef's string.Trim takes off: a prop key starts and ends with none of these.
 bool white_space(uint32_t cp) {
@@ -429,7 +429,26 @@ void parse_shader(P& p, const ojson& v, const std::string& path, ParticleDef* d)
         p.err(path, "expected the path of a compiled .spv in your mod (build it with kiln-vfxcook shader build), got " + v.dump());
 }
 
-// The model particle's fields (api-appearance D): "model", "spinAxis" and "orbit". A model particle draws the game's own
+bool parse_texture(P& p, const ojson& v, const std::string& path, std::string* file, bool* linear) {
+    if (v.is_string()) {
+        *file = v.get<std::string>();
+        return true;
+    }
+    if (v.is_object()) {
+        p.unknown(v, path, {"file", "linear"});
+        if (v.contains("linear")) p.boolean(v["linear"], path + ".linear", linear);
+        if (v.contains("file") && v["file"].is_string()) {
+            *file = v["file"].get<std::string>();
+            return true;
+        }
+        p.err(path + ".file", "expected a path to a PNG in your mod");
+        return false;
+    }
+    p.err(path, "expected a path to a PNG in your mod, got " + v.dump());
+    return false;
+}
+
+// The model particle's fields. A model particle draws the game's own
 // RenderModel with the game's own materials, so the quad's look fields are refused with it.
 void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) {
     auto at = [&](const char* k) { return path + "." + k; };
@@ -443,6 +462,18 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
         else d->model = key;
     }
     const bool model = d->is_model();
+    if ((it = find(v, "fallbackTexture")) != v.end()) {
+        const auto field = at("fallbackTexture");
+        if (!model) p.err(field, "a fallback texture needs \"model\"");
+        else if (parse_texture(p, *it, field, &d->fallback_texture, &d->fallback_linear)) {
+            const std::string& file = d->fallback_texture;
+            if (!safe_relative_path(file) || file.find('\0') != std::string::npos)
+                p.err(field, "expected a relative path inside the mod's folder");
+            else if (file.size() < 4 || !std::equal(file.end() - 4, file.end(), ".png",
+                     [](unsigned char a, char b) { return std::tolower(a) == b; }))
+                p.err(field, "expected a PNG in your mod");
+        }
+    }
     auto axis = [&](const ojson& j, const std::string& where, float out[3]) {
         float a[3] = {0, 0, 0};
         if (!p.vec3(j, where, -kHuge, kHuge, a)) return;
@@ -573,15 +604,7 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     }
     if ((it = find(v, "texture")) != v.end()) {
         d->texture_set = true;
-        if (it->is_string()) d->texture = it->get<std::string>();
-        else if (it->is_object()) {
-            p.unknown(*it, at("texture"), {"file", "linear"});
-            if (it->contains("file") && (*it)["file"].is_string()) d->texture = (*it)["file"].get<std::string>();
-            else p.err(at("texture") + ".file", "expected a path to a PNG in your mod");
-            if (it->contains("linear")) p.boolean((*it)["linear"], at("texture") + ".linear", &d->texture_linear);
-        } else {
-            p.err(at("texture"), "expected a path to a PNG in your mod, got " + it->dump());
-        }
+        parse_texture(p, *it, at("texture"), &d->texture, &d->texture_linear);
     }
     if ((it = find(v, "sampler")) != v.end()) {
         uint8_t m = 0;

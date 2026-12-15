@@ -35,6 +35,7 @@ public sealed class StationBlocksMod : Mod
         {
             Name = "Cold Forge", Description = "Burns charcoal without a flicker of warmth for the metal.",
             Kind = StationKind.Forge,
+            Visual = new VisualBlock { Like = GameItems.Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier },
             Processing = new ProcessingBlock { Slots = 16, GoesOutInRain = false },
             Comfort = hearth,
             Recipe = new RecipeBlock { Station = StationKind.Workbench.Workshop, Needs = { [GameItems.Build_TerrainMaterial_T1_Stone] = 20 } },

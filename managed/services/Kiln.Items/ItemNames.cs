@@ -21,13 +21,14 @@ internal static class ItemNames
 
     /// <summary>As <see cref="Known(uint, string?)"/>, with the catalog name the caller already has (an ItemInfo's
     /// CatalogName).</summary>
-    internal static (string Name, DisplayNameSource Source)? Known(uint id, string? catalog, string? language)
+    internal static (string Name, DisplayNameSource Source)? Known(uint id, string? catalog, string? language, bool edited = true)
     {
         if (id == 0) return null;
         string? game = null, mod = null;
         try
         {
             var item = new ItemId(id);
+            if (edited && GameItemTexts.Edited(id, false, language) is { } text) return (text, DisplayNameSource.Mod);
             if (GameItemTexts.Of(item) is { } tags) game = DisplayNames.GameText(tags.Name, language);
             catalog ??= ItemCatalog.ShippedName(id);
             // a game item never asks kiln.content (its listing is read again on a miss); a new item is no game item
@@ -36,7 +37,7 @@ internal static class ItemNames
                 mod = DefinedNames.Of(id, GameTextStore.Resolve(language));
                 // 0.2.0-dev.32.37 (lane G): a new item its definition names not (a registry add without a name) keeps its base
                 // item's name tag, so a game client shows the base's text: so does its name here (the root base is a game item)
-                if (mod is null && DefinedNames.RootBaseOf(id) is { } root && root != id && Known(root, null, language) is { } inherited)
+                if (mod is null && DefinedNames.RootBaseOf(id) is { } root && root != id && Known(root, null, language, false) is { } inherited)
                     return inherited;
             }
         }

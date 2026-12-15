@@ -755,9 +755,9 @@ internal static class GemRegistry
         };
         // as the mod, as an event handler runs (Events.Post): its CurrentMod, and its SynchronizationContext, so an async
         // handler's await comes back to the tick thread through the mod's scheduler, which drops it when the mod unloads (review)
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
-        ModContext.CurrentMod = e.Mod;
+        outer.SwitchTo(e.Mod);
         SynchronizationContext.SetSynchronizationContext(e.Mod.Scheduler.SynchronizationContext);
         using var attribScope = GemDamageTracker.EnterTriggerScope(
             worn,
@@ -773,7 +773,7 @@ internal static class GemRegistry
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         return 1;

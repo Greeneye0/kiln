@@ -102,11 +102,11 @@
         {
           "symbol": "audio/SoundPlayVibration",
           "mode": "observe",
-          "at": "native/services/audio/vibration.cpp:316"
+          "at": "native/services/audio/vibration.cpp:341"
         }
       ],
       "evidence": [
-        "native/services/audio/vibration.cpp:297-305"
+        "native/services/audio/vibration.cpp:322-330"
       ],
       "confidence": "checked",
       "note": "the game's vibration sounds reported to subscribers (kiln#251); reads only"

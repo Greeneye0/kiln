@@ -115,7 +115,7 @@ internal static class HitCauseTracker
         {
             var t = AbilitiesNative.T;
             if (t == null || t->NativeObserve == null) return;
-            var rc = t->NativeObserve(AbilitiesNative.Fnv("applyBuff"), 1);
+            var rc = t->NativeObserve(BuffImmunities.ApplyBuffHash, 1);
             if (rc != AbilitiesNative.WrongThread) Interlocked.Exchange(ref _nativeBuffObserved, 1);
         }
     }
@@ -278,6 +278,8 @@ internal static class HitCauseTracker
             TemplateName = templateName,
             IsAmmo = isAmmo,
             IsMod = isMod,
+            // A buff can start before its slot is visible, or without an observed ApplyBuff call.
+            IsDoT = !self.IsNone && !self.IsPlayer && IsTickThread() && GemDamageTracker.HasBuffComponentHook(self),
         };
 
         if (!self.IsNone && World.Available)
@@ -298,66 +300,47 @@ internal static class HitCauseTracker
         StoreSnapshot(snap);
     }
 
-    internal static void RecordBuffApplied(EntityId casterEntity, uint impactId, uint programId, EntityId target)
+    // The native's self and impact id identify the *applier*. Only the target slot's separate buff entity
+    // and its own impact can identify ticks (docs/re/abilities.md, "A buff already running").
+    internal static void RecordBuffApplied(ImpactBuffEvent ev)
+    {
+        if (!IsActive || !IsTickThread() || ev.Error != 0 || ev.Result != 1 || ev.ArgCount < 2 ||
+            ev.Target.IsNone || ev.Buff == Guid.Empty) return;
+        var buff = GemDamageTracker.ResolveBuffEntityHook(ev.Target, Abilities.IdOf(ev.Buff));
+        if (buff.IsNone || buff.IsPlayer || buff == ev.Target || buff == ev.Impact.Self) return;
+        RecordBuffSource(ev.Impact, buff, GemDamageTracker.ResolveImpactOfHook(buff));
+    }
+
+    internal static void RecordBuffSource(ImpactRef applier, EntityId buff, uint impactId)
     {
         EnsureSessionCurrent();
         if (!IsActive) return;
-
-        SourceSnap? parentSnap = null;
-        if (impactId != 0 || !casterEntity.IsNone)
-        {
-            parentSnap = ResolveSourceSnap(casterEntity, casterEntity, impactId);
-        }
-        var buffOwner = parentSnap?.OwnerPlayer ?? (!casterEntity.IsNone && casterEntity.IsPlayer ? casterEntity : Spawn.OwnerPlayerOf(casterEntity));
-        var item = parentSnap?.Item ?? ItemId.None;
+        var parent = ResolveSourceSnap(applier.Self, applier.ImpactId);
+        var owner = parent?.OwnerPlayer ?? EntityId.None;
+        if (owner.IsNone) owner = applier.Root.IsPlayer ? applier.Root : Spawn.OwnerPlayerOf(applier.Self);
+        var item = parent?.Item ?? ItemId.None;
         CacheItemNameOnTick(item);
 
-        var dotSnap = new SourceSnap
+        // A refresh can arrive after this buff's ImpactStarted. Keep that program and never reuse the
+        // applying program or its id when the new buff has no instance yet.
+        if (impactId == applier.ImpactId) impactId = 0;
+        lock (Lock)
         {
-            Entity = EntityId.None,
-            Spawner = !casterEntity.IsNone ? casterEntity : (parentSnap?.Entity ?? EntityId.None),
-            OwnerPlayer = buffOwner,
-            Item = item,
-            ImpactId = impactId,
-            ProgramId = programId,
-            TemplateName = parentSnap?.TemplateName,
-            IsDoT = true,
-            IsProc = parentSnap?.IsProc ?? false,
-            IsGem = parentSnap?.IsGem ?? false,
-            IsMod = parentSnap?.IsMod ?? false,
-        };
-
-        if (impactId != 0)
-        {
-            lock (Lock)
+            ByEntity.TryGet(buff.Value, out var current);
+            if (current is not null && impactId != 0 && current.ImpactId != impactId) current = null;
+            var tick = (current ?? new SourceSnap { Entity = buff }) with
             {
-                if (ByImpact.TryGet(impactId, out var existing))
-                {
-                    ByImpact.Set(impactId, existing with
-                    {
-                        IsDoT = true,
-                        IsProc = existing.IsProc || (parentSnap?.IsProc ?? false),
-                        IsGem = existing.IsGem || (parentSnap?.IsGem ?? false),
-                        OwnerPlayer = existing.OwnerPlayer.IsNone ? buffOwner : existing.OwnerPlayer,
-                        Item = existing.Item.IsNone ? item : existing.Item,
-                    });
-                }
-                else
-                {
-                    ByImpact.Set(impactId, dotSnap);
-                }
-            }
-        }
-        // Snapshot the caster/target relation if the buff later pulses from target or caster.
-        if (!target.IsNone && !casterEntity.IsNone && !casterEntity.IsPlayer)
-        {
-            lock (Lock)
-            {
-                if (ByEntity.TryGet(casterEntity.Value, out var cs))
-                {
-                    ByEntity.Set(casterEntity.Value, cs with { IsDoT = true });
-                }
-            }
+                Spawner = applier.Self,
+                OwnerPlayer = owner.IsNone ? current?.OwnerPlayer ?? EntityId.None : owner,
+                Item = item.IsNone ? current?.Item ?? ItemId.None : item,
+                ImpactId = impactId,
+                IsDoT = true,
+                IsProc = current?.IsProc == true || parent?.IsProc == true,
+                IsGem = current?.IsGem == true || parent?.IsGem == true,
+                IsMod = current?.IsMod == true || parent?.IsMod == true,
+            };
+            ByEntity.Set(buff.Value, tick);
+            if (impactId != 0) ByImpact.Set(impactId, tick);
         }
     }
 
@@ -438,6 +421,15 @@ internal static class HitCauseTracker
             atk = SnapFromOwnerRecord(atkRec);
             StoreSnapshot(atk);
         }
+
+        // A new hit can arrive before its own ImpactStarted. An old buff retained for a delayed tick
+        // must agree with every identity the hit provides. Leave the cache intact for the actual tick.
+        bool StaleBuff(SourceSnap? record) => record is { IsDoT: true } &&
+            ((!source.IsNone && !record.Entity.IsNone && source != record.Entity) ||
+             (impactId != 0 && record.ImpactId != 0 && impactId != record.ImpactId) ||
+             (programId != 0 && record.ProgramId != 0 && programId != record.ProgramId));
+        if (StaleBuff(imp)) imp = null;
+        if (StaleBuff(src)) src = null;
 
         var originEntity = !source.IsNone ? source : (!attacker.IsNone && !attacker.IsPlayer ? attacker : EntityId.None);
         var effProg = FirstNonZero(programId, imp?.ProgramId ?? 0, src?.ProgramId ?? 0, atk?.ProgramId ?? 0);
@@ -823,13 +815,13 @@ internal static class HitCauseTracker
         return new ItemImpactFieldOffsets(ent, pe, pi);
     }
 
-    private static SourceSnap? ResolveSourceSnap(EntityId primary, EntityId fallback, uint impactId)
+    private static SourceSnap? ResolveSourceSnap(EntityId primary, uint impactId)
     {
         lock (Lock)
         {
-            if (impactId != 0 && ByImpact.TryGet(impactId, out var im)) return im;
+            if (impactId != 0 && ByImpact.TryGet(impactId, out var im) &&
+                (primary.IsNone || im.Entity.IsNone || primary == im.Entity)) return im;
             if (!primary.IsNone && ByEntity.TryGet(primary.Value, out var pr)) return pr;
-            if (!fallback.IsNone && ByEntity.TryGet(fallback.Value, out var fb)) return fb;
         }
         if (!primary.IsNone && Spawn.TryGetOwnerInfo(primary, out var rec))
         {
@@ -938,7 +930,26 @@ internal static class HitCauseTracker
     {
         lock (Lock)
         {
-            if (!snap.Entity.IsNone) ByEntity.Set(snap.Entity.Value, snap);
+            if (!snap.Entity.IsNone)
+            {
+                // Spawn and ImpactStarted may be delivered after the slot lookup. Merge only the same
+                // entity's buff instance. An entity or impact id alone can be reused by the game.
+                if (ByEntity.TryGet(snap.Entity.Value, out var previous) && previous.IsDoT &&
+                    (previous.ImpactId == 0 ? snap.IsDoT : previous.ImpactId == snap.ImpactId) &&
+                    (previous.ProgramId == 0 || snap.ProgramId == 0 || previous.ProgramId == snap.ProgramId))
+                {
+                    snap = snap with
+                    {
+                        IsDoT = true,
+                        OwnerPlayer = snap.OwnerPlayer.IsNone ? previous.OwnerPlayer : snap.OwnerPlayer,
+                        Item = snap.Item.IsNone ? previous.Item : snap.Item,
+                        IsProc = previous.IsProc || snap.IsProc,
+                        IsGem = previous.IsGem || snap.IsGem,
+                        IsMod = previous.IsMod || snap.IsMod,
+                    };
+                }
+                ByEntity.Set(snap.Entity.Value, snap);
+            }
             if (snap.ImpactId != 0) ByImpact.Set(snap.ImpactId, snap);
         }
     }

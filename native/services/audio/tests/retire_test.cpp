@@ -98,6 +98,9 @@ bool stopped_with(uint32_t instance, int64_t fade) {
 }
 }  // namespace
 
+bool vibration_container_test();
+bool vibration_lifecycle_test();
+
 int main() {
     using namespace kau;
     constexpr KilnOwner kGone = 7, kOther = 8;
@@ -145,6 +148,8 @@ int main() {
     check(api_state(vo) == KILN_SOUND_STOPPED && t_vo_requests.empty(), "its queued voice-over line ends unrequested");
     check(play(kOther, 5) != 0, "the other owner still plays");
 
+    check(vibration_container_test(), "the vibration tap identifies the container independently of the clip");
+    check(vibration_lifecycle_test(), "the vibration tap cleans up on self-unsubscribe/fault, keeps tokens monotonic, and skips reporting empty sweeps");
     std::printf("audio retire_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

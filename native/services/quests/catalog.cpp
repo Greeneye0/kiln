@@ -395,6 +395,15 @@ uint32_t catalog_count(uint32_t cat) {
     }
 }
 
+// The staff runs on the server world's workers. Never return a pointer or keep the lock across a handler.
+bool catalog_has_summon_tool(uint32_t npc, uint32_t item) {
+    if (!npc || !item) return false;
+    std::lock_guard lock(g_cat_mu);
+    for (const auto& n : g_npcs)
+        if (n.npc.npc_id == npc && n.npc.item == item) return true;
+    return false;
+}
+
 // The vectors are only rebuilt by catalog_build / catalog_clear on the tick thread; callers are on the tick thread.
 const CatNpc* catalog_npc(uint32_t index) {
     std::lock_guard lock(g_cat_mu);

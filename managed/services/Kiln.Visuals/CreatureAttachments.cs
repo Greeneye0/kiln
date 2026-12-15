@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
 
-/// <summary>A read-only snapshot of a rigid child on a creature's rig, such as a lantern. Combat helpers, links
-/// without their own model and skinned meshes are excluded. The live model reference expires when this child is
-/// despawned or replaced. Since 0.2.0-dev.33.3.</summary>
+/// <summary>A snapshot of an independent attachment on a creature's rig. The live model reference expires
+/// when this child is despawned or replaced. Since 0.2.0-dev.33.3.</summary>
 public sealed class CreatureAttachment
 {
+    internal readonly VisualsNative.AttachmentData Identity;
+
     internal CreatureAttachment(EntityRef parent, in VisualsNative.AttachmentData row, string point, string templateName)
     {
+        Identity = row;
         Parent = parent;
         Point = point;
+        TemplateName = templateName;
         var shown = templateName.Length > 0 ? templateName : $"attachment {row.Child}";
         DisplayName = $"{shown} on {point}";
         Model = GameModelRef.Live(new EntityRef(new EntityId(row.Child), row.Incarnation), row.Session, clientWorld: false,
@@ -25,6 +30,10 @@ public sealed class CreatureAttachment
     /// Use it for display and grouping only.</summary>
     public string Point { get; }
 
+    /// <summary>The child's template name when the game supplies it, otherwise an empty string.
+    /// Use this with <see cref="Point"/> to distinguish different attachments on the same slot.</summary>
+    public string TemplateName { get; }
+
     /// <summary>The attachment's look: a live model reference bound to this child incarnation (not portable, never saved).
     /// It stops resolving when the child ends.</summary>
     public GameModelRef Model { get; }
@@ -32,16 +41,47 @@ public sealed class CreatureAttachment
     /// <summary>"Visuals_Sword_01 on HandR": the child's template and its slot. Never null.</summary>
     public string DisplayName { get; }
 
+    /// <summary>Asks matching Kiln clients to hide this attachment for the given real time. Call on the
+    /// server tick with an attachment from <see cref="CreatureAttachments.ListForHiding"/>. Dispose to release
+    /// early. Requests compose and end on mod unload or replacement of either entity. Combat is unchanged.</summary>
+    /// <remarks>The next service tick publishes changes. A joined client needs the optional
+    /// <c>kiln:attachments</c> channel and a supported renderer. The game still controls its own visibility.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The duration is zero or negative.</exception>
+    /// <exception cref="InvalidOperationException">Wrong thread, wrong side, no active mod or a stale attachment.</exception>
+    /// <exception cref="KilnUnavailableException">The visibility service is unavailable.</exception>
+    [ServerOnly, TickThreadOnly, RequiresCapability(CreatureAttachments.VisibilityCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public IDisposable Hide(TimeSpan duration) =>
+        VisualsRuntime.HideAttachment(this, duration, Assembly.GetCallingAssembly());
+
     /// <inheritdoc/>
     public override string ToString() => DisplayName;
 }
 
-/// <summary>Lists a creature's existing rigid visual attachments (since 0.2.0-dev.33.3). See
+/// <summary>Lists a creature's existing visual attachments (since 0.2.0-dev.33.3). See
 /// docs/kiln/modding/prop-geometry-and-attachments.md.</summary>
 public static class CreatureAttachments
 {
     /// <summary>The capability row of <see cref="List"/>.</summary>
     public const string ListCapability = "visuals.creature_attachments";
+
+    /// <summary>Server discovery and timed visibility requests for independent attachment models.</summary>
+    public const string VisibilityCapability = "visuals.attachment_visibility";
+
+    /// <summary>Independent slot children with a dynamic model, including children with their own animation.
+    /// Runs on a host or dedicated server. Can never select a part baked into the creature's own model.</summary>
+    /// <remarks>Scans two whole-world component maps. Query on demand and select the intended slot and model.
+    /// A candidate can be hidden only while a matching model is drawn on a supported Kiln client.</remarks>
+    /// <exception cref="ArgumentException">The creature reference is missing, stale or names another kind of entity.</exception>
+    /// <exception cref="KilnUnavailableException">The server cannot supply a complete list.</exception>
+    /// <exception cref="InvalidOperationException">Called outside the tick thread.</exception>
+    [ServerOnly, TickThreadOnly, RequiresCapability(VisibilityCapability)]
+    public static IReadOnlyList<CreatureAttachment> ListForHiding(EntityRef creature)
+    {
+        var result = Read(creature, "CreatureAttachments.ListForHiding", drawables: true);
+        if (result.Error is { } error) throw error;
+        return result.List!;
+    }
 
     /// <summary>"Creature attachments". Never null.</summary>
     public static string DisplayName => "Creature attachments";
@@ -76,38 +116,51 @@ public static class CreatureAttachments
         return result.Error is null;
     }
 
-    private static Func<EntityRef, IReadOnlyList<CreatureAttachment>>? _offlineList;
-    internal static Func<EntityRef, IReadOnlyList<CreatureAttachment>>? OfflineList
+    private static Func<EntityRef, bool, IReadOnlyList<CreatureAttachment>>? _offlineList;
+    internal static Func<EntityRef, bool, IReadOnlyList<CreatureAttachment>>? OfflineList
     {
         get => _offlineList;
         set
         {
             _offlineList = value;
-            if (value != null) ServiceCaps.TakeBackOff(ListCapability);
+            if (value != null)
+            {
+                ServiceCaps.TakeBackOff(ListCapability);
+                ServiceCaps.TakeBackOff(VisibilityCapability);
+            }
         }
     }
 
     private readonly record struct Answer(IReadOnlyList<CreatureAttachment>? List, Exception? Error);
 
-    private static unsafe Answer Read(EntityRef creature, string api)
+    private static unsafe Answer Read(EntityRef creature, string api, bool drawables = false)
     {
+        var capability = drawables ? VisibilityCapability : ListCapability;
         Services.RequireTickThread(api);
         if (creature.IsNone || creature.Id.IsPlayer)
             return new(null, new ArgumentException($"{creature} is not a creature or NPC", nameof(creature)));
         if (!ServerWorldLinks.Here)
-            return new(null, ServiceCaps.Unavailable(ListCapability, "no authoritative server world on this thread"));
+            return new(null, ServiceCaps.Unavailable(capability, "no authoritative server world on this thread"));
         try
         {
-            if (OfflineList is { } offline) return new(offline(creature), null);
+            if (OfflineList is { } offline) return new(offline(creature, drawables), null);
             if (creature.HasSerial && !creature.IsAlive)
                 return new(null, new ArgumentException($"{creature} is gone: the reference names an earlier creature", nameof(creature)));
         }
         catch (KilnUnavailableException e) { return new(null, e); }
         var t = VisualsNative.TAttach;
         if (t == null || t->CreatureAttachments == null)
-            return new(null, VisualsCaps.Off(ListCapability, VisualsNative.T == null
+            return new(null, VisualsCaps.Off(capability, VisualsNative.T == null
                 ? "kiln.visuals is not loaded"
                 : "kiln.visuals is older than creature attachments (0.2.0-dev.33.3)"));
+        var read = t->CreatureAttachments;
+        if (drawables)
+        {
+            var visibility = VisualsNative.TVisibility;
+            if (visibility == null)
+                return new(null, VisualsCaps.Off(capability, "kiln.visuals lacks timed attachment visibility"));
+            read = visibility->CreatureDrawables;
+        }
         var capacity = 16u;
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -116,22 +169,22 @@ public static class CreatureAttachments
             var list = new VisualsNative.AttachmentList { Size = (uint)sizeof(VisualsNative.AttachmentList) };
             int rc;
             fixed (VisualsNative.AttachmentData* p = rows)
-                rc = t->CreatureAttachments(creature.Id.Value, p, capacity, &list);
+                rc = read(creature.Id.Value, p, capacity, &list);
             if (rc == VisualsNative.ErrWrongThread)
                 return new(null, new InvalidOperationException($"{api} runs on the tick thread"));
             if (rc != VisualsNative.Ok)
-                return new(null, ServiceCaps.Unavailable(ListCapability, $"kiln.visuals refused the list ({rc})"));
+                return new(null, ServiceCaps.Unavailable(capability, $"kiln.visuals refused the list ({rc})"));
             if (list.Size < sizeof(VisualsNative.AttachmentList))
-                return new(null, ServiceCaps.Unavailable(ListCapability, "truncated attachment list"));
+                return new(null, ServiceCaps.Unavailable(capability, "truncated attachment list"));
             if (list.Ok == 0)
             {
                 var why = VisualsNative.AttachReasonText(list.Reason);
                 return list.Reason is VisualsNative.AttachNotFound or VisualsNative.AttachNotACreature
                     ? new(null, new ArgumentException($"{creature}: {why}", nameof(creature)))
-                    : new(null, ServiceCaps.Unavailable(ListCapability, why));
+                    : new(null, ServiceCaps.Unavailable(capability, why));
             }
             if (list.Ok != 1 || list.Reason != 0 || list.Total > int.MaxValue / sizeof(VisualsNative.AttachmentData))
-                return new(null, ServiceCaps.Unavailable(ListCapability, "invalid attachment list"));
+                return new(null, ServiceCaps.Unavailable(capability, "invalid attachment list"));
             if (list.Total > capacity)
             {
                 capacity = list.Total;  // more children than rows: ask again with room for all of them
@@ -146,15 +199,16 @@ public static class CreatureAttachments
                     row.Child == 0 || new EntityId(row.Child).IsPlayer || row.Child == row.Parent ||
                     row.Incarnation == 0 || row.ParentIncarnation == 0 ||
                     row.Session == 0 || row.Slot > byte.MaxValue || string.IsNullOrWhiteSpace(point) ||
-                    (row.Flags & VisualsNative.AttachRigid) == 0 ||
+                    (row.Flags & (drawables ? VisualsNative.AttachDynamic : VisualsNative.AttachRigid)) == 0 ||
+                    (drawables && !AttachmentWire.ValidIdentity(row)) ||
                     (i > 0 && (row.Child <= rows[i - 1].Child || row.Session != rows[0].Session ||
                               row.ParentIncarnation != rows[0].ParentIncarnation)))
-                    return new(null, ServiceCaps.Unavailable(ListCapability, "incomplete or inconsistent rigid attachment"));
+                    return new(null, ServiceCaps.Unavailable(capability, "incomplete or inconsistent attachment"));
                 found[i] = new CreatureAttachment(creature, row, point, Text(row.TemplateName, 128));
             }
             return new(found, null);
         }
-        return new(null, ServiceCaps.Unavailable(ListCapability, "the creature's children kept changing while they were listed"));
+        return new(null, ServiceCaps.Unavailable(capability, "the creature's children kept changing while they were listed"));
     }
 
     internal static unsafe string Text(byte* p, int cap)

@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.UiCharacterPreview.Subject.get -> Kiln.EntityId?
+const Kiln.Ui.CharacterPreviewEntityCapability = "ui.character_preview.entity" -> string!
+static Kiln.Ui.CreateCharacterPreview(Kiln.EntityId subject, int width, int height) -> Kiln.UiCharacterPreview!

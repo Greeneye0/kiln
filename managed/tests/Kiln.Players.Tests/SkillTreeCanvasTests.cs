@@ -277,6 +277,60 @@ public sealed class SkillTreeCanvasTests : IDisposable
     }
 
     [Fact]
+    public void TooltipValuesKeepPlaceholderOrderAndNeedNoEffect()
+    {
+        static GameNodeDefinition Make(params (double, GameNodeTooltipFormat)[] values) => new()
+        {
+            Guid = Guid.NewGuid(), Name = "rune_edge", Entry = true, Position = (7000, 4300), MaxLevel = 3,
+            Texts = new Dictionary<string, (string, string, string?)>
+                { ["*"] = ("Rune Edge", "<b>%k</b> damage and %k mana.", "%k damage and %k mana per level") },
+            TooltipValues = values,
+        };
+        var j = Make((.04, GameNodeTooltipFormat.Percent), (1, GameNodeTooltipFormat.Integer)).ToJson();
+        Assert.Equal("percent", (string?)j["tooltipValues"]![0]!["format"]);
+        Assert.Equal(.04, (double)j["tooltipValues"]![0]!["perLevel"]!);
+        Assert.Equal("integer", (string?)j["tooltipValues"]![1]!["format"]);
+        Assert.Equal("%k damage and %k mana per level", (string?)j["texts"]!["*"]!["perLevel"]);
+        Assert.Null(j["program"]);
+        Assert.Null(j["like"]);
+        Assert.Null(j["configs"]);
+        Assert.Equal("skills.tooltip_values", SkillTreeCanvas.TooltipValuesCapability);
+        Assert.Throws<ArgumentException>(() => Make().ToJson());
+        Assert.Throws<ArgumentException>(() => Make((1, GameNodeTooltipFormat.Integer)).ToJson());
+        Assert.Throws<ArgumentException>(() => Make((1.5, GameNodeTooltipFormat.Integer)).ToJson());
+        Assert.Throws<ArgumentException>(() => Make((double.NaN, GameNodeTooltipFormat.Percent)).ToJson());
+        Assert.Throws<ArgumentException>(() => Make((1, (GameNodeTooltipFormat)123)).ToJson());
+    }
+
+    [Fact]
+    public void IncomingLinkColourIsIndependentOfTheNodeGlow()
+    {
+        var d = new GameNodeDefinition
+        {
+            Guid = Guid.NewGuid(), Name = "purple", From = ["0x0000a000"],
+            Color = new Color(0xff, 0x80, 0), LinkColor = new Color(0x80, 0, 0xff),
+        };
+        Assert.Equal("#ff8000", (string?)d.ToJson()["color"]);
+        Assert.Equal("#8000ff", (string?)d.ToJson()["linkColor"]);
+        var alphaDef = new GameNodeDefinition
+        {
+            Guid = Guid.NewGuid(), Name = "translucent", From = ["0x0000a000"],
+            LinkColor = new Color(0x80, 0, 0xff, 0x40),
+        };
+        Assert.Equal("#8000ff40", (string?)alphaDef.ToJson()["linkColor"]);
+        Assert.False(new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "plain", From = ["0x0000a000"] }.ToJson().ContainsKey("linkColor"));
+        var edit = new GameNodeEdit(0xa002) { LinkColor = new Color(0x22, 0x44, 0x66, 0x88) };
+        Assert.Equal("#22446688", (string?)edit.ToJson()["linkColor"]);
+        Assert.Null(edit.ToJson()["color"]);
+        edit.LinkColor = null;
+        Assert.False(edit.ToJson().ContainsKey("linkColor"));
+        Assert.Throws<ArgumentException>(() => GameTree.Edit(new GameNodeEdit(0) { LinkColor = d.LinkColor }));
+        Assert.Equal("skills.link_colors", SkillTreeCanvas.LinkColorsCapability);
+        SkillTreeCanvas.Rows.Ensure();
+        Assert.False(Capabilities.Is(SkillTreeCanvas.LinkColorsCapability));
+    }
+
+    [Fact]
     public void ANodesColourGoesToKilnSkillsAsTheJsonRoute()
     {
         var d = new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "x", Entry = true, Position = (1, 2), Color = new Color(0xff, 0x80, 0x00) };

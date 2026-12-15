@@ -1516,6 +1516,10 @@ if (preview != null) ui.CharacterPreview(preview);       // its requested size t
 preview?.Dispose();
 preview = null;
 ```
+- **Equipped villagers and NPCs** (since 0.2.0-dev.33.8) use the same drawing calls. Check
+  `Ui.CharacterPreviewEntityCapability` and pass the client entity id as the first argument to
+  `Ui.CreateCharacterPreview(subject, width, height)`. The preview waits for that character's equipment and
+  ends if the entity disappears. See [model presentation](modding/model-presentation.md).
 - **What is drawn**: Kiln runs its own copy of the game's character-preview renderer (the one behind the equipment and
   customization screens) inside the game's frame, with the player's gear and appearance as the game keeps them, and the
   full-body camera of the equipment screen. It renders into two pictures of the size you asked for (one per frame the GPU
@@ -1929,16 +1933,16 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
 - **Diagnosing.** `State(c).LastResult` 0: an XInput controller took Kiln's last write at that index (nothing felt: the
   Steam Input layout or the driver dropped it); 1167: no XInput controller there (one the game reads through DirectInput,
   or Steam not presenting one). docs/re/pad-rumble.md has the details.
-- **The player's setting.** Settings > Kiln has **Controller rumble** (kiln.json `ui.rumble`, off by default as in the game
-  on PC) and, while it is on, **Rumble strength** (`ui.rumble_strength`, 25% to 200%). It is Kiln's own mapping of the game's
-  vibration sounds to rumble ([services/audio.md](services/audio.md#the-players-controller-rumble-setting)); it does not gate a
-  mod's effects. `PadRumble.GameRumble` reads it (read only: it is the player's choice).
-- **Which controllers rumble.** An Xbox controller, or any controller Steam Input presents to the game as one: a DualSense
-  or another PlayStation controller rumbles only with Steam Input on for the game, which shows it to the game as an Xbox
-  controller (XInput). A controller the game reads through DirectInput gets nothing (it has no XInput motors).
-- **Where.** `PadRumble.Available` is true on a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37 or later)
-  with an XInput library loaded. Elsewhere (a dedicated server, an older Kiln) every call does nothing and `Play` returns the
-  default handle. Any thread.
+- **The player's setting.** Settings > Kiln has **Controller rumble** (kiln.json `ui.rumble`, off by default).
+  Turning it on shows **Rumble strength** (`ui.rumble_strength`, 25% to 200%) and **Rumble repeat delay**
+  (`ui.rumble_quiet_ms`, 300 ms by default). Each sound container must go quiet for that long before it can start
+  [another pulse](services/audio.md#the-players-controller-rumble-setting). `PadRumble.GameRumble` reads the switch.
+  Mods can still play their own effects independently.
+- **Which controllers rumble.** Kiln uses XInput for Xbox controllers and controllers Steam Input presents as Xbox.
+  Since 0.2.0-dev.33.3 it can also drive a DualSense or DualSense Edge over USB in a free controller slot.
+  For a Bluetooth DualSense, use Steam Input. `PadRumble.State(c).Backend` and `Reason` identify the path for each slot.
+- **Where.** `PadRumble.Available` requires a game client with kiln.ui.input's rumble and either XInput or an open
+  wired DualSense. Elsewhere `Play` returns the default handle. Any thread.
 
 ### Tool input sessions (`ToolInput`, since 0.2.0-dev.32.16)
 A tool that takes over input while it is in use (a building wand, a terrain brush, a measuring tape) opens a session.
@@ -2016,8 +2020,8 @@ itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 
 ## The Kiln menu (the mod manager)
 **Since 0.2.0-dev.32.2** the Kiln menu is one full-screen page in the game's look for every way in (Insert, the main and
-pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
-**Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
+pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **HUD** in a world,
+**Server**, **Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
 [the command browser](#commands-the-command-browser-since-020-dev324)), the section's page, and a hint bar for the device
 used last. Q / E or LB / RB switch sections, Esc or B closes one open thing per press (a question, a list, a sub-page)
 and with nothing open the menu itself, wherever the focus is (since 0.2.0-dev.32.14: the focus is never a step of its
@@ -2199,6 +2203,8 @@ The Kiln menu's **Commands** section lists the commands the server lets this pla
 [services/chat.md](services/chat.md#command-browser-kilncommands). `ShellSection.Commands` is Kiln's own section, after
 Server under the rail's Game caption, and is present only in a world. Leaving the world while it is open shows Mods.
 The page adds no public API or setting; commands registered through Kiln.Commands appear without extra registration.
+`ShellSection.Hud` (the HUD editor, [Mod HUD panels](#mod-hud-panels)) is Kiln's own section too, after Keys and also only in a
+world; Kiln's own sections are now eight, so the slots of mods' sections (`Ui.AddMenuSection`) start at 8.
 
 The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
 the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
@@ -3416,6 +3422,31 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 Since dev.32.38 (mod API 0.2.57), a client mod can register a rectangle for a HUD it draws itself. Kiln works
 out the pixels each frame and remembers the player's layout. Panels work without an editor installed. A separate
 editor mod can arrange panels from several mods together. It supplies its own screen, commands and controls.
+
+Kiln also has an editor of its own, no mod needed: the **HUD** page of [the Kiln menu](kiln-menu.md#hud-in-a-world)
+and its arrange mode (the key binding `kiln.hud`, "Arrange the HUD", unbound by default). It arranges the game's own parts, every
+mod's panels and the shared line boxes, and holds the same exclusive lease as `Hud.BeginArrangement`: while a mod's editor holds
+it, Kiln's page and arrange mode say "Another HUD editor is open" and change nothing, and while Kiln's arrange mode is open
+`Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own settings page (Settings, Kiln) ends with a
+**Arrange the HUD** button that switches the shell to the HUD section; it is disabled outside a world, where that section is not listed. Kiln's own lease is Kiln's, not a mod's: no mod
+unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API.
+
+Seen in a real game (client 27234833, a local world at 2560x1440, mouse and keyboard): Insert in play shows HUD after Keys with
+the game's 12 parts and their state; "Arrange on screen" closes the menu and opens the arrange mode over the live HUD with outlines
+and labels; dragging the hotbar and the buffs (an inner part, picked by click) moves them live; H marks the selection hidden (a
+dashed outline, a Hidden badge); the wheel scales (a three-notch event gives x1.15); `+` and Tab work; the Nudge hint shows arrow
+caps; Enter applies, closes the mode and writes `_hud-layout.json` with difference offsets, and the HUD shows the new layout; Esc
+with unsaved changes asks, Esc there returns to arranging, and Discard (clicked) restores every part; under the pause menu the page
+shows its note and has "Arrange on screen" off; "Arrange the HUD" is on the Keys page under Kiln, and bound to F8 it opens the mode
+in play; in the confirmation, Enter after a mouse drag takes the choice with the ring ("Keep arranging"), and the panel's own
+hints are not drawn under it; the "Arrange the HUD" button at the end of Settings, Kiln opens the HUD page. With the mode open,
+moving the pointer, dragging, the wheel and keys did not turn the camera (the game's picture was identical before and after).
+
+Not seen in a real game yet: Hotfix 9 client 27410447 (where `ui.game_hud_parts` and `ui.game_hud_scale` resolve offline and pass
+`ui_game_hud_parts_sigdb_test.py` with identical layout constants, not yet run in a live game), Alt (no snap), a controller (the
+sticks and triggers are read with `PadInput` and the arrange mode claims its gamepad keys; still unverified on hardware), the
+Settings button outside a world (off, with its reason), and a mod's editor holding the lease. The pause menu cannot be left by
+Kiln (no call closes it), so from there the page only says how to start from play.
 
 ### Draw a panel
 

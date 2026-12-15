@@ -95,16 +95,25 @@ public static unsafe partial class Items
 
     // The keeper retries if the registry or world is not ready yet. Reapplication never writes item data
     // recursively, and does not disturb active perks when the reattached copy is already current.
-    internal static bool ReapplyPerks(ItemInstanceRef item, string?[] overrides)
+    internal static bool ReapplyPerks(ItemInstanceRef item, string?[] overrides, Func<string?[], bool>? prepare = null)
     {
         var t = PerkTable(T);
         var stamp = EquipmentSetRules.StampOf(item);
         if (overrides.Length != MaxEnhancements || PerkCatalog is not { } catalog || !CanApplyPerks(t, catalog) ||
             !ReadPerks(t, item, stamp, out var current)) return false;
         var next = current;
-        if (!PlanPerks(catalog, (1u << MaxEnhancements) - 1, (string?[])overrides.Clone(), ref next, out _)) return false;
-        return SameOverrides(current, next) || (t->WritePerkSlots(0, &next) == ItemsNative.Ok &&
-            ReadPerks(t, item, stamp, out var actual) && SameOverrides(next, actual));
+        var planned = PlanPerks(catalog, (1u << MaxEnhancements) - 1, (string?[])overrides.Clone(), ref next, out _);
+        if (planned && SameOverrides(current, next)) return true;
+        // A new world can have no variant yet or only an inert placeholder with its ID.
+        // Avoid reading every perk's configs on every pass once the item is current.
+        if (prepare != null)
+        {
+            if (!prepare(overrides)) return false;
+            next = current;
+            planned = PlanPerks(catalog, (1u << MaxEnhancements) - 1, (string?[])overrides.Clone(), ref next, out _);
+        }
+        return planned && t->WritePerkSlots(0, &next) == ItemsNative.Ok &&
+            ReadPerks(t, item, stamp, out var actual) && SameOverrides(next, actual);
     }
 
     internal static GearState WithPerks(GearState gear, ItemsNative.PerkSlots slots, IPerkCatalog catalog)
@@ -138,7 +147,7 @@ public static unsafe partial class Items
         }
     }
 
-    internal static Task<GearResult> WritePerks(ItemInstanceRef item, uint changes, string?[] names)
+    internal static Task<GearResult> WritePerks(ItemInstanceRef item, uint changes, string?[] names, Func<string?>? prepare = null)
     {
         Services.RequireTickThread("Items.SetPerks");
         var stamp = StampOf(item, nameof(item));
@@ -154,7 +163,7 @@ public static unsafe partial class Items
         if (gear == null) return Task.FromResult(GearResult.Fail(GearStatus.Stale, item, "The gear item has gone or changed.", false));
         if (!gear.HasEnhancementSlots)
             return Task.FromResult(GearResult.Fail(GearStatus.NotGear, item, "This item has no enhancement slots.", false));
-        var result = ApplyPerks(t, gear, stamp, changes, names, catalog, keeper, Services.CallerOwner);
+        var result = ApplyPerks(t, gear, stamp, changes, names, catalog, keeper, Services.CallerOwner, prepare);
         if (result is { Ok: true, Changed: GearChanges.Perks, Before: { } before, After: { } after })
         {
             var origin = mod?.Info.Id ?? "kiln";
@@ -189,7 +198,7 @@ public static unsafe partial class Items
     // One read-modify-write on the server tick. Capture all names before the native write, then confirm
     // its live state. If persistence refuses, restore the previous override mask and ids immediately.
     internal static GearResult ApplyPerks(ItemsNative.TableWithPerkSlots* t, GearState gear, uint stamp,
-        uint changes, string?[] names, IPerkCatalog catalog, IPerkKeeper keeper, ulong owner)
+        uint changes, string?[] names, IPerkCatalog catalog, IPerkKeeper keeper, ulong owner, Func<string?>? prepare = null)
     {
         var item = gear.Item;
         if (names.Length != MaxEnhancements || changes >= (1u << MaxEnhancements))
@@ -211,6 +220,9 @@ public static unsafe partial class Items
         {
             var have = keeper.Of(item);
             if (have != null && have.Length != MaxEnhancements) return Failed("The saved perk choices cannot be read.");
+            // Register a numeric perk variant only for a live, stamped copy with usable storage.
+            // A deferred definition must leave both the native mask and the saved choices alone.
+            if (prepare?.Invoke() is { } error) return Failed(error);
             desired = have == null ? new string?[MaxEnhancements] : (string?[])have.Clone();
             for (int i = 0; changes != 0 && i < desired.Length; ++i)
             {

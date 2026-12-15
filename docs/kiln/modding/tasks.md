@@ -145,12 +145,14 @@ timer, a `Task.Run`, an `await ... ConfigureAwait(false)` continuation of yours)
 A worker started with `Context.Tasks.Run` needs none of this: its segments run as your mod.
 
 The third answer is what keeps a method that is nothing but the call (`MapCanvas Make() => Map.DrawCanvas(view)`) right in
-a Release build. The compiler's tail call removes that method's frame, so the first two cannot see your mod. Event and
-game-hook handlers are not entries of their own (their dispatch is Kiln's hottest path), so a worker you start in one has
-the first two only: start it from `OnLoad` or `Context.Tasks.Run`, or give it more to do around the call than the call
-itself. When the event or hook fires inside another mod's callback (its tick posted it or called the hooked game function),
-the third answer names your mod for that worker, never the other mod. Kiln's own calls into these APIs name no mod and are
-not logged. A call of yours that none of the three names is unattributed:
+a Release build. The compiler's tail call removes that method's frame, so the first two cannot see your mod.
+
+When another mod's tick triggers your event, game hook or service callback, the work you start there inherits your
+mod's identity. For example, a worker started in your UI callback can call `PadRumble.StopAll()` and stop only your
+mod's effects. Outside an active entry, these dispatchers leave the third answer empty. For reliable ownership even
+when the compiler drops your frame, use `Context.Tasks.Run` or start the worker from `OnLoad`.
+
+Kiln's own calls into these APIs name no mod and are not logged. A call of yours that none of the three names is unattributed:
 `kiln.log` says `<API>: Kiln could not tell which mod called it` once per API, and what it registered is not removed when
 the mod unloads.
 

@@ -949,29 +949,29 @@ internal static class QuestsInternals
 
     public static void RunAs(ModContext? mod, Action action)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             action();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
     public static T RunAs<T>(ModContext? mod, Func<T> f)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             return f();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -980,10 +980,10 @@ internal static class QuestsInternals
     /// <summary>Calls a mod's code as that mod: its log, and <c>await</c> in it comes back to the tick thread through its scheduler.</summary>
     public static Task CallAs(ModContext? mod, Func<Task> run)
     {
-        if (mod is null) return run();
-        var outerMod = ModContext.CurrentMod;
+        if (mod is null) return RunAs(null, run);
+        var outerMod = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
-        ModContext.CurrentMod = mod;
+        outerMod.SwitchTo(mod);
         SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
@@ -991,7 +991,7 @@ internal static class QuestsInternals
         }
         finally
         {
-            ModContext.CurrentMod = outerMod;
+            outerMod.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }

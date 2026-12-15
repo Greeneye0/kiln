@@ -9,7 +9,7 @@
 //! `ember/mods/`) and Kiln's own drop-in folders (`kiln/mods`, `kiln/native`, `kiln/plugins`, `emf/mods`). Skipped:
 //! copies Kiln placed (`.kiln-library.json`), synced (`.kiln-source.json`) or that kiln-enshwick manages
 //! (`.kiln-managed`), Kiln's own plugin DLLs (the install receipt, `kiln-*.dll`), Enshwick's loader folder
-//! `mods/enshwick/`, hidden entries.
+//! `mods/enshwick/`, hidden entries, and helper/documentation-only folders with no mod, manifest or DLL inside.
 //!
 //! The scan runs when a page opens, so it stays cheap: one listing per folder (at most [`MAX_ENTRIES`] entries), the
 //! Library's own detection per entry (`library::detect`: manifests, and the DLLs directly in a mod folder), no hashing,
@@ -391,7 +391,7 @@ fn found(name: String, path: String, state: FoundState, reason: String) -> Found
     FoundMod { kind: None, name, id: None, version: None, path, state, via: None, reason, fix: None, profile_mod: None, part_copy: None }
 }
 
-fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> FoundMod {
+fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zip: bool) -> Option<FoundMod> {
     let path = rel_of(cx.game, abs);
     let shown = file_name.to_string();
     let d: Detected = if is_zip {
@@ -400,11 +400,11 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
         Detected { kind: DetectKind::Eml, path: path.clone(), id: None, version: None, name: Some(stem),
             reason: "a .zip in EML's folder".into(), items: vec![], asi_omit: vec![], engine: Some(Engine::Eml) }
     } else if !crate::mod_package::is_package(abs) && too_large(abs) {
-        return found(shown, path, FoundState::CannotRun, format!("A DLL here is larger than {} MiB, too large to inspect.", MAX_DLL >> 20));
+        return Some(found(shown, path, FoundState::CannotRun, format!("A DLL here is larger than {} MiB, too large to inspect.", MAX_DLL >> 20)));
     } else {
         match crate::library::detect(abs) {
             Ok(d) => d,
-            Err(e) => return found(shown, path, FoundState::CannotRun, e.message),
+            Err(e) => return Some(found(shown, path, FoundState::CannotRun, e.message)),
         }
     };
     let kind = ModKind::of_detect(d.kind);
@@ -416,28 +416,34 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
         if d.kind == DetectKind::Unknown && importable > 0 {
             m.reason = format!("A folder holding {importable} mod{}. No loader looks inside it.", if importable == 1 { "" } else { "s" });
             m.fix = Some(FoundFix::Add);
-        } else {
-            m.state = FoundState::CannotRun;
-            m.reason = sentence(&d.reason);
+            return Some(m);
         }
-        return m;
+        // Documentation/example-only helper folders (e.g. `greeneye/linux/` with `LINUX.txt` and
+        // `dinput8-chain.ini.example`) stay on disk without posing as broken mods. Folders with broken manifests,
+        // DLLs, Lua, add-on data, symlinks, unreadable entries or nested mods still appear.
+        if is_dir && d.kind == DetectKind::Unknown && d.items.is_empty() && crate::library::is_helper_only_dir(abs) {
+            return None;
+        }
+        m.state = FoundState::CannotRun;
+        m.reason = sentence(&d.reason);
+        return Some(m);
     };
     if !crate::engine_mods::runs_yet(kind) {
         m.state = FoundState::CannotRun;
         m.reason = "Kiln finds Ember mods but cannot run them yet: Ember has not published its mod ABI.".into();
-        return m;
+        return Some(m);
     }
     // ShroudForge runs the EML mods of its own folder this start (its own loader, or Kiln hosting it for the profile's
     // ShroudForge mods), each only while its switch is on: neither EML's drop-ins nor kiln-eml decide it
     if kind == ModKind::Eml && cx.kiln && cx.sf_eml.is_some() && root.kinds.contains(&ModKind::ShroudForge) && abs.is_dir()
         && profile_entry(cx.dirs, cx.profile, kind, d.id.as_deref(), abs).is_none()
     {
-        return sf_eml_entry(cx, m, abs);
+        return Some(sf_eml_entry(cx, m, abs));
     }
     if !root.kinds.contains(&kind) {
         m.reason = format!("Nothing loads {} mods from {}: Kiln looks for them in {}.", short(kind), root.rel, folders_of(kind));
         m.fix = Some(FoundFix::Add);
-        return m;
+        return Some(m);
     }
     if kind == ModKind::Xhl {
         let host = crate::engine_mods::xhl_host(cx.game);
@@ -446,7 +452,7 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
             m.state = FoundState::Loads;
             m.via = Some(FoundVia::OwnLoader);
         }
-        return m;
+        return Some(m);
     }
     if let Some(pm) = profile_entry(cx.dirs, cx.profile, kind, d.id.as_deref(), abs) {
         if kind == ModKind::Kiln && root.kinds.contains(&kind) && cx.profile.dropins_file().names(kind) {
@@ -457,10 +463,10 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
                     let mut m = found_loads(cx, kind, m);
                     m.reason = "package-folder-conflict".into();
                     m.profile_mod = Some(pm.id.clone());
-                    return m;
+                    return Some(m);
                 } else if !package && abs.is_file() && crate::mod_package::is_package(abs) {
                     m.reason = "package-folder-conflict".into();
-                    return m;
+                    return Some(m);
                 }
             }
         }
@@ -471,7 +477,7 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
             "This profile has this mod too, switched off. The profile's copy wins.".into()
         };
         m.profile_mod = Some(pm.id.clone());
-        return m;
+        return Some(m);
     }
     // An EMF Lua mod needs both a reader for its folder and a Lua host. Only kiln-emf can use the private bundle;
     // the real EMF still reads its own folder and switches, as before.
@@ -496,11 +502,11 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_zip: bool) -> Fo
                     (game/emf/mods/lua in EMF's download) to run it.", folders_of(kind)),
                 _ => format!("An EMF Lua mod. {}", sentence(&reason)),
             };
-            return m;
+            return Some(m);
         }
         m.reason.push_str(" EMF's lua mod runs its Lua.");
     }
-    m
+    Some(m)
 }
 
 /// A loose Lua script's host dependency, using the same candidates, first-ID and version rules as the profile preview.
@@ -732,7 +738,9 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
                 continue;
             }
             seen.push(abs.clone());
-            let mut m = entry(&cx, &root, &abs, &name, is_zip);
+            let Some(mut m) = entry(&cx, &root, &abs, &name, t.is_dir(), is_zip) else {
+                continue;
+            };
             if t.is_dir() && m.kind == Some(ModKind::Kiln) {
                 // a copy of the part's own mod: the folder and the id both match (another mod in that folder is not one)
                 let parts = part_folders.get_or_init(|| crate::runtime_parts::of_game(dirs, game));

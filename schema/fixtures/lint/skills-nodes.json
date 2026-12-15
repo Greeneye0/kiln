@@ -1,5 +1,45 @@
 [
  {
+  "case": "mixed ordered tooltips",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","texts":{"en":{"description":"Gain %k and %k.","perLevel":"%k and %k per level"},"de":{"description":"%k und %k."}},"tooltipValues":[{"format":"percent","perLevel":0.04},{"format":"integer","perLevel":1}]}
+ },
+ {
+  "case": "tooltip with static per-level line",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","perLevel":"per level","tooltipValues":[{"format":"percent","perLevel":0.04}]}
+ },
+ {
+  "case": "tooltip without placeholders",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain mana.","tooltipValues":[{"format":"integer","perLevel":1}]}
+ },
+ {
+  "case": "tooltip translated placeholder count",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","texts":{"en":{"description":"%k"},"fr":{"description":"%k %k"}},"tooltipValues":[{"format":"integer","perLevel":1}]}
+ },
+ {
+  "case": "missing tooltip format",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"perLevel":2}]}
+ },
+ {
+  "case": "empty tooltip list",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[]}
+ },
+ {
+  "case": "bad tooltip format",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"float","perLevel":1}]}
+ },
+ {
+  "case": "fractional tooltip integer",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"integer","perLevel":0.5}]}
+ },
+ {
+  "case": "unknown tooltip key",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"integer","perLevel":1,"id":1}]}
+ },
+ {
+  "case": "non-numeric percent",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"percent","perLevel":"0.04"}]}
+ },
+ {
   "case": "minimal",
   "node": {
    "guid": "3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21",

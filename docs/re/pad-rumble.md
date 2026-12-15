@@ -68,7 +68,9 @@ What Kiln captures per build (sigdb `client.d/audio.json`, feature `audio.vibrat
 `vib.entry_sound` (4), `vib.extra` (0x68), `vib.intensity` (0x4C) from the site's pattern, and `vib.position` (0x60),
 `vib.position_z` (0x70) from the main output's parameter copy. The container's `hasPosition`, `minDistance`,
 `maxDistance` and the clip's `duration` and `debugName` come from kiln.types by name. The tap is the gameFunctions
-entry `audio.soundPlay`, tap `vibration` (observe).
+entry `audio.soundPlay`, tap `vibration` (observe). On Hotfix 9 client 27410447, `SoundPlay` (`0x109BF30`) and
+`SoundPlayVibration` (`0x109C5D7`) keep the same instructions, register contract (`rsi`, `r13`, `rdi`, `al`), and
+constants (`audio.vibration` on). **[dis]**
 
 ## The containers (client 27234833) **[data]**
 | | Count |
@@ -79,9 +81,14 @@ entry `audio.soundPlay`, tap `vibration` (observe).
 | with an `extraRumble` clip | 3 (2 distinct clips: 1.8 s and 6.5 s, both streamed) |
 | `gamepadVibrationIntensity` of the 412 | 1.0 in 248; 2.04 in 31; 1.8 in 11; up to 10 (4) |
 
-So the vibration of almost every container is its own sound effect played into the pad's haptics (the DualSense way);
-XInput has two motors, not a speaker, so Kiln's setting turns each such sound into a short fading pulse (Kiln.Audio's
-mapping, [services/audio.md](../kiln/services/audio.md)).
+Most containers use their own clip for haptics. The three extra-rumble entries share two clips, so a clip GUID
+cannot identify which container asked. Kiln assigns a nonzero token to each resident container while the hook
+is active. It sends the token through the existing reserved word in the native event.
+
+In #271 two containers repeated at roughly 800 and 160 requests per second, with intensities 4.503 and 0.92
+**[report]**. Refreshing the motor effect at those rates prevents the fade from finishing. Kiln now plays one
+pulse per burst and requires 300 ms of quiet by default before that container can start another. See the
+[player settings and mapping](../kiln/services/audio.md#the-players-controller-rumble-setting).
 
 ## XInput and Steam Input **[dis] [hyp]**
 - The game loads XInput at run time (`xinput1_4`, else `1_3`, else `9_1_0`) and polls `XInputGetStateEx` (ordinal 100)
@@ -89,7 +96,8 @@ mapping, [services/audio.md](../kiln/services/audio.md)).
   (input.cpp records it), at its export's entry: a hook there (Steam Input's overlay, which maps its virtual pads, or
   another loader's) gets Kiln's call as it gets the game's polls. Kiln never hooks `XInputSetState`.
 - PlayStation pads without Steam Input are read through DirectInput (`0xFDF690`, product GUIDs `05c4054c-…`,
-  `0ce6054c-…`), with no force feedback: no rumble reaches them.
+  `0ce6054c-…`). The game sends no DirectInput force feedback. Kiln's separate USB backend can drive a wired
+  DualSense or DualSense Edge directly since 0.2.0-dev.33.3.
 - A pad through Steam Input rumbles only when Steam presents it to the game as an Xbox (XInput) controller; zetsubou-io's
   Steam log showed `mapping uses xinput : false` for the game's layout. **[hyp]** not checked on a DualSense here.
 - **Steam Input virtual pads and a DualSense through Steam [hyp].** With Steam Input on for the game, Steam's overlay

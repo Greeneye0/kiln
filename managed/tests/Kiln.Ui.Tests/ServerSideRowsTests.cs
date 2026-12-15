@@ -26,7 +26,7 @@ public sealed class ServerSideRowsTests : IDisposable
     private static readonly string[] Composed =
     [
         "ui.text_styles", Ui.World.ThroughWallsCapability, Render.TextureCapability, Render.WorldImageCapability,
-        Render.FacesCapability, Ui.CharacterPreviewCapability,
+        Render.FacesCapability, Ui.CharacterPreviewCapability, Ui.CharacterPreviewEntityCapability,
     ];
 
     public ServerSideRowsTests()
@@ -70,6 +70,7 @@ public sealed class ServerSideRowsTests : IDisposable
         Assert.StartsWith("needs kiln.ui: kiln-ui.dll serves the game client only", Text(Ui.World.ThroughWallsCapability));
         Assert.StartsWith("needs kiln.ui: ", Text(Render.FacesCapability));
         Assert.Equal("needs kiln.preview: kiln.preview comes from kiln-ui.dll, " + Dll, Text(Ui.CharacterPreviewCapability));
+        Assert.Equal(Text(Ui.CharacterPreviewCapability), Text(Ui.CharacterPreviewEntityCapability));
     }
 
     [Fact]
@@ -86,5 +87,6 @@ public sealed class ServerSideRowsTests : IDisposable
         Assert.Equal("kiln.ui (Kiln's overlay) is not here", Text(Ui.World.ThroughWallsCapability));
         Assert.Equal("kiln.ui (Kiln's overlay) is not here", Text(Render.TextureCapability));
         Assert.Equal("kiln.preview is missing or incomplete", Text(Ui.CharacterPreviewCapability));
+        Assert.Equal(Text(Ui.CharacterPreviewCapability), Text(Ui.CharacterPreviewEntityCapability));
     }
 }

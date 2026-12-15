@@ -1211,6 +1211,7 @@ A friendly NPC on a game NPC's body: talk, wares, a place in the roster.
 | `animation` | [ref](#ref) or [animation](#animation) |  | Only with an authored roster body (body.model of this mod): its cooked clips and graph. A game NPC body refuses it. |
 | `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  |  |
 | `body` | [ref](#ref) or [body](#body) | yes |  |
+| `combat` | object |  | Give only this villager clone a combat body at startup. Use a game villager on the player's skeleton and enable boot for both sides. The villager waits for an order. |
 | `motions` | [ref](#ref) or [npcMotions](#npcmotions) |  | Motion-role bindings for an authored Fisher/Villager body: this mod's npcMotions block by name, or inline bindings. |
 | `name` | string | yes | min length 1 |
 | `names` | object |  |  |
@@ -2527,7 +2528,7 @@ One villager combat block: the villagers, the move sets their graph gets, the br
 | `brain` | `"companion"` \| `"vukah"` \| `"scavenger"` \| `"heavy"` |  | The tuning premade (AIs.*) of his enemy brain. Default "companion". |
 | `format` | `1` |  |  |
 | `styles` | array of `"unarmed"` \| `"swordAndShield"` \| `"greatsword"` \| `"hammer"` \| `"dualDaggers"` |  | The player's melee move sets his graph gets. Default ["swordAndShield"]. min items 1 |
-| `villagers` | array of string | yes | Creatures registry ids: "game:" and the template's name in lower case (game:townsfolk_male_villager_01_gunthergaleforth). This build takes the 39 villagers on the player's skeleton. min items 1 |
+| `villagers` | array of string | yes | A game villager on the player's skeleton (game:townsfolk_male_villager_01_gunthergaleforth) or an NPC block cloned from one (mod:originalBlockName, using was after a rename). min items 1 |
 
 ## visual
 

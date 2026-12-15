@@ -20,6 +20,8 @@ public static unsafe class Survivors
     public const string RecruitCapability = "survivors.recruit";
     /// <summary>The capability of <see cref="Summon"/>.</summary>
     public const string SummonCapability = "survivors.summon";
+    /// <summary>The game's server-side Summoning Staff decisions.</summary>
+    public const string SummoningCapability = "survivors.summoning";
     /// <summary>The capability of <see cref="AssignBed"/> and <see cref="UnassignBed"/>.</summary>
     public const string AssignCapability = "survivors.assign";
 
@@ -326,6 +328,7 @@ internal static unsafe class SurvivorsPump
             SurvivorsNative.Status s = default;
             s.Size = (uint)sizeof(SurvivorsNative.Status);
             _cursor = t->GetStatus(&s) == SurvivorsNative.Ok ? s.Events : 0;
+            SurvivorStaffDispatch.Refresh(t);
             _tick = ServiceTick.Add("kiln.survivors", Pump);
         }
     }
@@ -341,6 +344,7 @@ internal static unsafe class SurvivorsPump
     {
         var t = SurvivorsNative.T;
         if (t == null) return;
+        SurvivorStaffDispatch.Refresh(t);
         List<(ulong Id, TaskCompletionSource<SurvivorResult> Tcs, long SinceMs)> due;
         lock (Lock) due = [.. Waiting.Select(kv => (kv.Key, kv.Value.Tcs, kv.Value.SinceMs))];
         foreach (var (id, tcs, since) in due)

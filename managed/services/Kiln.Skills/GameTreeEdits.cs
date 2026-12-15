@@ -109,6 +109,9 @@ public sealed class GameNodeEdit
     /// idle and lit, and its hover card, where the game uses its class's. Alpha 255 keeps the game's own alpha; another alpha
     /// replaces it. Look only: an edit that only colours a node leaves the game's tree as it is. Since 0.2.0-dev.33.4.</summary>
     public Color? Color { get; set; }
+    /// <summary>Tint the links leading to this node on the SKILLS page. Alpha 255 keeps each link's own alpha.
+    /// Leave null for no override in this edit. See <see cref="SkillTreeCanvas.LinkColorsCapability"/>.</summary>
+    public Color? LinkColor { get; set; }
 
     /// <summary>The node raises <paramref name="attribute"/> (its GUID, the attribute's AttributeReference) by
     /// <paramref name="amount"/>. One place for the attribute's identity, so a Kiln with typed attribute ids takes those here as
@@ -154,6 +157,7 @@ public sealed class GameNodeEdit
         if (RemoveLinks is { Count: > 0 }) j["removeLinks"] = Refs(RemoveLinks);
         if (Hidden is { } h) j["hidden"] = h;
         if (Color is { } col) j["color"] = GameNodeDefinition.ColorJson(col);
+        if (LinkColor is { } link) j["linkColor"] = GameNodeDefinition.ColorJson(link);
         return j;
     }
 

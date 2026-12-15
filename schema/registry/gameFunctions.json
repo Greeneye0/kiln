@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.26",
+  "version": "0.1.31",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -9095,10 +9095,11 @@
       "modes": [
         "observe",
         "before",
-        "after"
+        "after",
+        "cancel"
       ],
       "capability": "spawn.owner",
-      "doc": "Builds and dispatches an entity spawn from an actor action sequence (native/services/spawn/game.cpp). Hooked to push a thread-local ownership hint before CommandCreateEntity runs.",
+      "doc": "Builds an actor sequence spawn. Spawn tracks ownership and Quests can refuse a Summoning Staff placement before the game queues a create or a move.",
       "params": [
         {
           "name": "actorIter",
@@ -15502,6 +15503,74 @@
       "returns": "u64",
       "capability": "skills.canvas",
       "doc": "Client-only UI page function; hooked to snapshot skill-tree canvas widget layout and execute glide pan."
+    },
+    {
+      "id": "skills.treePageDescription",
+      "displayName": "Skill Tree Description",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "skills/TreePageDescription",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "skills.tooltip_values",
+      "doc": "Looks up the description used for both measuring and drawing a node's SKILLS hover card.",
+      "params": [
+        { "name": "entry", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "textOut", "type": "opaquePtr", "reg": "rdx" }
+      ],
+      "returns": "opaquePtr",
+      "taps": [
+        {
+          "name": "descriptionTag",
+          "symbol": "skills/TreePageDescriptionTag",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "entry", "reg": "r14", "type": "opaquePtr" },
+            { "name": "tag", "reg": "rdx", "type": "u32" }
+          ],
+          "writes": [
+            { "name": "tag", "reg": "rdx", "type": "u32" }
+          ],
+          "notes": "Pass the prepared description tag for the current level to the game's text lookup. The per-level line keeps its own tag."
+        }
+      ]
+    },
+    {
+      "id": "skills.treePageDrawLink",
+      "displayName": "Skill Tree Link Style",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "skills/TreePageDrawLink",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "skills.link_colors",
+      "doc": "Draws one link on the SKILLS page after both endpoints have been placed in the inline entries.",
+      "params": [
+        { "name": "frame", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "page", "type": "opaquePtr", "reg": "rdx" },
+        { "name": "pair", "type": "opaquePtr", "reg": "r8" }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "linkStyle",
+          "symbol": "skills/TreePageLinkStyle",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "page", "reg": "rdi", "type": "opaquePtr" },
+            { "name": "destination", "reg": "rsi", "type": "opaquePtr" },
+            { "name": "style", "reg": "rdx", "type": "opaquePtr" }
+          ],
+          "writes": [
+            { "name": "style", "reg": "rdx", "type": "opaquePtr" }
+          ],
+          "notes": "After the game selects its link state, pass a tinted copy of that style to the synchronous draw. The SKILLS page and UI bundle remain unchanged."
+        }
+      ]
     },
     {
       "id": "skills.uiLayerBegin",
@@ -22426,6 +22495,39 @@
       ]
     },
     {
+      "id": "quests.assignNpc",
+      "displayName": "Assign Survivor to Bed",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "survivors/AssignNpcProgram",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "survivors.staff",
+      "doc": "Server assignment program for the Summoning Staff. Each AssignNpc event has its own decision before either bed endpoint changes.",
+      "params": [
+        { "name": "programCtx", "type": "opaquePtr", "reg": "rcx" }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "staffBed",
+          "symbol": "survivors/StaffBed",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "programCtx", "reg": "r13", "type": "opaquePtr" },
+            { "name": "bed", "reg": "rdi", "type": "entityId" },
+            { "name": "npcId", "reg": "rax", "type": "u32" }
+          ],
+          "writes": [
+            { "name": "npcId", "reg": "rax", "type": "u32" }
+          ],
+          "notes": "Immediately after the tool lookup. A refusal returns its usual no-match id of zero."
+        }
+      ]
+    },
+    {
       "id": "quests.npcSummonListGrow",
       "displayName": "Quests: Npc Summon List Grow",
       "side": "client",
@@ -22517,6 +22619,40 @@
             }
           ],
           "notes": "Installed via MidHook2::install_checked right on the 5-byte E8 call to tools/BrushQuery (verified via read_original). Mutates frame memory to inject custom brush family items; on WriteFault skips the call by setting rip = site + 5 and disables itself."
+        }
+      ]
+    },
+    {
+      "id": "visuals.dynamicRenderModel",
+      "displayName": "Draw Dynamic Model",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/DynamicRenderModel",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "visuals.attachment_draw",
+      "doc": "Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.",
+      "params": [
+        { "name": "context", "type": "opaquePtr", "reg": "rcx" }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "attachmentHide",
+          "symbol": "visuals/AttachmentHideCall",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "context", "reg": "r14", "type": "opaquePtr" },
+            { "name": "modelLo", "reg": "rbx", "type": "u64" },
+            { "name": "modelHi", "reg": "rdi", "type": "u64" },
+            { "name": "hide", "reg": "rcx", "type": "opaquePtr" }
+          ],
+          "writes": [
+            { "name": "hide", "reg": "rcx", "type": "opaquePtr" }
+          ],
+          "notes": "The five-byte call reads only two bytes of Hide. For a matching attachment, pass an immutable hidden value to that single call. Preserve every other input."
         }
       ]
     },
@@ -23092,12 +23228,13 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
+        "call",
         "observe",
         "before",
         "after"
       ],
       "capability": "visuals.colors_preview",
-      "doc": "Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours (native/services/visuals/visuals.cpp). The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.",
+      "doc": "Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours and kiln.preview's owned subject copy. The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.",
       "stackArgs": 2,
       "params": [
         {
@@ -23166,6 +23303,54 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.hudStatus",
+      "displayName": "HUD Status Pass",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HudStatus",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.player_bar_panel",
+      "doc": "Scope anchor for the HUD status pass (the player's health, mana and stamina bars and the dark panel behind them) mid-function tap(s). kiln.ui.playerbars tints the panel (native/core/src/services/ui_native_playerbars.cpp).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "panelTint",
+          "symbol": "ui/VitalPanelCall",
+          "mode": "modify",
+          "checked": false,
+          "reads": [
+            {
+              "name": "stackPtr",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "unused",
+              "reg": "r8",
+              "type": "u64"
+            },
+            {
+              "name": "tint",
+              "reg": "r9",
+              "type": "u64"
+            }
+          ],
+          "writes": [
+            {
+              "name": "tint",
+              "reg": "r9",
+              "type": "u64"
+            }
+          ],
+          "notes": "At HudStatus+0xbd4 (5-byte E8 call UiLayerOpen that opens the dark panel behind the bars, right after the vitalBars scope closes): r9 is the 8-byte UiColor tint passed by value (health's frame colour), [rsp+0x20] the enable byte and [rsp+0x30] the rectangle pointer. Replaces r9 with the player's panel colour only when the call is the panel's; the game's style block in the UI bundle is never written.",
+          "capability": "ui.player_bar_panel"
+        }
+      ]
     },
     {
       "id": "ui.hudEventPost",

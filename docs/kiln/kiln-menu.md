@@ -117,6 +117,10 @@ Open one to change its settings:
   is typed as a key name (for example `F3`), not pressed. A value EMF would refuse is refused here first, with the reason. A setting that EMF says applies at the next start says so
   under its name.
 
+**Settings > Kiln** also ends with a **HUD** row: its **Arrange the HUD** button opens the
+[HUD page](#hud-in-a-world). The page is only there in a world, so outside one the button is greyed and says "Start or join a world
+to arrange the HUD."
+
 **Settings > Kiln**:
 
 | Setting | What it does |
@@ -174,6 +178,51 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   editable. For punctuation, EMF follows the virtual key on the current keyboard layout. Kiln bindings keep their
   physical positions. The labels and clash warnings update when you switch layouts.
 
+### HUD (in a world)
+
+While you are in a world, **HUD** follows Keys: one list of everything Kiln can arrange on your
+screen. **The game's HUD** (Vitals, Buffs, Hotbar, Compass, Shroud timer, Quest tracker, Oxygen,
+Chat, Notifications, and the Boss bar, Loot log and Multitool when the game shows them), then **each mod's own panels** under the
+mod's name, then **Line boxes**, the boxes Kiln keeps for the lines mods show at one place of the screen. Changed rows show
+their state (*Moved*, *Scaled x1.25*, and a **Hidden** badge); untouched ones show *As it belongs* in the side panel. A part the
+game has not shown yet (such as the boss bar) is greyed with the reason.
+
+- **Hide** / **Show** (**H**, or **X** / Square on a controller) and **Reset** work on the chosen row and apply at once. **Reset
+  all** puts every entry back where it belongs. They need no screen of their own, so they work in the pause menu too.
+- **Arrange on screen** (**A**, or **Y** / Triangle) closes the menu and opens the arrange mode over your game (below). It
+  works from the play view: when you opened Kiln's menu with **Insert** in play, it takes you straight there. In the pause
+  menu Kiln cannot close the pause menu for you, so the button is off and the page says how to start from play instead:
+  close the pause menu and press the key you gave **Arrange the HUD** on the **Keys** page.
+- The page says in plain words what is not available: Kiln's overlay does not draw (and why), a dedicated server, **Another
+  HUD editor is open** (a mod's own editor holds the arrangement: close it first), the game's own parts on a game build Kiln
+  has not read, or no resizing of the game's parts.
+
+**Arrange the HUD** is a Kiln key on the **Keys** page (id `kiln.hud`). It has no key until you set one. Pressed in play it
+opens the arrange mode; pressed again it leaves it.
+
+**The arrange mode** shows an outline and a name over every part, panel and line box, the chosen one in gold, hidden ones
+dashed, and a panel at the side that never covers the chosen one (it steps to the other side when it would; drag its title bar
+to put it elsewhere). Nothing is saved until you apply: **Cancel**, **Esc**, closing, or the game stopping puts everything back
+as it was saved. With unsaved changes **Esc** asks first (**Keep arranging** or **Discard**). While it is open Kiln has your
+mouse and keyboard, so nothing you press acts in the world; the game keeps running.
+
+| Do | Mouse and keyboard | Controller |
+|---|---|---|
+| Pick | click (the smallest outline under the pointer, so the buffs inside the vitals can be picked); **Tab** / **Shift+Tab**; a row in the list | D-pad or **LB** / **RB** |
+| Move | drag (it keeps where you took hold); arrow keys 1 pixel, **Shift** + arrows 10; or the **Left** and **Top** steppers | left stick (faster the further you push) |
+| Resize | mouse wheel over the chosen outline, **+** / **-** (steps of 0.05 within the part's limits), or the **Size** stepper | **LT** (smaller), **RT** (larger) |
+| Hide / show | **H**, or the **Hidden in play** switch | **X** |
+| Reset the chosen one | **R**, or **Reset selected** | **Y** |
+| Reset all | **Reset all** | **View** (Back) |
+| Snap | on by default (the display's edges and middle lines, other outlines' edges, within a few pixels); hold **Alt** to skip it while dragging, or use the **Snap** switch | **Menu** (Start) switches it |
+| Apply | **Enter** or **Apply** | **A** |
+| Cancel | **Esc** or **Cancel** (asks first with unsaved changes) | **B** |
+
+A part inside another (the buffs inside the vitals, the shroud timer inside the compass) moves and resizes with the outer part;
+the panel says so when you choose one. A rectangle never leaves the screen. A hidden part is shown while you arrange so you can
+choose it, and hides again when you are done. Where your game build cannot resize the game's own parts, only moving and hiding
+work for them.
+
 ### Server
 
 The world you are in: who hosts it and its name, Kiln's connection with it, the players (when you host), the round trip,
@@ -222,7 +271,8 @@ For troubleshooting: **Log** (kiln.log's last lines, following new ones), **Hook
 - **D-pad** or **left stick**: move between controls. **A**: choose. **B**: back.
 - **Right stick**: scroll the list or page.
 - **LB** / **RB**: previous and next section. **Y** (Triangle): search. **X** (Square): a mod's settings, or clear a
-  search.
+  search. On the **HUD** page **X** hides or shows the chosen part and **Y** starts arranging on screen; the arrange mode's own
+  buttons are in [its table](#hud-in-a-world).
 - **Typing**: a letter board opens for searches and short texts. **X** deletes, **Y** types a space, **LT** switches
   capitals, **Start** (Options) confirms, **B** cancels.
 - The hints show Xbox buttons until you pick your controller in **Settings > Kiln > Controller glyphs** (PlayStation,
@@ -233,7 +283,8 @@ For troubleshooting: **Log** (kiln.log's last lines, following new ones), **Hook
 In the game's look, the notices mods and Kiln show (toasts) stack at the left of the screen, clear of the quest list,
 the minimap and the hotbar, each with an icon, its kind ("Information", "Warning", ...) and its message. A server's
 notice shows at the top centre, under the compass. Mods' HUD lines sit in small boxes placed clear of the game's own HUD.
-With **Reduced motion** they appear at once.
+With **Reduced motion** they appear at once. Move, resize or hide any of them, and the game's own HUD, on the
+[HUD page](#hud-in-a-world).
 
 ## Older pieces
 

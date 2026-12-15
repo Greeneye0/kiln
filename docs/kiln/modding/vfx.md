@@ -81,6 +81,13 @@ Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a del
 component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the five is an error that names
 the field. The game's own VFX take their own parameters the same way ([blocks.md](blocks.md#vfx)).
 
+### Model particles
+
+Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. On the first start
+and after a game update it shows a soft round glow. Set `"fallbackTexture": "vfx/lantern.png"` on the particle
+to show your own sprite instead. Once the client has learned the model in a world, it draws the model from the
+next game start. Use `FallbackTexture` in C#.
+
 ### Your own particle code
 Advanced: `"shader": {"file": "shaders/build/swirl.spv", "constants": [...]}` runs your own HLSL hooks on spawn, every tick and before drawing,
 linked into Kiln's sprite at start with loop counters and restricted memory access; these checks do not replace full SPIR-V validation ([shaders.md](shaders.md)). If the
@@ -166,5 +173,5 @@ A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.partic
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 
 ## Not yet
-A VFX block's own sound, decals, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's), a particle that draws a
-model, and surface shaders for models (`docs/re/shaders.md` has the plan).
+A VFX block's own sound, decals, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's)
+and surface shaders for models (`docs/re/shaders.md` has the plan).

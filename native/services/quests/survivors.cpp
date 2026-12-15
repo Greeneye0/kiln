@@ -38,6 +38,7 @@
 #include "services/kiln_world.h"
 #include "../combat/gate_note.h"
 #include "survivors_core.h"
+#include "summon_staff.h"
 
 namespace kiln::survivors {
 namespace {
@@ -1304,6 +1305,7 @@ KilnResult KILN_CALL t_events(uint64_t after, KilnSurvivorEvent* out, uint32_t c
 const KilnSurvivorsApi kTable = {
     {sizeof(KilnSurvivorsApi), KILN_SURVIVORS_VERSION},
     &t_status, &t_count, &t_at, &t_get, &t_of_entity, &t_bed_occupant, &t_base_at, &t_submit, &t_result, &t_progress, &t_events,
+    &staff::set_dispatcher,
 };
 
 template <class T>
@@ -1340,6 +1342,10 @@ void survivors_ready() {
     P = svc<KilnPlayersApi>(KILN_PLAYERS_SERVICE, 1);
     G = svc<KilnGameplayApi>(KILN_GAMEPLAY_SERVICE, 1);
     B = svc<KilnBuildApi>(KILN_BUILD_SERVICE, 1);
+    const bool staff_ok = staff::ready(A, O, P, K);
+    row("survivors.summoning", staff_ok, staff::reason(),
+        staff_ok ? "Summoning Staff placement and bed decisions" :
+                   "the Summoning Staff needs kiln.players, kiln.knowledge's NPC roster, survivors.staff and both checked server hooks");
     if (W) {
         h_common = W->component_hash(ks("NpcCommon"));
         h_bed = W->component_hash(ks("NpcBed"));

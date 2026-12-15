@@ -445,6 +445,7 @@ void push_labels_locked() {
 // section entry's for its section. From the tree just built (`b`; caller holds g_mu).
 void push_colors_locked(const Built& b) {
     std::vector<std::pair<uint32_t, look::NodeColor>> own;
+    std::vector<std::pair<uint32_t, look::Paint>> incoming;
     std::vector<uint32_t> entries;
     std::set<uint32_t> kiln_ids;
     std::string why;
@@ -454,17 +455,21 @@ void push_colors_locked(const Built& b) {
         look::NodeColor c;
         const bool has = !d->node.color.is_null() && look::parse_node_color(d->node.color, &c, &why);
         if (has) own.emplace_back(d->node.id, c);
-        if (has && d->node.entry) entries.push_back(d->node.id);
+        look::Paint link;
+        if (look::parse_paint(d->node.link_color, &link)) incoming.emplace_back(d->node.id, link);
+        if (d->node.entry && (has || link.set)) entries.push_back(d->node.id);
     }
     std::vector<const EditDef*> es;
     for (auto& e : g_edits)
-        if (e->state == kInTree && !e->color.is_null()) es.push_back(e.get());
+        if (e->state == kInTree && (!e->color.is_null() || !e->link_color.is_null())) es.push_back(e.get());
     std::stable_sort(es.begin(), es.end(), [](const EditDef* a, const EditDef* b) {
         return a->owner_id != b->owner_id ? a->owner_id < b->owner_id : a->seq < b->seq;
     });
     for (const EditDef* e : es) {
         look::NodeColor c;
-        if (look::parse_node_color(e->color, &c, &why)) own.emplace_back(e->node, c);
+        if (!e->color.is_null() && look::parse_node_color(e->color, &c, &why)) own.emplace_back(e->node, c);
+        look::Paint link;
+        if (look::parse_paint(e->link_color, &link)) incoming.emplace_back(e->node, link);
     }
     std::unordered_map<uint32_t, std::vector<uint32_t>> links;
     if (!entries.empty()) {
@@ -472,8 +477,10 @@ void push_colors_locked(const Built& b) {
         for (RepairNode& n : native_graph(t.data(), t.size())) links[n.id] = std::move(n.links);
     }
     auto colors = look::node_colors(own, entries, kiln_ids, links);
+    auto link_colors = look::node_colors(incoming, entries, kiln_ids, links);
     if (!colors.empty()) SI("%zu node(s) of the SKILLS page have a colour of their own or their section's", colors.size());
-    look::set_colors(std::move(colors));
+    if (!link_colors.empty()) SI("%zu node(s) of the SKILLS page have an incoming link colour of their own or their section's", link_colors.size());
+    look::set_colors(std::move(colors), std::move(link_colors));
 }
 
 // `boot`: a boot generation's prepare. A required participant (kiln_boot_collector.hpp, entry_error) is refused for a file that
@@ -694,19 +701,15 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
 // ------------------------------------------------------------------------------------------------ building ------
 std::vector<std::pair<uint32_t, json>> g_last_edit_texts;  // kiln#236: Built::edit_texts of the tree served (g_mu)
 
-void register_texts() {
+void register_texts(tooltip::Descriptions& descriptions) {
     if (!g_set_texts) return;
     for (auto& d : g_defs) {
         if (d->state != kInTree || !d->node.texts.is_object()) continue;
-        static const char* const kSlots[3] = {"name", "description", "perLevel"};
-        for (int s = 0; s < 3; ++s) {
-            json per = json::object();
-            for (auto& [lang, t] : d->node.texts.items())
-                if (t.is_object() && t.contains(kSlots[s]) && t[kSlots[s]].is_string()) per[lang] = t[kSlots[s]];
-            if (per.empty()) continue;
+        const auto tags = tooltip::publish(*d, [](uint32_t tag, const json& per) {
             const std::string js = per.dump();
-            g_set_texts(text_tag(d->node.guid, s), js.data(), js.size());
-        }
+            g_set_texts(tag, js.data(), js.size());
+        });
+        if (tags[1]) descriptions.emplace(d->node.id, tags);
     }
     // kiln#236: the texts edits give game nodes (the last mod's, by id), under the node's edit tags
     for (const auto& [node, texts] : g_last_edit_texts) {
@@ -760,7 +763,6 @@ void rebuild_locked(const char* why) {
     Built b = build(g_vanilla.data(), g_vanilla.size(), ds, false, g_set_texts != nullptr, shadow_on, &ls, &es);
     ++g_builds;
     g_dirty = false;
-    if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node colours (look only)
     for (const auto& p : b.problems) SW("%s", p.c_str());
     for (auto& l : g_links)
         if (l->state == kError) SW("the link %s -> %s of %s is not in the tree: %s", l->from.c_str(), l->to.c_str(), l->owner_id.c_str(), l->error.c_str());
@@ -785,6 +787,7 @@ void rebuild_locked(const char* why) {
     KilnAssetKey key{};
     std::memcpy(key.guid, g_key_guid, 16);
     key.type = 0xe4b6994fu;  // keen::SkillTreeResource
+    tooltip::Descriptions descriptions;
     if (b.added_nodes == 0 && b.added_links == 0 && b.edited.empty()) {
         if (g_served && A) A->resource_remove(g_owner, &key);
         g_served = false;
@@ -804,9 +807,11 @@ void rebuild_locked(const char* why) {
             g_served = true;
             g_built = b.bytes;
             g_last_edit_texts = b.edit_texts;
-            register_texts();
+            register_texts(descriptions);
         }
     }
+    if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node and link colours (look only)
+    if (g_api->side() == KILN_SIDE_CLIENT) look::set_descriptions(std::move(descriptions));
     shadow::set_tree(g_served ? b.shadow : std::vector<ShadowNode>{});
     {
         // kiln#236: the login guard repairs every joining character's list against the tree the worlds load, edits or not: a save made
@@ -1444,6 +1449,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (!d->node.from.empty()) e["from"] = d->node.from;
             if (!d->node.to.empty()) e["to"] = d->node.to;
             if (d->node.entry) e["entry"] = true;
+            if (!d->node.link_color.is_null()) e["linkColor"] = d->node.link_color;
             a.push_back(e);
         }
         // kiln#236: the edits of game nodes, as {"edit": "0x<node>", ...}
@@ -1453,6 +1459,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (!x->notes.empty()) e["notes"] = x->notes;
             if (x->hidden == 1) e["hidden"] = true;
             if (!x->color.is_null()) e["color"] = x->color;
+            if (!x->link_color.is_null()) e["linkColor"] = x->link_color;
             a.push_back(e);
         }
         // kiln#283: the SKILLS page's labels, as {"label": "0x<game tag>" | "<name>", ...}
@@ -2114,7 +2121,7 @@ void KILN_CALL on_ready(void*) {
     client_view::ready();
     canvas::ready();
     page_overflow::ready();
-    look::ready();  // kiln#283
+    look::ready(g_set_texts && g_load_on && g_api->feature(kstr("content.loca")));
     if (g_api->side() == KILN_SIDE_CLIENT && shadow::level()) {
         KilnHandle h = 0;
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);

@@ -709,17 +709,113 @@ fn is_junk_folder(name: &str) -> bool {
         | "licenses" | "licences" | "images")
 }
 
-/// A file that documents or installs a package (readmes, licences, scripts, a mod manager's instructions): not data
-/// the mod reads.
+/// Files that identify a mod, executable code, script, archive, or game data: never documentation or helper files.
+fn is_mod_or_code_name(low: &str) -> bool {
+    let ext = low.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e).unwrap_or("");
+    MOD_MANIFESTS.contains(&low)
+        || matches!(
+            low,
+            "shroudtopia.json"
+                | "kiln-modpack.json"
+                | "kiln-runtime.json"
+                | crate::engine_mods::MARKER
+                | crate::paths::game::SOURCE_MARKER
+                | crate::paths::game::DISABLED_MARKER
+                | ".kiln-managed"
+        )
+        || low.ends_with(".dll.mod")
+        || matches!(
+            ext,
+            "dll" | "exe" | "asi" | "so" | "dylib" | "lua" | "luac" | "luau" | "kiln" | "kilnpack"
+                | "zip" | "7z" | "rar" | "pak" | "kfc" | "ct" | "cetrainer" | "ksd"
+        )
+}
+
+/// A file that documents or installs a package (readmes, licences, example configs, scripts, a mod manager's
+/// instructions): not data the mod reads.
 pub(crate) fn is_docs_file(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    let ext = low.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-    if matches!(ext, "txt" | "md" | "rtf" | "pdf" | "nfo" | "url" | "lnk" | "html" | "htm" | "bat" | "cmd" | "ps1" | "sh") {
+    if is_mod_or_code_name(&low) {
+        return false;
+    }
+    let ext = low.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e).unwrap_or("");
+    if matches!(
+        ext,
+        "txt" | "md" | "markdown" | "rst" | "rtf" | "pdf" | "nfo" | "url" | "lnk" | "html" | "htm"
+            | "example" | "sample"
+            | "bat" | "cmd" | "ps1" | "sh"
+    ) {
         return true;
     }
-    low == "vortex_override_instructions.json"
-        || ["readme", "license", "licence", "changelog", "credits", "notice", "permissions", "third_party", "copying", "uninstall"]
-            .iter().any(|w| low.starts_with(w))
+    if low == "vortex_override_instructions.json" {
+        return true;
+    }
+    // Prefix-matched documentation files (e.g. `README`, `LICENSE.MIT`, `CHANGELOG`) must not carry a config, data,
+    // asset or source extension, so files like `readme.json` or `notice.bin` are never mistaken for docs.
+    !matches!(
+        ext,
+        "json" | "toml" | "ini" | "cfg" | "yaml" | "yml" | "bin" | "dat" | "db" | "sqlite" | "sav" | "csv" | "log"
+            | "png" | "jpg" | "jpeg" | "webp" | "dds" | "bmp" | "tga" | "wav" | "ogg" | "mp3" | "ttf" | "otf"
+            | "cpp" | "c" | "h" | "hpp" | "cs" | "rs" | "py" | "js" | "ts"
+    ) && ["readme", "license", "licence", "changelog", "credits", "notice", "permissions", "third_party", "copying", "uninstall"]
+        .iter()
+        .any(|w| low.starts_with(w))
+}
+
+/// A folder holding only documentation, example configs, installer helpers or OS metadata (or empty), with no mod
+/// manifest, DLL, code, archive, symlink or mod data anywhere inside it. Bounded and fail-closed: unreadable, linked,
+/// non-UTF-8 or oversized trees return `false`.
+pub(crate) fn is_helper_only_dir(dir: &Path) -> bool {
+    const MAX_DEPTH: usize = 16;
+    const MAX_ENTRIES: usize = 4096;
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return false;
+    };
+    if !meta.is_dir() || crate::quick::import_is_link(&meta) {
+        return false;
+    }
+    fn walk(dir: &Path, depth: usize, seen: &mut usize) -> bool {
+        if depth > MAX_DEPTH {
+            return false;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in rd {
+            *seen += 1;
+            if *seen > MAX_ENTRIES {
+                return false;
+            }
+            let Ok(entry) = entry else {
+                return false;
+            };
+            let path = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return false;
+            };
+            if crate::quick::import_is_link(&meta) {
+                return false;
+            }
+            if meta.is_dir() {
+                if !walk(&path, depth + 1, seen) {
+                    return false;
+                }
+            } else if meta.is_file() {
+                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                    return false;
+                };
+                let low = name.to_ascii_lowercase();
+                if !is_docs_file(&name) && !matches!(low.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini" | ".gitkeep" | ".gitignore") {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        true
+    }
+    let mut seen = 0usize;
+    walk(dir, 0, &mut seen)
 }
 
 /// The manifest files that make a folder a mod of some engine.
@@ -1270,7 +1366,9 @@ fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
             let d = detect_folder_at(&e, depth + 1, None);
             if d.kind == DetectKind::Unknown && !d.items.is_empty() {
                 out.extend(d.items);
-            } else if d.kind != DetectKind::Unknown || !is_junk_folder(&name) {
+            } else if d.kind != DetectKind::Unknown
+                || (!is_junk_folder(&name) && (d.reason.contains(SETTINGS_WORDS) || !is_helper_only_dir(&e)))
+            {
                 out.push(d);
             }
         } else if crate::mod_package::is_package(&e) {

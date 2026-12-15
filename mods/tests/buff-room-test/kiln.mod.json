@@ -1,0 +1,11 @@
+{
+  "id": "buff-room-test",
+  "name": "Buff room cold-start test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "BuffRoomTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "advanced": true,
+  "description": "Disposable labs only. Defines 39 buffs before world load and checks their records and the game's own lookup once ready."
+}

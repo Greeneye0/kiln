@@ -179,18 +179,25 @@ if (!Audio.GamepadVibrationAvailable) Log.Info("this Kiln or game build does not
   handler is kept but never called. Any thread.
 
 ### The player's "Controller rumble" setting
-Settings > Kiln has **Controller rumble** ("Vibrate the controller when the game would"), kiln.json `ui.rumble`, off by
-default (the game has rumble off on PC), and while it is on **Rumble strength** (`ui.rumble_strength`, 25% to 200%, 0 to 2
-in the file; 1 is as the game's sounds ask). Kiln.Ui hands it to kiln.ui.input (`set_game_rumble`); while it is on,
-Kiln.Audio keeps a vibration handler of its own (`GameRumble`) and turns each sound into a fading effect on the controller
-the player last moved:
-- `s = Intensity × strength × attenuation`; the attenuation of a positional sound is 1 within its `MinDistance` of the
-  local player (the event's `Listener`), falling linearly to 0 at its `MaxDistance` (1 when `Listener` is null, and for
-  a sound that is not positional);
-- low motor `0.6 × s`, high motor `0.35 × s`, each clamped to 0..1; skipped when both are under 0.02;
-- the duration is the clip's, clamped to 80..600 ms (200 ms when not known), with `fade`.
-These numbers are Kiln's own tuning, not values from the game. A mod's own effects (`PadRumble`) are not gated by the
-setting; `PadRumble.GameRumble` reads it. Off: no handler, so kiln.audio does not hook the vibration site for it.
+**Controller rumble** in Settings > Kiln (`ui.rumble` in kiln.json) starts off. While it is on, Kiln turns the first
+request from each sound container into a short pulse on the controller the player last moved. Each repeat restarts
+that container's quiet period without extending the pulse. Other containers can still vibrate immediately, even if
+they use the same clip. Mods still receive every `Audio.OnGamepadVibration` event and control their own `PadRumble` effects.
+
+- **Rumble repeat delay** (`ui.rumble_quiet_ms`) sets the required gap since the last request. It defaults to 300 ms.
+  The picker offers 50 to 1,000 ms. The file accepts whole milliseconds with a minimum of 50. Changes apply immediately.
+- **Rumble strength** (`ui.rumble_strength`) offers 25% to 200% in the picker and 0 to 2 in the file.
+  Kiln multiplies the container's `Intensity` by this strength and by distance attenuation. A positional sound has
+  full strength inside `MinDistance` of `Listener`, falling linearly to zero at `MaxDistance`. Other sounds and
+  requests without a known listener have full strength.
+- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. Kiln skips pulses when
+  both values are below 0.02 (out-of-range or below-floor requests do not start or extend a container's repeat delay).
+  Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
+  Each accepted effect writes a debug line containing `rumble pulse` (container token, clip, intensity, motor levels,
+  and duration) to kiln.log.
+
+`PadRumble.GameRumble` reads the switch. Turning it off releases Kiln's handler and clears its repeat history.
+Older builds of the native audio service supply only the clip identity. With those builds, the delay applies per clip.
 
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,
@@ -206,7 +213,8 @@ NULL, NULL)` only asks: `KILN_OK` where it is available, nothing subscribed or h
 `flags` (`KILN_AUDIO_VIBRATION_POSITIONAL`, `EXTRA_RUMBLE`, `DURATION`, `LISTENER`), `sound[16]` (the resource GUID, game
 byte order), `intensity`, `min_distance`, `max_distance`, `duration_ns` (0 when not known), `position` (`KilnVec3`,
 metres), `name[64]` (the clip's name, UTF-8, may be empty), `listener` (`KilnVec3`: the local player at the client
-world's last step, with `LISTENER`; kiln.audio's client-step drain publishes it without a lock). A subscription of a
+world's last step, with `LISTENER`; kiln.audio's client-step drain publishes it without a lock). Kiln uses `reserved0`
+for a temporary sound-container token. Older builds leave it zero. Consumers should ignore it. A subscription of a
 revoked owner ends at the next event or client step, and the hook goes when nobody is left. `KILN_ERR_UNAVAILABLE`: this build's vibration site was not found (feature `audio.vibration` off);
 `KILN_ERR_REVOKED`: the owner retired (its subscriptions end with it). `unsubscribe_vibration(handle)` ends one; `KILN_OK`
 means a call in flight has ended. kiln.audio hooks the game only while someone listens. Any thread.

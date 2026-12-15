@@ -372,8 +372,8 @@ internal static unsafe class UiTooltipNative
         var view = UiValueBridge.ViewOf(v);
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipLines? d;
-        var prevMod = ModContext.CurrentMod;
-        if (reg.Mod is not null) ModContext.CurrentMod = reg.Mod;
+        var prevMod = ModAttribution.Capture();
+        prevMod.SwitchTo(reg.Mod);
         try
         {
             d = reg.NativeLines(in ctx, in view);
@@ -385,7 +385,7 @@ internal static unsafe class UiTooltipNative
         }
         finally
         {
-            if (reg.Mod is not null) ModContext.CurrentMod = prevMod;
+            prevMod.Restore();
         }
         if (d is null || d.Lines is null)
         {
@@ -449,8 +449,8 @@ internal static unsafe class UiTooltipNative
         var view = UiValueBridge.ViewOf(v);
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipScale? d;
-        var prevMod = ModContext.CurrentMod;
-        if (reg.Mod is not null) ModContext.CurrentMod = reg.Mod;
+        var prevMod = ModAttribution.Capture();
+        prevMod.SwitchTo(reg.Mod);
         try
         {
             d = reg.Values(in ctx, in view);
@@ -462,7 +462,7 @@ internal static unsafe class UiTooltipNative
         }
         finally
         {
-            if (reg.Mod is not null) ModContext.CurrentMod = prevMod;
+            prevMod.Restore();
         }
         if (d is null)
         {
@@ -508,8 +508,8 @@ internal static unsafe class UiTooltipNative
         var view = UiValueBridge.ViewOf(v);
         var mask = s->Mask;
         bool ok;
-        var prevMod = ModContext.CurrentMod;
-        if (reg.Mod is not null) ModContext.CurrentMod = reg.Mod;
+        var prevMod = ModAttribution.Capture();
+        prevMod.SwitchTo(reg.Mod);
         try
         {
             ok = reg.Perks(in view, ref mask, new Span<uint>(s->Perks, UiValuesNative.PerkSlotCount));
@@ -521,7 +521,7 @@ internal static unsafe class UiTooltipNative
         }
         finally
         {
-            if (reg.Mod is not null) ModContext.CurrentMod = prevMod;
+            prevMod.Restore();
         }
         if (!ok)
         {

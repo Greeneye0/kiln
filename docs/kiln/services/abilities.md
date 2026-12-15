@@ -215,6 +215,10 @@ Combat events arrive after transient impact or buff entities may already have de
 - **Generic wrapper skipping and shared programs:** when an impact shot has `Generic_Empty` or `Base_Impact_Equipment`,
   `CauseOf` walks snapshotted parents (such as a thrown totem entity and thrown consumable `ItemId`) so Fire Totem and
   Ice Totem hits remain distinct even when both share the same Impact `ProgramId`.
+- **Direct hits and periodic damage.** A light melee hit or Fireball impact stays `Direct` even when
+  its program applies a status. The later poison or burning hit from the buff's own entity or impact
+  is `DoT`. A refused status application leaves the source unchanged. Kiln keeps a more specific
+  `Gem` or `Mod` origin when it can identify one.
 - **`Abilities.EnableOwnerResolution()`**: activates snapshot tracking eagerly (and connects `Kiln.Combat`'s owner
   resolver when available on the loaded host).
 

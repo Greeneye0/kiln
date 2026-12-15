@@ -227,12 +227,9 @@ internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = f
     private bool Invoke(ModContext? mod, Action action)
     {
         var previousContext = SynchronizationContext.Current;
-        var previousMod = ModContext.CurrentMod;
-        if (mod is not null)
-        {
-            SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
-            ModContext.CurrentMod = mod;
-        }
+        var previousMod = ModAttribution.Capture();
+        previousMod.SwitchTo(mod);
+        if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
             action();
@@ -256,11 +253,8 @@ internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = f
         }
         finally
         {
-            if (mod is not null)
-            {
-                ModContext.CurrentMod = previousMod;
-                SynchronizationContext.SetSynchronizationContext(previousContext);
-            }
+            previousMod.Restore();
+            if (mod is not null) SynchronizationContext.SetSynchronizationContext(previousContext);
         }
     }
 }

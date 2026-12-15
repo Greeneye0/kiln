@@ -164,6 +164,10 @@ point.
   - `kiln.saves` events become `on_load` / `on_save`, read with `next_event` polling. `set_pump` is not used: it has
     one owner, managed Kiln.Saves.
   - World-setting writes, teleport READY timers, `emf/commands.txt`.
+- **Server STOPPING** drains remaining WRITTEN events on the server thread before EMF teardown.
+  Any pending saves get up to 250 ms to finish reporting. The sequence cursor survives world changes,
+  the slot does not. A subsequent LOADED (or STARTED without `saves.load`) separates the new world's
+  writes from stale events.
 - **Results that `kiln.items` / `kiln.world` deliver in Pre:** put/take and teleport results run there. That is still
   "after the step" and as safe as Post. A result requested inside a command keeps the command's context, so the
   reply still reaches the player.
@@ -273,8 +277,9 @@ point.
     EMF's.
   - `emf/commands.txt` is renamed, read and deleted every 0.5 s, and runs as the console.
   - `/help` is left to Kiln.Chat. EMF's built-ins answer as `emf.help`, `emf.mods`, `emf.settings`, `emf.set`.
-- **Saves:** `on_load` = `KILN_SAVE_EVENT_LOADED` (slot), `on_save` = WRITTEN, `request_save` =
-  `kiln.saves.request(REQUEST)`.
+- **Saves:** `on_load` = `KILN_SAVE_EVENT_LOADED` (slot, Pre only), `on_save` = WRITTEN (Pre, and drained at server
+  STOPPING before EMF teardown with a 250 ms grace window for pending saves and a cross-session stale-save fence),
+  `request_save` = `kiln.saves.request(REQUEST)`.
 - **World settings:**
   - `kiln.settings`, using EMF's short names (`loot`, `day_minutes`, ...). Durations are given in minutes (Kiln uses
     ns).

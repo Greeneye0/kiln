@@ -162,6 +162,34 @@ policy is referenced once by the frame, and the helpers are byte-identical (slot
 init (`0xc3f62c`) sets the same six lists (capacity 16, allocator 0) at frame offsets 0x20 lower. A future build whose
 code differs turns off only `quests.npc_summon_room`, with a warning in `kiln.log`, and its game behaves as it always did.
 
+## Summoning Staff decisions on the server
+
+Static trace on server 27235125 and client 27234833. Addresses below are RVAs. On the client, the menu fills
+72-byte rows at `0xd38470`. It reads the roster tool item at entry +0x24 and writes it to row +8. The selected
+row's +8 goes from `0xc4ec4e` to `0xd88110` at `0xc4ec6d`, which queues UI command 0x4e (selection byte +1,
+item +4). The range control separately calls `0xd8d300` at `0xc4ed67` with an NPC id and a float (command
+0x5a). Neither is an authoritative placement. See [the tool's two sequences](creatures.md#76-recruitable-npcs-rescue-summon-beds-uniqueness-dis-data).
+
+| Decision | Server | Hosted server | Evidence |
+|---|---|---|---|
+| Prepare the actor spawn | `0x404d0` | `0x224970` | Current item from actor +0x38 goes to params +0x98. A null event template takes the held item's template at +0x3c4. |
+| Apply the spawn | `0x431c0` | `0x2275c0` | Reads the GUID at params +8. Its FNV-1a id goes to NpcFind at `0x455ed` / `0x2299ed`. |
+| Existing survivor | `0x45606` | `0x229a06` | The base registry returns a live id. Queue a Reset (0x4b001be5, 72 bytes) with the 56-byte transform at params +0x18. A miss takes CommandCreateEntity. |
+| Caller tests success | `0x47297` | `0x22b697` | A zero byte leaves the success accumulator unchanged. Refusal returns zero before the builder, so neither branch can run. |
+| AssignNpc | `0xc5c20` | `0x2db2d0` | Sequence event 0xc8407ec1 reads the held item and the selected bed. Immediately after NpcFromTool at `0xc5d32` / `0x2db3e2`, r13 holds the program context, edi the bed, eax the roster id. Zero skips this event before either endpoint is changed. |
+
+The placement hook tests the exact roster id and tool pair, so the same action's VFX goes through. Both hooks
+check the job's storage against the server world and confirm the current entity in the player snapshot. The host's
+client storage cannot qualify. The original game's UI may still show a placement effect. Live client presentation
+after refusal remains unverified.
+
+**Hotfix 9 (`27410843` server / `27410447` client, svn `1326332`):** verified offline via `sigdb_check.py --fptool`
+across all 13/13 images (`survivors.staff = true`, `survivors/StaffBed` site contract `match`). Normalized
+disassembly of `survivors/AssignNpcProgram` (661 B, 143 insns), `spawn/ActorSpawnEntity` (12,219 B, 2,444 insns)
+and `items/ActorSpawnUpdate` (4,834 B, 958 insns) is instruction-for-instruction identical to `27235125`/`27234833`:
+server `ActorSpawnEntity 0x43210`, `AssignNpcProgram 0xc5c70`, `StaffBed 0xc5d82`; client `ActorSpawnEntity 0x2275c0`,
+`AssignNpcProgram 0x2db2d0`, `StaffBed 0x2db3e2`; constants `8 / 24 / 152 / 0xe195c0 / 8`.
+
 ## How to repeat it
 
 `tools/typegen/catalog.py` finds the programs; the audit scripts of the package (outside the tree) did the reference

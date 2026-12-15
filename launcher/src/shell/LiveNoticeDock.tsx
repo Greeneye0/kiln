@@ -17,7 +17,7 @@ import {
 import { useUpdate, useUpdateStore } from "../api/update";
 import { useT } from "../i18n";
 import { Button, Modal, toast, waitTask } from "../ui";
-import { ABSORB_PULSE_MS, useUpdateAbsorbStore } from "./updateAbsorb";
+import { ABSORB_PULSE_MS, isMeasurableRect, isStripTargetShowing, useUpdateAbsorbStore } from "./updateAbsorb";
 import "./liveNotice.css";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -189,7 +189,7 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
     return () => clearTimeout(id);
   }, [availableStripVersion, updatePulsing, pulseSeq]);
 
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const root = rootRef.current;
     const dock = dockRef.current;
     if (!root) return;
@@ -199,6 +199,11 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
     }
     const updateHeight = () => {
       syncNoticeHeight(root, dock, true);
+      // Only a visible success strip counts. The offer's Update button is absent on success.
+      const success = dock.querySelector<HTMLElement>("[data-updated-version]");
+      if (success?.dataset.updatedVersion && isStripTargetShowing(success) && isMeasurableRect(success.getBoundingClientRect())) {
+        useUpdateStore.getState().announceSuccess(success.dataset.updatedVersion, "strip");
+      }
     };
     updateHeight();
     if (typeof ResizeObserver === "undefined") {
@@ -487,7 +492,8 @@ function DirectUpdateStrip({
     );
 
   return (
-    <div className={`k-strip ${isOk ? "sev-ok" : "sev-update-direct"}`} data-testid="live-update-strip">
+    <div className={`k-strip ${isOk ? "sev-ok" : "sev-update-direct"}`} data-testid="live-update-strip"
+      data-updated-version={isOk ? strip.version : undefined}>
       <span className="k-strip-lead">
         <span className="k-strip-ico">{icon}</span>
         <span className="k-strip-pill">{pill}</span>

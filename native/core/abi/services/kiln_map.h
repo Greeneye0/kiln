@@ -207,7 +207,14 @@ enum {
 };
 
 /* KilnMapRequest.op; KilnMapState.ops has bit (1u << op) for each op this build takes */
-enum { KILN_MAP_OP_CLOSE = 1u, KILN_MAP_OP_OPEN = 2u, KILN_MAP_OP_SWITCH_TAB = 3u, KILN_MAP_OP_CENTER = 4u };
+enum {
+    KILN_MAP_OP_CLOSE = 1u,
+    KILN_MAP_OP_OPEN = 2u,
+    KILN_MAP_OP_SWITCH_TAB = 3u,
+    KILN_MAP_OP_CENTER = 4u,
+    /* 5 belongs to fog_reveal. Check state's ops before using OPEN_MENU with an older table. */
+    KILN_MAP_OP_OPEN_MENU = 6u, /* InGameMenu with the chosen tab selected before its first draw */
+};
 
 /* KilnMapResult.status */
 enum { KILN_MAP_DONE = 1u, KILN_MAP_REFUSED = 2u };
@@ -248,8 +255,8 @@ typedef struct KilnMapRequest {
     uint32_t op;         /* KILN_MAP_OP_* */
     uint64_t session;    /* the client session it is for; 0 = the one when Kiln acts */
     uint64_t generation; /* CLOSE, SWITCH_TAB: the screen it is for (KilnMapState.generation); 0 = what shows then */
-    uint32_t screen;     /* OPEN: KILN_MAP_SCREEN_STANDALONE or KILN_MAP_SCREEN_MENU_TAB */
-    uint32_t tab;        /* SWITCH_TAB: KILN_MAP_TAB_MAP .. KILN_MAP_TAB_SKILLS */
+    uint32_t screen;     /* OPEN: STANDALONE or MENU_TAB. OPEN_MENU: KILN_MAP_SCREEN_MENU_TAB */
+    uint32_t tab;        /* SWITCH_TAB, OPEN_MENU: KILN_MAP_TAB_MAP .. KILN_MAP_TAB_SKILLS. OPEN ignores this. */
     double x, z;         /* CENTER: the world position, metres (x east, z north; finite; clamped to the map) */
     int32_t zoom_step;   /* CENTER: Kiln's zoom step (0 the widest .. zoom_steps - 1; higher: the closest), -1 keep */
     uint32_t reserved;   /* 0 */

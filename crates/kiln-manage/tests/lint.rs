@@ -731,7 +731,13 @@ fn skills_native_reader_agrees() {
     let tree = root.join("native/services/skills/tree.cpp");
     let bin = Path::new(env!("CARGO_TARGET_TMPDIR")).join("skills-check");
     let mtime = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    let inputs = [mtime(&check), mtime(&tree), mtime(&root.join("native/services/skills/tree.h"))];
+    let inputs = [
+        mtime(&check),
+        mtime(&tree),
+        mtime(&root.join("native/services/skills/tree.h")),
+        mtime(&root.join("native/services/skills/look_logic.h")),
+        mtime(&root.join("native/services/skills/tooltip_values.h")),
+    ];
     if mtime(&bin).is_none_or(|b| inputs.iter().flatten().any(|i| *i > b)) {
         let st = std::process::Command::new("g++")
             .args(["-std=c++20", "-O0", "-o"])
@@ -1054,7 +1060,10 @@ fn every_template_writes_a_nuget_config_that_maps_kiln_to_a_folder() {
 /// release by accident, while `source=placeholders` always unlists automatically.
 #[test]
 fn nuget_publish_workflow_defaults_release_to_listed_and_unlists_placeholders() {
-    let wf = std::fs::read_to_string(repo().join(".github/workflows/nuget-publish.yml")).unwrap();
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let wf = std::fs::read_to_string(repo().join(".github/workflows/nuget-publish.yml")).unwrap().replace("\r\n", "\n");
     let unlist_idx = wf.find("\n      unlist:\n").expect("unlist workflow input");
     let unlist_block = &wf[unlist_idx..wf.len().min(unlist_idx + 400)];
     let after_unlist = unlist_block.split("\npermissions:").next().unwrap_or(unlist_block);
@@ -1080,12 +1089,17 @@ fn nuget_publish_workflow_defaults_release_to_listed_and_unlists_placeholders() 
         ("release", "True", "unlist=true"),
         ("release", "", "unlist=false"),
     ] {
-        let out = std::process::Command::new("bash")
-            .args(["-c", &format!("set -euo pipefail\nGITHUB_OUTPUT=$(mktemp)\ntrap 'rm -f \"$GITHUB_OUTPUT\"' EXIT\n{branch}\ncat \"$GITHUB_OUTPUT\"")])
-            .env("SOURCE", src)
-            .env("UNLIST_INPUT", inp)
-            .output()
+        // On Windows bash can be the WSL launcher. It can lose environment variables and expand
+        // a -c argument before the test shell sees it. Feed the fixed matrix and actual branch together.
+        let mut shell = Command::new("bash")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
+        writeln!(shell.stdin.take().unwrap(), "set -euo pipefail\nSOURCE='{src}'\nUNLIST_INPUT='{inp}'\n\
+            GITHUB_OUTPUT=$(mktemp)\ntrap 'rm -f \"$GITHUB_OUTPUT\"' EXIT\n{branch}\ncat \"$GITHUB_OUTPUT\"").unwrap();
+        let out = shell.wait_with_output().unwrap();
         assert!(out.status.success(), "bash failed for ({src}, {inp}): {}", String::from_utf8_lossy(&out.stderr));
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want, "({src}, {inp})");
     }

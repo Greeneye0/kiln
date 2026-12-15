@@ -895,9 +895,11 @@
         "switch": "Nintendo Switch"
       },
       "rumble": "Wibracje kontrolera",
-      "rumble_about": "Kontroler wibruje wtedy, gdy zrobiłaby to gra (kontroler Xbox albo każdy kontroler, który Steam Input pokazuje jako taki). W grze na PC są wyłączone.",
+      "rumble_about": "Wibracje na kontrolerze Xbox, DualSense podłączonym przez USB lub kontrolerze rozpoznawanym jako Xbox przez Steam Input. Domyślnie wyłączone.",
       "rumble_strength": "Siła wibracji",
       "rumble_strength_about": "Jak mocno wibruje kontroler. 100% to tyle, ile chce gra.",
+      "rumble_quiet_ms": "Przerwa między wibracjami",
+      "rumble_quiet_ms_about": "Jak długo dźwięk musi ucichnąć, zanim ponownie wywoła wibracje kontrolera. Inne dźwięki mogą od razu wywołać wibracje.",
       "language_caption": "Język",
       "language": "Język"
     },

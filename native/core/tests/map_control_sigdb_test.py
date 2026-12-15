@@ -6,7 +6,7 @@ read-only client exes; nothing is run and no file is changed.
     python3 -I native/core/tests/map_control_sigdb_test.py [client.exe ...]
 
 Without arguments it takes KILN_CLIENT_EXE and the measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612, 27093864) when they exist; a missing exe is skipped, and with none the test is (Capstone is
+(26430625, 27054636, 27063612, 27093864, 27234833, 27410447) when they exist; a missing exe is skipped, and with none the test is (Capstone is
 needed only when there is an exe). Per exe:
   1. the composed client set resolves map.close, map.tabs and map.open; each of their patterns matches exactly once;
      the build is in each feature's qualification and its measured constants are this exe's;
@@ -195,6 +195,34 @@ def run(exe):
           calls_to(image, map_menu) and all(root_of(funcs, img, x)[0] == menu for x in calls_to(image, map_menu)),
           f'{build}: case {c["map/tab.map"]} calls the map menu {map_menu:#x}, the only caller of MapCanvas '
           f'{canvas:#x}, the only caller of MapCanvasDraw; the HUD menu {menu:#x} is its only caller')
+    tab_names = ('map', 'journal', 'crafting', 'inventory', 'character', 'skills')
+    tab_vals = [c[f'map/tab.{n}'] for n in tab_names]
+    all_cases = [struct.unpack_from('<I', img, table + 4 * k)[0] for k in range(c['map/menu.tab_last'] + 1)]
+    tab_targets = [all_cases[v] for v in tab_vals if 0 <= v <= c['map/menu.tab_last']]
+    other_map_callers = [k for k, target in enumerate(all_cases) if k != c['map/tab.map'] and
+                         any(i.mnemonic == 'call' and i.operands and i.operands[0].type == X86_OP_IMM and
+                             i.operands[0].imm == map_menu for i in md.disasm(img[target:target + 32], target))]
+    check(len(tab_targets) == len(tab_names) and len(set(tab_targets)) == len(tab_names) and not other_map_callers,
+          f'{build}: all {len(tab_names)} switchable tabs have distinct jump-table targets and only case '
+          f'{c["map/tab.map"]} calls the map menu')
+    tab_lea_addr = ins[i0 - 3].address
+    early_tab_reads = []
+    early_tab_writes = 0
+    for b, e, _ in menu_chunks:
+        chunk_ins = list(md.disasm(img[b:e], b))
+        for idx, i in enumerate(chunk_ins):
+            if i.address >= tab or i.address == tab_lea_addr:
+                continue
+            if not any(op.type == X86_OP_MEM and op.mem.disp == c['map/menu.tab'] for op in i.operands):
+                continue
+            tail = [f'{j.mnemonic} {j.op_str}' for j in chunk_ins[idx + 1:idx + 4]]
+            if i.mnemonic == 'lea' and any(s.startswith('mov qword ptr [rcx], ') for s in tail):
+                early_tab_writes += 1
+            else:
+                early_tab_reads.append(f'{i.address:#x}: {i.mnemonic} {i.op_str}')
+    check(early_tab_writes > 0 and not early_tab_reads,
+          f'{build}: HUD menu has {early_tab_writes} write-only initialisations of GameUiData+{c["map/menu.tab"]:#x} '
+          f'and no reads before HudMenuTabRead ({early_tab_reads})')
     keys_text = img[keys_fn:keys_fn + 0x400]
     off = struct.pack('<I', c['map/menu.tab'])
     off_less = struct.pack('<I', c['map/menu.tab'] - 0x10)
@@ -320,7 +348,7 @@ if not exes:  # a runner without the read-only exes (and maybe without Capstone)
     print('map control sigdb: no client exe, skipped')
     sys.exit(0)
 from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
-from capstone.x86 import X86_OP_IMM  # noqa: E402
+from capstone.x86 import X86_OP_IMM, X86_OP_MEM  # noqa: E402
 seen = set()
 for exe in exes:
     if exe in seen:

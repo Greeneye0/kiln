@@ -7,10 +7,12 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "look_logic.h"
 #include "tree.h"
+#include "game_functions/skills.g.h"
 
 using namespace kiln::skills;
 using namespace kiln::skills::look;
@@ -142,6 +144,117 @@ void sections() {
     check(none.count(K2), "an entry is any node listed as one (the service lists defined entries)");
     auto plain = node_colors({}, {E}, kiln, links);
     check(plain.empty(), "an entry without a colour colours nothing");
+    const auto incoming = node_colors<Paint>({{E, blue.key}, {K2, green.idle}, {K2, red.idle}}, {E, F}, kiln, links);
+    check(incoming.at(K1).abgr == blue.key.abgr && incoming.at(K2).abgr == red.idle.abgr && !incoming.count(G),
+          "link tints inherit independently, the last edit wins, and a game node does not inherit");
+    // Entry F tinted only for links while E is tinted only for node glow: union entry list {E, F} keeps them independent.
+    const auto f_only = node_colors<Paint>({{F, green.idle}}, {E, F}, kiln, links);
+    check(f_only.at(K5).abgr == green.idle.abgr && f_only.at(K1).abgr == green.idle.abgr && f_only.at(E).abgr == green.idle.abgr &&
+          !f_only.count(G) && !f_only.count(K4),
+          "a link-only entry spreads through the Kiln section when another entry only has a node colour");
+}
+
+void link_draw() {
+    using Tap = kiln::gate::functions::skills::treePageDrawLink::tap_linkStyle;
+    const LinkLayout l{128, 80, 0, 256, 0xf248, 80, 24, 64};
+    std::vector<uint8_t> page(128 + 256 * 80), bundle(0xf248 + 3 * 80, 0x55);
+    const uintptr_t p = reinterpret_cast<uintptr_t>(page.data()), b = reinterpret_cast<uintptr_t>(bundle.data());
+    auto slot = [&](int index) { return p + 128 + index * 80; };
+    const uint32_t src = 0xabc, dest = 0x123;
+    for (int i : {0, 253}) std::memcpy(reinterpret_cast<void*>(slot(i)), &src, 4);
+    for (int i : {1, 254}) std::memcpy(reinterpret_cast<void*>(slot(i)), &dest, 4);
+    const auto before = page;
+    Paint purple, yellow;
+    check(parse_paint("#aabbcc", &purple) && parse_paint("#ff990010", &yellow), "parse RGB and RGBA tints");
+    LinkColors colors{{src, yellow}, {dest, purple}};
+    LinkStyle scratch{};
+    auto read = [](uintptr_t a, void* out, size_t n) { std::memcpy(out, reinterpret_cast<void*>(a), n); return true; };
+    auto draw = [&](uintptr_t entry, uintptr_t style, const LinkColors& tints) {
+        KilnRegisters regs{};
+        regs.rdi = p, regs.rsi = entry, regs.rdx = style, regs.rcx = 1234;
+        auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+        check(tint_link(ev, l, b, tints, scratch, read), "the selected style and entry can be read");
+        ev.flush_(&regs);
+        check(regs.rdi == p && regs.rsi == entry && regs.rcx == 1234, "only the call's style argument can change");
+        return static_cast<uintptr_t>(regs.rdx);
+    };
+    auto style = b + l.configs;
+    for (int i = 0; i < 3; ++i) {
+        auto* row = bundle.data() + l.configs + i * l.size;
+        row[27] = static_cast<uint8_t>(0x70 + i);
+        row[67] = static_cast<uint8_t>(0x40 + i);
+        const auto orig = bundle;
+        for (int to : {1, 254}) {
+            check(draw(slot(to), style + i * 80, colors) == reinterpret_cast<uintptr_t>(scratch.bytes),
+                  "the real tap selects an incoming tint on normal and overflow destinations");
+            std::vector<uint8_t> wanted(row, row + 80);
+            for (size_t off : {24, 64}) std::memcpy(wanted.data() + off, "\xaa\xbb\xcc", 3);
+            check(!std::memcmp(wanted.data(), scratch.bytes, 80), "only core and glow RGB change, preserving state alpha and intensity");
+        }
+        check(bundle == orig && page == before, "no bundle or page write");
+    }
+    check(draw(slot(0), style, colors) == reinterpret_cast<uintptr_t>(scratch.bytes) && scratch.bytes[27] == 0x10 &&
+          scratch.bytes[67] == 0x10 && scratch.bytes[24] == 0xff, "reversing the link selects the other endpoint and explicit alpha");
+    check(draw(slot(1), style, {}) == style && draw(slot(2), style, colors) == style, "cleared and unknown destinations keep the game style");
+    check(draw(slot(1), style + 1, colors) == style + 1 && draw(slot(1), style + 240, colors) == style + 240,
+          "foreign and misaligned style pointers are left alone");
+    check(draw(slot(256), style, colors) == style && draw(slot(1) + 1, style, colors) == style, "no read outside or between entries");
+    KilnRegisters regs{};
+    regs.rdi = p, regs.rsi = slot(1), regs.rdx = style;
+    auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+    check(!tint_link(ev, l, b, colors, scratch, [](uintptr_t, void*, size_t) { return false; }) &&
+          reinterpret_cast<uintptr_t>(ev.style) == style, "a failed read is reported without redirecting the call");
+    // Entry id read succeeds (node is tinted), then style copy fails: must report fault without redirecting.
+    auto ev_style_fail = Tap::ModifyEvent::from_regs_(&regs, 0);
+    check(!tint_link(ev_style_fail, l, b, colors, scratch, [&](uintptr_t a, void* out, size_t n) {
+              if (a == slot(1)) { std::memcpy(out, reinterpret_cast<void*>(a), n); return true; }
+              return false;
+          }) && reinterpret_cast<uintptr_t>(ev_style_fail.style) == style,
+          "a failed style read after matching destination is reported without redirecting");
+    // Null page / destination / style are ignored without reading or faulting.
+    for (auto [rp, rs, rd] : std::vector<std::tuple<uintptr_t, uintptr_t, uintptr_t>>{
+             {0, slot(1), style}, {p, 0, style}, {p, slot(1), 0}}) {
+        KilnRegisters nr{};
+        nr.rdi = rp, nr.rsi = rs, nr.rdx = rd;
+        auto nev = Tap::ModifyEvent::from_regs_(&nr, 0);
+        check(tint_link(nev, l, b, colors, scratch, [](uintptr_t, void*, size_t) { return false; }) &&
+              reinterpret_cast<uintptr_t>(nev.style) == rd, "null pointers are ignored without reading");
+    }
+    auto broken = l;
+    broken.core = broken.size;
+    check(!broken.ok(), "out-of-range tint refused");
+    auto overlap = l;
+    overlap.glow = overlap.core + 4;
+    check(!overlap.ok(), "overlapping core and glow tints refused");
+    auto swapped = l;
+    swapped.core = 64;
+    swapped.glow = 24;
+    check(swapped.ok(), "non-overlapping core after glow is accepted");
+
+    // LinkTapState lifecycle regressions (early disable before ready, race before mark_hooked, single lower).
+    {
+        LinkTapState st;
+        check(!st.ready() && !st.is_on(), "ready before installation leaves the tap off");
+        st.mark_hooked();
+        check(!st.is_on() && st.ready() && st.is_on() && !st.ready(), "tap enables once at ready()");
+        st.mark_hooked();
+        check(st.is_on() && !st.ready(), "repeated installation cannot reset an active tap");
+        check(st.disable() && !st.is_on() && !st.disable(), "tap disables and lowers exactly once");
+        st.mark_hooked();
+        check(!st.ready() && !st.is_on(), "late installation and ready cannot revive a retired tap");
+    }
+    {
+        LinkTapState st;
+        st.mark_hooked();
+        check(st.disable() && !st.is_on(), "early on_disabled before ready() lowers immediately");
+        check(!st.ready() && !st.is_on() && !st.disable(), "ready() after early disable stays off without double-lowering");
+    }
+    {
+        LinkTapState st;
+        check(st.disable(), "on_disabled firing before mark_hooked() lowers immediately");
+        st.mark_hooked();
+        check(!st.ready() && !st.is_on(), "mark_hooked() after disable does not re-arm the tap");
+    }
 }
 
 void definitions() {
@@ -291,6 +404,12 @@ void tree_fields() {
     check(parse_edit(J("{\"node\": \"0x5c030681\", \"color\": \"#ff8000\"}"), &e, &why) && e.color == json("#ff8000"),
           "an edit takes \"color\"");
     EditDef bad;
+    EditDef incoming;
+    check(parse_edit(J(R"({"node":"0x5c030681","linkColor":"#389afc80"})"), &incoming, &why),
+          "a game edit accepts a tint for incoming links");
+    check(incoming.link_color == "#389afc80" && incoming.color.is_null(), "link and node colours remain separate");
+    check(!parse_edit(J(R"({"node":"0x5c030681","linkColor":false})"), &bad, &why) && why.find("linkColor") != std::string::npos,
+          "an invalid incoming tint is refused by name");
     check(!parse_edit(J("{\"node\": \"0x5c030681\", \"color\": \"orange\"}"), &bad, &why), "an edit's bad colour is refused (" + why + ")");
     NodeDef n;
     check(parse_node(J("{\"guid\": \"1c2d3e4f-0000-4000-8000-000000000001\", \"name\": \"Entry\", \"entry\": true, \"position\": [1, 2], "
@@ -299,6 +418,12 @@ void tree_fields() {
               n.color.is_object(),
           "a node definition takes \"color\"");
     NodeDef bad_node;
+    NodeDef linked;
+    check(parse_node(J(R"({"guid":"1c2d3e4f-0000-4000-8000-000000000003","name":"N","from":"0x20","linkColor":"#ff9900"})"),
+                     &linked, &why) && linked.link_color == "#ff9900", "a new node can tint its incoming links");
+    check(!parse_node(J(R"({"guid":"1c2d3e4f-0000-4000-8000-000000000002","name":"N","from":"0x20","linkColor":"purple"})"),
+                      &bad_node, &why) && why.find("linkColor") != std::string::npos,
+          "an invalid node link tint is refused by name");
     check(!parse_node(J("{\"guid\": \"1c2d3e4f-0000-4000-8000-000000000002\", \"name\": \"N\", \"from\": \"0x5c030681\", \"color\": 7}"),
                       &bad_node, &why),
           "a node's bad colour is refused");
@@ -309,6 +434,7 @@ int main(int argc, char** argv) {
     vanilla = argc > 1 && std::string(argv[1]) == "--vanilla";
     colors();
     sections();
+    link_draw();
     definitions();
     geometry();
     rows();

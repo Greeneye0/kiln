@@ -381,6 +381,22 @@ public sealed class BootFingerprintTests : ModsFixture
     }
 
     [Fact]
+    public void A_clone_only_body_counts_for_its_owner_even_when_the_block_came_from_code()
+    {
+        var dir = Mod("guard");
+        string Hash(string mod, string outcome) => BootFingerprint.Of(mod, dir, new JsonObject(), outcome);
+        var made = BootFingerprint.BodyOutcome(true, "1 villager template(s) get a combat body: village:tobin/fisher/companion/unarmed");
+        Assert.NotEqual(Hash("village", "none"), Hash("village", made));
+        Assert.NotEqual(Hash("village", made), Hash("village", made.Replace("companion", "heavy")));
+        Assert.NotEqual(BootFingerprint.SharedOf("village", dir, new JsonObject(), made).Hash,
+            BootFingerprint.SharedOf("village", dir, new JsonObject(), "none").Hash);
+        Assert.Equal(Hash("villa", "none"), Hash("villa", made));
+        Assert.Equal(Hash("other", "none"), Hash("other", made));
+        Assert.NotEqual(Hash("village", "none"), Hash("village", "made game:base_npc,village:tobin/fisher/heavy/unarmed"));
+        Assert.NotEqual(Hash("village", "none"), Hash("village", "made game:base_npc, village:tobin/fisher/heavy/unarmed"));
+    }
+
+    [Fact]
     public void A_data_packs_gearRules_are_boot_content_and_change_the_hash()
     {
         // kiln.content's prepare lowers content/*.json's "gearRules" to a BalancingTable patch (gamedata_bootpatch.cpp gear_rule_docs):

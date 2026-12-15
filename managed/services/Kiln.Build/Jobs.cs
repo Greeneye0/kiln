@@ -209,8 +209,8 @@ public sealed partial class BuildJob
     internal int Tick(int budget, bool paused, bool split)
     {
         if (Completed.IsCompleted) return 0;
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = _mod;
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(_mod);
         try
         {
             if (_transaction.PendingWater)
@@ -243,7 +243,7 @@ public sealed partial class BuildJob
             else { _reason += "; rollback: " + e.Message; Finish(false, false); }
             return budget; // charge attempted work even if a kernel/write threw
         }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
     }
     private int RollbackSlice(int budget, bool split)
     {

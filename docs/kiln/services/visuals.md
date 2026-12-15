@@ -9,6 +9,10 @@ Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) l
 | `Kiln.TestKit` | `managed/Kiln.TestKit/Fakes/Visuals/` | Recording fake of `kiln.visuals` v2 (`KilnHarness.Visuals`, colours included) for offline `dotnet test` mod suites |
 | Lab test mod | `mods/tests/visuals-test/` (with companion `Peer/`) | Dedicated/hosted lab verification for weapons, shields, shield hide stance preservation, gliders, two-mod priority, and cleanup |
 
+## Timed creature attachments
+
+Use [CreatureAttachments.ListForHiding and CreatureAttachment.Hide](prop-geometry-and-attachments.md#timed-visibility) for an independent model already attached to a creature. The request belongs to the calling mod and expires automatically. Each supporting Kiln client suppresses that child's model at draw time. The creature keeps its existing equipment and behavior.
+
 ## Server-authoritative overrides
 
 Server-side calls run on the server tick thread (`[ServerOnly, TickThreadOnly]`), update the native `kiln.visuals` table immediately, and automatically replicate winning overrides to all ready Kiln clients over the internal `kiln:visuals` v1 channel (`required: false`).

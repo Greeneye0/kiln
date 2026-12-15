@@ -566,17 +566,16 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   made them. The last writer of a language wins. A copy of another added entry (`like` naming it) starts from that entry's
   texts and writers at its add, not from later edits of it. registry.json's `added` rows list the result (`texts`) and every
   mod that wrote each slot, in that order (`textsBy`); the conflicts list shows no text rows.
-- **Game entries are refused** (`"items game:... is a game entry: its name and description are the game's own texts ..."`).
-  This is the mechanism as it stands, not a rule: a game entry's name and description are loca tags of the game's own tables,
-  and the same tag can name other things too (several items, a recipe, a quest line), so changing the tag's text would change
-  all of them. Kiln changes one entry's text without touching the others only where the entry has a tag of its own, which an
-  added entry's clone has. Doing it for a game entry would need its record to take a new tag of Kiln's (the record's
-  `name`/`description` field rewritten) and a way for those texts to reach joined Kiln clients for a game record (the content
-  sync carries texts only with a new entry's definition), and to be put back when the mod goes. Neither exists yet, so the
-  registry refuses it with the reason; add an entry like it with its own name instead. An entry an older front-end defined (a block,
-  `NewContent.Register`, `kiln.gamedata` define) is refused too: its texts are its definition's, so change them there (a
-  block's `Name` and `Description` already reach the same loca path, once). A selection with one such entry is refused whole;
-  a per-entry edit (an entry point's) refuses that entry alone.
+- **One stock item.** Use the exact ID overload in Alter or Final, for example
+  `stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" })`.
+  In pack JSON give the exact `"select": "game:ammo_t1_spell_ice_bolt_lvl5"` and `"gameTexts": true`. The item receives
+  a private name or description tag. Other items that shared its original text keep their own names. A pattern edit
+  still refuses stock entries. Stock perks and buffs also refuse text edits. Change a block's texts on its definition.
+- **Sharing and withdrawal.** On servers, use a server-side mod with `"clients": "kiln"` to send its item translations
+  on the content channel. A joining client with content sync enabled resolves the stable ID against its own verified
+  map. Locally installed edits take priority for the same slot and language. Shared mods still declare their edits
+  on both peers. A code owner's unload withdraws its edits on the next client step. Leaving restores local texts.
+  See [localized item texts](../registry-and-world-identities.md) for fallback, availability and restart rules.
 - **When.** GameStart, with the add: the definition carries the texts, so a later entry point's edit of them (WorldLoad, a
   `Registries.Change`) is `RestartRequired`.
 - **Vanilla clients** never see an added entry, so none of these texts. An added item never reaches one: Kiln's item remap sends

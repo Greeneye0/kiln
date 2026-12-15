@@ -705,13 +705,17 @@ public sealed record NpcBlock : INpcBlock
     public string? Was { get; init; }
     /// <summary>The body, as a block or the name of one defined once: a game NPC's (<see cref="Bodies.Villager"/>, <see cref="Bodies.Fisher"/>), or an authored roster body (a <see cref="BodyBlock.Model"/> of this mod on the Fisher chassis, with <see cref="Animation"/> and <see cref="Motions"/>), which needs the <c>blocks.npc_body</c> capability.</summary>
     public required PartRef<BodyBlock> Body { get; init; }
-    /// <summary>Only with an authored roster body (<see cref="BodyBlock.Model"/>): its cooked clips and graph. A game NPC body moves like the game's villagers and refuses it. A friendly fighter is a <see cref="CreatureBlock"/>.</summary>
+    /// <summary>Give this clone a combat body at startup. Needs a game villager on the player's skeleton,
+    /// <c>boot: true</c>, <c>side: both</c> and <c>clients: mod</c>. The villager stays a civilian until ordered.
+    /// A definition from code takes effect at the next start. See <see cref="NpcCombat"/>.</summary>
+    public NpcCombat? Combat { get; init; }
+    /// <summary>Only with an authored roster body (<see cref="BodyBlock.Model"/>): its cooked clips and graph. A game NPC body moves like the game's villagers and refuses it.</summary>
     public PartRef<AnimationBlock>? Animation { get; init; }
     /// <summary>The authored graph states for this roster body's sit, sleep, dialogue and navigation motions. Required with <see cref="BodyBlock.Model"/>.</summary>
     public PartRef<NpcMotionsBlock>? Motions { get; init; }
-    /// <summary>Not supported: setting it is refused. A friendly fighter is a <see cref="CreatureBlock"/> with a player-ally faction.</summary>
+    /// <summary>A villager keeps the game's AI. Use <see cref="Combat"/> for a villager that can fight.</summary>
     public PartRef<AIBlock>? AI { get; init; }
-    /// <summary>Not supported: setting it is refused. A friendly fighter is a <see cref="CreatureBlock"/>.</summary>
+    /// <summary>A villager keeps the game's behaviour. Use <see cref="Combat"/> for a villager that can fight.</summary>
     public PartRef<BehaviourBlock>? Behaviour { get; init; }
     /// <summary>What it says: a dialogue (<c>Dialogues.Define</c>), or the handle of a <see cref="DialogueBlock"/>: <c>Talk = Blocks.Define("tobin-talk", new DialogueBlock { ... })</c>.</summary>
     [JsonIgnore]

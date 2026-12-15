@@ -519,10 +519,10 @@ public static unsafe class EcsPrograms
         {
             var binding = (Binding)GCHandle.FromIntPtr((nint)user).Target!;
             if (!binding.Mod.Alive || binding.Failed || binding.DisposeRequested) return;
-            var previous = ModContext.CurrentMod;
+            var previous = ModAttribution.Capture();
             try
             {
-                ModContext.CurrentMod = binding.Mod;
+                previous.SwitchTo(binding.Mod);
                 SliceGuard.Depth++;
                 try { binding.Callback(new EcsProgramContext(binding, context, iterator, entity)); }
                 finally { SliceGuard.Depth--; }
@@ -535,7 +535,7 @@ public static unsafe class EcsPrograms
                 if (binding.Fail($"its callback threw {error.GetType().Name}: {error.Message}; it stays off until it is bound again"))
                     binding.Mod.Log.Error($"ECS program disabled: {error}");
             }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
         catch { /* no managed exception may cross an unmanaged worker frame */ }
     }

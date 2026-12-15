@@ -71,6 +71,7 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 | `like` | a node whose effect to copy: its `impactReference` program, config values and tooltip values, icons and (without `texts`) texts. Write your `texts` for what that node does: `0xcfa5985b` sits among the Mage nodes but its AttributeReference is Intelligence (`2609852d-…`), so a node copied from it raises Intelligence |
 | `program` | another ImpactProgram (a Kiln program from tools/impact, or a game one) |
 | `configs` / `scales` | `{"0x<configId>": number}`: number configs (Float, Sint32, Uint32, Bool) of the like node, or scale factors of its scaled configs. The tooltip value paired with a config follows |
+| `tooltipValues` | Replace `%k` in the node's own description and per-level line. [Show a level total](#showing-a-level-total-without-adding-an-effect) without a donor or program. |
 | `texts` | per language `{name, description, perLevel}`; also `displayName` / `description` for every language. Kiln hands them to the game's loca through kiln.content (`kc_nc_set_texts`); without it, the like node's texts show |
 | `icon` / `iconFile` | a UiTexture GUID (e.g. an icon your `assets/assets.json` registers), or a PNG relative to the mod folder (kiln.assets serves it on clients). An icon that the UI cache doesn't serve when the tree is built falls back to the like node's: the cache stops the game on an unknown key |
 | `unlocksAbility` | the `Ability_*` item GUID the node unlocks (`activeSkillUnlockRef`; its ItemId follows) |
@@ -93,6 +94,31 @@ between two game nodes (`skills.links` of a game node, at the start) is a link d
 false, "links": [{"from": "0x<id>", "to": "0x<id>"}]}`: one more link record, in `from`'s outgoing and `to`'s incoming list; a
 document's links replace its owner's earlier ones; a pair linked already stays as it is), built into the tree the next world
 reads. A link the registry takes away is no definition: the registry writes both nodes' lists in the world's tree.
+
+### Showing a level total without adding an effect
+
+When your mod handles the effect, omit `like`, `program` and `attribute`. Give the node its own text and
+one `tooltipValues` entry per `%k`. This three-level entry previews 4% at 0/3 and shows 4%, 8% and 12%
+as the player buys levels. The line below the description keeps showing 4% per level.
+
+```json
+{ "format": 1, "gameTree": { "nodes": [
+  { "guid": "b659ac6b-7ab5-448a-be69-df13151e07ff", "name": "rune_edge",
+    "position": [7000, 4300], "entry": true, "cost": 1, "maxLevel": 3,
+    "texts": { "*": { "name": "Rune Edge",
+      "description": "Melee damage while Spellblade is active increases by <b>%k</b>.",
+      "perLevel": "%k melee damage per level" } },
+    "tooltipValues": [{ "perLevel": 0.04, "format": "percent" }] }
+] } }
+```
+
+Use `{"perLevel": 1, "format": "integer"}` for 1, 2 and 3. Percent takes a fraction and rounds the
+total to a whole percent. Each translated description and per-level line can be static or use the whole list
+in order. Kiln starts at the first value again on each line. An explicit `like` still copies the donor's effect.
+
+In C#, set `GameNodeDefinition.TooltipValues` to `[(0.04, GameNodeTooltipFormat.Percent)]`.
+Check the client capability `skills.tooltip_values` (`SkillTreeCanvas.TooltipValuesCapability`) for level
+updates. If it is off and custom text is available, the description keeps the level-one preview.
 
 ### Editing the game's own nodes (since 0.2.0-dev.32.37)
 kiln#236 (cykel-far's Spellblade rework): re-lay out a whole branch of the game's tree and keep the game's own drawing,
@@ -866,7 +892,7 @@ resource, the save or the join check. The node's class still decides the rules.
 { "format": 1,
   "gameTree": {
     "nodes": [ { "guid": "0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01", "name": "sb_start", "entry": true, "position": [7000, 4300],
-                 "cost": 1, "like": "0xcfa5985b", "color": "#b04cff" } ],
+                 "cost": 1, "like": "0xcfa5985b", "color": "#b04cff", "linkColor": "#8072ff" } ],
     "edits": [ { "node": "0x81d8b64f", "color": { "idle": "#6a3d8f", "activated": "#d08cff" } } ],
     "labels": [
       { "label": "0x65c29ce6", "direction": 20, "distance": 2000 },
@@ -881,8 +907,8 @@ if (Capabilities.Is(SkillTreeCanvas.LabelsCapability))
         Log.Info($"{l.DisplayName} at {l.Position} ({l.Direction} deg, {l.Distance}) {l.Source} {l.Mod}");
 // from code: labels replace this mod's earlier code labels ([] takes them back); never baked
 GameTree.DefineJson("""{"labels": [{"name": "spellblade", "text": "Spellblade", "position": [7000, 4000], "class": "Mage"}]}""");
-GameTree.Define(new GameNodeDefinition { Guid = new Guid("0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01"), Name = "sb_start", Entry = true, Position = (7000, 4300), Color = new Color(0xb0, 0x4c, 0xff) });
-GameTree.Edit(new GameNodeEdit(0x81d8b64f) { Color = new Color(0x6a, 0x3d, 0x8f) });
+GameTree.Define(new GameNodeDefinition { Guid = new Guid("0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01"), Name = "sb_start", Entry = true, Position = (7000, 4300), Color = new Color(0xb0, 0x4c, 0xff), LinkColor = new Color(0x80, 0x72, 0xff) });
+GameTree.Edit(new GameNodeEdit(0x81d8b64f) { Color = new Color(0x6a, 0x3d, 0x8f), LinkColor = new Color(0x80, 0x72, 0xff) });
 ```
 
 **Labels** (`gameTree.labels`, define's `"labels"`, a boot document's `"labels"`):
@@ -938,8 +964,15 @@ when written, and the game's intensity stays.
   takes the entry's colour unless it has its own. Game nodes stop the spread. Where two sections touch, the nearer entry
   wins (ties go to the earlier entry). A node's own colour does not spread. An edit colours the game node it edits (the
   last mod's edit wins).
-- **What does not change.** The node's frame textures are per node type, not per class. The links are coloured by link
-  state (`linkConfigs`: active, to-candidate, inactive), not by class. A colour-only edit changes nothing in the tree resource.
+- The node's frame textures still follow its type. A colour-only edit leaves the tree resource unchanged.
+
+**Incoming links.** Set `linkColor` on a node or edit (`GameNodeDefinition.LinkColor`, `GameNodeEdit.LinkColor`).
+For a link from A to B, B supplies the colour even if you unlock A from B. An entry's `linkColor` supplies a section
+default by the same nearest-entry rule, independently of `color`. A node can override either one or both.
+The page still chooses the active, candidate or inactive style. Kiln tints its core and glow, keeping both intensities.
+`"#8072ff"` preserves their separate alpha values and `"#8072ff80"` sets both to 128. In C#, alpha 255 preserves
+the game's alpha. Leave the field out (C# `null`) when replacing your definition or edit to drop that override.
+Check `Capabilities.Is(SkillTreeCanvas.LinkColorsCapability)` on the client for support.
 
 **How.** The labels are the UI bundle's `menu.skilltree.classHints`. One function draws them (`skills/ClassHints`, once a
 frame while the page is open), and nothing else reads them. Before it runs, when the mods' labels have changed, Kiln writes the game's rows as
@@ -959,21 +992,20 @@ not the page is open. It is empty while the game has not loaded its UI data yet.
 `KilnUnavailableException` naming `skills.labels` when that row is off or on a dedicated server.
 C: `kiln.skills.canvas` v2 `labels(out, capacity, out_count)` (`KilnSkillsCanvasLabel`, 120 bytes).
 
-Capabilities `skills.labels` and `skills.node_colors` (class 4, client only; sigdb `client.d/skills-look.json`):
-qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447. Their layout was read on 27093864. On the
-other four, every constant matches, and the hooked functions and what they call are the same instructions
-(`native/services/skills/tests/look_sigdb_test.py`). 26430625 stays off. A row is lowered on an unqualified build, a
-missing name, a hook that does not install, or a fault (a read or write Kiln could not make, until the game restarts:
-the page draws the game's own). Host tests: `native/services/skills/tests/test_look.cpp` (the game's twelve labels:
-moves, recolours, retexts, hides, new labels, several mods, sections' colours) and
-`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs`. **Not yet tried in a real game.**
+The class 4 client capabilities `skills.labels`, `skills.node_colors` and `skills.link_colors` in
+`client.d/skills-look.json` are statically qualified on 27054636, 27063612, 27093864, 27234833 and 27410447. Labels
+and node colours were measured on 27093864 and links on 27234833. Across all five builds every constant matches, and
+the hooked functions and what they call are the same instructions (`native/services/skills/tests/look_sigdb_test.py`).
+26430625 stays off. A row is lowered on an unqualified build, a missing name, a hook or tap that does not install, or a
+fault (a read or write Kiln could not make, until the game restarts: the page draws the game's own). Host tests:
+`native/services/skills/tests/test_look.cpp` (the game's twelve labels: moves, recolours, retexts, hides, new labels,
+several mods, sections' colours, incoming link tints and tap lifecycle),
+`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs` and `managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`.
+**Not yet tried in a real game.**
 
-**Open: a link's colour per node.** The link draw (`skills/TreePageDrawLink(?, state, link)`) picks one of three
-`linkConfigs` (bundle+0xf248) by the link's state. The link record holds its two entries' indices (two u16) into the
-page's entries (state+0x80, 80 bytes each, the node id at +0). Colouring a section's links needs a second hook on that
-function, which `skills.page_overflow` already steers on trees past 256 nodes (its stand-in entries and links must be
-the ones read, so the colour hook has to run inside it), and a swap of the picked config's `coreTint` / `glowTint`
-(80-byte `FbUiLinkConfig`: core tint at +0x18, glow tint at +0x40) around the call. Not in 0.2.0-dev.33.4.
+For links a checked tap runs inside `skills/TreePageDrawLink` after the game selects the destination and style.
+That also covers the stand-in entries used by `skills.page_overflow` on trees over 256 nodes. The renderer gets
+a private copy of the selected style for this draw. The shared bundle stays unchanged.
 
 ## B. Kiln talent trees
 

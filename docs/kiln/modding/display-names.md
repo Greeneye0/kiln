@@ -16,6 +16,10 @@ foreach (var buff in Abilities.BuffsOf(player.Entity))
 Kiln uses four sources. Their order depends on the type, as shown in the table below. A mod can
 name its own creature even when it borrows a game body.
 
+For a [stock item with a registry translation](registry-and-world-identities.md), Kiln first checks the
+active replacement for that item and language. Its source is `Mod`. The usual chain below applies when
+no replacement matches. Other entries sharing a tag and clones borrowing the original name keep it.
+
 1. **Game**: the game's own text. On a game client it is in the game's text language (German on a German client),
    read from the game's data; `DisplayNameIn(language)` asks for another language the game ships. A dedicated
    server's data has no texts (see [What a server can name](#what-a-server-can-name)).

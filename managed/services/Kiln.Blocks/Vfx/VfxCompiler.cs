@@ -306,6 +306,16 @@ internal static partial class Compiler
             if (!model.IsPortable) fail($"{at}.model", "a live model belongs to one entity and is never stored: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
         }
         var isModel = p.Model != null;
+        if (p.FallbackTexture is { } fallback)
+        {
+            if (!isModel) fail($"{at}.fallbackTexture", "a fallback texture needs \"model\"");
+            var file = fallback.File;
+            if (string.IsNullOrEmpty(file) || file[0] is '/' or '\\' || file.Contains(':') || file.Contains('\0') ||
+                file.Split(['/', '\\']).Contains("..", StringComparer.Ordinal))
+                fail($"{at}.fallbackTexture", "expected a relative path inside the mod's folder");
+            else if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                fail($"{at}.fallbackTexture", "expected a PNG in your mod");
+        }
         if (p.SpinAxis is { } spinAxis)
         {
             if (!isModel) fail($"{at}.spinAxis", "turns a model: it needs \"model\" (a quad rolls in its own plane)");

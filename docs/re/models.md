@@ -231,6 +231,16 @@ Material flags: 2,104 of 3,000 sampled models carry flag bit 6, which reflection
 - **Item-level offsets.** `ItemInfo.equipment.equipmentEntityModelSetup` = {model, animation, `ecs::Offset {localOffset, worldOffset, orientationOffset}`, isSet}; the Bronze Sword's offset is identity. The icon uses `iconModel`, `iconScene` and `iconRenderOffset`.
 - **For custom weapons:** grip at the origin, blade along +y, guard along z, thickness along x. Vanilla one-handed sword: x ±0.033, y −0.17..0.94, z ±0.15.
 
+### Temporary visibility of independent attachments
+
+Client 27234833 and server 27235125 archives contain four concrete Skeleton Heavy attack attachments with a separate model, a server slot (8 or 9) and network toggle state. They have their own animation and no `Hide` component. The two dagger templates share a model GUID. Filtering for rigid meshes would lose all four, and matching only the model GUID could hide both hands. Of 569 equipment visuals in the slot scan, client model data identified 406 rigid and 152 skinned models. Eleven lacked model data. The server archive has the model references and no RenderModel payloads.
+
+On client 27234833, `dynamic_render_model` at RVA `0x30caa0` keeps ProgramContext in R14. At `0x30cca4` RBX and RDI hold the selected model GUID, including overrides. RCX is the optional visibility input. The complete 22-byte predicate at `0x3c0000` reads the first two bytes when the pointer is present and returns whether either is nonzero. Only this caller is redirected. Its true branch at `0x30cf6d` retires the handle via `0x30cff9` and clears it at `0x30d02e`. The ordinary creation path reads CurrentEntityId at `0x30cd80`.
+
+The checked tap can supply a two-byte hidden input for this call. It never writes the ECS component or queues a restoration. Dropping the request lets the next draw evaluate the game's current input. The call, register origins, predicate and parent offset match the six archived clients from 26404966 through 27234833. The exact ECS read profile is a separate requirement. Its client record field called `entityGeneration` is the parent ID at +20 on these builds. The server world alone substitutes ledger incarnations. A host verifies both incarnations before redirecting. A joined client relies on the server's short, ordered grants plus local identity checks.
+
+This establishes candidates and the static control flow. Live child parenting, render scheduling, visible disappearance and recreation on host and joined clients remain unverified.
+
 ## 5. Skinned models (armor) **[data]**
 `Armor_T1_Mage_Wizard_DPS_Chest` (`3f94668d…`):
 - **Item fields:** `equipment.visualModel` = `b83610ec…` (`armor_m_ear_garments_01_chest`, also `iconModel`), `equipment.hideMask` [BodyPart_Chest, Waist, UpperArms, LowerArms], `blendShapeMask` [NoArmor]. It has no visual template and no equipment model setup.

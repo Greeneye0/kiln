@@ -187,8 +187,9 @@ lets go.
 
 Nothing is hooked until the first handler of a kind. Start and ready run once per change of the staff's state (and every
 step while a handler refuses or holds); releases once per release; impacts once per hit of any program while an `OnImpact`
-handler listens (a component read to tell spells from the rest). The events are records on the stack: raising one
-allocates nothing (a blizzard's 90 impacts in 8 s make no garbage; only what a handler itself does). The refund link checks
+handler listens (a component read to tell spells from the rest). The events are records on the stack. Repeated dispatch
+allocates nothing for the events themselves. Inside another mod's entry, Kiln prepares a handler's execution context
+the first time it needs one and reuses it while the other ambient values stay the same. The refund link checks
 one counter per cost payment while nothing is refunded. With no handler left, each link returns after one load.
 `SpellEvents.Status` says what is on here (`CastPhases`, `ProjectileReleases`, `ImpactReleases`, `Impacts`, `Refunds`), what
 it did (`Refunded`, `PaymentsSkipped`, ...) and why a part is off.

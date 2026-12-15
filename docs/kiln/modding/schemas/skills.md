@@ -60,6 +60,7 @@ An edit of a node of the game's own tree, in place (kiln#236). Every field but "
 | `icon` | [guid](#guid) |  | A UiTexture GUID ("iconFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
 | `iconFile` | string |  | Pattern `\.[pP][nN][gG]$`. A file that must exist. |
 | `like` | [nodeRef](#noderef) |  | Another node whose effect (program, configs, tooltip values, icon, texts) to take. |
+| `linkColor` | [color](#color) |  | Tint the SKILLS page links leading to this game node. RGB keeps the game's own alpha. RGBA replaces it. |
 | `links` | array of [nodeRef](#noderef) |  | Its links in the game's tree become exactly these ([]: none). |
 | `maxLevel` | integer |  | 0: one unlock; 1..7. A saved level above it is cut to it at the next join. min 0 max 7 |
 | `move` | [pair](#pair) |  | [dx, dy]: moved by this much. |
@@ -113,6 +114,7 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `icon` | [guid](#guid) |  | A UiTexture GUID ("iconFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
 | `iconFile` | string |  | Pattern `\.[pP][nN][gG]$`. A file that must exist. |
 | `like` | [nodeRef](#noderef) |  | A node to copy (type, look, configs). |
+| `linkColor` | [color](#color) |  | Tint links leading to this node on the SKILLS page. An entry gives its section a default. The game keeps the link state and intensity. |
 | `maxLevel` | integer |  | 0: one unlock; 1..7 (the game keeps a level in 3 bits). min 0 max 7 |
 | `name` | string | yes | min length 1 max length 96 |
 | `near` | [nodeRef](#noderef) |  |  |
@@ -124,6 +126,7 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `scales` | [configMap](#configmap) |  |  |
 | `texts` | [nodeTexts](#nodetexts) |  |  |
 | `to` | [nodeRefs](#noderefs) |  |  |
+| `tooltipValues` | array of [tooltipValue](#tooltipvalue) |  | One value per %k in the node's own description or perLevel text, in order. With `{"description": "Gain %k.", "perLevel": "%k per level", "tooltipValues": [{"perLevel": 0.04, "format": "percent"}]}`, levels 1, 2 and 3 show 4%, 8% and 12%. Adds no effect or configs. min items 1 |
 | `type` | `"PassiveSkill"` \| `"Passive"` \| `"Attribute"` \| `"ActiveSkill"` \| `"Active"` |  | "type" must be PassiveSkill, Attribute or ActiveSkill (new roots are not allowed: a section starts at an "entry" node) |
 | `unlocksAbility` | [guid](#guid) |  | The ability item's GUID (its ItemId is FNV-1a of it). Names a **items** entry (checked against the catalog). |
 
@@ -190,6 +193,15 @@ Type: object
 A text: a string (every language) or {"<language>": "text"}.
 
 Type: string or object
+
+## tooltipValue
+
+A number per skill level. In a description the page shows the total, with one level as the locked preview. In the perLevel line it always shows one level.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `format` | `"percent"` \| `"integer"` | yes |  |
+| `perLevel` | number | yes | A fraction for percent (0.04 for 4%), or a whole amount for integer. |
 
 ## tree
 

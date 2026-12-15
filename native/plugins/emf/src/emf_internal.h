@@ -351,6 +351,8 @@ void commands_after_step(EmfWorld* w, uint8_t kind);
 void settings_after_step(EmfWorld* w, uint8_t kind);
 class SlowParts;                     // slow_parts.h
 void game_server_pre(SlowParts* parts);  // marks saves, world settings, teleport timers in `parts`
+void saves_world_started(uint32_t session);
+void saves_world_stopping();
 void commands_server_pre();          // no disk: tells the disk thread that the server world steps (commands_poll_files)
 void events_on_ready();    // registers the kiln.world programs that on_event / register_program asked for
 void commands_on_ready();  // subscribes to kiln.chat and declares the built-ins through kiln.chat.commands

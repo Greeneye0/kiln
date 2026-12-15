@@ -2,3 +2,31 @@
 [KILNX036]Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!
 [KILNX036]Kiln.BlockPlan.QueryId.get -> string?
 [KILNX036]static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>
+Kiln.NpcBlock.Combat.get -> Kiln.NpcCombat?
+Kiln.NpcBlock.Combat.init -> void
+Kiln.NpcCombat
+Kiln.NpcCombat.<Clone>$() -> Kiln.NpcCombat!
+Kiln.NpcCombat.Brain.get -> string!
+Kiln.NpcCombat.Brain.init -> void
+Kiln.NpcCombat.Equals(Kiln.NpcCombat? other) -> bool
+Kiln.NpcCombat.NpcCombat() -> void
+Kiln.NpcCombat.Styles.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerFightStyle>!
+Kiln.NpcCombat.Styles.init -> void
+override Kiln.NpcCombat.Equals(object? obj) -> bool
+override Kiln.NpcCombat.GetHashCode() -> int
+override Kiln.NpcCombat.ToString() -> string!
+static Kiln.NpcCombat.operator !=(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
+static Kiln.NpcCombat.operator ==(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
+Kiln.ParticleBlock.FallbackTexture.get -> Kiln.VfxTexture?
+Kiln.ParticleBlock.FallbackTexture.init -> void
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).ValueOverride.get -> float?
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).ValueSource.get -> Kiln.PerkRef?
+static Kiln.ItemPerksApi.get_ValueOverride(Kiln.PerkSlot! slot) -> float?
+static Kiln.ItemPerksApi.get_ValueSource(Kiln.PerkSlot! slot) -> Kiln.PerkRef?
+static Kiln.ItemPerksApi.SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+Kiln.WaterPatches
+static Kiln.WaterPatches.ChargeAmount(System.Guid table, int units) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Dispenser(System.Guid template, uint sourceVolume) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Drain(System.Guid template, uint drainVolume) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Materials(System.Guid world, System.Collections.Generic.IReadOnlyDictionary<byte, Kiln.WaterBehaviour>! changes) -> Kiln.ResourcePatchBlock!

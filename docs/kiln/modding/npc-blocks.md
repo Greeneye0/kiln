@@ -306,11 +306,8 @@ error (`behaviour.perception`) on a behaviour without a brain: the game's own AI
 `Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
-An `NpcBlock` villager takes no `ai` or `behaviour` (he moves, decides and talks as the game's villagers do), and in this
-build no `combat` key either: the villagers that fight (since 0.2.0-dev.31.33) are the game's own, named by a
-`VillagerCombatBlock` ([villager-bodies.md](../services/villager-bodies.md)) and ordered by `VillagerCombat`
-([villager-combat.md](../services/villager-combat.md)). A villager block's `combat` (its clone's template given the same
-body) comes with a later build.
+An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`. Give a villager
+[a combat body](#a-combat-body-for-one-villager) to let it take orders.
 `Sight` is how far it sees a target by day (`combatCommitmentSetup.view.range`, the field the game's sight check reads; at night times the AI's
 `nightRangeFactor`, the Vukah's 0.6: 18 m by day, 11 m at night), `SightAngle` half its view cone (`combatCommitmentSetup.view.coneHalfAngle`), `Aggro`
 the distance within which a target it sees is engaged at once (`combatCommitmentSetup.gain.inRange.range`). `aggroSetup` is not its sight on this game
@@ -360,6 +357,8 @@ by the game at start**:
 - one written in C# is known only once the mod's code runs, so Kiln writes it to `kiln/data/kiln-quests/native/<mod>.blocks.json` (the data folder: a
   redeploy keeps it, and nothing is written into the mod) and it is there from the next start. Write NPCs in data files to have them at once.
 
+A [quest clone](../services/npcs.md) of a villager keeps the [combat body](../services/villager-bodies.md) installed on the original at startup. It takes its own orders.
+
 `Talk` is the handle `Blocks.Define("tobin-talk", new DialogueBlock { ... })` gives back, or any `DialogueDefinition` from `Dialogues.Define`. In JSON, and in C# as `TalkName`, a
 name: a dialogue block of this mod by its block name (`"talk": "tobin-talk"`), compiled first when a data file defines it later, or, when no block has
 that name, one of this mod's `quests/*.json`. Another mod's dialogue is refused: the startup build compiles each mod's NPC lines separately. A name that is another kind of block is refused. [quests.md](quests.md) "Quests as blocks" has the dialogue and quest blocks.
@@ -370,6 +369,31 @@ world remembers the spot, so a change of `Place` shows in a new world. It then w
 villagers do (the body's own when not set).
 
 A `quests/*.json` of the mod's own that names the same NPC wins over both. Players need the mod.
+
+### A combat body for one villager
+
+Set `combat` on the NPC to give just that clone the ability to fight. This example leaves the original
+Fisher and every other clone alone. It needs `"boot": true`, `"side": "both"` and `"clients": "mod"` in
+`kiln.mod.json`. Put this in `blocks/village.json` to have it on the first start.
+
+```json
+{
+  "format": 1,
+  "npcs": {
+    "tobin": { "name": "Tobin", "body": "fisher", "combat": { "styles": ["swordAndShield", "dualDaggers"] } }
+  }
+}
+```
+
+In C# set `Combat = new NpcCombat { Styles = [VillagerFightStyle.SwordAndShield, VillagerFightStyle.DualDaggers] }`
+on the `NpcBlock`. Like the rest of a code-defined NPC, this takes effect at the next start.
+An empty `"combat": {}` uses the companion brain and sword and shield. The
+[brain and styles](../services/villager-bodies.md#which-villagers-can-fight) are the same as on a
+`VillagerCombatBlock`. The clone stays a civilian until a mod [orders it](../services/villager-combat.md).
+
+Use a game villager on the player's skeleton, such as `Bodies.Villager` or `Bodies.Fisher`.
+An authored `body.model` uses its own graph and cannot take these moves. A clone of an original that already
+has a combat body inherits it once. Omit `combat` in that case or choose the same brain.
 
 ### Authored roster bodies and motions
 

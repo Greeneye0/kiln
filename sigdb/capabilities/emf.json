@@ -136,7 +136,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:415",
+        "native/plugins/emf/src/plugin.cpp:417",
         "native/plugins/emf/src/settings.cpp:843",
         "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
       ],
@@ -163,7 +163,7 @@
       "evidence": [
         "native/core/src/boot.cpp:1050-1054",
         "native/core/src/log.cpp:220-225",
-        "native/core/src/api.cpp:184-187"
+        "native/core/src/api.cpp:185-188"
       ],
       "confidence": "checked",
       "note": "AddLogListener is no read: it writes Kiln's callback into the game's listener list through the game's own function (no layout of Kiln's; the call shape rests on that function's bytes). The listener itself only records, but the registration is a write into the game: class 3."

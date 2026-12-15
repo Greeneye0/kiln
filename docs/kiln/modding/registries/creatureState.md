@@ -4,7 +4,7 @@ Generated from schema/registry/creatureState.json by tools/registrygen/registryg
 
 One creature's, NPC's or player's live values on the server: health, attributes, god mode, kiln.creatures' per-entity values, its relations, and the actions that hurt, heal, kill, command or lease it. Server-owned (a joined client reads the game's own replicated values and sends requests). The old APIs (Combat, Attributes, CreatureRef) keep their signatures and write at once as before; the Gate journals those writes under the calling mod.
 
-- Key: `entity` (one value per entity); side: server; version 0.1.0, experimental (KILNX032)
+- Key: `entity` (one value per entity); side: server; version 0.1.1, experimental (KILNX032)
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `CreatureState.<Field>`; refs: `creatureState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
@@ -16,6 +16,7 @@ One creature's, NPC's or player's live values on the server: health, attributes,
 | `attributes.mana` | int 0..1000000000 | pin, min, max, range | step | world | replicated by game; Mana now (players, and a few creatures). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it. |
 | `attributes.bodyHeat` | int 0..1000000000 | pin, min, max, range | step | world | replicated by game; Body heat now (players). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it. |
 | `attributes.oxygen` | int 0..1000000000 | pin, min, max, range | step | world | replicated by game; Oxygen now (players and most creatures). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it. |
+| `attributes.shroudTime` | int -2147483648..2147483647 | - | - | world | read-only; unproven: writes refused (Host-tested. HUD replication and live countdown after a gain still need a client check.); Remaining whole seconds on the server. Attributes.RestoreShroudTime reports each confirmed gain as an action. There is no generic set or hold. |
 | `invulnerable` | bool | pin | inline | world | Kiln's god mode: damage hits on it are dropped before they apply and other health losses are restored before the game's death check. A pin is enforced in kiln.combat's hit path (inline); with no Gate hold, Combat.SetInvulnerable's holders decide as before. |
 | `level` | int 1..10000 | pin, min, max | step | world | Its level (health follows through the game's own scaling). kiln.creatures' owner layers (the level of CreatureRef) stay the old stack beneath; Gate writes and holds are one Kiln layer above them. |
 | `faction` | enum (environment, hitAll, fogger, vukah, scavenger, wildlife, wildBeast, player, automatedPlayer, hitOthers, skeleton, playerAlly, farmAnimal, cyclops, drak, ancients) | pin | step | world | Its faction: who it fights and who fights it. A layer of kiln.creatures above every older mod's. |

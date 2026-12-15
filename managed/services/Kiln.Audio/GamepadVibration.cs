@@ -71,10 +71,10 @@ public static class Audio
 /// <summary>Kiln.Audio's one vibration subscription and its managed handlers (mods' and GameRumble's).</summary>
 internal static unsafe class GamepadVibrations
 {
-    internal sealed class Sub(ModContext? mod, Action<GamepadVibrationEvent> handler) : IDisposable
+    internal sealed class Sub(ModContext? mod, Action<GamepadVibrationEvent, uint> handler) : IDisposable
     {
         public readonly ModContext? Mod = mod;
-        public readonly Action<GamepadVibrationEvent> Handler = handler;
+        public readonly Action<GamepadVibrationEvent, uint> Handler = handler;
         public int Logged;
         public volatile bool Removed;
 
@@ -119,7 +119,10 @@ internal static unsafe class GamepadVibrations
     }
 
     /// <summary>Adds a handler (<paramref name="mod"/> null: Kiln's own) and subscribes when it is the first.</summary>
-    internal static Sub Add(ModContext? mod, Action<GamepadVibrationEvent> handler)
+    internal static Sub Add(ModContext? mod, Action<GamepadVibrationEvent> handler) => Add(mod, (e, _) => handler(e));
+
+    // Only Kiln's own handler needs the container. Keep the public clip event and raw delivery unchanged.
+    internal static Sub Add(ModContext? mod, Action<GamepadVibrationEvent, uint> handler)
     {
         var sub = new Sub(mod, handler);
         lock (Lock)
@@ -218,7 +221,7 @@ internal static unsafe class GamepadVibrations
         _dispatching++;
         try
         {
-            foreach (var s in subs) Invoke(s, e);
+            foreach (var s in subs) Invoke(s, e, v->Reserved0);
         }
         finally
         {
@@ -228,7 +231,7 @@ internal static unsafe class GamepadVibrations
 
     /// <summary>Runs one handler as its mod (its CurrentMod and SynchronizationContext; Kiln's own as Kiln); its first exception is
     /// logged.</summary>
-    private static void Invoke(Sub s, GamepadVibrationEvent e)
+    private static void Invoke(Sub s, GamepadVibrationEvent e, uint container)
     {
         if (s.Removed) return;
         var mod = s.Mod;
@@ -241,7 +244,7 @@ internal static unsafe class GamepadVibrations
         if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
-            s.Handler(e);
+            s.Handler(e, container);
         }
         catch (Exception ex)
         {

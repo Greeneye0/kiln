@@ -263,6 +263,21 @@ int main(int argc, char**) {
     auto snap = read();
     CHECK(snap.mask == a.mask && snap.ids[0] == Modded && snap.ids[1] == 0 && snap.ids[3] == base[3] && snap.ids[4] == 48);
     CHECK(read(Other).mask == 0);
+    // Different value variants of the same perk use distinct registered IDs. Check
+    // all three real consumers together, including a reroll while both copies exist.
+    auto sibling = read(Other);
+    sibling.mask = 1;
+    sibling.ids[0] = 48;
+    CHECK(perk_slots_write(0, &sibling) == KILN_OK);
+    for (uint32_t value_id : {48u, 49u}) {
+        sibling.ids[0] = value_id;
+        CHECK(perk_slots_write(0, &sibling) == KILN_OK);
+        CHECK(run(Equip, Other, 0).rbx == value_id && run(Equip, Entity, 0).rbx == Modded);
+        for (auto site : {Armor, Damage})
+            CHECK(run(site, Other, 0).rcx == value_id && run(site, Entity, 0).rcx == Modded);
+    }
+    sibling.mask = 0;
+    CHECK(perk_slots_write(0, &sibling) == KILN_OK && run(Equip, Other, 0).rbx == base[0]);
     for (auto site : {Armor, Damage}) {
         CHECK(run(site, Entity, 0).rcx == Modded);
         CHECK(run(site, Entity, 1).rcx == 0);

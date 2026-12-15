@@ -1,8 +1,90 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.skills page look (kiln-skills.dll, kiln#283): the SKILLS page's spec labels and node colours, as the game keeps them in its UI bundle (FbUiBundle, [[preview/UiContext] + preview/ui.bundle]). Labels: menu.skilltree.classHints, a BlobArray<keen::UiSkillTreeClassHint> (36 B: label UiLocaTagReference +0, isPrimary +0x10, color UiColor +0x14, directionDegrees +0x1c, distanceFromRing +0x20), drawn by skills/ClassHints once per frame from skills/TreePage; a hint sits at the tree's centre (skills/TreeCanvasW, skills/TreeCanvasH times skills/TreeCanvasHalf) plus (centerRingRadius + distanceFromRing) in its direction. skills.labels points the bundle's classHints header at Kiln's copy while skills/ClassHints runs. Colours: menu.skilltree.glowColors (mage, warrior, ranger, neutral: {idle, activated} UiColors) tint a node's glow in skills/TreePageDrawNodeVisual by the node record's class; the class key colours (mageKeyColor ...) tint the hover card in skills/TreePageDrawTooltip. skills.node_colors swaps the node's class slot for Kiln's colour while those two run. Static proofs: native/services/skills/tests/look_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833; off on 26430625). Measured on 27093864 (RE: docs/re/game-ui.md, 'The SKILLS page's spec labels and node colours').",
+  "comment": "kiln.skills page look (kiln-skills.dll, kiln#283): the SKILLS page's spec labels, node colours and incoming link tints, as the game keeps them in its UI bundle (FbUiBundle, [[preview/UiContext] + preview/ui.bundle]). Labels: menu.skilltree.classHints, a BlobArray<keen::UiSkillTreeClassHint> (36 B: label UiLocaTagReference +0, isPrimary +0x10, color UiColor +0x14, directionDegrees +0x1c, distanceFromRing +0x20), drawn by skills/ClassHints once per frame from skills/TreePage; a hint sits at the tree's centre (skills/TreeCanvasW, skills/TreeCanvasH times skills/TreeCanvasHalf) plus (centerRingRadius + distanceFromRing) in its direction. skills.labels points the bundle's classHints header at Kiln's copy while skills/ClassHints runs. Node colours: menu.skilltree.glowColors (mage, warrior, ranger, neutral: {idle, activated} UiColors) tint a node's glow in skills/TreePageDrawNodeVisual by the node record's class; the class key colours (mageKeyColor ...) tint the hover card in skills/TreePageDrawTooltip. skills.node_colors swaps the node's class slot for Kiln's colour while those two run. Incoming link tints: skills/TreePageDrawLink selects one of three 80-byte linkConfigs (bundle+0xf248: coreTint +0x18, glowTint +0x40) in RDX with destination entry in RSI; skills.link_colors installs a checked mid-function tap at skills/TreePageLinkStyle (the movss immediately before DrawLinkStyle) to redirect RDX to a thread-local copy for that draw without writing to the bundle. Static proofs: native/services/skills/tests/look_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833, 27410447; off on 26430625). Labels and nodes measured on 27093864, links on 27234833 (RE: docs/re/game-ui.md, 'The SKILLS page's spec labels and node colours').",
   "symbols": {
+    "@skills/TreePageDrawTooltip.description": {
+      "comment": "The page measures and draws the description through the same helper, passing the entry in RCX and the result address in RDX.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/TreePageDrawTooltip", "size": 4096 },
+          "pattern": "48 8D 95 ?? ?? ?? ?? 49 8B CE E8 {skills/TreePageDescription:rel32} 48 81 78 08 C2 01 00 00"
+        }
+      ]
+    },
+    "skills/TreePageDescriptionTag": {
+      "comment": "The description lookup call. R14 is the SKILLS page entry. EDX is the description tag selected by the game. Only that argument changes.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/TreePageDescription", "size": 512 },
+          "pattern": "49 8B 56 {skills/page.entry_record:d8} 48 8D 4C 24 50 8B 52 0C E8 ?? ?? ?? ?? 0F 10 00 F2 0F 10 48 10 0F 11 07",
+          "offset": 12
+        }
+      ],
+      "site": {
+        "reads": {
+          "r14": ["mov r14, rcx"],
+          "rdx": ["mov edx, dword [rdx+0xc]"]
+        },
+        "writes": { "rdx": ["use: call rel"] }
+      }
+    },
+    "@skills/TreePageDescription.level": {
+      "comment": "The game's skill argument formatter. It uses level 1 unless this is a description and the node is unlocked and levelled, then adds the two level bytes.",
+      "find": [
+        {
+          "pattern": "80 78 {skills/ui.rec_unlocked:d8} 00 B1 01 74 0B 80 78 {skills/page.rec_max_level:d8} 00 76 05 0F B6 D1 EB 02 32 D2 38 0E 75 0B 84 D2 74 07 0F B6 48 {skills/ui.rec_low:d8} 02 48 {skills/ui.rec_level:d8} 44 0F B6 C9 48 8D 55 64"
+        }
+      ]
+    },
+    "@skills/TreePageDrawLink.layout": {
+      "comment": "TreePageInit stores link_from first, link_to second. DrawLink keeps the state in RDI, computes RSI = state.entries + pair[1] * 80, and selects a link config in RDX. Two indices can be page_overflow scratch slots.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/TreePageDrawLink", "size": 1024 },
+          "pattern": "41 0F B7 00 48 8D B2 {skills/page.entries:d32} 48 8B FA 4C 8B F1 48 8D 2C 80 41 0F B7 40 02 48 C1 E5 04 48 03 EA 4C 8D 04 80 49 C1 E0 04 49 03 F0"
+        },
+        {
+          "scope": { "symbol": "skills/TreePageDrawLink", "size": 1024 },
+          "pattern": "48 8B 05 {preview/UiContext:rel32} 0F B6 C9 48 8B 90 {preview/ui.bundle:d32} 48 81 C2 {skills/ui.link_configs:d32} 85 C9 74 0A 83 E9 01 74 7E 83 F9 01 74 07 48 81 C2 A0 00 00 00"
+        },
+        {
+          "scope": { "symbol": "skills/TreePageDrawLink", "size": 1024 },
+          "pattern": "B1 02 E9 47 FF FF FF 48 83 C2 {skills/ui.link_size:d8} EB 88"
+        }
+      ]
+    },
+    "skills/TreePageLinkStyle": {
+      "comment": "Right before the style consumer. One complete five-byte movss. RSI is the destination entry, RDI the page and RDX the selected style. Only this SKILLS call gets a temporary tinted copy.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/TreePageDrawLink", "size": 1024 },
+          "pattern": "C6 44 24 38 01 C6 44 24 20 01 F3 0F 10 58 10 E8 {skills/DrawLinkStyle:rel32} 44 0F 28 4C 24 60",
+          "offset": 10
+        }
+      ],
+      "site": {
+        "reads": {
+          "rdi": ["mov rdi, rdx"],
+          "rsi": ["add rsi, r8"],
+          "rdx": ["add rdx, ?"]
+        },
+        "writes": { "rdx": ["use: call rel"] }
+      }
+    },
+    "@skills/DrawLinkStyle.tints": {
+      "comment": "The shared renderer reads packed RGBA then intensity from both UiColors. Only the two packed words change in the private copy.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/DrawLinkStyle", "size": 640 },
+          "pattern": "4C 8B 46 {skills/ui.link_glow:d8} 41 8B D7 F3 0F 10 4E 4C 41 8B C0 F3 0F 5C 4E 48"
+        },
+        {
+          "scope": { "symbol": "skills/DrawLinkStyle", "size": 640 },
+          "pattern": "48 8B 56 {skills/ui.link_core:d8} F3 0F 10 4E 24 8B C2 F3 0F 5C 4E 20"
+        }
+      ]
+    },
     "@skills/TreePage.look": {
       "comment": "skills/TreePage calls the spec labels' draw on their own sub-layer (0x87) after the links, with the page state, and the hover card with (frame, state, active entry).",
       "find": [
@@ -116,6 +198,10 @@
     }
   },
   "constants": {
+    "skills/ui.link_configs": { "min_votes": 1 },
+    "skills/ui.link_size": { "min_votes": 1 },
+    "skills/ui.link_core": { "min_votes": 1 },
+    "skills/ui.link_glow": { "min_votes": 1 },
     "skills/ui.class_hints": {
       "min_votes": 1
     },
@@ -186,6 +272,191 @@
     }
   },
   "features": {
+    "skills.tooltip_values": {
+      "symbols": [
+        "skills/TreePageDrawTooltip",
+        "@skills/TreePageDrawTooltip.description",
+        "skills/TreePageDescription",
+        "skills/TreePageDescriptionTag",
+        "@skills/TreePageDescription.level"
+      ],
+      "constants": [
+        "skills/page.entry_id",
+        "skills/page.entry_record",
+        "skills/page.rec_max_level",
+        "skills/ui.rec_level",
+        "skills/ui.rec_low",
+        "skills/ui.rec_unlocked"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          }
+        ]
+      }
+    },
+    "skills.link_colors": {
+      "symbols": [
+        "skills/TreePageDrawLink",
+        "@skills/TreePageDrawLink.layout",
+        "skills/TreePageLinkStyle",
+        "skills/DrawLinkStyle",
+        "@skills/DrawLinkStyle.tints",
+        "preview/UiContext"
+      ],
+      "constants": [
+        "preview/ui.bundle",
+        "skills/page.entries",
+        "skills/page.entry_id",
+        "skills/page.entry_size",
+        "skills/page.node_cap",
+        "skills/page.link_from",
+        "skills/page.link_to",
+        "skills/ui.link_configs",
+        "skills/ui.link_size",
+        "skills/ui.link_core",
+        "skills/ui.link_glow"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entries": 128,
+              "skills/page.entry_id": 0,
+              "skills/page.entry_size": 80,
+              "skills/page.node_cap": 256,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/ui.link_configs": 62024,
+              "skills/ui.link_size": 80,
+              "skills/ui.link_core": 24,
+              "skills/ui.link_glow": 64
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entries": 128,
+              "skills/page.entry_id": 0,
+              "skills/page.entry_size": 80,
+              "skills/page.node_cap": 256,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/ui.link_configs": 62024,
+              "skills/ui.link_size": 80,
+              "skills/ui.link_core": 24,
+              "skills/ui.link_glow": 64
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entries": 128,
+              "skills/page.entry_id": 0,
+              "skills/page.entry_size": 80,
+              "skills/page.node_cap": 256,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/ui.link_configs": 62024,
+              "skills/ui.link_size": 80,
+              "skills/ui.link_core": 24,
+              "skills/ui.link_glow": 64
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entries": 128,
+              "skills/page.entry_id": 0,
+              "skills/page.entry_size": 80,
+              "skills/page.node_cap": 256,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/ui.link_configs": 62024,
+              "skills/ui.link_size": 80,
+              "skills/ui.link_core": 24,
+              "skills/ui.link_glow": 64
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entries": 128,
+              "skills/page.entry_id": 0,
+              "skills/page.entry_size": 80,
+              "skills/page.node_cap": 256,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/ui.link_configs": 62024,
+              "skills/ui.link_size": 80,
+              "skills/ui.link_core": 24,
+              "skills/ui.link_glow": 64
+            }
+          }
+        ]
+      }
+    },
     "skills.labels": {
       "symbols": [
         "skills/TreePage",

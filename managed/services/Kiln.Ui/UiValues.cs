@@ -444,13 +444,10 @@ internal static unsafe class UiValueBridge
         var acc = new UiBarValue(input->Fraction, input->Current, input->Maximum,
             input->LabelIsOverride != 0 ? new UiText(UiValuesNative.Resolve(c, input->LabelId) ?? "") : null);
         UiProviderDecision? d;
-        var prevMod = ModContext.CurrentMod;
+        var prevMod = ModAttribution.Capture();
         var prevSync = SynchronizationContext.Current;
-        if (reg.Mod is not null)
-        {
-            ModContext.CurrentMod = reg.Mod;
-            SynchronizationContext.SetSynchronizationContext(reg.Mod.Scheduler.SynchronizationContext);
-        }
+        prevMod.SwitchTo(reg.Mod);
+        if (reg.Mod is not null) SynchronizationContext.SetSynchronizationContext(reg.Mod.Scheduler.SynchronizationContext);
         try
         {
             d = reg.Provider(in ctx, in view, acc);
@@ -462,11 +459,8 @@ internal static unsafe class UiValueBridge
         }
         finally
         {
-            if (reg.Mod is not null)
-            {
-                ModContext.CurrentMod = prevMod;
-                SynchronizationContext.SetSynchronizationContext(prevSync);
-            }
+            prevMod.Restore();
+            if (reg.Mod is not null) SynchronizationContext.SetSynchronizationContext(prevSync);
         }
         if (d is null)
         {

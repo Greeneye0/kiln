@@ -23,7 +23,6 @@ constexpr uint32_t kMaxCrafts = 1000;
 constexpr uint32_t kGameMaxCount = 0xFFFF;  // the game clamps what one input may move to a u16
 constexpr uint32_t kMaxPlayerEntity = 1023;  // player entities, as kiln.items (engine.h kMaxPlayer)
 constexpr uint32_t kWaterItem = 0;           // InputNow.item of a recipe's water (a pseudo input)
-constexpr uint32_t kWaterUnitsPerCharge = 64;  // Fuel units per water charge (kiln_items.h)
 
 // FILL's player: 0, or a player entity. Another entity would make the game's fill take from that entity's inventories.
 inline bool player_ok(uint32_t p) { return p == 0 || p <= kMaxPlayerEntity; }
@@ -143,11 +142,12 @@ struct InputNow {
 
 // The water input of a recipe with `charges` per craft (none when 0, or when the request pours no water).
 inline bool water_input(uint32_t charges, bool no_water, uint64_t station_water, uint64_t station_max, uint64_t base_water,
-                        InputNow* out) {
+                        InputNow* out, uint32_t (*units_per_charge)()) {
     if (charges == 0 || no_water) return false;
     *out = InputNow{};
     out->item = kWaterItem;
-    out->count = charges * kWaterUnitsPerCharge;
+    const uint32_t units = units_per_charge();
+    out->count = units && charges <= UINT32_MAX / units ? charges * units : UINT32_MAX;
     out->have = station_water;
     out->stock = base_water;
     out->room = station_max;

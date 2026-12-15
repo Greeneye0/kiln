@@ -16,6 +16,7 @@
 
 #include "../style.cpp"
 #include "../display_scale.h"
+#include "button_contrast.h"
 #include "draw_slots.h"
 
 #undef NDEBUG
@@ -96,23 +97,12 @@ static bool same(const ImVec4& v, uint32_t rgba) {
     return near(v.x, look::ch(rgba, 24) / 255.f) && near(v.y, look::ch(rgba, 16) / 255.f) && near(v.z, look::ch(rgba, 8) / 255.f);
 }
 
-// Plain ImGui buttons keep the same text colour while the fill changes. Measure the
-// rendered fill over the window and a bright scene, including both layers' alpha.
 static void check_buttons(const char* name, const ImGuiStyle& style) {
-    const auto& c = style.Colors;
-    auto luminance = [](ImVec4 rgb) {
-        auto linear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
-        return 0.2126 * linear(rgb.x) + 0.7152 * linear(rgb.y) + 0.0722 * linear(rgb.z);
-    };
-    const double text = luminance(c[ImGuiCol_Text]);
-    const auto window = c[ImGuiCol_WindowBg];
     for (int slot : {ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive}) {
-        const auto fill = c[slot];
-        const auto over = [&](float fg, float bg) { return fg * fill.w + (bg * window.w + (1 - window.w)) * (1 - fill.w); };
-        const double bg = luminance({over(fill.x, window.x), over(fill.y, window.y), over(fill.z, window.z), 1});
-        const double ratio = (std::max(text, bg) + 0.05) / (std::min(text, bg) + 0.05);
-        std::printf("%s %s contrast %.2f\n", name, ImGui::GetStyleColorName(slot), ratio);
-        CHECK(ratio >= 4.5);
+        const double dark = kui::test::button_contrast(style, slot, 0);
+        const double bright = kui::test::button_contrast(style, slot, 1);
+        std::printf("%s %s contrast %.2f dark, %.2f bright\n", name, ImGui::GetStyleColorName(slot), dark, bright);
+        CHECK(dark >= 4.5 && bright >= 4.5);
     }
 }
 

@@ -224,13 +224,13 @@ internal static unsafe class ReleaseDispatch
     {
         var handlers = Volatile.Read(ref _handlers);
         if (handlers.Length == 0) return;
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             foreach (var e in handlers)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = e.Mod;
+                outer.SwitchTo(e.Mod);
                 var saved = Save(ev);
                 try
                 {
@@ -251,7 +251,7 @@ internal static unsafe class ReleaseDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

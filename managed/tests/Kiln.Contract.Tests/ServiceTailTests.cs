@@ -13,7 +13,10 @@ public sealed unsafe class ServiceTailTests
     {
         Assert.Equal(304, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.OwnText)));
         Assert.Equal(312, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.ReplaceOfferTexts)));
-        Assert.Equal(320, sizeof(ContentTable));
+        Assert.Equal(320, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.GameItemText)));
+        Assert.Equal(328, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.ExportGameTexts)));
+        Assert.Equal(336, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.ReplaceGameTexts)));
+        Assert.Equal(344, sizeof(ContentTable));
     }
 
     [Fact]

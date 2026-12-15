@@ -125,7 +125,7 @@ int main() {
             std::printf("FAIL %s\n", what);
         }
     };
-    check(sizeof(KilnCombatApi) == 232 && offsetof(KilnCombatApi, hit_subscribe) == 184 &&
+    check(sizeof(KilnCombatApi) == 248 && offsetof(KilnCombatApi, hit_subscribe) == 184 &&
               offsetof(KilnCombatApi, max_health_get) == 176,
           "subscriptions append without moving old combat slots");
     fake_game_types::Catalog catalog;

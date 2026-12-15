@@ -57,7 +57,10 @@ static_assert(offsetof(KilnContentApi, text_language) == offsetof(KilnContentApi
               offsetof(KilnContentApi, item_name) == offsetof(KilnContentApi, text_language) + sizeof(void*) &&
               offsetof(KilnContentApi, own_text) == offsetof(KilnContentApi, item_name) + sizeof(void*) &&
               offsetof(KilnContentApi, replace_offer_texts) == offsetof(KilnContentApi, own_text) + sizeof(void*) &&
-              sizeof(KilnContentApi) == offsetof(KilnContentApi, replace_offer_texts) + sizeof(void*));
+              offsetof(KilnContentApi, game_item_text) == offsetof(KilnContentApi, replace_offer_texts) + sizeof(void*) &&
+              offsetof(KilnContentApi, export_game_texts) == offsetof(KilnContentApi, game_item_text) + sizeof(void*) &&
+              offsetof(KilnContentApi, replace_game_texts) == offsetof(KilnContentApi, export_game_texts) + sizeof(void*) &&
+              sizeof(KilnContentApi) == offsetof(KilnContentApi, replace_game_texts) + sizeof(void*));
 static_assert(sizeof(KilnContentTextLanguage) == 248 && offsetof(KilnContentTextLanguage, generation) == 32 &&
               offsetof(KilnContentTextLanguage, selected_key) == 40 && offsetof(KilnContentTextLanguage, detail) == 88);
 // kiln.stationmenus v1 (kiln_station_menus.h; managed mirror: Kiln.Content/StationMenuNative.cs)
@@ -1437,6 +1440,7 @@ const KilnContentApi kTable = {
     /* appended to v4, since 0.2.0-dev.32.17 */ &nc_text_language_api, &nc_item_name_api,
     /* appended to v4, since 0.2.0-dev.32.37 */ &nc_own_text_api,
     /* appended to v4, since dev.33 */ &nc_offer_texts_api,
+    &nc_game_item_text_api, &nc_export_game_texts_api, &nc_replace_game_texts_api,
 };
 
 // ============================================================================================= boot ============

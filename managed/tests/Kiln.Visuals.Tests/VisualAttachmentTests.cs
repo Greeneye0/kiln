@@ -31,6 +31,23 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     private static VisualsNative.AttachmentData[] _rows = [];
     private static uint _ok = 1, _reason, _calls;
     private static bool _shortReply;
+    private static bool _current;
+    private static uint _displayClient;
+    private static VisualsNative.AttachmentHide[] _display = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Current(VisualsNative.AttachmentData* row) =>
+        _current && row->Child == 6001 && row->Parent == 5000 && row->Incarnation == 1
+            ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Hide(ulong owner, uint client, VisualsNative.AttachmentHide* rows, uint count)
+    {
+        if (owner == 0) return VisualsNative.ErrInvalidArgument;
+        _displayClient = client;
+        _display = new ReadOnlySpan<VisualsNative.AttachmentHide>(rows, (int)count).ToArray();
+        return VisualsNative.Ok;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeList(uint creature, VisualsNative.AttachmentData* rows, uint capacity, VisualsNative.AttachmentList* list)
@@ -55,7 +72,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
 
     public VisualAttachmentTests()
     {
-        _table = (VisualsNative.TableAttach*)NativeMemory.AllocZeroed((nuint)sizeof(VisualsNative.TableAttach));
+        _table = (VisualsNative.TableAttach*)NativeMemory.AllocZeroed((nuint)sizeof(VisualsNative.TableVisibility));
         _table->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(VisualsNative.TableAttach), Version = 2 };
         _table->CreatureAttachments = &FakeList;
         Backend.Current = new VisualsBackend(_previous, (nint)_table);
@@ -66,6 +83,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
 
     public void Dispose()
     {
+        VisualsRuntime.Reset();
         Backend.Current = _previous;
         VisualsNative.Reset();
         NativeMemory.Free(_table);
@@ -95,7 +113,10 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         var repo = typeof(VisualAttachmentTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
         var header = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_visuals.h"));
         Assert.Contains("offsetof(KilnVisualsApi, creature_attachments) == 88", header);
-        Assert.Contains("sizeof(KilnVisualsApi) == 96", header);
+        Assert.Contains("sizeof(KilnVisualsApi) == 120", header);
+        Assert.Equal(120, sizeof(VisualsNative.TableVisibility));
+        Assert.Equal(240, sizeof(VisualsNative.AttachmentHide));
+        Assert.Equal(112, (int)Marshal.OffsetOf<VisualsNative.TableVisibility>(nameof(VisualsNative.TableVisibility.HideAttachments)));
         Assert.Contains("sizeof(KilnVisualsAttachment) == 232", header);
         Assert.Contains("sizeof(KilnVisualsAttachmentList) == 24", header);
         Assert.Equal(232, sizeof(VisualsNative.AttachmentData));
@@ -111,6 +132,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
             return m.Groups[1].Success ? 1u << int.Parse(m.Groups[1].Value) : uint.Parse(m.Groups[2].Value);
         }
         Assert.Equal(VisualsNative.AttachRigid, Value(header, "KILN_VISUALS_ATTACH_RIGID"));
+        Assert.Equal(VisualsNative.AttachDynamic, Value(header, "KILN_VISUALS_ATTACH_DYNAMIC"));
         Assert.Equal(VisualsNative.AttachServerSlot, Value(header, "KILN_VISUALS_ATTACH_SERVER_SLOT"));
         Assert.Equal(VisualsNative.AttachNoWorld, Value(header, "KILN_VISUALS_ATTACH_NO_WORLD"));
         Assert.Equal(VisualsNative.AttachIncarnation, Value(header, "KILN_VISUALS_ATTACH_INCARNATION"));
@@ -266,9 +288,117 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     }
 
     [Fact]
-    public void VisualAttachment_read_only_until_visibility_is_qualified()
+    public void VisualAttachment_dynamic_host_composes_snapshots_and_retires_stale_owners()
     {
-        Assert.Null(typeof(CreatureAttachment).GetMethod("Hide"));
-        Assert.Null(typeof(CreatureAttachments).GetField("VisibilityCapability"));
+        var t = (VisualsNative.TableVisibility*)_table;
+        t->Attach.V2.V1.Header.Size = (uint)sizeof(VisualsNative.TableVisibility);
+        t->CreatureDrawables = &FakeList;
+        t->AttachmentCurrent = &Current;
+        Assert.True(VisualsNative.TVisibility == null);
+        t->HideAttachments = &Hide;
+        Assert.True(VisualsNative.TVisibility != null);
+        var host = new VisualsRuntimeTests.MockVisualsHost { IsHosting = true, IsClient = true, ClientWorldSession = 7 };
+        VisualsRuntime.Reset(host);
+        long now = 1;
+        ulong owner = 12;
+        VisualsRuntime.AttachmentClock = () => now;
+        VisualsRuntime.CallerOwnerOverride = () => owner;
+        _current = true;
+        var row = Row(6001, 1, "HandR", "Animated", VisualsNative.AttachDynamic);
+        _rows = [row];
+        Assert.Throws<KilnUnavailableException>(() => CreatureAttachments.ListForHiding(Wolf)); // no GUIDs
+        row.TemplateGuid[0] = 4;
+        row.ModelGuid[0] = 9;
+        _rows = [row];
+        var hand = Assert.Single(CreatureAttachments.ListForHiding(Wolf));
+        Assert.Equal("Animated", hand.TemplateName);
+        Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
+        using var first = hand.Hide(TimeSpan.FromSeconds(6));
+        owner = 13;
+        using var second = hand.Hide(TimeSpan.FromMilliseconds(850));
+        VisualsRuntime.ServerPump();
+        Assert.Equal(7u, _displayClient);
+        Assert.Equal(AttachmentWire.LifetimeMs, Assert.Single(_display).RemainingMs);
+        now += 500;
+        VisualsRuntime.OnOwnerUnloaded(12);
+        VisualsRuntime.ServerPump();
+        Assert.Equal(350u, Assert.Single(_display).RemainingMs);
+        now += 350;
+        VisualsRuntime.ServerPump();
+        Assert.Empty(_display);
+        using var last = hand.Hide(TimeSpan.FromSeconds(2));
+        VisualsRuntime.ServerPump();
+        Assert.Single(_display);
+        _current = false;
+        VisualsRuntime.ServerPump();
+        Assert.Empty(_display);
+        Assert.Throws<InvalidOperationException>(() => hand.Hide(TimeSpan.FromSeconds(2)));
+        _current = true;
+        VisualsRuntime.ServerPump();
+        Assert.Empty(_display);
+        using var another = hand.Hide(TimeSpan.FromSeconds(1));
+        VisualsRuntime.ServerPump();
+        Assert.Single(_display);
+        VisualsRuntime.OnServerStopping();
+        Assert.Empty(_display);
+    }
+
+    [Fact]
+    public void VisualAttachment_only_the_current_ready_server_can_publish_and_disconnect_clears()
+    {
+        static NetPeer Ready(uint id)
+        {
+            var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), BindingFlags.NonPublic | BindingFlags.Instance,
+                null, [id], null)!;
+            typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, NetPeerState.Ready);
+            return peer;
+        }
+        var t = (VisualsNative.TableVisibility*)_table;
+        t->Attach.V2.V1.Header.Size = (uint)sizeof(VisualsNative.TableVisibility);
+        t->CreatureDrawables = &FakeList;
+        t->AttachmentCurrent = &Current;
+        t->HideAttachments = &Hide;
+        var host = new VisualsRuntimeTests.MockVisualsHost { IsClient = true, ClientWorldSession = 12 };
+        VisualsRuntime.Reset(host);
+        _display = [];
+        var row = Row(6001, 1, "HandR", "Lantern", VisualsNative.AttachDynamic);
+        row.Parent = 5000;
+        row.TemplateGuid[0] = 1;
+        row.ModelGuid[0] = 2;
+        var packet = Assert.Single(AttachmentWire.Encode(1, [new() { Attachment = row, RemainingMs = 125 }], 500));
+        var server = Ready(uint.MaxValue);
+        var player = Ready(12);
+        void Receive(NetPeer sender, NetPeer link, NetDirection direction = NetDirection.ToClient) =>
+            VisualsRuntime.ReceiveAttachments(sender, link, direction, AttachmentWire.Snapshot, packet);
+        Receive(server, server, NetDirection.ToServer);
+        Receive(player, player);
+        Receive(Ready(uint.MaxValue), server);
+        host.IsHosting = true;
+        Receive(server, server);
+        Assert.Empty(_display);
+        host.IsHosting = false;
+        Receive(server, server);
+        Assert.Equal(12u, _displayClient);
+        Assert.Equal(6001u, Assert.Single(_display).Attachment.Child);
+        VisualsRuntime.OnClientDisconnected();
+        Assert.Empty(_display);
+        host.ClientWorldSession = 13;
+        var rejoined = Ready(uint.MaxValue);
+        Receive(rejoined, rejoined);
+        Assert.Equal(13u, _displayClient);
+        Assert.Single(_display);
+        host.ClientWorldSession = 14;
+        VisualsRuntime.ClientPump();
+        Assert.Empty(_display);
+    }
+
+    [Fact]
+    public void VisualAttachment_older_tables_keep_their_rigid_list_without_exposing_visibility()
+    {
+        _rows = [Row(6001, 1, "HandR", "Lantern")];
+        Assert.Single(CreatureAttachments.List(Wolf));
+        var off = Assert.Throws<KilnUnavailableException>(() => CreatureAttachments.ListForHiding(Wolf));
+        Assert.Equal(CreatureAttachments.VisibilityCapability, off.Capability);
+        Assert.Equal(1u, _calls);
     }
 }

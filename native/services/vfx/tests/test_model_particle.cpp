@@ -145,8 +145,10 @@ void queue() {
     auto tick = [&](Queue& queue, uint32_t served, uint32_t world, int* calls) {
         std::vector<std::pair<std::string, Answer>> learned;
         std::vector<std::string> back;
-        resolve_batch(queue.take(gen, 16), resolver(served, world, calls), &learned, &back);
-        queue.again(back);
+        uint64_t ep = 0;
+        const auto todo = queue.take(gen, 16, &ep);
+        resolve_batch(todo, resolver(served, world, calls), &learned, &back);
+        queue.finish(todo.size(), back, ep);
         return learned;
     };
 
@@ -192,7 +194,7 @@ void queue() {
         full.want(key);
     }
     CHECK(full.wanted.size() == kMaxKeys);
-    // past the bound a key is never learned: the cook hears it draws nothing, not that it draws from the next start
+    // Past the bound a key is never learned. The cook knows to keep the fallback.
     CHECK(full.want("item:0x00000001") && !full.want("item:0x7fffffff"));
     {
         kvb::Guid g;
@@ -241,18 +243,79 @@ void queue() {
     full.again({"item:0x7fffffff"});
     CHECK(!full.pending.count("item:0x7fffffff"));
 
-    // the table is written once nothing is pending and an answer changed. With no game build known there is no file: the learner
-    // goes idle (its idle poll) instead of staying dirty and asking the resolver on every step of both worlds.
+    // the table is written once nothing is pending or in flight and an answer changed. With no game build known there is no file:
+    // the learner goes idle (its idle poll) instead of staying dirty and asking the resolver on every step of both worlds.
     Queue w;
     w.want("item:0x0000abcd");
     bool dirty = true;
     CHECK(!due(w, hh, &dirty) && dirty);  // a key is still pending
-    CHECK(w.take(gen, 16).size() == 1);
-    CHECK(due(w, hh, &dirty) && !dirty);
+    uint64_t ep = 0;
+    CHECK(w.take(gen, 16, &ep).size() == 1 && w.in_flight == 1);
+    CHECK(!due(w, hh, &dirty) && dirty);  // still in flight: do not flush prematurely
+    w.finish(1, {}, ep);
+    CHECK(w.in_flight == 0 && due(w, hh, &dirty) && !dirty);
     CHECK(!due(w, hh, &dirty) && !dirty);  // nothing changed since
     dirty = true;
     CHECK(!due(w, Header{}, &dirty));
     CHECK(!dirty);
+
+    // Concurrent host ticks: server pops 16/20, client pops the last 4 (Elsewhere). Server finishing first must not flush while
+    // client's 4 keys are still in flight; once client returns them via finish(), pending is non-empty until server resolves them.
+    {
+        Queue host;
+        for (uint32_t i = 1; i <= 20; ++i) {
+            char key[24];
+            std::snprintf(key, sizeof key, "item:0x%08x", i);
+            host.want(key);
+        }
+        uint64_t ep_s = 0, ep_c = 0;
+        const auto s_batch = host.take(gen, 16, &ep_s);
+        const auto c_batch = host.take(gen, 16, &ep_c);
+        CHECK(s_batch.size() == 16 && c_batch.size() == 4 && host.pending.empty() && host.in_flight == 20);
+        bool host_dirty = true;
+        host.finish(s_batch.size(), {}, ep_s);
+        CHECK(host.in_flight == 4 && !due(host, hh, &host_dirty) && host_dirty);
+        host.finish(c_batch.size(), c_batch, ep_c);
+        CHECK(host.in_flight == 0 && host.pending.size() == 4 && !due(host, hh, &host_dirty) && host_dirty);
+        const auto s_rest = host.take(gen, 16, &ep_s);
+        CHECK(s_rest.size() == 4 && host.pending.empty() && host.in_flight == 4);
+        host.finish(s_rest.size(), {}, ep_s);
+        CHECK(host.in_flight == 0 && due(host, hh, &host_dirty) && !host_dirty);
+    }
+
+    // Prepare rollback / reload: reset() drops queued keys and advances epoch so stale in-flight completions cannot corrupt state.
+    {
+        Queue rb;
+        rb.want("prop:Dropped_Mod_Prop");
+        uint64_t stale_ep = 0;
+        const auto taken = rb.take(gen, 16, &stale_ep);
+        CHECK(taken.size() == 1 && rb.in_flight == 1);
+        rb.reset();
+        CHECK(rb.wanted.empty() && rb.pending.empty() && rb.in_flight == 0 && rb.generation == ~0ull);
+        rb.want("prop:Kept_Mod_Prop");
+        rb.finish(taken.size(), taken, stale_ep);  // stale completion ignored
+        CHECK(rb.wanted.size() == 1 && rb.wanted.count("prop:Kept_Mod_Prop") && !rb.wanted.count("prop:Dropped_Mod_Prop"));
+        CHECK(rb.pending.size() == 1 && rb.in_flight == 0);
+    }
+
+    // Bounded write retry: backoff 2s/4s/6s, warn once per episode, stop after kMaxAttempts, fresh budget on new change, full reset on success.
+    {
+        WriteRetry wr;
+        CHECK(wr.ready(0));
+        bool warn = false;
+        CHECK(wr.on_failure(100, &warn) && warn);
+        CHECK(!wr.ready(2099) && wr.ready(2100));
+        CHECK(wr.on_failure(2100, &warn) && !warn);
+        CHECK(!wr.ready(6099) && wr.ready(6100));
+        CHECK(wr.on_failure(6100, &warn) && !warn);
+        CHECK(!wr.ready(12099) && wr.ready(12100));
+        CHECK(!wr.on_failure(12100, &warn) && !warn);  // cap hit: stop retrying
+        wr.arm_new_change();
+        CHECK(wr.ready(12100));
+        CHECK(wr.on_failure(12100, &warn) && !warn);  // warning latch stays until a write succeeds
+        wr.reset();
+        CHECK(wr.ready(0) && wr.on_failure(0, &warn) && warn);  // fresh episode warns again
+    }
 }
 
 #ifdef MODEL_COOK_TEST
@@ -287,6 +350,7 @@ struct Cooked {
 
 Cooked cook(const std::string& block, const kvb::CookOptions& opt, const std::string& name = "fx") {
     kvb::ModInput mod;
+    if (const char* sample = std::getenv("VFX_MODEL_SAMPLE")) mod.dir = sample;
     mod.id = "m";
     mod.side = "client";
     mod.clients = "mod";
@@ -372,17 +436,147 @@ void cook_tests() {
         CHECK(near(f32(c.data, KE_BLOCK_SIZE + KS_SIZE_CURVE), 1.0f));
         CHECK(near(f32(c.data, 2 * KE_BLOCK_SIZE + KMP_BLOCK_SIZE + KS_SIZE_CURVE), 0.25f));
     }
-    // not learned yet: built, drawing nothing (no patch), a warning that says when; refused: a warning, never an error
+    // An unknown or refused client model gets a real sprite, including its mesh, image and matching child state.
     {
-        const Cooked c = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"}]})", known);
+        const Cooked c = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen","size":0.4,"color":"#ff0000","alpha":0.7}]})", known);
         CHECK(c.r.errors.empty() && c.r.mod_errors.empty() && c.r.blocks.size() == 1 && c.models.second == 0);
-        CHECK(has(c.r.warnings, "draws from the next start"));
-        CHECK(u32(c.data, KE_BLOCK_SIZE + KMP_MODEL) == KMP_NO_MODEL);
+        CHECK(c.meshes.second == 1 && c.r.used_meshes == 1 && c.data.size() == KE_BLOCK_SIZE + KS_BLOCK_SIZE);
+        CHECK(u32(c.data, KE_CHILD_STATE) == KS_STATE_SIZE && u32(c.data, KE_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_FACE_CAMERA);
+        CHECK(near(f32(c.data, KE_BLOCK_SIZE + KS_SIZE_CURVE), 0.4f) && near(f32(c.data, KE_BLOCK_SIZE + KS_ALPHA_CURVE), 0.7f));
+        CHECK(near(f32(c.data, KE_BLOCK_SIZE + KS_COLOR_CURVE), 1.f) && near(f32(c.data, KE_BLOCK_SIZE + KS_COLOR_CURVE + 4), 0.f));
+        const auto [at, n] = array(c.vfx, 0x4c);
+        CHECK(n == 1 && u16(c.vfx, at) == KE_BLOCK_SIZE + KS_IMAGE);
+        CHECK(!std::memcmp(&c.vfx[at + 4], kvb::soft_glow_texture().b, 16));
+        CHECK(has(c.r.warnings, "fallback") && has(c.r.warnings, "next start"));
         const Cooked d = cook(R"({"particles":[{"burst":1,"model":"prop:Skinned"}]})", known);
         CHECK(d.r.errors.empty() && d.r.mod_errors.empty() && d.r.blocks.size() == 1 && d.models.second == 0);
-        CHECK(has(d.r.warnings, "a skinned model: this particle draws nothing"));
+        CHECK(d.meshes.second == 1 && has(d.r.warnings, "a skinned model") && has(d.r.warnings, "fallback") && !has(d.r.warnings, "next start"));
         const Cooked e = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"}]})", kvb::CookOptions{});  // no table at all
         CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
+        CHECK(e.meshes.second == 0 && array(e.vfx, 0x4c).second == 0 && u32(e.data, KE_BLOCK_SIZE + KMP_MODEL) == KMP_NO_MODEL);
+    }
+    // One effect, two missing particles with different fallback choices and a known sibling. On the next start the
+    // same definition uses the carried model without needing the fallback files or another registration.
+    {
+        const std::string block = R"({"particles":[
+            {"burst":1,"model":"prop:Unseen","fallbackTexture":{"file":"vfx/spark.png","linear":true}},
+            {"burst":1,"model":"prop:Unseen"},
+            {"burst":1,"model":"item:43981","fallbackTexture":"ignored.png"}]})";
+        const Cooked first = cook(block, known);
+        CHECK(first.r.errors.empty() && first.r.blocks.size() == 1 && first.r.blocks[0].entries == 6);
+        CHECK(first.models.second == 1 && first.meshes.second == 2 && first.r.used_meshes == 1);
+        CHECK(!has(first.r.warnings, "ignored.png") && !has(first.r.warnings, "spark.png"));
+        const auto [at, n] = array(first.vfx, 0x4c);
+        CHECK(n == 2 && !std::memcmp(&first.vfx[at + 24 + 4], kvb::soft_glow_texture().b, 16));
+        int textures = 0;
+        for (const auto& s : first.r.resources)
+            if (s.type == kvb::kTypeTexture) {
+                ++textures;
+                CHECK(!std::memcmp(&first.vfx[at + 4], s.guid.b, 16) && s.what.find("spark.png#linear") != std::string::npos);
+            }
+        CHECK(textures == 1);
+        auto next = known;
+        next.model_of = [](const std::string&, kvb::Guid* g, std::string*) { return *g = guid(7), kvb::CookOptions::ModelAnswer::Known; };
+        next.read_file = [](const std::string&, kvb::Bytes*, std::string*) { CHECK(false); return false; };
+        const Cooked second = cook(block, next);
+        CHECK(second.r.errors.empty() && second.r.warnings.empty() && second.r.blocks.size() == 1);
+        CHECK(second.models.second == 3 && second.meshes.second == 0 && array(second.vfx, 0x4c).second == 0);
+        CHECK(first.r.blocks[0].guid == second.r.blocks[0].guid && first.r.blocks[0].definition == second.r.blocks[0].definition);
+        const Cooked lost = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":"missing.png"}]})", known);
+        CHECK(lost.r.errors.empty() && lost.r.blocks.size() == 1 && has(lost.r.warnings, "particles[0].fallbackTexture"));
+        const auto [ip, count] = array(lost.vfx, 0x4c);
+        CHECK(count == 1 && !std::memcmp(&lost.vfx[ip + 4], kvb::soft_glow_texture().b, 16));
+    }
+    // Additional fallback regressions: zero-GUID Known, empty-why Refused, corrupt & non-power-of-two fallbackTexture,
+    // shared fallbackTexture dedup, spinAxis+orbit+omitted size on fallback, starter blob omission, and single-error malformed input.
+    {
+        // Known with a zero GUID must still fall back to a sprite and never emit a null VfxModelPatchPoint.
+        kvb::CookOptions zero_known;
+        zero_known.model_of = [](const std::string&, kvb::Guid* g, std::string*) {
+            *g = kvb::Guid{};
+            return kvb::CookOptions::ModelAnswer::Known;
+        };
+        const Cooked z = cook(R"({"particles":[{"burst":1,"model":"prop:ZeroGuid"}]})", zero_known);
+        CHECK(z.r.errors.empty() && z.r.blocks.size() == 1 && z.models.second == 0 && z.meshes.second == 1);
+        CHECK(has(z.r.warnings, "fallback"));
+
+        // Refused with an empty reason still writes a clean warning without a blank reason segment.
+        kvb::CookOptions empty_refuse;
+        empty_refuse.model_of = [](const std::string&, kvb::Guid*, std::string* why) {
+            why->clear();
+            return kvb::CookOptions::ModelAnswer::Refused;
+        };
+        const Cooked er = cook(R"({"particles":[{"burst":1,"model":"prop:EmptyWhy"}]})", empty_refuse);
+        CHECK(er.r.errors.empty() && er.r.blocks.size() == 1 && er.models.second == 0 && er.meshes.second == 1);
+        CHECK(has(er.r.warnings, "no rigid model: using the fallback sprite") && !has(er.r.warnings, ": : "));
+
+        // Corrupt (non-PNG) and non-power-of-two fallbackTexture files warn and fall back to the soft glow without failing the block.
+        auto bad_png_opt = known;
+        bad_png_opt.read_file = [](const std::string& path, kvb::Bytes* out, std::string*) {
+            if (path.find("npot.png") != std::string::npos) {
+                // Valid PNG signature + 13-byte IHDR declaring 3x3 RGBA (fails power-of-two check in decode_png).
+                const uint8_t hdr[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 'I', 'H', 'D', 'R',
+                                       0, 0, 0, 3, 0, 0, 0, 3, 8, 6, 0, 0, 0, 0, 0, 0, 0};
+                out->assign(std::begin(hdr), std::end(hdr));
+            } else {
+                const char raw[] = "not a png at all";
+                out->assign(raw, raw + sizeof(raw) - 1);
+            }
+            return true;
+        };
+        for (const char* name : {"corrupt.png", "npot.png"}) {
+            const Cooked bp = cook(std::string(R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":")") + name + R"("}]})", bad_png_opt);
+            CHECK(bp.r.errors.empty() && bp.r.blocks.size() == 1 && has(bp.r.warnings, "particles[0].fallbackTexture"));
+            const auto [ip, count] = array(bp.vfx, 0x4c);
+            CHECK(count == 1 && !std::memcmp(&bp.vfx[ip + 4], kvb::soft_glow_texture().b, 16));
+        }
+
+        // Two unseen model particles sharing one fallbackTexture emit one texture resource and patch both images to it.
+        const Cooked shared = cook(R"({"particles":[
+            {"burst":1,"model":"prop:UnseenA","fallbackTexture":"vfx/spark.png"},
+            {"burst":1,"model":"prop:UnseenB","fallbackTexture":"vfx/spark.png"}]})", known);
+        CHECK(shared.r.errors.empty() && shared.r.blocks.size() == 1 && shared.models.second == 0 && shared.meshes.second == 2);
+        const auto [sip, scount] = array(shared.vfx, 0x4c);
+        CHECK(scount == 2 && !std::memcmp(&shared.vfx[sip + 4], &shared.vfx[sip + 24 + 4], 16));
+        int shared_tex = 0;
+        for (const auto& s : shared.r.resources)
+            if (s.type == kvb::kTypeTexture) ++shared_tex;
+        CHECK(shared_tex == 1);
+
+        // Unseen model particle with spinAxis, orbit, spin, roll and omitted size draws as a 1 m camera-facing sprite keeping spin/roll.
+        const Cooked motion_fb = cook(R"({"particles":[{"burst":2,"lifetime":3,"model":"prop:Unseen","spinAxis":[0,0,1],"spin":90,"roll":45,
+            "orbit":{"axis":[0,1,0],"radius":2.0,"degreesPerSecond":120}}]})", known);
+        CHECK(motion_fb.r.errors.empty() && motion_fb.r.blocks.size() == 1 && motion_fb.models.second == 0 && motion_fb.meshes.second == 1);
+        CHECK(motion_fb.data.size() == KE_BLOCK_SIZE + KS_BLOCK_SIZE && u32(motion_fb.data, KE_CHILD_STATE) == KS_STATE_SIZE);
+        CHECK(u32(motion_fb.data, KE_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_FACE_CAMERA);
+        CHECK(near(f32(motion_fb.data, KE_BLOCK_SIZE + KS_SIZE_CURVE), 1.0f));
+        CHECK(near(f32(motion_fb.data, KE_BLOCK_SIZE + KS_SPIN_MIN), 3.14159265f / 2));
+        CHECK(near(f32(motion_fb.data, KE_BLOCK_SIZE + KS_ROLL_MIN), 3.14159265f / 4));
+
+        // An all-fallback mod omits kiln_model from served blobs; a mixed mod serves kiln_model.
+        auto has_blob = [](const kvb::CookResult& r, const char* name) {
+            for (const auto& b : r.blobs)
+                if (b.what == name) return true;
+            return false;
+        };
+        CHECK(!has_blob(motion_fb.r, "kiln_model") && has_blob(motion_fb.r, "kiln_sprite"));
+        const Cooked mixed = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"},{"burst":1,"model":"item:43981"}]})", known);
+        CHECK(mixed.r.errors.empty() && has_blob(mixed.r, "kiln_model") && has_blob(mixed.r, "kiln_sprite"));
+
+        // Filenames containing ".." inside a segment (not a parent-dir segment) are accepted by define.
+        const Cooked dots = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":"vfx/a..b.png"}]})", known);
+        CHECK(dots.r.errors.empty() && dots.r.blocks.size() == 1 && has(dots.r.warnings, "particles[0].fallbackTexture"));
+
+        // Malformed fallbackTexture types emit one field error, never a duplicate relative-path error.
+        for (const char* malformed : {
+                 R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":123}]})",
+                 R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":{}}]})",
+                 R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":{"file":123}}]})",
+                 R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":{"linear":true}}]})"}) {
+            const Cooked mf = cook(malformed, known);
+            CHECK(mf.r.blocks.empty() && mf.r.errors.size() == 1 && has(mf.r.errors, "particles[0].fallbackTexture"));
+            CHECK(!has(mf.r.errors, "relative path"));
+        }
     }
     // a quad is as before: no models array, the sprite's child state
     {
@@ -392,6 +586,12 @@ void cook_tests() {
     }
     // mistakes name the field and register nothing
     const char* bad[][2] = {
+        {R"({"burst":1,"fallbackTexture":"vfx/spark.png"})", "particles[0].fallbackTexture"},
+        {R"({"burst":1,"model":"item:43981","fallbackTexture":"../x.png"})", "particles[0].fallbackTexture"},
+        {R"({"burst":1,"model":"item:43981","fallbackTexture":"dir\\..\\x.png"})", "particles[0].fallbackTexture"},
+        {R"({"burst":1,"model":"item:43981","fallbackTexture":"a\u0000b.png"})", "particles[0].fallbackTexture"},
+        {R"({"burst":1,"model":"prop:Unseen","fallbackTexture":"a.txt"})", "particles[0].fallbackTexture"},
+        {R"({"burst":1,"model":"prop:Unseen","fallbackTexture":{"file":"a.png","linear":7}})", "particles[0].fallbackTexture.linear"},
         {R"({"burst":1,"model":"item:0xABCD","texture":"a.png"})", "particles[0].texture"},
         {R"({"burst":1,"model":"item:0xABCD","mesh":"quad"})", "particles[0].mesh"},
         {R"({"burst":1,"model":"item:0xABCD","blend":"additive"})", "particles[0].blend"},

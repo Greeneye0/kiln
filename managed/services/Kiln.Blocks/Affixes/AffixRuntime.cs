@@ -391,15 +391,15 @@ internal static partial class AffixRuntime
     {
         get
         {
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = Owner;
+            var outer = ModAttribution.Capture();
+            outer.SwitchTo(Owner);
             try
             {
                 return InstanceData.Key<AffixData>(Affixes.DataKey, new InstanceKeyOptions { Sync = InstanceSync.Nearby, NearbyRadius = SyncRadius });
             }
             finally
             {
-                ModContext.CurrentMod = outer;
+                outer.Restore();
             }
         }
     }

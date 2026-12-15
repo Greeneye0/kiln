@@ -4,7 +4,7 @@
 
 Kiln's catalog of the game functions a mod may call or hook, and of the points inside them (taps) it may observe or change. Each has a stable Kiln id; Kiln finds the function on every game build, so a mod never names the game's own functions, addresses or types.
 
-- Version: 0.1.26, experimental (KILNX035)
+- Version: 0.1.31, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
@@ -330,7 +330,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `players.skillUiRebuild` | Players: Skill Tree UI Rebuild | both | any | service | call | `players.skills` | - |
 | `players.skillTreeConnected` | Players: Skill Tree Connected Check | both | any | service | call | `players.skills` | - |
 | `tools.rootIdentity` | Tools: Root Identity | client | clientMain | service | before, after, cancel | `tools.identity` | - |
-| `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | observe, before, after | `visuals.colors_preview` | - |
+| `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | call, observe, before, after | `visuals.colors_preview` | - |
 | `abilities.specialAbilityUpdate` | Special Ability Update | both | jobWorker | service | taps only | `abilities.special_full` | chargeCheck |
 
 ## Functions in detail
@@ -3847,12 +3847,12 @@ Resolves the display identity of an item in client UI, for kiln.tools' family ro
 
 ### `preview.appearancePrefix`
 
-Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours. The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.
+Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours and kiln.preview's owned subject copy. The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.
 
 - Stable id: `0x0036023f`
 - Side and thread: client, any
 - Tier: service; capability: `visuals.colors_preview`
-- Stages: observe, before, after
+- Stages: call, observe, before, after
 - Arguments: 0 `out`: pointer (ArgInt), 1 `outMask`: pointer (ArgInt), 2 `characterSetup`: read-only pointer (ArgInt), 3 `selections`: read-only pointer (ArgInt), 4 `itemRegistry`: pointer (ArgInt), 5 `presetRegistry`: pointer (ArgInt)
 - Returns: bool
 

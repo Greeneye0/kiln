@@ -434,12 +434,12 @@ internal static class SceneSurfaces
         {
             if (e.Removed || e.Owner is { Alive: false }) continue;
             SurfacePass? next;
-            var prevMod = ModContext.CurrentMod;
+            var prevMod = ModAttribution.Capture();
             var prevEditing = _editing;
             _editing = true;
             try
             {
-                if (e.Owner is not null) ModContext.CurrentMod = e.Owner;
+                prevMod.SwitchTo(e.Owner);
                 next = e.Fn(surface, pass);
             }
             catch (Exception ex)
@@ -450,7 +450,7 @@ internal static class SceneSurfaces
             finally
             {
                 _editing = prevEditing;
-                ModContext.CurrentMod = prevMod;
+                prevMod.Restore();
             }
             if (next is null)
             {

@@ -261,6 +261,28 @@ public sealed unsafe class PadRumbleTests : IDisposable
     }
 
     [Fact]
+    public void A_worker_from_a_nested_draw_callback_stops_only_the_drawing_mods_rumble()
+    {
+        var outer = HostAccess.CreateContext(new ModInfo("pad-outer", "Outer", "1.0", "."), 73, ".");
+        var drawing = HostAccess.CreateContext(new ModInfo("pad-draw", "Draw", "1.0", "."), 74, ".");
+        var previous = HostAccess.Current;
+        Task<int>? stop = null;
+        try
+        {
+            HostAccess.Current = outer;
+            // The pool calls the API directly. No mod frame can identify the owner on the worker.
+            Assert.True(UiModCalls.Invoke(drawing, _ => stop = Task.Run(PadRumble.StopAll), 0, "draw"));
+            Assert.Same(outer, HostAccess.Current);
+            Assert.Same(outer, ModAttribution.FlowedMod);
+        }
+        finally { HostAccess.Current = previous; }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+        Assert.Equal(3, stop!.GetAwaiter().GetResult());
+#pragma warning restore xUnit1031
+        Assert.Equal(["stop_owner 74"], Got());
+    }
+
+    [Fact]
     public void State_reads_the_motors()
     {
         _state = new UiNative.RumbleState { Low = 0.75f, High = 0.25f, Effects = 2, LastResult = 1167, Sets = 40 };
@@ -345,11 +367,20 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.False(PlayerLook.Parse("{\"ui\": {\"rumble\": \"yes\"}}").Rumble);
         // written only once it is not the default (or the file has it)
         Assert.DoesNotContain("rumble", PlayerLook.Splice("", LookSettings.Default));
-        var on = LookSettings.Default with { Rumble = true, RumbleStrength = 0.5f };
+        Assert.Equal(300, LookSettings.Default.RumbleQuietMs);
+        Assert.Equal(50, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":1}}""").RumbleQuietMs);
+        Assert.Equal(50, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":-5}}""").RumbleQuietMs);
+        Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":150.5}}""").RumbleQuietMs);
+        Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":9999999999999}}""").RumbleQuietMs);
+        Assert.Equal(300, PlayerLook.Parse("""{"ui":{"rumble_quiet_ms":"oops"}}""").RumbleQuietMs);
+        var on = LookSettings.Default with { Rumble = true, RumbleStrength = 0.5f, RumbleQuietMs = 175 };
         var text = PlayerLook.Splice("{\n  \"ui\": { \"look\": \"game\" }\n}\n", on);
         Assert.Contains("\"rumble\": true", text);
         Assert.Contains("\"rumble_strength\": 0.5", text);
+        Assert.Contains("\"rumble_quiet_ms\": 175", text);
         Assert.Equal(on, PlayerLook.Parse(text));
+        // returning to default updates an existing key in place
+        Assert.Contains("\"rumble_quiet_ms\": 300", PlayerLook.Splice(text, on with { RumbleQuietMs = 300 }));
         Assert.Equal(1f, LookSettings.RumbleStepOf(1.1f));
         Assert.Equal(0.25f, LookSettings.RumbleStepOf(0f));
         Assert.Equal(2f, LookSettings.RumbleStepOf(9f));

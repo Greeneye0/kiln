@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Static proofs of skills.labels and skills.node_colors (sigdb/symbols/client.d/skills-look.json, kiln#283) on explicit
+"""Static proofs of skills.labels, skills.node_colors and skills.link_colors (client.d/skills-look.json, kiln#283) on explicit
 read-only client exes; nothing is run and no file is changed.
 
     python3 -I native/services/skills/tests/look_sigdb_test.py [client.exe ...]
@@ -8,17 +8,19 @@ read-only client exes; nothing is run and no file is changed.
 Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
 (26430625, 27054636, 27063612, 27093864, 27234833, 27410447) when present; missing exes are skipped. Per exe:
   1. every pattern in skills-look.json matches exactly once in its scope;
-  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves both features; on 26430625 they stay
+  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves all three features; on 26430625 they stay
      off and are not qualified;
   3. the captured layout is the one the RE notes read (docs/re/game-ui.md, "The SKILLS page's spec labels and node
      colours"): classHints is a BlobArray (offset, count) at bundle+0xf080, its rows 36 bytes with direction, colour,
      distance and isPrimary at +0x1c / +0x14 / +0x20 / +0x10; the four glow pairs (16 bytes) sit back to back right
      before it, mage first; the four key colours (8 bytes) right after it; the canvas floats are 8000 / 8000 / 0.5;
-     skills/HintTagId is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193);
+     skills/HintTagId is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193); linkConfigs at bundle+0xf248 holds three
+     80-byte FbUiLinkConfig rows (coreTint +0x18, glowTint +0x40) selected before DrawLinkStyle at TreePageLinkStyle;
   4. the offsets they share with skills-page.json are the same captures;
   5. 27054636, 27063612, 27093864, 27234833 and 27410447 are each feature's qualification, each row's constants this exe's;
   6. with 27093864 (where the hooks were read) and another qualified build both given: the hooked functions
-     (skills/ClassHints, skills/TreePageDrawNodeVisual, skills/TreePageDrawTooltip) and skills/HintTagId, and every function
+     (skills/ClassHints, skills/TreePageDrawNodeVisual, skills/TreePageDrawTooltip, skills/TreePageInit,
+     skills/TreePageDrawLink, skills/DrawLinkStyle) and skills/HintTagId, and every function
      they call, are the same instructions on both, relocations aside (canvas_sigdb_test.same_code).
 """
 import copy
@@ -46,10 +48,11 @@ KNOWN = {
     '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
     '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447,
 }
-FEATURES = ('skills.labels', 'skills.node_colors')
+FEATURES = ('skills.labels', 'skills.node_colors', 'skills.link_colors', 'skills.tooltip_values')
 QUALIFIED = (27054636, 27063612, 27093864, 27234833, 27410447)
 MEASURED = 27093864  # the build the hooked functions were read on (docs/re/game-ui.md, kiln#283)
-HOOKED = ('skills/ClassHints', 'skills/TreePageDrawNodeVisual', 'skills/TreePageDrawTooltip', 'skills/HintTagId')
+HOOKED = ('skills/ClassHints', 'skills/TreePageDrawNodeVisual', 'skills/TreePageDrawTooltip', 'skills/HintTagId',
+          'skills/TreePageInit', 'skills/TreePageDrawLink', 'skills/DrawLinkStyle', 'skills/TreePageDescription')
 SEEN = {}
 checks = 0
 
@@ -104,6 +107,26 @@ def one(exe, parts, doc):
 
     def c(n):
         return consts[n]['value']
+    desc = found['skills/TreePageDescription']['rva']
+    lookup = found['skills/TreePageDescriptionTag']['rva']
+    check(desc < lookup < desc + 512 and image.img[lookup - 3:lookup + 1] == bytes.fromhex('8B520CE8'),
+          f'{build}: the tap sees the description tag in EDX at the lookup call')
+    check(tuple(c(n) for n in ('skills/page.rec_max_level', 'skills/ui.rec_level', 'skills/ui.rec_low',
+                                'skills/ui.rec_unlocked')) == (64, 65, 66, 67),
+          f'{build}: the formatter reads the same four level bytes as the page')
+    # TreePageInit builds each pair as (from, to). DrawLink's RSI points to the second inline entry,
+    # including the scratch entry used by page_overflow. RDX already holds exactly one style here.
+    link = found['skills/TreePageDrawLink']['rva']
+    site = found['skills/TreePageLinkStyle']['rva']
+    style = found['skills/DrawLinkStyle']['rva']
+    check(link < site < link + 0x400 and image.img[site:site + 6] == bytes.fromhex('F30F105810E8')
+          and site + 10 + struct.unpack_from('<i', image.img, site + 6)[0] == style,
+          f'{build}: style tap is the whole movss before DrawLinkStyle')
+    check((c('skills/page.entries'), c('skills/page.entry_size'), c('skills/page.entry_id'),
+           c('skills/page.node_cap'), c('skills/page.link_from'), c('skills/page.link_to')) == (128, 80, 0, 256, 4, 8),
+          f'{build}: destination is the second entry in the page pair')
+    check((c('skills/ui.link_configs'), c('skills/ui.link_size'), c('skills/ui.link_core'), c('skills/ui.link_glow'))
+          == (0xf248, 80, 24, 64), f'{build}: three 80-byte styles with core and glow tints')
     for name, d in own['constants'].items():
         if 'value' in d:
             check(c(name) == d['value'], f'{build}: {name} = {d["value"]:#x} (fixed)')
@@ -128,7 +151,7 @@ def one(exe, parts, doc):
     body = image.img[tag:tag + 0x60]
     check(body.startswith(bytes.fromhex('0FB6014C8BC935C59D1C81')) and bytes.fromhex('93010001') in body,
           f'{build}: skills/HintTagId @ {tag:#x} is FNV-1a-32 (basis 0x811c9dc5, prime 0x01000193)')
-    for a in ('skills/page.entry_record', 'skills/page.canvas_centre'):
+    for a in ('skills/page.entry_record', 'skills/page.canvas_centre', 'skills/page.entries'):
         # the resolver refuses a constant whose captures disagree: skills-look.json's agree with skills-page.json's
         check(consts[a].get('ok') and 'captures agree' in consts[a].get('source', ''),
               f'{build}: {a} ({c(a):#x}): skills-look.json\'s captures agree with skills-page.json\'s ({consts[a]["source"]})')

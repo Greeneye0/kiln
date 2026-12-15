@@ -12,7 +12,7 @@
 // for EMF's save events is a fake kiln.saves queue that game_server_pre() reads in the server world's Pre.
 //
 // Holds these cases of EMF's test_api.cpp (names as in EMF), by their number in the list in test_api_core.cpp: 12, 13, 14,
-// 15, 25, 28, 29 (7 of the 63), and 2 cases of this file's own (marked in their names). Nothing left out in this area.
+// 15, 25, 28, 29 (7 of the 63), plus Kiln-specific cases (marked in their names). Nothing left out in this area.
 //
 // The save cases keep the callbacks in a module static of api_game.cpp that has no reset, so the on_save / on_load case
 // runs in a child process (fork_child.h; a check in a child is CK()).
@@ -180,12 +180,38 @@ KilnWorldApi g_kworld{};
 
 // ------------------------------------------------------------------------------------------------ kiln.saves ------
 std::vector<KilnSaveEvent> g_save_events;
+uint64_t save_event(uint32_t kind, uint16_t slot = 0, uint64_t request = 0, uint32_t revision = 0) {
+    KilnSaveEvent e{};
+    e.size = sizeof e;
+    e.seq = g_save_events.size() + 1;
+    e.kind = kind;
+    e.slot = slot;
+    e.save_seq = request;
+    e.revision = revision;
+    g_save_events.push_back(e);
+    return e.seq;
+}
+bool g_late_write = false;
+uint16_t g_late_write_slot = 0;
+uint32_t g_late_write_rev = 0;
+bool g_late_write_zero_seq = false;
+uint32_t g_save_features = KILN_SAVES_CAN_LOAD | KILN_SAVES_CAN_WRITE;
+KilnResult KILN_CALL sv_status(KilnSavesStatus* out) {
+    if (!out || out->size < sizeof(KilnSavesStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    out->features = g_save_features;
+    out->last_seq = g_save_events.size();
+    return KILN_OK;
+}
 KilnResult KILN_CALL sv_next_event(uint64_t after, KilnSaveEvent* out) {
     for (const KilnSaveEvent& e : g_save_events)
         if (e.seq > after) {
             *out = e;
             return KILN_OK;
         }
+    if (g_late_write) {  // the writer finishes just after the first empty read during STOPPING
+        g_late_write = false;
+        save_event(KILN_SAVE_EVENT_WRITTEN, g_late_write_slot, g_late_write_zero_seq ? 0 : after, g_late_write_rev);
+    }
     return KILN_ERR_NOT_FOUND;
 }
 KilnSavesApi g_ksaves{};
@@ -209,6 +235,11 @@ struct Fixture {
         g_caps = KILN_SPAWN_CAP_COMPONENTS;
         g_on_tick = true;
         g_save_events.clear();
+        g_late_write = false;
+        g_late_write_slot = 0;
+        g_late_write_rev = 0;
+        g_late_write_zero_seq = false;
+        g_save_features = KILN_SAVES_CAN_LOAD | KILN_SAVES_CAN_WRITE;
         g_kapi = {};
         g_kapi.size = sizeof g_kapi;
         g_kapi.world = &k_world;
@@ -230,6 +261,7 @@ struct Fixture {
         S.world = &g_kworld;
         g_ksaves = {};
         g_ksaves.header = {sizeof g_ksaves, KILN_SAVES_VERSION};
+        g_ksaves.status = &sv_status;
         g_ksaves.next_event = &sv_next_event;
         S.saves = &g_ksaves;
         g_kitems = {};
@@ -298,23 +330,197 @@ TEST_CASE("api v2: on_save / on_load subscribe to the core's save events") {
         static uint16_t save_slot = 0, load_slot = 0;
         api->on_save([](uint16_t slot, void*) { ++saves, save_slot = slot; }, nullptr);
         api->on_load([](uint16_t slot, void*) { ++loads, load_slot = slot; }, nullptr);
-        auto event = [](uint64_t seq, uint32_t kind) {
-            KilnSaveEvent e{};
-            e.size = sizeof e;
-            e.seq = seq;
-            e.kind = kind;
-            e.slot = 1;
-            g_save_events.push_back(e);
-        };
-        event(1, KILN_SAVE_EVENT_WRITTEN);
-        event(2, KILN_SAVE_EVENT_LOADED);
-        event(3, KILN_SAVE_EVENT_LOADED);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 1);
+        save_event(KILN_SAVE_EVENT_LOADED, 1);
+        save_event(KILN_SAVE_EVENT_LOADED, 1);
         f.step();  // kiln-emf reads kiln.saves' queue in the server world's Pre
         CK(saves == 1);
         CK(loads == 2);
         CK(save_slot == 1 && load_slot == 1);
         f.step();  // nothing new: nothing again
         CK(saves == 1 && loads == 2);
+    });
+}
+
+TEST_CASE("kiln#287: the last server step, then player-left and shutdown writes, then a different world") {
+    in_child("saves across STOPPING", [](ChildChecks& ck) {
+        Fixture f;
+        std::vector<uint16_t> saves, loads;
+        auto record = [](uint16_t slot, void* p) { static_cast<std::vector<uint16_t>*>(p)->push_back(slot); };
+        f.table.on_save(record, &saves);
+        f.table.on_load(record, &loads);
+        saves_world_started(1);
+        save_event(KILN_SAVE_EVENT_LOADED, 17);
+        save_event(KILN_SAVE_EVENT_WRITTEN);
+        f.step();
+        CK(loads.size() == 1 && loads[0] == 17);
+        CK(saves.size() == 1 && saves[0] == 17);
+        save_event(KILN_SAVE_EVENT_SAVING, 17);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 17, 3);
+        for (int i = 0; i < 20; ++i) save_event(KILN_SAVE_EVENT_FAILED);
+        save_event(KILN_SAVE_EVENT_SAVING, 17);
+        g_late_write = true;
+        saves_world_stopping();
+        CK(saves.size() == 3 && saves[1] == 17 && saves[2] == 17);
+        CK(!g_late_write);
+        saves_world_stopping();
+        CK(saves.size() == 3 && loads.size() == 1);
+
+        save_event(KILN_SAVE_EVENT_WRITTEN, 17);  // stale at STARTED
+        saves_world_started(2);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 17);  // stale before LOADED
+        f.step();
+        CK(saves.size() == 3 && loads.size() == 1);
+        save_event(KILN_SAVE_EVENT_LOADED, 5);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 17, 3);  // old request completing after LOADED
+        save_event(KILN_SAVE_EVENT_WRITTEN);
+        f.step();
+        saves_world_stopping();
+        CK(loads.size() == 2 && loads[1] == 5);
+        CK(saves.size() == 4 && saves[3] == 5);
+
+        save_event(KILN_SAVE_EVENT_WRITTEN, 5);
+        save_event(KILN_SAVE_EVENT_LOADED, 0);  // a load observed before the first step
+        save_event(KILN_SAVE_EVENT_WRITTEN);
+        saves_world_started(3);
+        f.step();
+        CK(loads.size() == 3 && loads[2] == 0);
+        CK(saves.size() == 5 && saves[4] == 0);
+        save_event(KILN_SAVE_EVENT_LOADED, 9);  // no settings replay or player joins during teardown
+        save_event(KILN_SAVE_EVENT_WRITTEN);
+        saves_world_stopping();
+        CK(loads.size() == 3 && saves.size() == 6 && saves[5] == 9);
+    });
+}
+
+TEST_CASE("kiln#287: no completion by teardown, retried write and a build without a load hook") {
+    in_child("save boundaries", [](ChildChecks& ck) {
+        Fixture f;
+        std::vector<uint16_t> saves;
+        f.table.on_save([](uint16_t slot, void* p) { static_cast<std::vector<uint16_t>*>(p)->push_back(slot); }, &saves);
+        saves_world_started(1);
+        save_event(KILN_SAVE_EVENT_LOADED, 4);
+        save_event(KILN_SAVE_EVENT_SAVING, 4);
+        f.step();
+        saves_world_stopping();
+        CK(saves.empty() && logged("without a completed write for save #2"));
+        save_event(KILN_SAVE_EVENT_WRITTEN, 4, 2);
+        save_event(KILN_SAVE_EVENT_LOADED, 4);  // reopen the same slot
+        saves_world_started(2);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 4);  // drop_world cleared the old request ID
+        f.step();
+        CK(saves.empty());
+        save_event(KILN_SAVE_EVENT_SAVING, 4);
+        save_event(KILN_SAVE_EVENT_FAILED, 4, 6);
+        f.step();
+        CK(saves.empty());
+        save_event(KILN_SAVE_EVENT_WRITTEN, 4, 6);
+        saves_world_stopping();
+        CK(saves.size() == 1 && saves[0] == 4);
+
+        g_save_features = KILN_SAVES_CAN_WRITE;
+        save_event(KILN_SAVE_EVENT_WRITTEN, 4);
+        saves_world_started(3);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 0);
+        f.step();
+        CK(saves.size() == 2 && saves[1] == 0);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 9);
+        saves_world_started(4);  // even if the previous world had no destroy event
+        save_event(KILN_SAVE_EVENT_WRITTEN, 2);
+        f.step();
+        CK(saves.size() == 3 && saves[2] == 2);
+    });
+}
+
+TEST_CASE("kiln#287: overlapping player-left and shutdown writes with drop_world zeroing save_seq") {
+    in_child("overlapping shutdown saves", [](ChildChecks& ck) {
+        Fixture f;
+        g_save_features = KILN_SAVES_CAN_LOAD | KILN_SAVES_CAN_WRITE | KILN_SAVES_CAN_REQUEST;
+        std::vector<uint16_t> saves;
+        f.table.on_save([](uint16_t slot, void* p) { static_cast<std::vector<uint16_t>*>(p)->push_back(slot); }, &saves);
+        saves_world_started(1);
+        save_event(KILN_SAVE_EVENT_LOADED, 17, 0, 3665);
+        f.step();
+
+        // Save #1 finishes Save2WriteWorld (s2.result = 0) before its on_write_after reads the header;
+        // meanwhile Save #2 is accepted and overwrites kiln.saves' g_current_save_seq, and drop_world
+        // runs before EMF's STOPPING handler so Save #2's late WRITTEN reports save_seq = 0.
+        const uint64_t s1 = save_event(KILN_SAVE_EVENT_SAVING, 17, 0, 3666);
+        const uint64_t s2 = save_event(KILN_SAVE_EVENT_SAVING, 17, 0, 3667);
+        (void)s1;
+        save_event(KILN_SAVE_EVENT_WRITTEN, 17, s2, 3666);  // Save #1 tagged with Save #2's seq
+        g_late_write = true;
+        g_late_write_slot = 17;
+        g_late_write_rev = 3667;
+        g_late_write_zero_seq = true;
+        saves_world_stopping();
+        CK(saves.size() == 2 && saves[0] == 17 && saves[1] == 17);
+        CK(!g_late_write);
+        CK(!logged("without a completed write"));
+
+        // Same overlap even when revision is unavailable (0), plus an abandoned failed save before a good one.
+        saves_world_started(2);
+        save_event(KILN_SAVE_EVENT_LOADED, 8);
+        f.step();
+        const uint64_t failed_save = save_event(KILN_SAVE_EVENT_SAVING, 8);
+        for (int i = 0; i < 4; ++i) save_event(KILN_SAVE_EVENT_FAILED, 8, failed_save);
+        const uint64_t ok_save = save_event(KILN_SAVE_EVENT_SAVING, 8);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 8, ok_save);
+        f.step();
+        CK(saves.size() == 3 && saves[2] == 8);
+        const uint64_t p1 = save_event(KILN_SAVE_EVENT_SAVING, 8);
+        const uint64_t p2 = save_event(KILN_SAVE_EVENT_SAVING, 8);
+        (void)p1;
+        save_event(KILN_SAVE_EVENT_WRITTEN, 8, p2);
+        g_late_write = true;
+        g_late_write_slot = 0;
+        g_late_write_rev = 0;
+        g_late_write_zero_seq = true;
+        saves_world_stopping();
+        CK(saves.size() == 5 && saves[3] == 8 && saves[4] == 8);
+        CK(!g_late_write);
+        CK(!logged("without a completed write"));
+    });
+}
+
+TEST_CASE("kiln#287: missed STOPPING after an unread SAVING fences late unattributed writes") {
+    in_child("missed stopping unread saving", [](ChildChecks& ck) {
+        Fixture f;
+        g_save_features = KILN_SAVES_CAN_LOAD | KILN_SAVES_CAN_WRITE | KILN_SAVES_CAN_REQUEST;
+        std::vector<uint16_t> saves, loads;
+        auto record = [](uint16_t slot, void* p) { static_cast<std::vector<uint16_t>*>(p)->push_back(slot); };
+        f.table.on_save(record, &saves);
+        f.table.on_load(record, &loads);
+
+        // Session 1 accepts a save after its last Pre and ends without KILN_WORLD_STOPPING.
+        saves_world_started(1);
+        save_event(KILN_SAVE_EVENT_LOADED, 4);
+        f.step();
+        save_event(KILN_SAVE_EVENT_SAVING, 4);  // unread by Pre; drop_world runs at Session 2 STARTED
+        saves_world_started(2);
+        save_event(KILN_SAVE_EVENT_LOADED, 5);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 4, 0);  // Session 1's late write after drop_world
+        f.step();
+        CK(loads.size() == 2 && loads[1] == 5);
+        CK(saves.empty());
+
+        // Session 2's own save succeeds normally.
+        const uint64_t s2 = save_event(KILN_SAVE_EVENT_SAVING, 5);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 5, s2);
+        f.step();
+        CK(saves.size() == 1 && saves[0] == 5);
+
+        // Same missed-STOPPING scenario on a build without KILN_SAVES_CAN_LOAD.
+        g_save_features = KILN_SAVES_CAN_WRITE | KILN_SAVES_CAN_REQUEST;
+        save_event(KILN_SAVE_EVENT_SAVING, 5);  // unread before Session 3 starts
+        saves_world_started(3);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 5, 0);  // stale unattributed write from Session 2
+        f.step();
+        CK(saves.size() == 1);
+        const uint64_t s3 = save_event(KILN_SAVE_EVENT_SAVING, 11);
+        save_event(KILN_SAVE_EVENT_WRITTEN, 0, s3);  // slot carried from SAVING when CAN_LOAD is off
+        f.step();
+        CK(saves.size() == 2 && saves[1] == 11);
     });
 }
 

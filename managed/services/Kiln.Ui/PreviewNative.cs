@@ -40,6 +40,15 @@ internal static unsafe class PreviewNative
         public Table Base;
         public delegate* unmanaged[Cdecl]<ulong, float, int> SetRotation;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct EntityTable
+    {
+        public TableV2 Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, ulong*, int> CreateEntity;
+    }
+    internal static bool HasEntity(Table* t) =>
+        t != null && t->Header.Version >= 2 && t->Header.Size >= sizeof(EntityTable) && ((EntityTable*)t)->CreateEntity != null;
+
     private static Lazy<nint> _address = new(() => (nint)Services.Get<Table>(Service, 1));
     internal static Table* T
     {

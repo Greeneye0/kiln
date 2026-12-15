@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../attr_table.h"
+#include "../shroud_time.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_attributes.h"
 
@@ -55,7 +56,10 @@ static_assert(offsetof(KilnCombatApi, attribute_set_by) == 144 && offsetof(KilnC
 // since 0.2.0-dev.32.11 (max health): raise, release, get, appended (tests/max_health_test.cpp)
 static_assert(offsetof(KilnCombatApi, max_health_raise) == 160 && offsetof(KilnCombatApi, max_health_get) == 176);
 static_assert(offsetof(KilnCombatApi, hit_subscribe) == 184 && offsetof(KilnCombatApi, hit_unsubscribe) == 192);
-static_assert(sizeof(KilnCombatApi) == 232);
+static_assert(offsetof(KilnCombatApi, drop_claim) == 224);
+static_assert(offsetof(KilnCombatApi, shroud_time_available) == 232);
+static_assert(offsetof(KilnCombatApi, restore_shroud_time_by) == 240);
+static_assert(sizeof(KilnCombatApi) == 248);
 // the v1 structs did not move
 static_assert(sizeof(KilnHealth) == 16);
 static_assert(sizeof(KilnDamageRequest) == 32);
@@ -256,6 +260,146 @@ void robustness(const std::vector<uint8_t>& good) {
     CHECK(!kc::attr::parse_container(nullptr, 0, L, &out, &why), "an empty resource is refused");
 }
 
+void shroud_resource() {
+    using namespace kc;
+    attr::Group fog;
+    fog.type = attr::kTypeSint32;
+    fog.attrs = {{"FogResistance", 101}, {"FogResistance_Max", 102}, {"FogResistance_Min", 103},
+                 {"FogResistance_MaxAdder", 104}, {"FogResistance_MaxFlameBase", 105}, {"FogResistance_MaxSubstract", 106}};
+    fog.formulas.resize(6);
+    fog.formulas[0] = fog.first_formula = {cmd(2,0), cmd(2,2), cmd(2,1), cmd(12,65535)};
+    fog.formulas[1] = {cmd(5,65535), 60, cmd(2,4), cmd(2,3), cmd(2,5), cmd(7,65535), cmd(6,65535), cmd(15,65535)};
+    std::vector<GroupSpec> five;
+    for (const auto& spec : attr::kKinds)
+        five.push_back({{{spec.root, spec.kind}, {std::string(spec.root) + "_Max", spec.kind + 10}}, {}});
+    const Layout L;
+    std::vector<attr::Group> all;
+    std::string why;
+    auto verify = [&](const std::vector<uint8_t>& bytes, bool skip) {
+        bool skipped = false;
+        CHECK(attr::parse_container(bytes.data(), bytes.size(), L, &all, &why, &skipped) && skipped == skip, "optional group isolation");
+        for (const auto& spec : attr::kKinds) {
+            attr::Pair p;
+            CHECK(attr::resolve_pair(all, spec, L, &p, &why) && p.cur_id == spec.kind, "%s survived", spec.root);
+        }
+        CHECK(attr::build_index(all).size() == 10, "the general index still has all unrelated ids");
+    };
+    auto qualifies = [&](bool registry = true, bool component = true) {
+        attr::Pair p;
+        return shroud::qualify(all, L, &p, [&](uint32_t id,uint32_t root,size_t slot) {
+            return (registry || slot != 5) && root == 101 && id == 101 + slot;
+        }, [&](const attr::Pair&) { return component; });
+    };
+    verify(build(five), false);
+    CHECK(!qualifies(), "missing group");
+    five.push_back({{{"FogResistance", 0x6951df16}}, {}});
+    for (auto off : {L.off_ids, L.off_structure, L.off_names}) {
+        auto bytes = build(five);
+        const uint32_t invalid = UINT32_MAX;
+        std::memcpy(bytes.data() + 8 + 5 * L.elem_size + off + 4, &invalid, 4);
+        CHECK(!attr::parse_container(bytes.data(), bytes.size(), L, &all, &why), "strict parser still refuses malformed groups");
+        verify(bytes, true);
+        CHECK(!qualifies(), "broken group skipped");
+    }
+    all.push_back(fog);
+    CHECK(qualifies() && !qualifies(false) && !qualifies(true, false), "valid mapping, bad last registry slot or component");
+    for (int change = 0; change < 8; ++change) {
+        auto& g = all.back();
+        g = fog;
+        if (change == 0) g.type = attr::kTypeUint32;
+        if (change == 1) g.attrs[2].name = "Unexpected";
+        if (change == 2) g.attrs[1].id = g.attrs[0].id;
+        if (change == 3) g.first_formula[1] = cmd(2,1);
+        if (change == 4) g.formulas[1][1] = 61;
+        if (change == 5) g.formulas.pop_back();
+        if (change == 6) g.formulas[4].push_back(1);
+        if (change == 7) g.exact_structure = false;
+        CHECK(!qualifies(), "malformed Shroud group %d", change);
+        attr::Pair stamina;
+        CHECK(attr::resolve_pair(all, {2, "Stamina"}, L, &stamina, &why) && stamina.cur_id == 2,
+              "optional failure does not disturb Stamina");
+    }
+    static_assert(std::size(attr::kKinds) == 5);
+}
+
+void shroud_restore() {
+    using namespace kc::shroud;
+    const KilnPlayerInputSession token{1, 11, 3, 66, 19, 0};
+    CHECK(same(token, token), "the original collector");
+    for (int i = 0; i < 5; ++i) {
+        auto replaced = token;
+        if (i == 0) ++replaced.world_session;
+        if (i == 1) ++replaced.joined_step;
+        if (i == 2) ++replaced.entity;
+        if (i == 3) ++replaced.connection;
+        if (i == 4) ++replaced.peer;
+        CHECK(!same(token, replaced), "replaced session %d", i);
+    }
+    KilnWindowStateV1 clock{};
+    clock.size = sizeof clock;
+    clock.world_thread = 10;
+    for (unsigned p = 0; p <= 6; ++p) {
+        clock.phase = p;
+        CHECK(!post(clock, 11) && post(clock, 10) == (p == KILN_WINDOW_POST), "world thread Post only");
+    }
+    const State normal{{45, 300, 0, 30, 300, 30}, true, false, false, true, 2};
+    auto check = [&](State s, uint32_t outcome, int32_t applied = 0, int32_t seconds = 10, uint32_t areas = 1) {
+        const auto before = s.slots;
+        int calls = 0;
+        const auto r = restore(seconds, areas, [&](State& current){ current = s; return KILN_SHROUD_APPLIED; },
+            [&](int32_t delta){ ++calls; s.slots[0] += delta; return true; });
+        CHECK(r.outcome == outcome && r.applied_seconds == applied && calls == (applied > 0) &&
+              s.slots[0] == before[0] + applied && std::equal(s.slots.begin()+1, s.slots.end(), before.begin()+1),
+              "outcome %u vs %u, applied %d vs %d, calls %d", r.outcome, outcome, r.applied_seconds, applied, calls);
+        if (seconds > 0 && areas && areas <= 3)
+            CHECK(r.before == before[0] && r.maximum == before[1] && r.after == s.slots[0], "confirmed readings");
+    };
+    check(normal, KILN_SHROUD_APPLIED, 10);
+    auto s = normal;
+    s.slots[0] = 296; check(s, KILN_SHROUD_APPLIED, 4);
+    s.slots[0] = 300; check(s, KILN_SHROUD_FULL);
+    s.slots[0] = 310; check(s, KILN_SHROUD_FULL);
+    s.slots = {296, 270, 0, 0, 300, 30}; check(s, KILN_SHROUD_FULL); // removed gear, fatigue still present
+    s.slots[0] = 265; check(s, KILN_SHROUD_APPLIED, 5);
+    s.slots = {59, 60, 0, 0, 300, 500}; check(s, KILN_SHROUD_APPLIED, 1);
+    s.slots = {2, INT32_MAX, 0, 0, INT32_MAX, 0}; check(s, KILN_SHROUD_APPLIED, INT32_MAX-2, INT32_MAX);
+    for (int v : {INT32_MIN, -1, 0}) {
+        check(normal, KILN_SHROUD_INVALID_AMOUNT, 0, v);
+        s = normal; s.slots[0] = v; check(s, KILN_SHROUD_EXPIRED);
+        s = normal; s.slots[1] = v; check(s, KILN_SHROUD_INVALID_RANGE);
+    }
+    s = normal; s.slots[2] = 50; check(s, KILN_SHROUD_INVALID_RANGE);
+    s = normal; s.slots[3] = INT32_MAX; check(s, KILN_SHROUD_INVALID_RANGE);
+    s = normal; s.slots[5] = INT32_MIN; check(s, KILN_SHROUD_INVALID_RANGE);
+    check(normal, KILN_SHROUD_AREA_DENIED, 0, 10, 4);
+    s = normal; s.alive = false; check(s, KILN_SHROUD_DEAD);
+    s = normal; s.safe = true; check(s, KILN_SHROUD_UNKNOWN_FOG);
+    s = normal; s.underwater = true; check(s, KILN_SHROUD_UNKNOWN_FOG);
+    s = normal; s.fog = 3; check(s, KILN_SHROUD_DEATH_FOG, 0, 10, 3);
+    s.fog = 255; check(s, KILN_SHROUD_UNKNOWN_FOG);
+    s.fog = 0; check(s, KILN_SHROUD_UNKNOWN_FOG); // transitioning
+    s.in_fog = false; check(s, KILN_SHROUD_AREA_DENIED); check(s, KILN_SHROUD_APPLIED, 10, 10, 2);
+    s.fog = 1; check(s, KILN_SHROUD_AREA_DENIED);
+    for (int failure = 0; failure <= 8; ++failure) {
+        int writes = 0;
+        auto read = [&](State& current) -> uint32_t {
+            if (failure == 0 || (writes && failure == 1)) return KILN_SHROUD_SESSION_CHANGED;
+            if (writes && failure == 2) return KILN_SHROUD_UNAVAILABLE;
+            current = normal;
+            if (writes) {
+                if (failure == 3) current.fog = 3;
+                if (failure == 4) ++current.slots[1];
+                current.slots[0] += failure == 5 ? 11 : failure == 6 ? 0 : failure == 8 ? 4 : 10;
+            }
+            return KILN_SHROUD_APPLIED;
+        };
+        auto r = restore(10, 1, read, [&](int32_t){ ++writes; return failure != 7; });
+        CHECK(writes == (failure != 0) && r.applied_seconds == (failure == 8 ? 4 : 0) &&
+              r.outcome == (failure == 0 ? KILN_SHROUD_SESSION_CHANGED : failure == 8 ? KILN_SHROUD_APPLIED : KILN_SHROUD_INDETERMINATE),
+              "session, uncertain write or measured partial gain %d", failure);
+    }
+}
+
 // ---------------------------------------------------------------- the real resource -------------------------------
 void real(const std::vector<uint8_t>& bytes) {
     const Layout L;
@@ -273,6 +417,11 @@ void real(const std::vector<uint8_t>& bytes) {
         if (g.root_name() == "Health") CHECK(g.type == kc::attr::kTypeSint32, "Health is sint32");
     }
     std::printf("  %zu groups, %zu attributes\n", groups.size(), total);
+    kc::attr::Pair fog;
+    CHECK(kc::shroud::qualify(groups, L, &fog, [](uint32_t, uint32_t, size_t){ return true; },
+                              [](const auto&){ return true; }) && fog.cur_id == 0x6951df16 && fog.max_id == 0xb34ad82f,
+          "FogResistance signed seconds, six slots and both formulas");
+    std::printf("  FogResistance 0x%08X, maximum 0x%08X, %zu slots\n", fog.cur_id, fog.max_id, fog.attrs.size());
     const auto index = kc::attr::build_index(groups);
     CHECK(index.size() == total, "the game's ids are unique: %zu of %zu", index.size(), total);
     struct Want {
@@ -300,6 +449,8 @@ void real(const std::vector<uint8_t>& bytes) {
 
 int main() {
     synthetic();
+    shroud_resource();
+    shroud_restore();
     robustness(build({{{{"Stamina", 11}, {"Stamina_Min", 12}, {"Stamina_Max", 13}}, {cmd(2, 0), cmd(2, 1), cmd(2, 2), cmd(12, 0xFFFF)}},
                       {{{"Health", 1}, {"Health_Min", 2}, {"Health_Max", 3}}, {cmd(2, 0), cmd(2, 1), cmd(2, 2), cmd(12, 0xFFFF)}}}));
     if (const char* path = std::getenv("KILN_ATTR_RESOURCE"); path && *path) {

@@ -25,27 +25,34 @@ namespace Kiln;
 /// <c>OnLoad</c>, <c>OnUnload</c>, tick <c>Pre</c> and <c>Post</c>, scheduled work; a Kiln task's segments; a command or
 /// config handler; <c>OnBoot</c>), so a <c>Task.Run</c>, a thread or a timer the mod started there carries it with the
 /// <see cref="ExecutionContext"/>, whatever the JIT did to the mod's frames. It is weak: a long-lived thread of Kiln's own that
-/// was started under a mod never keeps that mod's load context alive. Event and game-hook handlers do not start a flow of their
-/// own (their dispatch is the hottest path in Kiln): a worker started in a handler that runs outside any entry falls back to
+/// was started under a mod never keeps that mod's load context alive. Event, game-hook and service dispatchers do not start
+/// a flow of their own on the hot path: a worker started in a handler that runs outside any entry falls back to
 /// the stack. Inside another mod's entry (an event posted or a hook fired during its tick) the dispatch moves the flow to the
-/// handler's mod (<see cref="Within"/>), so that worker never names the mod whose tick it ran in. A service's own callback
-/// into a mod that sets only <see cref="ModContext.CurrentMod"/> does not move it yet: a worker started there inside another
-/// mod's entry, whose frame the JIT dropped, still names that entry's mod (rare; use <see cref="Within"/> there when it
-/// matters). A Kiln handler of its own that runs inside a mod's entry and calls one of these APIs (the game's vibration sounds
+/// handler's mod (<see cref="Within"/>), so that worker never names the mod whose tick it ran in. A service uses
+/// <see cref="Capture"/> to keep the thread's mod and the flow together across every handler and restore both on exit.
+/// A Kiln handler of its own that runs inside a mod's entry and calls one of these APIs (the game's vibration sounds
 /// as rumble) enters <c>null</c> first, or its call would be the mod's.</para>
 /// <para>A call that cannot be tied to a mod stays unattributed, as before, and is logged once per API.</para>
 /// </remarks>
 internal static class ModAttribution
 {
     /// <summary>What the flow holds for one mod: a weak handle, so a thread or task that outlives the mod pins nothing.</summary>
-    internal sealed class FlowToken(ModContext mod)
+    internal sealed class FlowToken(ModContext? mod)
     {
-        private readonly WeakReference<ModContext> _mod = new(mod);
-        internal ModContext? Mod => _mod.TryGetTarget(out var m) ? m : null;
+        private readonly WeakReference<ModContext>? _mod = mod is null ? null : new(mod);
+        internal ModContext? Mod => _mod is not null && _mod.TryGetTarget(out var m) ? m : null;
     }
 
     private static readonly ConditionalWeakTable<ModContext, FlowToken> Tokens = new();
     private static readonly AsyncLocal<FlowToken?> Flowed = new();
+    // A Kiln handler inside a mod's entry has no owner. A mod it calls still needs the active entry.
+    private static readonly FlowToken KilnHandler = new(null);
+
+    // Changing an AsyncLocal allocates a new execution context. Spell and combat handlers can run thousands of
+    // times under the same entry. Share only contexts that differ by this one token, keyed by the exact immutable
+    // context, never by thread or by mod alone. Any other AsyncLocal write starts a different group. Neither
+    // execution contexts nor tokens are kept alive by the keys.
+    private static readonly ConditionalWeakTable<ExecutionContext, ConditionalWeakTable<FlowToken, ExecutionContext>> Variants = new();
 
     /// <summary>Makes <paramref name="mod"/> the mod this logical thread descends from (null: none: Kiln's own code), for work it
     /// starts (<c>Task.Run</c>, threads, timers, await continuations). Returns what was there; pass it to <see cref="Restore"/>
@@ -59,7 +66,15 @@ internal static class ModAttribution
     }
 
     /// <summary>Puts back what <see cref="Enter"/> returned.</summary>
-    internal static void Restore(FlowToken? previous) => Flowed.Value = previous;
+    internal static void Restore(FlowToken? previous)
+    {
+        if (ReferenceEquals(Flowed.Value, previous)) return;
+        if (previous is not null && ExecutionContext.Capture() is { } current &&
+            Variants.TryGetValue(current, out var group) && group.TryGetValue(previous, out var original))
+            ExecutionContext.Restore(original);
+        else
+            Flowed.Value = previous;
+    }
 
     /// <summary>The entry this logical thread runs in, as <see cref="Enter"/> wrote it (null: none). A dispatcher reads it once
     /// before its handlers and passes it to <see cref="Within"/>, then to <see cref="Restore"/> when it is not null.</summary>
@@ -74,7 +89,44 @@ internal static class ModAttribution
     internal static void Within(FlowToken? outer, ModContext? mod)
     {
         if (outer is null) return;
-        Flowed.Value = mod is null ? null : Tokens.GetValue(mod, static m => new FlowToken(m));  // the same token: no write
+        var next = mod is null ? KilnHandler : Tokens.GetValue(mod, static m => new FlowToken(m));
+        var previous = Flowed.Value;
+        if (ReferenceEquals(previous, next)) return;
+        if (previous is null || ExecutionContext.Capture() is not { } current)  // flow suppressed
+        {
+            Flowed.Value = next;
+            return;
+        }
+        var group = Variants.GetOrCreateValue(current);
+        if (group.TryGetValue(next, out var cached))
+        {
+            ExecutionContext.Restore(cached);
+            return;
+        }
+        Flowed.Value = next;
+        var updated = ExecutionContext.Capture()!;
+        group.AddOrUpdate(previous, current);
+        Variants.AddOrUpdate(updated, group);
+        group.AddOrUpdate(next, updated);
+    }
+
+    /// <summary>Save once per dispatch. The thread may have no current mod while a worker still carries a flow.
+    /// Switch before each callback and restore both in a finally, on the same thread.</summary>
+    internal static Dispatch Capture() => new(ModContext.CurrentMod, Outer);
+
+    internal readonly struct Dispatch(ModContext? caller, FlowToken? flow)
+    {
+        internal void SwitchTo(ModContext? mod)
+        {
+            Within(flow, mod);
+            ModContext.CurrentMod = mod;
+        }
+
+        internal void Restore()
+        {
+            ModContext.CurrentMod = caller;
+            if (flow is not null) ModAttribution.Restore(flow);
+        }
     }
 
     /// <summary>The mod this logical thread descends from, or null (none, or its context is gone). It may be unloading or

@@ -5,6 +5,7 @@
 // grant can still land), S2 (one bed request at a time until its readback) and S3 (the bed program checks the relation at
 // the write).
 #include "../survivors.cpp"
+#include "../summon_staff.cpp"
 
 #include <atomic>
 #include <chrono>
@@ -14,6 +15,15 @@
 #include <unistd.h>
 
 using namespace kiln::survivors;
+
+namespace kiln::knowledge {
+bool catalog_has_summon_tool(uint32_t, uint32_t) { return false; }
+bool copy_guarded(void* dst, const void* src, size_t n) {
+    if (!src) return false;
+    std::memcpy(dst, src, n);
+    return true;
+}
+}
 
 namespace {
 int g_fail = 0, g_pass = 0;

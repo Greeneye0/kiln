@@ -754,10 +754,10 @@ internal static class PlayerStorageActivation
     // a step's request as the mod that asked (an await continuation runs with no mod on the thread)
     private static Task<T> As<T>(ModContext? mod, Func<Task<T>> request)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try { return request(); }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 }
 

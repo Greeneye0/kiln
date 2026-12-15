@@ -280,16 +280,18 @@ struct ParticleDef {
     float depth_fade = 0, emissive = 0;
     // A model particle (api-appearance D, since 33.x): "model" names a game model as Kiln.GameModelRef's portable key
     // ("item:0x0000abcd", "prop:<template name>"); the particle draws it through kiln_model instead of a quad. model_guid is the
-    // keen::RenderModel GUID the cook's model_of lookup gave (zero: not known on this start, the particle draws nothing).
+    // keen::RenderModel GUID the cook's model_of lookup gave. A client without one uses a sprite for this boot.
     std::string model;
     Guid model_guid;
+    std::string fallback_texture;       // "fallbackTexture", or the normal soft glow when omitted
+    bool fallback_linear = false, draw_fallback = false;
     float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about
     bool orbit = false;                 // "orbit": circle the simulated position
     float orbit_axis[3] = {0, 1, 0};    // unit, instance space
     float orbit_radius = 0;             // metres
     Rangef orbit_rate;                  // radians per second
     float orbit_phase = 0;              // radians
-    bool is_model() const { return !model.empty(); }  // drawn by kiln_model, not the sprite
+    bool is_model() const { return !model.empty() && !draw_fallback; }  // drawn by kiln_model, not the sprite
     ParticleDef();
 };
 struct LightDef {
@@ -655,8 +657,8 @@ struct CookOptions {
     std::function<const MaterialRecord*(const std::string& mod, const std::string& name, const std::string& definition)> carried_material;
     // A model particle's model (ParticleDef::model, a portable GameModelRef key) -> the keen::RenderModel GUID its `models` patch point
     // names (kiln-vfx: model_particle.cpp, learned through kiln.internal.model_ref and carried to later starts). ModelAnswer::Known with
-    // the GUID; Unknown: not learned yet (the particle is built drawing nothing, and a warning says when it draws); Refused: the source
-    // names no drawable model (why says what): a warning, and the particle draws nothing. Empty: every model particle is Unknown.
+    // the GUID. Unknown means not learned yet, Refused means no drawable model (why says what). Both draw a fallback sprite.
+    // An empty callback means no client renderer (dedicated server or offline tool), so there is no model or sprite lookup.
     enum class ModelAnswer { Known, Unknown, Refused };
     std::function<ModelAnswer(const std::string& key, Guid* model, std::string* why)> model_of;
 };

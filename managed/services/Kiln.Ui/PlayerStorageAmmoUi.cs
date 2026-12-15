@@ -27,8 +27,8 @@ internal sealed class PlayerStorageAmmoUi : IPlayerStorageAmmoUi
             return null;
         }
         var lists = ((kinds & AmmoKinds.Arrow) != 0 ? AmmoListKind.Arrow : 0) | ((kinds & AmmoKinds.Spell) != 0 ? AmmoListKind.Spell : 0);
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;  // the rows and the picks are the mod's own (its unload ends them)
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);  // the rows and the picks are the mod's own (its unload ends them)
         AmmoListProvider provider;
         Action<AmmoListPick>? picked = null;
         try
@@ -44,7 +44,7 @@ internal sealed class PlayerStorageAmmoUi : IPlayerStorageAmmoUi
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
         lock (_gate) _live.Add((fullKey, provider));
         return new Handle(this, fullKey, provider, picked);

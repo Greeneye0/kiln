@@ -746,11 +746,11 @@ public static partial class Build
     private static async Task WaterTick(HistoryRun run)
     {
         run.ModWait = run.Mod is not null;
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = run.Mod;
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(run.Mod);
         Task tick;
         try { tick = Kiln.Water.World.NextTick(); }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
         await tick;
         run.ModWait = false;
         // (an ended queue: the caller's next check fails the run)
@@ -779,10 +779,10 @@ public static partial class Build
         if (due is null) return;
         foreach (var (run, resume) in due)
         {
-            var previous = ModContext.CurrentMod;
-            ModContext.CurrentMod = run.Mod;
+            var previous = ModAttribution.Capture();
+            previous.SwitchTo(run.Mod);
             try { resume(); }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
     }
 
@@ -793,10 +793,10 @@ public static partial class Build
         _history = new();
         foreach (var (run, resume) in ended.End())
         {
-            var previous = ModContext.CurrentMod;
-            ModContext.CurrentMod = run.Mod;
+            var previous = ModAttribution.Capture();
+            previous.SwitchTo(run.Mod);
             try { resume(); }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
     }
 }

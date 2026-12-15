@@ -593,8 +593,8 @@ internal sealed class ServerUiHost
                            $"{q.Texts.Count + q.Toggles.Count} value(s), {q.Sealed.Count} secret(s)");
         p.Running.Add(e.Key);
         ValueTask<ServerUiReply> task;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = e.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(e.Mod);
         try
         {
             task = e.Window.Submit(submit);
@@ -606,7 +606,7 @@ internal sealed class ServerUiHost
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
         if (task.IsCompleted)
         {
@@ -856,10 +856,10 @@ internal sealed class ServerUiHost
 
     private static T CallMod<T>(Entry e, Func<T> f)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = e.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(e.Mod);
         try { return f(); }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     private void Refuse(Peer p, ulong id, string message) => SendReply(p, id, ok: false, message);

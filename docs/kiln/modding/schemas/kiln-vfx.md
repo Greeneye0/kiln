@@ -127,6 +127,7 @@ A particle emitter. It needs a burst or a rate.
 | `duration` | number |  | Seconds of emission. Without it a rate runs until the effect is stopped; a burst alone needs none. min 0 |
 | `emissive` | number |  | How much the colour follows the camera's exposure correction. min 0 max 1 |
 | `faceCamera` | boolean |  | Turn the mesh to the camera. Default: true for quad, false for others. |
+| `fallbackTexture` | [texture](#particle) |  | With model, a PNG on a camera-facing quad until this client has learned a rigid model and restarted. Defaults to the soft round glow. |
 | `flipbook` | object |  | The texture is a grid of frames. |
 | `gravity` | number |  | Metres per second squared on world y: negative falls. |
 | `intensity` | number |  | Multiplies the colour, which may then exceed 1. Default 1. min 0 |

@@ -1,0 +1,12 @@
+{
+  "id": "water-patches-test",
+  "name": "Water boot settings probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WaterPatchesTest.dll",
+  "side": "server",
+  "clients": "none",
+  "boot": true,
+  "advanced": true,
+  "description": "Disposable server fixture. Reads material behaviour, dispenser, drain and charge changes from the live resources after boot."
+}

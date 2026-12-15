@@ -63,12 +63,12 @@ internal static class ModCalls
         error = null;
         if (mod is not null && !mod.Alive) return false;
         var previousContext = SynchronizationContext.Current;
-        var previousMod = ModContext.CurrentMod;
+        var previousMod = ModAttribution.Capture();
         var swap = mod is not null || asKiln;
         if (swap)
         {
             SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext);
-            ModContext.CurrentMod = mod;
+            previousMod.SwitchTo(mod);
         }
         try
         {
@@ -84,7 +84,7 @@ internal static class ModCalls
         {
             if (swap)
             {
-                ModContext.CurrentMod = previousMod;
+                previousMod.Restore();
                 SynchronizationContext.SetSynchronizationContext(previousContext);
             }
         }

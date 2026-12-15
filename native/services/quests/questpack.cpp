@@ -154,6 +154,7 @@ struct Ctx {
         BodySpec body;
         std::string mod, npc;   // 16f S4: whose motion closure (clone ids follow the mod, NPC and binding vector)
         ojson motions;          // the admitted 27-row binding vector
+        std::string block;      // mod:originalKey for a game-villager NPC block
     };
     std::vector<Tpl> templates;
     std::map<std::string, const ojson*> dialogues;  // of this mod
@@ -761,6 +762,7 @@ void compile_npc(Ctx& c, const std::string& nid, const ojson& n) {
         tp = &c.templates.back();
     }
     TemplateEdit& e = tp->edit;
+    if (clone && !authored_body && c.mod->block_clones.count(nid)) tp->block = c.mod->id + ":" + nid;
     if (authored_body) {
         // 16f: only Kiln's admission writes this (native_pack.cpp, bodyadmit.cpp): cooked ids and the authored size
         const ojson& b = n["body"];
@@ -1392,6 +1394,10 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
         o.is_new = !t.edit.new_name.empty();
         o.name = o.is_new ? t.edit.new_name : template_name(p, n);
         Bytes lowered;
+        if (!t.block.empty() && game.combat) {
+            if (!game.combat(t.block, t.base, p, n, &lowered, &err)) return fail(o.name + ": combat: " + err);
+            if (!lowered.empty()) p = lowered.data(), n = lowered.size();
+        }
         if (t.has_body) {
             // The verified layout first, then the owned-buffer body rewrite, then the ordinary quest edit on its bytes.
             if (!game.body_layout) return fail(o.name + ": body.chassis: the game's type registry cannot be checked here");

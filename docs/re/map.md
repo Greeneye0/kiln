@@ -665,6 +665,21 @@ Kiln's use: kiln.map v2 (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/c
   window `movzx, cmp, ja rel32, lea rip` (19 bytes).
 - **Open**: `toggleHudScreen(*UiApp, Map | InGameMenu)` from GameUiFrame's insertion point (ui.confirm's mid site, UiApp
   published), only from the InGame HUD; HudScreenType values by name from kiln.types.
+- **Open on a tab** (kiln#282 follow-up). `Map.OpenMenu` requests InGameMenu once. At the first HudMenuTabRead
+  Kiln selects the requested tab before the game's jump table, replacing the remembered value. The menu can
+  already be open (including on the map key's map), in which case the same tab read suffices. A non-map tab only
+  needs the menu and matching tab at frame end. The map also needs the map screen's own draw. The separate
+  OPEN_MENU operation needs both `map.open` and `map.tabs` and leaves the original OPEN request's unused tab
+  field alone. On client 27234833 (`598f0973…`), the HUD menu at `0xbf36f0` branches through the table at
+  `0xbf521c`, case 1 calls the map menu `0xc3b9b0`, case 4 is inventory, and tab keys at `0xbf5290` write
+  GameUiData `+0x323f0`. On Hotfix 9 client 27410447 (`189a2b13…`), the HUD menu at `0xbf37c0` reads
+  `+0x323f0` first at HudMenuTabRead `0xbf43f2` (only the new-state HudScreenType switch writes `+0x323f0`
+  earlier, skipping InGameMenu = 4; `0xd76170` before it has no tab reference), branches through `0xbf52ec`
+  (case 1 map menu `0xc3ba80`, case 4 inventory `0xb58110`), closes at `0xbf5138`, and tab keys at `0xbf5360`
+  write `+0x323f0`; `GameUiFrame` (`0xbdc720`) calls the HUD menu before `ConfirmFrameInsert` (`0xbdcdbb`).
+  The 19-byte HudMenuTabRead window has no incoming branch. The control test above now covers 360 checks across
+  all six builds (`26430625`, `27054636`, `27063612`, `27093864`, `27234833` and `27410447`), including distinct
+  switchable tab targets and no reads of `map/menu.tab` before HudMenuTabRead.
 - **The M map or the map tab** (0.2.0-dev.33.3): the menu reads its tab on both (the M map is HUD Map with the menu on
   tab 1), so Kiln tells them apart by the HUD screen this frame draws, Map or another, read live through kiln.ui's HUD
   chain from the frame's UI system (map layers' `screen`, the trace's windows).

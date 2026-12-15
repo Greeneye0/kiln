@@ -788,7 +788,7 @@ void off_with_a_reason() {
         ctl::ready();
         KilnMapState s = ctl::state_now();
         const uint32_t ops = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB) |
-                             (1u << KILN_MAP_OP_CENTER);
+                             (1u << KILN_MAP_OP_CENTER) | (1u << KILN_MAP_OP_OPEN_MENU);
         CHECK(!(s.flags & KILN_MAP_STATE_HOVER) && std::string(s.reason).find(k.says) != std::string::npos &&
                   s.ops == ops && (s.flags & KILN_MAP_STATE_ZOOM) && !ctl::mid_at(kSite),
               "%s: no hover, the reason says why, the control and the zoom stay (%s)", k.what, s.reason);

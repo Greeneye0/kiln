@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "bars.h"
 #include "hud.h"
 #include "log_ring.h"
 
@@ -123,6 +124,10 @@ struct Sources {
     // "unavailable" and hello does not list them.
     std::function<HudAnswer()> hud_parts;
     std::function<HudAnswer(const std::vector<KilnUiGameHudPartEdit>&)> hud_edit;
+    // bars_state and bars_edit (docs/kiln/devbridge.md): kiln.ui.playerbars' bars and bar edits, answered at once. Not
+    // set: the commands answer "unavailable" and hello does not list them.
+    std::function<HudAnswer()> bars_state;
+    std::function<HudAnswer(const BarsRequest&)> bars_edit;
 };
 
 struct Output {
@@ -160,6 +165,7 @@ private:
 
 // The commands, for hello and the error for an unknown one; screenshot only where it can be taken, load_world only where
 // a source starts it, hud_parts and hud_edit only where a source is given.
-std::vector<std::string> command_names(bool with_screenshot = false, bool with_load_world = false, bool with_hud = false);
+std::vector<std::string> command_names(bool with_screenshot = false, bool with_load_world = false, bool with_hud = false,
+                                       bool with_bars = false);
 
 }  // namespace kiln::devbridge

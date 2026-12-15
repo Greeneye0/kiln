@@ -142,6 +142,85 @@ public sealed unsafe class ContentTextTests : FakeTableTest
         return buf != null && cap > (nuint)b.Length ? ContentNative.Ok : ContentNative.BufferTooSmall;
     }
 
+    private static string? _snapshot;
+    private static uint _world;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReplaceStock(uint session, NativeStr snapshot)
+    {
+        _world = session;
+        _snapshot = snapshot.ToString();
+        return ContentNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StockLabel(uint id, uint description, NativeStr language, byte* buf, nuint cap, nuint* len)
+    {
+        *len = 0;
+        if (id != 1234 || description > 1) return ContentNative.NotFound;
+        var value = description == 1 ? new string('D', 900) : language.ToString() == "de-de" ? "Eis" : "<b>Ice</b>";
+        var bytes = Encoding.UTF8.GetBytes(value);
+        *len = (nuint)bytes.Length;
+        if (cap <= *len) return ContentNative.BufferTooSmall;
+        bytes.CopyTo(new Span<byte>(buf, bytes.Length));
+        buf[bytes.Length] = 0;
+        return ContentNative.Ok;
+    }
+
+    [Fact]
+    public void Game_item_texts_are_separate_from_the_shipped_tag_and_check_the_service_tail()
+    {
+        _t->GameItemText = &StockLabel;
+        _t->Header.Size = 320;
+        Assert.Null(GameItemTextSync.Label(1234, false, "en"));
+        _t->Header.Size = 328;
+        Assert.True(ContentNative.HasGameItemText(_t));
+        Assert.False(ContentNative.HasGameImport(_t));
+        Swap(typeof(GameItemTexts), "StockLabel", (Func<uint, bool, string, string?>)GameItemTextSync.Label);
+        var item = new ItemId(1234);
+        Assert.Equal("Ice", Items.DisplayNameIn(item, "en-us"));
+        Assert.Equal("Eis", Items.DisplayNameIn(item, "de-de"));
+        Assert.Equal(900, Items.DescriptionIn(item, "de-de")!.Length);
+        Assert.Equal(DisplayNameSource.Mod, ItemNames.Known(item.Value, "en-us")!.Value.Source);
+        Assert.Equal("Ice", ItemNames.Known(item.Value, "en-us")!.Value.Name);
+        Assert.Null(GameItemTexts.Edited(1235, false, "en-us"));
+        Assert.Equal(Items.DisplayNameIn(item, null), Items.DisplayName(item));
+        _t->Header.Version = 3;
+        Assert.Null(GameItemTexts.Edited(1234, false, "en-us"));
+    }
+
+    [Fact]
+    public void Joining_client_receives_only_server_texts_from_eligible_mods_and_clears_a_missing_snapshot()
+    {
+        var document = """{"format":1,"@definitions":[{"offerTexts":{}}]}""";
+        var layers = JsonNode.Parse("""
+            [["a","game:ice","name",{"en":"Cold","de":"Eis"}],
+             ["b","game:ice","name",{"en":"Snow"}],
+             ["c","game:ice","name",{"en":"Private"}]]
+            """)!.AsArray();
+        Assert.Equal(document, GameItemTextSync.Merge(document, layers, new HashSet<string>()));
+        var packed = GameItemTextSync.Merge(document, layers, new HashSet<string> { "a", "b" });
+        Assert.DoesNotContain("Private", packed);
+        var joined = JsonNode.Parse(packed)!.AsObject();
+        Assert.NotNull(joined["@definitions"]![0]!["offerTexts"]);
+        _snapshot = null;
+        _t->ReplaceGameTexts = &ReplaceStock;
+        _t->Header.Size = 336;
+        Assert.NotNull(GameItemTextSync.Receive(joined, 5, 5));
+        _t->Header.Size = 344;
+        Assert.NotNull(GameItemTextSync.Receive(joined, 4, 5));
+        Assert.Null(_snapshot);
+        Assert.Null(GameItemTextSync.Receive(joined, 0, 5));
+        Assert.Equal(5u, _world);
+        Assert.Equal("""[["game:ice","name",{"en":"Snow","de":"Eis"}]]""", _snapshot);
+        Assert.Null(GameItemTextSync.Receive(new JsonObject(), 4, 5));
+        Assert.Equal(5u, _world);
+        Assert.Null(GameItemTextSync.Receive(new JsonObject(), 5, 5));
+        Assert.Equal("[]", _snapshot);
+        Assert.Equal(0u, _world);
+        joined["@definitions"]!.AsArray().Add(new JsonObject { ["gameItemTexts"] = new JsonArray() });
+        Assert.NotNull(GameItemTextSync.Receive(joined, 5, 5));
+    }
+
     [Fact]
     public void Kilns_own_text_answers_by_language_and_comes_before_the_games()
     {

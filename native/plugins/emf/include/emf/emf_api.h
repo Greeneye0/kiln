@@ -1073,9 +1073,10 @@ typedef struct EmfApi {
     uint32_t (*spawn)(EmfWorld* world, const uint8_t template_guid[16], double x, double y, double z);
     /* Destroys an entity on a SERVER world (same calling rules as spawn). */
     bool (*destroy)(EmfWorld* world, uint32_t entity);
-    /* cb(world_slot_id) after the host wrote a world save (runs on the game's save thread). */
+    /* cb(world_slot_id) once per successful world write on the server thread, at the next
+     * server step or, for final writes, before world teardown. Never replayed in the next world. */
     void (*on_save)(EmfSaveCallback cb, void* user);
-    /* cb(world_slot_id) after the host loaded a world save, before the world starts (server thread). */
+    /* cb(world_slot_id) at the start of a server step after the host loaded the world (server thread). */
     void (*on_load)(EmfSaveCallback cb, void* user);
 
     /* ---- v3: programs with events (docs/engine_parts/re_events.md) ---- */

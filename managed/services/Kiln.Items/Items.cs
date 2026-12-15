@@ -112,7 +112,8 @@ public static unsafe partial class Items
     public static IReadOnlyList<ItemInfo> Search(string text, int max = 25) => ItemCatalog.Search(T, text, max);
 
     /// <summary>
-    /// The item's name for players (since 0.2.0-dev.29.15). On a game client it is in the game's text language
+    /// The item's name for players (since 0.2.0-dev.29.15). A per-item registry translation takes priority.
+    /// On a game client it is in the game's text language
     /// (<c>GameLanguage.Current</c>), read from the game's own texts at run time; that works in the main menu and on a
     /// client that joined another's world too, where <see cref="Get"/> has no catalog. A new item (kiln.content) gets its
     /// definition's text for that language, else its <c>DisplayName</c>. On a dedicated server (whose data has no texts),
@@ -131,7 +132,7 @@ public static unsafe partial class Items
         if (item.Value == 0) return null;
         try
         {
-            // a game item never asks kiln.content (its listing is read again on a miss); a new item is no game item
+            if (GameItemTexts.Edited(item.Value, false, null) is { } edited) return edited;
             if (GameNames.ItemGuid(item) is not null) return GameNames.ItemName(item) ?? ItemCatalog.ShippedName(item.Value);
             if (DefinedNames.Of(item.Value, GameNames.Language) is { Length: > 0 } defined) return defined;
         }

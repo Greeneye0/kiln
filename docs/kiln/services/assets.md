@@ -157,6 +157,52 @@ public override void OnLoad()
   this; a mod does not need to.
 - `Assets.Status()` returns JSON (hooks on, counts, container, reads, and the catalog's generation and last change).
 
+## Water textures
+
+A client can replace one texture for **all water**. The server has no renderer. This changes appearance only.
+It leaves water volumes, flow speed, surface sounds and character splash effects alone.
+
+For a file mod, put the PNG under `assets/` and include this entry in the `entries` array of
+`assets/assets.json`. This example replaces the flow mask on client build 27234833. Use `"clients": "mod"`
+for clients that should see the change.
+
+```json
+{
+  "kind": "texture",
+  "guid": "4ae2414d-c834-49b5-9321-0d45ae5a9b83",
+  "type": "keen::RenderTextureResource",
+  "part": 4,
+  "file": "water/flow-mask.png"
+}
+```
+
+The boot loader queues the file until game resources are ready. For a choice made in C# after resources
+are available, use the named slot. Kiln looks up the renderer and texture part on the running client.
+
+```csharp
+if (Capabilities.Is("assets.textures"))
+    Assets.OverrideWaterTexture(WaterTextureSlot.FlowMask, File.ReadAllBytes(pngPath));
+```
+
+| `WaterTextureSlot` | Manifest part on 27234833 | Square side | PNG channels |
+|---|---:|---:|---|
+| `Caustics` | 1 | 512 | Red |
+| `WaveNormal` | 2 | 1024 | Red and green |
+| `FlowNormal` | 3 | 2048 | Red and green |
+| `FlowMask` | 4 | 2048 | Red |
+| `WaterfallNormal` | 5 | 2048 | Red and green |
+| `WaterfallMask` | 6 | 2048 | Red |
+| `ShorelineNormal` | 7 | 1024 | Red and green |
+| `ShorelineMask` | 8 | 1024 | Red |
+| `ShorelineWave` | 9 | 1024 | Red |
+
+The client resizes the PNG and rebuilds the original mip chain. Masks and intensity use BC4.
+Normals use BC5. Supply the two normal components in red and green. A colour photograph will give
+unexpected normals. Use the table's part numbers only for the matching build. The managed method
+refuses an unknown slot, ambiguous owner or missing reflection. A successful registration can take
+until the next start to appear if the renderer already cached the texture. The same applies to unloading.
+The client renderer and the texture keys were checked offline. The visible result still needs a game check.
+
 ## The asset registry (0.2.0-dev.32 round 3, the Gate)
 
 kiln.assets is the binder of the Gate's asset registry ([registries/assets.md](../modding/registries/assets.md),

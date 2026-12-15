@@ -649,6 +649,7 @@ public sealed class SourceTests : IDisposable
         Assert.Equal(false, rumble.Value);  // off: as the game on PC
         Assert.Contains("Steam Input", rumble.Description);
         Assert.DoesNotContain(fields, f => f.Key == "look.rumble_strength");  // only while it is on
+        Assert.DoesNotContain(fields, f => f.Key == "look.rumble_quiet_ms");
 
         Assert.True(src.Set("look.rumble", true));
         Assert.True(PlayerLook.Current.Rumble);
@@ -662,7 +663,26 @@ public sealed class SourceTests : IDisposable
         Assert.Equal(1.5f, PlayerLook.Current.RumbleStrength);
         Assert.Equal("1.5", src.Owner().Fields.Single(f => f.Key == "look.rumble_strength").Value);
         Assert.False(src.Set("look.rumble_strength", "loud"));
+        var quiet = src.Owner().Fields.Single(f => f.Key == "look.rumble_quiet_ms");
+        Assert.Equal("300", quiet.Value);
+        Assert.Equal("300", quiet.Default);
+        Assert.Contains(quiet.Choices, c => c.Value == "50" && c.Label == "50 ms");
+        Assert.True(src.Set("look.rumble_quiet_ms", "100"));
+        Assert.Equal(100, PlayerLook.Current.RumbleQuietMs);
+        Assert.False(src.Set("look.rumble_quiet_ms", "10"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "-50"));
+        Assert.False(src.Set("look.rumble_quiet_ms", " 100"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "100.5"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "999999999999"));
+        Assert.False(src.Set("look.rumble_quiet_ms", "oops"));
+        // A custom value from kiln.json appears in sorted order and stays selected until reset.
+        PlayerLook.Use(PlayerLook.Current with { RumbleQuietMs = 175 });
+        var customQuiet = src.Owner().Fields.Single(f => f.Key == "look.rumble_quiet_ms");
+        Assert.Equal("175", customQuiet.Value);
+        Assert.Equal(["50", "100", "150", "175", "200", "300", "500", "1000"], customQuiet.Choices.Select(c => c.Value));
+        Assert.True(src.Set("look.rumble_quiet_ms", "100"));
         Assert.True(src.Set("look.rumble", false));
+        Assert.Equal(100, PlayerLook.Current.RumbleQuietMs);
         Assert.Equal((false, 1.5f), (PlayerLook.Current.Rumble, PlayerLook.Current.RumbleStrength));  // the strength is kept
     }
 

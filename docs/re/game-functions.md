@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.26, experimental (KILNX035)
+- Version: 0.1.31, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -259,7 +259,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `creatures.setCurrentAttack` | Set Creature Current Attack | both | jobWorker | service | taps only | `creatures.attacks` | `creatures/SetCurrentAttack` | entry |
 | `creatures.beginAttack` | Begin Creature Attack | both | jobWorker | internal | call | `creatures.attacks` | `creatures/BeginAttack` | - |
 | `creatures.currentTarget` | Get Creature Current Target | both | jobWorker | internal | call | `creatures.attacks` | `creatures/CurrentTarget` | - |
-| `spawn.actorSpawnEntity` | Actor Sequence Spawn Entity | both | jobWorker | internal | observe, before, after | `spawn.owner` | `spawn/ActorSpawnEntity` | - |
+| `spawn.actorSpawnEntity` | Actor Sequence Spawn Entity | both | jobWorker | internal | observe, before, after, cancel | `spawn.owner` | `spawn/ActorSpawnEntity` | - |
 | `queries.resetBoundsSet` | Set Playable Reset Bounds | both | any | internal | observe, after | `queries.playable_bounds` | `queries/ResetBoundsSet` | - |
 | `queries.fogSample` | Sample Shroud Fog | both | serverTick | service | call | `queries.shroud` | `queries/FogSample` | - |
 | `queries.pathQueryDefaults` | Initialize Path Query Defaults | both | jobWorker | service | call | `queries.path` | `queries/PathQueryDefaults` | - |
@@ -442,6 +442,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `skills.reset` | Skills: Reset | both | any | service | observe, before, after | `skills.shadow` | `skills/Reset` | - |
 | `skills.treeUi` | Skills: Tree Ui | client | clientMain | service | observe, before, after | `-` | `skills/TreeUi` | - |
 | `skills.treePage` | Skills: Tree Page | client | clientMain | service | observe, before, after | `skills.canvas` | `skills/TreePage` | - |
+| `skills.treePageDescription` | Skill Tree Description | client | clientMain | internal | taps only | `skills.tooltip_values` | `skills/TreePageDescription` | descriptionTag |
+| `skills.treePageDrawLink` | Skill Tree Link Style | client | clientMain | internal | taps only | `skills.link_colors` | `skills/TreePageDrawLink` | linkStyle |
 | `skills.uiLayerBegin` | Skills: Ui Layer Begin | client | clientMain | service | call | `skills.canvas` | `skills/UiLayerBegin` | - |
 | `skills.uiLayerEnd` | Skills: Ui Layer End | client | clientMain | service | call | `skills.canvas` | `skills/UiLayerEnd` | - |
 | `steamguard.reportAchievements` | Steamguard: Report Achievements | client | any | service | observe, before, after, cancel, override | `steam.achievement_guard` | `steamguard/ReportAchievements` | - |
@@ -594,8 +596,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.jumpTypeChooser` | Players: Jump Type Chooser | both | jobWorker | internal | taps only | `players.jump_type` | `players/JumpTypeChooser` | jumpTypeChosen |
 | `quests.knowledgeInputPush` | Quests: Knowledge Input Push | both | jobWorker | internal | taps only | `quests.client_input` | `quests/KnowledgeInputPush` | inputPush |
 | `quests.dialogLineFound` | Quests: Dialog Line Found | both | jobWorker | internal | taps only | `quests.dialogue` | `quests/DialogLineFound` | lineFound |
+| `quests.assignNpc` | Assign Survivor to Bed | both | jobWorker | internal | taps only | `survivors.staff` | `survivors/AssignNpcProgram` | staffBed |
 | `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
+| `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide |
 | `visuals.resolveSpawnEntity` | Visuals: Resolve Spawn Entity | both | jobWorker | internal | taps only | `visuals.glider` | `visuals/ResolveSpawnEntity` | resolveMid |
 | `items.getItemVolume` | Get Item Volume | both | any | advanced | call, observe, before, after, cancel, override | `items.volume` | `items/GetItemVolume` | - |
 | `weather.sampleAt` | Weather Sample At | both | serverTick | advanced | call, observe, before, after, cancel, override | `weather.sample` | `weather/SampleAt` | - |
@@ -610,8 +614,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.skillUiRebuild` | Players: Skill Tree UI Rebuild | both | any | service | call | `players.skills` | `players/SkillUiRebuild` | - |
 | `players.skillTreeConnected` | Players: Skill Tree Connected Check | both | any | service | call | `players.skills` | `players/SkillTreeConnected` | - |
 | `tools.rootIdentity` | Tools: Root Identity | client | clientMain | service | before, after, cancel | `tools.identity` | `tools/RootIdentity` | - |
-| `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | observe, before, after | `visuals.colors_preview` | `preview/AppearancePrefix` | - |
+| `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | call, observe, before, after | `visuals.colors_preview` | `preview/AppearancePrefix` | - |
 | `ui.resourceBar` | Resource Bar Draw | client | clientMain | internal | before, after | `ui.player_bars` | `ui/ResourceBar` | - |
+| `ui.hudStatus` | HUD Status Pass | client | clientMain | internal | taps only | `ui.player_bar_panel` | `ui/HudStatus` | panelTint |
 | `ui.hudEventPost` | HUD Event Post | client | clientMain | internal | call | `ui.focus_full_cue` | `ui/HudEventPost` | - |
 | `abilities.specialAbilityUpdate` | Special Ability Update | both | jobWorker | service | taps only | `abilities.special_full` | `abilities/SpecialAbilityUpdate` | chargeCheck |
 | `build.voxelSaveRecord` | Save Voxel Region Record | both | any | internal | observe, after | `build.voxel_save` | `build/VoxelSaveRecord` | - |
@@ -3180,7 +3185,7 @@ Returns the current target EntityId of an enemy01 behavior context (native/servi
 
 ### `spawn.actorSpawnEntity`
 
-Builds and dispatches an entity spawn from an actor action sequence (native/services/spawn/game.cpp). Hooked to push a thread-local ownership hint before CommandCreateEntity runs.
+Builds an actor sequence spawn. Spawn tracks ownership and Quests can refuse a Summoning Staff placement before the game queues a create or a move.
 
 - Stable id: `0x003600ea`
 - Symbol: `spawn/ActorSpawnEntity` (both, jobWorker, win64)
@@ -5047,6 +5052,34 @@ Client-only UI page function; hooked to snapshot skill-tree canvas widget layout
 - Stability: service; capability: `skills.canvas`
 - Parameters: arg1: u64 (rcx), arg2: u64 (rdx)
 - Returns: `u64`
+
+### `skills.treePageDescription`
+
+Looks up the description used for both measuring and drawing a node's SKILLS hover card.
+
+- Stable id: `0x00360261`
+- Symbol: `skills/TreePageDescription` (client, clientMain, win64)
+- Stability: internal; capability: `skills.tooltip_values`
+- Parameters: entry: opaquePtr (rcx), textOut: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `descriptionTag` | `skills/TreePageDescriptionTag` | modify | yes | `skills.tooltip_values` | entry:opaquePtr (r14), tag:u32 (rdx) | tag:u32 (rdx) |
+
+### `skills.treePageDrawLink`
+
+Draws one link on the SKILLS page after both endpoints have been placed in the inline entries.
+
+- Stable id: `0x0036025f`
+- Symbol: `skills/TreePageDrawLink` (client, clientMain, win64)
+- Stability: internal; capability: `skills.link_colors`
+- Parameters: frame: opaquePtr (rcx), page: opaquePtr (rdx), pair: opaquePtr (r8)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `linkStyle` | `skills/TreePageLinkStyle` | modify | yes | `skills.link_colors` | page:opaquePtr (rdi), destination:opaquePtr (rsi), style:opaquePtr (rdx) | style:opaquePtr (rdx) |
 
 ### `skills.uiLayerBegin`
 
@@ -6990,6 +7023,20 @@ unlock_knowledge_from_dialog_option_input (server.d/quests.json, server.d/sites-
 |---|---|---|---|---|---|---|
 | `lineFound` | `quests/DialogLineFound` | modify | no | `quests.dialogue` | dialogOption:opaquePtr (rax), selectAction:constOpaquePtr (rsi), programCtx:opaquePtr (r14) | dialogOption:opaquePtr (rax) |
 
+### `quests.assignNpc`
+
+Server assignment program for the Summoning Staff. Each AssignNpc event has its own decision before either bed endpoint changes.
+
+- Stable id: `0x0036025e`
+- Symbol: `survivors/AssignNpcProgram` (both, jobWorker, win64)
+- Stability: internal; capability: `survivors.staff`
+- Parameters: programCtx: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `staffBed` | `survivors/StaffBed` | modify | yes | `survivors.staff` | programCtx:opaquePtr (r13), bed:entityId (rdi), npcId:u32 (rax) | npcId:u32 (rax) |
+
 ### `quests.npcSummonListGrow`
 
 Changes the capacity of one of the summoning menu's lists of villagers (a list of 72-byte entries with room for 16 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/summon_room.cpp), so the game grows the list itself.
@@ -7013,6 +7060,20 @@ Client terrain brush picker frame around call to tools/BrushQuery (client.d/tool
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `queryFrame` | `tools/BrushQueryFrame` | modify | yes | `tools.brush_families` | stackPtr:opaquePtr (rsp), frameBase:opaquePtr (rbp), arg1:opaquePtr (rcx), arg2:opaquePtr (rdx), arg3:opaquePtr (r8), arg4:opaquePtr (r9) | nextIp:opaquePtr (rip) |
+
+### `visuals.dynamicRenderModel`
+
+Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.
+
+- Stable id: `0x00360262`
+- Symbol: `visuals/DynamicRenderModel` (client, clientMain, win64)
+- Stability: internal; capability: `visuals.attachment_draw`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `attachmentHide` | `visuals/AttachmentHideCall` | modify | yes | `visuals.attachment_draw` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), hide:opaquePtr (rcx) | hide:opaquePtr (rcx) |
 
 ### `visuals.resolveSpawnEntity`
 
@@ -7188,7 +7249,7 @@ Resolves the display identity of an item in client UI, for kiln.tools' family ro
 
 ### `preview.appearancePrefix`
 
-Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours (native/services/visuals/visuals.cpp). The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.
+Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours and kiln.preview's owned subject copy. The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.
 
 - Stable id: `0x0036023f`
 - Symbol: `preview/AppearancePrefix` (client, any, win64)
@@ -7205,6 +7266,20 @@ The game's resource bar widget: draws one bar (the player's health, mana, stamin
 - Stability: internal; capability: `ui.player_bars`
 - Parameters: outRect: opaquePtr (rcx), bar: opaquePtr (rdx), style: constOpaquePtr (r8)
 - Returns: `opaquePtr`
+
+### `ui.hudStatus`
+
+Scope anchor for the HUD status pass (the player's health, mana and stamina bars and the dark panel behind them) mid-function tap(s). kiln.ui.playerbars tints the panel (native/core/src/services/ui_native_playerbars.cpp).
+
+- Stable id: `0x00360260`
+- Symbol: `ui/HudStatus` (client, clientMain, win64)
+- Stability: internal; capability: `ui.player_bar_panel`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `panelTint` | `ui/VitalPanelCall` | modify | no | `ui.player_bar_panel` | stackPtr:opaquePtr (rsp), unused:u64 (r8), tint:u64 (r9) | tint:u64 (r9) |
 
 ### `ui.hudEventPost`
 

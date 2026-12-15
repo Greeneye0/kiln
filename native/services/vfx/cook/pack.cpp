@@ -342,10 +342,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
 
         // A model particle's model: the keen::RenderModel GUID kiln-vfx learned for its key while a world ran (model_particle.cpp), carried to
-        // this start. The game registers VFX only here, at boot, and a key is answered only once kiln.gamedata is ready in a world: a model
-        // not learned yet is built drawing nothing (no patch point) and draws from the next start; one whose source names no drawable model
-        // draws nothing. Both are warnings, never errors: the answer is learned game data that a game update may change, and an error would
-        // hold a required mod's boot. The block itself is always built, so a play of it never fails.
+        // this start. The game registers VFX only here, before a world can answer a new key. Choose the sprite before resource
+        // admission so its mesh, image, emitter state and module all match. Keep the block identity and the learner's key.
         for (Block& b : blocks)
             for (size_t i = 0; i < b.def.particles.size(); ++i) {
                 ParticleDef& p = b.def.particles[i];
@@ -354,11 +352,18 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 std::string why;
                 Guid g;
                 const CookOptions::ModelAnswer answer = opt.model_of(p.model, &g, &why);
-                if (answer == CookOptions::ModelAnswer::Known && g != Guid{}) p.model_guid = g;
-                else if (answer == CookOptions::ModelAnswer::Refused) diag.warnings.push_back(at + why + ": this particle draws nothing");
+                if (answer == CookOptions::ModelAnswer::Known && g != Guid{}) {
+                    p.model_guid = g;
+                    continue;
+                }
+                p.draw_fallback = true;
+                p.texture = p.fallback_texture;
+                p.texture_linear = p.fallback_linear;
+                if (answer == CookOptions::ModelAnswer::Refused)
+                    diag.warnings.push_back(at + (why.empty() ? std::string("no rigid model") : why) + ": using the fallback sprite");
                 else
                     diag.warnings.push_back(at + (why.empty() ? std::string("not known on this start") : why) +
-                                            ": Kiln learns a model when a world is loaded, so this particle draws from the next start");
+                                            ": using the fallback sprite. A model learned in a world draws from the next start");
             }
 
         // Textures, meshes and the VFX of this mod, kept aside until the budget says yes.
@@ -375,7 +380,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             if (opt.progress) opt.progress(mod.id, nth, mods.size(), kind, name, built_n, built_total);
             ++built_n;
         };
-        for (const Block& b : blocks) {
+        for (Block& b : blocks) {
             say("VFX", b.def.name);
             bool bad = false;
             // It has said which material isn't there.
@@ -386,7 +391,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 continue;
             }
             for (size_t i = 0; i < b.def.particles.size() && !bad; ++i) {
-                const ParticleDef& p = b.def.particles[i];
+                ParticleDef& p = b.def.particles[i];
                 if (p.texture.empty()) continue;
                 const std::string key = p.texture + (p.texture_linear ? "#linear" : "");
                 if (textures.count(key)) continue;
@@ -398,6 +403,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 BuiltTexture t;
                 if (why.empty()) build_texture(png, mod.id, p.texture, p.texture_linear, opt.cache, &t, &why);
                 if (!why.empty()) {
+                    if (p.draw_fallback) {
+                        diag.warnings.push_back(b.def.where + ".particles[" + std::to_string(i) + "].fallbackTexture: " + p.texture + ": " + why +
+                                                ": using the soft glow");
+                        p.texture.clear();
+                        continue;
+                    }
                     diag.errors.push_back(b.def.where + ".particles[" + std::to_string(i) + "].texture: " + p.texture + ": " + why);
                     bad = true;
                     break;

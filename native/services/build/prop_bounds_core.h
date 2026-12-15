@@ -46,16 +46,25 @@ inline bool valid_pose(const Pose& p) {
 
 // Build the rotation in double from the original float lanes. Form each coefficient before applying scale:
 // for a quarter turn the zero coefficient stays exactly zero even on very long, thin, mirrored models.
+struct Rotation {
+    double m[3][3], norm2;
+    explicit Rotation(const float* q) {
+        const double x = q[0], y = q[1], z = q[2], w = q[3];
+        const double xx = x * x, yy = y * y, zz = z * z, ww = w * w;
+        norm2 = xx + yy + zz + ww;
+        m[0][0] = (ww + xx) - (yy + zz); m[0][1] = 2 * (x * y - w * z); m[0][2] = 2 * (x * z + w * y);
+        m[1][0] = 2 * (x * y + w * z); m[1][1] = (ww + yy) - (xx + zz); m[1][2] = 2 * (y * z - w * x);
+        m[2][0] = 2 * (x * z - w * y); m[2][1] = 2 * (y * z + w * x); m[2][2] = (ww + zz) - (xx + yy);
+    }
+    double apply(int axis, double x, double y, double z) const {
+        const auto& r = m[axis];
+        return (r[0] * x + r[1] * y + r[2] * z) / norm2;
+    }
+};
+
 inline bool world_box(const float lmin[3], const float lmax[3], const Pose& pose, Box* out) {
     if (!valid_pose(pose)) return false;
-    const double x = pose.rot[0], y = pose.rot[1], z = pose.rot[2], w = pose.rot[3];
-    const double xx = x * x, yy = y * y, zz = z * z, ww = w * w;
-    const double norm2 = xx + yy + zz + ww;
-    const double rotation[3][3] = {
-        {(ww + xx) - (yy + zz), 2 * (x * y - w * z), 2 * (x * z + w * y)},
-        {2 * (x * y + w * z), (ww + yy) - (xx + zz), 2 * (y * z - w * x)},
-        {2 * (x * z - w * y), 2 * (y * z + w * x), (ww + zz) - (xx + yy)},
-    };
+    const Rotation rotation(pose.rot);
     for (int a = 0; a < 3; ++a)
         if (!std::isfinite(lmin[a]) || !std::isfinite(lmax[a]) || lmin[a] > lmax[a]) return false;
     Box b{{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
@@ -64,8 +73,7 @@ inline bool world_box(const float lmin[3], const float lmax[3], const Pose& pose
                                  static_cast<double>((c & 2) ? lmax[1] : lmin[1]) * pose.scale[1],
                                  static_cast<double>((c & 4) ? lmax[2] : lmin[2]) * pose.scale[2]};
         for (int a = 0; a < 3; ++a) {
-            const auto& r = rotation[a];
-            const double v = pose.pos[a] + (r[0] * local[0] + r[1] * local[1] + r[2] * local[2]) / norm2;
+            const double v = pose.pos[a] + rotation.apply(a, local[0], local[1], local[2]);
             b.min[a] = std::min(b.min[a], v);
             b.max[a] = std::max(b.max[a], v);
         }

@@ -122,10 +122,10 @@ public sealed unsafe class ReplWatch : IDisposable
 
     private void Deliver(ReplNative.WatchEvent* e)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = _mod;
+            outer.SwitchTo(_mod);
             if (e->Kind == ReplNative.KindEnded)
             {
                 HasEnded = true;
@@ -168,7 +168,7 @@ public sealed unsafe class ReplWatch : IDisposable
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

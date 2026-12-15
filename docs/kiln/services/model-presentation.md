@@ -1,20 +1,21 @@
 # Model presentation (since 0.2.0-dev.33.3)
 
-Model particles (kiln.vfx) put game models on screen as VFX particles. Two related asks of the same plan, a character preview
-of another entity and a local silhouette, are not built: this page records what each needs. How to use model particles:
+Model particles (kiln.vfx) put game models on screen as VFX particles. Kiln UI can also
+preview a character with its equipment. See the author guide at
 [modding/model-presentation.md](../modding/model-presentation.md).
 The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)).
 
-| Row | Producer | State in 0.2.0-dev.33.3 |
+| Row | Producer | State |
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
+| `ui.character_preview.entity` | kiln.ui and kiln.preview | client with the preview backend, equipped model inputs and ECS reads (since 0.2.0-dev.33.8) |
 
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
 A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
 
 **Held parts have no API.** A public member that can only refuse is permanent API debt, so the held parts of this plan (a
-model per play, a preview of another entity, the local silhouette) ship no member, no data-file key and no capability row,
+model per play and the local silhouette) ship no member, no data-file key and no capability row,
 as the scene lane's held parts don't. Each arrives with its evidence.
 
 ## Model particles
@@ -26,6 +27,10 @@ as the scene lane's held parts don't. Each arrives with its evidence.
   `"item:<decimal>"` is read too). C# writes the hex key. `"none"`, `"live"`, a zero item, a key longer than 127 bytes and a
   padded key are refused. A `LiveVisual` reference is never serialized (`ModelKeyConverter` throws), because it is bound to one
   entity in one world session.
+- `ParticleBlock.FallbackTexture` takes an optional `VfxTexture` and requires `Model`. In JSON, use
+  `"fallbackTexture": "vfx/spark.png"` or `"fallbackTexture": {"file": "vfx/spark.png", "linear": true}`.
+  The sprite faces the camera. Size is in metres (omitted `size` uses the model's default of 1, so 1 m across), spin is in
+  the plane of the sprite and the model's orbit is inactive.
 - `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
   error.
 - `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
@@ -77,7 +82,7 @@ shown particle it appends one `keen::RenderInstanceData` (128 B) as the game's o
 The model handle comes from the game. The VFX resource lists the model in its `models` patch points (`VfxModelPatchPoint`,
 20 B at VfxResource 0x3c: a range {offset of `KMP_MODEL`, 4} and the RenderModel GUID), and the game writes the u32 handle
 there at activation. `KMP_MODEL` holds `KMP_NO_MODEL` (0xffffffff) until then. A null GUID is never written (the game treats
-one as fatal), so a model that isn't known leaves no patch point and draws nothing.
+one as fatal). For a missing model, the client registers a sprite with mesh and image patch points instead.
 
 Both layouts in `cook/bindings.json` declare the seven slots. The slot-move path rebuilds `kiln_model` with the other modules.
 
@@ -91,16 +96,21 @@ So:
    `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:{"model":<GUID hex>} |
    {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
    model source: it builds the particle without a model and doesn't warn.
-2. A key not in the table: the block is built without the model, and the cook warns that it draws from the next start.
+2. For a key missing from the table, the client builds the normal sprite emitter and child, with one shared quad
+   and the particle's fallback PNG or the default soft glow. A missing or unreadable PNG warns and uses the glow.
+   The block keeps the same identity. A known rigid model needs no fallback texture lookup. Once learned, the model
+   can draw at the next game start. There is no change to the active effect in a running world.
 3. While a world runs, `model_particle.cpp` resolves the keys the cooks asked for (at boot, and from code later) on the post
    tick of the world kiln.content serves, because kiln.gamedata answers only on that world's thread. It listens to both the
    server world's tick and the client world's: a joined client has no server world, and a host steps both. A key the other
    world's tick asks for (`KILN_ERR_WRONG_THREAD`) goes back in the queue with the rest of that tick's batch. It resolves at
-   most 16 per tick and starts again after a generation change. When none is pending and an answer changed, it writes the
-   table atomically (`.tmp` and a replace), this session's keys first, within the reader's 1 MiB and 4096 keys. With every
-   key answered it only looks for a new generation, twice a second.
-4. Refused, which is a warning that the particle draws nothing: `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`, `NO_RESOURCE`,
-   `MODEL_MISSING`, `SKINNED` or `EMPTY`. Any other failure stays unknown and is asked again.
+   most 16 per tick and starts again after a generation change. When none is pending or in flight and an answer changed, it
+   writes the table atomically (serialized across world threads, `.tmp` and replace, with bounded retry on transient write
+   failure), this session's keys first, within the reader's 1 MiB and 4096 keys. A boot rollback (`build_forget`) or prepare
+   retry clears queued keys from the discarded build. With every key answered it only looks for a new generation, twice a
+   second.
+4. A refused model keeps the sprite and logs the reason. Refusals include `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`,
+   `NO_RESOURCE`, `MODEL_MISSING`, `SKINNED` and `EMPTY`. Other failures stay unknown and are asked again.
 
 Unknown and refused models are **warnings**, never errors. A cook error would hold a required mod's boot over game data that
 a game update may change. The block itself is always built, so a play never fails because of its model.
@@ -114,21 +124,22 @@ reference only in the server world), and a live reference is never stored or sen
 key and no capability row for it: a data file with `"usePlaybackModel"` is refused as an unknown field. Qualifying it needs a
 client-world incarnation ledger and a per-recipient binding at play time; the API arrives with that evidence.
 
-## Character preview of an entity (not built)
+## Character preview of an entity
 
-`UiCharacterPreview.DisplayName` (since 0.2.0-dev.33.3) is "Local character preview", never null or empty: the preview shows the local
-player's own character, with all of kiln.preview's rules (session and incarnation binding, `BINDING_CHANGED`, retirement).
-`Ui.CreateCharacterPreview(width, height)` is unchanged.
+Since 0.2.0-dev.33.8, `Ui.CreateCharacterPreview(EntityId subject, int width, int height)` opens a reference to a
+live client entity. Check `Ui.CharacterPreviewEntityCapability` before creating it. `Subject` retains the requested id.
+The two-argument overload keeps its local character and returns null for `Subject`. Both expose a nonempty `DisplayName`.
 
-A preview of another entity (the plan's `Ui.CreateCharacterPreview(EntityId, ...)`, a `Subject` on `UiCharacterPreview`
-and `ui.character_preview.entity`) has no API and no capability row in this release, because the preview renderer's inputs for
-another character are not proved. The local preview copies the 0x840-byte
-appearance prefix that `preview/AppearancePrefix` builds from a `CharacterSetup` and a 24-slot equipment-visuals array. For
-a villager, an NPC or another player, the client-world source of its `CharacterSetup`, dyes, hidden slots and resolved
-equipment overrides has no evidence in the tree. Kiln never copies an inventory or mutates an actor to stage a portrait.
-`kiln_preview.h` is unchanged (v2). A subject backend would add a `create_subject` slot, the managed overload and the row
-together, from its qualification: a client-world source of the subject's `CharacterSetup`, dyes, hidden slots and resolved
-equipment, proved on a villager, an NPC and another player.
+The optional `kiln.preview` v2 tail appends `create_entity` at byte 64. Check the table size through that slot.
+The original v2 rotation slot and v1 prefix stay in place. `info.player` continues to name the local player.
+The handle ends on a change of local binding or a stale entity generation, layout or world session.
+The client join count and the ECS world session are separate counters.
+
+The equipment renderer supplies the character setup, selection array and masks. Kiln builds a private appearance
+prefix on the resolving thread and passes only copied values to the recording stage. It revalidates the reference before
+drawing. An unreadable entity waits. A model missing for three consecutive recording stages loses its published picture
+and waits for the renderer to see the character again. An entity with a fixed body model and no equipment program can
+remain waiting. The local character never substitutes for a missing subject.
 
 ## Local silhouette (not built)
 

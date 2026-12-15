@@ -34,6 +34,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "../owner_retire.h"
@@ -66,7 +67,13 @@ struct Layout {
     bool types_done = false;
 };
 
-std::mutex g_mu;  // g_subs, g_tap, g_next, L.types_done
+// kiln-game-value: not a game value: Kiln's container token cache bound (well above the ~412 vibration containers)
+constexpr size_t kMaxContainers = 16384;
+std::mutex g_mu;  // g_subs, g_tap, g_next, g_containers, g_next_container, L.types_done
+// One resident container can pick multiple clips and unrelated containers can play
+// the same clip. Give the managed rumble handler an opaque nonzero token, never a game address.
+std::unordered_map<const void*, uint32_t> g_containers;
+uint32_t g_next_container = 0;
 std::vector<std::shared_ptr<Sub>> g_subs;
 gf::Subscription g_tap;
 KilnHandle g_next = 0;
@@ -217,6 +224,16 @@ void remove_locked(const std::shared_ptr<Sub>& s) {
     s->active.store(false, std::memory_order_release);
     std::erase(g_subs, s);
     g_live.store(static_cast<uint32_t>(g_subs.size()), std::memory_order_release);
+    if (g_subs.empty()) g_release_due.store(true, std::memory_order_release);
+}
+
+// Opaque nonzero token for a resident container. Monotonic across clears and bounded in memory. Under g_mu.
+uint32_t container_token_locked(const void* container) {
+    if (const auto it = g_containers.find(container); it != g_containers.end()) return it->second;
+    if (g_containers.size() >= kMaxContainers) g_containers.clear();
+    if (++g_next_container == 0) g_next_container = 1;  // 0 is reserved for older hosts without container tokens
+    g_containers.emplace(container, g_next_container);
+    return g_next_container;
 }
 
 // Removes the subscriptions of owners revoked since the last look. Under g_mu.
@@ -250,7 +267,11 @@ bool read_listener(KilnVec3* out) {
 // The tap, when nobody listens any more (not from inside a dispatch: the tap is running), handed out to be dropped after
 // g_mu is let go: dropping it may wait for a tap call in flight, and that call may be waiting for g_mu. Under g_mu.
 gf::Subscription tap_release_locked() {
-    if (g_subs.empty() && g_tap.ok() && t_dispatch == 0) return std::move(g_tap);
+    if (g_subs.empty() && t_dispatch == 0) {
+        g_containers.clear();
+        g_release_due.store(false, std::memory_order_release);
+        if (g_tap.ok()) return std::move(g_tap);
+    }
     return gf::Subscription{};
 }
 
@@ -273,7 +294,11 @@ void on_vibration(const gf::audio::soundPlay::tap_vibration::Event& ev) {
         std::lock_guard lk(g_mu);
         // owners the core revoked since the last sweep: their subscriptions end before anything is called
         sweep_locked();
-        if (g_subs.empty()) g_release_due.store(true, std::memory_order_release);  // not from inside the tap
+        if (g_subs.empty()) {
+            g_release_due.store(true, std::memory_order_release);  // not from inside the tap
+            return;
+        }
+        v.reserved0 = container_token_locked(ev.container);
         subs = g_subs;
         for (const auto& s : subs) s->calls.fetch_add(1, std::memory_order_acq_rel);
     }

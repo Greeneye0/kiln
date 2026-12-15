@@ -766,14 +766,14 @@ public static unsafe class Arsenals
     internal static ArsenalHandle DefineFor(Guid id, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string source)
     {
         // written later than the mod's OnLoad (a game client's hosted world): its code conditions and actions are still the mod's, and go with it
-        var outer = ModContext.CurrentMod;
-        if (owner.Mod is { } m) ModContext.CurrentMod = m;
+        var outer = ModAttribution.Capture();
+        if (owner.Mod is { } m) outer.SwitchTo(m);
         try
         {
             RemoveOwned(owner, source);
             return Write(id, spec, owner, mod, source);
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     /// <summary>Adds to an arsenal the game has, for every creature that uses it, by its GUID. The game's own attacks and rules stay
@@ -1488,8 +1488,8 @@ internal static unsafe class RulePump
     {
         var fn = s.Fn;
         if (fn == null) return false;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = s.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(s.Mod);
         try { return fn(new NpcView(e)); }
         catch (Exception x)
         {
@@ -1500,14 +1500,14 @@ internal static unsafe class RulePump
             }
             return false;
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     private static void RunAction(uint id, EntityId e)
     {
         if (!ActionsById.TryGetValue(id, out var a) || a.Fn is not { } fn) return;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = a.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(a.Mod);
         try
         {
             a.Runs++;
@@ -1521,7 +1521,7 @@ internal static unsafe class RulePump
                 Backend.Current.Log(0, LogLevel.Error, $"Kiln.Creatures: a rule action of {a.Mod?.Info.Id} threw: {x}");
             }
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     private static bool AddPick(CreaturesNative.Table* t, uint entity, long now)
@@ -1547,8 +1547,8 @@ internal static unsafe class RulePump
             var (h, _) = Picks[e];
             Picks[e] = (h, now + (long)(h.PickEvery * 1000));
             var o = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = -1, Allow = ~0u };
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = h.Owner.Mod;
+            var outer = ModAttribution.Capture();
+            outer.SwitchTo(h.Owner.Mod);
             try
             {
                 var name = h.PickAttack?.Invoke(new NpcView(new EntityId(e)));
@@ -1563,7 +1563,7 @@ internal static unsafe class RulePump
             {
                 Backend.Current.Log(0, LogLevel.Error, $"Kiln.Creatures: PickAttack of {h.Owner.Name} threw: {x.Message}");
             }
-            finally { ModContext.CurrentMod = outer; }
+            finally { outer.Restore(); }
             t->SetAttackOverride(h.Owner.Native, e, &o);
         }
     }

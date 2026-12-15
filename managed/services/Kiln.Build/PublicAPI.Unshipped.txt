@@ -1,1 +1,7 @@
 #nullable enable
+Kiln.PropExtent.Collider = 2 -> Kiln.PropExtent
+Kiln.PropGeometry.Collider.get -> Kiln.WorldAabb?
+Kiln.PropGeometry.Collider.init -> void
+Kiln.PropGeometry.ColliderKnown.get -> bool
+Kiln.PropGeometry.ColliderKnown.init -> void
+static Kiln.Build.PropColliderBounds(Kiln.EntityId entity) -> Kiln.PropGeometry?

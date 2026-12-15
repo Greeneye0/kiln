@@ -21,6 +21,7 @@
 #include "internal.h"
 #include "prop_bounds.h"
 #include "prop_bounds_core.h"
+#include "prop_colliders.h"
 #include "prop_scale.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_items.h"
@@ -30,8 +31,24 @@
 namespace kb {
 namespace {
 
-constexpr uint32_t kCurrentTransform = 0x027ac564u, kUsedItem = 0x0b02361du, kDisableLoot = 0x72462ce1u,
-                   kBaseId = 0x4927f4e2u;
+constexpr uint32_t fnv1a_ct(std::string_view s, uint32_t h = 0x811c9dc5u) {
+    for (unsigned char c : s) h = (h ^ c) * 0x01000193u;
+    return h;
+}
+constexpr uint32_t ecs_hash_ct(std::string_view name) { return fnv1a_ct(name, fnv1a_ct("keen::ecs::")); }
+
+constexpr uint32_t kCurrentTransform = ecs_hash_ct("CurrentTransform"), kUsedItem = ecs_hash_ct("UsedItem"),
+                   kDisableLoot = ecs_hash_ct("DisableRandomLootOnDestroy"), kBaseId = ecs_hash_ct("BaseIdComponent"),
+                   kIsTame = ecs_hash_ct("IsTame"), kDynamicWildlife = ecs_hash_ct("DynamicWildlife"),
+                   kAnimalSaved = ecs_hash_ct("AnimalSaved"), kAnimal = ecs_hash_ct("Animal"),
+                   kWildlife = ecs_hash_ct("Wildlife"), kProjectile = ecs_hash_ct("Projectile"),
+                   kFoodBait = ecs_hash_ct("FoodBait"), kDoNotSave = ecs_hash_ct("DoNotSave"),
+                   kLifeTime = ecs_hash_ct("LifeTime");
+static_assert(kCurrentTransform == 0x027ac564u && kUsedItem == 0x0b02361du && kDisableLoot == 0x72462ce1u &&
+              kBaseId == 0x4927f4e2u && kIsTame == 0x1399e0bau && kDynamicWildlife == 0x7c2144bau &&
+              kAnimalSaved == 0x8360521eu && kAnimal == 0x8fb61d93u && kWildlife == 0x5409de31u &&
+              kProjectile == 0x47c27a9cu && kFoodBait == 0xfb877d0fu && kDoNotSave == 0x41e678eau &&
+              kLifeTime == 0xf22c253cu);
 
 #ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #pragma pack(push, 1)
@@ -114,9 +131,97 @@ struct RootPose {
     bool placed = false;
 };
 
+// Non-prop classification (33.5+, build prop filtering):
+// Living entities (creatures, pets, farm animals, NPCs/villagers) and active projectiles/animal bait are never props.
+// Some of these (PLACEMENT_HELPER_* pets and farm animals, Projectile_Player_*, FoodBait_*) carry UsedItem and have
+// kind KILN_TEMPLATE_OTHER in kiln.spawn's name heuristic, so filtering uses the build's reflected
+// keen::ecs::TemplateFamily (never hard-coded enum numbers) together with live/template ECS components and
+// DoNotSave/LifeTime flags. Legitimate props such as Flame Altars (Actor + NpcCommon), wall dart traps (Actor +
+// Faction), windmills/watermills (Faction), and workstations/training dummies (Health) are preserved.
+struct FamilyView {
+    const KilnTypesApi* source = nullptr;
+    bool loaded = false;
+    int64_t animal = -1, npc = -1, townsfolk = -1, loot_pickup = -1;
+};
+FamilyView g_families;
+
+const FamilyView& family_view() {
+    const KilnTypesApi* t = kiln::game_enum::types(g_api);
+    if (!t) {
+        g_families = FamilyView{};
+        return g_families;
+    }
+    if (g_families.loaded && g_families.source == t) return g_families;
+    FamilyView v{};
+    v.source = t;
+    v.animal = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "Animal");
+    v.npc = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "Npc");
+    v.townsfolk = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "Npc_Townsfolk");
+    v.loot_pickup = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "LootPickup");
+    v.loaded = v.animal >= 0 || v.npc >= 0 || v.townsfolk >= 0 || v.loot_pickup >= 0;
+    g_families = v;
+    return g_families;
+}
+
+bool family_eq(const KilnTemplateInfo& ti, int64_t expected) {
+    return (ti.flags & KILN_TEMPLATE_FLAG_FAMILY) && expected >= 0 && static_cast<int64_t>(ti.family) == expected;
+}
+
+bool has_component(KilnEntity e, uint32_t hash) {
+    if (!g_world) return false;
+    uint32_t sz = 0;
+    if (g_world->component && g_world->component(e, hash, &sz)) return true;
+    if (g_world->header.size >= offsetof(KilnWorldApi, template_component) + sizeof(g_world->template_component) &&
+        g_world->template_component && g_world->template_component(e, hash, &sz))
+        return true;
+    return false;
+}
+
+bool template_is_living(const KilnTemplateInfo& ti) {
+    if (ti.kind == KILN_TEMPLATE_CREATURE || ti.kind == KILN_TEMPLATE_NPC) return true;
+    const FamilyView& fv = family_view();
+    return family_eq(ti, fv.animal) || family_eq(ti, fv.npc) || family_eq(ti, fv.townsfolk);
+}
+
+bool template_is_pickup(const KilnTemplateInfo& ti) {
+    if (ti.kind == KILN_TEMPLATE_PICKUP) return true;
+    const FamilyView& fv = family_view();
+    return family_eq(ti, fv.loot_pickup);
+}
+
+struct EntityClass {
+    bool living = false;      // creature, pet, farm animal, NPC/villager
+    bool pickup = false;      // loose pickup (kind PICKUP or family LootPickup)
+    bool non_prop = false;    // active projectile or animal food bait
+    bool never_saved = false; // template or entity carries DoNotSave
+    bool expires = false;     // template or entity carries LifeTime
+};
+
+void classify_entity(KilnEntity e, const KilnTemplateInfo& ti, EntityClass* out) {
+    EntityClass c{};
+    c.living = template_is_living(ti);
+    if (!c.living)
+        c.living = has_component(e, kIsTame) || has_component(e, kDynamicWildlife) || has_component(e, kAnimalSaved) ||
+                   has_component(e, kAnimal) || has_component(e, kWildlife);
+    c.pickup = template_is_pickup(ti);
+    c.non_prop = has_component(e, kProjectile) || has_component(e, kFoodBait);
+    c.never_saved = ((ti.flags & KILN_TEMPLATE_FLAG_KNOWN) && (ti.flags & KILN_TEMPLATE_FLAG_DO_NOT_SAVE)) ||
+                    has_component(e, kDoNotSave);
+    c.expires =
+        ((ti.flags & KILN_TEMPLATE_FLAG_KNOWN) && (ti.flags & KILN_TEMPLATE_FLAG_LIFETIME)) || has_component(e, kLifeTime);
+    *out = c;
+}
+
+bool candidate_kind(const KilnBuildPropInfo& info, const EntityClass& cls, uint32_t filter) {
+    if (cls.living || cls.non_prop) return false;
+    if (!(filter & KILN_BUILD_PROPS_ALL) && (cls.pickup || cls.expires)) return false;
+    if ((filter & KILN_BUILD_PROPS_PLACED) && !(info.flags & KILN_BUILD_PROP_PLACED)) return false;
+    return true;
+}
+
 bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* captured = nullptr,
                bool* classified = nullptr, bool* save_known = nullptr, RootPose* pose = nullptr,
-               const uint32_t* placed_item = nullptr) {
+               const uint32_t* placed_item = nullptr, EntityClass* cls_out = nullptr) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
@@ -144,7 +249,6 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* c
         if (placed_item) out->item_id = *placed_item;
         else if (const void* u = g_world->component(e, kUsedItem, &sz); u && sz >= 4)
             readable = seh_copy(&out->item_id, u, 4);
-        if (out->item_id) out->flags |= KILN_BUILD_PROP_PLACED;
         if (g_world->component(e, kBaseId, &sz)) out->flags |= KILN_BUILD_PROP_ALTAR;
     }
     KilnTemplateInfo ti{};
@@ -153,13 +257,17 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* c
     if (save_known) *save_known = false;
     if (snap.has_template && g_spawn->template_get(&snap.template_guid, &ti) == KILN_OK) {
         if (classified) *classified = readable;
-        if (save_known) *save_known = (ti.flags & KILN_TEMPLATE_FLAG_KNOWN) != 0;
         out->kind = ti.kind;
         std::memcpy(out->name, ti.name, sizeof out->name);
         out->name[sizeof out->name - 1] = 0;
-        if ((ti.flags & KILN_TEMPLATE_FLAG_KNOWN) && !(ti.flags & KILN_TEMPLATE_FLAG_DO_NOT_SAVE))
-            out->flags |= KILN_BUILD_PROP_SAVED;
     }
+    EntityClass cls{};
+    classify_entity(e, ti, &cls);
+    if (cls_out) *cls_out = cls;
+    if (save_known) *save_known = (ti.flags & KILN_TEMPLATE_FLAG_KNOWN) != 0 || cls.never_saved;
+    if (out->item_id && !cls.living && !cls.pickup && !cls.non_prop && !cls.never_saved && !cls.expires)
+        out->flags |= KILN_BUILD_PROP_PLACED;
+    if ((ti.flags & KILN_TEMPLATE_FLAG_KNOWN) && !cls.never_saved) out->flags |= KILN_BUILD_PROP_SAVED;
     return true;
 }
 
@@ -232,13 +340,6 @@ KilnResult item_template(uint32_t item, KilnGuid* out) {
     return guid_zero(*out) ? KILN_ERR_NOT_FOUND : KILN_OK;
 }
 
-KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
-    if (!out || out->size < sizeof(KilnBuildPropInfo)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
-    if (!g_spawn) return KILN_ERR_UNAVAILABLE;
-    return fill_info(e, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
-}
-
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     if (out) *out = 0;
     // the older record (no scale) is offsetof(KilnBuildProp, scale) bytes
@@ -271,7 +372,10 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
         }
     }
     if (g_spawn->template_get(&guid, &ti) != KILN_OK) return KILN_ERR_NOT_FOUND;
-    if (ti.kind == KILN_TEMPLATE_CREATURE || ti.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
+    if (template_is_living(ti)) {
+        KB_W("prop %s is a living creature, animal or NPC: refused", ti.name);
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
     if (!item) {
         std::lock_guard lock(g_item_mu);
         build_template_map();
@@ -322,6 +426,14 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
         KB_W("the engine refused to create %s (see the game log)", ti.name);
         return KILN_ERR_INTERNAL;
     }
+    // a living entity (e.g. without TemplateFamily) or active projectile/bait: undo at once (no program ran in between)
+    EntityClass spawned_cls{};
+    classify_entity(id, ti, &spawned_cls);
+    if (spawned_cls.living || spawned_cls.non_prop) {
+        g_spawn->destroy(id);
+        KB_W("prop %s is a %s: refused", ti.name, spawned_cls.living ? "living creature, animal or NPC" : "projectile or bait");
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
     // a template that founds a base: undo at once unless asked for (no program ran in between)
     uint32_t sz = 0;
     if (!(p->flags & KILN_BUILD_F_ALLOW_ALTARS) && g_world->component(id, kBaseId, &sz)) {
@@ -353,14 +465,25 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     return KILN_OK;
 }
 
+#endif
+
+#if !defined(KILN_BUILD_PROP_BOUNDS_TEST) || defined(KILN_BUILD_PROP_FILTER_TEST)
+KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
+    if (!out || out->size < sizeof(KilnBuildPropInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_spawn) return KILN_ERR_UNAVAILABLE;
+    return fill_info(e, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
 KilnResult prop_remove(KilnEntity e) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_spawn) return KILN_ERR_UNAVAILABLE;
     if (e >= 1 && e <= 1023) return KILN_ERR_INVALID_ARGUMENT;
     KilnBuildPropInfo info{};
     info.size = sizeof info;
-    if (!fill_info(e, &info)) return KILN_ERR_NOT_FOUND;
-    if (info.kind == KILN_TEMPLATE_CREATURE || info.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
+    EntityClass cls{};
+    if (!fill_info(e, &info, nullptr, nullptr, nullptr, nullptr, nullptr, &cls)) return KILN_ERR_NOT_FOUND;
+    if (cls.living || cls.non_prop) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = g_spawn->destroy(e);
     if (rc == KILN_OK) S.props_removed.fetch_add(1, std::memory_order_relaxed);
     return rc;
@@ -394,12 +517,11 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
         if (g_spawn->entity_info(e, &snap) != KILN_OK || snap.parent) continue;  // children come with their parent
-        if (!fill_info(e, &info)) continue;
+        EntityClass cls{};
+        if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, nullptr, &cls)) continue;
         const KilnVec3& p = info.position;
         if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y || p.z < lo.z || p.z > hi.z) continue;
-        if (info.kind == KILN_TEMPLATE_CREATURE || info.kind == KILN_TEMPLATE_NPC) continue;
-        if (!(filter & KILN_BUILD_PROPS_ALL) && info.kind == KILN_TEMPLATE_PICKUP) continue;
-        if ((filter & KILN_BUILD_PROPS_PLACED) && !(info.flags & KILN_BUILD_PROP_PLACED)) continue;
+        if (!candidate_kind(info, cls, filter)) continue;
         if ((filter & KILN_BUILD_PROPS_SAVED) && !(info.flags & KILN_BUILD_PROP_SAVED)) continue;
         if (out && hits < capacity) {
             info.size = out[hits].size;
@@ -410,7 +532,6 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
     if (count) *count = hits;
     return out && hits > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
-
 #endif
 
 // ---- prop extents (33.x, api-geometry; kiln_build.h "Prop extents", prop_bounds_core.h) --------------------------------
@@ -454,6 +575,13 @@ kpb::Hidden hidden_of(KilnEntity e) {
 const KilnModelRefApi* model_ref_api() {
     const auto* m = static_cast<const KilnModelRefApi*>(g_api->service(kstr(KILN_MODEL_REF_SERVICE), KILN_MODEL_REF_VERSION));
     return m && m->header.size >= sizeof(KilnModelRefApi) && m->resolve ? m : nullptr;
+}
+
+const KilnGamedataApi* collider_data() {
+    const auto* gd = static_cast<const KilnGamedataApi*>(g_api->service(kstr(KILN_GAMEDATA_SERVICE), KILN_GAMEDATA_VERSION));
+    return gd && gd->header.version == KILN_GAMEDATA_VERSION &&
+                   gd->header.size >= offsetof(KilnGamedataApi, get_json) + sizeof gd->get_json &&
+                   gd->find && gd->get_json && gd->count && gd->count(KILN_GD_TEMPLATES) ? gd : nullptr;
 }
 
 const KilnWorldLifetimeInternalApi* lifetime_api() {
@@ -505,6 +633,7 @@ struct Scan {
     std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
     // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
     std::map<std::array<uint8_t, 16>, kpb::Part> models;
+    std::map<std::array<uint8_t, 16>, kpb::Collider> colliders;
     bool unreadable = false, incomplete = false;
     std::vector<KilnEntity> order;  // ascending id
 };
@@ -625,6 +754,18 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
     part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
 }
 
+bool part_pose(KilnEntity e, const RootPose* root, kpb::Pose* pose) {
+    KilnTransform t{};
+    if (root) {
+        if (!root->placed) return false;
+        t = root->transform;
+    } else if (g_world->transform(e, &t) != KILN_OK) return false;
+    pose->pos[0] = t.position.x, pose->pos[1] = t.position.y, pose->pos[2] = t.position.z;
+    std::memcpy(pose->rot, t.rotation, sizeof pose->rot);
+    std::memcpy(pose->scale, t.scale, sizeof pose->scale);
+    return true;
+}
+
 kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const Row& row,
                     const RootPose* root) {
     kpb::Part p{};
@@ -642,14 +783,7 @@ kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const R
         part_model(mr, row.snap, &p);
     }
     if (p.model != kpb::PartModel::Bounds) return p;
-    KilnTransform t{};
-    if (root) t = root->transform;
-    if (root ? root->placed : g_world->transform(e, &t) == KILN_OK) {
-        p.placed = true;
-        p.pose.pos[0] = t.position.x, p.pose.pos[1] = t.position.y, p.pose.pos[2] = t.position.z;
-        std::memcpy(p.pose.rot, t.rotation, sizeof p.pose.rot);
-        std::memcpy(p.pose.scale, t.scale, sizeof p.pose.scale);
-    }
+    p.placed = part_pose(e, root, &p.pose);
     p.hidden = hidden_of(e);
     return p;
 }
@@ -660,44 +794,68 @@ uint32_t core_reason(uint32_t r) {
     return r ? r : uint32_t{KILN_BUILD_GEO_REASON_NOT_READY};
 }
 
-// Measures one prop (root and its loaded parts) into out (out->prop already filled). Returns the model extent.
-kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root, const RootPose& pose,
+// The template read is shared within a scan. Each part contributes its own world transform.
+uint32_t add_colliders(Scan& scan, const KilnGamedataApi* gd, KilnEntity e, const Row& row,
+                       const RootPose* root, kpb::Extent* into) {
+    if (row.link) return 0;
+    if (!row.snap.has_template) return KILN_BUILD_GEO_REASON_COLLIDER;
+    std::array<uint8_t, 16> key{};
+    std::memcpy(key.data(), row.snap.template_guid.b, key.size());
+    auto [it, added] = scan.colliders.try_emplace(key);
+    if (added) it->second = kpb::read_collider(gd, key.data());
+    const auto& c = it->second;
+    if (!c.known) return KILN_BUILD_GEO_REASON_COLLIDER;
+    if (c.shapes.empty()) return 0;
+    kpb::Pose pose{};
+    if (!part_pose(e, root, &pose)) return KILN_BUILD_GEO_REASON_UNPLACED;
+    for (const auto& s : c.shapes) {
+        kpb::Box b{};
+        if (!kpb::shape_box(s, pose, &b)) return KILN_BUILD_GEO_REASON_BAD_POSE;
+        kpb::unite(&into->box, &into->any, b);
+    }
+    return 0;
+}
+
+// Exactly one reader is supplied. Never replace missing models with colliders or vice versa.
+kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity root, const RootPose& pose,
                          KilnBuildPropGeometry* out) {
     std::vector<KilnEntity> ids;
     bool whole = parts_of(scan, root, &ids);
-    std::vector<kpb::Part> parts;
-    parts.reserve(ids.size());
-    for (KilnEntity e : ids) {
-        const auto it = scan.rows.find(e);
-        if (it != scan.rows.end()) parts.push_back(read_part(scan, mr, e, it->second, e == root ? &pose : nullptr));
+    kpb::Extent extent{};
+    kpb::Visibility visible{};
+    if (gd) {
+        for (KilnEntity e : ids) {
+            extent.reason = add_colliders(scan, gd, e, scan.rows.at(e), e == root ? &pose : nullptr, &extent);
+            if (extent.reason) break;
+        }
+        extent.known = !extent.reason;
+    } else {
+        std::vector<kpb::Part> parts;
+        parts.reserve(ids.size());
+        for (KilnEntity e : ids) parts.push_back(read_part(scan, mr, e, scan.rows.at(e), e == root ? &pose : nullptr));
+        const auto g = kpb::measure(parts.data(), parts.size());
+        extent = g.model;
+        visible = g.visible;
     }
     // Check after the last read. A child lookup may also have replaced an earlier part.
     if (scan.life)
         for (KilnEntity e : ids)
             if (!scan.rows.at(e).unchanged(scan.life, e)) whole = false;
-    kpb::Geometry g = kpb::measure(parts.data(), parts.size());
-    if (!whole) g.model = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
-    out->parts = g.parts;
-    if (g.model.known) {
-        if (g.model.any) {
-            out->flags |= KILN_BUILD_GEO_MODEL;
-            for (int a = 0; a < 3; ++a) out->model_min[a] = g.model.box.min[a], out->model_max[a] = g.model.box.max[a];
+    if (!whole) extent = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
+    out->parts = static_cast<uint32_t>(ids.size());
+    if (extent.known) {
+        if (extent.any) {
+            out->flags |= gd ? KILN_BUILD_GEO_COLLIDER : KILN_BUILD_GEO_MODEL;
+            for (int a = 0; a < 3; ++a) out->model_min[a] = extent.box.min[a], out->model_max[a] = extent.box.max[a];
         } else {
-            out->flags |= KILN_BUILD_GEO_MODEL_NONE;
+            out->flags |= gd ? KILN_BUILD_GEO_COLLIDER_NONE : KILN_BUILD_GEO_MODEL_NONE;
         }
     } else {
-        out->model_reason = whole ? core_reason(g.model.reason) : uint32_t{KILN_BUILD_GEO_REASON_PARTS};
+        out->model_reason = core_reason(extent.reason);
     }
-    if (whole && g.model.known && g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? uint32_t{KILN_BUILD_GEO_VISIBLE} : 0u);
+    if (extent.known && visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (visible.visible ? uint32_t{KILN_BUILD_GEO_VISIBLE} : 0u);
     if (whole) out->incarnation = scan.rows.at(root).incarnation;
-    return g.model;
-}
-
-bool candidate_kind(const KilnBuildPropInfo& info, uint32_t filter) {
-    if (info.kind == KILN_TEMPLATE_CREATURE || info.kind == KILN_TEMPLATE_NPC) return false;
-    if (!(filter & KILN_BUILD_PROPS_ALL) && info.kind == KILN_TEMPLATE_PICKUP) return false;
-    if ((filter & KILN_BUILD_PROPS_PLACED) && !(info.flags & KILN_BUILD_PROP_PLACED)) return false;
-    return true;
+    return extent;
 }
 
 void geometry_init(KilnBuildPropGeometry* out, KilnEntity e) {
@@ -760,7 +918,7 @@ uint32_t model_readiness(const KilnModelRefApi* mr) {
 
 }  // namespace
 
-KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
+KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out, bool collider) {
     if (!out || out->size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
     geometry_init(out, e);
     uint64_t session = 0;
@@ -774,17 +932,20 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     snapshot.size = sizeof snapshot;
     if (const auto rc = g_spawn->entity_info(e, &snapshot); rc != KILN_OK) return rc;
     RootPose pose;
-    if (!fill_info(e, &out->prop, &snapshot, &classified, nullptr, &pose)) return KILN_ERR_UNAVAILABLE;
+    EntityClass cls{};
+    if (!fill_info(e, &out->prop, &snapshot, &classified, nullptr, &pose, nullptr, &cls)) return KILN_ERR_UNAVAILABLE;
     out->prop.size = sizeof out->prop;
-    if (out->prop.kind == KILN_TEMPLATE_CREATURE || out->prop.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
-    const auto* mr = model_ref_api();
-    out->model_reason = model_readiness(mr);
-    if (!classified && !out->model_reason) out->model_reason = KILN_BUILD_GEO_REASON_MODEL_MISSING;
+    if (cls.living || cls.non_prop) return KILN_ERR_INVALID_ARGUMENT;
+    const auto* mr = collider ? nullptr : model_ref_api();
+    const auto* gd = collider ? collider_data() : nullptr;
+    out->model_reason = collider ? uint32_t(gd ? KILN_BUILD_GEO_REASON_NONE : KILN_BUILD_GEO_REASON_COLLIDER) : model_readiness(mr);
+    if (!classified && !out->model_reason)
+        out->model_reason = collider ? KILN_BUILD_GEO_REASON_COLLIDER : KILN_BUILD_GEO_REASON_MODEL_MISSING;
     if (out->model_reason) return current_world(session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
     if (const KilnResult rc = scan_loaded(&scan, e, &known); rc != KILN_OK) return rc;
     if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
-    else measure_into(scan, mr, e, pose, out);
+    else measure_into(scan, mr, gd, e, pose, out);
     if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
@@ -792,7 +953,7 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
 KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t capacity,
                              KilnBuildOverlapResult* result) {
     if (!q || !result || q->size < sizeof *q || result->size < sizeof *result || q->reserved ||
-        q->extent != KILN_BUILD_EXTENT_MODEL || (capacity && !out) ||
+        (q->extent != KILN_BUILD_EXTENT_MODEL && q->extent != KILN_BUILD_EXTENT_COLLIDER) || (capacity && !out) ||
         (q->filter & ~(KILN_BUILD_PROPS_PLACED | KILN_BUILD_PROPS_SAVED | KILN_BUILD_PROPS_ALL)))
         return KILN_ERR_INVALID_ARGUMENT;
     for (size_t i = 0; i < capacity; ++i)
@@ -804,9 +965,12 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
     result->size = rsize;
     uint64_t session = 0;
     if (const auto rc = start_geometry(&session); rc != KILN_OK) return rc;
-    const auto* mr = model_ref_api();
-    if (model_readiness(mr)) {
-        result->incomplete = KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+    const bool collider = q->extent == KILN_BUILD_EXTENT_COLLIDER;
+    const auto* mr = collider ? nullptr : model_ref_api();
+    const auto* gd = collider ? collider_data() : nullptr;
+    const uint32_t unknown = collider ? KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN : KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+    if (collider ? !gd : model_readiness(mr) != 0) {
+        result->incomplete = unknown;
         return KILN_OK;
     }
     Scan scan;
@@ -835,29 +999,33 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
         }
         bool classified = false, save_known = false;
         RootPose pose;
-        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known, &pose, placed_only ? &item : nullptr) ||
-            !classified) {
-            incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+        EntityClass cls{};
+        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known, &pose, placed_only ? &item : nullptr, &cls)) {
+            incomplete |= unknown;
             continue;
         }
         g.prop.size = sizeof g.prop;
-        if (!candidate_kind(g.prop, q->filter)) continue;
+        if (!candidate_kind(g.prop, cls, q->filter)) continue;
+        if (!classified) {
+            incomplete |= unknown;
+            continue;
+        }
         if (q->filter & KILN_BUILD_PROPS_SAVED) {
             if (!save_known) incomplete |= KILN_BUILD_OVERLAP_FILTER;
             if (!(g.prop.flags & KILN_BUILD_PROP_SAVED)) continue;
         }
         ++result->scanned;
-        const kpb::Extent model = measure_into(scan, mr, e, pose, &g);
+        const kpb::Extent extent = measure_into(scan, mr, gd, e, pose, &g);
         if (!seen.insert(e, g.incarnation)) continue;
-        const kpb::Decision d = kpb::decide(model, qmin, qmax);
+        const kpb::Decision d = kpb::decide(extent, qmin, qmax);
         if (d.undecided) {
             ++result->undecided;
-            incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+            incomplete |= unknown;
             if (g.model_reason == KILN_BUILD_GEO_REASON_PARTS) incomplete |= KILN_BUILD_OVERLAP_PARTS;
             continue;
         }
         if (!d.match_model) continue;
-        g.flags |= KILN_BUILD_GEO_MATCH_MODEL;
+        g.flags |= collider ? KILN_BUILD_GEO_MATCH_COLLIDER : KILN_BUILD_GEO_MATCH_MODEL;
         if (hits < capacity) {
             g.size = out[hits].size;
             out[hits] = g;
@@ -880,13 +1048,27 @@ void props_geometry_caps() {
     const bool running = readers && current_world(session);
     const uint32_t why = model_readiness(model_ref_api());
     const bool residency = coverage_api() != nullptr;
-    const uint32_t state = why | (readers << 8) | (running << 9) | (residency << 10);
+    const bool colliders = running && collider_data() != nullptr;
+    const uint32_t state = why | (readers << 8) | (running << 9) | (residency << 10) | (colliders << 11);
     {
         std::lock_guard lock(g_geo_mu);
         if (state == g_geo_state && session == g_geo_session) return;
         g_geo_session = session;
         g_geo_state = state;
     }
+    auto collision = [&](uint32_t availability, uint32_t reason, const char* detail) {
+        caps->report(g_owner, kstr("build.prop_collider_bounds"), availability, reason, kstr(detail));
+        if (availability == KILN_CAP_AVAILABLE && !residency) {
+            availability = KILN_CAP_UNAVAILABLE;
+            reason = KILN_CAP_REASON_SYMBOL_MISSING;
+            detail = "no qualified kiln.queries coverage for this build";
+        }
+        caps->report(g_owner, kstr("build.props_overlap_collider"), availability, reason, kstr(detail));
+    };
+    if (!readers) collision(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "prop reads unavailable");
+    else if (!running) collision(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for a running server world");
+    else if (!colliders) collision(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "template collision data unavailable");
+    else collision(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
     auto both = [&](uint32_t availability, uint32_t reason, const char* detail) {
         caps->report(g_owner, kstr("build.prop_model_bounds"), availability, reason, kstr(detail));
         caps->report(g_owner, kstr("build.props_overlap"), availability, reason, kstr(detail));

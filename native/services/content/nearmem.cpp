@@ -50,6 +50,8 @@ void NearMemory::boot() {
     }
     if (arenas_.empty()) note(0, "near memory: no room for " + num(cfg_.low_size >> 20) + " MB at any of the fixed low addresses");
     else note(0, "near memory: " + num(cfg_.low_size >> 20) + " MB set aside at " + hex(arenas_.front().base));
+    const bool has_low = !arenas_.empty();
+    const uintptr_t low_base = has_low ? arenas_.front().base : 0;
 
     // 2. Above 4 GB, from the front of what the system hands out now. The game's data goes there in the order it
     // allocates it, so arenas spread over that range, each reserved before anything else can take the place, leave
@@ -61,13 +63,16 @@ void NearMemory::boot() {
     const uintptr_t start = gap ? gap : from;
     std::string where;
     size_t made = 0;
+    const size_t ladder_begin = arenas_.size();
+    std::vector<uintptr_t> missed;
     for (uintptr_t i = 0; i * cfg_.ladder_stride <= cfg_.ladder_span; ++i) {
         const uintptr_t at = start + i * cfg_.ladder_stride;
-        if (at < start || at + cfg_.ladder_size > lim_.highest) break;
+        if (at < start || at > lim_.highest || cfg_.ladder_size > lim_.highest - at) break;
+        const size_t before = made;
         // taken already (the system's own allocation, a module): the next free spot, a little further up
         for (uintptr_t k = 0; k < 4; ++k) {
             const uintptr_t try_at = at + k * cfg_.ladder_size;
-            if (try_at + cfg_.ladder_size > lim_.highest) break;
+            if (try_at < at || try_at > lim_.highest || cfg_.ladder_size > lim_.highest - try_at) break;
             if (const uintptr_t p = space_.reserve(try_at, cfg_.ladder_size)) {
                 arenas_.push_back(Arena{p, cfg_.ladder_size, 0});
                 where += (where.empty() ? "" : ", ") + hex(p);
@@ -75,11 +80,75 @@ void NearMemory::boot() {
                 break;
             }
         }
+        if (made == before) missed.push_back(at);
     }
     if (!made) note(0, "near memory: no room for the arenas above 4 GB (from " + hex(start) + ")");
     else
         note(0, "near memory: " + num(made) + " arena(s) of " + num(cfg_.ladder_size >> 20) + " MB set aside above 4 GB, from " + hex(start) + " (the system's next allocation would go to " +
                     hex(first) + "): " + where);
+
+    // 3. Keep the main ladder's placement, then cover gaps below the first high arena and at any missed rung before
+    // the game fills the holes. Reserve address space only (no committed pages). Prefer 2-16 MiB and fall back to
+    // 1 MiB when fragmented space has no 2 MiB run (1 MiB still holds the buff mirror and header). Leave a 16 MiB
+    // overlap margin so a chunk near an arena's edge stays within reach, and bridge the remaining side if a large
+    // reservation pushes a spare past that margin or straddles the missed rung.
+    const uintptr_t spare_min = std::min<uintptr_t>(cfg_.arena_found, 1u << 20);
+    const uintptr_t max_gap = 2 * cfg_.reach - std::min<uintptr_t>(cfg_.reach, 16u << 20);
+    const auto place_spare = [&](uintptr_t target, uintptr_t window) -> uintptr_t {
+        if (target < lim_.lowest || target > lim_.highest) return 0;
+        Scan scan;
+        uintptr_t p = 0, n = 0;
+        bool ok = find(target, cfg_.arena_found, 16u << 20, window, cfg_.optional_budget, &scan, &p, &n);
+        if (!ok && spare_min < cfg_.arena_found)
+            ok = find(target, spare_min, 16u << 20, window, cfg_.optional_budget, &scan, &p, &n);
+        if (ok) {
+            arenas_.push_back(Arena{p, n, 0});
+            note(0, "near memory: " + size_text(n) + " set aside at " + hex(p) + " for the gap near " + hex(target));
+            return p;
+        }
+        note(0, "near memory: no spare arena for the gap near " + hex(target));
+        return 0;
+    };
+    const auto bridge_pair = [&](uintptr_t lo, uintptr_t hi) {
+        if (hi <= lo || hi - lo < max_gap) return;
+        place_spare(align_down(lo + (hi - lo) / 2, gran), cfg_.near_reach);
+    };
+
+    const uintptr_t first_high = made ? arenas_[ladder_begin].base : start;
+    if (first_high <= lim_.highest && first_high > cfg_.ladder_stride + lim_.lowest) {
+        if (!has_low || (first_high > low_base && first_high - low_base >= max_gap)) {
+            const uintptr_t target = has_low && first_high - low_base < 2 * max_gap
+                                         ? align_down(low_base + (first_high - low_base) / 2, gran)
+                                         : first_high - cfg_.ladder_stride;
+            if (const uintptr_t p = place_spare(target, cfg_.near_reach)) {
+                if (p < first_high && first_high - p >= max_gap) bridge_pair(p, first_high);
+                if (has_low && p > low_base && p - low_base >= max_gap && first_high - low_base < 2 * max_gap)
+                    bridge_pair(low_base, p);
+            } else if (first_high > cfg_.near_reach + lim_.lowest) {
+                const uintptr_t half = cfg_.near_reach / 2;
+                const uintptr_t upper = target + cfg_.near_reach + half;
+                if (upper > target && upper < first_high) place_spare(upper, half);
+            }
+        }
+    }
+    const size_t ladder_end = ladder_begin + made;
+    for (uintptr_t at : missed) {
+        uintptr_t prev = 0, next = 0;
+        for (size_t i = ladder_begin; i < ladder_end; ++i) {
+            const uintptr_t b = arenas_[i].base;
+            if (b < at && (!prev || b > prev)) prev = b;
+            if (b > at && (!next || b < next)) next = b;
+        }
+        if (const uintptr_t p = place_spare(at, cfg_.near_reach)) {
+            if (prev && p > prev && p - prev >= max_gap) bridge_pair(prev, p);
+            if (next && next > p && next - p >= max_gap) bridge_pair(p, next);
+        } else {
+            const uintptr_t half = cfg_.near_reach / 2;
+            const uintptr_t span = cfg_.near_reach + half;
+            if (at > span + lim_.lowest) place_spare(at - span, half);
+            if (at <= lim_.highest && lim_.highest - at >= span) place_spare(at + span, half);
+        }
+    }
 }
 
 // The first free run of at least `size` bytes at or above `from` (0: none found in a few thousand regions).
@@ -146,9 +215,7 @@ bool NearMemory::find(uintptr_t target, uintptr_t need, uintptr_t want, uintptr_
     *sc = Scan{};
     sc->target = target;
     sc->need = need;
-    const uintptr_t lo = target > window + lim_.lowest ? target - window : lim_.lowest;
-    uintptr_t hi = target + window;
-    if (hi < target || hi > lim_.highest + 1) hi = lim_.highest + 1;
+    const auto [lo, hi] = window_around(target, window, lim_);
     sc->lo = lo;
     sc->hi = hi;
     const uint64_t t0 = space_.now_us();

@@ -126,6 +126,7 @@ bool attr_add_id(const void* registry, uint8_t* comp, int32_t delta, uint32_t id
 struct ActorStates {
     uint64_t state = 0, on = 0, off = 0;
     bool overrides = false;  // the override layer applies (Actor[actor_flags] bit 0)
+    bool layer_known = false;  // false when the reader had to fall back to raw state
 };
 constexpr unsigned kStateDead = 7, kStateDeathSequence = 12;  // the bits the death program tests
 bool actor_states(uintptr_t world, uint32_t entity, ActorStates* out, bool* has_actor);

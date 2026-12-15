@@ -63,6 +63,15 @@ fi
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$here/../../../plugins/emf/include" "$here/attr_test.cpp" -o "$out/attr-test"
 "$out/attr-test"
+# Exercise the actual ABI entry point and all six checked slot reads over fake game leaves.
+{
+    sed -n '/^struct AttrPair {/,/^};/p' "$here/../combat.cpp"
+    echo 'AttrPair g_shroud;'
+    sed -n '/^struct AttrLoaded {/,/^};/p; /^bool attr_slot(/p; /^uint8_t KILN_CALL t_shroud_time_available()/,/^void attr_fill(/{ /^void attr_fill(/!p; }' "$here/../combat.cpp"
+} > "$out/shroud_under_test.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
+    -I"$here/../../../core/abi" -I"$out" "$here/shroud_test.cpp" -o "$out/shroud-test"
+"$out/shroud-test"
 # the entity pre-test of held hits (since 0.2.0-dev.27)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"

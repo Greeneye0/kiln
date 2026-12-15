@@ -933,6 +933,7 @@ public static unsafe class ContentSync
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
         json = OfferTextSync.WithDefinitions(json);
+        json = GameItemTextSync.WithDefinitions(json, eligible);
         json = WithPrograms(json, out var programCount);
         json = WithItemIndex(json);  // last: the one part a client can go without, left out when it alone passes maxContentKiB
         var filtered = WithoutBalance(json, out var balanceFields);
@@ -1800,6 +1801,7 @@ public static unsafe class ContentSync
         if (OfferTextSync.ReadDefinitions(server) is { } offerTexts)
             OfferTextSync.Receive(offerTexts, sender, worldSession);
         var (defined, localDefs, defErrors) = DefineFromServer(server);
+        if (GameItemTextSync.Receive(server, worldSession, OfferTextSync.ClientWorld) is { } textError) defErrors.Add(textError);
         if (defined > 0 || localDefs > 0)
             Log(LogLevel.Info, $"content state {stateId:x8}: {defined} new item / recipe definition(s) from the server" +
                                (localDefs > 0 ? $" ({localDefs} defined by this game's own mods)" : ""));
@@ -2077,6 +2079,7 @@ public static unsafe class ContentSync
             if (ContentNative.Has(Content.T, 4) && Content.T->UndefineOwner != null) Content.T->UndefineOwner(_owner);
         }
         SyncPrograms.Release(_owner);
+        GameItemTextSync.Leave();
         if (had)
         {
             Log(LogLevel.Info, $"content sync: {why ?? "a new server"}: {n} field(s) back to this game's own values");

@@ -124,6 +124,8 @@ public sealed class WaterTests
         Assert.True(draw.Ok, draw.Reason); Assert.Equal(.5, draw.CellsRemoved);
         Assert.Equal(0, kiln.Run(() => Water.Column(64, 64, 104, 106)).Cells);
         Assert.Equal(WaterBehaviour.Unknown, kiln.Run(() => Water.BehaviourOf(1)));
+        Assert.Null(kiln.Run(() => Items.Fuel.ReadUnitsPerCharge()));
+        Assert.Equal(64, Items.Fuel.UnitsPerCharge); // existing convenience conversions retain the stock scale
     }
 
     [Fact]

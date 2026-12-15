@@ -421,7 +421,7 @@
         "native/services/ui/ui.cpp:1118-1120",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:393-396",
+        "native/core/src/api.cpp:397-400",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",
@@ -1113,7 +1113,7 @@
       "evidence": [
         "native/services/ui/gpu_frames_core.h:122-156",
         "native/services/ui/gpu_frames.cpp:159-176",
-        "native/services/ui/character_preview.cpp:894-896",
+        "native/services/ui/character_preview.cpp:1019-1021",
         "managed/services/Kiln.Ui/UiCapabilities.cs:113-133"
       ],
       "confidence": "checked",
@@ -1456,12 +1456,12 @@
       "writes": [
         {
           "what": "see ui.character_preview_backend",
-          "at": "native/services/ui/character_preview.cpp:634"
+          "at": "native/services/ui/character_preview.cpp:759"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:634",
-        "managed/services/Kiln.Ui/UiCharacterPreview.cs:166"
+        "native/services/ui/character_preview.cpp:759",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:170"
       ],
       "confidence": "guess",
       "note": "the managed preview row over kiln.preview"
@@ -1477,17 +1477,17 @@
         {
           "symbol": "preview/RecordHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1096"
+          "at": "native/services/ui/character_preview.cpp:1221"
         },
         {
           "symbol": "preview/TeardownHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1090"
+          "at": "native/services/ui/character_preview.cpp:1215"
         },
         {
           "symbol": "preview/UiSlotHook",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:1106"
+          "at": "native/services/ui/character_preview.cpp:1231"
         }
       ],
       "writes": [
@@ -1500,13 +1500,13 @@
             "preview/ImageAllocate",
             "preview/Destroy"
           ],
-          "at": "native/services/ui/character_preview.cpp:957-987"
+          "at": "native/services/ui/character_preview.cpp:1082-1112"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:205-207",
-        "native/services/ui/character_preview.cpp:957-987",
-        "native/services/ui/character_preview.cpp:1089-1108"
+        "native/services/ui/character_preview.cpp:212-214",
+        "native/services/ui/character_preview.cpp:1082-1112",
+        "native/services/ui/character_preview.cpp:1214-1233"
       ],
       "confidence": "guess",
       "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
@@ -2255,7 +2255,7 @@
       ],
       "evidence": [
         "native/services/ui/native_images.cpp:354-366",
-        "native/services/ui/character_preview.cpp:900-908",
+        "native/services/ui/character_preview.cpp:1025-1033",
         "native/services/ui/game.cpp:681"
       ],
       "confidence": "guess",
@@ -2459,7 +2459,7 @@
       ],
       "evidence": [
         "native/services/ui/render_texture.cpp:539",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:241"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:249"
       ],
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
@@ -2549,7 +2549,7 @@
         "kiln_render.h image_quad"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:244",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:252",
         "native/services/ui/render.cpp:365"
       ],
       "confidence": "checked",
@@ -2693,7 +2693,7 @@
       ],
       "evidence": [
         "native/services/ui/faces.cpp:97",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:266"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:274"
       ],
       "confidence": "checked",
       "note": "world faces (0.2.0-dev.32.16): translucent faces drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook); nothing of the game's memory, functions or hooks. Tested against the scene depth only through ui.world_faces.depth, without which they draw untested or not at all as each batch's depth mode says. Unavailable on a server or with the overlay off"
@@ -2768,7 +2768,7 @@
         "sigdb/symbols/client.d/world-faces.json:154",
         "native/services/ui/faces_depth.cpp:268-282",
         "native/services/ui/faces.cpp:100",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:268",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:276",
         "tools/sigport/tests/test_world_faces_depth.py:151-181"
       ],
       "confidence": "checked",
@@ -2786,13 +2786,19 @@
           "ui.player_bars",
           "ui.focus_full_cue",
           "ui.shield_bars",
-          "ui.shield_overhead"
+          "ui.shield_overhead",
+          "ui.player_bar_edits",
+          "ui.player_bar_panel"
         ]
       },
       "writes": [
         {
           "what": "per-bar tick spacing written into the game's bar while the game draws it (put back right after), and the HUD's focus-full event posted on request",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:103"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:186"
+        },
+        {
+          "what": "the bar edits' effects through set_bar_edits (see ui.player_bar_edits and ui.player_bar_panel): a translation around the player's bars' draws, a tinted panel, a moved status list",
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:220"
         }
       ],
       "api": [
@@ -2808,14 +2814,15 @@
         "KilnUiPlayerBarsApi.set_tick_spacing",
         "KilnUiPlayerBarsApi.clear_tick_spacing",
         "KilnUiPlayerBarsApi.get_tick_spacing",
-        "KilnUiPlayerBarsApi.focus_full_cue"
+        "KilnUiPlayerBarsApi.focus_full_cue",
+        "KilnUiPlayerBarsApi.set_bar_edits"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_playerbars.h:45",
+        "native/core/abi/services/kiln_ui_playerbars.h:70",
         "native/core/src/services/ui_values_service.cpp:1115"
       ],
       "confidence": "checked",
-      "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars."
+      "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars. set_bar_edits (since 0.2.0-dev.33.5; per owner, merged per field with owner 0 first) installs the scope taps at its first call that sets anything."
     },
     "ui.player_bars": {
       "kind": "sigdb-feature",
@@ -2842,12 +2849,12 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:512"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:584"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:528"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:600"
         }
       ],
       "writes": [
@@ -2856,7 +2863,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:338"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:403"
         }
       ],
       "api": [
@@ -2870,10 +2877,134 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-player-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:134"
+        "native/core/src/services/ui_native_playerbars.cpp:181"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients (native/services/ui/tests/ui_playerbars_sigdb_test.py); not yet seen in a running game."
+    },
+    "ui.player_bar_edits": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.playerbars",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.player_bars",
+          "ui.game_hud_scale"
+        ],
+        "constants": [
+          "ui/pb.style_health",
+          "ui/pb.style_mana",
+          "ui/pb.style_stamina",
+          "ui/pb.bundle"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/UiScopeOpen",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:826"
+        },
+        {
+          "symbol": "ui/UiScopeClose",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:805"
+        },
+        {
+          "symbol": "ui/ResourceBar",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:372"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a translation pushed on the HUD's drawing layer around each draw of the player's health, mana and stamina bars (the game's UiPushTransform) and popped right after it (UiPopTransform), only when the stack stands exactly one above the push; the same offset added to the rectangle the bar widget returns through its out pointer; the status list's translation pushed after its scope opens and popped after it closes; the draw list's transform index and flag byte put back to 0 after a pop that empties the stack",
+          "via": [
+            "ui/ResourceBar",
+            "ui/UiPushTransform",
+            "ui/UiPopTransform",
+            "ui/UiScopeOpen",
+            "ui/UiScopeClose"
+          ],
+          "constants": [
+            "ui/node.owner",
+            "ui/owner.ctx",
+            "ui/ctx.kind",
+            "ui/ctx.kind_draw",
+            "ui/ctx.draw_list",
+            "ui/ctx.xforms",
+            "ui/ctx.xform_index",
+            "ui/ctx.xform_count",
+            "ui/xform.entry_size",
+            "ui/dl.xform_index",
+            "ui/dl.xform_flag",
+            "ui/node.rect"
+          ],
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:876"
+        }
+      ],
+      "api": [
+        "KilnUiPlayerBarsApi.set_bar_edits"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
+        "native/core/src/services/ui_native_playerbars.cpp:372",
+        "native/core/src/services/ui_playerbar_edits_core.h:578",
+        "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "After EMF's HUD editor (MIT; its bars and status list measured on EMF's builds 1287369 and 1317040, seen in a game there). Resolved offline on all seven client builds (26404966..27410447, including Hotfix 9); move, order, hide, bar colours and two-owner merging seen in a game on 27234833; STATUS_UP, stamina inside the bar block and Hotfix 9 in-game remain unverified. The colour edits write nothing in the game (a private copy of the colour block is the style the bar widget is given)."
+    },
+    "ui.player_bar_panel": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.playerbars",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.player_bars",
+          "ui.game_hud_parts"
+        ],
+        "constants": [
+          "ui/pb.style_health",
+          "ui/pb.bundle",
+          "ui/scope.node"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/VitalPanelCall",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:810"
+        },
+        {
+          "symbol": "ui/UiScopeClose",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:805"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the 8-byte tint argument (r9) of the game's call that opens the panel behind the player's bars, replaced by the player's panel colour when it is exactly health's frame colour read in this frame and the call's other arguments are the panel's; no game memory is written",
+          "via": [
+            "ui/VitalPanelCall"
+          ],
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:653"
+        }
+      ],
+      "api": [
+        "KilnUiPlayerBarsApi.set_bar_edits (the layout's panel colour)"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
+        "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json, verified offline with kiln-fptool on all seven client builds (26404966..27410447, including Hotfix 9); panel tinting seen in a game on 27234833, Hotfix 9 in-game still unverified."
     },
     "ui.pad_rumble.usb": {
       "kind": "service-row",
@@ -2959,7 +3090,7 @@
           "via": [
             "ui/HudEventPost"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:248"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:296"
         }
       ],
       "api": [
@@ -2995,7 +3126,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:296"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:345"
         }
       ],
       "api": [
@@ -3006,7 +3137,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:186"
+        "native/core/src/services/ui_native_playerbars.cpp:233"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
@@ -3029,12 +3160,12 @@
         {
           "symbol": "ui/DrawCachedHealthWidget",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:465"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:537"
         },
         {
           "symbol": "ui/OverheadBarFill",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:471"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:543"
         }
       ],
       "writes": [
@@ -3043,7 +3174,7 @@
           "via": [
             "ui/OverheadBarFill"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:454"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:526"
         }
       ],
       "api": [
@@ -3053,7 +3184,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:195"
+        "native/core/src/services/ui_native_playerbars.cpp:242"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
@@ -3184,6 +3315,73 @@
       ],
       "confidence": "checked",
       "note": "scene surfaces tested against Kiln's copy of the scene depth world faces read (ui.world_faces.depth: the upscaler pass's depth, the newest copy from the last two frames), with world faces' test (reverse Z, finite planes, bias); the sky covers nothing. TESTED surfaces are omitted with a reason in a frame without depth, TESTED_OR_PLAIN ones draw untested. Follows ui.world_faces.depth's state and the overlay's"
+    },
+    "ui.character_preview_subject_inputs": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "visuals.equipment",
+          "visuals.colors_preview"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "visuals/ResolveEquipmentVisuals",
+          "mode": "observe",
+          "at": "native/services/ui/character_preview.cpp:335"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln's own appearance records and blend mask from the selected entity's resolved equipment",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "at": "native/services/ui/character_preview.cpp:292"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/character_preview.cpp:310",
+        "native/services/ui/character_preview.cpp:292",
+        "native/services/ui/character_preview.cpp:335"
+      ],
+      "confidence": "checked",
+      "note": "Only the render_equipment_models_ag2 return site supplies this equipment context and span. The engine writes a private preview buffer."
+    },
+    "ui.character_preview.entity": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.character_preview",
+          "ui.character_preview_subject_inputs",
+          "world.ecs_read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "An equipped character rendered into a Kiln preview target",
+          "at": "native/services/ui/character_preview.cpp:756"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/character_preview.cpp:756",
+        "native/services/ui/character_preview.cpp:1264",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:181",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:232"
+      ],
+      "confidence": "checked",
+      "note": "Requires an equipped character in the client world. A server or an older table reports unavailable."
     }
   }
 }

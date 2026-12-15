@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2305,
-    "constants": 2488,
-    "features": 496
+    "symbols": 2324,
+    "constants": 2498,
+    "features": 503
   },
   "features": {
     "abilities.attributes": true,
@@ -410,11 +410,13 @@
     "skills.client_view": true,
     "skills.functions": true,
     "skills.labels": true,
+    "skills.link_colors": true,
     "skills.login_guard": true,
     "skills.node_colors": true,
     "skills.page_overflow": true,
     "skills.shadow": true,
     "skills.shadow_ui": true,
+    "skills.tooltip_values": true,
     "skills.tree_load": true,
     "spawn.create": true,
     "spawn.destroy": true,
@@ -437,6 +439,7 @@
     "stations.time_left": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
+    "survivors.staff": true,
     "taming.native": true,
     "taming.native_flow": true,
     "tick": true,
@@ -467,6 +470,7 @@
     "ui.backpack_chest_viewport": true,
     "ui.backpack_scroll": true,
     "ui.character_preview_backend": true,
+    "ui.character_preview_subject_inputs": true,
     "ui.chest.buttons": true,
     "ui.confirm": true,
     "ui.crafting": true,
@@ -501,6 +505,8 @@
     "ui.menu_page_sound": true,
     "ui.menu_scroll": true,
     "ui.native_images": true,
+    "ui.player_bar_edits": true,
+    "ui.player_bar_panel": true,
     "ui.player_bars": true,
     "ui.popups": true,
     "ui.screen_rows.AltarUpgrade": true,
@@ -528,6 +534,7 @@
     "vfx.guard": true,
     "vfx.move": true,
     "vfx.play": true,
+    "visuals.attachment_draw": true,
     "visuals.colors_preview": true,
     "visuals.equipment": true,
     "visuals.glider": true,
@@ -1235,6 +1242,7 @@
     "preview/RenderGraphOwner": "0x90e660",
     "preview/SelectionTarget": "0x388dc0",
     "preview/StockTarget": "0x85f2e0",
+    "preview/SubjectResolveReturn": "0x38e61e",
     "preview/TeardownHook": "0x8552a6",
     "preview/TextureCreate": "0x100ab10",
     "preview/UiContext": "0x287c4c8",
@@ -1458,6 +1466,7 @@
     "shroudlink/set_string": "0xe8f9b0",
     "shroudlink/take_items": "0x41e6d0",
     "skills/ClassHints": "0xb7d430",
+    "skills/DrawLinkStyle": "0xd205f0",
     "skills/HintTagId": "0x433de0",
     "skills/IsUnlocked": "0xec6520",
     "skills/LevelsValid": "0xee8d50",
@@ -1476,6 +1485,8 @@
     "skills/TreePage": "0xcd3880",
     "skills/TreePageBestNode": "0xd56e40",
     "skills/TreePageCanUnlearn": "0xb34f70",
+    "skills/TreePageDescription": "0xd4ad30",
+    "skills/TreePageDescriptionTag": "0xd4ade4",
     "skills/TreePageDrawLink": "0xd22cf0",
     "skills/TreePageDrawNode": "0xccdba0",
     "skills/TreePageDrawNodeVisual": "0xd220a0",
@@ -1484,6 +1495,7 @@
     "skills/TreePageHoverRadius": "0x140360c",
     "skills/TreePageInit": "0xd6e150",
     "skills/TreePageIsGamepad": "0xa549f0",
+    "skills/TreePageLinkStyle": "0xd22ff4",
     "skills/TreePageRootWalk": "0xb3ec70",
     "skills/TreePageUpdate": "0xdbc310",
     "skills/TreeUi": "0x31bc30",
@@ -1564,6 +1576,7 @@
     "steamguard/AchievementUnlockText": "0x1e0f680",
     "steamguard/ReportAchievements": "0x10b0a00",
     "survivors/AssignNpcProgram": "0x2db2d0",
+    "survivors/StaffBed": "0x2db3e2",
     "taming/BaitSensor": "0x48d110",
     "taming/EatBait": "0x490720",
     "taming/EnemyTransformer": "0x48ea30",
@@ -1917,6 +1930,7 @@
     "ui/UiGlobal": "0x287c428",
     "ui/UiImageRegister": "0x11d19e0",
     "ui/UiImageUnregister": "0x11d50b0",
+    "ui/UiLayerOpen": "0xa43630",
     "ui/UiNodeAlign": "0x11fdeb0",
     "ui/UiNodeMargins": "0x11fe240",
     "ui/UiNodeRect": "0x11e5700",
@@ -1932,6 +1946,7 @@
     "ui/UiStateNop": "0xa42680",
     "ui/UiVStack": "0xa43510",
     "ui/ViewFill": "0x2b2ee0",
+    "ui/VitalPanelCall": "0xc7a2d4",
     "ui/WaterChargeAmount": "0xec09e0",
     "ui/XpLabelMargins": "0x1dcf650",
     "ui/XpLineDraw": "0xd11ce0",
@@ -1983,6 +1998,9 @@
     "vfx/Resolve": "0x1a2510",
     "vfx/SetParameter": "0x1a7060",
     "vfx/SetTransform": "0x1a73c0",
+    "visuals/AttachmentHideCall": "0x30cca4",
+    "visuals/DynamicRenderModel": "0x30caa0",
+    "visuals/IsHidden": "0x3c0000",
     "visuals/ResolveEquipmentVisuals": "0x388dc0",
     "visuals/ResolveSpawnEntity": "0x224970",
     "visuals/ResolveSpawnEntityMid": "0x225540",
@@ -3154,6 +3172,10 @@
     "preview/selection.count": "0x18",
     "preview/selection.stride": "0x30",
     "preview/slot.bundle": "0x8",
+    "preview/subject.items": "0xc0",
+    "preview/subject.params": "0x80",
+    "preview/subject.presets": "0xd0",
+    "preview/subject.setup": "0xa0",
     "preview/target.depth": "0xd4",
     "preview/target.desc": "0xc8",
     "preview/target.desc_flags": "0x1010001",
@@ -3668,6 +3690,10 @@
     "skills/ui.key_neutral": "0xf0a0",
     "skills/ui.key_ranger": "0xf098",
     "skills/ui.key_warrior": "0xf090",
+    "skills/ui.link_configs": "0xf248",
+    "skills/ui.link_core": "0x18",
+    "skills/ui.link_glow": "0x40",
+    "skills/ui.link_size": "0x50",
     "skills/ui.map_cap": "0x10",
     "skills/ui.map_values": "0x40",
     "skills/ui.masks": "0x44e7e8",
@@ -3814,6 +3840,8 @@
     "survivors/npc_saved.home": "0x0",
     "survivors/npc_saved.size": "0x30",
     "survivors/npc_tpl.bed_radius": "0xbc",
+    "survivors/staff.guid": "0x8",
+    "survivors/staff.position": "0x18",
     "taming/Actor.interactionHostId": "0x78",
     "taming/Actor.interactionHostType": "0x80",
     "taming/Actor.interactionOfferId": "0x88",
@@ -5284,6 +5312,23 @@
       },
       "features": {
         "ui.character_preview_backend": "static"
+      }
+    },
+    "character-preview-subject": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "preview/SubjectResolveReturn": "static"
+      },
+      "constants": {
+        "preview/subject.items": "static",
+        "preview/subject.params": "static",
+        "preview/subject.presets": "static",
+        "preview/subject.setup": "static"
+      },
+      "features": {
+        "ui.character_preview_subject_inputs": "static"
       }
     },
     "characters": {
@@ -9563,15 +9608,23 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@skills/ClassHints.layout": "static",
+        "@skills/DrawLinkStyle.tints": "static",
         "@skills/TreePage.look": "static",
+        "@skills/TreePageDescription.level": "static",
+        "@skills/TreePageDrawLink.layout": "static",
         "@skills/TreePageDrawNodeVisual.glow": "static",
+        "@skills/TreePageDrawTooltip.description": "static",
         "@skills/TreePageDrawTooltip.key": "static",
         "skills/ClassHints": "static",
+        "skills/DrawLinkStyle": "static",
         "skills/HintTagId": "static",
         "skills/TreeCanvasH": "static",
         "skills/TreeCanvasHalf": "static",
         "skills/TreeCanvasW": "static",
-        "skills/TreePageDrawTooltip": "static"
+        "skills/TreePageDescription": "static",
+        "skills/TreePageDescriptionTag": "static",
+        "skills/TreePageDrawTooltip": "static",
+        "skills/TreePageLinkStyle": "static"
       },
       "constants": {
         "skills/hint.color": "static",
@@ -9594,11 +9647,17 @@
         "skills/ui.key_neutral": "static",
         "skills/ui.key_ranger": "static",
         "skills/ui.key_warrior": "static",
+        "skills/ui.link_configs": "static",
+        "skills/ui.link_core": "static",
+        "skills/ui.link_glow": "static",
+        "skills/ui.link_size": "static",
         "skills/ui.ring_radius": "static"
       },
       "features": {
         "skills.labels": "static",
-        "skills.node_colors": "static"
+        "skills.link_colors": "static",
+        "skills.node_colors": "static",
+        "skills.tooltip_values": "static"
       }
     },
     "skills-page": {
@@ -9985,7 +10044,10 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@survivors/Assign.fields": "static",
-        "survivors/AssignNpcProgram": "static"
+        "@survivors/Staff.position": "static",
+        "@survivors/Staff.template": "static",
+        "survivors/AssignNpcProgram": "static",
+        "survivors/StaffBed": "static"
       },
       "constants": {
         "survivors/base_id.abandoned": "static",
@@ -9996,10 +10058,13 @@
         "survivors/npc_common.size": "static",
         "survivors/npc_saved.home": "static",
         "survivors/npc_saved.size": "static",
-        "survivors/npc_tpl.bed_radius": "static"
+        "survivors/npc_tpl.bed_radius": "static",
+        "survivors/staff.guid": "static",
+        "survivors/staff.position": "static"
       },
       "features": {
-        "survivors.assignment.layout": "static"
+        "survivors.assignment.layout": "static",
+        "survivors.staff": "static"
       }
     },
     "taming": {
@@ -10927,6 +10992,21 @@
         "ui.slots.click": "static"
       }
     },
+    "ui-player-bar-edits": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/UiLayerOpen.entry": "static",
+        "ui/UiLayerOpen": "static",
+        "ui/VitalPanelCall": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.player_bar_edits": "static",
+        "ui.player_bar_panel": "static"
+      }
+    },
     "ui-player-bars": {
       "level": "static",
       "date": "2026-12-11",
@@ -11278,6 +11358,21 @@
         "vfx.guard": "static",
         "vfx.move": "static",
         "vfx.play": "static"
+      }
+    },
+    "visual-attachments": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@visuals/IsHidden.read": "static",
+        "visuals/AttachmentHideCall": "static",
+        "visuals/DynamicRenderModel": "static",
+        "visuals/IsHidden": "static"
+      },
+      "constants": {},
+      "features": {
+        "visuals.attachment_draw": "static"
       }
     },
     "visuals": {

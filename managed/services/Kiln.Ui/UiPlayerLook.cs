@@ -24,10 +24,11 @@ namespace Kiln;
 /// player has to act on still shows). Since 0.2.0-dev.32.37 (kiln#251): <paramref name="Rumble"/> (<c>rumble</c>: the player's
 /// "Controller rumble", the game's vibration sounds turned into controller rumble by Kiln.Audio; off by default, as in the game
 /// on PC) and <paramref name="RumbleStrength"/> (<c>rumble_strength</c>: 0 to 2, 1 as the game's sounds ask), handed to
-/// kiln.ui.input (set_game_rumble).</summary>
+/// kiln.ui.input (set_game_rumble). <paramref name="RumbleQuietMs"/> is the silence a sound container needs before
+/// Kiln.Audio will start another pulse.</summary>
 internal sealed record LookSettings(string Look, string Theme, float Background, float Opacity, float Scale, string Language = KilnText.Auto,
     float TextScale = 1f, bool Sounds = true, bool ReducedMotion = false, string Glyphs = "auto", bool KilnMenusAndNotices = true,
-    bool Rumble = false, float RumbleStrength = 1f)
+    bool Rumble = false, float RumbleStrength = 1f, int RumbleQuietMs = 300)
 {
     public static readonly LookSettings Default = new("game", "", 0.55f, 1f, 1f);
     public static readonly string[] Looks = ["game", "translucent", "kiln", "theme"];
@@ -40,6 +41,7 @@ internal sealed record LookSettings(string Look, string Theme, float Background,
 
     /// <summary>The rumble strength's steps on Settings > Kiln (a value from kiln.json between them is kept as written).</summary>
     public static readonly float[] RumbleStrengths = [0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f];
+    public static readonly int[] RumbleQuietSteps = [50, 100, 150, 200, 300, 500, 1000];
 
     /// <summary>The rumble strength step nearest to <paramref name="v"/> (what the picker shows as chosen).</summary>
     public static float RumbleStepOf(float v)
@@ -74,6 +76,7 @@ internal sealed record LookSettings(string Look, string Theme, float Background,
         TextScale = TextScaleOf(TextScale),
         Glyphs = GlyphFamilies.Contains((Glyphs ?? "").Trim().ToLowerInvariant()) ? Glyphs!.Trim().ToLowerInvariant() : "auto",
         RumbleStrength = Clamp(RumbleStrength, 0f, 2f, 1f),
+        RumbleQuietMs = Math.Max(RumbleQuietSteps[0], RumbleQuietMs),
     };
 
     /// <summary>"auto" for null, blank or any spelling of auto; else the tag as written canonically ("zh-CN").</summary>
@@ -204,6 +207,7 @@ internal static unsafe class PlayerLook
             var d = LookSettings.Default;
             string Str(string key, string def) => ui.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? def : def;
             float Num(string key, float def) => ui.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var x) ? (float)x : def;
+            int Int(string key, int def) => ui.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : def;
             bool Bool(string key, bool def) => ui.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : def;
             var look = Str("look", d.Look).Trim().ToLowerInvariant();
             if (!LookSettings.Looks.Contains(look))
@@ -214,7 +218,7 @@ internal static unsafe class PlayerLook
             return new LookSettings(look, Str("theme", "").Trim(), Num("background", d.Background), Num("opacity", d.Opacity), Num("scale", d.Scale),
                 Str("language", KilnText.Auto), Num("text_scale", d.TextScale), Bool("sounds", d.Sounds), Bool("reduced_motion", d.ReducedMotion),
                 Str("glyphs", d.Glyphs), Bool("kilnMenusAndNotices", d.KilnMenusAndNotices), Bool("rumble", d.Rumble),
-                Num("rumble_strength", d.RumbleStrength)).Clamped();
+                Num("rumble_strength", d.RumbleStrength), Int("rumble_quiet_ms", d.RumbleQuietMs)).Clamped();
         }
         catch (JsonException e)
         {
@@ -405,6 +409,7 @@ internal static unsafe class PlayerLook
             ("kilnMenusAndNotices", s.KilnMenusAndNotices ? "true" : "false", s.KilnMenusAndNotices == d.KilnMenusAndNotices),
             ("rumble", s.Rumble ? "true" : "false", s.Rumble == d.Rumble),
             ("rumble_strength", Num(s.RumbleStrength), s.RumbleStrength == d.RumbleStrength),
+            ("rumble_quiet_ms", s.RumbleQuietMs.ToString(System.Globalization.CultureInfo.InvariantCulture), s.RumbleQuietMs == d.RumbleQuietMs),
         };
         values = [.. values, .. extra.Where(x => !x.IsDefault || HasKey(text, x.Key)).Select(x => (x.Key, x.Json))];
         if (text.Trim().Length == 0)

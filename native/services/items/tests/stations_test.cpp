@@ -3,6 +3,7 @@
 // docs/re/stations.md §3.1), the base id rule, the stop-after-craft rule, the state diff, the event ring, the unlock
 // verdict, and the ABI's sizes (the managed mirror in Kiln.Stations depends on them).
 #include "../stations_logic.h"
+#include "../station_water.h"
 
 #include <cmath>
 #include <cstddef>
@@ -377,9 +378,80 @@ int main() {
 
     // ---- water counts in "loaded" (the game's count), unless the request pours none ----
     {
+        // The reflected struct is only the prefix. A real balancing resource has trailing blob arrays.
+        static int row, child;
+        static uint32_t amount, reads, rows, kind;
+        static uint64_t offset;
+        amount = 32; reads = 0; rows = 1; kind = KILN_TYPE_U32; offset = 8;
+        KilnTypesApi types{};
+        types.header.size = sizeof types;
+        types.type_by_name = [](KilnStr name) -> const KilnType* {
+            CHECK(std::string(name.ptr, name.len) == "keen::BalancingTable");
+            return reinterpret_cast<const KilnType*>(&row);
+        };
+        types.type_info = [](const KilnType* t, KilnTypeInfo* info) -> KilnResult {
+            bool table = t == reinterpret_cast<const KilnType*>(&row);
+            info->kind = table ? static_cast<uint8_t>(KILN_TYPE_STRUCT) : static_cast<uint8_t>(kind);
+            info->type_size = table ? 16 : 4;
+            info->field_count = table ? 1 : 0;
+            info->hash = 17;
+            return KILN_OK;
+        };
+        types.type_field = [](const KilnType*, uint32_t i, KilnTypeField* f) -> KilnResult {
+            CHECK(i == 0);
+            constexpr char name[] = "waterChargeAmount";
+            f->name = {"waterChargeAmount", sizeof(name) - 1};
+            f->type = reinterpret_cast<const KilnType*>(&child);
+            f->offset = offset;
+            return KILN_OK;
+        };
+        KilnAssetsApi assets{};
+        assets.header.size = sizeof assets;
+        assets.loaded_list = [](KilnOwner owner, uint32_t type, KilnAssetKey*, size_t cap, size_t* n, KilnLoadedInfo*) -> KilnResult {
+            CHECK(owner == 9 && type == 17 && cap == 1);
+            ++reads;
+            *n = rows;
+            return rows > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+        };
+        assets.loaded_snapshot = [](KilnOwner, const KilnAssetKey*, void* out, size_t cap, size_t* n, KilnLoadedInfo*) -> KilnResult {
+            *n = 40;
+            if (cap < *n) return KILN_ERR_BUFFER_TOO_SMALL;
+            std::memcpy(static_cast<unsigned char*>(out) + 8, &amount, sizeof amount);
+            return KILN_OK;
+        };
+        auto read = [&] { return WaterChargeScale::read(&types, &assets, 9); };
+        WaterChargeScale scale;
+        CHECK(scale.get(1, 10, read) == 32);
+        CHECK(scale.get(1, 11, read) == 32 && reads == 1);
+        rows = 2;
+        CHECK(scale.get(2, 12, read) == 64 && reads == 2);
+        rows = 1; amount = 128;
+        CHECK(scale.get(2, 12, read) == 64 && reads == 2);
+        CHECK(scale.get(2, 13, read) == 128 && reads == 3);
+        offset = 13;
+        CHECK(read() == 0);
+        offset = 8; kind = KILN_TYPE_S32;
+        CHECK(read() == 0);
+        kind = KILN_TYPE_U32; assets.header.size = offsetof(KilnAssetsApi, loaded_list);
+        CHECK(read() == 0 && reads == 3);
+    }
+    {   // Water charge scale belongs to the boot generation, not the planner.
+        InputNow water{};
+        auto half = []() -> uint32_t { return 32; };
+        CHECK(water_input(2, false, 64, 256, 64, &water, half));
+        CHECK(water.count == 64 && crafts_loaded({water}) == 1);
+        CHECK(plan_math(0, 2, {water}).planned == 1);
+        CHECK(water_input(2, false, 64, 256, 64, &water, []() -> uint32_t { return 128; }));
+        CHECK(water.count == 256 && crafts_loaded({water}) == 0);
+        CHECK(plan_math(0, 2, {water}).planned == 0);
+        CHECK(water_input(UINT32_MAX, false, 0, 256, 64, &water, half) && water.count == UINT32_MAX);
+        CHECK(water_input(1, false, 0, 256, 64, &water, []() -> uint32_t { return 0; }) && water.count == UINT32_MAX);
+    }
+
+    {
         std::vector<InputNow> w{{0x2b0cf1d5, 12, 60, 100}};  // items for 5 crafts in the station
         InputNow water{};
-        CHECK(water_input(1, false, 0, 256, 1000, &water) && water.item == kWaterItem && water.count == 64);
+        CHECK(water_input(1, false, 0, 256, 1000, &water, []() -> uint32_t { return 64; }) && water.item == kWaterItem && water.count == 64);
         w.push_back(water);
         CHECK(crafts_loaded(w) == 0);  // no water: no complete craft
         PlanMath m = plan_math(0, 5, w);  // up to 5: the water for them (the station holds 4 crafts' worth)
@@ -391,8 +463,8 @@ int main() {
         w[1].have = 64;  // one craft's water
         PlanMath add = plan_math(KILN_STATION_FILL_ADD, 1, w);
         CHECK(add.loaded == 1 && add.planned == 1 && add.loaded + add.planned == 2);  // not 6
-        CHECK(!water_input(1, true, 0, 256, 1000, &water));  // NO_WATER: items alone
-        CHECK(!water_input(0, false, 0, 256, 1000, &water)); // a recipe without water
+        CHECK(!water_input(1, true, 0, 256, 1000, &water, []() -> uint32_t { return 64; }));  // NO_WATER: items alone
+        CHECK(!water_input(0, false, 0, 256, 1000, &water, []() -> uint32_t { return 64; })); // a recipe without water
         std::vector<InputNow> dry{{0x2b0cf1d5, 12, 60, 100}};
         CHECK(plan_math(0, 5, dry).status == KILN_STATION_UNCHANGED);
         w[1].stock = 0;
@@ -768,7 +840,7 @@ int main() {
         // water never comes from outputs: the game's own call pours it
         std::vector<InputNow> wet(2);
         wet[0].item = CHARCOAL, wet[0].count = 1, wet[0].stock = 5, wet[0].outputs = 5;
-        CHECK(water_input(1, false, 0, 640, 640, &wet[1]));
+        CHECK(water_input(1, false, 0, 640, 640, &wet[1], []() -> uint32_t { return 64; }));
         CHECK(output_shares(wet, 2, 0, &shares) && shares[0] == 2 && shares[1] == 0);
         CHECK(crafts_after_shares(wet, shares, 2, 0) == 2);  // the water still holds loaded at 0: the game's call pours 2 crafts' water
         // reserves: the chests' stock already excludes the reserve, so outputs pay before the reserve is touched
@@ -843,7 +915,7 @@ int main() {
         wetchest[0].count = 1;
         wetchest[0].stock = 0 + 2;
         wetchest[0].chests = 2;
-        CHECK(water_input(1, false, 0, 640, 640, &wetchest[1]));
+        CHECK(water_input(1, false, 0, 640, 640, &wetchest[1], []() -> uint32_t { return 64; }));
         CHECK(pay_layers(wetchest, 2, 0, &csh, &osh) && csh[0] == 2 && csh[1] == 0 && osh[0] == 0);
         CHECK(crafts_after_shares(wetchest, share_sum(csh, osh), 2, 0) == 2);
 

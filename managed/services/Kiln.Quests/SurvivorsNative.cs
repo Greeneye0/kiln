@@ -94,13 +94,39 @@ internal static unsafe class SurvivorsNative
         public delegate* unmanaged[Cdecl]<ulong, Event*, uint, uint*, int> Events;
     }
 
+    // Optional v1 tail. Keep the prefix above readable on a host without the staff.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Staff
+    {
+        public uint Size, Player, NpcId, Bed;
+        public Vec3 Position;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct StaffTable
+    {
+        public Table Prefix;
+        public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<Staff*, byte, byte>, int> SetStaff;
+    }
+
+    internal static StaffTable* StaffApi(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(StaffTable) && ((StaffTable*)t)->SetStaff != null
+            ? (StaffTable*)t : null;
+
     /// <summary>The structs as the header has them (its static asserts).</summary>
     internal static bool LayoutMatches =>
         sizeof(Request) == 88 && sizeof(State) == 168 && sizeof(Result) == 544 && sizeof(Progress) == 192 &&
-        sizeof(Event) == 368 && sizeof(Status) == 200;
+        sizeof(Event) == 368 && sizeof(Status) == 200 && sizeof(Staff) == 40 &&
+        sizeof(StaffTable) == sizeof(Table) + sizeof(nint);
 
     private static Table* _table;
     private static bool _looked;
+
+    /// <summary>Forgets a remembered miss, so the next use looks for the table again (ServiceCaps.WhenFound).</summary>
+    internal static void LookAgain()
+    {
+        if (_table == null) _looked = false;
+    }
 
     internal static Table* T
     {

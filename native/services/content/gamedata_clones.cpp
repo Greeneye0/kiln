@@ -52,6 +52,10 @@
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
+#include "nearmem.h"
+#ifdef _WIN32
+#include "nearwin.h"
+#endif
 #include "game_functions/gamedata.g.h"
 #include "registry_entries.h"
 #include "resource_read.h"
@@ -1971,6 +1975,7 @@ struct BuffWorld {
 };
 struct BuffMirror {
     bool tried = false, ok = false;
+    bool no_room = false;      // neither fixed-size reservation fit. Waiting for a world cannot change this.
     bool expanded = false;      // the room is kBuffRoomExpanded (the larger reservation succeeded)
     std::string why;
     const TType* ct = nullptr;  // keen::BuffTypeCollectionResource
@@ -2127,6 +2132,47 @@ void report_buff_room(const char* off = nullptr) {
     caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, state, reason, KilnStr{text.data(), text.size()});
 }
 
+// Report one actionable failure for the whole process. Keep the addresses in diagnostics,
+// separate from the public definition errors. Dedicated servers may have an interactive
+// console, redirected stderr/stdout (service/panel/log), or no console at all.
+void log_no_buff_room() {
+    nearmem::Limits limits;
+#ifdef _WIN32
+    limits = nearmem::WinSpace{}.limits();
+#endif
+    const auto [lo, hi] = nearmem::window_around(BM.coll, nearmem::kReach, limits);
+    char line[512];
+    std::snprintf(line, sizeof line, "gamedata: %s (no near memory, collection %016llX, window %016llX to %016llX)",
+                  BM.why.c_str(), static_cast<unsigned long long>(BM.coll), static_cast<unsigned long long>(lo),
+                  static_cast<unsigned long long>(hi));
+    LOGE("%s", line);
+#ifdef _WIN32
+    if (g_api && g_api->side() == KILN_SIDE_SERVER) {
+        const std::string text = std::string("[Kiln] ERROR ") + line + "\r\n";
+        bool wrote = false;
+        for (DWORD stream : {STD_ERROR_HANDLE, STD_OUTPUT_HANDLE}) {
+            HANDLE h = GetStdHandle(stream);
+            DWORD mode = 0, written = 0;
+            if (GetConsoleMode(h, &mode) && WriteConsoleA(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) {
+                wrote = true;
+                break;
+            }
+        }
+        if (!wrote) {
+            for (DWORD stream : {STD_ERROR_HANDLE, STD_OUTPUT_HANDLE}) {
+                HANDLE h = GetStdHandle(stream);
+                if (!h || h == INVALID_HANDLE_VALUE) continue;
+                const DWORD type = GetFileType(h);
+                DWORD written = 0;
+                if ((type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) &&
+                    WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr))
+                    break;
+            }
+        }
+    }
+#endif
+}
+
 bool mirror_init(std::string* err) {
     if (BM.ok) return true;
     if (BM.tried) {
@@ -2137,7 +2183,8 @@ bool mirror_init(std::string* err) {
     auto fail = [&](const std::string& why) {
         BM.why = "buff clones are not available: " + why;
         *err = BM.why;
-        LOGW("gamedata: %s", BM.why.c_str());
+        if (BM.no_room) log_no_buff_room();
+        else LOGW("gamedata: %s", BM.why.c_str());
         report_buff_room();
         publish_budget();
         return false;
@@ -2187,7 +2234,10 @@ bool mirror_init(std::string* err) {
             LOGW("gamedata: buff clones: no memory near the buff collection for %u clones (%zu bytes); trying the %u-clone room",
                  room, bytes, kBuffRoomFallback);
     }
-    if (!BM.array) return fail("no memory near the buff collection");
+    if (!BM.array) {
+        BM.no_room = true;
+        return fail("no memory near the buff collection");
+    }
     BM.array_bytes = bytes;
     std::vector<uint8_t> rec(BM.stride);
     BM.ids.resize(BM.n);
@@ -2424,7 +2474,7 @@ void register_buff(Def& d, uintptr_t world) {
         return;
     }
     if (!mirror_init(&err)) {
-        buff_refuse(d, KILN_DEFINE_NOT_READY, err);
+        buff_refuse(d, BM.no_room ? KILN_DEFINE_CAPACITY_EXCEEDED : KILN_DEFINE_NOT_READY, err);
         return;
     }
     const uint32_t id = fnv1a(d.guid, 16);
@@ -3268,10 +3318,14 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
     }
     it->parse_notes = notes;
     it->warnings = notes;
-    const uintptr_t w = active_world();
-    if (w && g_api->on_world_thread(active_kind()) && res_ready()) {
-        register_def(*it, w);
-        if (!g_batch && retry_fields(w)) after_changes();
+    if (section == KILN_GD_BUFFS && BM.no_room) {
+        buff_refuse(*it, KILN_DEFINE_CAPACITY_EXCEEDED, BM.why);
+    } else {
+        const uintptr_t w = active_world();
+        if (w && g_api->on_world_thread(active_kind()) && res_ready()) {
+            register_def(*it, w);
+            if (!g_batch && retry_fields(w)) after_changes();
+        }
     }
     const bool err = it->state == "error";
     r["ok"] = !err;
@@ -3468,6 +3522,8 @@ KilnResult define_buff_result(KilnOwner owner, const std::string& json, uint32_t
         for (const Def& x : g_defs)
             if (x.section == KILN_GD_BUFFS && x.slot == it->second) other = x.name + " (" + guid_text(x.guid) + ")";
         refuse(KILN_DEFINE_ID_COLLISION, std::string("the buff id ") + hex + " of this GUID is " + other + "'s: use another GUID");
+    } else if (BM.no_room) {
+        refuse(KILN_DEFINE_CAPACITY_EXCEEDED, BM.why);
     } else if (BM.ok && (!d || d->slot == UINT32_MAX) && BM.used >= BM.room) {
         refuse(KILN_DEFINE_CAPACITY_EXCEEDED, "Kiln's buff collection is full (" + std::to_string(BM.room) + " clones)");
     } else if (const GRegistry& B = greg(KILN_GD_BUFFS); B.available && B.lookup(probe.name) && B.lookup(probe.name)->id != bid) {
@@ -3537,6 +3593,9 @@ KilnResult define_buff_result(KilnOwner owner, const std::string& json, uint32_t
         std::lock_guard rl(g_rc_mu);
         Receipt& r = g_receipts[id];
         r.code = code, r.reason = code ? why : std::string();
+        // A repeat can share a receipt with a pre-world request. Keep its file for an
+        // actual restart, but never let that earlier acceptance mask a capacity refusal now.
+        if (code == KILN_DEFINE_CAPACITY_EXCEEDED) r.accepted = false;
     }
     publish_budget();
     std::lock_guard rl(g_rc_mu);

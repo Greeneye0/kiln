@@ -1512,3 +1512,48 @@ The client has no per-copy ids either: its item detail reads the type's `ItemInf
 enhancement rows and the damage shares). On a Kiln client, `ui.tooltip.perks` points both walks at the copy's own ids for
 the one detail view of a copy the UI has proven, from the overrides Kiln.Blocks syncs (`kiln-gear:perk-overrides`); a
 register, no game memory. Sites, registers and the six clients' addresses: docs/re/game-ui.md "Tooltip perk rows".
+
+## 29. Values on one copy's existing enhancement rows **[dis] [fixture]**
+
+Pinned server 27235125 and client 27234833 use a perk ID as both a selection and an equipment cache key.
+The enhancement component has counts, with no per-copy array of amounts. Section 28 covers finding the exact copy.
+Rechecking the instructions on this pair gave the following decision points.
+
+| Site | Read that matters |
+| --- | --- |
+| Server `0x147e9e`, hosted client `0x38ac5e` | After loading the ID into EBX, compare the slot with the unlocked count. The server compares the ID with the cached `[rdi+0x14]` at `0x147ea7`, stops the old follower through `0x145430`, stores the new ID at `0x147ed2` and looks it up at `0x147eec`. Rewriting the same ID's configs would leave the running follower alone. |
+| Server `0x145326` and `0x195559` | The armour and damage walks both call `0x951020` with the selected ID before reading the distribution. The existing slot hooks supply that ID for a proven copy. |
+| Client `0xb25128` | The enhancement walk saves the array pointer in `[rbp-0x80]`. Its row keeps the ID at +0x10 and the resolved perk at +0x18, which supplies the game's own label, icon and UI values. |
+| Client `0xdbc9e2` | Load ECX and call `0xeb9540` to read damage shares. The compare path at `0xd72d05` calls `0xb219a0`, which reaches that walk through `0xb22030`. Only the occurrence matched to the displayed copy takes the override. See [the two detail walks](game-ui.md#tooltip-perk-rows) for the other record. |
+
+### Roll identity, application and lifetime
+
+A distinct ID per **unique** game perk, target and float value lets the existing server readers and both client walks
+agree. In the pinned archives each side has 372 perks. Of those, 224 have a whole-number row, 132 a percentage,
+one a millisecond duration and 15 a damage or armour distribution with no UI config. For
+`Perk_Recharge_Mana_T6` the one numeric config is `impactValues.0x0a0c87e7`. Its loca tag
+`69a2d5c8-263c-4dbc-9183-e75c034ff2f4` hashes to 3808378345 in game byte order, the matching signed row.
+The attribute reference stays untouched. For `Perk_Damage_Ice` the active path is
+`damageModifier.distribution.magicalIceDamage`, initially 0.1. A value of 0.2 replaces that share.
+
+The source GUID, a fingerprint of path, units and label, and the exact single-precision bits form a canonical
+`kiln-gear:pv1-…` name. The ordinary block GUID derivation makes a deterministic variant. The content service
+copies the original perk resource and applies one field, including its existing paired UI row where applicable.
+The stamp, slot, effective config and UI readback must succeed. The slot keeper owns saving, nearby sync and
+rollback. A refused item write can leave an unused registered variant, reusable by the next equal roll.
+Variants use the normal perk registry and its room and join checks. A loaded world's inert placeholder can
+be reclaimed by the same GUID, base and name. The restore pass checks the source shape again before using
+a saved choice. A client waiting for clone sync retries the definition while retaining the fallback line.
+
+### Remaining scope for equipment bonuses and base buffs
+
+1. Use the existing item config map in section 23 and trace each program's actual source. An equipped item's own
+   impact starts separately from its perk followers and retains its config while worn. For base buffs distinguish
+   a value supplied at use from the buff template's default and from a running instance's remaining time.
+2. Prove the originating stamped item at those starts on each side. Give that start an owned copy of the config
+   list, preserving variant types, scaling inputs and lifetime. Establish how to end and reapply the one follower
+   for an already equipped item before promising an immediate reroll. Keep unrelated sources of the same buff intact.
+3. Follow the bonus and buff presentation paths independently of the two perk walks. Match both detail records to
+   their own stamped items, change only the corresponding UI values, and preserve the type-only fallback on ambiguous
+   views. Test two same-type copies, a swap while worn, a locked slot, a stale stamp, undo, a save restart and a late
+   join on a real server and Kiln client. Attribute deltas, actual tooltip pixels and comparison totals need live proof.

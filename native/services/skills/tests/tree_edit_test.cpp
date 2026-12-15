@@ -17,6 +17,8 @@
 #include "canvas_logic.h"
 #include "save_repair.h"
 #include "tree.h"
+#include "tooltip_values.h"
+#include "game_functions/skills.g.h"
 
 using namespace kiln::skills;
 
@@ -204,6 +206,106 @@ int main() {
               "an entry node needs no link");
     }
 
+    std::puts("== custom level-scaled descriptions");
+    {
+        const json sample = json::parse(R"({
+          "guid":"b659ac6b-7ab5-448a-be69-df13151e07ff","name":"rune_edge","position":[7000,4300],
+          "entry":true,"maxLevel":3,
+          "texts":{"*":{"name":"Rune Edge","description":"<b>%k</b> damage, %k mana.","perLevel":"%k damage, %k mana per level"},
+                   "de":{"description":"Schaden: %k, Mana: %k."}},
+          "tooltipValues":[{"perLevel":0.04,"format":"percent"},{"perLevel":1,"format":"integer"}]
+        })");
+        for (const auto& bad : {R"([])", R"({})", R"([{"perLevel":1}])", R"([{"format":"integer","perLevel":1.5}])",
+                                R"([{"format":"percent","perLevel":"4"}])", R"([{"format":"double","perLevel":4}])",
+                                R"([{"format":"integer","perLevel":1,"extra":true}])", R"([{"format":"percent","perLevel":0.04}])"}) {
+            NodeDef d;
+            auto j = sample;
+            j["tooltipValues"] = json::parse(bad);
+            std::string why;
+            check(!parse_node(j, &d, &why) && why.find("tooltipValues") != std::string::npos,
+                  std::string("refuse invalid tooltipValues or mismatched %k count: ") + bad);
+        }
+        Def custom = node(sample.dump(), "tester");
+        std::vector<Def*> defs{&custom};
+        Built result = build(v.data(), v.size(), defs, false, true, true);
+        const size_t at = node_off(result.bytes, custom.node.id);
+        check(at && custom.state == kInTree && custom.shadow && result.bytes[at + F::max_level] == 3,
+              "a three-level shadow entry needs no donor");
+        const uint8_t zero[16] = {};
+        check(at && !std::memcmp(result.bytes.data() + at + F::impact, zero, sizeof zero) &&
+                  !r32(result.bytes, at + F::cfg_simple + 4) && !r32(result.bytes, at + F::cfg_scaled + 4) &&
+                  !r32(result.bytes, at + F::ui + 4), "no program, configs or resource UI rows attached");
+        std::map<uint32_t, json> texts;
+        const auto tags = tooltip::publish(custom, [&](uint32_t id, const json& per) { texts[id] = per; });
+        check(tags[1] && tags[1] == custom.tag[1] && !tags[4] && texts.size() == 5 &&
+              texts[custom.tag[0]]["*"] == "Rune Edge" && texts[custom.tag[2]]["*"] == "4% damage, 1 mana per level",
+              "one translated description per level and a fixed per-level line");
+        check(texts[tags[1]]["*"] == "<b>4%</b> damage, 1 mana." && texts[tags[2]]["*"] == "<b>8%</b> damage, 2 mana." &&
+              texts[tags[3]]["*"] == "<b>12%</b> damage, 3 mana." && texts[tags[3]]["de"] == "Schaden: 12%, Mana: 3.",
+              "percent and integer in placeholder order, preserving markup and translations");
+        check(tooltip::expand("%k", {{0.15, true}}, 2) == "30%" && tooltip::expand("%k", {{-2, false}}, 3) == "-6" &&
+              tooltip::expand("%k", {{0.004, true}}, 3) == "1%" && tooltip::expand("100%", {}, 3) == "100%",
+              "Healer 2/3, negatives, rounding after scaling, and static text");
+        using Tap = kiln::gate::functions::skills::treePageDescription::tap_descriptionTag;
+        const tooltip::Layout layout{0, 72, 64, 65, 66, 67};
+        uint8_t entry[80]{}, record[68]{};
+        const uintptr_t rec = reinterpret_cast<uintptr_t>(record);
+        std::memcpy(entry, &custom.node.id, 4);
+        std::memcpy(entry + 72, &rec, sizeof rec);
+        tooltip::Descriptions map{{custom.node.id, tags}};
+        auto draw = [&](uint8_t value, uint8_t low, bool learned, uint32_t tag, bool fault = false) {
+            record[64] = 3, record[65] = value, record[66] = low, record[67] = learned;
+            KilnRegisters regs{};
+            regs.r14 = reinterpret_cast<uintptr_t>(entry), regs.rcx = 11, regs.rdx = tag;
+            auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+            auto read = [&](uintptr_t at, void* out, size_t len) {
+                if (fault && at == rec + 64) return false;
+                std::memcpy(out, reinterpret_cast<void*>(at), len);
+                return true;
+            };
+            check(tooltip::select(ev, layout, map, read) != fault, "report a failed read only on fault");
+            ev.flush_(&regs);
+            check(regs.r14 == reinterpret_cast<uintptr_t>(entry) && regs.rcx == 11, "only the tag changes");
+            return regs.rdx;
+        };
+        check(draw(0, 0, false, tags[1]) == tags[1] && draw(3, 0, false, tags[1]) == tags[1],
+              "0/3 previews level one even with a stale level byte");
+        check(draw(2, 0, true, tags[1]) == tags[2] && draw(2, 1, true, tags[1]) == tags[3] &&
+              draw(1, 0, true, tags[1]) == tags[1], "shadow level, pending level and refund");
+        check(draw(2, 0, true, 999) == 999 && draw(2, 0, true, tags[1], true) == tags[1] &&
+              draw(3, 1, true, tags[1]) == tags[1], "an unrelated tag, an unreadable or invalid level pass through");
+        map.clear();
+        check(draw(2, 0, true, tags[1]) == tags[1], "the next tree has no override");
+        auto beside = sample;
+        beside["guid"] = "b659ac6b-7ab5-448a-be69-df13151e07fe";
+        beside["name"] = "rune_echo";
+        Def second = node(beside.dump(), "tester");
+        defs.push_back(&second);
+        result = build(v.data(), v.size(), defs, false, true, true);
+        const auto others = tooltip::publish(second, [&](uint32_t id, const json& per) { texts[id] = per; });
+        check(others[1] && others[1] == second.tag[1] && texts.size() == 10,
+              "consecutive node GUIDs keep every description and per-level line distinct");
+        auto no_read = [](uintptr_t, void*, size_t) { return true; };
+        KilnRegisters invalid{};
+        invalid.r14 = UINTPTR_MAX - 2;
+        invalid.rdx = tags[1];
+        auto bad_entry = Tap::ModifyEvent::from_regs_(&invalid, 0);
+        map.emplace(custom.node.id, tags);
+        check(!tooltip::select(bad_entry, layout, map, no_read) && !tooltip::Layout{INT64_MAX, 72, 64, 65, 66, 67}.ok(),
+              "reject wrapped pointers and offsets before the first read");
+    }
+
+    std::puts("== incoming link colour is presentation only");
+    {
+        EditDef tint = edit(R"({"node":"0x20","linkColor":"#ff9900"})", "alpha");
+        EditDef missing = edit(R"({"node":"0xdeadbeef","linkColor":"#ff3300"})", "beta");
+        std::vector<EditDef*> eds{&tint, &missing};
+        Built b = build(v.data(), v.size(), none, false, true, false, nullptr, &eds);
+        check(tint.state == kInTree && b.bytes == v && b.edited.empty() && !b.repair,
+              "an incoming tint changes no tree byte and requests no repair");
+        check(missing.state == kError && missing.error.find("not a node") != std::string::npos,
+              "a link colour on a missing game node is refused");
+    }
     std::puts("== in-place edits");
     {
         EditDef pos = edit(R"({"node": "0x40", "position": [3047, 4256], "cost": 2, "class": "Mage", "displayName": "Spellblade Edge"})", "alpha");

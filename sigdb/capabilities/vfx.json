@@ -18,7 +18,7 @@
       ],
       "evidence": [
         "native/services/vfx/boot.cpp:910",
-        "native/services/vfx/boot.cpp:1746"
+        "native/services/vfx/boot.cpp:1747"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -107,7 +107,7 @@
       },
       "evidence": [
         "native/services/vfx/boot.cpp:909",
-        "native/services/vfx/boot.cpp:1745",
+        "native/services/vfx/boot.cpp:1746",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
@@ -179,7 +179,7 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:456-484",
+        "native/services/vfx/cook/define.cpp:487-515",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
@@ -210,17 +210,18 @@
         }
       ],
       "api": [
-        "ParticleBlock.Model"
+        "ParticleBlock.Model",
+        "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:344-362",
-        "native/services/vfx/model_particle.cpp:88",
-        "native/services/vfx/model_particle.cpp:161-170",
+        "native/services/vfx/cook/pack.cpp:344-367",
+        "native/services/vfx/model_particle.cpp:98",
+        "native/services/vfx/model_particle.cpp:230-239",
         "native/services/vfx/tests/test_model_particle.cpp:1",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
-      "note": "static evidence (vanilla DrawModel module disassembly, client 27234833) and the CPU harness; no real-client draw yet. A model is learned through kiln.internal.model_ref while a world runs and drawn from the next start (VFX register at boot)."
+      "note": "Static evidence from the vanilla DrawModel module on client 27234833 and CPU tests only. The client registers a sprite at boot when a rigid model is unavailable. A model learned through kiln.internal.model_ref while a world runs draws from the next start."
     },
     "vfx.move": {
       "kind": "sigdb-feature",

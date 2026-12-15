@@ -77,11 +77,15 @@ public static partial class Build
             foreach (var name in GeometryCaps.All) ServiceCaps.Lower(name, CapabilityReason.ServiceMissing, "kiln.build is not running");
             return;
         }
-        if (PropGeometryNative.Of(T) == null)  // 33.x: kiln.build reports these rows itself; an older table cannot
-            foreach (var name in GeometryCaps.All)
+        var geometry = PropGeometryNative.Of(T);
+        foreach (var name in GeometryCaps.All)
+        {
+            if (geometry == null)
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than prop extents (0.2.0-dev.33.3)");
-        else
-            foreach (var name in GeometryCaps.All) ServiceCaps.TakeBackOff(name);
+            else if ((name is GeometryCaps.ColliderBounds or GeometryCaps.ColliderOverlap) && PropGeometryNative.Colliders(geometry) == null)
+                ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than authored collider bounds");
+            else ServiceCaps.TakeBackOff(name);
+        }
         if (T->Header.Size < 184)
             foreach (var name in Caps.Features.AsSpan(5))
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than the block API");

@@ -37,14 +37,14 @@ internal static class GearRuntime
     /// <summary>Sets or clears (null) the item's factor as the mod's (tests set it).</summary>
     internal static Action<ModContext?, uint, double?> SetItemSpeed = (context, item, rate) =>
     {
-        var was = ModContext.CurrentMod;
-        ModContext.CurrentMod = context ?? was;
+        var was = ModAttribution.Capture();
+        if (context is not null) was.SwitchTo(context);
         try
         {
             if (rate is { } r) ActionSpeed.SetItem(new ItemId(item), r);
             else ActionSpeed.ClearItem(new ItemId(item));
         }
-        finally { ModContext.CurrentMod = was; }
+        finally { was.Restore(); }
     };
 
     public static void AddRowMerge(ModBlocks mod, string item, JsonArray rows)

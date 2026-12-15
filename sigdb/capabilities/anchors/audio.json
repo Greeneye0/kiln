@@ -11,7 +11,7 @@
     "native/services/audio/game.cpp:268-287": "// Voice-over manager",
     "native/services/audio/game.cpp:276": "const bool lore = vo",
     "native/services/audio/game.cpp:288": "auto vo_after = gf::",
-    "native/services/audio/vibration.cpp:297-305": "bool vibration_init()",
-    "native/services/audio/vibration.cpp:316": "g_tap = gf::audio::soundPlay"
+    "native/services/audio/vibration.cpp:322-330": "bool vibration_init()",
+    "native/services/audio/vibration.cpp:341": "g_tap = gf::audio::soundPlay"
   }
 }

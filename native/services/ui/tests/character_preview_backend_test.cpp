@@ -854,6 +854,7 @@ struct Calls {
     bool fault_render = false, skip_render = false;
     uint64_t next = 0x9000;
     std::vector<std::vector<uint8_t>> descs;
+    std::vector<std::vector<uint8_t>> frames;
     std::vector<uint64_t> rendered;
     uintptr_t context = 0, allocator = 0, destroyed_allocator = 0;
     uint64_t optional = 99;
@@ -885,6 +886,7 @@ void destroy(void* allocator, void* preview) {
 void update(void*, const void* options, int64_t now, int64_t elapsed) {
     ++calls.update;
     calls.options.assign(static_cast<const uint8_t*>(options), static_cast<const uint8_t*>(options) + 0x8d4);
+    calls.frames.push_back(calls.options);
     calls.now = now; calls.elapsed = elapsed;
 }
 void render(void* preview, void* target, uint64_t optional, void* context, const void*) {
@@ -1006,6 +1008,8 @@ static void glue() {
         {"preview/FactorySize", reinterpret_cast<uintptr_t>(&factory_size)},
         {"preview/UiContext", reinterpret_cast<uintptr_t>(&ui_context)}, {"preview/UiFrame", 0x140bd0f90},
         {"preview/UiSlotHook", 0x140bd0fd7},
+        {"preview/SubjectResolveReturn", 2}, {"visuals/ResolveEquipmentVisuals", 3},
+        {"preview/AppearancePrefix", 4}, {"world/CurrentEntityId", 5},
         {"preview/AnimationGuidText", reinterpret_cast<uintptr_t>(animation_text)},
         {"preview/HashGuidText", reinterpret_cast<uintptr_t>(hash_text)},
         {"preview/Gender0Guid", reinterpret_cast<uintptr_t>(gender0)}, {"preview/Gender1Guid", reinterpret_cast<uintptr_t>(gender1)},
@@ -1013,6 +1017,8 @@ static void glue() {
         {"preview/VulkanBackendVtable", reinterpret_cast<uintptr_t>(game::vtable)},
     };
     static std::map<std::string, int64_t> constants = {
+        {"preview/subject.params", 128}, {"preview/subject.setup", 160}, {"preview/subject.items", 192},
+        {"preview/subject.presets", 208}, {"preview/selection.count", 24},
         {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
         {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118}, {"preview/play.setup", 0x1100},
         {"preview/play.readable_bytes", 0x1134}, {"preview/play.prefix_bytes", 0x840},
@@ -1061,11 +1067,16 @@ static void glue() {
         return true;
     };
     gf_env.feature_on = [](void*, std::string_view cap) -> bool {
-        return cap == "ui.character_preview_backend" || cap == "ui.screens";
+        return cap == "ui.character_preview_backend" || cap == "ui.screens" ||
+               cap == "visuals.equipment" || cap == "visuals.colors_preview";
     };
     gf_env.owner_alive = [](void*, KilnOwner) -> bool { return true; };
     gf_env.owner_name = [](void*, KilnOwner) -> std::string { return "kiln.ui"; };
     gf_env.owner_is_advanced_mod = [](void*, KilnOwner) -> bool { return false; };
+    gf_env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 507;
+        return KILN_OK;
+    };
     gf_env.install_tap_hook = [](void*, uint32_t, uint32_t, uintptr_t target, bool, KilnMidFn trampoline,
                                  void* trampoline_user, KilnHandle* out) -> KilnResult {
         mids[target] = {trampoline, trampoline_user};
@@ -1088,9 +1099,21 @@ static void glue() {
     };
     kiln::gate::GameFunctionsCore gf_core(gf_env);
     gf_table = gf_core.table();
+    static unsigned prefix_calls = 0;
     std::vector<kiln::gate::functions::ScopedFake> gf_fakes;
     {
         namespace gf = kiln::gate::functions;
+        gf_fakes.push_back(gf::world::currentEntityId::set_fake(gf_table, [](void* ctx, void*) { return ctx; }));
+        gf_fakes.push_back(gf::visuals::resolveEquipmentVisuals::set_fake(gf_table, [](void*, void*, void*, void*) {}));
+        gf_fakes.push_back(gf::preview::appearancePrefix::set_fake(gf_table,
+            [](void* dst, void* mask, const void* setup, const void* slots, void* items, void* presets) {
+                CHECK(setup && *static_cast<uint32_t*>(items) == 77 && *static_cast<uint32_t*>(presets) == 123);
+                ++prefix_calls;
+                static_cast<uint8_t*>(dst)[0] = *static_cast<const uint8_t*>(slots);
+                static_cast<uint8_t*>(dst)[0x83f] = 0x92;
+                ++*static_cast<uint32_t*>(mask);
+                return false; // the game also consumes a partial result
+            }));
         gf_fakes.push_back(gf::preview::factory::set_fake(gf_table, game::factory));
         gf_fakes.push_back(gf::preview::destroy::set_fake(gf_table, game::destroy));
         gf_fakes.push_back(gf::preview::update::set_fake(gf_table, game::update));
@@ -1102,6 +1125,23 @@ static void glue() {
         gf_fakes.push_back(gf::preview::imageSize::set_fake(gf_table, game::size));
         gf_fakes.push_back(gf::preview::imageFormatOf::set_fake(gf_table, game::format_of));
     }
+    static KilnWorldApi world_api{};
+    static uint32_t entity_status = KILN_ECS_OK, entity_cap = 99;
+    world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
+    world_api.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_ECS_READ; };
+    world_api.game_world_session = [](uint32_t kind) -> uint64_t { return kind == KILN_WORLD_CLIENT ? 7 : 0; };
+    world_api.entity_open = [](KilnOwner owner, uint64_t epoch, uint32_t kind, uint64_t session, KilnEntity id, KilnObjectRef* ref) -> KilnResult {
+        CHECK(owner == 99 && epoch == owner && kind == KILN_WORLD_CLIENT && session == 7);
+        if (id != 44) return KILN_ERR_NOT_FOUND;
+        *ref = {sizeof *ref, id, 5, kind, session, 7, epoch};
+        return KILN_OK;
+    };
+    world_api.entity_validate = [](KilnOwner owner, const KilnObjectRef* ref, KilnObjectInfo* out) -> KilnResult {
+        CHECK(owner == 99 && ref->generation == 5 && ref->entity == 44 && out->size == sizeof *out);
+        out->status = entity_status;
+        out->flags = KILN_OBJECT_ALIVE;
+        return entity_status == KILN_ECS_OK ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    };
     static KilnClientState state{};
     static KilnClientApi client_api{};
     static KilnHooksApi hooks{};
@@ -1133,7 +1173,8 @@ static void glue() {
     static bool qualified = true;
     host.feature = [](KilnStr name) -> bool {
         const std::string n(name.ptr, name.len);
-        return n == "ui.character_preview_backend" || (qualified && n == "qualified/ui.character_preview_backend");
+        return n == "ui.character_preview_subject_inputs" || n == "ui.character_preview_backend" ||
+               (qualified && (n == "qualified/ui.character_preview_backend" || n == "qualified/ui.character_preview_subject_inputs"));
     };
     host.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const auto it = symbols.find(std::string(name.ptr, name.len));
@@ -1157,6 +1198,7 @@ static void glue() {
     static std::string cap_text;
     caps.header = {sizeof caps, 1};
     caps.report = [](KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) == "ui.character_preview.entity") entity_cap = state;
         if (owner == 99 && std::string(name.ptr, name.len) == "ui.character_preview") {
             cap_state = state; cap_reason = reason; cap_text.assign(text.ptr ? text.ptr : "", text.len);
         }
@@ -1164,6 +1206,7 @@ static void glue() {
     };
     caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     host.service = [](KilnStr name, uint32_t) -> const void* {
+        if (std::strcmp(name.ptr, KILN_WORLD_SERVICE) == 0) return &world_api;
         if (std::strcmp(name.ptr, KILN_CLIENT_SERVICE) == 0) return &client_api;
         if (std::strcmp(name.ptr, KILN_HOOKS_SERVICE) == 0) return &hooks;
         if (std::strcmp(name.ptr, KILN_CAPS_SERVICE) == 0) return &caps;
@@ -1397,6 +1440,83 @@ static void glue() {
     CHECK(api->release(h) == KILN_OK);
     frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
     CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+    // The real equipment subscription drives only the requested handle. Wrong caller/id, missing slots,
+    // stale bindings and an in-flight old request must never forward a local character.
+    {
+        namespace gf = kiln::gate::functions;
+        KilnHandle actor = 1, local = 0;
+        CHECK(g_subjects_installed && entity_cap == KILN_CAP_AVAILABLE);
+        CHECK(api->create_entity(8, 0, 64, 32, &actor) == KILN_ERR_INVALID_ARGUMENT && !actor);
+        CHECK(api->create_entity(8, 404, 64, 32, &actor) == KILN_ERR_NOT_FOUND && !actor);
+        CHECK(api->create_entity(8, 44, 64, 32, &actor) == KILN_OK && actor);
+        CHECK(api->create(8, 64, 32, &local) == KILN_OK);
+        refresh();
+        uint32_t id = 44, hide = 77, blend = 123, colors[] = {0, 0, 0, 0, 0, 42, 55};
+        uint8_t selections[24 * 48]{0x91};
+        struct { void* data; size_t count; } span{selections, 24};
+        void* params[11]{};
+        params[0] = &id; params[4] = colors; params[8] = &hide; params[10] = &blend;
+        const auto resolve = [&](uintptr_t site) {
+            CHECK(gf::visuals::resolveEquipmentVisuals::invoke_for_test(gf_table, &span, &hide, &blend, params, site).ok());
+        };
+        resolve(1);
+        id = 21; resolve(2);
+        id = 44; span.count = 23; resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING && !i.frame);
+        CHECK(api->info(local, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        CHECK(prefix_calls == 0);
+        span.count = 24;
+        resolve(2);
+        CHECK(prefix_calls == 1 && blend == 123 && hide == 77);
+        game::calls.frames.clear();
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.player == 21);
+        CHECK(game::calls.frames.size() == 2);
+        bool saw_actor = false, saw_local = false;
+        for (const auto& bytes : game::calls.frames) {
+            std::memcpy(o.data(), bytes.data(), o.size());
+            if (o[0] == 0x91) {
+                saw_actor = true;
+                CHECK(o[0x83f] == 0x92 && at<uint32_t>(o, 0x8c8) == 124 && at<uint32_t>(o, 0x8cc) == 77);
+                CHECK(at<uint32_t>(o, 0x8b0) == 42 && at<uint32_t>(o, 0x8b4) == 55);
+            } else saw_local = o[0] == 0 && o[0x83f] == 0x3f;
+        }
+        CHECK(saw_actor && saw_local);
+        CHECK(api->release(local) == KILN_OK);
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
+        CHECK(!kui::preview_published(actor, &p));
+        selections[0] = 0x93;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && game::calls.options[0] == 0x93);
+        entity_status = KILN_ECS_BUSY;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
+        entity_status = KILN_ECS_STALE;
+        const auto previous = g_subjects.through();
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && i.reason == KILN_PREVIEW_BINDING_CHANGED);
+        CHECK(!g_subjects.through() && api->release(actor) == KILN_OK);
+        entity_status = KILN_ECS_OK;
+        CHECK(api->create_entity(8, 44, 64, 32, &actor) == KILN_OK);
+        Inputs late{};
+        late.prefix[0] = 7;
+        g_subjects.publish(previous, 44, late);
+        refresh();
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
+        revoked(8, nullptr);
+        CHECK(!g_subjects.through());
+        const auto before = prefix_calls;
+        resolve(2);
+        CHECK(prefix_calls == before);
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+    }
     // ---- step 3: kiln.ui's image draws sample the newest published target, on the recording thread only ----
     CHECK(api->create(10, 64, 32, &h) == KILN_OK);
     KilnHandle image = 0;

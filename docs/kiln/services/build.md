@@ -87,7 +87,13 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   (CurrentTransform, DisableRandomLootOnDestroy, UsedItem = what dismantling gives back). The game keeps props placed
   inside a base across a restart; props placed outside a base are not kept (seen on servers 27054986 and 27094742). Base
   mechanics (comfort, crafting stations in range, beds) count them like player-placed ones because the game recomputes
-  those from entities every step.
+  those from entities every step. `Build.Props`, `Build.PropsOverlapping`, `Build.PropBounds`, `Build.RemoveProp`,
+  `Build.PlaceProp`, `Schematic.Capture` and `ClearProps` exclude living entities (creatures, pets, farm animals such as
+  `PLACEMENT_HELPER_*`, NPCs and villagers), active projectiles and animal food bait (using the build's reflected
+  `TemplateFamily` and ECS components). Under `PropFilter.Placed` (the default for `Build.Props`, capture and `ClearProps`),
+  loose pickups and transient/expiring entities carrying `DoNotSave` or `LifeTime` (such as combat spell totems and
+  consumable firework shooters) are also excluded, while legitimate building props (storage chests, Flame Altars,
+  workstations, wall dart traps, windmills/watermills, plants, signs and water props) are preserved.
 - **Ownership.** Voxels have no owner in the engine. A Kiln edit names an actor (the player it is for, or none) and its
   mod; neither is written into the world. Kiln's edits never pass the game's building programs, so
   `Gameplay.Protect` zones do not stop them unless the edit says `BuildFlags.RespectZones` (then the actor is checked
@@ -188,7 +194,7 @@ Water is **not a voxel material**. It flows and boils on some materials. Stone a
 walls included; on some ground it may soak away slowly (in a lab, a dirt basin and a pit dug in natural ground held
 their water unchanged for 40 minutes). Nothing makes water stay inside the selection. Lakes outside real bases can refill after
 a clear; Kiln save boxes do not disable the game's keep-lake-level rule. `Water.BehaviourOf(material)` reads the
-current reflected water resource and enum by name, not a compiled material-id list; unknown data answers `Unknown`.
+current resource by enum name. Unknown data returns `Unknown`. See [water boot settings](../modding/resource-patches.md#water-settings).
 `Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
 but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
 
@@ -329,7 +335,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Write(box, cells, options, mask)` / `await WriteAsync` | exact cells; mask: false = keep the world's cell |
 | `WriteIfUnchanged(box, cells, expected, options, mask)` | compare-and-write (since dev.28): writes only if the cells it sets still hold `expected` when it commits, else `BuildRefusal.Changed` and nothing is written ([below](#compare-and-write-since-dev28)) |
 | `await Dig / Add / Flatten / Smooth / Paint / Replace(shape, …)`, `ShapeBox(op, shape)` | `BuildShape.Box/Sphere/Cylinder` in metres; a one-cell smooth edge like the game's brushes |
-| `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: what players placed), `Saved`, `All`, `Static`. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
+| `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: placed building props, excluding living animals/pets/NPCs, projectiles, bait, pickups and transient `DoNotSave`/`LifeTime` entities), `Saved`, `All`, `Static`. Living entities, active projectiles and animal bait are never returned by `Props` or accepted by `PlaceProp`/`RemoveProp`. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
 | `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size) |
@@ -397,9 +403,29 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 
 `TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
 `NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
-`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a creature
-or villager id (`ArgumentException`: kiln.build never removes those), a transaction the options cannot join, and
-kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
+`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
+creature, pet, farm animal, villager, projectile or animal bait id (`ArgumentException`: kiln.build never removes those), a
+transaction the options cannot join, and kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
+
+### Find props by their bounds
+
+To copy a landmark that reaches into a selection, call `Build.PropsOverlapping` once on the server tick. The
+prop's origin can be outside the selection. Touching a face counts. For example, given two world positions
+`min` and `max`, collect placed props whose authored collider boxes reach the selection on a host or dedicated server.
+
+```csharp
+var found = Build.PropsOverlapping(min, max, PropExtent.Collider);
+if (!found.Complete) throw new InvalidOperationException(found.Reason);
+foreach (var hit in found.Matches)
+    Console.WriteLine($"{hit.Prop.Entity} reaches the selection with {hit.Collider!.DisplayName}");
+```
+
+`Build.PropColliderBounds(entity)` measures one prop and its loaded children. A true `ColliderKnown` with a null
+`Collider` means there were no shapes. A false value means the extent is unknown. For model bounds and
+`HasVisibleModel`, call `Build.PropBounds(entity)` or omit the extent in the overlap call on a host. A dedicated
+server has no model data. Each query measures only the requested extent, and even a complete result covers only
+loaded props. The boxes enclose empty space too. See [prop geometry](prop-geometry-and-attachments.md) for coverage,
+cost and the difference between an authored shape and live physics.
 
 ### Prop scale (since 0.2.0-dev.32.17)
 `BuildOptions.Scale` places a prop at an absolute scale: one factor for all three axes, the value `PlacedProp.Scale`
@@ -936,9 +962,11 @@ Little-endian binary:
   cells, so their shapes turn exactly.
 - **Paste**: the anchor cell lands on the cell of the target position (`TargetBox(at, rotation, offset)`).
   `PasteMode.Replace` (default) writes every cell, air included (rooms carve themselves into terrain);
-  `PasteMode.Merge` writes only cells with fill > 0. `ClearProps` removes building props in the box first
-  (`KeepFilledContainers` leaves those that hold items, counted in `PasteResult.PropsKept`; since 0.2.0-dev.32.18).
-- Capture keeps building props (`PropFilter.Placed`) unless asked for more, never a flame altar.
+  `PasteMode.Merge` writes only cells with fill > 0. `ClearProps` removes placed building props (`PropFilter.Placed`) in
+  the box first — never Flame Altars, living pets, farm animals, NPCs, projectiles, animal bait or transient/expiring
+  entities (`KeepFilledContainers` leaves those that hold items, counted in `PasteResult.PropsKept`; since 0.2.0-dev.32.18).
+- Capture keeps placed building props (`PropFilter.Placed`) unless asked for more, never a flame altar, living entity,
+  projectile or animal bait.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
 ## Structures in data packs (since 0.2.0-dev.32.16)
