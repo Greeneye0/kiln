@@ -1342,10 +1342,10 @@ void survivors_ready() {
     P = svc<KilnPlayersApi>(KILN_PLAYERS_SERVICE, 1);
     G = svc<KilnGameplayApi>(KILN_GAMEPLAY_SERVICE, 1);
     B = svc<KilnBuildApi>(KILN_BUILD_SERVICE, 1);
-    const bool staff_ok = staff::ready(A, O, P);
-    row("survivors.summoning", staff_ok, !P ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_FAULTED,
+    const bool staff_ok = staff::ready(A, O, P, K);
+    row("survivors.summoning", staff_ok, staff::reason(),
         staff_ok ? "Summoning Staff placement and bed decisions" :
-                   "the Summoning Staff needs kiln.players, survivors.staff and both checked server hooks");
+                   "the Summoning Staff needs kiln.players, kiln.knowledge's NPC roster, survivors.staff and both checked server hooks");
     if (W) {
         h_common = W->component_hash(ks("NpcCommon"));
         h_bed = W->component_hash(ks("NpcBed"));

@@ -183,6 +183,13 @@ check the job's storage against the server world and confirm the current entity 
 client storage cannot qualify. The original game's UI may still show a placement effect. Live client presentation
 after refusal remains unverified.
 
+**Hotfix 9 (`27410843` server / `27410447` client, svn `1326332`):** verified offline via `sigdb_check.py --fptool`
+across all 13/13 images (`survivors.staff = true`, `survivors/StaffBed` site contract `match`). Normalized
+disassembly of `survivors/AssignNpcProgram` (661 B, 143 insns), `spawn/ActorSpawnEntity` (12,219 B, 2,444 insns)
+and `items/ActorSpawnUpdate` (4,834 B, 958 insns) is instruction-for-instruction identical to `27235125`/`27234833`:
+server `ActorSpawnEntity 0x43210`, `AssignNpcProgram 0xc5c70`, `StaffBed 0xc5d82`; client `ActorSpawnEntity 0x2275c0`,
+`AssignNpcProgram 0x2db2d0`, `StaffBed 0x2db3e2`; constants `8 / 24 / 152 / 0xe196c0 / 8`.
+
 ## How to repeat it
 
 `tools/typegen/catalog.py` finds the programs; the audit scripts of the package (outside the tree) did the reference

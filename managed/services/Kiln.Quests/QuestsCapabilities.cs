@@ -49,8 +49,12 @@ internal static unsafe class QuestsCaps
     static QuestsCaps()
     {
         ServiceCaps.WhenFound(Service, KnowledgeNative.LookAgain);
-        EventProducers.Register(typeof(SurvivorSummoningEvent), Survivors.SummoningCapability);
-        EventProducers.Register(typeof(SurvivorSummonAcceptedEvent), Survivors.SummoningCapability);
+        ServiceCaps.WhenFound("kiln.survivors", () =>
+        {
+            SurvivorsNative.LookAgain();
+            SurvivorsPump.Start();
+        });
+        SurvivorStaffDispatch.EnsureProducers();
     }
 
     private static void Report()
@@ -61,8 +65,11 @@ internal static unsafe class QuestsCaps
                 "kiln.survivors has no Summoning Staff decisions on this host", "kiln.survivors");
         // kiln.survivors reports its rows with its table (0.2.0-dev.31); without it nobody would: say why here
         if (SurvivorsNative.T == null)
+        {
+            ServiceCaps.NoteMissing("kiln.survivors");
             foreach (var row in SurvivorRows)
                 ServiceCaps.Static(row, false, CapabilityReason.ServiceMissing, "kiln.survivors is not loaded (a Kiln older than 0.2.0-dev.31, or kiln-quests.dll is off)", "kiln.survivors");
+        }
         var t = KnowledgeNative.T;
         // kiln.knowledge reports the roster's rows with its table; missing or older, nobody would: say why here
         if (KnowledgeNative.Roster(t) == null)

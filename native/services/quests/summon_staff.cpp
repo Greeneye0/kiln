@@ -23,7 +23,7 @@ const KilnApi* g_api = nullptr;
 const KilnPlayersApi* g_players = nullptr;
 KilnOwner g_owner = 0;
 Layout g_layout;
-bool g_ready = false;
+bool g_ready = false; uint32_t g_reason = KILN_CAP_REASON_FAULTED;
 std::atomic<KilnSurvivorStaffFn> g_dispatch{nullptr};
 
 // As for combat.release, compare the *job's* storage to the server world's. A host has two
@@ -31,16 +31,16 @@ std::atomic<KilnSurvivorStaffFn> g_dispatch{nullptr};
 bool player_of(void* ctx, KilnEntity* player) {
     const uintptr_t world = g_api->server_world();
     void* job = nullptr;
-    if (!world || !knowledge::rd(reinterpret_cast<uintptr_t>(ctx), &job) || !job) return false;
+    if (!world || !ctx || !knowledge::rd(reinterpret_cast<uintptr_t>(ctx), &job) || !job) return false;
     const auto storage = gf::items::jobStorage::call(g_owner, job);
     if (!storage.ok() || !storage.value) return false;
     const auto address = reinterpret_cast<uintptr_t>(storage.value);
     uint8_t kind = 0;
-    if (address > UINTPTR_MAX - g_layout.kind || !knowledge::rd(address + g_layout.kind, &kind) ||
+    if (address > UINTPTR_MAX - static_cast<uintptr_t>(g_layout.kind) || !knowledge::rd(address + static_cast<uintptr_t>(g_layout.kind), &kind) ||
         !authority(g_layout, world, address, kind)) return false;
     KilnEntity id = 0;
     const auto entity = gf::world::currentEntityId::call(g_owner, ctx, &id);
-    if (!entity.ok() || !knowledge::rd(reinterpret_cast<uintptr_t>(entity.value), player) || !*player) return false;
+    if (!entity.ok() || !entity.value || !knowledge::rd(reinterpret_cast<uintptr_t>(entity.value), player) || !*player) return false;
     KilnPlayer p{};
     p.size = sizeof p;
     return g_players->get(*player, &p) == KILN_OK && p.entity == *player && p.state == KILN_PLAYER_IN_GAME;
@@ -83,36 +83,38 @@ void before_bed(bed::ModifyEvent& ev) {
 }
 }  // namespace
 
-bool ready(const KilnApi* api, KilnOwner owner, const KilnPlayersApi* players) {
-    g_api = api;
-    g_players = players;
-    g_owner = owner;
-    if (!api->server_world || !players || !players->get || !api->feature(kstr("survivors.staff")) || !api->feature(kstr("quests.npc")) ||
-        !spawn::is_resolved() || !bed::is_resolved() || !gf::items::jobStorage::is_resolved() ||
-        !gf::world::currentEntityId::is_resolved()) return false;
+bool ready(const KilnApi* api, KilnOwner owner, const KilnPlayersApi* players, const KilnKnowledgeApi* knowledge) {
+    if (g_ready) return true;
+    g_api = api; g_players = players; g_owner = owner;
+    auto fail = [](uint32_t r) { g_reason = r; return false; };
+    if (!api || !api->server_world || !players || !players->get || !knowledge || !knowledge->status) return fail(KILN_CAP_REASON_SERVICE_MISSING);
+    if (!api->feature(kstr("survivors.staff")) || !api->feature(kstr("quests.knowledge")) || !api->feature(kstr("quests.npc")) ||
+        !spawn::is_resolved() || !bed::is_resolved() || !gf::items::jobStorage::is_resolved() || !gf::world::currentEntityId::is_resolved())
+        return fail(KILN_CAP_REASON_SYMBOL_MISSING);
     auto get = [api](const char* key, int64_t& v) { return api->constant(kstr(key), &v) == KILN_OK; };
     if (!get("survivors/staff.guid", g_layout.guid) || !get("survivors/staff.position", g_layout.position) ||
         !get("spawn/actor_params.used_item", g_layout.item) || !get("world.storage", g_layout.world_storage) ||
-        !get("storage.kind", g_layout.kind) || !qualified(g_layout)) return false;
-
-    // All three or none. The handles stay owned by kiln-quests after startup. No callback
-    // enters managed code until the host supplies its process-lifetime dispatcher.
+        !get("storage.kind", g_layout.kind) || !qualified(g_layout)) return fail(KILN_CAP_REASON_SYMBOL_MISSING);
+    KilnKnowledgeStatus ks{}; ks.size = sizeof ks;
+    if (knowledge->status(&ks) != KILN_OK || !ks.knowledge || !ks.npc) return fail(KILN_CAP_REASON_FAULTED);
     auto before = spawn::before<&before_place>(owner, 0, KILN_GF_SUB_CHECKED, "survivors/StaffPlace");
-    if (!before) return false;
+    if (!before) return fail(KILN_CAP_REASON_FAULTED);
     auto after = spawn::after<&after_place>(owner, 0, KILN_GF_SUB_CHECKED, "survivors/StaffAccepted");
-    if (!after) return false;
+    if (!after) return fail(KILN_CAP_REASON_FAULTED);
     auto assign = bed::modify<&before_bed>(owner, 0, KILN_GF_SUB_CHECKED, "survivors/StaffBed");
-    if (!assign) return false;
+    if (!assign) return fail(KILN_CAP_REASON_FAULTED);
     (void)before.detach();
     (void)after.detach();
     (void)assign.detach();
-    g_ready = true;
+    g_reason = KILN_CAP_REASON_NONE; g_ready = true;
     return true;
 }
 
+uint32_t reason() { return g_reason; }
+
 KilnResult KILN_CALL set_dispatcher(KilnSurvivorStaffFn fn) {
     if (!g_api || !g_ready) return KILN_ERR_UNAVAILABLE;
-    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_api->on_tick_thread || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     g_dispatch.store(fn, std::memory_order_release);
     return KILN_OK;
 }

@@ -19,6 +19,7 @@ using namespace kiln::survivors;
 namespace kiln::knowledge {
 bool catalog_has_summon_tool(uint32_t, uint32_t) { return false; }
 bool copy_guarded(void* dst, const void* src, size_t n) {
+    if (!src) return false;
     std::memcpy(dst, src, n);
     return true;
 }

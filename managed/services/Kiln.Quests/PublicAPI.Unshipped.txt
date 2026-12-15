@@ -1,11 +1,15 @@
 #nullable enable
 Kiln.SurvivorSummonAcceptedEvent
+Kiln.SurvivorSummonAcceptedEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.SurvivorSummonAcceptedEvent.Player.get -> Kiln.EntityId
 Kiln.SurvivorSummonAcceptedEvent.Position.get -> Kiln.WorldPosition
 Kiln.SurvivorSummonAcceptedEvent.Survivor.get -> Kiln.SurvivorId
 Kiln.SurvivorSummoningEvent
 Kiln.SurvivorSummoningEvent.Bed.get -> Kiln.EntityId
+Kiln.SurvivorSummoningEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.SurvivorSummoningEvent.Player.get -> Kiln.EntityId
 Kiln.SurvivorSummoningEvent.Position.get -> Kiln.WorldPosition?
 Kiln.SurvivorSummoningEvent.Survivor.get -> Kiln.SurvivorId
 const Kiln.Survivors.SummoningCapability = "survivors.summoning" -> string!
+override Kiln.SurvivorSummonAcceptedEvent.ToString() -> string!
+override Kiln.SurvivorSummoningEvent.ToString() -> string!

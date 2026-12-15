@@ -116,10 +116,17 @@ internal static unsafe class SurvivorsNative
     /// <summary>The structs as the header has them (its static asserts).</summary>
     internal static bool LayoutMatches =>
         sizeof(Request) == 88 && sizeof(State) == 168 && sizeof(Result) == 544 && sizeof(Progress) == 192 &&
-        sizeof(Event) == 368 && sizeof(Status) == 200;
+        sizeof(Event) == 368 && sizeof(Status) == 200 && sizeof(Staff) == 40 &&
+        sizeof(StaffTable) == sizeof(Table) + sizeof(nint);
 
     private static Table* _table;
     private static bool _looked;
+
+    /// <summary>Forgets a remembered miss, so the next use looks for the table again (ServiceCaps.WhenFound).</summary>
+    internal static void LookAgain()
+    {
+        if (_table == null) _looked = false;
+    }
 
     internal static Table* T
     {
