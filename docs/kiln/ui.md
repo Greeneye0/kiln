@@ -3634,7 +3634,7 @@ that sorts before one already shown, Kiln.Ui registers the later lines again in 
 (white); another is `0xRRGGBBAA`. Without Kiln.Ui's claim (an older Kiln.Ui, no client, Kiln.Ui not running) kiln-emf draws the
 lines itself as before, at fixed places that the HUD editor cannot move. The claim holds for five seconds and Kiln.Ui renews it
 every second from the game's UI tick: if the tick stops, kiln-emf draws the lines again. EMF's `notify` notes stay kiln-emf's.
-This has not been seen in a game yet.
+Seen in a game on client 27234833 (single player): the lines of four EMF mods in the bottom left, bottom right and top right boxes, and nothing drawn at kiln-emf's old places. Not seen: the hand-back to kiln-emf's own drawing when Kiln.Ui stops, and the order when a line comes or goes.
 The game's own HUD pieces are arranged separately: see [The game's own HUD parts](#the-games-own-hud-parts).
 Native panel authors can use
 `kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/frostdev-ops/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
@@ -3938,7 +3938,7 @@ repeated name keeps its last value.
 - The aspect ratio of the screen EMF's layout was made on is not recorded, so a layout made on another ratio lands elsewhere.
 - Only the active layout is read, and only once; later changes in EMF's editor are not followed.
 
-This has not been seen in a game yet. It is tested without one: the converter, the run-once rules and the files it reads are
+Seen in a game once (client 27234833, 2560x1440): a hand-written layout with the vitals moved and scaled, the hotbar moved, a bar moved, the bar order, two colours, the panel colour and the status list's direction was read into an empty profile, drawn as written, and the marker was written. Not seen: a second start, a layout an EMF install wrote, another aspect ratio, the refusals. The rest is tested without a game: the converter, the run-once rules and the files it reads are
 unit tests (`EmfHudImportTests`). To try it, put a hand-written `emf/hud/default.json` in the game folder (for example the one
 under Format below), start Kiln with a profile that has no HUD layout, and look at the HUD page and `emf/hud-import.json`.
 
