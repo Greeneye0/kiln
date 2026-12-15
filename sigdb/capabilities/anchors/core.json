@@ -547,7 +547,7 @@
     "native/services/items/pide.cpp:274": "list[count] = Override{kWeaponGemSlot, 0, g_zero_gem, 12};\n++count;\ngem = true;",
     "native/services/items/pide.cpp:347-358": "const bool sockets =",
     "native/services/items/pide.cpp:359": "auto sub = gf::items::createPide::tap_pideSpawn",
-    "native/services/net/net.cpp:2403-2408": "const KilnCapsApi* g_steam_caps",
+    "native/services/net/net.cpp:2418-2423": "const KilnCapsApi* g_steam_caps",
     "native/services/npcspeech/npcspeech.cpp:228-238": {"text": "void resolve_dialog()", "offset": 1},
     "native/services/npcspeech/npcspeech.cpp:312-351": "// The game's own SetLine",
     "native/services/npcspeech/npcspeech.cpp:593": "auto sub_after = gf::npcdialog::dialogUpdate",

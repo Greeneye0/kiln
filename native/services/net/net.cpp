@@ -50,6 +50,7 @@
 #include <string_view>
 #include <vector>
 
+#include "client_watch.h"
 #include "create_guard.h"
 #include "game.h"
 #include "health.h"
@@ -295,7 +296,7 @@ size_t g_client_inbox_bytes = 0;
 std::deque<std::vector<uint8_t>> g_client_outbox;
 size_t g_client_outbox_bytes = 0;
 std::vector<uint32_t> g_client_events;    // pending UP/DOWN for the server peer
-std::atomic<uint64_t> g_last_client_hook{0}, g_last_client_pre{0};
+knet::ClientWatch g_client_watch;          // the game's receive step and the client world's Pres: when the server counts as gone
 
 struct Counters {
     std::atomic<uint64_t> rx_frames{0}, rx_bytes{0}, tx_frames{0}, tx_bytes{0}, dropped{0}, send_failures{0}, drains{0},
@@ -1525,7 +1526,7 @@ void on_client_take(gf::net::clientReceive::tap_machineRead::ModifyEvent& ev) {
 void on_client_receive_before(gf::net::clientReceive::BeforeEvent& ev) {
     if (g_client_faulted.load()) return;
     const auto gc = reinterpret_cast<uintptr_t>(ev.gameClient);
-    g_last_client_hook.store(now_ms(), std::memory_order_relaxed);
+    g_client_watch.receive(now_ms());
     uintptr_t session = 0, set = 0;
     const uintptr_t socket = knet::client_socket(gc, &session, &set);
     try {
@@ -1540,7 +1541,7 @@ void on_client_receive_before(gf::net::clientReceive::BeforeEvent& ev) {
             client_set_up(false, 0);
         }
         // No client-world step for a while (loading screens): deliver from here, on the main thread.
-        if (now_ms() - g_last_client_pre.load(std::memory_order_relaxed) > 1000) client_deliver();
+        if (now_ms() - g_client_watch.last_pre() > 1000) client_deliver();
         if (socket) {
             client_knock_on_time();
             client_flush(session, socket);
@@ -1554,9 +1555,22 @@ void on_client_receive_before(gf::net::clientReceive::BeforeEvent& ev) {
 
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (g_client_faulted.load()) return;
-    g_last_client_pre.store(now_ms(), std::memory_order_relaxed);
+    // a silence of the game's receive step while the world steps is a closed connection; a Pre that comes long after the one
+    // before (this game's thread was held: a joined world's first step, KR-36MA) is none (client_watch.h)
+    uint64_t held = 0;
+    const bool silent = g_client_watch.pre(now_ms(), g_client_up, &held);
     if (!g_server_role) log_drops();  // a joined game's (a hosting one logs from its server role)
-    if (g_client_up && now_ms() - g_last_client_hook.load(std::memory_order_relaxed) > 3000) client_set_up(false, 0);
+    if (held > knet::ClientWatch::kSilentMs && g_client_up) {
+        static std::atomic<int> said{0};
+        if (said.fetch_add(1, std::memory_order_relaxed) < 5)
+            logf(KILN_LOG_INFO, "net: this game's thread was held %llu ms before its world's step (no receive step could run): not counted as "
+                 "the server's silence, the connection stays", static_cast<unsigned long long>(held));
+    }
+    if (silent) {
+        logf(KILN_LOG_INFO, "net: no receive step toward the server for over %llu s while this game's world stepped",
+             static_cast<unsigned long long>(knet::ClientWatch::kSilentMs / 1000));
+        client_set_up(false, 0);
+    }
     client_deliver();
 }
 
@@ -1601,6 +1615,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
     }
     if (ev && ev->event == KILN_WORLD_STARTED && ev->kind == KILN_WORLD_SERVER) g_out.server_world_started();
     if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) {
+        g_client_watch.world_stopped();
         client_set_up(false, 0);
         client_deliver();
     }
