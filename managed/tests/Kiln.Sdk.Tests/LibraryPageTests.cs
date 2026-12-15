@@ -64,6 +64,69 @@ public sealed partial class LibraryKeysTests
         var build = Generate(consumer.ToJsonString(), "shop", Path.Combine(_dir, owner + ".contract.json"));
         Assert.True(build.Code == 0, build.Output);
         var statements = string.Join("\n", snippets.Select(s => "{ " + s + " }"));
+        CompileConsumer(statements);
+    }
+
+    [Fact]
+    public void OneConsumerCanImportTheSameLocalNameWithDifferentTypesFromFiveOwners()
+    {
+        (string Id, string Key, bool Small)[] providers =
+        [
+            ("my.mod", "My_2Emod.Api.Quote", false),
+            ("my-mod", "My_2Dmod.Api.Quote", true),
+            ("my_mod", "My_5Fmod.Api.Quote", false),
+            ("9shop", "_9shop.Api.Quote", true),
+            ("api", "Api._Api.Quote", false),
+        ];
+        var consumer = JsonNode.Parse(Fixture("shop"))!;
+        var template = consumer["libraries"]!["uses"]![0]!;
+        var uses = new JsonArray();
+        var dependencies = new JsonObject();
+        var pins = new List<string>();
+        var examples = new List<string>();
+        foreach (var (id, key, small) in providers)
+        {
+            var provider = JsonNode.Parse(Fixture("market"))!;
+            provider["id"] = id;
+            var use = template.DeepClone();
+            use["id"] = id + ":api.quote";
+            if (small)
+            {
+                provider["libraries"]!["provides"]![0]!["output"]!["type"] = "i32";
+                use["output"]!["type"] = "i32";
+            }
+            var generated = Generate(provider.ToJsonString(), id);
+            Assert.True(generated.Code == 0, generated.Output);
+            var page = File.ReadAllText(Path.Combine(_dir, id + ".api.md"));
+            var expression = $"Context.Libraries.Bind(global::Kiln.Contracts.{key})";
+            Assert.Contains(expression, page);
+            examples.Add($"{{ LibraryBinding<(string currency, long amount), {(small ? "int" : "long")}> value = {expression}; _ = value; }}");
+            pins.Add(Path.Combine(_dir, id + ".contract.json"));
+            uses.Add(use);
+            dependencies[id] = "^2.3";
+        }
+        consumer["dependencies"] = dependencies;
+        consumer["libraries"]!["uses"] = uses;
+        var json = consumer.ToJsonString();
+        var build = Generate(json, "shop", string.Join(';', pins));
+        Assert.True(build.Code == 0, build.Output);
+        var generatedKeys = File.ReadAllText(Path.Combine(_dir, "shop.g.cs"));
+        foreach (var (id, _, _) in providers)
+            Assert.Contains($"Kiln.Library.v1.{id}:api.quote\"", generatedKeys);
+        CompileConsumer(string.Join("\n", examples));
+
+        pins.Reverse();
+        build = Generate(json, "shop", string.Join(';', pins));
+        Assert.True(build.Code == 0, build.Output);
+        Assert.Equal(generatedKeys, File.ReadAllText(Path.Combine(_dir, "shop.g.cs")));
+        build = Generate(json, "shop", string.Join(';', pins.Append(pins[0])));
+        Assert.NotEqual(0, build.Code);
+        Assert.Contains("KILN041", build.Output);
+        Assert.Contains("duplicate contract reference", build.Output);
+    }
+
+    private void CompileConsumer(string statements)
+    {
         File.WriteAllText(Path.Combine(_dir, "Demo.cs"), $$"""
             using Kiln;
 

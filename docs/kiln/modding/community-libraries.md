@@ -60,6 +60,30 @@ If the owner's generated name is already a class in your project, drop
 works when the owner's ID is `mod` and your base class is `Kiln.Mod`. Member names
 such as `api.getType` keep their spelling as `Api.GetType` in C#.
 
+### Use the same local name from different providers
+
+[Mint](../../../mods/samples/Community/Mint/MintMod.cs) implements
+`mint:api.quote` and calls `market:api.quote`. Its own key is `Mint.Api.Quote`.
+It binds the other provider's key with `Context.Libraries.Bind(Market.Api.Quote)`.
+Declare a direct dependency and an import for each external provider. Add each
+provider's public reference once. Changing reference order cannot change which
+method a key selects.
+
+Use the spelling in the provider's generated API page. The SDK escapes punctuation
+in owner IDs and adds an underscore for a leading digit or a repeated enclosing
+class name. These keys can coexist in the same consumer, even with different
+result types.
+
+| Public ID | C# key under `Kiln.Contracts` |
+| --- | --- |
+| `my.mod:api.quote` | `My_2Emod.Api.Quote` |
+| `my-mod:api.quote` | `My_2Dmod.Api.Quote` |
+| `my_mod:api.quote` | `My_5Fmod.Api.Quote` |
+| `9shop:api.quote` | `_9shop.Api.Quote` |
+| `api:api.quote` | `Api._Api.Quote` |
+
+### Check package and contract compatibility
+
 The SDK checks the entire pinned contract, including members your project does not use. If a hash is stale, regenerate the pin from the selected archive. Public member rows and JSON object properties may be reordered. The order of fields inside a record remains part of its signature. The offline reader, generated test provider and consumer build all require one to 128 distinct public members.
 
 Set an optional package dependency only for a feature you can omit. Missing optional members leave the base mod usable. [Ledger](../../../mods/samples/Community/Ledger/LedgerMod.cs) checks its subscription and keeps its own tick. A present optional package must still satisfy the existing package version rule. Binding 1 accepts one private entry assembly using the supported platform and Kiln API references. Keep a CLR integration in a separate required adapter. A hidden optional assembly reference in the base DLL fails package checks.
