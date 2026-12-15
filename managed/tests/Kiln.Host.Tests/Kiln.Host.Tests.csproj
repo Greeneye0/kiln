@@ -31,6 +31,7 @@
     <KilnSample Include="../../../mods/samples/SampleClientLoad/SampleClientLoad.csproj" />
     <KilnSample Include="../../../mods/samples/Community/*/*.csproj" />
     <KilnSample Include="../LibraryFixtures/LateFailure/LateFailure.csproj" />
+    <KilnSample Include="../LibraryFixtures/Compass/Compass.csproj" />
     <KilnSample Include="../LibraryFixtures/MarketNext/MarketNext.csproj" />
     <KilnSample Include="../LibraryFixtures/ChangedQuote/ChangedQuote.csproj" />
     <ProjectReference Include="@(KilnSample)" ReferenceOutputAssembly="false" />

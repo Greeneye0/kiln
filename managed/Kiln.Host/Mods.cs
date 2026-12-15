@@ -1501,6 +1501,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public List<string> StartHosting()
     {
         if (_options.Side != ManifestSide.Client || Hosting) return [];
+        _libraries?.WorldChanged(LibraryRole.Client, 0, null);
         // before any mod code of this world (the server mods' OnLoad, ServerStartingEvent): a mod sees its own links in,
         // and the core gets them in the order the mods made them, ahead of the server mods' (as one load would)
         ServerWorldLinks.Run();
@@ -1528,6 +1529,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         if (!Hosting) return [];
         _libraries?.WorldChanged(LibraryRole.Authority, 0, null);
+        _libraries?.WorldChanged(LibraryRole.Client, 0, null);
         ChangeNoticeQueue.FlushFinal(reason);  // what waits for the next step: the server mods see no next step
         Hosting = false;
         var sw = Stopwatch.StartNew();

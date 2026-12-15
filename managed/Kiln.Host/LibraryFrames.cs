@@ -57,7 +57,9 @@ internal sealed partial class LibraryRuntime
 
     private sealed class World
     {
-        public readonly HashSet<ulong> Retired = [];
+        // The broker issues increasing sequence numbers independently for each role. Keeping
+        // the high-water mark prevents replay without retaining every world ever visited.
+        public ulong RetiredThrough;
         public long Epoch, Turn;
         public ulong Token;
         public string? Id;
@@ -73,14 +75,14 @@ internal sealed partial class LibraryRuntime
         lock (_gate)
         {
             var world = WorldFor(role);
-            if (token == 0 || string.IsNullOrWhiteSpace(id) || world.Retired.Contains(token)) id = null;
+            if (token <= world.RetiredThrough || string.IsNullOrWhiteSpace(id)) id = null;
             if (world.Id == id && world.Token == token) return;
             // Closing a proven world consumes its admission token. A later identity signal for that
             // token cannot re-authorize the old action tree, even after another world intervened.
             if (world.Id is not null)
             {
-                world.Retired.Add(world.Token);
-                if (world.Token == token) id = null;
+                world.RetiredThrough = Math.Max(world.RetiredThrough, world.Token);
+                if (token <= world.RetiredThrough) id = null;
             }
             world.Token = token;
             world.Id = id;
@@ -114,6 +116,9 @@ internal sealed partial class LibraryRuntime
                 _authority.Thread != Environment.CurrentManagedThreadId && _client.Thread != Environment.CurrentManagedThreadId
                 ? LibraryStatus.WrongThread : LibraryStatus.UnauthorizedOrigin);
         if (t_frame.Setup || !owner.Ready || t_frame.Role == LibraryRole.None) return new(LibraryStatus.Pending);
+        if (t_frame.Role == LibraryRole.Authority && owner.Mod.Manifest.Side == ManifestSide.Client ||
+            t_frame.Role == LibraryRole.Client && owner.Mod.Manifest.Side == ManifestSide.Server)
+            return new(LibraryStatus.WrongRole);
         var world = WorldFor(t_frame.Role);
         if (world.Epoch != t_frame.Epoch) return new(LibraryStatus.StaleGeneration);
         if (world.Id is null) return new(LibraryStatus.Pending);

@@ -12,6 +12,7 @@ build() {
     dotnet build "$here/$name/$name.csproj" -c Release -v quiet -nologo -m:4 -t:KilnPack "$@"
 }
 build LateFailure -p:KilnPackageOutputPath="$out"
+build Compass -p:KilnPackageOutputPath="$out"
 for name in MarketNext ChangedQuote; do
     build "$name" -p:KilnPackageOutputPath="$out/updates"
 done

@@ -14,7 +14,7 @@ public sealed partial class LibraryIntegrationTests : ModsFixture
         if (!packed) return Install(project, label);
         var file = Path.Combine(ModsDir, label + ".kiln");
         if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir
-            && (project != "LateFailure" || Directory.EnumerateFiles(dir, id + "-*.kiln").Any()))
+            && (project is not ("LateFailure" or "Compass") || Directory.EnumerateFiles(dir, id + "-*.kiln").Any()))
             File.Copy(Assert.Single(Directory.EnumerateFiles(dir, id + "-*.kiln")), file);
         else
         {
@@ -66,6 +66,32 @@ public sealed partial class LibraryIntegrationTests : ModsFixture
         Assert.True(host.Has("Ledger works without prices. MissingDependency"), host.Dump());
         Assert.False(host.Has("Ledger saw"), host.Dump());
         manager.UnloadAll("done");
+    }
+
+    [Fact]
+    public void OneUnchangedOptionalConsumerWorksBeforeDuringAndAfterAnInstallation()
+    {
+        var ledger = Sample("Ledger", true);
+        var original = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ledger));
+        foreach (var active in new[] { false, true, false })
+        {
+            var provider = active ? Sample("Market", true) : null;
+            var buyer = active ? Sample("Shop", true) : null;
+            var host = new FakeHost();
+            using (var manager = NewManager(host, Options))
+            {
+                manager.LoadAll();
+                manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+                manager.Pre(Tick(1), []);
+                Assert.True(host.Has("Ledger tick active"), host.Dump());
+                Assert.Equal(active ? 1 : 0, host.Lines.Count(line => line.Contains("Ledger saw 100 gold")));
+                Assert.Equal(!active, host.Has("Ledger works without prices. MissingDependency"));
+                manager.UnloadAll("done");
+            }
+            if (provider is not null) File.Delete(provider);
+            if (buyer is not null) File.Delete(buyer);
+            Assert.Equal(original, System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ledger)));
+        }
     }
 
     [Fact]

@@ -221,13 +221,13 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
 
 internal sealed partial class ModManager
 {
-    // A verified host signal, never inferred from a mod-postable lifecycle event. A client executing its
-    // own world cannot create authority by presenting a server role.
+    // A verified host signal with a new increasing token per role and world. A joined client
+    // cannot create authority by presenting a server role. A public lifecycle event supplies no evidence.
     internal void LibraryWorldChanged(LibraryRole role, ulong token, string? identity)
     {
         if (_libraries is null) return;
         var legal = role == LibraryRole.Authority ? _options.Side == ManifestSide.Server || Hosting
-            : role == LibraryRole.Client && _options.Side == ManifestSide.Client;
+            : role == LibraryRole.Client && _options.Side == ManifestSide.Client && !Hosting;
         _libraries.WorldChanged(role, legal ? token : 0, legal ? identity : null);
     }
 }
