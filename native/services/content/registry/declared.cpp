@@ -4,6 +4,7 @@
 #include "declared.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <limits>
@@ -56,6 +57,32 @@ bool version_ok(const std::string& v) {
         i = j + 1;
     }
     return parts == 3;
+}
+
+// A library contributor explicitly pins its input, independently of any provider's reader.
+// Only an additive version within the same breaking line can satisfy the contributor.
+bool number_pin(const json& pin, const NumberSnapshot& active) {
+    if (!pin.is_object() || pin.size() != 7 || !pin.contains("version") || !pin["version"].is_string()) return false;
+    const auto& floor = pin["version"].get_ref<const std::string&>();
+    if (!version_ok(floor) || !version_ok(active.version)) return false;
+    auto parts = [](const std::string& text) {
+        std::array<uint32_t, 3> digits{};
+        size_t at = 0;
+        for (char c : text) {
+            if (c == '.') ++at;
+            else digits[at] = 10 * digits[at] + unsigned(c - '0');
+        }
+        return digits;
+    };
+    const auto want = parts(floor), have = parts(active.version);
+    if (want[0] != have[0] || (!want[0] && want[1] != have[1]) || have < want) return false;
+    const auto phase = active.applies == Applies::Now ? "now" : active.applies == Applies::WorldLoad ? "worldLoad" : "restart";
+    return pin.contains("type") && pin["type"] == "int" &&
+           pin.contains("min") && pin["min"].is_number_integer() && pin["min"] == active.minimum &&
+           pin.contains("max") && pin["max"].is_number_integer() && pin["max"] == active.maximum &&
+           pin.contains("default") && pin["default"].is_number_integer() && pin["default"] == active.fallback &&
+           pin.contains("ops") && pin["ops"] == (active.ops == FieldOps::Number ? "number" : "set") &&
+           pin.contains("applies") && pin["applies"] == phase;
 }
 
 // A Kiln entry id: "<mod or game>:<name>", lower case (registrygen KILN_ID without the clash suffix).
@@ -1145,7 +1172,19 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
             return KILN_ERR_INVALID_ARGUMENT;
         }
         const auto doc = json::parse(ir, nullptr, false, true);
-        if (doc.is_discarded() || !parse_batch(doc, s, &b, &refused, &err)) {
+        // The envelope deliberately has no root "ir". An older v1 table therefore
+        // rejects it before applying anything. Ordinary v1 batches keep their semantics.
+        const bool named = doc.contains("libraryEdit") && !doc.contains("ir");
+        auto reject = [&](const char* why) {
+            rep["error"] = why;
+            *report = dump(rep);
+            return KILN_ERR_INVALID_ARGUMENT;
+        };
+        if (named && (doc.size() != 4 || !doc["libraryEdit"].is_number_integer() || doc["libraryEdit"] != 1 ||
+                      !doc.contains("batch") || !doc.contains("key") || !doc.contains("requires")))
+            return reject("libraryEdit needs a key, a schema requirement and a single IR batch");
+        const auto& payload = named ? doc["batch"] : doc;
+        if (doc.is_discarded() || !parse_batch(payload, s, &b, &refused, &err)) {
             if (doc.is_discarded()) err = "the IR document is not JSON";
             rep["error"] = err;
             *report = dump(rep);
@@ -1159,15 +1198,12 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
         // Opt-in exact scalar edits use the same owner, IR permission checks and merge
         // rules. A caller-supplied source label or an ordinary edit cannot certify a key.
         std::string key;
-        if (doc.contains("libraryEdit")) {
-            const auto& k = doc["libraryEdit"];
-            auto reject = [&](const char* why) {
-                rep["error"] = why;
-                *report = dump(rep);
-                return KILN_ERR_INVALID_ARGUMENT;
-            };
+        if (named) {
+            const auto& k = doc["key"];
             if (!owner || !k.is_string() || !kiln_name(key = k.get<std::string>()) ||
-                b.stage != Stage::Alter || !refused.empty() || b.edits.size() != 1)
+                b.stage != Stage::Alter || !refused.empty() || b.edits.size() != 1 ||
+                !payload.contains("edits") || !payload["edits"].is_array() || payload["edits"].size() != 1 ||
+                !payload["edits"][0].contains("op") || !payload["edits"][0]["op"].is_number_integer())
                 return reject("libraryEdit requires one named live set by a mod owner");
             const auto& edit = b.edits.front();
             const auto reg = s.registry(edit.registry);
@@ -1177,6 +1213,11 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
                 !edit.select.has.empty() || !edit.select.has_not.empty() || edit.entry != EntryOp::None ||
                 edit.list != ListOp::None || !edit.raw.empty() || edit.map_key || !edit.texts.empty())
                 return reject("libraryEdit supports only one whole-number set on an exact entry and field");
+            NumberView input;
+            input.target_ = {edit.registry, edit.select.id, edit.field};
+            const auto state = number_locked(input);
+            if (!state || !number_pin(doc["requires"], *state))
+                return reject("libraryEdit needs the matching applied registry, entry, field, breaking version and constraints");
             for (const auto& [_, layer] : live_)
                 if (layer.mod == mod && layer.key == key)
                     return reject("that libraryEdit key is already active for this mod");

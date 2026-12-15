@@ -944,12 +944,35 @@ static void library_inputs() {
     auto batch = [](std::string mod, json op, std::string key, std::string field = "price") {
         json edit = {{"registry", "market:prices"}, {"select", {{"id", "market:torch"}}}, {"field", field}, {"op", op}};
         json j = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"edits", json::array({edit})}};
-        if (!key.empty()) j["libraryEdit"] = key;
+        if (!key.empty()) {
+            auto pin = json{{"version", "0.3.2"}, {"type", "int"}, {"min", 1}, {"max", 1000},
+                            {"default", 100}, {"ops", "number"}, {"applies", "now"}};
+            return json{{"libraryEdit", 1}, {"key", key}, {"requires", pin}, {"batch", j}}.dump();
+        }
         return j.dump();
     };
     uint64_t a = 0, b = 0, extra = 0;
     std::string why;
     const auto identical = batch("rates", 100, "starter");
+    Batch legacy;
+    std::vector<Refusal> rejected;
+    CHECK(!parse_batch(identical, s, &legacy, &rejected, &why), "an old parser cannot apply an untracked edit");
+    const json invalid{{"version", "0.4.0"}, {"type", "float"}, {"min", 0}, {"max", 1001},
+                       {"default", 101}, {"ops", "set"}, {"applies", "restart"}};
+    for (auto [key, value] : invalid.items()) {
+        auto bad = json::parse(identical);
+        bad["requires"][key] = value;
+        CHECK(h.change(42, "rates", bad.dump(), &a, &why) == KILN_ERR_INVALID_ARGUMENT && !a && use->current(first.revision),
+              "a stale input contract cannot submit a named edit");
+    }
+    auto compatible = json::parse(identical);
+    compatible["requires"]["version"] = "0.3.0";
+    CHECK(h.change(42, "rates", compatible.dump(), &a, &why) == KILN_OK && h.revert(42, a) == KILN_OK, "older patch accepted");
+    auto old = compatible["batch"];
+    old["libraryEdit"] = "ordinary";
+    CHECK(h.change(42, "rates", old.dump(), &a, &why) == KILN_OK && !use->read().accepted &&
+              !h.watch_number(price, "rates", "ordinary")->read().accepted && h.revert(42, a) == KILN_OK,
+          "unknown metadata on old IR never becomes proof");
     CHECK(h.change(42, "rates", identical, &a, &why) == KILN_OK && a, "a named set is an ordinary live change");
     const auto accepted = use->read();
     CHECK(!use->current(first.revision) && accepted.accepted && accepted.effective && accepted.value == 100 && accepted.contributor == 42,
