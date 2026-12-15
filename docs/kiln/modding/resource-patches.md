@@ -451,7 +451,12 @@ Use the same valid divisors in JSON. The generic patcher checks field types, whi
 On the server, read back [material behaviour](../services/build.md#water-since-020-dev3217) with `Water.BehaviourOf`
 and the active charge size with `Items.Fuel.ReadUnitsPerCharge()` on the tick thread. The stock
 `Items.Fuel.UnitsPerCharge` constant and the existing convenience conversions keep their original 64-unit
-scale. When the setting changes, divide raw container units by the live value for display.
+scale. When the setting changes, divide raw container units by the live value for display. Read it once
+when the world is ready. Listing the loaded resources on every frame is expensive.
+
+Station planning reads the boot scale once per world. On profiles without loaded-resource reads, station
+estimates retain the stock 64 units per charge. Use the default scale on those profiles. Changing the table
+through a live write while the world is running is unsupported.
 
 A template patch applies to that template's uses. It cannot set individual running devices, lake height,
 the spread of a wave or the rendering material.

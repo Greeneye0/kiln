@@ -310,7 +310,7 @@ public readonly record struct ClientStationsStatus(bool On, bool World, bool Cop
 /// <param name="SelectedChoices">The category choices of the selected recipe ("any wood": which wood).</param>
 /// <param name="UseAllOptions">"Use all ingredient options" is on.</param>
 /// <param name="CraftsLoaded">The complete crafts its inputs still hold after the cycle in progress (the server's count).</param>
-/// <param name="Water">Its water, in the game's Fuel units (64 per charge); 0 without water.</param>
+/// <param name="Water">Its water, in the game's Fuel units (64 per charge by default); 0 without water.</param>
 /// <param name="WaterMax">Its water capacity, in Fuel units.</param>
 /// <param name="NeedsEnergy">It runs on rotational energy (it needs a power source in range).</param>
 /// <param name="CraftDuration">One craft of the selected recipe on this client (the recipe's time and the client's copy of

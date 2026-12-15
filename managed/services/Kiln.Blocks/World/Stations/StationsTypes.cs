@@ -361,7 +361,7 @@ public sealed record FillPlan(StationActionStatus Status, EntityId Station, uint
     public FillLimit LimitedBy { get; init; }
     /// <summary>The item short (<see cref="FillLimit.Stock"/>, <see cref="FillLimit.Reserve"/>); null otherwise.</summary>
     public ItemId? ShortItem { get; init; }
-    /// <summary>Water one craft needs (Fuel units, 64 a charge); 0 when the recipe needs none or the options pour none.</summary>
+    /// <summary>Water one craft needs (Fuel units, 64 per charge by default); 0 when the recipe needs none or the options pour none.</summary>
     public int WaterPerCraft { get; init; }
     /// <summary>Water in the station now (units).</summary>
     public int WaterHave { get; init; }

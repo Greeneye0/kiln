@@ -76,6 +76,7 @@
 #include "instances.h"
 #include "sets.h"
 #include "stations_logic.h"
+#include "station_water.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_gameplay.h"
 #include "services/kiln_players.h"
@@ -214,6 +215,18 @@ constexpr int64_t kInputItem = 0x10, kInputCount = 0x14, kInputCategory = 0x28, 
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+
+uint32_t water_charge_units() {
+    thread_local WaterChargeScale scale;
+    KilnSessionInfo si{};
+    si.size = sizeof si;
+    if (g_api->session(&si) != KILN_OK) return WaterChargeScale::stock;
+    return scale.get(si.generation, si.steps[KILN_WORLD_SERVER], [] {
+        const auto* types = static_cast<const KilnTypesApi*>(g_api->service(str(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
+        const auto* assets = static_cast<const KilnAssetsApi*>(g_api->service(str(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
+        return WaterChargeScale::read(types, assets, g_owner);
+    });
+}
 
 void gate_answered(uint32_t field) {
     if (field < kEvCount && g_owner) g_ev_uses[field].bump(g_owner);
@@ -2754,7 +2767,7 @@ void plan_tick(const KilnStationRequest& r, const KilnEntity* chest_ids, uint32_
     water_of(r.station, attributes, &cur, &max);
     InputNow w{};
     if (water_input(rd<uint32_t>(recipe, G.recipe_water), (r.flags & KILN_STATION_NO_WATER) != 0, static_cast<uint64_t>(std::max(cur, 0)),
-                    static_cast<uint64_t>(std::max(max, 0)), base_water(rb, p->base, attributes), &w)) {
+                    static_cast<uint64_t>(std::max(max, 0)), base_water(rb, p->base, attributes), &w, water_charge_units)) {
         p->water_per = w.count;
         p->water_have = w.have;
         p->water_stock = w.stock;
@@ -3128,7 +3141,7 @@ void run_fill(const Run& run, const Req& q, KilnStationResult* res) {
         }
         InputNow w{};
         if (water_input(charges, (r.flags & KILN_STATION_NO_WATER) != 0, static_cast<uint64_t>(std::max(cur, 0)),
-                        static_cast<uint64_t>(std::max(max, 0)), water_stock, &w))
+                        static_cast<uint64_t>(std::max(max, 0)), water_stock, &w, water_charge_units))
             p.in.push_back(w);
     }
     finish_plan(r, &p);
@@ -4424,7 +4437,7 @@ KilnResult KILN_CALL t_station_read(KilnEntity e, KilnStation* out) {
             merge_inputs(&in);
             InputNow w{};
             if (water_input(rd<uint32_t>(recipe, G.recipe_water), false, static_cast<uint64_t>(std::max(cur, 0)),
-                            static_cast<uint64_t>(std::max(max, 0)), 0, &w))
+                            static_cast<uint64_t>(std::max(max, 0)), 0, &w, water_charge_units))
                 in.push_back(w);
             out->crafts_loaded = crafts_loaded(in);
         }

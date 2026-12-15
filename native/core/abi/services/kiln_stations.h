@@ -181,7 +181,7 @@ typedef struct KilnStation {
     int64_t duration_ns;     /* the cycle in progress' duration (running_recipe != 0), else the selected recipe's; scaled by
                                 factoryProductionSpeedFactor */
     float progress;          /* 0..1 of the cycle in progress (while paused: where it paused), 0 when none runs */
-    int32_t water, water_max; /* the station's water (Fuel units, 64 per charge; 0, 0 for a station without water) */
+    int32_t water, water_max; /* the station's water (Fuel units, 64 per charge by default; 0, 0 for a station without water) */
     uint32_t flags;          /* KILN_STATION_FLAG_* */
     uint32_t reserved[2];
     /* since 0.2.0-dev.32.37 (reserved[2], reserved[3] before, 0), valid with KILN_STATION_FLAG_TIME_LEFT: the time to the end
