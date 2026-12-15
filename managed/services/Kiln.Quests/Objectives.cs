@@ -273,11 +273,13 @@ internal static class QuestObjectives
         if (Quests.FindNpcDef(name, modId) is { } d)
         {
             if (def is not null) return d.FullId == def.FullId;
-            if (Dialogues.IsBound(d, entity)) return true;
-            return d.Template is { } t && t.Equals(template, StringComparison.OrdinalIgnoreCase);
+            if (Dialogues.IsBound(d, entity, template)) return true;
+            return template is not null && Dialogues.MatchesTemplate(d, template);
         }
         var plain = name.StartsWith("npc:", StringComparison.OrdinalIgnoreCase) ? name[4..] : name;
         if (plain.EndsWith(".unlock", StringComparison.OrdinalIgnoreCase)) plain = plain[..^7];
+        // A generated clone name may contain the name of its source. Only an exact clone name counts.
+        if (def is { Clone: true }) return Dialogues.MatchesTemplate(def, plain);
         return template?.Contains(plain, StringComparison.OrdinalIgnoreCase) == true;
     }
 
@@ -286,16 +288,17 @@ internal static class QuestObjectives
         if (e.Action != DialogueAction.Start) return;
         var h = QuestHolder.Of(e.PlayerEntity);
         if (h.IsNone) return;
-        string? template = null;
+        EntityInfo? info = null;
         try
         {
-            if (Spawn.Available) template = Spawn.Inspect(e.Npc)?.TemplateName;
+            if (Spawn.Available) info = Spawn.Inspect(e.Npc);
         }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException or SpawnException)
         {
             QuestsInternals.Warn($"which NPC: {x.Message}");
         }
-        var def = Dialogues.NpcOf(e.Npc, template);
+        var template = info?.TemplateName;
+        var def = Dialogues.NpcOf(e.Npc, template, info?.Template);
         // XP this line pays (a talk objective that completes a quest) is paid under the open menu (Living Legends #42)
         using var at = QuestDialogueXp.UnderMenu(e.Action, e.LineId) ? QuestDialogueXp.Enter(e.PlayerEntity) : null;
         OnTalk(h, e.Npc, template, def, e.LineId, null);

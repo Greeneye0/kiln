@@ -138,24 +138,46 @@ public static class Dialogues
         QuestsInternals.Info($"NPC {fullNpcId} is entity {entity}");
     }
 
+    internal static void Unbind(string fullNpcId) => Bound.Remove(fullNpcId);
+
     /// <summary>A new world: entity ids mean nothing there.</summary>
     internal static void ClearBindings() => Bound.Clear();
 
-    internal static bool IsBound(QuestNpcDefinition d, EntityId entity) => !entity.IsNone && Bound.GetValueOrDefault(d.FullId) == entity;
+    internal static bool IsBound(QuestNpcDefinition d, EntityId entity, string? template, Guid? guid = null) =>
+        !entity.IsNone && Bound.GetValueOrDefault(d.FullId) == entity &&
+        (!d.Clone || (template is null && guid is null) || MatchesTemplate(d, template, guid));
 
     /// <summary>The entity an NPC is bound to (none when there is no binding).</summary>
-    internal static EntityId BoundEntity(QuestNpcDefinition d) => Bound.GetValueOrDefault(d.FullId);
+    internal static EntityId BoundEntity(QuestNpcDefinition d)
+    {
+        var bound = BoundEntity(d.FullId);
+        return !bound.IsNone && d.Clone && Spawn.Available && Spawn.Inspect(bound)?.Template != CloneGuid(d)
+            ? EntityId.None : bound;
+    }
 
     /// <summary>The entity an NPC (by full id) is bound to; none when there is no binding.</summary>
     internal static EntityId BoundEntity(string fullNpcId) => Bound.GetValueOrDefault(fullNpcId);
 
-    internal static QuestNpcDefinition? NpcOf(EntityId entity, string? template)
+    // The definition's Template is a clone's source. Only the clone's own identity can identify it in play.
+    internal static Guid CloneGuid(QuestNpcDefinition d) =>
+        d.CloneGuid ?? NativeIds.Derive(d.ModId, "npc", d.Id);
+
+    internal static bool MatchesTemplate(QuestNpcDefinition d, string? template, Guid? guid = null)
     {
-        foreach (var d in Quests.NpcDefinitions)
-            if (IsBound(d, entity)) return d;
-        if (template is null) return null;
-        foreach (var d in Quests.NpcDefinitions)
-            if (d.Template?.Equals(template, StringComparison.OrdinalIgnoreCase) == true) return d;
+        // The name can be absent or truncated in the spawn catalog.
+        if (d.Clone && guid is { } id) return id != Guid.Empty && CloneGuid(d) == id;
+        var name = d.Clone ? d.CloneName ?? $"Kiln_{d.ModId}_{d.Id}" : d.Template;
+        return name is { Length: > 0 } && name.Equals(template, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static QuestNpcDefinition? NpcOf(EntityId entity, string? template, Guid? guid = null)
+    {
+        var definitions = Quests.NpcDefinitions;
+        foreach (var d in definitions)
+            if (IsBound(d, entity, template, guid)) return d;
+        if (template is null && guid is null) return null;
+        foreach (var d in definitions)
+            if (MatchesTemplate(d, template, guid)) return d;
         return null;
     }
 
@@ -166,7 +188,7 @@ public static class Dialogues
         var bestD = double.MaxValue;
         foreach (var d in Quests.NpcDefinitions)
         {
-            if (Bound.TryGetValue(d.FullId, out var b) && World.Available && World.Position(b) is { } bp && bp.DistanceTo(at) <= d.TalkRange && bp.DistanceTo(at) < bestD)
+            if (BoundEntity(d) is { IsNone: false } b && World.Available && World.Position(b) is { } bp && bp.DistanceTo(at) <= d.TalkRange && bp.DistanceTo(at) < bestD)
             {
                 best = (d, b);
                 bestD = bp.DistanceTo(at);
@@ -174,9 +196,13 @@ public static class Dialogues
             }
             if (d.Template is { Length: > 0 } t && Spawn.Available)
             {
-                foreach (var e in Spawn.FindByName(t, at, d.TalkRange, 4))
+                var guid = d.Clone ? CloneGuid(d) : (Guid?)null;
+                if (guid == Guid.Empty) continue;
+                var found = guid is { } g ? Spawn.Find(g, at, d.TalkRange, 4) : Spawn.FindByName(t, at, d.TalkRange, 4);
+                foreach (var e in found)
                 {
-                    if (Spawn.Inspect(e) is not { } info || info.TemplateName?.Equals(t, StringComparison.OrdinalIgnoreCase) != true) continue;
+                    if (Spawn.Inspect(e) is not { } info) continue;
+                    if (guid is not null ? info.Template != guid : info.TemplateName?.Equals(t, StringComparison.OrdinalIgnoreCase) != true) continue;
                     var dist = info.Position.DistanceTo(at);
                     if (dist >= bestD) continue;
                     best = (d, e);
@@ -223,7 +249,8 @@ public static class Dialogues
         if (npc.IsNone) return null;
         try
         {
-            return NpcOf(npc, Spawn.Available ? Spawn.Inspect(npc)?.TemplateName : null);
+            var info = Spawn.Available ? Spawn.Inspect(npc) : null;
+            return NpcOf(npc, info?.TemplateName, info?.Template);
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or SpawnException)
         {
