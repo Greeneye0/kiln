@@ -1,7 +1,7 @@
 # kiln-devbridge (a developer tool, never shipped)
 
 `native/spikes/devbridge/`. A plugin that lets a script talk to a running game over a named pipe, in the line protocol of
-EMF's debug bridge (protocol 1): `hello`, `state`, `wait`, `log`, `mods`, `console`, `screenshot`, `load_world` (only on a qualified game build, see below), `hud_parts` and `hud_edit` (a game client, see below), `quit`. It is for people who build
+EMF's debug bridge (protocol 1): `hello`, `state`, `wait`, `log`, `mods`, `console`, `screenshot`, `load_world` (only on a qualified game build, see below), `hud_parts` and `hud_edit` (a game client, see below), `bars_state` and `bars_edit` (a game client, see below), `quit`. It is for people who build
 and test Kiln and its mods. It is **not** part of any release, a player never gets it, and it is off unless two switches
 are set.
 
@@ -60,6 +60,8 @@ kiln.log says `dev bridge: on, pipe ...` as a warning, so a log never hides that
 | `load_world` | `slot` (1-10) and `character` (1-16), both needed; `expect_name`; `timeout_ms` (1000-600000, default 180000); `test_refuse` (true/false) | `slot`, `character`, `world`, `character_name`, `ms`, when the world runs. Errors `unavailable`, `refused`, `timeout`, `busy`, `bad_request`. **Only on a qualified game build** |
 | `hud_parts` | | `ready{bits, parts, scale}`, `space{w, h}` (the HUD's space in UI units), `parts[{id, name, seen, drawn, edited, x, y, w, h}]` for the 13 HUD parts. Errors `unavailable`. **Game client only; needs a core with the HUD parts** |
 | `hud_edit` | `edits`: an array of `{"part": <name or 0-12>, "dx", "dy", "scale", "hidden", "outline"}`; missing fields are 0, 0, 1, false, false; `[]` clears | `result` (the KilnResult by name, `"OK"`), `count`, `ready`. Errors `bad_request` (a malformed list, or `INVALID_ARGUMENT` from Kiln: nothing kept), `unavailable` |
+| `bars_state` | | `ready`, `frame`, `edits{table, bits, owners, bars, panel}` (what the bar edits work for now and how many owners have a set: 0 until the first `bars_edit` that sets something), `bars[{id, name, visible, seen, edited, value, max, x, y, w, h, frame}]` for health, mana, stamina and focus (the rectangles are where each bar is drawn, edits included). Errors `unavailable`. **Game client only; needs kiln.ui.playerbars** |
+| `bars_edit` | optional `owner` (0, the default, or `"plugin"`); `bars`: an array of `{"bar": <health, mana, stamina or 0-2>, "dx", "dy", "hidden", "fill", "empty", "fill_end", "damage", "heal"}` (a colour is `"#rrggbb"`, or `"#rrggbbaa"`; a colour named is set, `#rrggbb` keeps the game's alpha); optional `order` (the three bars from the top down), `panel` (a colour) and `status_up` (true/false); `{"bars": []}` drops the owner's set | `result` (`"OK"`), `count`, `layout`, `edits`, `owners`, `reason` (`status->reason`), `bars`, `panel` (what works now). Errors `bad_request` (a malformed request, or `INVALID_ARGUMENT` from Kiln: nothing kept), `unavailable`. **Game client only; needs a core with `set_bar_edits` (0.2.0-dev.33.5)** |
 | `quit` | | `quitting: true`; then `WM_CLOSE` to the game's window 300 ms later. Refused on a dedicated server |
 
 **load_world** `{"id":11,"cmd":"load_world","slot":1,"character":1,"expect_name":"<character name>"}` starts a **LOCAL** save
@@ -247,6 +249,16 @@ without Kiln's edit); `seen` and `drawn` say whether the game opened and closed 
 Example: `{"id":1,"cmd":"hud_edit","edits":[{"part":"hotbar","dy":-30,"scale":0.8},{"part":"chat","hidden":true}]}`.
 Not checked in a game.
 
+**bars_state and bars_edit** drive kiln.ui.playerbars' bar edits ([player-bars.md](services/player-bars.md), since
+0.2.0-dev.33.5). `bars_state` calls `prepare` and `copy` and answers the four bars; `bars_edit` calls `set_bar_edits` for one owner with exactly
+what the request holds (every bar edit you want kept, and the layout when `order`, `panel` or `status_up` is named; `{"bars": []}`
+with none of them drops the owner's set; only what is named is set: `dx`, `dy` or `hidden` place a bar, `order`, `panel` and
+`status_up` (true or false) are set), then `prepare` for what works now. The first `bars_edit` that sets anything installs the taps once, on the
+pipe thread (it briefly stops the game's other threads, as the HUD parts' `prepare` does); `bars_state` alone installs nothing of
+the edits. A core whose `kiln.ui.playerbars` table is shorter than the edits' (`header.size`), or without the service, answers
+`unavailable` and says so. Not checked in a game. `"owner"` is 0 (the default: Kiln's own set, which wins) or `"plugin"` (this plugin's own owner), so two owners can be driven;
+`bars_state` gives `edits.owners`, the number of owners with a set, and each bar's `edited` flag. Example: `{"id":1,"cmd":"bars_edit","owner":"plugin","bars":[{"bar":"health","dy":40,"fill":"#2040a0"},{"bar":"stamina","hidden":true}],"order":["mana","health","stamina"],"panel":"#20406080","status_up":true}`.
+
 ## Tests
 - `native/spikes/devbridge/tests/run.sh`: Linux host tests (g++, ASan and UBSan; doctest): JSON reader and writer, protocol
   framing and limits, log ring and the `kiln.log` tailer (rotation, partial last line, long lines, bad UTF-8), the console
@@ -255,7 +267,7 @@ Not checked in a game.
   sizes, box filter, file names and retention, `load_world`'s state machine against a fake game (every post only in the UI
   frame, the guard and its lingering, refusals before anything is posted, record states, a non-empty queue, timeouts before
   and after the start, unreadable memory, and a second layout with every number moved), and the service against fake sources
-  (including the `screenshot` and `load_world` request rules and the busy rule), the `hud_parts` and `hud_edit` request rules, edit-list reading and answers against a fake `kiln.ui.gamehud` table (an older core's too), and the wiring of `load_world` to the game: sigdb
+  (including the `screenshot` and `load_world` request rules and the busy rule), the `hud_parts` and `hud_edit` request rules, edit-list reading and answers against a fake `kiln.ui.gamehud` table (an older core's too), the same for `bars_state` and `bars_edit` against a fake `kiln.ui.playerbars` table (`bars_test.cpp`), and the wiring of `load_world` to the game: sigdb
   constants into the layout (a missing, zero or out-of-range constant refuses it), the poster ids (none zero, none equal to
   another or to the delete command) and the poster check against a fake piece of code (a changed byte, an unreadable one, a site
   outside the poster). The host also checks startup against short, server, unqualified and incomplete client API tables,

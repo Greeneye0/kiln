@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2305,
+    "symbols": 2308,
     "constants": 2488,
-    "features": 496
+    "features": 498
   },
   "features": {
     "abilities.attributes": true,
@@ -501,6 +501,8 @@
     "ui.menu_page_sound": true,
     "ui.menu_scroll": true,
     "ui.native_images": true,
+    "ui.player_bar_edits": true,
+    "ui.player_bar_panel": true,
     "ui.player_bars": true,
     "ui.popups": true,
     "ui.screen_rows.AltarUpgrade": true,
@@ -1917,6 +1919,7 @@
     "ui/UiGlobal": "0x287c438",
     "ui/UiImageRegister": "0x11d1c30",
     "ui/UiImageUnregister": "0x11d5300",
+    "ui/UiLayerOpen": "0xa43700",
     "ui/UiNodeAlign": "0x11fe100",
     "ui/UiNodeMargins": "0x11fe490",
     "ui/UiNodeRect": "0x11e5950",
@@ -1932,6 +1935,7 @@
     "ui/UiStateNop": "0xa42750",
     "ui/UiVStack": "0xa435e0",
     "ui/ViewFill": "0x2b2ee0",
+    "ui/VitalPanelCall": "0xc7a3a4",
     "ui/WaterChargeAmount": "0xec0ab0",
     "ui/XpLabelMargins": "0x1dcf6d0",
     "ui/XpLineDraw": "0xd11db0",
@@ -10925,6 +10929,21 @@
       "features": {
         "ui.inventory.panels": "static",
         "ui.slots.click": "static"
+      }
+    },
+    "ui-player-bar-edits": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/UiLayerOpen.entry": "static",
+        "ui/UiLayerOpen": "static",
+        "ui/VitalPanelCall": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.player_bar_edits": "static",
+        "ui.player_bar_panel": "static"
       }
     },
     "ui-player-bars": {
