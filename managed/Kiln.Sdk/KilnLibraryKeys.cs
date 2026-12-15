@@ -7,16 +7,18 @@ using Microsoft.Build.Framework;
 namespace Kiln.Sdk;
 
 /// <summary>Generate local typed keys and a portable reference without linking provider assemblies.</summary>
-public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
+public sealed partial class KilnLibraryKeys : Microsoft.Build.Utilities.Task
 {
     [Required] public string Source { get; set; } = "";
     [Required] public string ModId { get; set; } = "";
     [Required] public string OutputFile { get; set; } = "";
     [Required] public string ReferenceFile { get; set; } = "";
+    public string DocumentationFile { get; set; } = "";
     public ITaskItem[] References { get; set; } = [];
     public ITaskItem[] Dependencies { get; set; } = [];
     [Output] public string Generated { get; private set; } = "";
     [Output] public string Contract { get; private set; } = "";
+    [Output] public string Documentation { get; private set; } = "";
 
     public override bool Execute()
     {
@@ -52,6 +54,11 @@ public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
             {
                 Write(ReferenceFile, Reference(manifest.Id, libraries));
                 Contract = ReferenceFile;
+                if (DocumentationFile.Length != 0)
+                {
+                    Write(DocumentationFile, ProviderPage(manifest));
+                    Documentation = DocumentationFile;
+                }
             }
             return true;
         }
@@ -157,8 +164,7 @@ public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
             string[] PathOf(LibraryMember m) => m.Id[(m.Owner.Length + 1)..].Split('.');
             foreach (var path in group.GroupBy(m => PathOf(m)[depth]))
             {
-                var name = char.ToUpperInvariant(path.Key[0]) + path.Key[1..];
-                if (name == parent) name = "_" + name;
+                var name = SegmentName(parent, path.Key);
                 var leaf = path.FirstOrDefault(m => PathOf(m).Length == depth + 1);
                 if (leaf is null)
                 {
@@ -182,6 +188,12 @@ public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
                 output.Append($"{indent}internal static readonly global::Kiln.{key} {name} = new(\"{leaf.Id}\", {JsonSerializer.Serialize(leaf.Canonical)});\n");
             }
         }
+    }
+
+    private static string SegmentName(string parent, string segment)
+    {
+        var name = char.ToUpperInvariant(segment[0]) + segment[1..];
+        return name == parent ? "_" + name : name;
     }
 
     // A reversible spelling. In particular, my.mod, my-mod and my_mod never collapse to the same symbol.

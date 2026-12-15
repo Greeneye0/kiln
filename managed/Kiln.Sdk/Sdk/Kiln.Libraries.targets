@@ -9,14 +9,17 @@
     <KilnLibraryKeys Source="$(KilnManifestSource)" ModId="$(KilnModId)"
                      OutputFile="$(IntermediateOutputPath)Kiln.Libraries.g.cs"
                      ReferenceFile="$(IntermediateOutputPath)$(KilnModId).contract.json"
+                     DocumentationFile="$(IntermediateOutputPath)$(KilnModId).api.md"
                      Dependencies="@(KilnDependency)" References="@(KilnLibraryReference)">
       <Output TaskParameter="Generated" PropertyName="_KilnLibraryGenerated" />
       <Output TaskParameter="Contract" PropertyName="KilnLibraryContractFile" />
+      <Output TaskParameter="Documentation" PropertyName="KilnLibraryDocumentationFile" />
     </KilnLibraryKeys>
     <ItemGroup Condition="'$(_KilnLibraryGenerated)' != ''">
       <Compile Include="$(_KilnLibraryGenerated)" />
       <FileWrites Include="$(_KilnLibraryGenerated)" />
       <FileWrites Include="$(KilnLibraryContractFile)" Condition="'$(KilnLibraryContractFile)' != ''" />
+      <FileWrites Include="$(KilnLibraryDocumentationFile)" Condition="'$(KilnLibraryDocumentationFile)' != ''" />
     </ItemGroup>
   </Target>
 </Project>

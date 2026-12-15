@@ -22,11 +22,34 @@ public sealed class LibraryKeysTests : IDisposable
               <UsingTask TaskName="Kiln.Sdk.KilnLibraryKeys" AssemblyFile="{AppContext.BaseDirectory}Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" />
               <Target Name="Generate">
                 <KilnLibraryKeys Source="{_dir}/kiln.mod.json" ModId="{id}" OutputFile="{_dir}/{id}.g.cs"
-                  ReferenceFile="{_dir}/{id}.contract.json" References="{reference}" />
+                  ReferenceFile="{_dir}/{id}.contract.json" DocumentationFile="{_dir}/{id}.api.md" References="{reference}" />
               </Target>
             </Project>
             """);
         return StubMsBuild.Run(project, "-t:Generate");
+    }
+
+    [Fact]
+    public void AuthorPageUsesTheTypedKeysAndOnlyThePublicContract()
+    {
+        var (code, output) = Generate(Fixture("market"), "market");
+        Assert.True(code == 0, output);
+        var page = File.ReadAllText(Path.Combine(_dir, "market.api.md"));
+        Assert.Contains("market:api.quote", page);
+        Assert.Contains("Context.Libraries.Bind(Market.Api.Quote)", page);
+        Assert.Contains("LibraryChange<long>.Pass()", page);
+        Assert.Contains("1.1.0", page);
+        Assert.Contains("goldMinor", page);
+        Assert.Contains("RangeMismatch", page);
+        Assert.Contains("C and Lua", page);
+        Assert.DoesNotContain("Market.dll", page);
+        Assert.DoesNotContain(_dir, page);
+        var reference = JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, "market.contract.json")))!;
+        foreach (var member in reference["members"]!.AsArray())
+            Assert.Contains(member!["sha256"]!.GetValue<string>(), page);
+        (code, output) = Generate(Fixture("shop"), "shop", Path.Combine(_dir, "market.contract.json"));
+        Assert.True(code == 0, output);
+        Assert.False(File.Exists(Path.Combine(_dir, "shop.api.md")));
     }
 
     [Fact]
@@ -97,7 +120,7 @@ public sealed class LibraryKeysTests : IDisposable
     {
         var (code, output) = Generate(Fixture("peers/orchard"), "orchard");
         Assert.True(code == 0, output);
-        foreach (var suffix in new[] { "g.cs", "contract.json" })
+        foreach (var suffix in new[] { "g.cs", "contract.json", "api.md" })
         {
             var text = File.ReadAllText(Path.Combine(_dir, $"orchard.{suffix}"));
             Assert.DoesNotContain("stall", text, StringComparison.OrdinalIgnoreCase);
@@ -134,9 +157,13 @@ public sealed class LibraryKeysTests : IDisposable
         Assert.True(code == 0, output);
         var pack = Path.Combine(_dir, "voyager.contract.json");
         var before = File.ReadAllBytes(pack);
+        var page = Path.Combine(_dir, "voyager.api.md");
+        var publicPage = File.ReadAllBytes(page);
         (code, output) = Generate(json.Replace("\"mapping\":\"depart\"", "\"mapping\":\"updated\""), "voyager");
         Assert.True(code == 0, output);
         Assert.Equal(before, File.ReadAllBytes(pack));
+        Assert.Equal(publicPage, File.ReadAllBytes(page));
+        Assert.DoesNotContain("mapping", File.ReadAllText(page));
         Assert.DoesNotContain("mapping", File.ReadAllText(pack));
     }
 
