@@ -369,6 +369,14 @@ without a Kiln C# equivalent.
   restored action, native K-label override and Kiln capture flags). The tab checks run without server/menu entries.
   Synthetic source-backed game functions and message-only window discovery adapters need no game or display.
   This is not a real-game render, layout/controller test, server connection or Storage/Assistants feature test.
+  Without `SHROUDLINK_ADDON` the script runs only the two modes that need no real addon (`timeout` over two inert
+  fixture DLLs, `unrelated` over a forwarded export) and prints a SKIP for the rest. `native/services/ui/tests/run.sh`
+  runs it that way, which also cross-builds the harness (`ui-addon-harness` is an `EXCLUDE_FROM_ALL` target, so
+  nothing else builds it): a symbol that `input.cpp`, `ui.h` or `foreign_scan.cpp` newly needs from `ui.cpp` or the
+  Gate then fails the ui suite instead of surfacing at the next manual run. The harness stubs those providers
+  (`g_texture_due_ms`, `g_faces_demand`, `vk_display_message`, `theme_set_pad_family`) and records
+  `kiln::gate::note_loader`, so the modes that wait for an addon also check that each wait is reported to the Gate as a
+  loader installed beside Kiln.
 - For a privately prepared cooperating addon, add `SHROUDLINK_BRIDGE_TEST=1` to that command. This replaces the
   no-export negative check with both subclass orders exercising real store/update-hook beacon/welcome,
   Entries/Open/all-node snapshots, validated game-thread event wire roundtrips, ABI probes,

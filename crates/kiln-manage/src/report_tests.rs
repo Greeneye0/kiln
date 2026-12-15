@@ -843,6 +843,16 @@ fn optiscaler_is_named_with_what_kilns_overlay_does() {
     let x = finding(&r, "optiscaler");
     assert!(x.text.contains("frame generation is set") && x.text.contains("steps aside"), "{}", x.text);
     assert!(r.summary.contains("Graphics tool: OptiScaler (winmm.dll): Kiln's overlay drawing steps aside"), "{}", r.summary);
+    // Nexus 301 (DreamStare): "Draw Kiln's overlay anyway" on next to frame generation: kiln.ui tries and its drawing turns
+    // off at the first frame, so the summary does not say the overlay is drawn
+    f.w("kiln/kiln.json", br#"{"ui": {"overlay": "on"}}"#);
+    let r = build(&f.input());
+    assert!(r.summary.contains("Graphics tool: OptiScaler (winmm.dll): Kiln's overlay cannot draw next to its frame generation (set in OptiScaler.ini), \
+                                though kiln.json ui.overlay \"on\" tries") && !r.summary.contains("is drawn anyway"), "{}", r.summary);
+    f.w("OptiScaler.ini", "[Menu]\nOverlayMenu=auto\n");
+    let r = build(&f.input());
+    assert!(r.summary.contains("Graphics tool: OptiScaler (winmm.dll): Kiln's overlay is drawn anyway"), "its menu only: the switch draws: {}", r.summary);
+    f.rm("kiln/kiln.json");
     // the DLL as it really is: ReShade's texts first, its own later (29.17 named it "ReShade (text reshade)")
     let mut text = b"ReShade 6.4 reshade64.dll ".to_vec();
     text.extend(std::iter::repeat_n(0u8, 2048));

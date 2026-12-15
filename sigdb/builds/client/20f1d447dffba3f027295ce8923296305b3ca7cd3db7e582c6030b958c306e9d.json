@@ -8,6 +8,11 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "qualified": {
+    "items.gear.perks": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "27063612 hosted server world, static: perk_slots_sigdb_test.py resolves the three consumer sites and PerkRegistryFind on this client, the item and cache offsets, loop bounds and registry calls agree as on the server builds. Live behaviour pending."
+    },
     "markers.map_pair": {
       "level": "static",
       "date": "2026-12-01",
@@ -18,9 +23,9 @@
     }
   },
   "declared": {
-    "symbols": 2068,
-    "constants": 2173,
-    "features": 447
+    "symbols": 2080,
+    "constants": 2185,
+    "features": 449
   },
   "features": {
     "abilities.attributes": true,
@@ -177,6 +182,7 @@
     "items.fuel": true,
     "items.gear": true,
     "items.gear.armor": true,
+    "items.gear.perks": true,
     "items.gear.power": true,
     "items.gear.rolls": true,
     "items.give_equip": true,
@@ -278,6 +284,7 @@
     "quests.knowledge": true,
     "quests.npc": true,
     "quests.npc_pages": true,
+    "quests.npc_summon_room": true,
     "quests.objects": true,
     "quests.quest_rewards": true,
     "render.camera": true,
@@ -873,6 +880,10 @@
     "items/MoveAll": "0x4195c0",
     "items/PageBuilder": "0xe76120",
     "items/PageTemplateGuid": "0x1deb5d8",
+    "items/PerkArmor": "0x387c26",
+    "items/PerkDamage": "0x3f6229",
+    "items/PerkEquip": "0x38aa3e",
+    "items/PerkRegistryFind": "0xeb8b80",
     "items/PideFromRecord": "0xe700e0",
     "items/PideLevelIndex": "0x20334a8",
     "items/PideLevelMaxIndex": "0x201e8c8",
@@ -1124,6 +1135,10 @@
     "quests/NpcRegistryNpcs": "0xeb81c0",
     "quests/NpcRegistrySetUnlocks": "0xee5130",
     "quests/NpcRegistryVersion": "0xeb81b0",
+    "quests/NpcSummonListAlloc": "0x88cc20",
+    "quests/NpcSummonListFree": "0x8a2980",
+    "quests/NpcSummonListGrow": "0xda0150",
+    "quests/NpcSummonMenuRelease": "0xc4e7d5",
     "quests/ProgramEntity": "0x9c6090",
     "quests/QueryEval": "0xf2b030",
     "quests/QuestReward": "0x4208f0",
@@ -2358,6 +2373,11 @@
     "impact/sys.pool": "0x78",
     "items/ArmorSlot.pide": "0x6c",
     "items/ItemPower.power": "0x24",
+    "items/PerkSlots.delta": "0x644",
+    "items/PerkSlots.ids": "0x65c",
+    "items/PerkSlots.item": "0x8",
+    "items/PerkSlots.pide": "0xc",
+    "items/PerkSlots.registry": "0x78",
     "items/attr.durability": "0xed71dc01",
     "items/attr.durability_max": "0x3c8a292f",
     "items/attr.fuel": "0x5b0bf75",
@@ -2881,6 +2901,13 @@
     "quests/npcreg.npcs": "0x20",
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
+    "quests/npcsumlist.alloc": "0x20",
+    "quests/npcsumlist.alloc_slot": "0x8",
+    "quests/npcsumlist.buf": "0x28",
+    "quests/npcsumlist.cap": "0x10",
+    "quests/npcsumlist.free_slot": "0x10",
+    "quests/npcsumlist.room": "0x10",
+    "quests/npcsumlist.room8": "0x10",
     "quests/qreward.amount": "0x8",
     "quests/qreward.stride": "0xc",
     "quests/queue.capacity": "0x800",
@@ -7644,6 +7671,28 @@
         "pacing.task_workers": "static"
       }
     },
+    "perk-slots": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/PerkDamageEntity": "static",
+        "items/PerkArmor": "static",
+        "items/PerkDamage": "static",
+        "items/PerkEquip": "static",
+        "items/PerkRegistryFind": "static"
+      },
+      "constants": {
+        "items/PerkSlots.delta": "static",
+        "items/PerkSlots.ids": "static",
+        "items/PerkSlots.item": "static",
+        "items/PerkSlots.pide": "static",
+        "items/PerkSlots.registry": "static"
+      },
+      "features": {
+        "items.gear.perks": "static"
+      }
+    },
     "personal-map-pins": {
       "level": "static",
       "date": "2026-12-01",
@@ -8100,6 +8149,33 @@
         "quests.journal": "static",
         "quests.knowledge": "static",
         "quests.npc": "static"
+      }
+    },
+    "quests-summon-room": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/NpcSummonListAlloc.slot": "static",
+        "@quests/NpcSummonListFree.slot": "static",
+        "@quests/NpcSummonListGrow.body": "static",
+        "@quests/NpcSummonListGrow.free": "static",
+        "quests/NpcSummonListAlloc": "static",
+        "quests/NpcSummonListFree": "static",
+        "quests/NpcSummonListGrow": "static",
+        "quests/NpcSummonMenuRelease": "static"
+      },
+      "constants": {
+        "quests/npcsumlist.alloc": "static",
+        "quests/npcsumlist.alloc_slot": "static",
+        "quests/npcsumlist.buf": "static",
+        "quests/npcsumlist.cap": "static",
+        "quests/npcsumlist.free_slot": "static",
+        "quests/npcsumlist.room": "static",
+        "quests/npcsumlist.room8": "static"
+      },
+      "features": {
+        "quests.npc_summon_room": "static"
       }
     },
     "render": {

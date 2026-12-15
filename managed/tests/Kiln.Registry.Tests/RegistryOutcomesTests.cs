@@ -18,6 +18,9 @@ internal static class OutcomesMod
 {
     /// <summary>The calling mod's outcomes through a backend, read on a thread pool thread (no mod context there).</summary>
     public static int CountOffThread(IKilnBackend backend) => Task.Run(() => Registries.OutcomesThrough(backend).Count).GetAwaiter().GetResult();
+
+    /// <summary>Only the call (a tail call in a Release build: no frame of its own, 0.2.0-dev.33.4).</summary>
+    public static IReadOnlyList<RegistryFieldOutcome> Tail(IKilnBackend backend) => Registries.OutcomesThrough(backend);
 }
 
 [Collection("registry views")]
@@ -158,6 +161,27 @@ public sealed unsafe class RegistryOutcomesTests : IDisposable
         var count = (int)code.GetType(typeof(OutcomesMod).FullName!)!.GetMethod(nameof(OutcomesMod.CountOffThread))!.Invoke(null, [_backend])!;
         Assert.Equal(4, count);  // ember's three fields and its refused edit, as on the tick thread
         Assert.Throws<InvalidOperationException>(() => OutcomesMod.CountOffThread(_backend));  // code of no mod: still refused
+    }
+
+    // 0.2.0-dev.33.4: a mod method that is only the call loses its frame to a tail call in an optimized build; the mod whose entry
+    // started the worker names it then (ModAttribution).
+    [Fact]
+    public void OutcomesFromAWorkerStartedInAModsEntryNameItWhateverTheJitDidToItsFrame()
+    {
+        _report = Report;
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("outcomes-tail", isCollectible: true);
+        var mod = HostAccess.CreateContext(new ModInfo("ember", "ember", "1", "."), 94, ".");
+        var code = alc.LoadFromAssemblyPath(typeof(OutcomesMod).Assembly.Location);
+        ModContext.Remember(code, mod);
+        var tail = code.GetType(typeof(OutcomesMod).FullName!)!.GetMethod(nameof(OutcomesMod.Tail))!;
+        var previous = HostAccess.Current;
+        Task<int> work;
+        HostAccess.Current = mod;  // the host enters the mod's OnLoad, which starts its worker
+        try { work = Task.Run(() => ((System.Collections.IEnumerable)tail.Invoke(null, [_backend])!).Cast<object>().Count()); }
+        finally { HostAccess.Current = previous; }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+        Assert.Equal(4, work.GetAwaiter().GetResult());  // ember's three fields and its refused edit, as on the tick thread
+#pragma warning restore xUnit1031
     }
 
     [Fact]

@@ -669,6 +669,27 @@ however the call ends); the game's own `Locomotion` is never written. Signatures
 and hands the iterator to no callee. Whether the game's sneak mode actually turns on in Kiln's flight on a real client
 is what the guided check `rules.noclip-descent` records (it logs the steps of NoClip's flight with `InSneakMode` on).
 
+### 8.2 A build tool out: sink and fast (0.2.0-dev.33.4) **[dis] [hyp]**
+Report (12-12): with the Construction Hammer or another build tool out, Kiln's flight cannot sink or fly faster, default or
+rebound keys; Creative Mode (Nexus 146) can, on its own keys (C sinks, Left Shift is fast; section 3 of creative-mode-146.md).
+Kiln's flight reads exactly two inputs for them: the held `Sneak` and `Sprint` bits of `PlayerInput`'s digital word
+(`flight.cpp` `mover_pre`, section 8.1), which the client's writer fills in `0x2477d0` (client 26430625): one
+`PlayerInputType` after the other (`cmp rdi, 0x38`), the bit set when the type's input action reads held (`0xea2990`: byte 0
+of the action's 0x118-byte record in the receiver) and the type is not in the consumed set (`0x473a40`; `0x473a10` sets it,
+its callers are `0x249199` (bit 13, CancelAction), `0x3afdc5` (bit 0) and the code at `0x47993a..0x479990`, none with Sneak or
+Sprint as a constant). **[dis]** Which part of that, or which server program after it, leaves the two
+bits clear with a build tool in the hand was **not traced**: the receiver gives each action four bindings (`+0`, `+0x34`,
+`+0x88`, `+0xbc`) and an enable byte (`+0xf2`) that its dispatch tests (`0xeaaf96`, `0xec5da0`), so the game has per-action
+enabling it could use for a build mode, but nothing here shows it does. **[hyp]**
+
+The fix does not depend on the layer: Kiln's own sink and fast keys (`kiln.flight.sink` C, `kiln.flight.fast` Left Shift),
+read by Kiln's key dispatch, press `Sneak` and `Sprint` through `kiln.client.game_input` at the input sample (after the
+writer, at `0x3af55f`; the word the input message copies is the word written there, docs/re/game-input.md) while the rules
+fly the character, a build tool is held (`ItemInfo.EquipSlot` is `keen::EquipmentSlotType.BuildTool` by name; 3 on 26430625) and the character is in `BuildingFlying`. The server and the prediction read the
+replicated bits as before, so no hook and no native flight code changed. The first press logs the game's own sneak and
+sprint at that sample, so one client run with a hammer out shows whether the game drops them (and a client run where the log
+says they were held would mean the loss is after the writer and this fix would not help, which is why it is written down).
+
 ## 9. Signatures
 `sigdb/symbols/server.d/rules.json`, unique on the server and the client; `client.d/rules.json` extends it with the
 client's two guards (docs/re/client.md):

@@ -8,7 +8,7 @@ using Xunit;
 namespace Kiln.BlockTests;
 
 [Collection("NpcSpeech")]
-public sealed unsafe class NpcDialogTests : IDisposable
+public sealed unsafe partial class NpcDialogTests : IDisposable
 {
     private static long _now = 50_000;
     private static readonly List<string> Calls = new();
@@ -18,6 +18,8 @@ public sealed unsafe class NpcDialogTests : IDisposable
     private static bool _host = true, _serverDialog = true;
     private static SpeechNative.Table* _table;
     private static readonly List<SpeechPeer> Peers = new();
+    /// <summary>A send to one peer that the channel refuses (its queue is full); null: none is.</summary>
+    private static Func<SpeechPeer, object, bool>? SendToRefuses;
 
     internal readonly record struct KilnSpeechEventRow(uint Npc, byte Type, byte Kind, int Line, uint Value);
 
@@ -45,12 +47,18 @@ public sealed unsafe class NpcDialogTests : IDisposable
         ToPeers.Clear();
         Events.Clear();
         Peers.Clear();
+        SendToRefuses = null;
         _host = true;
         _serverDialog = true;
         NpcSpeechEngine.Clock = () => _now;
         NpcSpeechEngine.HostHook = () => _host;
         NpcSpeechEngine.SendHook = m => Wire.Add(m);
-        NpcSpeechEngine.SendToHook = (p, m) => ToPeers.Add((p.Id, m));
+        NpcSpeechEngine.SendToHook = (p, m) =>
+        {
+            if (SendToRefuses?.Invoke(p, m) == true) return false;   // a full queue: nothing was queued
+            ToPeers.Add((p.Id, m));
+            return true;
+        };
         NpcSpeechEngine.PeersHook = () => Peers.ToArray();
         NpcSpeechEngine.ServerDialogHook = () => _serverDialog;
         NpcSpeechEngine.LocalPlayerHook = () => Local;

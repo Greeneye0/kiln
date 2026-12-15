@@ -356,6 +356,7 @@ fn optiscaler_in_the_game_folder_is_found_by_its_contents() {
     let notes = kiln_manage::game::graphics_tools(g);
     assert!(notes[0].kiln_overlay && notes[0].text.contains("draws next to it"), "{}", notes[0].text);
     assert_eq!(serde_json::to_value(&notes[0]).unwrap()["kilnOverlay"], true);
+    assert!(!notes[0].frame_gen && serde_json::to_value(&notes[0]).unwrap()["frameGen"] == false, "no frame generation set");
     // Inbox 80: OptiScaler's real DLL carries ReShade's texts (it can load ReShade) long before its own (0.9.5's
     // OptiScaler.dll: "reshade" at 24.59 MB, "optiscaler.ini" at 24.88 MB in UTF-16 and 24.95 MB in ASCII). Under winmm.dll
     // it is OptiScaler, whatever comes first in the file; 29.17's report named it "ReShade (text reshade)".
@@ -422,7 +423,10 @@ fn optiscaler_ini_decides_kilns_overlay() {
         assert!(parsed.overlay_menu == Some(false) && parsed.frame_gen && !parsed.kiln_overlay_draws(), "{input} -> {output}");
         let note = kiln_manage::engines::optiscaler_overlay_note(&parsed);
         assert!(note.contains("frame generation is set") && note.contains("own queue") && note.contains("FGInput and FGOutput to auto"), "{note}");
-        assert!(note.contains("\"Draw Kiln's overlay anyway\"") && note.contains("kiln.json ui.overlay \"on\""), "{note}");
+        // "Draw Kiln's overlay anyway" cannot draw next to frame generation: the note says so, and offers no risk to take
+        assert!(note.contains("\"Draw Kiln's overlay anyway\" (kiln.json ui.overlay \"on\") cannot change that"), "{note}");
+        assert!(!note.contains("your own risk") && !note.contains("to try both") && note.contains("the Mods entry shows why"), "{note}");
+        assert!(!note.contains("Mods entry still work"), "the Mods entry opens no menu with the drawing off: {note}");
     }
     for ini in ["[FrameGen]\nFGInput=auto\nFGOutput=fsrfg\n[Menu]\nOverlayMenu=false\n", "[FrameGen]\nFGInput=upscaler\n[Menu]\nOverlayMenu=false\n",
                 "[FrameGen]\nEnabled=true\n[Menu]\nOverlayMenu=false\n"] {
@@ -431,6 +435,12 @@ fn optiscaler_ini_decides_kilns_overlay() {
     // the menu-on note says to leave frame generation off too; the drawing note says both are off
     let menu_on = kiln_manage::engines::optiscaler_overlay_note(&stock);
     assert!(menu_on.contains("OverlayMenu=false") && menu_on.contains("FGInput and FGOutput") && !menu_on.contains("go off with it"), "{menu_on}");
+    assert!(!menu_on.contains("Mods entry still work"), "the Mods entry opens no menu with the drawing off: {menu_on}");
+    // its menu on AND frame generation set: frame generation is the one "anyway" cannot change, and the note names the menu too
+    let both = OptiScalerIni::parse("[Menu]\nOverlayMenu=auto\n[FrameGen]\nFGInput=upscaler\nFGOutput=fsrfg\n");
+    let note = kiln_manage::engines::optiscaler_overlay_note(&both);
+    assert!(note.contains("frame generation is set") && note.contains("cannot change that") && note.contains("and OverlayMenu=false under [Menu]"), "{note}");
+    assert!(!kiln_manage::engines::optiscaler_overlay_note(&fg).contains("and OverlayMenu=false"), "its menu already off: not asked again");
     assert!(kiln_manage::engines::optiscaler_overlay_note(&off).contains("no frame generation is set"));
     assert_eq!(OptiScalerIni::parse("[Menu]\nOverlayMenu=false\nOverlayMenu=true\n").overlay_menu, Some(true));
     // no ini: the defaults
@@ -468,11 +478,16 @@ fn the_optiscaler_note_says_when_the_overlay_is_drawn_anyway() {
     assert!(!n.kiln_overlay, "OptiScaler's ini still makes Kiln step aside on its own");
     assert!(!n.text.contains("steps aside") && n.text.contains("\"Draw Kiln's overlay anyway\" is on") && n.text.contains("own menu is on")
         && n.text.contains("your own risk") && n.text.contains("closes at start, switch it off"), "{}", n.text);
-    // "on" with its frame generation set: tried, and where Kiln cannot draw it may still go off in the session
+    // "on" with its frame generation set: Kiln tries, and the overlay's drawing turns off at the first frame (kiln.ui):
+    // the note says "Draw anyway" cannot draw there, and how to get Kiln's overlay (frame generation off)
     put(g, "OptiScaler.ini", b"[FrameGen]\nFGInput=upscaler\nFGOutput=fsrfg\n[Menu]\nOverlayMenu=false\n");
     let n = note();
     assert!(!n.kiln_overlay && !n.text.contains("steps aside") && n.text.contains("frame generation is set") && n.text.contains("own queue")
-        && n.text.contains("closes at start, switch it off"), "{}", n.text);
+        && n.text.contains("closes at start, switch"), "{}", n.text);
+    assert!(n.text.contains("turns off at the first frame") && n.text.contains("set FGInput and FGOutput to auto") && n.text.contains("the Mods entry shows why"),
+        "{}", n.text);
+    // the launcher's switch says so too (GameStatus.graphicsTools frameGen: OverlayAnyway.tsx)
+    assert!(n.frame_gen && serde_json::to_value(&n).unwrap()["frameGen"] == true, "frame generation set: {n:?}");
     // its menu off and no frame generation: Kiln draws next to it either way, the note as before
     put(g, "OptiScaler.ini", b"[Menu]\nOverlayMenu=false\n");
     assert!(note().kiln_overlay && note().text.contains("draws next to it"), "{}", note().text);

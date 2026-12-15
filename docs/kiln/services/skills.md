@@ -11,7 +11,9 @@ Two ways for a mod to add talents:
   Since 0.2.0-dev.32.37
   (kiln#236) a mod also **edits the game's own nodes in place** (moves, re-links, re-costs, gives levels or another effect,
   hides them; [below](#editing-the-games-own-nodes-since-020-dev3237)) and can start **a section of its own** on the same
-  SKILLS page ([entry nodes](#a-mod-section-on-the-skills-page-entry-nodes-since-020-dev3237)).
+  SKILLS page ([entry nodes](#a-mod-section-on-the-skills-page-entry-nodes-since-020-dev3237)). Since 0.2.0-dev.33.4
+  (kiln#283) it also moves, recolours, retexts and hides the page's spec labels, adds its own, and gives nodes or a
+  whole section their own colour ([below](#the-skills-pages-labels-and-node-colours-since-020-dev334)).
 - **B. Kiln talent trees.** A whole new tree that doesn't touch the game's: nodes on a grid, links, costs, levels,
   icons, texts and effects (attributes, buffs, game-node effects, programs, abilities, code). Its points are its own
   or a share of the game's. Kiln keeps each character's unlocks in its carried data (they follow the character between
@@ -211,13 +213,17 @@ and saved with the character.
   incoming link from the nearest game root after position edits, unless your entry already has one. The page can
   draw that line. To choose a root yourself, name it in `from`. If edits remove all roots, Kiln warns by entry name.
   The shadow table still treats it as a start, but the page may say "Out of Reach".
-- The entry and nodes that hang only on it are **shadow nodes** even with free native slots. The new link stays out
-  of the root's outgoing list so the game's native save checks never walk into the section. Without the shadow table
-  (an unknown build) Kiln refuses such a section and logs the reason.
+- The whole section is **shadow nodes**, even with free native slots: the entry and every Kiln node linked to it
+  through Kiln nodes, bridges to game nodes included (since 0.2.0-dev.33.4, kiln#286; see [below](#kiln286-bridges)). The new
+  link stays out of the root's outgoing list so the game's native save checks never walk into the section. Without the
+  shadow table (an unknown build) Kiln refuses such a section and logs the reason.
 - It is never a `Root` in the resource: the game's join-check walk starts at every Root and has no bound on node indices
   (server 27094742 `0x93f880`), so a root past index 255 would write past its masks.
-- Links to other game nodes are optional. They can give other nodes in the section a path to a native slot.
-  An ordinary neighbour such as Evasion Attack does not become a prerequisite for an `entry`.
+- Links to other game nodes ("bridges", `from` or `to` a game node) are optional. A bridge stays a link of the section's
+  shadow node: learning the game node opens it, as learning a section node does. It never gives a section node a native
+  slot (before 0.2.0-dev.33.4 it did, and those nodes could not be learned from the shadow node next to them: kiln#286).
+  An ordinary neighbour such as Evasion Attack does not become a prerequisite for an `entry`, and a game node's own links
+  never lead into the section: learning a section node opens no game node.
 - `SkillTreeCanvas.CenterOn("sb_start")` glides the page to the section: a mod's "go to my tree" button.
 
 ### kiln#236: open
@@ -294,8 +300,13 @@ What the issue asked that this release does not do, and what each would take:
   it hangs on a game node or a native node. So a mod stays whole; adding a mod displaces only nodes of mods with more nodes than it has,
   at most as many as it brings; no slot stays free while a linked node waits for one. Nothing is remembered between runs: a remembered
   order would differ between client and server. New nodes go behind the game's 243 in that order, with the shadow nodes behind them by id.
-- **Shadow nodes:** every node past that (up to 4096 nodes in all) is a shadow node; see below. A Kiln node linked only to shadow
-  nodes becomes one too: the game's own walkers would never reach it.
+- **Sections take no slot (since 0.2.0-dev.33.4, kiln#286).** The entry node and every Kiln node linked to it through Kiln
+  nodes (links to game nodes end the walk; they do not break it) are shadow nodes, however many native slots are free and
+  whichever of them link to game nodes. A native node next to a learned shadow node would never be learnable: the game's own
+  check follows native link lists only ([The shadow table](#the-shadow-table-nodes-past-the-caps)). Slots left over go to
+  the other mods, so a section with three bridges takes none of the 13. A tree with no `entry` node is allocated as before.
+- **Shadow nodes:** every node past that (up to 4096 nodes in all; past 4096 a node is refused: "the skill tree is full") is a
+  shadow node; see below. A Kiln node linked only to shadow nodes becomes one too: the game's own walkers would never reach it.
 - Without the shadow hooks (an unknown build), nodes past the caps are refused (`definitions`: `error`), and the rest
   of the tree works.
 
@@ -309,7 +320,7 @@ carried data, so a move crosses between them. Both directions keep the unlock an
 | Shadow to native | The carried entry of a node that is native in this tree goes to the game's own list once the game has set the tree up, one level at a time, through the game's rules: linked and affordable, with the points the table no longer counts. Anchors first: a node waits while a node it hangs on (by the definitions' `from` / `to`) is still on its way, whatever order the carried data lists them in. Then the carried entry goes | `... K that are native nodes in this world's tree (their levels go to the game's own list)`, `node 0x... is a native node in this tree: level N is in the character's list now` |
 | Can't be kept | Shadow to native when the game's rules refuse it: its anchor node isn't unlocked, or the points went elsewhere. The unlock is lost in this world, its points are free, and the entry goes. Plainly: a warning, never silence, with what decided it: the points, or the anchor that couldn't come back | `[W] node 0x... (level N) is a native node in this tree, and it can't be taken back: <reason>. Its unlock is lost here and its points are free again`. Reasons: `needs 1 skill point(s), 0 available ...; the character's tree here spends S of its T points on other nodes (...)`, `it hangs on 0x..., which can't be taken back either` |
 | Over budget | Unchanged: shadow nodes that cost more than the character has are reset, the native tree stays | `the tree costs N of M points with its K shadow node(s)` |
-| A native node whose unlocked path ran through a node that became shadow | Only when it has another link, to a game node the character hasn't unlocked: it no longer connects in the game's check, which follows native lists only, and the game resets the whole tree, free. The ordering keeps a mod's chain together, so this takes a mod big enough to split, in that shape. Not seen; not prevented | `the game's join check rejected a character's tree (N nodes): some nodes are not linked to a root` |
+| A native node whose unlocked path ran through a node that became shadow | It no longer connects in the game's check, which follows native lists only. The login guard's repair takes it out at the join (and what hangs only on it); their points are free again and the rest of the tree stays (without the login guard the game resets the whole tree, free). Within a mod's own nodes: never in a mod section (kiln#286: sections are shadow all through), else only when the node has another link, to a game node the character hasn't unlocked; the ordering keeps a mod's chain together, so this takes a mod big enough to split, in that shape. Once, at the first join on 0.2.0-dev.33.4: a game node a character took through a section node that had a native slot ([kiln#286](#kiln286-bridges)) | `player entity N joined with a tree the game's join check would reset whole ...: ... are taken out so it passes` |
 
 ### The shadow table (nodes past the caps)
 A shadow node is in the game's tree resource. The game's NodeById finds it even when the page runs out of space.
@@ -330,7 +341,11 @@ stays valid on vanilla servers. Kiln keeps it per player and hooks the game's ow
 - inline readers by design:
   - SkillUiRebuild and the level check only see UnlockedSkillNodes, which never holds a shadow id;
   - the connectivity BFS (`0x9160a0`) follows only native nodes' link lists. A link that touches a shadow node is
-    only in that node's own lists and in the global link list (which the screen draws).
+    only in that node's own lists and in the global link list (which the screen draws). So a native node never counts a
+    learned shadow neighbour: its Reachable answer is the game's own, and a native node a character holds only through a
+    shadow node would fail the join check; the login guard's repair takes that node out first (its points come back,
+    [the login guard](#saved-unlocks-of-nodes-that-are-gone-login-guard)). [kiln#286](#kiln286-bridges): Kiln keeps nodes
+    out of that shape rather than answering for them.
 - inline readers that skip shadow nodes:
   - the per-class spent sums `0x922690` (one caller, 0x218780);
   - the camera's SkillModifier test `0x91afd0` (only reached when camera data names a node: don't point camera
@@ -344,6 +359,38 @@ The game's own rules apply to shadow nodes, through its own handler:
 - an unlearn may not cut another node off: a shadow node another shadow node hangs on stays. (A native node a shadow node hangs on can still be unlearned: the game's connectivity check follows native lists only, and a native neighbour's state isn't known inside NodeSet. The shadow node keeps working until the next respec.)
 - the respec cost counts shadow nodes;
 - when the join check rejects the native tree, the game's free reset clears the shadow nodes too: they hang on it.
+
+<a id="kiln286-bridges"></a>
+#### A section with bridges to game nodes (kiln#286, 0.2.0-dev.33.4)
+cykel-far's section (22 nodes, an `entry`, 3 bridges from neighbouring specs) had 13 of its nodes in native slots, because a
+node got a slot once it hung on a game node, and the entry and the nodes next to it stayed shadow nodes. A player who came in
+through the entry could learn the shadow nodes, but a native node whose learned neighbours were all shadow nodes stayed "not
+learnable": the link to that neighbour is only in the shadow node's own lists, and the game's Reachable (and the connectivity
+walk of an unlearn and of the join check) follow native lists only. Their repro: entry E (shadow), S from E, N from S, N linked
+to a game node so it gets a slot; learn E, then S, and N is locked.
+
+- **The fix: a section never has a native node (option c).** Shadow nodes answer for their links to game nodes themselves (the
+  Reachable hook reads the node's `from` / `to` lists, a game neighbour's state from the masks), so a bridged section works as
+  written with all of it in the table: from the entry, or from a bridge's game node.
+- **Why not Kiln's Reachable for native nodes next to shadow ones (option a).** The unlock would pass, but the game's
+  connectivity walk (`SkillTreeConnected`, [docs/re/progression.md](../../re/progression.md)) compares the unlocked masks with
+  what a native-only walk from the roots reaches. The unlearn runs it and undoes on failure, so with such a node learned no
+  native node could be unlearned; and at every join Kiln's login repair (`save_repair.h`), which walks native lists too, would
+  take the node out (its points come back) before the game's join check sees it (that check resets the whole tree on failure).
+  Answering for the node means hooking that walk and the repair with the player's table loaded in time: a larger change, and
+  not provable without a game run (`skills/TreeConnected` has no hook today), so Kiln keeps nodes out of that shape instead.
+- **Per-node `"shadow": true` (option b):** not added. A section is shadow all through now, so there is nothing to opt out of
+  there; in a plain mod a forced shadow node would leave its native neighbours waiting for their own native anchors, the shape
+  this change keeps out of sections. It can come with a mod that needs it.
+- **Unchanged:** a tree with no `entry` node. Past the caps the leftover nodes of a plain mod are still shadow nodes, and a native
+  node of such a mod next to a shadow node waits for its own native anchor, as the table above says.
+- **Characters from 0.2.0-dev.33.3 or older.** At the first join on 0.2.0-dev.33.4 the login guard moves every section node the
+  save holds (the ones that had native slots) into the shadow table, level kept ("Native to shadow" above). A game node the
+  character took through such a node (the game's Reachable follows a native node's links both ways, so a bridge also led out of
+  the section) no longer connects: the login repair takes it out, its points are free again and the rest of the tree stays
+  (host test `tree_edit_test.cpp`, "a character from an older build"). Where other mods have nodes past the caps, the slots the
+  section gives up go to them, and those nodes move from shadow to native ("Shadow to native", or "Can't be kept" when their
+  anchor isn't unlocked). Not run in a game.
 
 Kiln.Skills (managed):
 - keeps each character's table in its carried character data (`"gameShadow"`; it goes with the character:
@@ -807,6 +854,126 @@ yet tried in a real game: the probe, the walk, the copy, the glide and the highl
 on static copies of the game and in host tests only (`native/services/skills/tests/canvas_test.sh`,
 `managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs`). C: `kiln.skills.canvas` v1 (`state`, `nodes`, `glide`,
 `cancel`; any thread). Thanks GreeneyeDS.
+
+### The SKILLS page's labels and node colours (since 0.2.0-dev.33.4)
+kiln#283 (cykel-far): move the page's spec labels (Survivor, Ranger, Wizard, ...), add a label for a mod section that
+looks like the game's own, read the labels, and give nodes (or a whole section) their own colour. Kiln does not draw
+look-alikes: the game draws everything, in its own font, size, opening fade and zoom. Kiln only changes the data the
+page reads. **Client look only.** A vanilla client and the server never see any of it, and none of it is in the tree
+resource, the save or the join check. The node's class still decides the rules.
+
+```json
+{ "format": 1,
+  "gameTree": {
+    "nodes": [ { "guid": "0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01", "name": "sb_start", "entry": true, "position": [7000, 4300],
+                 "cost": 1, "like": "0xcfa5985b", "color": "#b04cff" } ],
+    "edits": [ { "node": "0x81d8b64f", "color": { "idle": "#6a3d8f", "activated": "#d08cff" } } ],
+    "labels": [
+      { "label": "0x65c29ce6", "direction": 20, "distance": 2000 },
+      { "label": "0xd29d208f", "hidden": true },
+      { "name": "spellblade", "text": { "*": "Spellblade", "de": "Zauberklinge" }, "position": [7000, 4000], "class": "Mage" },
+      { "name": "hexer", "text": "Hexer", "direction": 300, "distance": 1800, "color": "#b04cff", "intensity": 1 } ] } }
+```
+```csharp
+// read them: what the page draws now (the game's, changed ones and mods' own); off on a server and unqualified builds
+if (Capabilities.Is(SkillTreeCanvas.LabelsCapability))
+    foreach (var l in SkillTreeCanvas.Labels)
+        Log.Info($"{l.DisplayName} at {l.Position} ({l.Direction} deg, {l.Distance}) {l.Source} {l.Mod}");
+// from code: labels replace this mod's earlier code labels ([] takes them back); never baked
+GameTree.DefineJson("""{"labels": [{"name": "spellblade", "text": "Spellblade", "position": [7000, 4000], "class": "Mage"}]}""");
+GameTree.Define(new GameNodeDefinition { Guid = new Guid("0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01"), Name = "sb_start", Entry = true, Position = (7000, 4300), Color = new Color(0xb0, 0x4c, 0xff) });
+GameTree.Edit(new GameNodeEdit(0x81d8b64f) { Color = new Color(0x6a, 0x3d, 0x8f) });
+```
+
+**Labels** (`gameTree.labels`, define's `"labels"`, a boot document's `"labels"`):
+
+| Field | What |
+|---|---|
+| `label` | one of the game's labels, by its tag id `"0x<id>"` or its GUID (table below): that label changes. Without it, a new label |
+| `name` | a new label's key in its mod (default: its text): the same name again replaces it |
+| `text` | a string (every language) or `{"*": .., "en": .., ..}`, through kiln.content's texts like a node's. On a game label: its own text instead of the game's |
+| `position` | `[x, y]` in tree units (a node's space). The game stores a whole degree around the tree's centre and a distance from its centre ring, so a label lands within half a degree of the point. Not together with `direction` / `distance` |
+| `direction`, `distance` | the game's own form: whole degrees around the centre (0 along +x, 90 along +y; any number, kept in 0 to 359 as the game's own are) and tree units out from the ring (the game's: 1500 to 2100) |
+| `class` | `Warrior`, `Mage`, `Ranger`, `Neutral` (`None`): the colour of the game's labels of that class, at their highest intensity. Neutral has no game label, so it takes the game's neutral key colour. A new label's default is Neutral |
+| `color` | `"#rrggbb"` or `"#rrggbbaa"`, applied after `class`. Red, green and blue replace the colour, and alpha only when it is written |
+| `intensity` | the colour's intensity (the game's labels use 0.7 and 1) |
+| `primary` | which of the page's two opening fades it follows (the game's labels are all primary; a new one: true) |
+| `hidden` | `true`: not drawn; `false`: shown again (undoing an earlier mod's hide) |
+
+- **Several mods.** Changes to one game label apply in mod-id order, then definition order. A later field wins, as
+  for edits. The game's labels keep their order (minus hidden ones), and new labels follow. A label that names no game
+  label is logged once in kiln.log, and the rest still apply.
+- **Texts.** A new label (and a game label given text) is drawn under a GUID made from the mod id and its name (or the
+  game label's tag id): every client gets the same one. Its text goes to the game's loca through kiln.content, as a
+  node's does. A game label without `text` keeps the game's text in every language.
+- **When.** A file's labels are read at boot. Code labels (`GameTree.DefineJson`) take effect at the page's next frame,
+  and a mod that unloads takes its labels with it. Nothing waits for a world.
+
+The game's twelve labels (client 27234833, the same on 27054636, 27063612 and 27093864; all primary). The GUID is in
+.NET text form:
+
+| Label | Tag id | GUID | Direction | Distance | Colour | Intensity |
+|---|---|---|---|---|---|---|
+| Survivor | `0x1b1c2cd3` | `5e71966e-c9ea-40a0-aa94-6fce6b40aa1e` | 225 | 1800 | `#67b62c` | 0.7 |
+| Beastmaster | `0x5c030681` | `d7bf218c-d705-4249-b3ec-8ed232a6ed8c` | 255 | 1700 | `#67b62c` | 1 |
+| Ranger | `0x8fb8af89` | `05989a1e-f028-40b4-87c5-475577b34332` | 285 | 1850 | `#67b62c` | 1 |
+| Assassin | `0x921b2acc` | `e68d76cf-969c-4a18-83f2-7f9ab50eff4d` | 315 | 1900 | `#67b62c` | 1 |
+| Trickster | `0x862785d7` | `e95d023e-823b-4677-9d54-9827d9d0cd68` | 345 | 1650 | `#4088d5` | 0.7 |
+| Wizard | `0x65c29ce6` | `0ca66911-85a4-4435-86f6-a5ba11637264` | 15 | 1900 | `#4088d5` | 1 |
+| Healer | `0x423de6b6` | `3ed52660-8a5d-4c3c-a517-8de8c3e07be4` | 45 | 1600 | `#4088d5` | 1 |
+| Battlemage | `0xd29d208f` | `231c6a9f-812d-4fbc-adca-9104b1a7bf6c` | 75 | 1500 | `#4088d5` | 0.7 |
+| Tank | `0xe398c51e` | `be12dca4-2c75-481d-85dc-0b711c997ba2` | 105 | 1750 | `#c94c4c` | 0.7 |
+| Warrior | `0xe16231ce` | `3bd57695-b735-4b2d-abc8-1baec95fa979` | 135 | 1850 | `#c94c4c` | 0.7 |
+| Barbarian | `0x5f836483` | `072d6853-9b43-4ba7-b93f-398891f47f22` | 165 | 2100 | `#c94c4c` | 0.7 |
+| Athlete | `0xbff96bd6` | `1c97fbbe-2631-4a18-a901-4c28df62675a` | 195 | 1800 | `#c94c4c` | 0.7 |
+
+The centre is (4000, 4000) and the ring radius is 837 tree units, so a label's point is centre + (837 + distance) ×
+(cos, sin)(direction). Kiln reads all three values from the game.
+
+**Node colours** (`color` on a node definition or an edit; C# `GameNodeDefinition.Color`, `GameNodeEdit.Color`):
+`"#rrggbb"` (or `#rrggbbaa`) sets the node's glow (idle: learnable but not learned; activated: learned) and its hover
+card's tint. `{"idle", "activated", "key"}` sets them one by one. Red, green and blue replace the colour, alpha only
+when written, and the game's intensity stays.
+- **A section's colour.** A coloured `entry` node colours its section: every Kiln node linked to it through Kiln nodes
+  takes the entry's colour unless it has its own. Game nodes stop the spread. Where two sections touch, the nearer entry
+  wins (ties go to the earlier entry). A node's own colour does not spread. An edit colours the game node it edits (the
+  last mod's edit wins).
+- **What does not change.** The node's frame textures are per node type, not per class. The links are coloured by link
+  state (`linkConfigs`: active, to-candidate, inactive), not by class. A colour-only edit changes nothing in the tree resource.
+
+**How.** The labels are the UI bundle's `menu.skilltree.classHints`. One function draws them (`skills/ClassHints`, once a
+frame while the page is open), and nothing else reads them. Before it runs, when the mods' labels have changed, Kiln writes the game's rows as
+the mods changed them, then the mods' own rows, into memory within reach of the bundle. It then points the list's header
+(a self-relative offset and a count) at that copy. With no change left, Kiln puts the game's header back. The game draws
+the copy as its own labels. For colours, the page picks a node's glow pair and its hover card's key colour by the class of
+the node's page record. Around the draw of a coloured node (`skills/TreePageDrawNodeVisual`, `skills/TreePageDrawTooltip`),
+Kiln puts the node's colour in that class's slot of the bundle and restores the game's colour right after the call. All
+of this runs on the UI thread. If the game loaded the bundle's few bytes read-only (a plain `PAGE_READONLY` private page),
+Kiln makes only the page holding them writable, once per bundle, and logs it. Any other protection turns the row off.
+
+`SkillTreeCanvas.Labels` (`SkillTreeCanvasLabel`: `TagId`, `GameTagId`, `Label`, `Position` in canvas units,
+`Direction`, `Distance`, `Color`, `Intensity`, `Primary`, `Source` (`Game`, `ChangedByMod`, `Mod`), `Mod`,
+`DisplayName` (never null: the game's text, else the mod's, else `skill_label_<tag>`), `DisplayNameSource`) lists what
+the page draws: the game's labels as mods changed them (hidden ones left out), then the mods' own. It works whether or
+not the page is open. It is empty while the game has not loaded its UI data yet. It throws
+`KilnUnavailableException` naming `skills.labels` when that row is off or on a dedicated server.
+C: `kiln.skills.canvas` v2 `labels(out, capacity, out_count)` (`KilnSkillsCanvasLabel`, 120 bytes).
+
+Capabilities `skills.labels` and `skills.node_colors` (class 4, client only; sigdb `client.d/skills-look.json`):
+qualified (static) on clients 27054636, 27063612, 27093864 and 27234833. Their layout was read on 27093864. On the
+other three, every constant matches, and the hooked functions and what they call are the same instructions
+(`native/services/skills/tests/look_sigdb_test.py`). 26430625 stays off. A row is lowered on an unqualified build, a
+missing name, a hook that does not install, or a fault (a read or write Kiln could not make, until the game restarts:
+the page draws the game's own). Host tests: `native/services/skills/tests/test_look.cpp` (the game's twelve labels:
+moves, recolours, retexts, hides, new labels, several mods, sections' colours) and
+`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs`. **Not yet tried in a real game.**
+
+**Open: a link's colour per node.** The link draw (`skills/TreePageDrawLink(?, state, link)`) picks one of three
+`linkConfigs` (bundle+0xf248) by the link's state. The link record holds its two entries' indices (two u16) into the
+page's entries (state+0x80, 80 bytes each, the node id at +0). Colouring a section's links needs a second hook on that
+function, which `skills.page_overflow` already steers on trees past 256 nodes (its stand-in entries and links must be
+the ones read, so the colour hook has to run inside it), and a swap of the picked config's `coreTint` / `glowTint`
+(80-byte `FbUiLinkConfig`: core tint at +0x18, glow tint at +0x40) around the call. Not in 0.2.0-dev.33.4.
 
 ## B. Kiln talent trees
 

@@ -8,14 +8,29 @@
 // moves or the heat changes; a still frame while the game runs or the launcher's window has no focus (the GPU is the
 // game's), nothing while hidden. Off (the CSS mouth and glow stay): Settings' Animated fire off,
 // KILN_LAUNCHER_NO_WEBGL=1, or no WebGL.
-import { useEffect, useRef, type RefObject } from "react";
+// Steady against what a Deck does to a window (0.2.0-dev.33.4, the fire that flickered on the way back to Home):
+//  - the heat has one owner at a time: Home's own while Home is up (deckFire.home), the top bar's (deckFire.heat) on
+//    every other tab, so the two never overwrite each other's value (fireHeat);
+//  - a window that has focus is never left still because a focus event was missed (the loop asks document.hasFocus()
+//    again before it settles for a still frame);
+//  - a lost WebGL context is built again when the driver gives it back (webglcontextrestored), instead of leaving the CSS
+//    arch in the shader's place until the launcher restarts.
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { FRAG, UNIFORMS, VERT, type Heat } from "../shell/Stage";
 
-/** Written by the Deck screens as they render; read by the loop each frame. */
-export const deckFire = { play: false, heat: "idle" as Heat, hot: false, game: false };
+/** Written by the Deck screens; read by the loop each frame. `heat` is the top bar's (the game's state, on every tab);
+ *  `home` is Home's own while it is mounted (null away from it): Home knows more than the bar does (a profile being applied,
+ *  Kiln being installed), and the two used to write the same field, so whichever rendered last decided the heat. */
+export const deckFire = { play: false, heat: "idle" as Heat, home: null as Heat | null, hot: false, game: false };
 
-function target(i: typeof deckFire): number {
-  switch (i.heat) {
+/** The heat the fire burns at: Home's while Home is up, else the top bar's. */
+export function fireHeat(i: Pick<typeof deckFire, "play" | "heat" | "home">): Heat {
+  return i.play && i.home ? i.home : i.heat;
+}
+
+/** The eased heat's goal for what the screens wrote (Home's play focus and the game's running state included). */
+export function fireTarget(i: typeof deckFire): number {
+  switch (fireHeat(i)) {
     case "flare": return 1.75;
     case "embers": return 0.85;
     case "low": return 0.45;
@@ -26,6 +41,8 @@ function target(i: typeof deckFire): number {
 
 export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | null>; enabled: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // counts the contexts the driver gave back: the effect builds the shader again for each
+  const [epoch, setEpoch] = useState(0);
   useEffect(() => {
     const app = root.current, canvas = ref.current;
     if (!app || !canvas) return;
@@ -61,8 +78,12 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
+    // a lost context (the driver reset, a compositor that suspended the window) takes the shader with it: the CSS arch
+    // stands in until the driver gives the context back (preventDefault asks for that), then the effect builds it again
     const lost = (e: Event) => { e.preventDefault(); off("context lost"); };
+    const restored = () => setEpoch((n) => n + 1);
     canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
     app.dataset.gl = "1";
     let focused = document.hasFocus?.() ?? true;
     const onFocus = () => { focused = true; };
@@ -71,7 +92,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     window.addEventListener("blur", onBlur);
 
     let k = deckFire.play ? 0 : 1, kv = 0;
-    let h = deckFire.play && !still ? 0.02 : target(deckFire);
+    let h = deckFire.play && !still ? 0.02 : fireTarget(deckFire);
     const m = [0, 0];
     // the last place the Play mouth stood (its button is gone on other tabs)
     let mouth = { x: 0, y: 0, w: 0 };
@@ -97,7 +118,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       const tgt = i.play ? 0 : 1;
       if (still) { k = tgt; kv = 0; }
       else for (let s = 0; s < 2; s += 1) { kv += (-170 * (k - tgt) - 24 * kv) * (dt / 2); k += kv * (dt / 2); }
-      const heat = target(i);
+      const heat = fireTarget(i);
       h += (heat - h) * (1 - Math.exp(-dt * 2.2));
       // the camera leans toward the focused control
       const f = document.activeElement instanceof HTMLElement && app.contains(document.activeElement) ? document.activeElement.getBoundingClientRect() : null;
@@ -112,6 +133,8 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       const floor = Math.max(0, H - (mouth.y + mouth.w * 0.88));
       const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
       const size = `${W}x${H}`;
+      // a focus event that never came (the window had focus before the page listened) must not leave the fire still
+      if (!focused && document.hasFocus?.()) focused = true;
       const away = i.game || !focused;
       const gap = moving || size !== lastSize ? 0 : away ? Infinity : i.play ? 33 : 110;
       if (ms - lastDraw < gap) return;
@@ -135,10 +158,11 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     return () => {
       cancelAnimationFrame(raf);
       canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
       delete app.dataset.gl;
     };
-  }, [root, enabled]);
+  }, [root, enabled, epoch]);
   return <canvas ref={ref} className="deck-fire-gl" aria-hidden />;
 }

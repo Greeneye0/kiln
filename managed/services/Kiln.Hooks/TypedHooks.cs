@@ -674,8 +674,14 @@ public static unsafe class TypedHooks
                     return HooksNative.TypedContinue;
                 var outer = ModContext.CurrentMod;
                 ModContext.CurrentMod = reg.Mod;  // as DetourDispatch: gated calls inside the handler run as its mod
+                var outerFlow = ModAttribution.Outer;  // and, inside another mod's entry, the handler's workers are its mod's
+                ModAttribution.Within(outerFlow, reg.Mod);
                 try { reg.Handler(new SigCall(frame, &st, reg.Sig)); }
-                finally { ModContext.CurrentMod = outer; }
+                finally
+                {
+                    ModContext.CurrentMod = outer;
+                    if (outerFlow is not null) ModAttribution.Restore(outerFlow);
+                }
             }
             finally
             {

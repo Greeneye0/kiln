@@ -777,7 +777,7 @@
       "evidence": [
         "native/services/build/prop_scale.h:96-127",
         "native/services/build/props.cpp:179-212",
-        "docs/re/build.md:739-794"
+        "docs/re/build.md:762-817"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.17; decided at kiln.build's on_ready (pending until the world runs when the build's reflection is not there yet); placement at the template's own size does not depend on it"

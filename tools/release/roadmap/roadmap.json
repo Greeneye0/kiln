@@ -1,12 +1,85 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.4",
+      "date": "2026-12-14",
+      "title": "Fixes for a summoning crash, rough joins, hammer flight, hidden gear and skill sections",
+      "summary": "The Summoning Staff no longer crashes the game when mods add many villagers. Server windows, button answers and NPC lines arrive after a join that lost network messages. Flying with the Construction Hammer out can fly down and fly faster again, hidden gear stays hidden on a hosted world, the \"new item\" diamond clears on every mod item, and Fake Stair Passage leaves the Creative menu. Mods get labels and node colours on the SKILLS page, skill sections that link to the game's own nodes, perk changes in a hosted game on every supported game version, and a way to give a hidden gear slot back.",
+      "patch": true,
+      "features": [
+        {
+          "title": "No crash at the Summoning Staff with many modded villagers",
+          "text": "The game's summoning screen had room for only 16 villagers of one kind and crashed when mods added more. Kiln now lets that list grow, with no limit. Reported by requiredfield.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Server windows, buttons and NPC lines after a rough join",
+          "text": "If the server's windows list, a button's answer or the NPC lines a server sets got lost while you joined, the server now sends them again until your game has them. Needs Kiln 0.2.0-dev.33.4 on both sides. Reported by sdfox945 (#284).",
+          "area": "servers"
+        },
+        {
+          "title": "Flight with the Construction Hammer out",
+          "text": "Hold C to fly down and Left Shift to fly faster with a build tool in hand; change the keys under Kiln menu > Keys > Character flight. Reported by ewabsgm.",
+          "area": "core"
+        },
+        {
+          "title": "Hidden gear stays hidden",
+          "text": "A mod's HideGear, ShowGear and SetGearVisibility hold on a hosted world instead of being undone within a second or two. Reported by V-Astra.",
+          "area": "api"
+        },
+        {
+          "title": "The \"new item\" diamond clears on mod items",
+          "text": "Every item a mod adds gets the entry the game needs, so the diamond clears once you look at it. Reported by sdfox945 (#254).",
+          "area": "content"
+        },
+        {
+          "title": "Fake Stair Passage leaves the Creative menu",
+          "text": "It is an unfinished game piece that leaves a red X nothing can remove; Creative now leaves it out like the game's other unfinished items. Reported by Clyde.",
+          "area": "content"
+        },
+        {
+          "title": "SKILLS page labels and node colours",
+          "text": "Mods can move, recolour, rename or hide the class labels, add their own section labels, and give a node or a whole section its own colour. Look only. Requested by cykel-far (#283).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Skill sections that link to game nodes",
+          "text": "Every node of a mod's skill section opens from a learned neighbour or the game node it links to, and sections no longer use the game's free node slots. Reported by cykel-far (#286).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Perk changes in a hosted game",
+          "text": "Items.SetPerk and Items.SetPerks work in a game you host on every game version Kiln supports, and the capability says why when they can't.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "OptiScaler frame generation explained",
+          "text": "kiln.log, the Mods entry and the launcher say why Kiln's overlay can't draw with OptiScaler's frame generation on, and how to get it back. Reported by DreamStare.",
+          "area": "launcher"
+        },
+        {
+          "title": "Smaller fixes",
+          "text": "The Steam Deck Home fire, mod windows that keep their own place, mod-files clean-up in kiln/state (HTR), the perk list freeing its old copy (Pawz), clearer I/O ring lines in kiln.log (Mel) and the menu language at start.",
+          "area": "core"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.3",
       "date": "2026-12-14",
       "title": "Building blocks for villagers, maps, scenes and controllers",
       "summary": "Mods get eleven new sets of building blocks: villagers that walk to a point or fight from range, one creature's attack speed, the world's preferred respawn altar, a minimap from the game's own map, live pictures of the world on surfaces, game models as VFX particles, prop boxes, one game item's own name, a say in explosions and the Grounding Hook, windows that keep their corner, and rumble and touchpad on a wired DualSense.",
       "patch": true,
       "features": [
+        {
+          "title": "Run your Kiln server from another PC: the control port",
+          "text": "Turn it on, and the Kiln Launcher on any PC can start, stop, restart and update a linked Kiln server, read its logs and change its mods, settings and backups, with a password and roles instead of SSH or Docker access. Off until you set it up; see the Docker server wiki page.",
+          "area": "servers"
+        },
         {
           "title": "Walking and ranged villagers",
           "text": "A mod can walk a fighting villager to a point and keep his order, give him the game's own archer or caster behaviour and the distance he keeps, pick each of his attacks, and let him shoot with his own bow and arrows, paying costs from a source it chooses. Requested by Gaby.",

@@ -222,7 +222,9 @@ knowledge**, `{recipeId, Flags, flag 0}`:
 - The client stores replicated knowledge without a static-map check (§4), so only the server's table matters. Kiln gives
   every recipe a mod registered that object from the next start: kiln.content records them
   (`kiln/data/kiln-quests/native/<mod>.recipes.json`), and the boot build adds them as its last layer
-  (native/services/quests/questpack.cpp `auto_recipe_knowledge`). docs/kiln/services/content.md "New marks".
+  (native/services/quests/questpack.cpp `auto_recipe_knowledge`). docs/kiln/services/content.md "New marks". Since
+  0.2.0-dev.33.4 the same record lists the mod's items, and the same layer gives each the player object a game item has
+  (`auto_item_knowledge`; the backpack's mark, content.md 8.4b).
 
 ## 3. Quest flow, end to end
 1. **Start**: a dialogue option's `knowledgeUnlockOperations` (or a world/item/kill trigger) sets the first step's

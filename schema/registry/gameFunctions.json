@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.24",
+  "version": "0.1.26",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -10537,6 +10537,29 @@
       ],
       "returns": "u8",
       "notes": "Kiln calls it on a zeroed header of its own (never the live map) with the PerkRegistry's allocator (the registry's first qword, the loader's mov rdx,[rdi]) and halfLimit 1, as the loader does: it frees what the header holds, allocates bits/keys/values for 2 x next_pow2(max(16, count)) slots through that allocator and returns 1, or 0 after freeing a partial allocation. Kiln then copies the game's entries in and swaps the header into the registry on the world's thread in Kiln's Pre (no program of the world runs); the game frees the arrays with the world. Server 0x96f670 / client 0xed6f30 on 27235125 / 27234833; docs/re/gamedata.md \"Perk room\"."
+    },
+    {
+      "id": "gamedata.perkMapDestroy",
+      "displayName": "Perk Map Destroy",
+      "side": "both",
+      "thread": "any",
+      "symbol": "gamedata/PerkMapDestroy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "gamedata.perk_map_free",
+      "doc": "Frees the arrays of an engine HashMap<u32, Perk*> header and zeroes the header: the destroy the map's create runs first, which Kiln calls on a copy of the header of a perk table it replaced (native/services/content/gamedata_clones.cpp, perk room).",
+      "params": [
+        {
+          "name": "map",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Kiln calls it on a header of its own (a copy of the live map's header taken before the swap, never the live map) at a later Pre of the same world, on the world's thread, when no program of the world runs: it zeroes the count, frees the bits through their allocator's vtbl+0x10 (header +0x18), the keys and the values through the engine's free with the allocators at +0x20 and +0x38 (each only when its pointer is set), then zeroes every pointer, size and allocator and the limit. The allocators are the registry's own, so the arrays go back to the allocator that made them. Server 0x93a630 / client 0xea2c10 on 27235125 / 27234833; the create calls it first; docs/re/gamedata.md \"Perk room\"."
     },
     {
       "id": "limits.giftRange",
@@ -22401,6 +22424,39 @@
           "notes": "MidHook2 right after FindDialogLine returns NpcDialogOptionResourceBase* in rax; rsi = SelectDialogOptionAction*, r14 = ProgramContext*. Holds dialogue unlock by zeroing rax so game pushes nothing and still consumes input."
         }
       ]
+    },
+    {
+      "id": "quests.npcSummonListGrow",
+      "displayName": "Quests: Npc Summon List Grow",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/NpcSummonListGrow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "quests.npc_summon_room",
+      "doc": "Changes the capacity of one of the summoning menu's lists of villagers (a list of 72-byte entries with room for 16 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/summon_room.cpp), so the game grows the list itself.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8",
+      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/npc-roster.md 'The summoning menu'). The function is named from its six release calls in the menu's frame function (sigdb quests/NpcSummonMenuRelease; the exe holds four byte-identical copies, one per 72-byte BaseDynamicArray<T, 16>); it runs only for the menu's six lists. 0xda0a60 on 27234833; it resolves on all six client builds (docs/re/npc-roster.md has each build's address)."
     },
     {
       "id": "tools.brushQueryFrame",

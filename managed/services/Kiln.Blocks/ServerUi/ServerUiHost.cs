@@ -14,6 +14,15 @@
 //    again); a submit that waited 5 s is dropped. At most 4 windows open per player and 16 starts per drain. Opens (each
 //    builds, seals and sends a page) and the list a hello answer asks for: 2 a second (burst 4), so a flood of messages
 //    from one game never becomes a flood of pages.
+//  - The window list: what the game holds is recorded only when a list went out. A list that could not be sent goes again
+//    at the next list check (2 s). A game that says v 2 in its HelloAck (Kiln 0.2.0-dev.33.4 or later) confirms each list
+//    with a ListAck, and until it does the same list goes again, 2 s after, doubling to every 30 s (a list can be lost on
+//    the way, as a Hello can: kiln#284). An older game confirms nothing and gets a list when it changes, as before.
+//  - A page that could not be sent goes again as it was 2 s later (Visible first), unless a newer page goes first.
+//  - A Reply to a submit: a game that says v 2 confirms each with a ReplyAck of the submit's id (a Reply can be lost on the
+//    way, and the window shows "Sending…" until it comes: kiln#284 review). Until it does, the same Reply goes again, 2 s
+//    after it went out (or could not be sent), doubling to every 30 s. At most 32 wait at once (the oldest is let go: a
+//    game that never confirms does not grow this). An older game confirms nothing and is sent each Reply once, as before.
 //  - Logs: counts only. A Secret's value or a Sensitive link is never logged, never put in a reply.
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -32,6 +41,16 @@ internal sealed class ServerUiHost
     /// most. A Hello sent at the join can be lost before the player's game takes it (0.2.0-dev.31.35, a real client on a
     /// dedicated server), and a game with server windows off never answers.</summary>
     internal long HelloAgainMs = 2_000, HelloAgainMaxMs = 30_000;
+    /// <summary>A list a game that confirms lists (v 2) has not confirmed is said again: this long after it went out,
+    /// doubling up to the most (kiln#284: the first list of a join was lost, and the game showed none until the player
+    /// turned server windows off and on). The same pace as the Hello's.</summary>
+    internal long ListAgainMs = 2_000, ListAgainMaxMs = 30_000;
+    /// <summary>A page that could not be sent is sent again (as it was) this long after.</summary>
+    internal long PageAgainMs = 2_000;
+    /// <summary>A Reply a game that confirms replies (v 2) has not confirmed is said again: this long after it went out (or
+    /// could not be sent), doubling up to the most; and at most this many wait at once per game. The list's pace.</summary>
+    internal long ReplyAgainMs = 2_000, ReplyAgainMaxMs = 30_000;
+    internal int MaxUnconfirmedReplies = 32;
 
     // ---- seams ----
     internal Func<long> Clock = static () => Environment.TickCount64;
@@ -115,6 +134,9 @@ internal sealed class ServerUiHost
         /// <summary>What the last page sent said (rows before sealing, notice, sensitive URLs): a timed refresh that
         /// builds the same page sends nothing and keeps the revision, so a press racing it is not refused.</summary>
         public string? Signature;
+        /// <summary>The page that could not be sent (null: the last one went out), sent again at <see cref="UnsentAt"/>.</summary>
+        public ServerUiWire.Page? Unsent;
+        public long UnsentAt;
     }
 
     private sealed class Pending
@@ -148,6 +170,13 @@ internal sealed class ServerUiHost
         }
     }
 
+    /// <summary>A Reply the game has not confirmed: it goes again at <see cref="At"/>, then after twice as long.</summary>
+    private sealed class UnconfirmedReply(ServerUiWire.Reply message, long at, long every)
+    {
+        public readonly ServerUiWire.Reply Message = message;
+        public long At = at, Every = every;
+    }
+
     private sealed class Peer(object connection, EntityId player, byte[] nonce, Bucket submits, Bucket opens)
     {
         public readonly object Connection = connection;
@@ -164,8 +193,20 @@ internal sealed class ServerUiHost
         public bool HelloSent, Acked, Off, Retired;
         public long HelloAt, HelloEvery;
         public ulong HighWater;
+        /// <summary>The list that last went out (null: none yet, or the last one could not be sent).</summary>
         public string? ListSignature;
         public long ListAt;
+        /// <summary>The game confirms lists and replies (v 2 in its HelloAck): it is sent the same list, or the same Reply,
+        /// again until it does.</summary>
+        public bool Confirms;
+        /// <summary>The Replies it has not confirmed, by the submit id they answer (only for a game that confirms).</summary>
+        public readonly Dictionary<ulong, UnconfirmedReply> Replies = new();
+        public bool ReplyAgainNoted;
+        /// <summary>The seq of the list that last went out, the last seq given out (also to a list that could not be sent),
+        /// and the seq the game confirmed (0: none).</summary>
+        public ulong ListSeq, ListIds, ListHeld;
+        public long ListAgainAt, ListEvery;
+        public bool ListFailNoted, ListAgainNoted, PageFailNoted;
         public readonly Dictionary<string, OpenWindow> Open = new(StringComparer.Ordinal);
         public readonly LinkedList<Pending> Queue = new();
         public readonly Dictionary<string, long> Hints = new(StringComparer.Ordinal);
@@ -174,7 +215,7 @@ internal sealed class ServerUiHost
     private readonly Dictionary<object, Peer> _peers = new(ReferenceEqualityComparer.Instance);
     private readonly List<Peer> _order = new();
     private readonly ConcurrentQueue<(Pending P, ServerUiReply? Reply, string? Failure)> _completions = new();
-    private int _noted, _helloNoted;
+    private int _noted, _helloNoted, _deliveryNoted;
 
     private void Note(string text)
     {
@@ -188,8 +229,18 @@ internal sealed class ServerUiHost
         if (_helloNoted < 100 && ++_helloNoted > 0) Log(LogLevel.Info, text);
     }
 
+    // A list or page that did not go out, or was not confirmed: at most one line of each per connection, and a budget of
+    // their own, so that they never use up the hello lines or the notes of refused messages.
+    private void DeliveryNote(string text)
+    {
+        if (_deliveryNoted < 100 && ++_deliveryNoted > 0) Log(LogLevel.Info, text);
+    }
+
     /// <summary>Tests: a connection's nonce (hex), or null.</summary>
     internal string? NonceOf(object connection) => _peers.TryGetValue(connection, out var p) ? p.NonceHex : null;
+
+    /// <summary>Tests: how many Replies a connection's game has not confirmed.</summary>
+    internal int UnconfirmedReplies(object connection) => _peers.TryGetValue(connection, out var p) ? p.Replies.Count : 0;
 
     /// <summary>The connections that have the channel now, with the player each has (EntityId.None: none yet). A connection
     /// that is new, or whose player changed, gets a fresh nonce in a Hello; one that is gone loses everything (its queued
@@ -279,6 +330,7 @@ internal sealed class ServerUiHost
             }
             p.ClientKey = Convert.FromHexString(m.ClientKey!);
             p.ClientKeyId = ServerUiWire.KeyId(p.ClientKey);
+            p.Confirms = m.V >= ServerUiWire.ListAckRevision;
             p.Acked = true;
             HelloNote($"server-ui: the game of {p.Player} answered its hello: server windows {(m.Off ? "off" : "on")} there");
         }
@@ -294,13 +346,35 @@ internal sealed class ServerUiHost
             p.Open.Clear();
             DropQueued(p, _ => true, "server windows are off on your game: nothing was done");
             p.ListSignature = null;
+            p.ListHeld = 0;
+            p.Replies.Clear();  // nothing waits for them: its windows are closed
             return;
         }
-        if (wasOff || p.ListSignature is null)
+        // A game that confirms lists answers when it holds none: its first answer, or on again after off (it forgot its list
+        // then, also when its "off" never arrived here). It gets the list now, as one that was off does. The same answer
+        // said again (its first was lost) gets one too, which it takes as the latest.
+        if (p.Confirms) p.ListHeld = 0;
+        if (wasOff || p.ListSignature is null || p.Confirms)
         {
             if (p.Opens.Take(Clock())) SendList(p, force: true);
             else p.ListSignature = null;  // the drain's next list goes out instead
         }
+    }
+
+    /// <summary>The game holds the list with this seq. Only the latest list's seq counts: until it comes, that list goes
+    /// again (<see cref="ListAgainMs"/>). Sends nothing, so a flood of these is a flood of nothing.</summary>
+    public void OnListAck(object connection, ServerUiWire.ListAck m)
+    {
+        if (!Ready(connection, m.Nonce, out var p) || !ServerUiWire.TryParseId(m.Seq, out var seq)) return;
+        if (seq == p.ListSeq) p.ListHeld = seq;
+    }
+
+    /// <summary>The game holds the Reply to the submit with this id: it is not said again. Sends nothing; an id with no Reply
+    /// waiting (a repeat, or none) changes nothing.</summary>
+    public void OnReplyAck(object connection, ServerUiWire.ReplyAck m)
+    {
+        if (!Ready(connection, m.Nonce, out var p) || !ServerUiWire.TryParseId(m.Id, out var id)) return;
+        p.Replies.Remove(id);
     }
 
     public void OnOpen(object connection, ServerUiWire.Open m)
@@ -468,9 +542,13 @@ internal sealed class ServerUiHost
                 }
                 node = next;
             }
-            if (p.Acked && !p.Off && (_listDirty || now - p.ListAt >= ListEveryMs)) SendList(p, force: false);
+            if (p.Acked && !p.Off && (_listDirty || now - p.ListAt >= ListEveryMs || ListAgainDue(p, now))) SendList(p, force: false);
+            if (p.Replies.Count > 0 && !p.Off) SayRepliesAgain(p, now);
             foreach (var open in p.Open.Values.ToList())
+            {
+                if (open.Unsent is { } unsent && now >= open.UnsentAt && !p.Retired && p.Open.ContainsKey(open.Entry.Key)) SendAgain(p, open, unsent, now);
                 if (!p.Running.Contains(open.Entry.Key) && now >= open.NextRefreshAt && !p.Retired && p.Open.ContainsKey(open.Entry.Key)) Rebuild(p, open, null, timer: true);
+            }
         }
         _listDirty = false;
     }
@@ -560,7 +638,7 @@ internal sealed class ServerUiHost
             reply = ServerUiReply.Refuse("The server could not do that (its mod failed): nothing may have been done.");
         }
         var message = reply.Message is null ? null : ServerUiWire.Clip(reply.Message, ServerUiWire.MaxMessage);
-        SendTo(p, new ServerUiWire.Reply(p.NonceHex, ServerUiWire.IdText(q.Id), reply.Ok, message));
+        SendReply(p, q.Id, reply.Ok, message);
         if (open is null || !p.Open.ContainsKey(q.Entry.Key)) return;
         if (!IsVisible(q.Entry, p, out var viewer))
         {
@@ -645,19 +723,79 @@ internal sealed class ServerUiHost
         }
         open.Plan = plan;
         open.NextRefreshAt = e.Window.RefreshEvery is { } every ? Clock() + (long)Math.Clamp(every.TotalMilliseconds, 1000, 60_000) : long.MaxValue;
-        SendTo(p, message);
+        if (SendTo(p, message))
+        {
+            open.Unsent = null;
+            return;
+        }
+        if (p.Retired) return;
+        // not sent: the game still shows the page before (or none). The same message goes again as it is (its revision,
+        // notice and a reply's own page), unless a newer page goes first; a submit against the page the game has meanwhile
+        // is refused "the page changed" and answered with a page, as before
+        open.Unsent = message;
+        open.UnsentAt = Clock() + PageAgainMs;
+        if (!p.PageFailNoted)
+        {
+            p.PageFailNoted = true;
+            DeliveryNote($"server-ui: {e.Key}: a page for {p.Player} could not be sent: sent again in {PageAgainMs / 1000} s (said once per connection)");
+        }
     }
 
+    // a page that could not be sent, again as it was: Visible first, as before any page
+    private void SendAgain(Peer p, OpenWindow open, ServerUiWire.Page page, long now)
+    {
+        if (!IsVisible(open.Entry, p, out _))
+        {
+            p.Open.Remove(open.Entry.Key);
+            SendTo(p, new ServerUiWire.Page(p.NonceHex, open.Entry.Key, null, null, true, "This window is not available to you."));
+            DropQueued(p, q => q.Entry.Key == open.Entry.Key, "This window is not available to you: nothing was done.");
+            return;
+        }
+        if (SendTo(p, page)) open.Unsent = null;
+        else open.UnsentAt = now + PageAgainMs;
+    }
+
+    private static bool ListAgainDue(Peer p, long now) => p.Confirms && p.ListSeq != 0 && p.ListHeld != p.ListSeq && now >= p.ListAgainAt;
+
+    // The list Visible gives this player now. A new list (or a forced one: a hello answer) goes out under a new seq; the same
+    // list goes again under its seq while a game that confirms lists has not confirmed it, 2 s after, doubling to every 30 s.
+    // What went out is recorded only when it did: one that could not be sent goes at the next check (ListEveryMs).
     private void SendList(Peer p, bool force)
     {
-        p.ListAt = Clock();
+        var now = Clock();
+        p.ListAt = now;
         var windows = new List<ServerUiWire.ListEntry>();
         foreach (var e in _entries)
             if (IsVisible(e, p, out _)) windows.Add(new ServerUiWire.ListEntry(e.Window.Id, e.ModId, e.Window.Title));
         var signature = string.Join("\n", windows.Select(w => $"{w.Mod}/{w.Id}\t{w.Title}"));
-        if (!force && signature == p.ListSignature) return;
-        p.ListSignature = signature;
-        SendTo(p, new ServerUiWire.List(p.NonceHex, [.. windows]));
+        var fresh = force || signature != p.ListSignature;
+        var again = !fresh && ListAgainDue(p, now);
+        if (fresh || again)
+        {
+            var seq = fresh ? ++p.ListIds : p.ListSeq;
+            if (SendTo(p, new ServerUiWire.List(p.NonceHex, [.. windows], ServerUiWire.IdText(seq))))
+            {
+                if (again && !p.ListAgainNoted)
+                {
+                    p.ListAgainNoted = true;
+                    DeliveryNote($"server-ui: the game of {p.Player} did not confirm its window list in {p.ListEvery / 1000} s: sent again (until it does, at most every {ListAgainMaxMs / 1000} s)");
+                }
+                p.ListEvery = again ? Math.Min(p.ListEvery * 2, ListAgainMaxMs) : ListAgainMs;
+                p.ListAgainAt = now + p.ListEvery;
+                p.ListSignature = signature;
+                p.ListSeq = seq;
+            }
+            else if (!p.Retired)
+            {
+                p.ListSignature = null;  // nothing went out: the next check sends it
+                if (!p.ListFailNoted)
+                {
+                    p.ListFailNoted = true;
+                    DeliveryNote($"server-ui: the window list for {p.Player} could not be sent: sent again in {ListEveryMs / 1000} s (said once per connection)");
+                }
+            }
+        }
+        if (!fresh) return;  // the same list as before: no window left it
         // a window that is no longer visible to this player closes now
         foreach (var key in p.Open.Keys.Where(k => !windows.Any(w => ServerUiWire.WindowKey(w.Mod, w.Id) == k)).ToList())
         {
@@ -724,8 +862,46 @@ internal sealed class ServerUiHost
         finally { ModContext.CurrentMod = outer; }
     }
 
-    private void Refuse(Peer p, ulong id, string message) =>
-        SendTo(p, new ServerUiWire.Reply(p.NonceHex, ServerUiWire.IdText(id), false, message));
+    private void Refuse(Peer p, ulong id, string message) => SendReply(p, id, ok: false, message);
+
+    // The answer to a submit. A game that confirms replies has it said again until it does (a Reply can be lost on the way,
+    // as a list can: the window would show "Sending…" until it was closed), also when it could not be sent at all.
+    private void SendReply(Peer p, ulong id, bool ok, string? message)
+    {
+        var reply = new ServerUiWire.Reply(p.NonceHex, ServerUiWire.IdText(id), ok, message);
+        // recorded before it is sent, so that a link that confirms inside the send finds it
+        // (a submit has one answer: a replayed id's refusal never replaces the one waiting)
+        if (p.Confirms && !p.Retired && !p.Off && !p.Replies.ContainsKey(id))
+        {
+            if (p.Replies.Count >= MaxUnconfirmedReplies) p.Replies.Remove(p.Replies.Keys.Min());  // a game that never confirms: the oldest is let go
+            p.Replies.Add(id, new UnconfirmedReply(reply, Clock() + ReplyAgainMs, ReplyAgainMs));
+        }
+        SendTo(p, reply);
+    }
+
+    // The Replies a game has not confirmed, again: 2 s after they went out, doubling to every 30 s. A send that did not go
+    // out waits the same way, so a full queue is not asked every tick. Runs every tick while one waits: nothing is
+    // allocated until one is due.
+    private void SayRepliesAgain(Peer p, long now)
+    {
+        List<ulong>? due = null;
+        foreach (var (id, waiting) in p.Replies)
+            if (now >= waiting.At) (due ??= []).Add(id);
+        if (due is null) return;
+        due.Sort();  // oldest submit first
+        foreach (var id in due)
+        {
+            if (p.Retired || !p.Replies.TryGetValue(id, out var r)) continue;  // a send may have confirmed or retired it
+            if (!p.ReplyAgainNoted)
+            {
+                p.ReplyAgainNoted = true;
+                DeliveryNote($"server-ui: the game of {p.Player} did not confirm a reply in {r.Every / 1000} s: sent again (until it does, at most every {ReplyAgainMaxMs / 1000} s; said once per connection)");
+            }
+            SendTo(p, r.Message);
+            r.Every = Math.Min(r.Every * 2, ReplyAgainMaxMs);
+            r.At = now + r.Every;
+        }
+    }
 
     private void DropQueued(Peer p, Func<Pending, bool> which, string message)
     {

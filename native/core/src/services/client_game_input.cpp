@@ -293,7 +293,7 @@ void hold_actionbar(uintptr_t at, const Game& g) {
 bool make_layout(const Bits& b, Layout* out) {
     const uint8_t all[] = {b.mainhand,   b.mainhand_tap, b.mainhand_hold, b.mainhand_release, b.contextual,
                            b.contextual_tap, b.contextual_hold, b.block, b.evade, b.jump, b.ranged_arm, b.ranged_shoot,
-                           b.ranged_shoot_tap, b.sneak};
+                           b.ranged_shoot_tap, b.sneak, b.sprint};
     for (const uint8_t n : all)
         if (n > 63) return false;
     Layout l = *out;
@@ -307,6 +307,7 @@ bool make_layout(const Bits& b, Layout* out) {
     l.down[KILN_GAME_ACTION_INTERACT] = bit(b.contextual);
     l.family[KILN_GAME_ACTION_INTERACT] = bit(b.contextual) | bit(b.contextual_tap) | bit(b.contextual_hold);
     l.down[KILN_GAME_ACTION_SNEAK] = l.family[KILN_GAME_ACTION_SNEAK] = bit(b.sneak);
+    l.down[KILN_GAME_ACTION_SPRINT] = l.family[KILN_GAME_ACTION_SPRINT] = bit(b.sprint);
     *out = l;
     return true;
 }
@@ -326,7 +327,7 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
         {"ContextualAction_Hold", &b.contextual_hold}, {"Block", &b.block},
         {"Evade", &b.evade},                     {"Jump", &b.jump},
         {"RangedCombatArm", &b.ranged_arm},      {"RangedCombatShoot", &b.ranged_shoot},
-        {"RangedCombatShoot_Tap", &b.ranged_shoot_tap}, {"Sneak", &b.sneak},
+        {"RangedCombatShoot_Tap", &b.ranged_shoot_tap}, {"Sneak", &b.sneak}, {"Sprint", &b.sprint},
     };
     bool all = true;
     for (const Want& w : want) {

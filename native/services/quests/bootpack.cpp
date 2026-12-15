@@ -166,11 +166,11 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
     // One mod's layer, or the last layer (the mods' recipes' knowledge, auto_layer): compiled against the effective resources,
     // published under its own owner, withdrawn whole when any part is refused.
     const auto layer = [&](const ModInput& mod) {
-        // the recipes' layer is no mod's content: what would refuse or stop a mod is a warning (the recipes and the tracked
+        // the recipes' layer is no mod's content: what would refuse or stop a mod is a warning (the recipes and the
         // items keep their "new" marks), but for a rollback that did not restore the resources, which stops as for any mod
         const auto refuse_layer = [&](const std::string& id, const std::string& why) {
             if (mod.auto_layer)
-                out.warnings.push_back("bootpack:" + id + ": " + why + " (the mods' recipes and tracked items keep their \"new\" marks)");
+                out.warnings.push_back("bootpack:" + id + ": " + why + " (the mods' recipes and items keep their \"new\" marks)");
             else refuse(id, why);
         };
         const auto stop_layer = [&](const std::string& id, const std::string& why, bool roster = false) {
@@ -348,8 +348,8 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
         else layer(mods[index]);
         if (out.stopped) break;
     }
-    // the last layer: the mods' recipes (since 0.2.0-dev.32.3) and their tracked items' rows (since 0.2.0-dev.32.36), on the
-    // table every mod's own knowledge is in
+    // the last layer: the mods' recipes (since 0.2.0-dev.32.3), their items' objects (since 0.2.0-dev.33.4) and rows (since
+    // 0.2.0-dev.32.36), on the table every mod's own knowledge is in
     if (!out.stopped) {
         const ModInput last = auto_layer_input(mods);
         if (!last.auto_sets.empty() || !last.auto_items.empty()) layer(last);

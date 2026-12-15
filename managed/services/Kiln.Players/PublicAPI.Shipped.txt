@@ -230,6 +230,7 @@ Kiln.Player.Player() -> void
 Kiln.Player.Position.get -> Kiln.WorldPosition?
 Kiln.Player.Position.init -> void
 Kiln.Player.Progression.get -> Kiln.PlayerProgression!
+Kiln.Player.ReleaseGear(Kiln.PlayerGearSlots slots) -> bool
 Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 Kiln.Player.ShowGear(Kiln.PlayerGearSlots slots) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
@@ -1964,6 +1965,8 @@ static Kiln.PlayerStates.Is(Kiln.EntityId player, Kiln.PlayerStateId state) -> b
 static Kiln.PlayerStates.NameOf(Kiln.PlayerStateId state) -> string!
 static Kiln.PlayerStates.Raw(Kiln.PlayerStateSource source, int raw) -> Kiln.PlayerStateId
 static Kiln.PlayerStates.Read(Kiln.EntityId player) -> Kiln.PlayerSnapshot?
+static Kiln.PlayerStates.ReleaseGear(Kiln.EntityId player, Kiln.PlayerGearSlots slots) -> bool
+static Kiln.PlayerStates.ReleaseGear(Kiln.Player! player, Kiln.PlayerGearSlots slots) -> bool
 static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 static Kiln.PlayerStates.SetGearVisibility(Kiln.Player! player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!

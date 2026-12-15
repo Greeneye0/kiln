@@ -482,26 +482,28 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
             const auto bundle = qb::parse_blocks_json(read_block_file(body_manifest));
             authored_body = authored_body || !bundle.is_object() || !bundle.contains("bodies") || !bundle["bodies"].is_object() || !bundle["bodies"].empty();
         }
-        // the recipes kiln.content registered for it at an earlier start (content/recipe_knowledge.h): Kiln's own record, never this
-        // mod's error. Whatever the side: a recipe registered in this game's worlds is on this side. Bounded (recipe_knowledge.h read,
-        // parse); nothing about it throws out of here (one(): a throw would leave the mod's own native content out, and refuse a required
-        // boot participant).
-        std::vector<uint32_t> recipes;
+        // the recipes and items kiln.content registered for it at an earlier start (content/recipe_knowledge.h): Kiln's own record,
+        // never this mod's error. Whatever the side: a recipe or item registered in this game's worlds is on this side. Bounded
+        // (recipe_knowledge.h read, parse); nothing about it throws out of here (one(): a throw would leave the mod's own native
+        // content out, and refuse a required boot participant).
+        std::vector<uint32_t> recipes, items;
         try {
             const fs::path rec = fs::path(code).replace_filename(widen(kiln::recipe_knowledge::file_name(mf["id"].get<std::string>())));
             if (fs::exists(rec, ec)) {
-                std::set<uint32_t> ids;
+                std::set<uint32_t> ids, item_ids;
                 std::string text;
-                if (!kiln::recipe_knowledge::read(rec, &text) || !kiln::recipe_knowledge::parse(text, &ids))
-                    KW("native: %s: %s is not Kiln's recipe record (unreadable, damaged or over %zu bytes): skipped (the mod's recipes keep the "
-                       "crafting menu's \"new\" mark until Kiln writes it again)",
+                if (!kiln::recipe_knowledge::read(rec, &text) || !kiln::recipe_knowledge::parse(text, &ids, &item_ids))
+                    KW("native: %s: %s is not Kiln's recipe record (unreadable, damaged or over %zu bytes): skipped (the mod's recipes and items keep the "
+                       "\"new\" marks until Kiln writes it again)",
                        mf["id"].get_ref<const std::string&>().c_str(), kiln::recipe_knowledge::file_name(mf["id"].get<std::string>()).c_str(),
                        kiln::recipe_knowledge::kMaxFileBytes);
                 recipes.assign(ids.begin(), ids.end());
+                items.assign(item_ids.begin(), item_ids.end());
             }
         } catch (const std::exception& e) {
             recipes.clear();
-            KW("native: %s: Kiln's recipe record could not be read (%s): skipped (the mod's recipes keep the crafting menu's \"new\" mark)",
+            items.clear();
+            KW("native: %s: Kiln's recipe record could not be read (%s): skipped (the mod's recipes and items keep the \"new\" marks)",
                mf["id"].get_ref<const std::string&>().c_str(), e.what());
         }
         ec.clear();
@@ -509,11 +511,12 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         const bool other_side = (side == "server" && client) || (side == "client" && !client);
         if (other_side || (!authored_body && skipped_bodies.empty() && !fs::is_directory(qdir, ec) && !fs::exists(code, ec) &&
                            !fs::exists(npc_blocks, ec) && block_npcs.empty() && block_quests.empty() && boot_docs.empty())) {
-            if (!recipes.empty() && std::none_of(mods->begin(), mods->end(), [&](const qb::ModInput& x) { return x.id == mf["id"].get<std::string>(); })) {
-                qb::ModInput only;  // nothing native of its own here: only its recipes' knowledge
+            if ((!recipes.empty() || !items.empty()) && std::none_of(mods->begin(), mods->end(), [&](const qb::ModInput& x) { return x.id == mf["id"].get<std::string>(); })) {
+                qb::ModInput only;  // nothing native of its own here: only its recipes' and items' knowledge
                 only.id = mf["id"].get<std::string>();
                 only.dir = dir;
                 only.recipes = std::move(recipes);
+                only.items = std::move(items);
                 mods->push_back(std::move(only));
             }
             return;
@@ -521,6 +524,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         qb::ModInput m;
         m.id = mf["id"].get<std::string>();
         m.recipes = std::move(recipes);
+        m.items = std::move(items);
         m.authored_body = authored_body;
         m.dir = dir;
         m.body_refusal = body_refusal;
@@ -1080,7 +1084,7 @@ void build_per_mod(const std::vector<qb::ModInput>& mods, const qb::GameData& ga
         return;
     }
     KI("native: %zu mod(s): %zu new knowledge object(s), %zu quest(s), %zu NPC(s) in the roster, %zu template(s), %zu text(s), "
-       "%zu tracked item row(s); per-mod boot rollback",
+       "%zu item row(s); per-mod boot rollback",
         g_served.size(), result.knowledge, result.quests, result.npcs, result.templates, client ? result.texts : 0, result.item_rows);
 }
 
@@ -1208,11 +1212,11 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     for (const qb::TemplateOut& t : p.templates)
         if (!put_resource(t.name.c_str(), t.guid, qb::kTypeTemplate, t.data, t.is_new ? KILN_ASSET_PUT_NEW : kLayoutOverride) && whole.empty())
             whole = "kiln.assets refused the built template " + t.name;
-    // the tracked items' rows (auto_item_rows): never a stop; refused, the items keep the backpack's "new" mark
+    // the items' rows (auto_item_rows): never a stop; refused, the items keep the backpack's "new" mark
     qb::Guid gi;
     qb::parse_guid(qb::kGuidItemKnowledge, &gi);
     if (whole.empty() && !put_resource("ItemKnowledgeResource", gi, qb::kTypeItemKnowledge, p.res_items, kLayoutOverride))
-        KW("native: the mods' tracked items keep the backpack's \"new\" mark");
+        KW("native: the mods' items keep the backpack's \"new\" mark");
     // a refused part: the shared pack is not served as it was built (every mod's knowledge, journal and NPCs are in it)
     if (!whole.empty()) whole_stop(stop, whole, built(manifest_mods));
     else g_served = built(manifest_mods);
@@ -1258,7 +1262,7 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
         }
     }
     KI("native: %zu mod(s): %zu new knowledge object(s), %zu quest(s), %zu NPC(s) in the roster, %zu template(s), %d text(s), "
-       "%zu tracked item row(s); GameKnowledgeResource %zu bytes served by kiln.assets",
+       "%zu item row(s); GameKnowledgeResource %zu bytes served by kiln.assets",
        mods.size(), p.knowledge.size(), p.quests.size(), p.npcs.size(), p.templates.size(), texts,
        p.res_items.empty() ? size_t{0} : p.manifest.value("autoItemKnowledge", qb::ojson::object()).value("rows", size_t{0}), p.res_knowledge.size());
 }

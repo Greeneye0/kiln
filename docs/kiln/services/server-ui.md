@@ -112,10 +112,19 @@ A game that hosts its world runs both halves: the host's own Kiln menu shows its
 `kiln:server-ui` v1, optional (a vanilla or older peer is never sent a frame), at most 32 KiB per message, JSON as
 `kiln:ui-command`. Messages: `Hello` S→C {nonce (16 random bytes, per connection and player), serverKey (X25519 public key),
 keyId (the first 8 bytes of its SHA-256)}; `HelloAck` C→S {nonce, clientKey (a fresh X25519 public key per connection),
-off}; `List` S→C (the windows `Visible` lets this player see: id, mod, title); `Open` / `Close` C→S {nonce, window};
-`Page` S→C {nonce, window, revision (u64, increasing), page}; `Submit` C→S {nonce, id (u64, strictly increasing per nonce),
-window, revision, button, values, secrets}; `Reply` S→C {nonce, id, ok, message}; `Hint` S→C {nonce, window, text}. A
-window on the wire is `<mod id>/<window id>`. Nothing names a player, an account or an admin flag.
+off, v}; `List` S→C (the windows `Visible` lets this player see: id, mod, title; seq); `Open` / `Close` C→S {nonce,
+window}; `Page` S→C {nonce, window, revision (u64, increasing), page}; `Submit` C→S {nonce, id (u64, strictly increasing
+per nonce), window, revision, button, values, secrets}; `Reply` S→C {nonce, id, ok, message}; `Hint` S→C {nonce, window,
+text}; `ListAck` C→S {nonce, seq} (message 9, since 0.2.0-dev.33.4); `ReplyAck` C→S {nonce, id} (message 10, since
+0.2.0-dev.33.4). A window on the wire is `<mod id>/<window id>`.
+Nothing names a player, an account or an admin flag.
+
+The channel's version stays 1: kiln.net routes a channel only between peers that have it under the same version, so a
+new version would cut every older peer off. The messages carry their own revision instead: a game says `v: 2` in its
+`HelloAck` (Kiln 0.2.0-dev.33.4 or later; an older game says none, read as 0; 2 means it confirms lists and replies), a
+`List` carries `seq` (decimal u64, new for each new list, the same when it is sent again), `ListAck` is message 9 and
+`ReplyAck` is message 10. A `Reply` is unchanged on the wire. A field an older peer does not know is skipped when it
+reads the message, and a message id it never registered is dropped by kiln.net unread.
 
 A Hello the game has not answered is said again under the same nonce: 2 s after the first, doubling to every 30 s, until
 a HelloAck comes (a game with server windows off never answers, so it keeps hearing it every 30 s). A Hello sent at the
@@ -126,6 +135,77 @@ or status under that nonce arrives. kiln.log on the server: "the game of <entity
 again" once per connection, and "the game of <entity> answered its hello: server windows on/off there" when it does (the
 first 100 such lines: they have a budget of their own, apart from the lines that say why a message was refused). The same
 nonce with another server key is not that Hello: the game changes nothing and does not answer it.
+
+### The window list arrives (kiln#284)
+
+`SendTo` returning true means queued, not delivered ([network.md](../network.md)): a frame the game will not take for
+2 s is dropped and nobody is told. Before 0.2.0-dev.33.4 the server counted a list as sent before sending it, and sent a
+list only when it changed, so a join whose first list was lost (or could not be sent) showed an empty Server section
+until the player turned Server windows off and on (sdfox945's report: 13 minutes, a dedicated server that dropped frames
+during the join). Since 0.2.0-dev.33.4:
+
+- The server records a list as sent only when the send went out. One that could not be sent goes at the next list check
+  (every 2 s).
+- A game that said `v: 2` confirms each `List` it takes with a `ListAck` of its `seq`. Until the latest list is confirmed
+  the server says it again under the same `seq`: 2 s after it went out, doubling to every 30 s, as the Hello. A
+  confirmed list goes again only when it changes, so a game that has its list hears nothing more.
+- The game takes a list once per `seq`: the same list again is confirmed again (its confirmation was lost) and not taken
+  twice, and an older list that arrives after a newer one is dropped. A list without a `seq` (an older server) is taken
+  as before and confirmed with nothing. A list that arrives while the game is off means its "off" was lost: it says
+  "off" again.
+- A `HelloAck` (on) from a `v: 2` game means it holds no list (its first answer, or on again after off, also when its
+  "off" never arrived): it gets the list now, under the same 2 a second as other opens.
+- A page that could not be sent goes again as it was (its revision, notice and a reply's own page) 2 s later, after
+  `Visible` is asked again, unless a newer page goes first.
+- On the game, what was recorded before a send is undone when its link does not take it: a `HelloAck` is said again at
+  the next tick, a window whose `Open` did not go out closes with "The server could not be reached: open the window
+  again.", a submit that did not go out shows "Not sent: the server could not be reached. Try again." instead of waiting
+  (its buttons work again), and a `Close` goes at the next tick unless the player opened that window again meanwhile.
+- A window the player picked that has no page 2 s later (the server's page was lost on the way) sends the same `Open`
+  again, 2 s after, doubling to every 30 s, until a page or a closed notice comes. Every server answers an `Open` of a
+  window it has open with its page again (unchanged since 0.2.0-dev.31.33), so this works with an older server too.
+- Not covered yet: a `Page` lost on the way after the window has its first one (a refresh, or the page a reply carries):
+  the window keeps the page before it, and the next press is refused "The page changed: look at it again" and answered
+  with the current page. Messages from the game to the server are not dropped this way: the game's outbox keeps them until
+  the game takes them ([network.md](../network.md)).
+
+| Game \ server | Server before 0.2.0-dev.33.4 | Server 0.2.0-dev.33.4 or later |
+|---|---|---|
+| **Game before 33.4** | As before: a lost or unsent list leaves the section empty until Server windows off and on. | A list that could not be sent goes at the next check (2 s). A list lost on the way: as before (the game confirms nothing, so it is not said again, and nothing floods it). |
+| **Game 33.4 or later** | As before: the server's lists have no `seq` and the game confirms nothing (no `ListAck` is sent); a lost list needs off and on. The game's own fixes (a `HelloAck`, `Open`, submit or `Close` its link did not take, and a window that asks for its lost page again) work with any server. | A lost list goes again 2 s after it went out, then at 6, 14 and 30 s and every 30 s after, until the game confirms it; a list that could not be sent goes at the next check (2 s). |
+
+kiln.log on the server, at most once per connection each and with a budget of their own (the first 100): "the window
+list for <entity> could not be sent: sent again in 2 s", "the game of <entity> did not confirm its window list in 2 s:
+sent again (until it does, at most every 30 s)" and "<mod>/<window>: a page for <entity> could not be sent: sent again
+in 2 s". On the game, once per connection each: "server-ui: a <message> to the server could not be sent: undone, or said
+again" and "server-ui: no page came for <mod>/<window> in 2 s: asked again (until one comes, at most every 30 s)".
+
+### The reply to a submit arrives (kiln#284 review)
+
+A window shows "Sending…", with its buttons off, from the press until the server's `Reply` to that submit. A `Reply` is
+a frame like any other from the server: one the game would not take for 2 s was dropped, and the window stayed on
+"Sending…" until the player closed it and opened it again. Since 0.2.0-dev.33.4, the same way as the list:
+
+- A game that said `v: 2` confirms each `Reply` it takes with a `ReplyAck` of its submit `id`. Until it does, the server
+  says the same `Reply` again: 2 s after it went out (or could not be sent), doubling to every 30 s, so the window leaves
+  "Sending…" within a few seconds. A confirmed `Reply` is never said again.
+- The game takes each `Reply` once: the same `Reply` again (the confirmation was lost) is confirmed again and changes
+  nothing, so there is no second notice and a later submit that is still waiting keeps waiting. A `Reply` for a window
+  that has closed is confirmed too, so the server stops saying it. The game sends `ReplyAck` only to a server whose lists
+  carry a `seq` (0.2.0-dev.33.4 or later: the ones that know message 10).
+- An older game confirms nothing, so the server sends it each `Reply` once, as before (never a resend it could not stop).
+  An older server is never sent message 10 (it would drop it unread) and says each `Reply` once. A lost `Reply` in those mixes still leaves "Sending…"
+  until the window is closed, as before; nothing floods either end.
+- At most 32 unconfirmed `Reply`s wait per game; a game that never confirms loses the oldest first, so its entries do not
+  grow. A game that turns server windows off, or leaves, loses them.
+
+| Game \ server | Server before 0.2.0-dev.33.4 | Server 0.2.0-dev.33.4 or later |
+|---|---|---|
+| **Game before 33.4** | As before. | As before: the game says no `v`, so each `Reply` goes once and nothing waits for a confirmation. |
+| **Game 33.4 or later** | As before: the server's lists have no `seq`, so no `ReplyAck` is sent. | A lost `Reply` goes again 2 s after it went out, then at 6, 14 and 30 s and every 30 s after, until the game confirms it. |
+
+kiln.log on the server, once per connection and from the same budget of 100 as the list lines: "the game of <entity> did
+not confirm a reply in 2 s: sent again (until it does, at most every 30 s; said once per connection)".
 
 ### Every message is checked on the server
 

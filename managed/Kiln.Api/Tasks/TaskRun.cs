@@ -411,6 +411,7 @@ internal sealed class TaskRun
     private void InvokeWork()
     {
         TaskExecutionScope.SetFlowedIdentity(Identity);
+        ModAttribution.Enter(Mod);  // the work runs in its creator's captured context: what it starts descends from the task's mod
         try
         {
             switch (_work)

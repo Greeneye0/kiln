@@ -281,12 +281,23 @@ Posted on the tick thread after the change:
     `VillagerCombatRefusal`, `Unavailable` today) and `RefusalReason` (words for a log line) say why; for every other
     change they are `None` and null. A first order the game refuses at once posts no change: the `Fight` result says it.
 - `VillagerDowningEvent`: a lethal hit downed him. `Attacker`, his `Policy`, and `Then`, which a handler may set for him
-  alone (`GoHome`, `Recover`, `StayDown`); the policy's time and recover health stay.
+  alone (`GoHome`, `Recover`, `StayDown`); the policy's time and recover health stay. It is posted once he is down, so a
+  handler may call `Stand` (or `Fight`/`Order` when he stays down) for him; since 0.2.0-dev.33.4 the `Downed` change that
+  would follow is then left out, as the call posts its own change, and a `Then` the handler set is not carried out for a
+  villager who is no longer down.
 - `VillagerRecoveredEvent`: he is up again (`Outcome`: `GoHome` a civilian, `Recover` fighting on, `StayDown` when his
   mod stood him up or ordered him again; `Health`). It is posted once his mode, brains and order are set (since
-  0.2.0-dev.32.36), so a handler may call `Stand`, `Fight` or `Order` for him; when that call ends his order or changes
-  his mode (a `Stand` after `Recover`, a `Fight` after `GoHome`), the `Recovered` (or `Refused`) change that would follow
-  is left out, as the call posts its own change.
+  0.2.0-dev.32.36), so a handler may call `Stand`, `Fight` or `Order` for him; when that call ends his order, changes
+  his mode or gives him a new order (a `Stand` after `Recover`, a `Fight` after `GoHome`, a `Fight` after `Recover`), the
+  change that would follow (`Recovered`, `Refused`, or the `Order` / `Stand` change of the call that got him up) is left
+  out, as the call posts its own, so the last change a mod hears says where he is. Since 0.2.0-dev.33.4 that holds for
+  every case above: before it a `Fight` or `Stand` that got him up from `StayDown`, or a new order after `Recover`, was
+  followed by a stale change.
+- When a handler's call posts its own change, that change starts from the mode he has in the handler: `Downed` in a
+  `VillagerDowningEvent` handler (the change into `Downed` is not posted), `Fighting` or `Civilian` in a
+  `VillagerRecoveredEvent` handler, as the recovery set it (the change out of `Downed` is not posted). A mod that follows
+  the changes' `From` and `To` takes the event itself as that step. Without such a call the order is as before: the
+  event, then its change.
 
 - `VillagerTargetChangedEvent` (since 0.2.0-dev.33.2): his combat target changed. `Villager`, `Previous` and `Target`
   (`EntityId.None` for none: `Acquired` when he had none before, `Lost` when he has none now) and `Owner`. Kiln looks at his

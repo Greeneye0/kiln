@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.24",
+      "version": "0.1.26",
       "since": "0.1.0",
       "history": [
         {
@@ -8936,6 +8936,12 @@
         },
         {
           "version": "0.1.24"
+        },
+        {
+          "version": "0.1.25"
+        },
+        {
+          "version": "0.1.26"
         }
       ],
       "fields": {
@@ -25093,6 +25099,48 @@
               ]
             }
           ]
+        },
+        "gamedata.perkMapDestroy": {
+          "id": 604,
+          "since": "0.1.25",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gamedata/PerkMapDestroy",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "map:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "quests.npcSummonListGrow": {
+          "id": 605,
+          "since": "0.1.26",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "quests/NpcSummonListGrow",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "list:opaquePtr@rcx",
+            "newCapacity:u64@rdx",
+            "canFail:u8@r8b"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

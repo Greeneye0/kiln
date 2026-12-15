@@ -1648,7 +1648,11 @@ FSR 3"). A client with Kiln in it only.
   upscaler choice steps aside; the frame cap, DLSS settings and readout still work." Since 0.2.0-dev.31.25 a tool Kiln's
   overlay steps aside for on its own too (Streamline; OptiScaler with its own menu or frame generation, `kilnOverlay`
   false) says "..., and so does Kiln's overlay: its readout shows only while "Draw Kiln's overlay anyway" is on." (the
-  readout is drawn by the overlay; `OverlayAnyway.tsx` `overlayAsideFor`).
+  readout is drawn by the overlay; `OverlayAnyway.tsx` `overlayAsideFor`). (0.2.0-dev.33.4) With OptiScaler's frame
+  generation set (`frameGen`) the overlay cannot draw even with the switch on: the line says "...: next to OptiScaler's
+  frame generation it cannot draw, so its readout does not show, with "Draw Kiln's overlay anyway" on or off.", and the
+  switch's hint says it cannot draw there and how to turn frame generation off (`overlayFrameGen`; docs/kiln/ui.md,
+  "OptiScaler and frame generation").
 - **The Deck** has the same in its Settings ([deck.md](deck.md), "Upscaler").
 - Tests: `unit/upscalers.test.tsx` (the row of every state; no preview gate), `unit/upscaler-status.test.ts` (Now,
   Last game, the plan, the offer; one reason table with kiln_ui.h, the game's English and the docs),

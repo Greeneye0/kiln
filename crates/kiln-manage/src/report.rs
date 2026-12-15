@@ -104,7 +104,8 @@ pub const SUMMARY_MAX: usize = 192 * 1024;
 /// report.json, outside [`TOTAL_MAX`] ([`report_json`]; the relay takes 512 KiB; the largest of 130 real reports: 3 KB).
 pub const REPORT_JSON_MAX: usize = 64 * 1024;
 /// Entries in the zip, summary.txt and report.json among them: the relay refuses more than 300. Kiln.Host writes a
-/// `kiln/state/mod-files-<pid>.json` at each game start, and each is a state file.
+/// `kiln/state/mod-files-<pid>.json` at each game start, deletes those of ended games at the next start (under Wine only
+/// those over a day old), and each is a state file.
 pub const FILES_MAX: usize = 250;
 
 /// summary.txt within [`SUMMARY_MAX`]: its first whole lines, then a line that says the rest was left out.
@@ -2756,6 +2757,10 @@ pub fn build(input: &ReportInput) -> Report {
     for g in crate::game::graphics_tools(&game) {
         let _ = writeln!(k, "Graphics tool: {} ({}): Kiln's overlay {}", g.engine.name(), g.file,
             if g.kiln_overlay { "draws next to it (its own menu and frame generation are off in OptiScaler.ini)" }
+            // its frame generation: kiln.ui tries with the switch on, and its drawing turns off at the first frame
+            else if g.frame_gen && crate::game::overlay_anyway(&game) {
+                "cannot draw next to its frame generation (set in OptiScaler.ini), though kiln.json ui.overlay \"on\" tries"
+            }
             else if crate::game::overlay_anyway(&game) { "is drawn anyway (kiln.json ui.overlay \"on\")" } else { "drawing steps aside" });
         cx.find("optiscaler", Level::Info, format!("{} is installed ({}). {}", g.engine.name(), g.file, g.text));
         // its settings (OverlayMenu, frame generation), and the tail of its own log when it writes one ([Log]

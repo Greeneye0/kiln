@@ -7,7 +7,10 @@ pub const KILN_SKILLS_CANVAS_GLIDE_WAIT_MS: u32 = 2000;
 pub const KILN_SKILLS_CANVAS_MAX_NODES: u32 = 4096;
 pub const KILN_SKILLS_CANVAS_OPEN_MS: u32 = 250;
 pub const KILN_SKILLS_CANVAS_SERVICE: &[u8] = b"kiln.skills.canvas\0";
-pub const KILN_SKILLS_CANVAS_VERSION: u32 = 1;
+pub const KILN_SKILLS_CANVAS_VERSION: u32 = 2;
+pub const KILN_SKILLS_LABEL_CHANGED: u32 = 1;
+pub const KILN_SKILLS_LABEL_GAME: u32 = 0;
+pub const KILN_SKILLS_LABEL_MOD: u32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -50,10 +53,29 @@ pub struct KilnSkillsCanvasState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnSkillsCanvasLabel {
+    pub tag: u32,
+    pub game_tag: u32,
+    pub guid: [u8; 16],
+    pub x: f32,
+    pub y: f32,
+    pub direction: i32,
+    pub distance: f32,
+    pub color: u32,
+    pub intensity: f32,
+    pub primary: u8,
+    pub source: u8,
+    pub reserved: [u8; 2],
+    pub r#mod: [core::ffi::c_char; 68],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnSkillsCanvasApi {
     pub header: KilnServiceHeader,
     pub state: Option<unsafe extern "C" fn(*mut KilnSkillsCanvasState) -> KilnResult>,
     pub nodes: Option<unsafe extern "C" fn(*mut KilnSkillsCanvasNode, u32, *mut u32) -> KilnResult>,
     pub glide: Option<unsafe extern "C" fn(KilnOwner, f32, f32) -> KilnResult>,
     pub cancel: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub labels: Option<unsafe extern "C" fn(*mut KilnSkillsCanvasLabel, u32, *mut u32) -> KilnResult>,
 }

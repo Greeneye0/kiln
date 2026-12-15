@@ -47,8 +47,20 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   client whose tree differs from the server's is refused at the join (declare `clients: "mod"` anyway). A cost raise can still
   over-budget a save: the game's free full reset.
 - **A mod section on the SKILLS page:** a node with `"entry": true` (and a `position`) needs no link and starts the mod's own region of
-  the game's canvas; it and what hangs on it are shadow nodes (paid with skill points, unlearned and reset at the Flame Altar, saved
+  the game's canvas; the whole section (every Kiln node linked to it through Kiln nodes, links to game nodes or not; dev.33.4)
+  is shadow nodes (paid with skill points, unlearned and reset at the Flame Altar, saved
   with the character). `attribute`/`amount` make a node an attribute node without `like`. Not a separate tab (not available).
+- **The SKILLS page's labels and node colours (dev.33.4, kiln#283; client look only, rows `skills.labels`, `skills.node_colors`).**
+  `"gameTree": {"labels": [{"label": "0x65c29ce6", "direction": 20, "distance": 2000}, {"label": "0xd29d208f", "hidden": true},
+  {"name": "spellblade", "text": "Spellblade", "position": [7000, 4000], "class": "Mage"}]}`: move, recolour (`class`, `color`
+  `#rrggbb[aa]`, `intensity`), retext or hide one of the game's twelve spec labels (by tag id or GUID), or add one the game draws in its
+  own font, colour and zoom. A position becomes a whole degree and a distance from the ring, as the game stores it. From code:
+  `GameTree.DefineJson("{\"labels\": [...]}")` (replaces the mod's code labels; never baked). `"color"` on a node or an edit
+  (`GameNodeDefinition.Color`, `GameNodeEdit.Color`; `"#rrggbb"` or `{"idle", "activated", "key"}`) colours its glow and hover card. A
+  coloured `entry` colours its section's Kiln nodes. Links keep the game's state colours. Class still drives the rules.
+  `SkillTreeCanvas.Labels` reads what the page draws (`SkillTreeCanvasLabel`: `Position`, `Direction`, `Distance`, `Color`, `Source`,
+  `Mod`, `DisplayName`). A vanilla client and the server see the game's. Page `docs/kiln/services/skills.md` ("The SKILLS page's
+  labels and node colours"). Not yet tried in a real game.
 - `trees`: Kiln's own screen. Points: `{"start", "perLevel"}`, `{"share": 0.5}`, `TalentPoints.Custom`. `col`/`row` 0 to 31, levels to
   99. `requires`, `requireAll`, `pointsSpent`, `level`.
 - Effects: `{"attribute", "amount"}`, `{"gameNode": "0x…"}`, `{"program", "configs"}`, `{"buff", "refresh"}`, `{"ability"}`,

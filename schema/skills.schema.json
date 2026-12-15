@@ -11,7 +11,7 @@
     "comment": {},
     "gameTree": {
       "$comment": "if/then/else, not anyOf: an anyOf drops the annotations of a failing alternative, so one bad node would hide the references of the others.",
-      "description": "{\"nodes\": [...], \"edits\": [...]}, or the list of nodes itself.",
+      "description": "{\"nodes\": [...], \"edits\": [...], \"labels\": [...]}, or the list of nodes itself.",
       "if": { "type": "array" },
       "then": { "items": { "$ref": "#/$defs/gameNode" } },
       "else": {
@@ -19,7 +19,8 @@
         "properties": {
           "comment": {},
           "nodes": { "type": "array", "items": { "$ref": "#/$defs/gameNode" } },
-          "edits": { "type": "array", "items": { "$ref": "#/$defs/gameEdit" }, "description": "Edits of the game's own nodes in place (kiln#236): moved, re-linked, re-costed, given levels or another effect, hidden." }
+          "edits": { "type": "array", "items": { "$ref": "#/$defs/gameEdit" }, "description": "Edits of the game's own nodes in place (kiln#236): moved, re-linked, re-costed, given levels or another effect, hidden." },
+          "labels": { "type": "array", "items": { "$ref": "#/$defs/gameLabel" }, "description": "The SKILLS page's spec labels (kiln#283): the game's moved, recoloured, retexted or hidden, and the mod's own, drawn by the game like its own. A client's look only." }
         },
         "x-kiln-unknownKeys": "warning"
       }
@@ -127,7 +128,8 @@
         "refs": { "$ref": "#/$defs/refMap" },
         "attribute": { "$ref": "#/$defs/nodeAttribute" },
         "amount": { "type": "number", "description": "The amount of the node's effect (its 0x0a0c87e7 config: +n of the attribute, a passive's share)." },
-        "entry": { "type": "boolean", "description": "A mod section's start. Give it a \"position\". It needs no learned neighbour. Kiln links the nearest game root to the entry unless \"from\" already includes a root. The entry and nodes that hang only on it use shadow storage." }
+        "entry": { "type": "boolean", "description": "A mod section's start. Give it a \"position\". It needs no learned neighbour. Kiln links the nearest game root to the entry unless \"from\" already includes a root. The whole section uses shadow storage: the entry and every Kiln node linked to it through Kiln nodes, links to game nodes or not." },
+        "color": { "$ref": "#/$defs/nodeColor", "description": "Its colour on the SKILLS page (kiln#283): the glow, idle and lit, and the hover card, where the game uses the class's. An entry's colour is its section's: the Kiln nodes it leads to without one of their own take it. Look only: \"class\" stays for the rules." }
       },
       "x-kiln-unknownKeys": "warning",
       "x-kiln-unknownKeysMessage": "unknown key in a game-tree node (ignored)"
@@ -162,10 +164,49 @@
         "links": { "type": "array", "items": { "$ref": "#/$defs/nodeRef" }, "description": "Its links in the game's tree become exactly these ([]: none)." },
         "addLinks": { "$ref": "#/$defs/nodeRefs", "description": "Links to add." },
         "removeLinks": { "$ref": "#/$defs/nodeRefs", "description": "Links to take away (either way)." },
-        "hidden": { "type": "boolean", "description": "true: the node leaves the tree (saved unlocks of it, and of what no root reaches without it, come back at the next join); false: shown again." }
+        "hidden": { "type": "boolean", "description": "true: the node leaves the tree (saved unlocks of it, and of what no root reaches without it, come back at the next join); false: shown again." },
+        "color": { "$ref": "#/$defs/nodeColor", "description": "Its colour on the SKILLS page (kiln#283), as a node definition's \"color\"." }
       },
       "additionalProperties": false,
-      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden"
+      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden, color"
+    },
+    "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", "x-kiln-message": "a colour \"#rrggbb\" or \"#rrggbbaa\"" },
+    "nodeColor": {
+      "description": "\"#rrggbb\" (alpha kept) or \"#rrggbbaa\": the node's glow, idle and lit, and its hover card; or {\"idle\", \"activated\", \"key\"}, each optional. The colour's red, green and blue replace the game's, its alpha only when written; the game's intensity stays.",
+      "anyOf": [
+        { "$ref": "#/$defs/color" },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "idle": { "$ref": "#/$defs/color", "description": "The glow of a node that can be learned and is not." },
+            "activated": { "$ref": "#/$defs/color", "description": "The glow of a learned node." },
+            "key": { "$ref": "#/$defs/color", "description": "The hover card's tint." }
+          },
+          "additionalProperties": false,
+          "x-kiln-message": "a node colour takes idle, activated, key"
+        }
+      ]
+    },
+    "gameLabel": {
+      "type": "object",
+      "description": "A spec label of the SKILLS page (kiln#283), drawn by the game in its own font, size, fade and zoom. With \"label\": one of the game's twelve changed (docs/kiln/services/skills.md lists them); without: a new label, which needs \"text\" and a \"position\" or \"direction\". Changes of one game label from several mods apply in mod-id order, a later one's field winning. A client's look only: a vanilla client and a server never see it.",
+      "properties": {
+        "comment": {},
+        "label": { "description": "A game label: its tag id \"0x<id>\" (FNV-1a of its GUID's bytes) or its GUID.", "anyOf": [{ "$ref": "#/$defs/hexId" }, { "$ref": "#/$defs/guid" }] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 96, "description": "A new label's key in its mod: the same name again replaces it. Default: its text." },
+        "text": { "$ref": "#/$defs/text", "description": "Its text, through Kiln's text store like a node's." },
+        "position": { "$ref": "#/$defs/pair", "description": "[x, y] in the game's tree units, like a node's. Stored as the game does, a whole degree around the tree's centre and a distance from its ring: it lands within half a degree. Not with \"direction\" or \"distance\"." },
+        "direction": { "type": "number", "description": "Degrees around the tree's centre (the game's own form: whole degrees; 0 points along +x of the tree's units, 90 along +y)." },
+        "distance": { "type": "number", "description": "Tree units out from the centre ring (the game's labels: 1500 to 2100)." },
+        "class": { "enum": ["Warrior", "Mage", "Ranger", "Neutral", "None"], "description": "The colour of the game's labels of this class (Neutral, which has none: its key colour). None is Neutral; a new label's default." },
+        "color": { "$ref": "#/$defs/color", "description": "Its own colour (after \"class\"): red, green and blue replace, alpha only when written." },
+        "intensity": { "type": "number", "description": "The colour's intensity (the game's labels: 0.7 and 1)." },
+        "primary": { "type": "boolean", "description": "Which of the page's two opening fades it takes (the game's labels are all primary; a new one: true)." },
+        "hidden": { "type": "boolean", "description": "true: not drawn; false: shown again (undoing an earlier mod's)." }
+      },
+      "additionalProperties": false,
+      "x-kiln-message": "a label takes label, name, text, position, direction, distance, class, color, intensity, primary, hidden"
     },
     "text": {
       "description": "A text: a string (every language) or {\"<language>\": \"text\"}.",

@@ -690,8 +690,12 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   socket is logged the same way). `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192
   frames, 32 MiB) until the game takes them, and are dropped at a disconnect; a full outbox makes it return false. So a
   true result means queued, not delivered: a message that must arrive needs an answer from the other side and a resend
-  until it comes, as the server windows' hello does (`services/server-ui.md`).
+  until it comes, as the server windows' hello and, since 0.2.0-dev.33.4, their window list and the reply to a submit do
+  (`services/server-ui.md`).
 - Kiln pings Ready peers every 10 s (`NetPeer.RoundTrip`).
+- The NPC speech and dialog join snapshot (`kiln:npcspeech`, `kiln:npcdialog`) is such a message too: since
+  0.2.0-dev.33.4 a game that says `kiln.npc.snapshot_ack` = `1` in its handshake confirms it, and the host sends it again
+  until it does (`services/npc-speech.md`, "The join snapshot is confirmed").
 - Shutdown (since 0.2.0-dev.31.13): once the game's shutdown begins (its `Trigger gameflow shutdown` line: Ctrl+C,
   the console's quit, a game client quitting), kiln.net sends nothing more, to any peer, and drops what waits; from the
   server world's stop until the next world starts, the server role sends nothing. Channel 12 is still read and freed

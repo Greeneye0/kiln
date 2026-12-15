@@ -428,6 +428,57 @@ skinned creature out when it turns Invisible, and the 1_Player template carries 
 defaults (offset 0, radius 1, edge brightness 1). SetDissolve also skips a value equal to the instance's edge
 brightness. The template alone cannot enable the material effect.
 
+## Hide settings: how the player's own Hide menu reaches PlayerState (0.2.0-dev.33.4) **[dis] [refl]**
+Asked for V-Astra's HideGear (#suggestions 1581969161633013855): a write to `PlayerState.playerStateMask`'s Hide bits was
+undone by the game on a hosted world, `Kept` false. Static RE, server 27235125 (the pinned 33.3 server) and client 27234833
+(`598f0973`), headless Ghidra decompiles of the program and its helper.
+
+**The copy.** `player_control_not_predicted` (server `0xd1720`, flags `0x200`; client program in the same registration, its call at
+client `0x2e6e81`) runs per player and, for each one that passes its test of state flag `0x32` (50, `IsReadyForGameplay` in the
+reflection's `keen::actor::StateFlag`), calls the helper `0xe0350` (client `0x2f5a00`) with the player's slot (call at `0xd17d1`). The helper sets each of five bits of
+`PlayerState.playerStateMask` to the matching bit of `PlayerInput.fromClientSettings.flags`, XOR when they differ:
+
+| Setting (`PlayerSettingFlags`, `PlayerInput +0x5b8`, 16-bit) | bit | PlayerState flag (`PlayerFlags`, `+0x34`) | bit | code (server) |
+|---|---|---|---|---|
+| `HideHelmet` | 6 | `HideHelmet` | 20 | `0xe048d..0xe04d6` |
+| `HideUpperbodyArmour` | 7 | `HideUpperbodyArmour` | 21 | `0xe05a7..0xe0609` |
+| `HideLowerbodyArmour` | 8 | `HideLowerbodyArmour` | 22 | `0xe0645..0xe06a0` (byte `+0x5b9`) |
+| `HideFeetArmour` | 9 | `HideFeetArmour` | 23 | `0xe06d7..0xe071d` |
+| `HideGloves` | 10 | `HideGloves` | 24 | `0xe04f1..0xe055e` |
+
+`PlayerInput` is 1480 B; `fromClientSettings` (`keen::ecs::ClientPlayerSettings`, 16 B) is at `+0x5b4`, its `flags` (`PlayerSettingMask`,
+`Bitmask16<PlayerSettingFlags>`) at `+4`, so `+0x5b8`. The same helper also sets `IsSpawned` (bit 0) and sends the spawn
+event, unrelated to Hide. A search of the server disassembly for `+0x5b8` / `+0x5b9` operands finds the helper's five reads and
+unrelated settings only (`DoStickyAim` `0xdd0d1`, `KeepTargetLockWhenSprinting` `0xd0307`, ...); the client has the same copy
+(its `xor [reg+0x34], 0x100000` is at `0x2f5b86`). `PlayerInput` itself is filled by `players/InputApply` (server `0x604bb0` on
+27235125) from the client's input packet; its `fromClientSettings` is part of every client packet.
+
+So a write to `PlayerState`'s Hide bits lasts until the next step in which the program runs for that player, whatever wrote it.
+The first write to a joining player can live a little longer (about 1.6 s on the hosted world of the report): the program's
+state-flag test keeps the helper from running for a player until it passes. **[hyp]** That the test is `IsReadyForGameplay` and
+the 1.6 s is that wait, not something in the settings; the reported timing was not measured against the flag.
+
+**Why Kiln holds it in `PlayerInput`.** The client's setting is the only input to the copy, so Kiln's choices go there, in the server's
+copy, at the one point between the game's input copy and its programs: `gameplay/DeliverEvents`, the point `players.client_action_hold`
+already uses (`playerstate.cpp` `on_deliver_events_before`). `gear_visibility.cpp` `hold_point` rewrites the held slots of
+`PlayerInput.fromClientSettings.flags` there every step for a live, matching connection; the other settings bits stay as the client sent
+them. Nothing is written to the client or to its saved settings: a player's own Hide menu keeps showing what they chose. Layout
+(offset of `fromClientSettings`, of `flags`, the five bit numbers) comes from kiln.types by name, `validate_settings_layout`.
+A game update that moves or renumbers them is followed; one that removes them turns the hold off (no `HELD` flag, `Kept` honest).
+
+**What is not shown.** (1) Nothing here ran on a real client or hosted world: host tests with fakes only. (2) Which copy of
+`PlayerState` a joined client's render reads for its own character. `render_equipment_models_ag2` (client world) reads `PlayerState`
+with `read_opt`, and a client also runs `player_control_not_predicted` (flags `0x200`, not host-only `0x10`) in its prediction world
+from its own settings. Two things point different ways: the owner's own `Hide.isHidden` reaches the owner's client from the server
+(section above), but the prediction world rewrites `PlayerState`'s Hide bits from the client's own menu every step. Which copy the
+owner's render reads for its own character is not shown, so the owner's own screen may keep following its menu. A hosted world's
+host plays through its own client and prediction world, so it is the same case. If the owner's own armour follows its menu, the
+missing half is a Kiln client writing the same slots into its own `ClientPlayerSettings`/`PlayerInput` in the prediction world
+(`playerstate.cpp` already resolves that world); a server write cannot reach it. Kiln's hold ends with
+`release_gear_visibility` (`PlayerStates.ReleaseGear`), the player leaving or the world stopping, and a request that kiln.world
+turns down takes its own slots back. (3) The client's own persisted Hide
+setting is not read or written.
+
 ## Signatures
 `sigdb/symbols/server.d/players.json`, unique on server 26430253 and 26404334 and client 26430625:
 
@@ -446,6 +497,8 @@ Used from other files when present: `GetComponent`, `GetEntityTransform`, `items
 - What a client shows when the server refuses a client action: an equip (not predicted) and an inventory move (predicted). Whether holding every client action one step is noticeable (manual test).
 - Whether `Actor` and `DynamicLocomotion` in a joined client's prediction world always hold the local player, and how far they run ahead of the server (manual test).
 - Which writer sets `Blocking` for players outside the four sequences (none found in the code).
+- Hide settings (0.2.0-dev.33.4), real hosted world and joined client: that a held slot stays hidden/shown on the owner's own screen
+  and on others' (above, "What is not shown"), and that the player's menu keeps its own value.
 - Invisible players (0.2.0-dev.32.37), real game: full local hiding and restoration, whether the server's tracked write
   of the weapon entities' `Hide` replicates (expected because `Hide` has the replication bit),
   whether a server world's entities really lack `VisualEquipment` (inferred from its client-only flag; the server's pass

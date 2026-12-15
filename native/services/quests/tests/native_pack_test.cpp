@@ -78,20 +78,27 @@ std::vector<std::pair<std::string, Bytes>> t_compile_bases;
 std::vector<ModInput> t_compile_inputs;  // what each per-mod compile was given (16f: admitted authored bodies)
 // A document with "broken" is one mod's own error (ok: false); "knowledge", "quests" or "npcs" is native content;
 // "template": a template the build adds for that mod.
-// The mods' recipes' layer (0.2.0-dev.32.3) as questpack.cpp builds its input; the fake compile builds nothing for it.
+// The mods' recipes' and items' layer (0.2.0-dev.32.3, items 0.2.0-dev.33.4) as questpack.cpp builds its input; the fake compile
+// builds nothing for it.
 ModInput auto_layer_input(const std::vector<ModInput>& mods) {
     ModInput layer;
     layer.id = kAutoLayer;
     layer.auto_layer = true;
-    for (const ModInput& m : mods)
-        if (!m.auto_layer && !m.recipes.empty()) layer.auto_sets.emplace_back(m.id, m.recipes);
+    for (const ModInput& m : mods) {
+        if (m.auto_layer) continue;
+        if (!m.recipes.empty()) layer.auto_sets.emplace_back(m.id, m.recipes);
+        if (!m.items.empty()) layer.auto_item_sets.emplace_back(m.id, m.items), layer.auto_items.emplace_back(m.id, m.items);
+    }
     return layer;
 }
 std::map<std::string, std::vector<uint32_t>> t_seen_recipes;  // the recipe records the compiles were given, by mod
+std::map<std::string, std::vector<uint32_t>> t_seen_items;    // and their item lists
 PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bool) {
     ++t_compiles;
-    for (const ModInput& m : mods)
+    for (const ModInput& m : mods) {
         if (!m.recipes.empty()) t_seen_recipes[m.id] = m.recipes;
+        if (!m.items.empty()) t_seen_items[m.id] = m.items;
+    }
     PackOut out;
     ojson m_mods = ojson::array();
     for (const ModInput& m : mods) {
@@ -343,6 +350,7 @@ void start(const char* name) {
     kiln::qb::t_compile_bases.clear();
     kiln::qb::t_compile_inputs.clear();
     kiln::qb::t_seen_recipes.clear();
+    kiln::qb::t_seen_items.clear();
     g_built = false;
     g_boot = false;
     A = nullptr;
@@ -853,7 +861,8 @@ void texts() {
 
 // Since 0.2.0-dev.32.3: Kiln's record of the recipes a mod registered (kiln/data/kiln-quests/native/<mod>.recipes.json, written by
 // kiln.content) goes to the build with the mod, whatever else the mod has and whatever its side; it is never the mod's own native
-// content (it never ships, so no whole-build failure stops a start for it), and a damaged record is a log line.
+// content (it never ships, so no whole-build failure stops a start for it), and a damaged record is a log line. Since 0.2.0-dev.33.4
+// the same file lists the items the mod registered ("items"): they go to the build the same way (the backpack's "new" mark).
 void recipe_records() {
     start("a mod with only Kiln's recipe record: collected with its recipes, the start goes on");
     const fs::path native = t_root / "data" / "kiln-quests" / "native";
@@ -868,15 +877,25 @@ void recipe_records() {
     // review: an oversized record is not read (bounded), and never costs the mod its own native content
     mod("beta", kGood);
     write(native / "beta.recipes.json", std::string(kiln::recipe_knowledge::kMaxFileBytes + 1, ' '));
+    // items: with the recipes, items alone (no recipes of the mod), on a mod with native content, and on the other side's mod
+    mod("items-only", "");
+    write(native / "items-only.recipes.json", kiln::recipe_knowledge::serialize({}, {0x51, 0x52}));
+    mod("gamma", kGood);
+    write(native / "gamma.recipes.json", kiln::recipe_knowledge::serialize({0x60}, {0x61}));
+    write(native / "server-only.recipes.json", kiln::recipe_knowledge::serialize({0x40}, {0x41}));
     t_client = true;  // a client: the server-side mod's recipes registered here too (a hosted world)
     boot_and_resource_init();
     CHECK(t_stops.empty());
     CHECK(kiln::qb::t_seen_recipes["recipes-only"] == (std::vector<uint32_t>{0x10, 0x20}));
     CHECK(kiln::qb::t_seen_recipes["alpha"] == (std::vector<uint32_t>{0x30}));
     CHECK(kiln::qb::t_seen_recipes["server-only"] == (std::vector<uint32_t>{0x40}));
+    CHECK(kiln::qb::t_seen_items["items-only"] == (std::vector<uint32_t>{0x51, 0x52}) && !kiln::qb::t_seen_recipes.count("items-only"));
+    CHECK(kiln::qb::t_seen_recipes["gamma"] == (std::vector<uint32_t>{0x60}) && kiln::qb::t_seen_items["gamma"] == (std::vector<uint32_t>{0x61}));
+    CHECK(kiln::qb::t_seen_items["server-only"] == (std::vector<uint32_t>{0x41}));
+    CHECK(!kiln::qb::t_seen_items.count("alpha") && !kiln::qb::t_seen_items.count("recipes-only"));  // no "items" list: none
     CHECK(!kiln::qb::t_seen_recipes.count("junk"));
     CHECK(logged("junk: junk.recipes.json is not Kiln's recipe record"));
-    CHECK(!kiln::qb::t_seen_recipes.count("beta"));
+    CHECK(!kiln::qb::t_seen_recipes.count("beta") && !kiln::qb::t_seen_items.count("beta"));
     CHECK(logged("beta: beta.recipes.json is not Kiln's recipe record"));
     CHECK(std::find(g_served.begin(), g_served.end(), "beta") != g_served.end());  // its own native content still built
     dump();

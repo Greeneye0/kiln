@@ -45,7 +45,13 @@ The Deck UI keeps the desktop's look and its effects:
   without a game, a flare while it starts, embers while it runs, hotter while Play is focused.
 - **Budget** as on the desktop: at most 1000 px wide, ~30 fps on Home, ~9 fps on other tabs, full rate only while the
   mouth moves or the heat changes; a still frame while the game runs or the launcher's window has no focus (the GPU
-  is the game's then), nothing while hidden.
+  is the game's then), nothing while hidden. A window that has focus is never left still because a focus event was
+  missed (the loop asks `document.hasFocus()` again before it settles for a still frame).
+- **Heat** has one owner at a time: Home's own while Home is up (a profile being applied or Kiln installing cools it),
+  the top bar's (the game's state) on every other tab. They are separate fields (`deckFire.home`, `deckFire.heat`), so
+  the bar rendering on its own never overwrites Home's.
+- **A lost WebGL context** (a driver reset, a compositor that suspended the window) shows the CSS arch until the driver
+  gives the context back, then the shader is built again; it does not stay off until the launcher restarts.
 - **Off**: Deck Settings' Animated fire (the same setting as the desktop's), `KILN_LAUNCHER_NO_WEBGL=1`, or no WebGL.
   The CSS mouth (the same gradient arch as the desktop's fallback) and the wall glow take over.
 - **Motion**: screens rise in, rows arrive in a short stagger, the gold diamond slides under the tab, a lit mod's
@@ -303,8 +309,9 @@ Tip: Desktop Mode's on-screen keyboard (Steam + X) is too big for the screen; a 
 5. D-pad and left stick: does focus move where you expect (a gold ring)? Holding a direction: does it repeat?
 6. L1 / R1 switch tabs; B goes back to Home; ☰ (Menu) opens the menu; ⧉ (View) opens Help.
 7. Do the button glyphs at the bottom look like the Deck's buttons?
-   Home's fire: does it burn smoothly (flames, embers)? Does the fan or the battery notice while the launcher sits on
-   Home? (Settings, Animated fire turns it off.)
+   Home's fire: does it burn smoothly (flames, embers), also when you come back to Home from another tab? Does the fan
+   or the battery notice while the launcher sits on Home? (Settings, Animated fire turns it off.) If it flickers, a
+   short Steam screen recording of the moment helps.
 8. Touch: tap a tab, tap a mod; does it react?
 9. Home: does it say how many mods are on and "Kiln …" or "Kiln not installed"? If not installed: Install (A on the
    arch). Did it finish?

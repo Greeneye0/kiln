@@ -241,5 +241,29 @@ int main() {
                   !should_restore_present_waits(kVkErrorDeviceLost),
               "non-OOM results never re-submit wait restoration");
     }
+    {
+        // OptiScaler's frame generation as the player's kiln.log showed it (Nexus 301, DreamStare; b334-optiscaler): the
+        // present Kiln's hook sees comes from FFX's present queue, family 2, which cannot draw. The game's own queue (family
+        // 0, asked for after vkCreateDevice) stays drawable, but with frame generation on its presents do not come through
+        // Kiln's hook (OptiScaler's hook sits above Kiln's present function and hands them to FFX: docs/kiln/ui.md), so
+        // the overlay's first draw is decided by FFX's queue: no drawing, and the words say what to do, not "draw anyway".
+        std::map<int, uint32_t> device_queues = {{10, 0}};
+        std::vector<int> tool;
+        const std::vector<Handed<int, int>> made = {{1, 0, 10}, {1, 2, 20}, {1, 1, 21}, {1, 2, 22}};  // game queue, present, acquire, async compute
+        take_handed(made, 1, device_queues, tool);
+        game_got(10, 0u, device_queues, tool);
+        uint32_t fam = 99;
+        check(classify(device_queues, nvidia, tool, 10, &fam) == QueueUse::drawable && fam == 0, "frame generation on: the game's own queue is drawable");
+        check(classify(device_queues, nvidia, tool, 20, &fam) == QueueUse::tool && fam == 2, "FFX's present queue (family 2) is a tool's");
+        const bool no_graphics = fam < nvidia.size() && !(nvidia[fam] & kGraphicsBit);
+        check(no_graphics, "family 2 cannot draw");
+        const std::string detail = kui::overlay_guard::frame_generation_detail(kui::overlay_guard::FrameGenTool::optiscaler, fam, no_graphics);
+        check(detail.find("(queue family 2, which cannot draw)") != std::string::npos, "kiln.log says the queue family and that it cannot draw");
+        const std::string reason(kui::overlay_guard::frame_generation_reason(kui::overlay_guard::FrameGenTool::optiscaler));
+        check(reason.find("anyway") == std::string::npos && reason.find("turn it off in OptiScaler.ini") != std::string::npos,
+              "the reason says to turn frame generation off, not to draw anyway");
+        // every queue FFX added while the device was made is a tool's, not only the present queue
+        check(classify(device_queues, nvidia, tool, 22, &fam) == QueueUse::tool && fam == 2, "FFX's async compute queue is a tool's too");
+    }
     std::printf("vk_present: %u checks passed\n", checks);
 }

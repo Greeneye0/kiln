@@ -35,6 +35,7 @@
 #include "canvas_logic.h"
 #include "game_functions/skills.g.h"
 #include "game_functions/ui.g.h"
+#include "look.h"
 #include "page_overflow.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_skills_canvas.h"
@@ -402,7 +403,20 @@ KilnResult KILN_CALL t_cancel(KilnOwner owner) {
     return KILN_OK;
 }
 
-const KilnSkillsCanvasApi kTable = {{sizeof(KilnSkillsCanvasApi), KILN_SKILLS_CANVAS_VERSION}, &t_state, &t_nodes, &t_glide, &t_cancel};
+// v2 (kiln#283): the page's spec labels (look.cpp)
+KilnResult KILN_CALL t_labels(KilnSkillsCanvasLabel* out, uint32_t capacity, uint32_t* out_count) {
+    if (!out_count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out_count = 0;
+    std::vector<KilnSkillsCanvasLabel> all;
+    if (const KilnResult r = look::labels(&all); r != KILN_OK) return r;
+    *out_count = static_cast<uint32_t>(all.size());
+    const size_t k = all.size() < capacity ? all.size() : capacity;
+    if (k) std::memcpy(out, all.data(), k * sizeof *out);
+    return all.size() > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+const KilnSkillsCanvasApi kTable = {{sizeof(KilnSkillsCanvasApi), KILN_SKILLS_CANVAS_VERSION}, &t_state, &t_nodes, &t_glide, &t_cancel,
+                                    &t_labels};
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(str(n), out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(str(n), out) == KILN_OK; }

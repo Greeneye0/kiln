@@ -25,6 +25,8 @@
 #include <set>
 #include <unordered_map>
 
+#include "look_logic.h"  // kiln#283: a node's "color"
+
 namespace kiln::skills {
 
 uint32_t fnv1a(const void* p, size_t n, uint32_t h) {
@@ -310,6 +312,11 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         if (!j["entry"].is_boolean()) return *why = "\"entry\" must be true or false", false;
         d->entry = j["entry"].get<bool>();
     }
+    if (j.contains("color")) {  // kiln#283
+        look::NodeColor c;
+        if (!look::parse_node_color(j["color"], &c, why)) return false;
+        d->color = j["color"];
+    }
     if (d->from.empty() && d->to.empty() && !d->entry)
         return *why = "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a section's start)", false;
     if (d->entry && !d->has_pos && d->near_ref.empty() && d->from.empty() && d->to.empty())
@@ -324,7 +331,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         return *why = "\"node\" must be the game node's \"0x<id>\" (a Kiln node changes through its own definition)", false;
     static const char* const kKnown[] = {"node", "position", "move", "cost", "maxLevel", "type", "class", "like", "program", "configs",
                                          "scales", "refs", "attribute", "amount", "texts", "displayName", "description", "perLevel",
-                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "comment"};
+                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "comment"};
     for (auto& [k, _] : j.items()) {
         bool known = false;
         for (const char* n : kKnown) known |= k == n;
@@ -397,6 +404,11 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
     if (j.contains("hidden")) {
         if (!j["hidden"].is_boolean()) return *why = "\"hidden\" must be true or false", false;
         d->hidden = j["hidden"].get<bool>() ? 1 : 0;
+    }
+    if (j.contains("color")) {  // kiln#283
+        look::NodeColor c;
+        if (!look::parse_node_color(j["color"], &c, why)) return false;
+        d->color = j["color"];
     }
     return true;
 }
@@ -818,6 +830,10 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     // only to shadow nodes could never be unlocked (and would fail the check at login). Going in link order leaves no slot unused.
     // The rest are shadow nodes when the shadow hooks are on, else they are refused. kiln#236: an entry node (a mod
     // section's start) is always a shadow node, and so is what hangs only on it; a hidden game node anchors nothing.
+    // kiln#286: with the hooks on, a mod section is shadow nodes ALL THROUGH, links to game nodes ("bridges") or not. The entry is
+    // a shadow node, and a native node next to a learned shadow one can't be learned (the game's Reachable follows native lists
+    // only, and a link that touches a shadow node is only in the shadow node's own lists), nor kept by a character that did learn
+    // it (the login repair and the game's join check walk native lists too). A shadow node answers for its links to game nodes itself.
     std::map<std::string, size_t> mod_size;
     std::vector<Def*> order;
     for (Def* d : live)
@@ -840,7 +856,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     }
     for (const GLink& l : glinks)  // an edit's link between a game node and a Kiln node anchors the Kiln node too
         if (!l.vanilla) adj[l.src].push_back(l.dst), adj[l.dst].push_back(l.src);
-    // what hangs on an entry node without a game node between (it can only be a shadow node)
+    // a mod section: the entry and every Kiln node linked to it through Kiln nodes (a game node ends the walk); all shadow nodes
     std::set<uint32_t> entry_part;
     for (Def* d : order)
         if (d->node.entry) {
@@ -865,10 +881,12 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         native.push_back(d);
         native_ids.insert(d->node.id);
     };
+    // a section's node (the entry, and every Kiln node linked to it through Kiln nodes) takes no native slot: see above
+    const auto in_section = [&](const Def* d) { return shadow_ok && entry_part.count(d->node.id) > 0; };
     for (bool changed = true; changed;) {
         changed = false;
         for (Def* d : order) {  // from the start after each take: what hangs on it comes before the next mod's nodes
-            if (d->node.entry || native_ids.count(d->node.id) || !fits(d)) continue;
+            if (d->node.entry || in_section(d) || native_ids.count(d->node.id) || !fits(d)) continue;
             bool anchored = false;
             for (uint32_t p : adj[d->node.id]) anchored |= kept(p) || native_ids.count(p);
             if (!anchored) continue;
@@ -901,7 +919,9 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             shadow.push_back(d);
         } else {
             d->state = kError;
-            d->error = entry_part.count(d->node.id)
+            d->error = shadow_ok  // the table is on and full: every message below is about a build without it
+                ? "the skill tree is full: " + std::to_string(kMaxNodes) + " nodes in all (the game's, mods' native nodes and shadow nodes). Use a Kiln tree (Kiln.Skills)"
+                : entry_part.count(d->node.id)
                 ? (d->node.entry ? std::string("an entry node (a mod section's start) is a shadow node, and the shadow table is off on this build")
                                  : std::string("it hangs only on an entry node (a mod section), whose nodes are shadow nodes, and the shadow table is off on this build"))
                 : base + native.size() >= 256

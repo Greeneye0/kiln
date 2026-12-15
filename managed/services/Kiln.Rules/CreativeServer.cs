@@ -546,12 +546,18 @@ internal static class CreativeCatalog
     private static readonly string[] Hidden =
         ["debug", "_test", "test_", "deprecated", "unused", "hasbugs", "dummy", "placeholder", "_wip", "cheat", "_dev_", "template"];
 
+    // unfinished game pieces whose names do not say so: the object they place is the game's placeholder. Fake Stair
+    // Passage places template 51d3cb9d, whose model is dummy_objects_exit (a red X, material dummy_red) and whose collider
+    // has no shape, so the hammer cannot hit it and it stays (report of 2026-12-08). Of all the game's items it is the only
+    // one whose placed template has that model (docs/re/build.md, "Placeholder pieces").
+    private static readonly HashSet<string> Unfinished = new(StringComparer.OrdinalIgnoreCase) { "Base_Stairs_Secret_Fake" };
+
     public static bool Listed(string name, uint flags)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         foreach (var h in Hidden)
             if (name.Contains(h, StringComparison.OrdinalIgnoreCase)) return false;
-        return true;
+        return !Unfinished.Contains(name);
     }
 
     /// <summary>Weapons, armour, rings and gems: what "without equipment" leaves out (bombs, arrows, food, potions and

@@ -7,8 +7,11 @@
 // entry findable, 600 and 5,000 clones past the old cap of 512, the load factor after every growth, the old table kept
 // whole, a clone outside a quiet point waiting for the world's next step, a build that cannot grow (plain reason, map
 // untouched), the allocator / create / copy / ceiling refusals, server and client parity with placeholders and a
-// client-only perk, the client world stopping, and the status block. Paths this test does not take are discarded at
-// link time (perkroom_test.sh).
+// client-only perk, the client world stopping, and the status block. Also the follow-ups of 0.2.0-dev.33.4: the table a
+// growth replaced is freed by the game's own destroy (an emulation) at a later Pre of its world and never before, never
+// when the registry still reads it or its allocators are not the registry's, and is left to the world when the world stops;
+// a perk that waited for a quiet point registers at the next Pre, not the 25th step; a perk that registers loses the reason
+// of its earlier refusal. Paths this test does not take are discarded at link time (perkroom_test.sh).
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -33,8 +36,8 @@ inline long long _InterlockedExchange64(volatile long long* p, long long v) { au
 #include <string>
 
 namespace {
-// One arena for the made-up registries and every table the made-up create hands out: the old tables stay allocated, as
-// they do in the game (Kiln never frees them), and the arena is not a leak.
+// One arena for the made-up registries and every table the made-up create hands out: the made-up destroy poisons the arrays
+// it frees (a reader of a freed table reads 0xdd), and the arena is not a leak.
 alignas(64) uint8_t g_arena[96u << 20];
 size_t g_arena_used = 0;
 uint8_t* arena(size_t n) {
@@ -48,6 +51,10 @@ std::vector<std::string> g_logs;
 }  // namespace
 
 namespace kc {
+uintptr_t g_test_active_world = 0;
+uint32_t g_test_active_kind = KILN_WORLD_SERVER;
+uintptr_t active_world() { return g_test_active_world; }
+uint32_t active_kind() { return g_test_active_kind; }
 uint64_t store_failed_flush_revision() { return 0; }
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -144,6 +151,34 @@ bool game_create(uintptr_t header, uintptr_t allocator, uint64_t count) {
     return true;
 }
 
+// The engine's HashMap destroy (gamedata/PerkMapDestroy, server 0x93a630): the bits, keys and values it frees, then the
+// header zeroed. The made-up one poisons what it frees: a table that is read after it reads 0xdd.
+struct Freed {
+    uintptr_t bits = 0, keys = 0, values = 0, allocator = 0;
+    uint64_t cap = 0;
+};
+uint32_t g_destroys = 0;
+bool g_destroy_fails = false;
+std::vector<Freed> g_freed;
+bool game_destroy(uintptr_t header) {
+    ++g_destroys;
+    if (g_destroy_fails) return false;
+    auto* h = reinterpret_cast<uint8_t*>(header);
+    auto get = [&](size_t off) {
+        uint64_t v = 0;
+        std::memcpy(&v, h + off, 8);
+        return v;
+    };
+    Freed f;
+    f.bits = get(0x08), f.cap = get(0x10), f.allocator = get(0x18), f.keys = get(0x28), f.values = get(0x40);
+    if (f.bits) std::memset(reinterpret_cast<void*>(f.bits), 0xdd, (f.cap + 63) / 64 * 8);
+    if (f.keys) std::memset(reinterpret_cast<void*>(f.keys), 0xdd, f.cap * 4);
+    if (f.values) std::memset(reinterpret_cast<void*>(f.values), 0xdd, f.cap * 8);
+    g_freed.push_back(f);
+    std::memset(h, 0, 0x58);
+    return true;
+}
+
 // PerkRegistryFind: the count first (0: nothing), then key & (cap - 1) and the next slot while its bit is set. 0: not found.
 uint64_t game_find(uintptr_t map, uint32_t key) {
     uint32_t count = 0;
@@ -190,7 +225,7 @@ uint32_t bits_set(const Shape& s) {
 // ---- the made-up process: Kiln's API, the gate's resolution of gamedata.perkMapCreate --------------------------------
 constexpr uintptr_t kServer = 0x51000, kClient = 0xc1000;
 constexpr uint32_t kGamePerks = 372;  // Patch #2, server and client (lab logs)
-bool g_feature = true, g_resolved = true, g_hosted = true;
+bool g_feature = true, g_resolved = true, g_hosted = true, g_free_feature = true, g_free_resolved = true;
 int64_t g_limit_at = 0x50;
 KilnApi g_fake{};
 KilnGateFunctionsApi g_gate{};
@@ -201,7 +236,10 @@ void make_process() {
     g_fake.size = sizeof(KilnApi);
     g_fake.world = [](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_CLIENT ? kClient : g_hosted ? kServer : 0; };
     g_fake.on_world_thread = [](uint32_t) -> bool { return true; };
-    g_fake.feature = [](KilnStr s) -> bool { return g_feature && std::string(s.ptr, s.len) == "gamedata.perk_map_layout"; };
+    g_fake.feature = [](KilnStr s) -> bool {
+        const std::string n(s.ptr, s.len);
+        return (g_feature && n == "gamedata.perk_map_layout") || (g_free_feature && n == "gamedata.perk_map_free");
+    };
     g_fake.constant = [](KilnStr s, int64_t* out) -> KilnResult {
         const std::string n(s.ptr, s.len);
         if (n == "gamedata/perkreg.map") *out = 0x90;
@@ -217,10 +255,13 @@ void make_process() {
     g_gate.header.size = sizeof g_gate;
     g_gate.header.version = KILN_GATE_FUNCTIONS_VERSION;
     g_gate.state = [](uint32_t id) -> uint32_t {
-        return g_resolved && id == kiln::gate::functions::gamedata::perkMapCreate::kStableId ? KILN_GF_STATE_RESOLVED : 0u;
+        if (g_resolved && id == kiln::gate::functions::gamedata::perkMapCreate::kStableId) return KILN_GF_STATE_RESOLVED;
+        if (g_free_resolved && id == kiln::gate::functions::gamedata::perkMapDestroy::kStableId) return KILN_GF_STATE_RESOLVED;
+        return 0u;
     };
     kiln::gate::functions::bind(&g_gate);
     g_perk_map_create = &game_create;
+    g_perk_map_destroy = &game_destroy;
 }
 
 void guid_of(const char* tag, uint32_t i, uint8_t out[16]) {
@@ -245,14 +286,24 @@ void reset() {
     g_defs.clear();
     g_perk_maps.clear();
     g_perk_rooms.clear();
+    g_perk_old.clear();
+    g_perk_old_n.store(0);
+    g_perk_wait.store(0);
     g_perk_grow = -1;
     g_perk_grow_off.clear();
     g_perk_grow_detail.clear();
+    g_perk_free = -1;
+    g_perk_free_off.clear();
     g_perkreg_map = 0;
     g_creates = 0;
     g_create_allocator = 0;
     g_create_fails = g_create_ignores_count = false;
-    g_feature = g_resolved = g_hosted = true;
+    g_destroys = 0;
+    g_destroy_fails = false;
+    g_freed.clear();
+    kc::g_test_active_world = 0;
+    kc::g_test_active_kind = KILN_WORLD_SERVER;
+    g_feature = g_resolved = g_hosted = g_free_feature = g_free_resolved = true;
     g_limit_at = 0x50;
     g_logs.clear();
     g_keys.clear();
@@ -625,6 +676,299 @@ void test_joined_client() {
               std::all_of(g_defs.begin(), g_defs.end(), [](const Def& d) { return d.room_note.empty(); }),
           "a client's own growth is no warning for its definitions");
 }
+
+// ---- 0.2.0-dev.33.4: the replaced table is freed, a waiting perk registers at the next Pre, a stale reason goes ---------------
+
+// 600 perks past the room in one Pre of the world: the growth. Returns the table the map had before.
+Shape grow_in_pre(const World& s, const char* tag, int perks = 600) {
+    const Shape before = shape(s.map);
+    for (int i = 0; i < perks; ++i) add_def(tag);
+    const QuietPoint pre(s.id);
+    for (Def& d : g_defs)
+        if (!d.worlds.count(s.id)) ensure_perk(d, s.id);
+    return before;
+}
+// Every byte of the n at `p` is what the made-up destroy leaves behind.
+bool poisoned(uintptr_t p, size_t n) {
+    const auto* b = reinterpret_cast<const uint8_t*>(p);
+    return std::all_of(b, b + n, [](uint8_t x) { return x == 0xdd; });
+}
+uint64_t perk_room_field(uintptr_t world, uint64_t PerkRoom::*field) {
+    for (const PerkRoom& r : g_perk_rooms)
+        if (r.world == world) return r.*field;
+    return ~0ull;
+}
+
+// The table a growth replaced is freed by the game's own destroy (an emulation) at a later Pre of the same world, never in
+// the Pre of the growth, outside a Pre, in another world's Pre or in a nested one.
+void test_free_old_table() {
+    reset();
+    const World s = make_world(kServer);
+    const World other = make_world(kClient);
+    g_defs.reserve(700);
+    const uint64_t old_bytes = 1024 * 12 + 128;
+    Shape before;
+    {
+        before = shape(s.map);
+        for (int i = 0; i < 600; ++i) add_def("freed");
+        const QuietPoint pre(s.id);
+        for (Def& d : g_defs) ensure_perk(d, s.id);
+        check(g_creates == 1 && g_perk_old.size() == 1 && g_perk_old_n.load() == 1 && g_destroys == 0,
+              "the growth keeps a copy of the old header for the game's destroy and frees nothing yet");
+        const PerkOld& p = g_perk_old[0];
+        MapView c;
+        const bool readable = map_view(reinterpret_cast<uintptr_t>(p.header.data()), &c);
+        check(readable && c.cap == 1024 && c.bits == reinterpret_cast<uint64_t*>(before.bits) && c.keys == reinterpret_cast<uint32_t*>(before.keys) &&
+                  c.values == reinterpret_cast<uint64_t*>(before.values) && p.world == s.id && p.bytes == old_bytes,
+              "the copy is the old table's header: its arrays and its size");
+        perk_old_free();
+        check(g_destroys == 0, "the Pre of the growth itself does not free the table it replaced");
+        check(tick_plan(4).free_old && !tick_plan(4).full, "the next Pre has a table to free (one load), not the full pass");
+    }
+    perk_old_free();
+    check(g_destroys == 0, "outside any Pre nothing is freed");
+    {
+        const QuietPoint pre(other.id);
+        perk_old_free();
+        check(g_destroys == 0, "another world's Pre does not free it");
+    }
+    {
+        const QuietPoint outer(other.id);
+        const QuietPoint inner(s.id);
+        perk_old_free();
+        check(g_destroys == 0, "a Pre nested inside another one is not the world's own quiet point");
+    }
+    const Shape live = shape(s.map);
+    {
+        const QuietPoint pre(s.id);
+        perk_old_free();
+    }
+    check(g_destroys == 1 && g_freed.size() == 1, "the world's next Pre frees it: one destroy");
+    check(g_freed.size() == 1 && g_freed[0].bits == before.bits && g_freed[0].keys == before.keys && g_freed[0].values == before.values &&
+              g_freed[0].cap == 1024 && g_freed[0].allocator == s.allocator,
+          "the destroy is given the old arrays and the registry's allocator, nothing else");
+    check(poisoned(before.keys, 1024 * 4) && poisoned(before.values, 1024 * 8) && poisoned(before.bits, 1024 / 8),
+          "the old arrays are freed (the emulation poisons them)");
+    check(same_shape(shape(s.map), live) && load_factor_holds(s), "the live map is not touched: the same arrays, the same count");
+    std::string why;
+    check(all_found(s, &why), "every game perk and all 600 clones are still found by the game's find: " + why);
+    check(g_perk_old.empty() && g_perk_old_n.load() == 0 && !tick_plan(5).free_old, "nothing is left to free, and the Pre's check says so");
+    check(perk_room_field(s.id, &PerkRoom::kept_bytes) == 0 && perk_room_field(s.id, &PerkRoom::freed_bytes) == old_bytes,
+          "the room record: nothing kept, 12,416 bytes freed");
+    check(logged("the server world's replaced perk table (12416 bytes) is freed by the game's own destroy") &&
+              logged("(the old table, 12416 bytes, is freed by the game's own destroy at the world's next step)"),
+          "kiln.log says that the table was kept for a step and then freed");
+    const gjson st = clones_status()["perkRoom"];
+    check(st["canFree"] == true && !st.contains("freeWhy") && st["worlds"].size() == 2, "the status says the tables are freed: " + st.dump());
+    for (const gjson& w : st["worlds"])
+        if (w["world"] == "server") check(w["keptBytes"] == 0 && w["freedBytes"] == old_bytes, "the server world's kept and freed bytes: " + w.dump());
+    for (int i = 0; i < 3; ++i) {
+        const QuietPoint pre(s.id);
+        perk_old_free();
+    }
+    check(g_destroys == 1, "later Pres free nothing more");
+}
+
+// Four growths on the way to 16,384 slots: each replaced table is freed once, each by its own header's arrays.
+void test_free_old_tables_in_order() {
+    reset();
+    const World s = make_world(kServer);
+    g_defs.reserve(5100);
+    {
+        const QuietPoint pre(s.id);
+        for (int i = 0; i < 5000; ++i) ensure_perk(add_def("many"), s.id);
+    }
+    check(g_perk_old.size() == 4 && g_destroys == 0, "four growths keep four old headers: nothing is freed in their own Pre");
+    {
+        const QuietPoint pre(s.id);
+        perk_old_free();
+    }
+    uint64_t bytes = 0;
+    for (const uint64_t cap : {1024u, 2048u, 4096u, 8192u}) bytes += cap * 12 + cap / 8;
+    check(g_destroys == 4 && g_perk_old.empty() && perk_room_field(s.id, &PerkRoom::kept_bytes) == 0 &&
+              perk_room_field(s.id, &PerkRoom::freed_bytes) == bytes,
+          "the next Pre frees all four");
+    bool tables = g_freed.size() == 4;
+    for (size_t i = 0; tables && i < 4; ++i) tables = g_freed[i].cap == (1024u << i);
+    check(tables, "each destroy got its own table, 1,024 to 8,192 slots");
+    std::string why;
+    check(all_found(s, &why) && load_factor_holds(s) && shape(s.map).cap == 16384, "the live 16,384-slot map is whole: " + why);
+}
+
+// Where the table is not freed: it stays allocated, as before, and the log says why.
+void test_free_refused() {
+    const uint64_t kept = 1024 * 12 + 128;
+    auto only_kept = [&](const World& s) { return perk_room_field(s.id, &PerkRoom::kept_bytes) == kept && perk_room_field(s.id, &PerkRoom::freed_bytes) == 0; };
+    {
+        reset();
+        g_free_feature = false;
+        const World s = make_world(kServer);
+        const Shape before = grow_in_pre(s, "nofeat");
+        {
+            const QuietPoint pre(s.id);
+            perk_old_free();
+        }
+        std::string why;
+        check(g_perk_old.empty() && g_destroys == 0 && only_kept(s) && all_found(s, &why), "without sigdb's gamedata.perk_map_free the old table is kept: " + why);
+        check(!poisoned(before.keys, 1024 * 4) && !poisoned(before.values, 1024 * 8) && bits_set(before) == 512, "and is whole");
+        check(logged("(the old table, 12416 bytes, stays allocated)"), "the growth line says it stays allocated");
+        const gjson st = clones_status()["perkRoom"];
+        check(st["canGrow"] == true && st["canFree"] == false && st.value("freeWhy", "").find("gamedata.perk_map_free") != std::string::npos,
+              "the status says it cannot free and which name is missing: " + st.dump());
+    }
+    {
+        reset();
+        g_free_resolved = false;
+        const World s = make_world(kServer);
+        grow_in_pre(s, "nogate");
+        const QuietPoint pre(s.id);
+        perk_old_free();
+        check(g_perk_old.empty() && g_destroys == 0 && only_kept(s), "without the resolved destroy the old table is kept");
+    }
+    {
+        reset();
+        const World s = make_world(kServer);
+        const uintptr_t other = 0x1234;
+        std::memcpy(s.reg + 0x90 + 0x20, &other, 8);  // the keys' allocator is not the registry's
+        grow_in_pre(s, "alloc");
+        check(g_perk_old.empty() && g_creates == 1, "a table whose allocators are not the registry's is grown but not scheduled for a free");
+        const QuietPoint pre(s.id);
+        perk_old_free();
+        check(g_destroys == 0 && only_kept(s), "and is never freed");
+    }
+    {
+        reset();
+        g_destroy_fails = true;
+        const World s = make_world(kServer);
+        grow_in_pre(s, "fails");
+        {
+            const QuietPoint pre(s.id);
+            perk_old_free();
+        }
+        check(g_destroys == 1 && g_perk_old.empty() && only_kept(s), "a destroy that fails is not tried again and the table is counted as kept");
+        check(logged("the server world's replaced perk table (12416 bytes) stays allocated: the game's destroy failed"), "the log says why");
+        std::string why;
+        check(all_found(s, &why), "and the live map is whole: " + why);
+    }
+    {
+        reset();
+        const World s = make_world(kServer);
+        const Shape before = grow_in_pre(s, "reads");
+        const uintptr_t k = before.keys;
+        std::memcpy(s.reg + 0x90 + 0x28, &k, 8);  // the registry's map points into the replaced table again
+        {
+            const QuietPoint pre(s.id);
+            perk_old_free();
+        }
+        check(g_destroys == 0 && g_perk_old.empty() && only_kept(s), "a map that still reads the replaced table never has it freed");
+        check(logged("stays allocated: the registry's map still reads the table"), "the log says why");
+    }
+}
+
+// A world that stops takes its replaced tables with it: its allocator goes with the world, so Kiln frees nothing of it.
+void test_free_dropped_with_world() {
+    reset();
+    const World s = make_world(kServer);
+    const World c = make_world(kClient);
+    grow_in_pre(s, "srv");
+    for (int i = 0; i < 600; ++i) add_def("cli");
+    {
+        const QuietPoint pre(c.id);
+        for (Def& d : g_defs)
+            if (d.name.rfind("cli", 0) == 0) ensure_perk(d, c.id);
+    }
+    check(g_perk_old.size() == 2 && g_perk_old_n.load() == 2, "a growth in each world: two tables wait");
+    const KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, c.id};
+    on_client_world(&stop, nullptr);
+    check(g_perk_old.size() == 1 && g_perk_old[0].world == s.id && g_perk_old_n.load() == 1, "the client world stopping drops its table, not the server's");
+    {
+        const QuietPoint pre(c.id);
+        perk_old_free();
+    }
+    check(g_destroys == 0, "a new client world at the same address frees nothing of the old one");
+    {
+        const QuietPoint pre(s.id);
+        perk_old_free();
+    }
+    check(g_destroys == 1 && g_freed[0].cap == 1024, "the server world's table is freed at its next Pre");
+}
+
+// A perk that waited for a quiet point is tried at the next Pre (one load tells the Pre there is one), not at the 25th step.
+void test_waiting_retry() {
+    reset();
+    g_hosted = false;
+    const World c = make_world(kClient);
+    g_defs.reserve(3000);
+    // what register_perk does after it built the resource: put the perk in the map, then it is registered
+    static constexpr auto reg = [](Def& d, uintptr_t world) {
+        if (ensure_perk(d, world)) d.state = "registered";
+    };
+    check(!tick_plan(4).retry && !tick_plan(4).full && !tick_plan(4).free_old, "a Pre with nothing waiting does nothing");
+    check(tick_plan(3).full && tick_plan(28).full && !tick_plan(4).full, "the full pass stays on every 25th step");
+    for (int i = 0; i < 600; ++i) add_def("joined");
+    for (Def& d : g_defs) ensure_perk(d, c.id);  // the content sync applies the server's list between Pres
+    check(count_state("waiting") == 460 && tick_plan(4).retry && !tick_plan(4).full, "460 wait, and the very next Pre knows (step 4, not the 25th)");
+    {
+        const QuietPoint pre(c.id);
+        retry_waiting_perks(c.id, +reg);
+    }
+    check(count_in(c.id) == 600 && count_state("waiting") == 0 && count_state("error") == 0, "they register at that Pre");
+    check(shape(c.map).count == kGamePerks + 600 && shape(c.map).cap == 2048, "with one growth");
+    check(!tick_plan(5).retry, "and the next Pre has nothing to retry");
+    // a perk that cannot register at the Pre it is tried in is not tried again by every Pre after it
+    for (int i = 0; i < 2000; ++i) add_def("later");
+    for (Def& d : g_defs)
+        if (!d.worlds.count(c.id)) ensure_perk(d, c.id);
+    check(count_state("waiting") > 0 && tick_plan(6).retry, "2,000 more wait");
+    {
+        const QuietPoint pre(0x7777);  // not their world's Pre (a world that changed): they cannot register
+        retry_waiting_perks(c.id, +reg);
+    }
+    check(count_state("waiting") > 0 && !tick_plan(7).retry, "a perk that waits again waits for the full pass: every Pre does not retry it");
+    {
+        const QuietPoint pre(c.id);
+        retry_waiting_perks(c.id, +reg);  // what the 25th step's full pass does for every waiting perk
+    }
+    check(count_state("waiting") == 0 && count_in(c.id) == 2600, "and the full pass in the world's Pre registers them");
+    std::string why;
+    check(all_found(c, &why) && load_factor_holds(c), "every perk is found: " + why);
+}
+
+// A perk that was refused and registers later has no reason left (the status showed an old reason next to "registered").
+void test_stale_problem() {
+    reset();
+    g_defs.reserve(1500);
+    g_feature = false;  // this game build cannot grow the list yet
+    const World s = make_world(kServer);
+    for (int i = 0; i < 150; ++i) add_def("stale");
+    {
+        const QuietPoint pre(s.id);
+        for (Def& d : g_defs) ensure_perk(d, s.id);
+    }
+    Def& d = g_defs.back();
+    check(d.state == "error" && !d.problem.empty() && count_state("error") == 10, "10 perks are refused with a reason");
+    g_feature = true;
+    g_perk_grow = -1, g_perk_grow_off.clear(), g_perk_grow_detail.clear(), g_perk_free = -1, g_perk_free_off.clear();  // a build that can (decided again)
+    {
+        const QuietPoint pre(s.id);
+        for (Def& x : g_defs)
+            if (!x.worlds.count(s.id)) ensure_perk(x, s.id);
+    }
+    check(d.worlds.count(s.id) == 1 && d.problem.empty(), "the perk registers later and its earlier reason is gone: " + d.problem);
+    check(std::all_of(g_defs.begin(), g_defs.end(), [](const Def& x) { return x.problem.empty(); }), "no perk keeps the text of an earlier refusal");
+    // a perk that waited and then registered
+    Def& w = add_def("wait");
+    for (int i = 0; i < 1100; ++i) add_def("wait");
+    for (Def& x : g_defs)
+        if (!x.worlds.count(s.id)) ensure_perk(x, s.id);
+    check(g_defs.back().state == "waiting" && !g_defs.back().problem.empty(), "a perk outside a quiet point waits with its reason");
+    {
+        const QuietPoint pre(s.id);
+        for (Def& x : g_defs)
+            if (x.state == "waiting") ensure_perk(x, s.id);
+    }
+    check(g_defs.back().worlds.count(s.id) == 1 && g_defs.back().problem.empty() && w.problem.empty(), "and has none once it is registered");
+}
 }  // namespace
 
 int main() {
@@ -637,6 +981,12 @@ int main() {
         test_refusals();
         test_parity_and_status();
         test_joined_client();
+        test_free_old_table();
+        test_free_old_tables_in_order();
+        test_free_refused();
+        test_free_dropped_with_world();
+        test_waiting_retry();
+        test_stale_problem();
     } catch (const std::exception& e) {
         std::printf("FAIL threw: %s\n", e.what());
         ++failures;

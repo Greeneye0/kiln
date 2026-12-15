@@ -245,6 +245,46 @@ internal static class KeyNames
     /// <summary>Does a binding on <paramref name="bound"/> take this press: its place's key, or (for a code that names no
     /// place, such as "Key223" a dev.27 Keys page saved) the virtual key itself.</summary>
     public static bool Matches(uint bound, uint vk, uint scan) => bound == PressCode(vk, scan) || (!IsPlace(bound) && bound == vk);
+
+    /// <summary>The modifier a modifier key gives: Shift for Shift, LeftShift and RightShift, Ctrl and Alt likewise; None for
+    /// any other key.</summary>
+    public static KeyMods ModOf(uint vk) => vk switch
+    {
+        0x10 or 0xA0 or 0xA1 => KeyMods.Shift,
+        0x11 or 0xA2 or 0xA3 => KeyMods.Ctrl,
+        0x12 or 0xA4 or 0xA5 => KeyMods.Alt,
+        _ => KeyMods.None,
+    };
+
+    /// <summary>The side of a modifier key: Windows sends Shift, Ctrl and Alt (VK_SHIFT, VK_CONTROL, VK_MENU) for both keys
+    /// of a pair, in its key messages and in raw input; the scan code tells them apart (right Shift 0x36, right Ctrl and
+    /// right Alt carry the E0 prefix, 0x100 here). Any other key, or a sided code already, as it is.</summary>
+    public static uint Sided(uint vk, uint scan) => vk switch
+    {
+        0x10 => (scan & 0xFF) == 0x36 ? 0xA1u : 0xA0u,
+        0x11 => (scan & 0x100) != 0 ? 0xA3u : 0xA2u,
+        0x12 => (scan & 0x100) != 0 ? 0xA5u : 0xA4u,
+        _ => vk,
+    };
+
+    /// <summary>Does a binding on <paramref name="bound"/> take this press (<see cref="Matches"/>), also for a modifier key
+    /// by itself (0.2.0-dev.33.4): a binding on "Shift" takes either Shift key, one on "LeftShift" only the left one.</summary>
+    public static bool MatchesKey(uint bound, uint vk, uint scan)
+    {
+        if (Matches(bound, vk, scan)) return true;
+        var mod = ModOf(bound);
+        if (mod == KeyMods.None || ModOf(vk) != mod) return false;
+        return bound is 0x10 or 0x11 or 0x12 || Sided(vk, scan) == bound;
+    }
+
+    /// <summary>Do the modifiers held with a press (<paramref name="held"/>) fire a binding whose chord has
+    /// <paramref name="bound"/>: the same ones, or (<paramref name="anyMore"/>) at least those. The pressed key's own modifier
+    /// does not count: Shift is held while Shift goes down.</summary>
+    public static bool ModsFit(KeyMods bound, KeyMods held, uint vk, bool anyMore)
+    {
+        held &= ~ModOf(vk);
+        return anyMore ? (held & bound) == bound : held == bound;
+    }
 }
 
 /// <summary>The codes of the mouse inputs a <see cref="KeyChord"/> can hold (kiln_ui.h: KILN_UI_VK_WHEEL_*); their names are
@@ -398,6 +438,10 @@ public sealed partial class KeyBinding : IDisposable
 
     /// <summary>False: the binding does not fire. Default true.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Also fire with more modifiers held than the chord has (Kiln's own keys that are held while others are,
+    /// like character flight's sink and fast keys: Left Shift held for fast, then C for sink). Default false.</summary>
+    internal bool AnyModifiers { get; set; }
 
     /// <summary>Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
     /// Never true for a binding on the wheel (a notch is a press without a hold).</summary>

@@ -13,10 +13,12 @@ internal static class ModInvoke
         if (mod is { Alive: false }) return false;
         var previousSync = SynchronizationContext.Current;
         var previousMod = ModContext.CurrentMod;
+        ModAttribution.FlowToken? previousFlow = null;
         if (mod is not null)
         {
             SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
             ModContext.CurrentMod = mod;
+            previousFlow = ModAttribution.Enter(mod);
         }
         try
         {
@@ -34,6 +36,7 @@ internal static class ModInvoke
             if (mod is not null)
             {
                 ModContext.CurrentMod = previousMod;
+                ModAttribution.Restore(previousFlow);
                 SynchronizationContext.SetSynchronizationContext(previousSync);
             }
         }

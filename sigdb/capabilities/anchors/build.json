@@ -3,7 +3,7 @@
   "area": "build",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/build.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/build.md:739-794": "## 15. Prop scale, and",
+    "docs/re/build.md:762-817": "## 15. Prop scale, and",
     "managed/services/Kiln.Build/BaseLimits.cs:64-94": "public static BaseLimits",
     "managed/services/Kiln.Build/BaseLimits.cs:77": "private struct NetworkServerProgress",
     "managed/services/Kiln.Build/Blocks.cs:254-255": "[TickThreadOnly, RequiresCapability(\"build.block_info",

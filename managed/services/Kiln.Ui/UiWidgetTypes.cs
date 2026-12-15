@@ -504,6 +504,10 @@ public static unsafe class UiWidgets
         return (_backLast & WidgetsNative.Active) != 0 || (_backNow & WidgetsNative.Cancelled) != 0;
     }
 
+    /// <summary>Forgets what the widgets drawn so far said about Back (tests: the state belongs to overlay frame numbers, and a
+    /// test's own <see cref="UiDraw"/> counts from frame 0 again).</summary>
+    internal static void ResetBackForTests() => (_backFrame, _backNow, _backLast) = (0, 0, 0);
+
     // A new frame: this frame's bits become the last frame's (none when a frame passed without a widget).
     private static void Roll(ulong frame)
     {

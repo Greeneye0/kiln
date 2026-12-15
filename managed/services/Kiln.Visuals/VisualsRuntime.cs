@@ -445,7 +445,7 @@ internal static unsafe class VisualsRuntime
     {
         if (handler is null) return;
         EnsureStarted();
-        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ?? ModContext.OwnerOfAssembly(callerAssembly);
+        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("Visuals.EffectiveChanged", callerAssembly);
         if (mod is { Alive: false })
             throw new InvalidOperationException("the mod is unloading");
         WatchMod(mod);
@@ -1814,7 +1814,7 @@ internal static unsafe class VisualsRuntime
             return testOwner;
         }
 
-        mod = ModContext.CurrentMod ?? (callerAssembly is not null ? ModContext.OwnerOfAssembly(callerAssembly) : null);
+        mod = ModContext.CurrentMod ?? (callerAssembly is not null ? ModAttribution.Calling(api, callerAssembly) : null);
         var owner = mod?.Owner ?? 0;
         if (owner == 0)
             throw new InvalidOperationException($"{api}: call it from mod code (a visual override belongs to a mod)");

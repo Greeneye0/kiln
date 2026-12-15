@@ -1362,7 +1362,7 @@
         },
         {
           "name": "players.gear_visibility",
-          "members": 10
+          "members": 13
         },
         {
           "name": "players.invisible",
@@ -1828,6 +1828,10 @@
         {
           "name": "skills.client_view",
           "members": 5
+        },
+        {
+          "name": "skills.labels",
+          "members": 1
         }
       ],
       "samples": [

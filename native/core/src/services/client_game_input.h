@@ -44,7 +44,8 @@ struct Bits {
     uint8_t contextual, contextual_tap, contextual_hold;
     uint8_t block, evade, jump;
     uint8_t ranged_arm, ranged_shoot, ranged_shoot_tap;
-    uint8_t sneak;  // since 0.2.0-dev.32.37 (last: positional initializers of the older fields stay as they were)
+    uint8_t sneak;  // since 0.2.0-dev.32.37 (positional initializers of the older fields stay as they were)
+    uint8_t sprint;  // since 0.2.0-dev.33.4 (last, for the same reason)
 };
 
 // Where the bound build keeps what observe reads, and the action masks.

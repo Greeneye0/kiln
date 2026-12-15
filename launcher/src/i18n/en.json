@@ -5235,6 +5235,7 @@
         "frameCap": "Kiln's frame cap and DLSS settings step aside; the readout still works.",
         "frameCapUpscaler": "Kiln's frame cap, DLSS settings and upscaler choice step aside; the readout still works.",
         "overlay": "Kiln's frame cap, DLSS settings and upscaler choice step aside, and so does Kiln's overlay: its readout shows only while \"Draw Kiln's overlay anyway\" is on.",
+        "overlayFrameGen": "Kiln's frame cap, DLSS settings and upscaler choice step aside, and so does Kiln's overlay: next to OptiScaler's frame generation it cannot draw, so its readout does not show, with \"Draw Kiln's overlay anyway\" on or off.",
         "dlss": "Kiln's DLSS settings step aside; the frame cap and the readout still work.",
         "upscaler": "Another upscaler tool's files are next to the game ({file})",
         "upscalerOnly": "Kiln's upscaler choice steps aside; the frame cap, DLSS settings and readout still work."
@@ -5242,7 +5243,8 @@
       "overlayAnyway": {
         "label": "Draw Kiln's overlay anyway (may crash at start with frame generation)",
         "hint": "From the next game start, Kiln's windows, HUDs and Mods page show next to {tools}. If the game then closes at start, switch this off: while it is on, Kiln tries again at every start.",
-        "hintNoTool": "Kiln's overlay draws at every game start, also after one that closed while it was starting. Switch this off to let Kiln decide again."
+        "hintNoTool": "Kiln's overlay draws at every game start, also after one that closed while it was starting. Switch this off to let Kiln decide again.",
+        "hintFrameGen": "Next to OptiScaler's frame generation this cannot draw Kiln's overlay: the game's frames are presented from OptiScaler's own queue, and the drawing turns off at the first frame. For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (its upscaling stays)."
       },
       "labels": {
         "fpsCap": "Frame cap",

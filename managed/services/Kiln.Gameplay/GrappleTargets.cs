@@ -79,7 +79,7 @@ public static unsafe class GrappleTargets
         if ((requires & ~AllFacts) != 0) throw new ArgumentException($"GrappleTargets.Subscribe: unknown facts 0x{(int)requires:x}", nameof(requires));
         var world = World;
         if (!Usable(world, out var why)) throw ServiceCaps.Unavailable(EligibilityCapability, why);
-        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(decide) ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly());
+        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(decide) ?? ModAttribution.Calling("GrappleTargets.Subscribe", System.Reflection.Assembly.GetCallingAssembly());
         var state = mod is null ? NoMod : States.GetValue(mod, _ => new ModState());
         var sub = new Subscription(KeyOf(mod, id), id, revision, requires, decide, mod, state);
         string? linkWhy = null;
@@ -126,7 +126,7 @@ public static unsafe class GrappleTargets
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static GrappleReadiness Readiness(string id)
     {
-        var mod = ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly());
+        var mod = ModContext.CurrentMod ?? ModAttribution.Calling("GrappleTargets.Readiness", System.Reflection.Assembly.GetCallingAssembly());
         var key = KeyOf(mod, id ?? "");
         var sub = Volatile.Read(ref _subs).FirstOrDefault(s => s.Key == key && ReferenceEquals(s.Mod, mod));
         var world = World;

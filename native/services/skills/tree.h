@@ -74,6 +74,9 @@ struct NodeDef {
     // kiln#236: a mod section's start: needs no link (Kiln's Reachable answers for it as the game does for a root). Always a
     // shadow node, so it needs the shadow table; never a Root in the resource (the game's root walk has no index bound).
     bool entry = false;
+    // kiln#283: "color": the node's glow and hover-card colour on the SKILLS page (look_logic.h NodeColor; client look only,
+    // never in the resource). An entry node's colour is its section's.
+    json color;
 };
 
 enum DefState { kDefined = 0, kInTree = 1, kError = 2, kOrphaned = 3, kPending = 4 };
@@ -128,6 +131,7 @@ struct EditDef {
     bool has_links = false;  // "links": the node's game links become exactly these (from each of them to the node)
     std::vector<std::string> links, add_links, remove_links;
     int hidden = -1;  // -1 unchanged, 1 hidden (left out of the tree), 0 shown again (a later mod's edit)
+    json color;       // kiln#283: the node's colour on the SKILLS page (look only: an edit with nothing else edits nothing)
     // the service's
     KilnOwner owner = 0;
     std::string owner_id;

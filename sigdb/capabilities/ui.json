@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1019",
-        "native/services/ui/ui.cpp:1117-1119",
+        "native/services/ui/ui.cpp:1020",
+        "native/services/ui/ui.cpp:1118-1120",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:393-396",
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1118-1120",
+        "native/services/ui/ui.cpp:1119-1121",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:824-830"
@@ -1133,7 +1133,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:250-254"
+        "native/services/ui/ui.cpp:251-255"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1825,7 +1825,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:250-254"
+        "native/services/ui/ui.cpp:251-255"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2524,7 +2524,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:250-254"
+        "native/services/ui/ui.cpp:251-255"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2936,7 +2936,7 @@
         "native/services/ui/dualsense.h:299-332",
         "native/services/ui/dualsense.cpp:540-555",
         "native/services/ui/dualsense.cpp:556-594",
-        "managed/services/Kiln.Ui/PadTouch.cs:351-389"
+        "managed/services/Kiln.Ui/PadTouch.cs:352-390"
       ],
       "confidence": "checked",
       "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad requires an accepted UI tick subscription and a successful initial history read. Still unobserved on hardware."

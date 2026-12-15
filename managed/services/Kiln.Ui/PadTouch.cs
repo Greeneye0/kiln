@@ -210,8 +210,9 @@ public static unsafe partial class PadInput
     {
         ArgumentNullException.ThrowIfNull(handler);
         if (!UiNative.InputHasTouch) throw new KilnUnavailableException(TouchpadCapability, PadTouchPump.NoTouchTable);
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly())
-            ?? ModContext.OwnerOf(handler);
+        var caller = System.Reflection.Assembly.GetCallingAssembly();
+        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(caller) ?? ModContext.OwnerOf(handler)
+            ?? ModAttribution.Calling("PadInput.OnTouchpad", caller);
         return PadTouchPump.Add(handler, mod);
     }
 

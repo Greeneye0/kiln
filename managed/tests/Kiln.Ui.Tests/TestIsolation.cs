@@ -5,10 +5,15 @@
 // next test that asked UiNative.T before it had reset it (a plain constructor, a default backend) read freed memory and
 // called a slot of garbage: a segfault of the test host (exit code 139) every now and then, in a test that had done nothing
 // wrong (GameHudTests.DisplayNamesAreNeverNull, through UiNative.ReadPopups). The same per-test reset keeps ThemeNative,
-// WidgetsNative and PreviewNative from carrying a table (or its absence) from one test to the next.
+// WidgetsNative and PreviewNative from carrying a table (or its absence) from one test to the next. The Back a game-look
+// widget took (UiWidgets.HeldBack) and the letter board in use belong to overlay frame numbers: every test's own UiDraw counts
+// from frame 0 again, so a frame-0 press an earlier test left noted swallowed the next test's Escape (PanelFocusTests,
+// MouseBackTests, in a full run only, by the order the runner happened to take).
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit.v3;
+
+#pragma warning disable KILNX033 // UiWidgets and UiLetterBoard, experimental, reset between the tests
 
 [assembly: Kiln.TestIsolation]
 
@@ -29,6 +34,8 @@ internal static class TestIsolation
         ThemeNative.ResetForTests();
         WidgetsNative.ResetForTests();
         PreviewNative.ResetForTests();
+        UiWidgets.ResetBackForTests();
+        UiLetterBoard.ResetForTests();
     }
 }
 

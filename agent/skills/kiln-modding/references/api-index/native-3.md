@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.61): part 3 of 4
+# Native ABI rows (mod API 0.2.62): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -83,7 +83,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_players.h `KilnPlayersApi.character_name` @112 `0.2.47` — Appended for mod API 0.2.47.
 
 ## services/kiln_playerstate.h — service `kiln.playerstate`
-### KilnPlayerStateApi — 232 bytes
+### KilnPlayerStateApi — 240 bytes
 - kiln_playerstate.h `KilnPlayerStateApi.status` @8 `0.2.9`
 - kiln_playerstate.h `KilnPlayerStateApi.source_info` @16 `0.2.9` — The sources (index 1..KILN_PLAYERSTATE_SOURCES-1) and the names of their values, as this build has them.
 - kiln_playerstate.h `KilnPlayerStateApi.enum_entry` @24 `0.2.9`
@@ -112,6 +112,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.read_input` @208 `0.2.58`
 - kiln_playerstate.h `KilnPlayerStateApi.gear_visibility` @216 `0.2.58` — Per-slot gear visibility read and tracked write (PlayerState.playerStateMask Hide* bits). gear_visibility...
 - kiln_playerstate.h `KilnPlayerStateApi.set_gear_visibility` @224 `0.2.58`
+- kiln_playerstate.h `KilnPlayerStateApi.release_gear_visibility` @232 `0.2.62` — since 0.2.0-dev.33.4: check header.size ---- release_gear_visibility: server world thread (Pre/Post) only.
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 64 bytes
@@ -365,11 +366,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
 
 ## services/kiln_skills_canvas.h — service `kiln.skills.canvas`
-### KilnSkillsCanvasApi — 40 bytes
+### KilnSkillsCanvasApi — 48 bytes
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.state` @8 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.nodes` @16 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.glide` @24 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.cancel` @32 `0.2.42`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.labels` @40 `0.2.62` — v2 (0.2.0-dev.33.4)
 
 ## services/kiln_skills_client.h — service `kiln.skills.client`
 ### KilnSkillsClientApi — 32 bytes

@@ -1256,12 +1256,26 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
     if (held) PSI("client actions: the server world stopped: %zu held action(s) dropped unapplied, leases ended", held);
 }
 
+// The hold on a player's own Hide settings (gear_visibility.cpp) works at the same point: a joined client's settings are
+// copied into PlayerInput by InputApply and from there into PlayerState by the game's own program, every step.
+void settings_hold(uintptr_t storage) {
+    if (!gear::holds_active() || g_storage < 0) return;
+    const uintptr_t world = storage - static_cast<uintptr_t>(g_storage);
+    if (world != g_api->world(KILN_WORLD_SERVER) || !g_api->on_world_thread(KILN_WORLD_SERVER)) return;
+    gear::hold_point(world);
+}
+
 // DeliverEvents(storage): SimStep's call right after InputApply. Every register argument goes through untouched.
 void on_deliver_events_before(gf::gameplay::deliverEvents::BeforeEvent& ev) {
     try {
         hold_check(reinterpret_cast<uintptr_t>(ev.storage));
     } catch (...) {
         // out of memory: the game runs on unheld
+    }
+    try {
+        settings_hold(reinterpret_cast<uintptr_t>(ev.storage));
+    } catch (...) {
+        // out of memory: the player's own Hide settings apply this step
     }
 }
 
@@ -1468,6 +1482,7 @@ const KilnPlayerStateApi kTable = {
     &input::read,
     &gear::read,                // since dev.33
     &gear::write,
+    &gear::release,             // since 0.2.0-dev.33.4
 };
 
 void constant(const char* name, int64_t* out) {
@@ -1524,6 +1539,7 @@ void ready() {
     g_client = static_cast<const KilnClientApi*>(g_api->service(kstr(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
     g_players = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     input::ready(g_api, g_owner);
+    gear::set_hold_point(g_hold_ok && F.get_component && g_storage >= 0);
     gear::ready(g_api, g_owner);
     if (g_hold_ok) {
         KilnHandle h = 0;
@@ -1547,6 +1563,14 @@ bool gameplay_known(std::string* why) {
         else *why = "this build's reflection has no keen::ecs::PlayerInput.fromClientIsReadyForGameplay (a one-byte bool)";
     }
     return false;
+}
+
+uint8_t* player_input_bytes(uintptr_t world, KilnEntity entity, uint64_t* size) {
+    if (size) *size = 0;
+    if (!world || !entity || !g_api || !F.get_component) return nullptr;
+    ensure();  // the component hashes come from the game's reflection, resolved once
+    if (g_comp_hash[C_PINPUT] == 0) return nullptr;
+    return const_cast<uint8_t*>(comp_of(world, C_PINPUT, entity, size));
 }
 
 KilnResult read_player_state_mask(KilnEntity entity, uint32_t component_size, uint64_t mask_offset, uint32_t* out_mask, uint32_t* out_world) {

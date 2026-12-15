@@ -101,7 +101,7 @@ enum: Copied, Refused, Busy, Unavailable
 enum: None, NoSample, Busy, Stale, Faulted
 
 ## GameAction `0.2.28` — The game's own digital actions, after its rebinding and controller mapping, decoded from the local player's input record.
-enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`
+enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`
 
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).

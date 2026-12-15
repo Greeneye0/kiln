@@ -418,9 +418,9 @@
       "evidence": [
         "native/core/src/services/caps.cpp:607-629",
         "native/core/src/services/client_game_input.cpp:275-290",
-        "native/core/src/services/client_game_input.cpp:527",
-        "native/core/src/services/client_game_input.cpp:637-655",
-        "native/core/src/services/client_game_input.cpp:711-750",
+        "native/core/src/services/client_game_input.cpp:528",
+        "native/core/src/services/client_game_input.cpp:638-656",
+        "native/core/src/services/client_game_input.cpp:712-751",
         "native/core/src/services/client_game_input_service.cpp:349-367",
         "native/core/src/services/client_game_input_service.cpp:375-393"
       ],
@@ -503,7 +503,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:530",
+          "at": "native/core/src/services/client_game_input.cpp:531",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -532,7 +532,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:553",
+          "at": "native/core/src/services/client_game_input.cpp:554",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -544,9 +544,9 @@
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
         "native/core/src/services/client_game_input_service.cpp:335-349",
-        "native/core/src/services/client_game_input.cpp:316-335",
-        "native/core/src/services/client_game_input.cpp:408-427",
-        "native/core/src/services/client_game_input.cpp:517-558"
+        "native/core/src/services/client_game_input.cpp:317-336",
+        "native/core/src/services/client_game_input.cpp:409-428",
+        "native/core/src/services/client_game_input.cpp:518-559"
       ],
       "confidence": "checked",
       "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and kiln.items' item_info for the held kind"
@@ -592,7 +592,7 @@
             "client/input.play",
             "client/play.held_item"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:530",
+          "at": "native/core/src/services/client_game_input.cpp:531",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -620,7 +620,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:553",
+          "at": "native/core/src/services/client_game_input.cpp:554",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -636,10 +636,10 @@
       "evidence": [
         "native/core/src/services/client_game_input_service.cpp:253",
         "native/core/src/services/client_game_input_service.cpp:335-349",
-        "native/core/src/services/client_game_input.cpp:316-335",
-        "native/core/src/services/client_game_input.cpp:456-485",
-        "native/core/src/services/client_game_input.cpp:530",
-        "native/core/src/services/client_game_input.cpp:547-553",
+        "native/core/src/services/client_game_input.cpp:317-336",
+        "native/core/src/services/client_game_input.cpp:457-486",
+        "native/core/src/services/client_game_input.cpp:531",
+        "native/core/src/services/client_game_input.cpp:548-554",
         "native/core/src/services/client.cpp:224"
       ],
       "confidence": "checked",
@@ -887,7 +887,7 @@
         "Kiln.Client.OpenUrl"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:180-205",
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-209",
         "managed/services/Kiln.Client/Client.OpenUrl.cs:29-40"
       ],
       "confidence": "checked",
@@ -907,7 +907,7 @@
         "Kiln.Client.ClipboardAvailable"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:180-209",
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-213",
         "managed/services/Kiln.Client/Client.Clipboard.cs:38-60"
       ],
       "confidence": "checked",
@@ -1516,7 +1516,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:530"
+          "at": "native/core/src/services/client_game_input.cpp:531"
         }
       ],
       "api": [

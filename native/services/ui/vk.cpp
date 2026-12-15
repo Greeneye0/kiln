@@ -161,7 +161,9 @@ void announce_failure() {
         std::memcpy(reason, g_fail_reason, sizeof reason);
         std::memcpy(detail, g_fail_detail, sizeof detail);
     }
-    overlay_turned_off(level, reason, detail);
+    // the next start repeats a frame generation queue's failure while frame generation is on (overlay_text.h)
+    const std::string next = overlay_guard::is_frame_generation_reason(reason) ? std::string(overlay_guard::frame_generation_next) : std::string();
+    overlay_turned_off(level, reason, detail, next.c_str());
     // nothing samples an external image any more: their owners drop their pictures (kiln.preview fails its handles)
     g_ext.drop_all("Kiln's overlay drawing went off");
     overlay_state(2, VK_NULL_HANDLE, reason);
@@ -728,17 +730,15 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
                                     "made its device (a tool between the game and Vulkan added it), so its family is not known and a frame "
                                     "drawn for another family would fail on it");
         case vk_present::QueueUse::tool: {
-            // the layer Kiln steps aside for, when it is one Kiln found next to the game at the start (overlay_guard_tools)
+            // the layer Kiln steps aside for, when it is one Kiln found next to the game at the start (overlay_guard_tools).
+            // Frame generation presents here, and Kiln does not draw before it either (docs/kiln/ui.md, "OptiScaler and frame
+            // generation"): the words say what the player can do about it (overlay_text.h)
             bool optiscaler = false, streamline = false;
             overlay_guard_tools(&optiscaler, &streamline);
-            return fail(KILN_LOG_WARN, "frame generation presents the game's frames from its own queue",
-                        "the game's frames are presented from a queue a tool under Kiln added to the game's device while it was being "
-                        "made (queue family %u%s): frame generation (OptiScaler's, or another tool's) presents the game's frames and its "
-                        "own from its own thread and queue, where Kiln's overlay does not draw%s", family,
-                        family < d.families.size() && !(d.families[family] & VK_QUEUE_GRAPHICS_BIT) ? ", which cannot draw" : "",
-                        optiscaler   ? "; OptiScaler is installed next to the game, and its frame generation presents so"
-                        : streamline ? "; NVIDIA Streamline is installed next to the game, and its frame generation presents so"
-                                     : "");
+            const auto tool = overlay_guard::frame_gen_tool(optiscaler, streamline);
+            const bool no_graphics = family < d.families.size() && !(d.families[family] & VK_QUEUE_GRAPHICS_BIT);
+            return fail(KILN_LOG_WARN, std::string(overlay_guard::frame_generation_reason(tool)).c_str(), "%s",
+                        overlay_guard::frame_generation_detail(tool, family, no_graphics).c_str());
         }
         case vk_present::QueueUse::no_graphics:
             return fail(KILN_LOG_WARN, "the game presents from a queue that cannot draw",

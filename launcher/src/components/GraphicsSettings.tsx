@@ -38,7 +38,7 @@ export function graphicsLabels(): Record<string, string> {
 
 /** One line for a tool Kiln's graphics tools step aside for: what it is (naming the file) and what steps aside.
  *  `overlayAside`: Kiln's overlay steps aside for it on its own too (OverlayAnyway's overlayAsideFor). */
-export function graphicsAsideText(a: GraphicsStepAside, overlayAside = false): string {
+export function graphicsAsideText(a: GraphicsStepAside, overlayAside = false, frameGen = false): string {
   const tools: Record<string, string> = {
     optiscaler: tr("settings.graphics.aside.optiscaler", { file: a.file }),
     streamline: tr("settings.graphics.aside.streamline", { file: a.file }),
@@ -50,7 +50,8 @@ export function graphicsAsideText(a: GraphicsStepAside, overlayAside = false): s
   const tool = tools[a.kind] ?? tr("settings.graphics.aside.unknown", { file: a.file });
   // (0.2.0-dev.31.25) next to a tool Kiln's overlay steps aside for on its own (OverlayAnyway's overlayAsideFor: NVIDIA
   // Streamline, OptiScaler with its menu or frame generation; both take the frame cap and the upscaler too), the readout
-  // the overlay draws shows only while "Draw Kiln's overlay anyway" is on
-  const effect = tr(`settings.graphics.aside.${overlayAside ? "overlay" : a.frameCap ? (a.upscaler ? "frameCapUpscaler" : "frameCap") : a.upscaler ? "upscalerOnly" : "dlss"}`);
+  // the overlay draws shows only while "Draw Kiln's overlay anyway" is on; (0.2.0-dev.33.4) next to OptiScaler's frame
+  // generation (`frameGen`) not even then: the overlay cannot draw there (OverlayAnyway's overlayFrameGen)
+  const effect = tr(`settings.graphics.aside.${overlayAside ? (frameGen ? "overlayFrameGen" : "overlay") : a.frameCap ? (a.upscaler ? "frameCapUpscaler" : "frameCap") : a.upscaler ? "upscalerOnly" : "dlss"}`);
   return tr("settings.graphics.aside.line", { tool, effect });
 }

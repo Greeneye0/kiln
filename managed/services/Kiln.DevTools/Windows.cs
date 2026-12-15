@@ -88,7 +88,7 @@ public static partial class KilnDevTools
     // the window's title: dev.<id>.title ("Kiln: Bindings"); its key binding's description: dev.window_key
     private static void Add(string id, DevView view, Action<UiDraw> draw, float w, float h)
     {
-        var win = Ui.Window(KilnText.T("dev." + id + ".title"), draw, new UiWindowOptions { Width = w, Height = h, StartOpen = false });
+        var win = Ui.Window(KilnText.T("dev." + id + ".title"), draw, new UiWindowOptions { Width = w, Height = h, StartOpen = false, PlacementId = "dev." + id });
         win.NoBackdrop = true;  // a developer tool: the world it inspects stays sharp
         Panels.Add((view, win));
         WindowsById[id] = win;

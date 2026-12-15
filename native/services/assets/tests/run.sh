@@ -45,6 +45,25 @@ echo "PASS ioring.content-off: the GetProcAddress patch only follows the KfcCont
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." -I"$here/../../../third_party" -I"$out" \
   "$here/test_ioring_gate.cpp" -o "$out/test_ioring_gate"
 "$out/test_ioring_gate"
+# 0.2.0-dev.33.4: kiln.log's startup line comes from ioring_gate_install_line (tested above) and never says "kept off" before the
+# decision; every log line of the decision (ioring_decide_now's switch) starts with KA_IORING_DECISION, so the decision is one
+# findable line. (assets.cpp is not compiled here: it is the whole service, so this reads it as text, as the checks above do.)
+decide_body=$(sed -n '/^void ioring_decide_now() {/,/^}/p' "$here/../assets.cpp")
+[ -n "$decide_body" ] || { echo "FAIL ioring.decision-line: assets.cpp has no ioring_decide_now"; exit 1; }
+bare=$(grep -E '^[[:space:]]*LOG[IW]\(' <<<"$decide_body" | grep -vF 'LOGW(KA_IORING_DECISION' | grep -vF 'LOGI(KA_IORING_DECISION' || true)
+[ -z "$bare" ] || { echo "FAIL ioring.decision-line: a decision log line does not start with KA_IORING_DECISION: $bare"; exit 1; }
+[ "$(grep -cF 'KA_IORING_DECISION' <<<"$decide_body")" -ge 10 ] ||
+  { echo "FAIL ioring.decision-line: ioring_decide_now's switch lost log lines"; exit 1; }
+# the failure line (ioring_decide) is the decision's line too, and says what the start does (the disk file may be in use)
+fail_body=$(sed -n '/^void ioring_decide() {/,/^}/p' "$here/../assets.cpp")
+[ -n "$fail_body" ] && ! grep -E '^[[:space:]]*LOG[IW]\(' <<<"$fail_body" | grep -vqF 'LOGW(KA_IORING_DECISION "failed' &&
+  grep -qF 'disk_committed ?' <<<"$(sed -n '/LOGW(KA_IORING_DECISION "failed/,/;$/p' <<<"$fail_body")" ||
+  { echo "FAIL ioring.decision-line: ioring_decide's failure line does not start with KA_IORING_DECISION or ignores the disk file"; exit 1; }
+echo "PASS ioring.decision-line: every I/O ring decision line starts with KA_IORING_DECISION"
+kmain=$(sed -n '/^extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(/,/^}/p' "$here/../assets.cpp")
+grep -qF 'ioring_gate_install_line(ioring_gate_on())' <<<"$kmain" && ! grep -qF 'kept off' <<<"$kmain" ||
+  { echo "FAIL ioring.startup-line: kiln_plugin_main does not log ioring_gate_install_line, or still says the game is kept off the ring"; exit 1; }
+echo "PASS ioring.startup-line: kiln_plugin_main logs the hook state (decision pending), not a decision"
 
 # mel-1211b: only the open of Kiln's container that joins the completion port is answered, and a handle the game closes is
 # forgotten (the production IAT hooks over a fake KERNEL32), and install_content_hooks puts hk_CloseHandle in the import.

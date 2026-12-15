@@ -1186,6 +1186,210 @@ public sealed class VillagerFightTests
         Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatChange.Order), (changes[^1].To, changes[^1].Reason));
     }
 
+    // ---- a handler's own call ends the change that was about to follow (since 0.2.0-dev.33.4, b334-villager-downed) ----
+    // A handler of VillagerDowningEvent or VillagerRecoveredEvent may call Stand, Fight or Order for him (the change is complete
+    // before the event is posted). The call posts its own change; the change of the call that posted the event is then stale
+    // (it names a mode he left, or an order that is gone) and is left out, so a mod's last change says where he is.
+
+    private static List<VillagerCombatChangedEvent> ChangesSince(Game g, int mark) =>
+        g.Events.Skip(mark).OfType<VillagerCombatChangedEvent>().ToList();
+
+    private static VillagerFightOptions DownedFor(VillagerDownedOutcome then) =>
+        new() { Downed = VillagerDownedPolicy.Default with { Then = then } };
+
+    [Fact]
+    public void AStandInTheRecoveredHandlerOfAnOrderForADownedVillagerLeavesNoLaterOrderChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.StayDown);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), options, mod).Ok);
+        f.OnDowned(Gunther, Vukah);
+        var mark = g.Events.Count;
+        VillagerCombatResult? stood = null;
+        g.OnPost = ev => { if (ev is VillagerRecoveredEvent) stood = f.Stand(Gunther, mod); };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), options, mod).Ok);  // gets him up, then fights
+        Assert.True(stood?.Ok, stood?.Reason);
+        Assert.Null(f.Get(Gunther));
+        var changes = ChangesSince(g, mark);
+        var last = changes[^1];
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Civilian, VillagerCombatChange.Stand), (last.From, last.To, last.Reason));
+        Assert.DoesNotContain(changes, c => c.Reason == VillagerCombatChange.Order);  // not an Order change for an order that is gone
+    }
+
+    [Fact]
+    public void ANewOrderInTheRecoveredHandlerOfAnOrderForADownedVillagerIsTheOnlyChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.StayDown);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), options, mod).Ok);
+        f.OnDowned(Gunther, Vukah);
+        var mark = g.Events.Count;
+        VillagerCombatResult? again = null;
+        g.OnPost = ev =>
+        {
+            if (ev is VillagerRecoveredEvent) again = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home, 20, 40), options, mod);
+        };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), options, mod).Ok);
+        Assert.True(again?.Ok, again?.Reason);
+        var change = Assert.Single(ChangesSince(g, mark));  // the handler's own: no second Downed -> Fighting change after it
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Fighting, VillagerCombatChange.Order), (change.From, change.To, change.Reason));
+        Assert.IsType<VillagerFightOrder.Hold>(change.Order);
+        Assert.IsType<VillagerFightOrder.Hold>(f.Get(Gunther)!.Order);
+    }
+
+    [Fact]
+    public void ANewOrderInTheRecoveredHandlerOfAStandForADownedVillagerLeavesNoLaterStandChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.StayDown);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), options, mod).Ok);
+        f.OnDowned(Gunther, Vukah);
+        var mark = g.Events.Count;
+        VillagerCombatResult? again = null;
+        g.OnPost = ev =>
+        {
+            if (ev is VillagerRecoveredEvent) again = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), options, mod);
+        };
+        Assert.True(f.Stand(Gunther, mod).Ok);
+        Assert.True(again?.Ok, again?.Reason);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        var change = Assert.Single(ChangesSince(g, mark));  // Civilian -> Fighting: not followed by a Downed -> Civilian Stand
+        Assert.Equal((VillagerCombatMode.Civilian, VillagerCombatMode.Fighting, VillagerCombatChange.Order), (change.From, change.To, change.Reason));
+    }
+
+    [Fact]
+    public void AStandOfADownedVillagerWithNoHandlerStillPostsItsChange()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), DownedFor(VillagerDownedOutcome.StayDown), mod).Ok);
+        f.OnDowned(Gunther, Vukah);
+        var mark = g.Events.Count;
+        Assert.True(f.Stand(Gunther, mod).Ok);
+        var change = Assert.Single(ChangesSince(g, mark));
+        Assert.Equal((VillagerCombatMode.Downed, VillagerCombatMode.Civilian, VillagerCombatChange.Stand), (change.From, change.To, change.Reason));
+        Assert.IsType<VillagerRecoveredEvent>(g.Events[mark]);
+    }
+
+    [Fact]
+    public void ANewOrderInTheRecoveredHandlerOfARecoveryIsTheOnlyChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.Recover);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), options, mod).Ok);
+        f.OnDowned(Gunther, Vukah);
+        var mark = g.Events.Count;
+        VillagerCombatResult? again = null;
+        g.OnPost = ev =>
+        {
+            if (ev is VillagerRecoveredEvent) again = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), options, mod);
+        };
+        f.OnUp(Gunther, VillagerDownedOutcome.Recover);
+        Assert.True(again?.Ok, again?.Reason);
+        var change = Assert.Single(ChangesSince(g, mark));  // the handler's Fighting -> Fighting Order; no Downed -> Fighting Recovered after it
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Fighting, VillagerCombatChange.Order), (change.From, change.To, change.Reason));
+        Assert.IsType<VillagerFightOrder.Hold>(change.Order);
+    }
+
+    [Fact]
+    public void ANewWatchInTheRecoveredHandlerOfARefusedRecoveryLeavesNoLaterRefusedChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.Recover);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Watch(Home, 25), options, mod).Ok);
+        g.Foes.Add((Vukah, Home with { X = 1010 }));
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();  // the alarm
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        f.OnDowned(Gunther, Vukah);
+        g.BrainTakes = false;  // the recovery's switch is refused: a Watch stays his, as a civilian
+        var mark = g.Events.Count;
+        VillagerCombatResult? again = null;
+        g.OnPost = ev =>
+        {
+            if (ev is VillagerRecoveredEvent) again = f.Fight(V(Gunther), new VillagerFightOrder.Watch(Home, 30), options, mod);
+        };
+        f.OnUp(Gunther, VillagerDownedOutcome.Recover);
+        Assert.True(again?.Ok, again?.Reason);
+        var changes = ChangesSince(g, mark);
+        Assert.DoesNotContain(changes, c => c.Reason == VillagerCombatChange.Refused);  // his new watch is the last word
+        var last = changes[^1];
+        Assert.Equal(VillagerCombatChange.Order, last.Reason);
+        Assert.Equal(30, Assert.IsType<VillagerFightOrder.Watch>(last.Order).AlertRadius);
+    }
+
+    [Fact]
+    public void ARefusedRecoveryOfAWatchWithNoHandlerStillPostsItsRefusedChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.Recover);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Watch(Home, 25), options, mod).Ok);
+        g.Foes.Add((Vukah, Home with { X = 1010 }));
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        f.OnDowned(Gunther, Vukah);
+        g.BrainTakes = false;
+        var mark = g.Events.Count;
+        f.OnUp(Gunther, VillagerDownedOutcome.Recover);
+        var changes = ChangesSince(g, mark);
+        var last = changes[^1];
+        Assert.Equal((VillagerCombatMode.Downed, VillagerCombatMode.Civilian, VillagerCombatChange.Refused), (last.From, last.To, last.Reason));
+        Assert.IsType<VillagerFightOrder.Watch>(last.Order);
+    }
+
+    [Fact]
+    public void AStandInTheDowningHandlerLeavesNoLaterDownedChange()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        var mark = g.Events.Count;
+        g.Calls.Clear();
+        g.OnPost = ev =>
+        {
+            if (ev is not VillagerDowningEvent d) return;
+            d.Then = VillagerDownedOutcome.Recover;  // he is no longer downed: this outcome is for nobody
+            Assert.True(f.Stand(Gunther, mod).Ok);
+        };
+        f.OnDowned(Gunther, Vukah);
+        Assert.Null(f.Get(Gunther));
+        var changes = ChangesSince(g, mark);
+        Assert.DoesNotContain(changes, c => c.Reason == VillagerCombatChange.Downed);  // a Downed change after the Stand says he is down
+        Assert.Equal(VillagerCombatChange.Stand, changes[^1].Reason);
+        Assert.Equal(1, g.Calls.Count(c => c == "release downing"));  // the Stand's own: no release for an outcome of a gone entry
+    }
+
+    [Fact]
+    public void ANewOrderInTheDowningHandlerLeavesNoLaterDownedChange()
+    {
+        var (g, f, mod) = Setup();
+        var options = DownedFor(VillagerDownedOutcome.StayDown);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), options, mod).Ok);
+        var mark = g.Events.Count;
+        VillagerCombatResult? again = null;
+        g.OnPost = ev =>
+        {
+            if (ev is VillagerDowningEvent) again = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), options, mod);
+        };
+        f.OnDowned(Gunther, Vukah);
+        Assert.True(again?.Ok, again?.Reason);  // a villager who stays down takes an order and gets up
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        var changes = ChangesSince(g, mark);
+        Assert.DoesNotContain(changes, c => c.Reason == VillagerCombatChange.Downed);
+        var last = changes[^1];
+        Assert.Equal((VillagerCombatMode.Downed, VillagerCombatMode.Fighting, VillagerCombatChange.Order), (last.From, last.To, last.Reason));
+    }
+
+    [Fact]
+    public void ADowningWithNoHandlerStillPostsItsDownedChange()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        var mark = g.Events.Count;
+        f.OnDowned(Gunther, Vukah);
+        var change = Assert.Single(ChangesSince(g, mark));
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Downed, VillagerCombatChange.Downed), (change.From, change.To, change.Reason));
+        Assert.IsType<VillagerDowningEvent>(g.Events[mark]);
+    }
+
     // ---- VillagerTargetChangedEvent and ClearTarget (since 0.2.0-dev.33.2) ----
 
     private static readonly EntityId Deer = new(5001), Hophare = new(5002);

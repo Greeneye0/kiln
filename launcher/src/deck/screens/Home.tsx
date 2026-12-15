@@ -7,7 +7,7 @@ import { StoppedStartNotice } from "../../shell/StoppedStartNotice";
 // scrolls: on a Deck nothing else shows it (player report 327). When the pass failed in one mod and ran again without it
 // (`startupSkipped`), the same line and dialog name that mod; the other mods loaded.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import { GAME_POLL_MS, useGame, useGameStatus, useLaunchState, usePoll, useRuntimeChanges } from "../../api/hooks";
@@ -23,6 +23,7 @@ import { FindGameDialog, InstallDialog, PlayOnceDialog } from "../dialogs";
 import { DeckButton, Dialog, Screen, Word } from "../ui";
 import { bootLine, kilnLabel } from "../status";
 import { deckFire } from "../Fire";
+import type { Heat } from "../../shell/Stage";
 import type { DeckAction } from "../layers";
 import { useT } from "../../i18n";
 import { DeckSendToSupport } from "../../community/parts";
@@ -66,7 +67,7 @@ export default function Home() {
   const v = ctl.view;
 
   // the mouth: one word and what A does
-  let word: string, sub = "", act: (() => void) | null = null, heat = "idle";
+  let word: string, sub = "", act: (() => void) | null = null, heat: Heat = "idle";
   if (!game && (looking || loading || (!tried && !error))) { word = t("deck.home.looking"); sub = t("deck.home.lookingSub"); heat = "unlit"; }
   else if (!game) { word = t("deck.home.findGame"); sub = t("deck.home.findGameSub"); heat = "unlit"; act = () => void detectGames(qc).then((g) => { if (!g?.some((x) => x.kind === "client")) setOpen("find"); }); }
   else if (v.phase === "none") { word = t("deck.home.play"); sub = status.error ? errorText(status.error) : t("deck.home.checkingGame"); heat = "unlit"; }
@@ -86,8 +87,9 @@ export default function Home() {
   const tl = ctl.timeline;
   const tw = tl ? startWords(tl) : null;
   if (tw) sub = tw.first ? tw.stepOf : tw.short;
-  // the fire: the mouth stands on Home, at this heat (Fire.tsx)
-  deckFire.heat = heat as typeof deckFire.heat;
+  // the fire: the mouth stands on Home, at this heat (Fire.tsx). Home's own field, not the top bar's: the bar renders on
+  // its own too (a gamepad connecting), and the one that rendered last used to set the heat for both
+  useLayoutEffect(() => { deckFire.home = heat; return () => { deckFire.home = null; }; }, [heat]);
   useEffect(() => { deckFire.play = true; return () => { deckFire.play = false; deckFire.hot = false; }; }, []);
   const other = rt?.installed && mods.summary && !isDefaultProfile(mods.summary) ? mods.summary.name : null;
   const count = !rt?.installed || !mods.profileId || mods.loading ? null

@@ -159,6 +159,7 @@ enum: Server, Prediction
 - `PermissionsKnown { get; init; } -> bool` — True when `Player.Permissions` was read from the game's player record.
 - `Position { get; init; } -> WorldPosition?` — Where the player stands (metres), as of the last step; null when unknown.
 - `Progression { get; } -> PlayerProgression` — Level, experience, skill tree and skill points of this player (kiln.progression).
+- `ReleaseGear(PlayerGearSlots slots) -> bool` `0.2.62` — Hands gear slots back to this player's own Hide settings and stops restoring them on join (see...
 - `SetGearVisibility(PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Atomically updates the specified gear slots for this live player session (see `PlayerStates.SetGearVisibility`).
 - `SetGearVisibility(PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Hides or shows the specified gear slots for this live player session (see `PlayerStates.SetGearVisibility`).
 - `ShowGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Shows all gear slots in `slots` for this live player session.

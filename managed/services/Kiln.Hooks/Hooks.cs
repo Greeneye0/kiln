@@ -329,10 +329,14 @@ public static unsafe partial class Hooks
                 // this dispatcher, which swallows it: the handler silently stopped at its first Memory read.
                 var outer = ModContext.CurrentMod;
                 ModContext.CurrentMod = reg.Mod;
+                // fired inside a mod's entry (its tick called this game function): the handler's workers are its own mod's
+                var outerFlow = ModAttribution.Outer;
+                ModAttribution.Within(outerFlow, reg.Mod);
                 try { return reg.Handler(new HookCall(call)); }
                 finally
                 {
                     ModContext.CurrentMod = outer;
+                    if (outerFlow is not null) ModAttribution.Restore(outerFlow);
                     Interlocked.Decrement(ref box.Value);
                 }
             }
@@ -357,10 +361,13 @@ public static unsafe partial class Hooks
                 Interlocked.Increment(ref box.Value);
                 var outer = ModContext.CurrentMod;
                 ModContext.CurrentMod = reg.Mod;  // see DetourDispatch
+                var outerFlow = ModAttribution.Outer;
+                ModAttribution.Within(outerFlow, reg.Mod);
                 try { reg.Handler(ref Unsafe.AsRef<Registers>(regs)); }
                 finally
                 {
                     ModContext.CurrentMod = outer;
+                    if (outerFlow is not null) ModAttribution.Restore(outerFlow);
                     Interlocked.Decrement(ref box.Value);
                 }
             }

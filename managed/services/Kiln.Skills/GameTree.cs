@@ -186,7 +186,8 @@ internal static unsafe class SkillsNative
 /// <param name="Refunded">Node ids the login guard has removed at joins since the game started (see
 /// <see cref="GameNodesRefundedEvent"/>).</param>
 /// <param name="Reason">Why something is off; empty when everything works.</param>
-/// <param name="ShadowNodes">Nodes using Kiln's shadow storage, including section entries even when native slots are free.</param>
+/// <param name="ShadowNodes">Nodes using Kiln's shadow storage, including every node of a mod section even when native slots
+/// are free.</param>
 /// <param name="ShadowLevel">0 = the shadow hooks are off, 1 = on (server side), 2 = on, with the client's skill-tree
 /// screen hook as well. Same as <see cref="GameTree.ShadowLevel"/>.</param>
 public sealed record GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool GameFunctions, bool NodeTexts, int GameNodes,
@@ -263,9 +264,16 @@ public sealed class GameNodeDefinition
     public double? Amount { get; init; }
     /// <summary>A mod section's start (kiln#236): it needs no link, and a player can take it as one next to a root of the game's
     /// tree. Give it a <see cref="Position"/> of its own. Kiln links the closest game root to it unless it already
-    /// has an incoming root link. The entry and nodes that hang only on it need the shadow table
-    /// (<see cref="GameTree.ShadowLevel"/>). They use the game's skill points and reset at the Flame Altar.</summary>
+    /// has an incoming root link. The whole section (the entry and every Kiln node linked to it through Kiln nodes, links to
+    /// game nodes or not) needs the shadow table (<see cref="GameTree.ShadowLevel"/>). It uses the game's skill points and
+    /// resets at the Flame Altar.</summary>
     public bool Entry { get; init; }
+    /// <summary>The node's colour on the SKILLS page (kiln#283, row <see cref="SkillTreeCanvas.NodeColorsCapability"/>): its glow,
+    /// idle and lit, and its hover card, where the game uses its class's. An <see cref="Entry"/> node's colour is its section's: the
+    /// Kiln nodes linked to it through Kiln nodes take it unless they have their own. Alpha 255 keeps the game's own alpha (the
+    /// idle glow is half see-through); another alpha replaces it. Look only: the node's class, and every rule, stay. Since
+    /// 0.2.0-dev.33.4.</summary>
+    public Color? Color { get; init; }
 
     /// <summary>This node's id in the game (FNV-1a of the GUID's bytes).</summary>
     public uint Id => Fnv(Guid.ToByteArray());
@@ -296,12 +304,16 @@ public sealed class GameNodeDefinition
         if (Attribute is { } at) j["attribute"] = at.ToString();
         if (Amount is { } am) j["amount"] = am;
         if (Entry) j["entry"] = true;
+        if (Color is { } col) j["color"] = ColorJson(col);
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
         if (Texts is { Count: > 0 }) j["texts"] = TextsJson(Texts);
         if (UnlocksAbility is { } ab) j["unlocksAbility"] = ab.ToString();
         return j;
     }
+
+    // "#rrggbb" (alpha 255: the game's own alpha stays) or "#rrggbbaa"
+    internal static string ColorJson(Color c) => c.A == 255 ? $"#{c.R:x2}{c.G:x2}{c.B:x2}" : $"#{c.R:x2}{c.G:x2}{c.B:x2}{c.A:x2}";
 
     internal static JsonObject Map(IReadOnlyDictionary<uint, double> m) =>
         new(m.Select(kv => KeyValuePair.Create($"0x{kv.Key:x8}", (JsonNode?)kv.Value)));
@@ -483,7 +495,10 @@ public static unsafe partial class GameTree
         return DefineJson(doc.ToJsonString(), mod);
     }
 
-    /// <summary>Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json.</summary>
+    /// <summary>Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json. Since
+    /// 0.2.0-dev.33.4 the object may hold <c>"labels": [...]</c> too (kiln#283): the SKILLS page's labels, as in a file's
+    /// <c>gameTree.labels</c>; they replace the calling mod's earlier code labels (<c>[]</c> takes them back) and are never
+    /// baked or cached. The returned list has the nodes only; kiln.log names a refused label.</summary>
     [RequiresCapability("kiln.skills")]
     public static IReadOnlyList<GameNodeInfo> DefineJson(string json) => DefineJson(json, SkillsInternals.CurrentMod);
 
@@ -491,14 +506,15 @@ public static unsafe partial class GameTree
     {
         if (SkillsNative.T == null && Baking) return Record(json, mod);
         var t = Need();
-        if (mod is not null && !json.Contains("\"mod\"", StringComparison.Ordinal) && JsonNode.Parse(json) is JsonObject o && o.ContainsKey("nodes"))
+        if (mod is not null && !json.Contains("\"mod\"", StringComparison.Ordinal) && JsonNode.Parse(json) is JsonObject o &&
+            (o.ContainsKey("nodes") || o.ContainsKey("labels")))  // kiln#283: a labels-only document is the mod's too
         {
             o["mod"] = mod.Info.Id;
             json = o.ToJsonString();
         }
         var kept = new List<GameNodeInfo>();
         json = Unbaked(json, mod, kept);
-        if (kept.Count > 0 && NodesOf(json).Nodes.Count == 0) return kept;
+        if (kept.Count > 0 && NodesOf(json).Nodes.Count == 0 && !(JsonNode.Parse(json) is JsonObject l && l.ContainsKey("labels"))) return kept;
         var owner = mod is null ? 0UL : OwnerOf(mod);
         var bytes = Encoding.UTF8.GetBytes(json);
         string report;

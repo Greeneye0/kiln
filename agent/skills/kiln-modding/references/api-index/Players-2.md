@@ -217,6 +217,8 @@ enum: Server, ClientPrediction, Replicated
 - `static NameOf(PlayerStateId state) -> string` — The game's name of a state, also for one this Kiln has no constant for.
 - `static Raw(PlayerStateSource source, int raw) -> PlayerStateId` — The id of a raw bit or value of a source, with or without a constant in this Kiln.
 - `static Read(EntityId player) -> PlayerSnapshot?` — Reads a player now (the world's thread), or gives the last tick's copy (other threads; null until there is one).
+- `static ReleaseGear(EntityId player, PlayerGearSlots slots) -> bool` `0.2.62` — Hands gear slots back to the player (since 0.2.0-dev.33.4).
+- `static ReleaseGear(Player player, PlayerGearSlots slots) -> bool` `0.2.62` — Session-pinned overload of `PlayerStates.ReleaseGear`: returns false when that session ended or the entity slot...
 - `static SetGearVisibility(EntityId player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Atomically updates all gear slots selected by `slots` to the hidden/shown states in `hidden` (restricted to `slots`)...
 - `static SetGearVisibility(EntityId player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Requests a tracked server write for the selected slots.
 - `static SetGearVisibility(Player player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Session-pinned batch overload of `PlayerStates.SetGearVisibility`.

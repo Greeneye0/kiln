@@ -64,6 +64,7 @@ public static unsafe partial class GameTree
         {
             JsonArray a => a.OfType<JsonObject>().ToList(),
             JsonObject o when o["nodes"] is JsonArray a => a.OfType<JsonObject>().ToList(),
+            JsonObject o when o.ContainsKey("labels") => [],  // kiln#283: a labels-only request has no node
             JsonObject o => [o],
             _ => [],
         };
@@ -273,7 +274,9 @@ public static unsafe partial class GameTree
             else rest.Add(n.DeepClone());
         }
         if (rest.Count == nodes.Count) return json;
-        return new JsonObject { ["mod"] = id, ["nodes"] = rest }.ToJsonString();
+        var doc = new JsonObject { ["mod"] = id, ["nodes"] = rest };
+        if (JsonNode.Parse(json) is JsonObject src && src["labels"] is { } labels) doc["labels"] = labels.DeepClone();  // kiln#283: never baked
+        return doc.ToJsonString();
     }
 
     private static void Tell(string mod, string guid, string? problem)

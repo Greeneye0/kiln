@@ -411,6 +411,85 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         }
     }
 
+    // 0.2.0-dev.33.4: a mod method that is only a call of the API is a tail call in an optimized build, and the runtime drops its
+    // frame. The caller's frame cannot name the mod then; the mod whose entry the worker descends from does (ModAttribution).
+    // The worker methods here carry no attribute: in a Release build they lose their frames for real.
+    [Fact]
+    public void AWorkerStartedInAModsEntryOwnsItsRegistrationsWhateverTheJitDidToItsFrame()
+    {
+        var load = new System.Runtime.Loader.AssemblyLoadContext("canvas-tail-worker", isCollectible: true);
+        try
+        {
+            var assembly = load.LoadFromAssemblyPath(typeof(CanvasWorker).Assembly.Location);
+            ModContext.Remember(assembly, _mod);
+            var type = assembly.GetType(typeof(CanvasWorker).FullName!)!;
+            var draw = type.GetMethod(nameof(CanvasWorker.DrawTail))!;
+            var limit = type.GetMethod(nameof(CanvasWorker.LimitTail))!;
+            Task<(MapCanvas, IDisposable)> work;
+            ModContext.CurrentMod = null;
+            HostAccess.Current = _mod;  // the host enters the mod's OnLoad, which starts its worker
+            try { work = Task.Run(() => ((MapCanvas)draw.Invoke(null, null)!, (IDisposable)limit.Invoke(null, null)!)); }
+            finally { HostAccess.Current = null; }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            var (canvas, pan) = work.GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            Assert.Equal(77ul, Assert.Single(FakeMapV5.Created).Owner);
+            Assert.Equal(77ul, Assert.Single(FakeMapV5.Limits).Owner);
+            _mod.Retire();
+            Assert.True(canvas.IsDisposed);
+            Assert.Empty(FakeMapV5.LiveLimits);
+            Assert.Empty(FakeMapV5.Canvases);
+            pan.Dispose();
+        }
+        finally
+        {
+            ModContext.CurrentMod = _mod;
+            load.Unload();
+        }
+    }
+
+    [Fact]
+    public void AWorkerNoModEnteredFirstIsStillUnattributedAndSaysSoOnce()
+    {
+        // Nothing names the mod: no context, no mod frame, no flow. Kiln makes the canvas, ties it to no mod and logs it once.
+        var log = new List<string>();
+        var previous = Backend.Current;
+        Backend.Current = new LogCapture(previous, log);
+        ModAttribution.ForgetLogged();
+        try
+        {
+            ModContext.CurrentMod = null;
+            // Map.DrawCanvas handed to the thread pool as a delegate: no mod's frame and no entry above it
+            var draw = (Func<MapCanvas>)Delegate.CreateDelegate(typeof(Func<MapCanvas>),
+                new MapCanvasView(new MapWorldBounds(0, 0, 1000, 1000), new UiRect(0, 0, 200, 200), "Region"),
+                typeof(Map).GetMethod(nameof(Map.DrawCanvas))!);
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            var canvas = Task.Run(draw).GetAwaiter().GetResult();
+            Task.Run(draw).GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            Assert.Contains("no native owner", canvas.Reason);
+            Assert.Single(log, l => l.StartsWith("Map.DrawCanvas: Kiln could not tell which mod called it", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Backend.Current = previous;
+            ModContext.CurrentMod = _mod;
+            ModAttribution.ForgetLogged();
+        }
+    }
+
+    private sealed class LogCapture(IKilnBackend inner, List<string> lines) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) { lock (lines) lines.Add(text); inner.Log(owner, level, text); }
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public ulong OwnerCreate(string id) => inner.OwnerCreate(id);
+        public bool CanRevokeOwners => inner.CanRevokeOwners;
+        public void OwnerRevoke(ulong owner) => inner.OwnerRevoke(owner);
+    }
+
     [Fact]
     public void ConcurrentDisposeCannotReturnBeforeNativeRemoval()
     {
@@ -645,9 +724,9 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
 
 public static class CanvasWorker
 {
-    // The test asserts this frame: Map.DrawCanvas names its calling mod by the assembly of the frame that called it, and in a
-    // Release build the JIT makes this method's last call a tail call, which removes the frame (the caller is then the
-    // reflection invoker, in no mod). Not optimized and not inlined, the frame stays, as the TestKit fixtures do.
+    // The stack path's test asserts this frame: with no context at all Map.DrawCanvas names its calling mod by the assembly of the
+    // frame that called it, and in a Release build the JIT makes this method's last call a tail call, which removes the frame (the
+    // caller is then the reflection invoker, in no mod). Not optimized and not inlined, the frame stays, as the TestKit fixtures do.
     [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
     public static MapCanvas Register()
     {
@@ -655,4 +734,10 @@ public static class CanvasWorker
         Map.LimitPan(bounds);
         return Map.DrawCanvas(new MapCanvasView(bounds, new UiRect(0, 0, 200, 200), "Region"));
     }
+
+    // The two as a mod writes them: a method that is only the call. A tail call in a Release build, so no frame of its own.
+    public static MapCanvas DrawTail() =>
+        Map.DrawCanvas(new MapCanvasView(new MapWorldBounds(0, 0, 1000, 1000), new UiRect(0, 0, 200, 200), "Region"));
+
+    public static IDisposable LimitTail() => Map.LimitPan(new MapWorldBounds(0, 0, 1000, 1000));
 }

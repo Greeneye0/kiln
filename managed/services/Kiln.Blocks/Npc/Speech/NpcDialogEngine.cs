@@ -9,6 +9,11 @@
 //   5 Reset   ToClient  bool: forget everything this channel sent (the snapshot's first message)
 //   6 Opened  ToServer  u32 npc, u8 kind, i32 line, u32 opens: a host-picked line showed on this player's screen
 //   7 Picked  ToServer  u32 npc, u32 id: this player picked one of the host's topics
+//   8 SnapshotEnd ToClient u32 seq, u32 speech, u32 dialog (since 0.2.0-dev.33.4): the last message of a confirmed snapshot round;
+//             speech and dialog count the messages the round sent on kiln:npcspeech and kiln:npcdialog, each Reset included
+//   9 SnapshotAck ToServer u32 seq (since 0.2.0-dev.33.4): the client holds the round with that seq whole
+//             Both go only between 0.2.0-dev.33.4 games, which tell each other in the handshake property
+//             kiln.npc.snapshot_ack = 1 (an older game neither sends nor reads them); the channel's version stays 1.
 // A dev.32 client whose server has this channel takes greetings from Lines (with their pick) and ignores v1 Speech.
 // SpeechPick.By runs where its override lives (the host for the host's mods, a client for its own mods) on the tick
 // thread, one greeting ahead: for every Kiln player when the override begins or Refresh() asks, then after each open.
@@ -24,19 +29,23 @@ internal sealed record MenuSayMsg(uint Npc, string Text);
 internal sealed record TopicWire(uint Id, string Label, string Reply, byte Hint, bool Close);
 internal sealed record TopicsMsg(uint Npc, TopicWire[] Topics);
 internal sealed record PickedMsg(uint Npc, uint Id);
+internal sealed record SnapshotEndMsg(uint Seq, uint Speech, uint Dialog);
+internal sealed record SnapshotAckMsg(uint Seq);
 
 /// <summary>A Kiln client as the host sees it: its peer id, its player, whether it has kiln:npcdialog (Local: this
-/// process's own player, whose picks go to kiln.npcspeech here).</summary>
-internal sealed record SpeechPeer(uint Id, EntityId Player, bool Dialog, object? Net = null, bool Local = false);
+/// process's own player, whose picks go to kiln.npcspeech here). Confirms: its game confirms snapshot rounds (SnapshotAck,
+/// since 0.2.0-dev.33.4).</summary>
+internal sealed record SpeechPeer(uint Id, EntityId Player, bool Dialog, object? Net = null, bool Local = false, bool Confirms = false);
 
 internal static partial class NpcSpeechEngine
 {
     public const string DialogChannel = "kiln:npcdialog";
     public const string DialogVersion = "1";
-    public const ushort MsgLines = 1, MsgNext = 2, MsgTopics = 3, MsgMenuSay = 4, MsgDialogReset = 5, MsgOpened = 6, MsgPicked = 7;
+    public const ushort MsgLines = 1, MsgNext = 2, MsgTopics = 3, MsgMenuSay = 4, MsgDialogReset = 5, MsgOpened = 6, MsgPicked = 7,
+        MsgSnapshotEnd = 8, MsgSnapshotAck = 9;
 
     /// <summary>Test seams: per-peer sends, the host's Kiln clients, whether the server has kiln:npcdialog, the local player.</summary>
-    internal static Action<SpeechPeer, object>? SendToHook;
+    internal static Func<SpeechPeer, object, bool>? SendToHook;
     internal static Func<IReadOnlyList<SpeechPeer>>? PeersHook;
     internal static Func<bool>? ServerDialogHook;
     internal static Func<EntityId>? LocalPlayerHook;
@@ -76,6 +85,38 @@ internal static partial class NpcSpeechEngine
     private static readonly Dictionary<uint, (object? Connection, uint Player)> Resent = new();
     private static ulong _ticks;
     internal const int ResendEvery = 25;
+
+    // Host, since 0.2.0-dev.33.4 (kiln#284's pattern for the join snapshot): a client whose game confirms snapshot rounds
+    // (SpeechPeer.Confirms) is not sent the two snapshots once and left to chance. A round is both snapshots and a
+    // SnapshotEnd; the client acks it when every message of it arrived, and until it does the round goes again, built from
+    // the state of then, 2 s after, doubling up to every 30 s. One record per connection; the sweep drives it.
+    internal const long SnapAgainMs = 2_000, SnapAgainMaxMs = 30_000;
+    private static readonly Dictionary<uint, SnapPeer> Snaps = new();
+    private static int _snapNoted;
+
+    private sealed class SnapPeer(object? connection)
+    {
+        public readonly object? Connection = connection;
+        /// <summary>The ids given out, the seq of the round that went out whole (0: none, or the last one did not go out whole),
+        /// the seq the game confirmed (0: none) and the rounds that went out.</summary>
+        public uint Ids, Seq, Held, Rounds;
+        public long Every, AgainAt;
+        public bool FailNoted, AgainNoted;
+    }
+
+    /// <summary>What one round sent on each channel, and whether all of it went out.</summary>
+    internal sealed class Tally
+    {
+        public uint Speech, Dialog;
+        public bool Ok = true;
+    }
+
+    // Client: the messages of kiln:npcspeech's and kiln:npcdialog's snapshots that arrived since each channel's last Reset
+    // (the Reset counts; a round whose Reset was lost has none, and is never confirmed). A SnapshotEnd says how many each
+    // had; the game confirms only when it holds them all, and starts counting again after it.
+    private static uint _inSpeech, _inDialog;
+    private static bool _speechReset, _dialogReset;
+    private static int _incompleteNoted;
 
     private sealed class Budget(int perSecond, int burst, long now)
     {
@@ -142,7 +183,11 @@ internal static partial class NpcSpeechEngine
         catch (Exception) { return []; }
     }
 
-    internal static SpeechPeer PeerOf(NetPeer p) => new(p.Id, p.Player, p.HasChannel(DialogChannel), p);
+    internal static SpeechPeer PeerOf(NetPeer p)
+    {
+        var dialog = p.HasChannel(DialogChannel);
+        return new(p.Id, p.Player, dialog, p, Confirms: dialog && p.Properties.GetValueOrDefault(SnapshotAckProperty) == "1");
+    }
 
     /// <summary>The peer's player now (EntityId.None until its character exists, and for a lab peer); this game's own
     /// player for <see cref="LocalTarget"/>.</summary>
@@ -168,7 +213,10 @@ internal static partial class NpcSpeechEngine
                 static (_, _) => ReceivedDialogReset(), NetDirection.ToClient)
             .Register<OpenedMsg>(MsgOpened, static (m, w) => w.UInt32(m.Npc).Byte((byte)m.Kind).Int32(m.Line).UInt32(m.Opens),
                 static (ref NetReader r) => new OpenedMsg(r.UInt32(), Kind(r.Byte()), r.Int32(), r.UInt32()),
-                static (m, ctx) => Received(m, PeerOf(ctx.Sender)), NetDirection.ToServer);
+                static (m, ctx) => Received(m, PeerOf(ctx.Sender)), NetDirection.ToServer)
+            // since 0.2.0-dev.33.4: an older peer has no type under these ids, and kiln.net drops them there unread
+            .Register<SnapshotEndMsg>(MsgSnapshotEnd, EncodeEnd, DecodeEnd, static (m, _) => Received(m), NetDirection.ToClient)
+            .Register<SnapshotAckMsg>(MsgSnapshotAck, EncodeAck, DecodeAck, static (m, ctx) => Received(m, PeerOf(ctx.Sender)), NetDirection.ToServer);
 
     private static NpcLineKind Kind(byte b) => b <= (byte)NpcLineKind.MenuLine ? (NpcLineKind)b : throw new NetFormatException($"unknown line kind {b}");
 
@@ -192,29 +240,33 @@ internal static partial class NpcSpeechEngine
             DialogResetMsg s => _dialog.SendToAll(s),
             OpenedMsg s => _dialog.SendToServer(s) ? 1 : 0,
             PickedMsg s => _dialog.SendToServer(s) ? 1 : 0,
+            SnapshotAckMsg s => _dialog.SendToServer(s) ? 1 : 0,
             _ => 0,
         };
     }
 
-    private static void SendToPeer(SpeechPeer peer, object m)
+    /// <summary>One message to one client; false when it did not go out (no channel, a full queue, an error).</summary>
+    private static bool SendToPeer(SpeechPeer peer, object m)
     {
-        if (SendToHook is { } hook) { hook(peer, m); return; }
-        if (_dialog is null || peer.Net is not NetPeer np) return;
+        if (SendToHook is { } hook) return hook(peer, m);
+        if (_dialog is null || peer.Net is not NetPeer np) return false;
         try
         {
-            _ = m switch
+            return m switch
             {
                 LinesMsg s => _dialog.SendTo(np, s),
                 NextMsg s => _dialog.SendTo(np, s),
                 MenuSayMsg s => _dialog.SendTo(np, s),
                 TopicsMsg s => _dialog.SendTo(np, s),
                 DialogResetMsg s => _dialog.SendTo(np, s),
+                SnapshotEndMsg s => _dialog.SendTo(np, s),
                 _ => false,
             };
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException)
         {
             if (Interlocked.Increment(ref _warned) <= 3) ModLog.Warn($"kiln.npcspeech: could not send to {np}: {e.Message}");
+            return false;
         }
     }
 
@@ -353,19 +405,27 @@ internal static partial class NpcSpeechEngine
 
     /// <summary>Host: both snapshots once more to each ready Kiln client once it has a player (the Ready ones can land
     /// in a client's loading screen and be lost there), once per peer and player like ActionSpeedRelay.Due. Both start
-    /// with a Reset, so a client that kept the first applies the same state again.</summary>
+    /// with a Reset, so a client that kept the first applies the same state again. A client that confirms rounds
+    /// (0.2.0-dev.33.4) is not part of that: its round goes again until it confirms (<see cref="SnapRound"/>).</summary>
     internal static void ResendSweep()
     {
         if (!IsHost) return;
         IReadOnlyList<SpeechPeer> peers = DialogPeers();
         var due = new List<SpeechPeer>();
+        var rounds = new List<SpeechPeer>();
         lock (Gate)
         {
-            if (peers.Count == 0 && Resent.Count == 0) return;
+            if (peers.Count == 0 && Resent.Count == 0 && Snaps.Count == 0) return;
+            var now = Clock();
             var present = new HashSet<uint>();
             foreach (var peer in peers)
             {
                 present.Add(peer.Id);
+                if (peer.Confirms)
+                {
+                    if (RoundDue(peer, now)) rounds.Add(peer);
+                    continue;
+                }
                 var player = (uint)PlayerOf(peer).Value;
                 if (player == 0 || (Resent.TryGetValue(peer.Id, out var was) &&
                     ReferenceEquals(was.Connection, peer.Net) && was.Player == player)) continue;
@@ -373,8 +433,10 @@ internal static partial class NpcSpeechEngine
                 due.Add(peer);
             }
             foreach (var gone in Resent.Keys.Where(k => !present.Contains(k)).ToList()) Resent.Remove(gone);
+            foreach (var gone in Snaps.Keys.Where(k => !present.Contains(k)).ToList()) Snaps.Remove(gone);
         }
         foreach (var peer in due) Resend(peer);
+        foreach (var peer in rounds) SnapRound(peer);
     }
 
     private static void Resend(SpeechPeer peer)
@@ -382,6 +444,99 @@ internal static partial class NpcSpeechEngine
         if (SendToHook is { } hook) SnapshotCore(m => hook(peer, m));
         else if (peer.Net is NetPeer np) Snapshot(np);
         if (peer.Dialog) DialogSnapshot(peer);
+    }
+
+    /// <summary>Host: the peer joined (Ready). A game that confirms rounds gets its first one, every other game the two
+    /// snapshots as before (and the sweep's one more when it has a player).</summary>
+    internal static void JoinSnapshot(SpeechPeer peer)
+    {
+        if (!IsHost) return;
+        if (peer.Confirms)
+        {
+            SnapRound(peer);
+            return;
+        }
+        if (peer.Net is NetPeer np) Snapshot(np);
+        else if (SendToHook is { } hook) SnapshotCore(m => hook(peer, m));
+        if (peer.Dialog) DialogSnapshot(peer);
+    }
+
+    // The peer's record, made new for a new connection of the same peer id. Called with Gate held.
+    private static SnapPeer SnapOf(SpeechPeer peer)
+    {
+        if (!Snaps.TryGetValue(peer.Id, out var rec) || !ReferenceEquals(rec.Connection, peer.Net))
+            Snaps[peer.Id] = rec = new SnapPeer(peer.Net);
+        return rec;
+    }
+
+    // A round is due when none went out whole yet or the last was not confirmed, once its wait is over. Called with Gate held.
+    private static bool RoundDue(SpeechPeer peer, long now)
+    {
+        var rec = SnapOf(peer);
+        return (rec.Seq == 0 || rec.Held != rec.Seq) && now >= rec.AgainAt;
+    }
+
+    /// <summary>Host: a round for a game that confirms rounds: both snapshots, then a SnapshotEnd under a new seq, built
+    /// from the state of now (a change after the last round is in it; it also goes out as it happens, to every game).
+    /// Recorded when all of it went out; a message that could not be sent makes the whole round go again, without an End,
+    /// so the game confirms nothing of it. The wait before the next round, whether this one went out whole or not: 2 s,
+    /// doubling to 30 s while none is confirmed.</summary>
+    internal static void SnapRound(SpeechPeer peer)
+    {
+        if (!IsHost || !peer.Confirms) return;
+        lock (Order)
+        {
+            var now = Clock();
+            SnapPeer rec;
+            uint seq;
+            bool again;
+            lock (Gate)
+            {
+                rec = SnapOf(peer);
+                again = rec.Seq != 0 && rec.Held != rec.Seq;
+                seq = ++rec.Ids;
+                if (seq == 0) seq = ++rec.Ids;
+                // the seq is the round's before its End leaves: the game's confirm can come back on another thread at once
+                rec.Seq = seq;
+                rec.Held = 0;
+            }
+            var tally = new Tally();
+            SnapshotCore(m => SendSpeechTo(peer, m), tally);
+            DialogSnapshot(peer, tally);
+            var ok = tally.Ok && SendToPeer(peer, new SnapshotEndMsg(seq, tally.Speech, tally.Dialog));
+            long wait;
+            lock (Gate)
+            {
+                // the wait before the next round: 2 s after the first, doubling to every 30 s until one is confirmed, also when
+                // this one could not go out whole (a queue that stays full is not handed the whole snapshot again every 2 s,
+                // nor are the game's NPCs reset that often)
+                wait = rec.Every = rec.Every == 0 ? SnapAgainMs : Math.Min(rec.Every * 2, SnapAgainMaxMs);
+                rec.AgainAt = now + wait;
+                if (ok) rec.Rounds++;
+                else rec.Seq = 0;  // a late confirm of an earlier round says nothing about what this one's Reset did to the game
+            }
+            if (!ok) SnapNote(ref rec.FailNoted, $"kiln.npcspeech: the NPC snapshot for {Describe(peer)} could not be sent whole: sent again in {wait / 1000} s (until it goes, at most every {SnapAgainMaxMs / 1000} s)");
+            else if (again) SnapNote(ref rec.AgainNoted, $"kiln.npcspeech: the game of {Describe(peer)} did not confirm its NPC snapshot: sent again (until it does, at most every {SnapAgainMaxMs / 1000} s)");
+        }
+    }
+
+    // At most one line of each kind per connection, and 100 in all.
+    private static void SnapNote(ref bool noted, string text)
+    {
+        if (noted || Interlocked.Increment(ref _snapNoted) > 100) return;
+        noted = true;
+        ModLog.Info(text);
+    }
+
+    private static string Describe(SpeechPeer peer) => peer.Net?.ToString() ?? $"peer {peer.Id}";
+
+    /// <summary>Host: a game says it holds the round with this seq whole. Only the latest round counts. Sends nothing.</summary>
+    internal static void Received(SnapshotAckMsg m, SpeechPeer from)
+    {
+        if (!IsHost) return;
+        lock (Gate)
+            if (Snaps.TryGetValue(from.Id, out var rec) && ReferenceEquals(rec.Connection, from.Net) && rec.Seq != 0 && m.Seq == rec.Seq)
+                rec.Held = m.Seq;
     }
 
     /// <summary>This game showed a host-picked line: decide the next one here, or tell the host.</summary>
@@ -663,6 +818,7 @@ internal static partial class NpcSpeechEngine
     internal static void Received(TopicsMsg m)
     {
         if (IsHost) return;
+        lock (Gate) _inDialog++;
         var list = new List<(NpcTopic, uint)>();
         try
         {
@@ -709,6 +865,7 @@ internal static partial class NpcSpeechEngine
     internal static void Received(LinesMsg m)
     {
         if (IsHost) return;
+        lock (Gate) _inDialog++;
         UiText[] lines;
         SpeechPick pick;
         try
@@ -732,27 +889,36 @@ internal static partial class NpcSpeechEngine
     internal static void ReceivedDialogReset()
     {
         if (IsHost) return;
+        lock (Gate) (_inDialog, _dialogReset) = (1, true);
         foreach (var npc in Book.DropLayer(SpeechLayer.Remote, _ => true, says: false, topics: true)) ChangedAll(npc);
     }
 
-    /// <summary>Host: everything of kiln:npcdialog to one client that just became ready (a Reset first).</summary>
-    internal static void DialogSnapshot(SpeechPeer peer)
+    /// <summary>Host: everything of kiln:npcdialog to one client that just became ready (a Reset first).
+    /// <paramref name="tally"/>: a round's count of what went out here, and whether it all did.</summary>
+    internal static void DialogSnapshot(SpeechPeer peer, Tally? tally = null)
     {
         if (!IsHost) return;
         lock (Order)
         {
             var now = Clock();
-            SendToPeer(peer, new DialogResetMsg(true));
+            void Put(object m)
+            {
+                var ok = SendToPeer(peer, m);
+                if (tally is null) return;
+                tally.Dialog++;
+                tally.Ok &= ok;
+            }
+            Put(new DialogResetMsg(true));
             foreach (var npc in Book.Npcs())
                 foreach (var kind in new[] { NpcLineKind.Greeting, NpcLineKind.Farewell, NpcLineKind.MenuLine })
                 {
                     var eff = Book.Effective(npc, kind, now);
                     if (eff.Mode == SpeechMode.Game) continue;
-                    SendToPeer(peer, LinesOf(npc, kind, eff));
+                    Put(LinesOf(npc, kind, eff));
                     if (eff.Pick.Choose is not null) ByWork.Enqueue((npc, kind, peer));
                 }
             foreach (var npc in Book.Npcs())
-                if (WireOf(Book.EffectiveTopics(npc, SpeechLayer.Local)) is { Length: > 0 } page) SendToPeer(peer, new TopicsMsg(npc, page));
+                if (WireOf(Book.EffectiveTopics(npc, SpeechLayer.Local)) is { Length: > 0 } page) Put(new TopicsMsg(npc, page));
         }
     }
 
@@ -769,11 +935,44 @@ internal static partial class NpcSpeechEngine
             Waiting.Clear();
             Budgets.Clear();
             Resent.Clear();
+            Snaps.Clear();
+            _inSpeech = _inDialog = 0;
+            _speechReset = _dialogReset = false;
             _ticks = 0;
         }
         while (ByWork.TryDequeue(out _)) { }
         while (PickWork.TryDequeue(out _)) { }
     }
+
+    /// <summary>Client: the end of a confirmed round. The game confirms it when every message the server counted arrived on
+    /// both channels; a round that lost one is not confirmed, and the server sends it again.</summary>
+    internal static void Received(SnapshotEndMsg m)
+    {
+        if (IsHost) return;
+        uint speech, dialog;
+        bool whole;
+        lock (Gate)
+        {
+            (speech, dialog) = (_inSpeech, _inDialog);
+            whole = _speechReset && _dialogReset && speech == m.Speech && dialog == m.Dialog;
+            (_inSpeech, _inDialog, _speechReset, _dialogReset) = (0, 0, false, false);
+        }
+        if (whole)
+        {
+            Send(new SnapshotAckMsg(m.Seq));
+            return;
+        }
+        if (Interlocked.Increment(ref _incompleteNoted) <= 3)
+            ModLog.Info($"kiln.npcspeech: the server's NPC snapshot came with {speech} of {m.Speech} speech and {dialog} of {m.Dialog} dialogue messages: not confirmed, the server sends it again");
+    }
+
+    internal static void EncodeEnd(SnapshotEndMsg m, NetWriter w) => w.UInt32(m.Seq).UInt32(m.Speech).UInt32(m.Dialog);
+
+    internal static SnapshotEndMsg DecodeEnd(ref NetReader r) => new(r.UInt32(), r.UInt32(), r.UInt32());
+
+    internal static void EncodeAck(SnapshotAckMsg m, NetWriter w) => w.UInt32(m.Seq);
+
+    internal static SnapshotAckMsg DecodeAck(ref NetReader r) => new(r.UInt32());
 
     internal static void EncodeLines(LinesMsg m, NetWriter w)
     {

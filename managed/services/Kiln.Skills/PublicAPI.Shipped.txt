@@ -118,6 +118,8 @@ Kiln.GameNodeDefinition.Attribute.get -> System.Guid?
 Kiln.GameNodeDefinition.Attribute.init -> void
 Kiln.GameNodeDefinition.Class.get -> string?
 Kiln.GameNodeDefinition.Class.init -> void
+Kiln.GameNodeDefinition.Color.get -> Kiln.Color?
+Kiln.GameNodeDefinition.Color.init -> void
 Kiln.GameNodeDefinition.Configs.get -> System.Collections.Generic.IReadOnlyDictionary<uint, double>?
 Kiln.GameNodeDefinition.Configs.init -> void
 Kiln.GameNodeDefinition.Cost.get -> int
@@ -169,6 +171,8 @@ Kiln.GameNodeEdit.Attribute.get -> System.Guid?
 Kiln.GameNodeEdit.Attribute.set -> void
 Kiln.GameNodeEdit.Class.get -> string?
 Kiln.GameNodeEdit.Class.set -> void
+Kiln.GameNodeEdit.Color.get -> Kiln.Color?
+Kiln.GameNodeEdit.Color.set -> void
 Kiln.GameNodeEdit.Configs.get -> System.Collections.Generic.IReadOnlyDictionary<uint, double>?
 Kiln.GameNodeEdit.Configs.set -> void
 Kiln.GameNodeEdit.Cost.get -> int?
@@ -335,6 +339,35 @@ Kiln.GameTreeStatus.TreeExpansion.init -> void
 Kiln.GameTreeStatus.WorldsServed.get -> int
 Kiln.GameTreeStatus.WorldsServed.init -> void
 Kiln.SkillTreeCanvas
+Kiln.SkillTreeCanvasLabel
+Kiln.SkillTreeCanvasLabel.Color.get -> Kiln.Color
+Kiln.SkillTreeCanvasLabel.Color.init -> void
+Kiln.SkillTreeCanvasLabel.Deconstruct(out uint TagId, out uint GameTagId, out System.Guid Label, out System.Numerics.Vector2 Position, out int Direction, out float Distance, out Kiln.Color Color, out float Intensity, out bool Primary, out Kiln.SkillTreeLabelSource Source, out string? Mod) -> void
+Kiln.SkillTreeCanvasLabel.Direction.get -> int
+Kiln.SkillTreeCanvasLabel.Direction.init -> void
+Kiln.SkillTreeCanvasLabel.DisplayName.get -> string!
+Kiln.SkillTreeCanvasLabel.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SkillTreeCanvasLabel.Distance.get -> float
+Kiln.SkillTreeCanvasLabel.Distance.init -> void
+Kiln.SkillTreeCanvasLabel.Equals(Kiln.SkillTreeCanvasLabel other) -> bool
+Kiln.SkillTreeCanvasLabel.GameTagId.get -> uint
+Kiln.SkillTreeCanvasLabel.GameTagId.init -> void
+Kiln.SkillTreeCanvasLabel.Intensity.get -> float
+Kiln.SkillTreeCanvasLabel.Intensity.init -> void
+Kiln.SkillTreeCanvasLabel.Label.get -> System.Guid
+Kiln.SkillTreeCanvasLabel.Label.init -> void
+Kiln.SkillTreeCanvasLabel.Mod.get -> string?
+Kiln.SkillTreeCanvasLabel.Mod.init -> void
+Kiln.SkillTreeCanvasLabel.Position.get -> System.Numerics.Vector2
+Kiln.SkillTreeCanvasLabel.Position.init -> void
+Kiln.SkillTreeCanvasLabel.Primary.get -> bool
+Kiln.SkillTreeCanvasLabel.Primary.init -> void
+Kiln.SkillTreeCanvasLabel.SkillTreeCanvasLabel() -> void
+Kiln.SkillTreeCanvasLabel.SkillTreeCanvasLabel(uint TagId, uint GameTagId, System.Guid Label, System.Numerics.Vector2 Position, int Direction, float Distance, Kiln.Color Color, float Intensity, bool Primary, Kiln.SkillTreeLabelSource Source, string? Mod) -> void
+Kiln.SkillTreeCanvasLabel.Source.get -> Kiln.SkillTreeLabelSource
+Kiln.SkillTreeCanvasLabel.Source.init -> void
+Kiln.SkillTreeCanvasLabel.TagId.get -> uint
+Kiln.SkillTreeCanvasLabel.TagId.init -> void
 Kiln.SkillTreeCanvasNode
 Kiln.SkillTreeCanvasNode.Deconstruct(out uint Id, out Kiln.SkillNodeType Type, out System.Numerics.Vector2 Position, out System.Numerics.Vector2 Screen, out bool Visible) -> void
 Kiln.SkillTreeCanvasNode.DisplayName.get -> string!
@@ -399,6 +432,10 @@ Kiln.SkillTreeHighlightStyle.Size.init -> void
 Kiln.SkillTreeHighlightStyle.SkillTreeHighlightStyle(Kiln.Color Color, Kiln.SkillTreeHighlightShape Shape = Kiln.SkillTreeHighlightShape.Ring, float Size = 1, bool Pulse = true, float Thickness = 3, System.TimeSpan? Duration = null) -> void
 Kiln.SkillTreeHighlightStyle.Thickness.get -> float
 Kiln.SkillTreeHighlightStyle.Thickness.init -> void
+Kiln.SkillTreeLabelSource
+Kiln.SkillTreeLabelSource.ChangedByMod = 1 -> Kiln.SkillTreeLabelSource
+Kiln.SkillTreeLabelSource.Game = 0 -> Kiln.SkillTreeLabelSource
+Kiln.SkillTreeLabelSource.Mod = 2 -> Kiln.SkillTreeLabelSource
 Kiln.SkillTreeView
 Kiln.SkillTreeView.<Clone>$() -> Kiln.SkillTreeView!
 Kiln.SkillTreeView.AgeMilliseconds.get -> long
@@ -657,6 +694,8 @@ const Kiln.ClientSkills.RequestCapability = "client.skill_input" -> string!
 const Kiln.ClientSkills.RequestHoldMessages = 60 -> int
 const Kiln.ClientSkills.RequestQueueMilliseconds = 10000 -> int
 const Kiln.SkillTreeCanvas.Capability = "skills.canvas" -> string!
+const Kiln.SkillTreeCanvas.LabelsCapability = "skills.labels" -> string!
+const Kiln.SkillTreeCanvas.NodeColorsCapability = "skills.node_colors" -> string!
 override Kiln.ClientSkillLink.GetHashCode() -> int
 override Kiln.ClientSkillNode.GetHashCode() -> int
 override Kiln.ClientSkillNode.ToString() -> string!
@@ -681,6 +720,7 @@ override Kiln.GameShadowMessage.ToString() -> string!
 override Kiln.GameTreeStatus.Equals(object? obj) -> bool
 override Kiln.GameTreeStatus.GetHashCode() -> int
 override Kiln.GameTreeStatus.ToString() -> string!
+override Kiln.SkillTreeCanvasLabel.GetHashCode() -> int
 override Kiln.SkillTreeCanvasNode.GetHashCode() -> int
 override Kiln.SkillTreeCanvasResult.Equals(object? obj) -> bool
 override Kiln.SkillTreeCanvasResult.GetHashCode() -> int
@@ -770,10 +810,13 @@ static Kiln.SkillTreeCanvas.Highlight(string! displayName, Kiln.SkillTreeHighlig
 static Kiln.SkillTreeCanvas.Highlight(uint nodeId, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!
 static Kiln.SkillTreeCanvas.Highlights.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeHighlight!>!
 static Kiln.SkillTreeCanvas.IsOpen.get -> bool
+static Kiln.SkillTreeCanvas.Labels.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasLabel>!
 static Kiln.SkillTreeCanvas.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasNode>!
 static Kiln.SkillTreeCanvas.PanBy(System.Numerics.Vector2 pixels) -> Kiln.SkillTreeCanvasResult!
 static Kiln.SkillTreeCanvas.Unhighlight(Kiln.SkillTreeHighlight! highlight) -> void
 static Kiln.SkillTreeCanvas.View.get -> Kiln.SkillTreeView?
+static Kiln.SkillTreeCanvasLabel.operator !=(Kiln.SkillTreeCanvasLabel left, Kiln.SkillTreeCanvasLabel right) -> bool
+static Kiln.SkillTreeCanvasLabel.operator ==(Kiln.SkillTreeCanvasLabel left, Kiln.SkillTreeCanvasLabel right) -> bool
 static Kiln.SkillTreeCanvasNode.operator !=(Kiln.SkillTreeCanvasNode left, Kiln.SkillTreeCanvasNode right) -> bool
 static Kiln.SkillTreeCanvasNode.operator ==(Kiln.SkillTreeCanvasNode left, Kiln.SkillTreeCanvasNode right) -> bool
 static Kiln.SkillTreeCanvasResult.operator !=(Kiln.SkillTreeCanvasResult? left, Kiln.SkillTreeCanvasResult? right) -> bool
@@ -840,6 +883,8 @@ static readonly Kiln.TalentAttributes.Strength -> System.Guid
 ~override Kiln.ClientSkillNode.Equals(object obj) -> bool
 ~override Kiln.ClientSkillPoints.Equals(object obj) -> bool
 ~override Kiln.GameNodeRef.Equals(object obj) -> bool
+~override Kiln.SkillTreeCanvasLabel.Equals(object obj) -> bool
+~override Kiln.SkillTreeCanvasLabel.ToString() -> string
 ~override Kiln.SkillTreeCanvasNode.Equals(object obj) -> bool
 ~override Kiln.SkillTreeCanvasNode.ToString() -> string
 ~override Kiln.TalentHolder.Equals(object obj) -> bool

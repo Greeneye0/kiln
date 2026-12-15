@@ -181,11 +181,19 @@ internal static unsafe partial class UiEngine
 
     public static UiWindow AddWindow(UiWindow w)
     {
-        UiModCalls.Watch(w.Owner);
-        lock (Lock)
+        try
         {
-            UiModCalls.RequireAlive(w.Owner);
-            _windows = [.. _windows, w];
+            UiModCalls.Watch(w.Owner);
+            lock (Lock)
+            {
+                UiModCalls.RequireAlive(w.Owner);
+                _windows = [.. _windows, w];
+            }
+        }
+        catch
+        {
+            w.ReleaseId();  // never added: nothing holds its id
+            throw;
         }
         Recount();
         return w;
@@ -198,6 +206,7 @@ internal static unsafe partial class UiEngine
             w.Disposed = true;
             _windows = _windows.Where(x => x != w).ToArray();
         }
+        w.ReleaseId();
         Recount();
     }
 
@@ -462,7 +471,11 @@ internal static unsafe partial class UiEngine
         HudPanels.Retire(mod);
         lock (Lock)
         {
-            foreach (var w in _windows.Where(w => ReferenceEquals(w.Owner, mod))) w.Disposed = true;
+            foreach (var w in _windows.Where(w => ReferenceEquals(w.Owner, mod)))
+            {
+                w.Disposed = true;
+                w.ReleaseId();  // a reloaded mod's windows find their saved places again
+            }
             _windows = _windows.Where(w => !ReferenceEquals(w.Owner, mod)).ToArray();
             _hud = _hud.Where(h => !ReferenceEquals(h.Owner, mod)).ToArray();
             HudPanels.SyncLines(_hud);
@@ -1192,7 +1205,7 @@ internal static unsafe partial class UiEngine
         {
             // a controller's button matches the binding's controller button, any other press its keyboard key or mouse input
             var key = b.Keys.On(pad);
-            if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.Matches(key.VirtualKey, k.Vk, k.Scan)) continue;
+            if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.MatchesKey(key.VirtualKey, k.Vk, k.Scan)) continue;
             if (!down)
             {
                 // the release of the device whose press held it (a binding held on both devices gets a release for each)
@@ -1204,7 +1217,7 @@ internal static unsafe partial class UiEngine
                 }
                 continue;
             }
-            if (key.Mods != mods) continue;
+            if (pad ? key.Mods != mods : !KeyNames.ModsFit(key.Mods, mods, k.Vk, b.AnyModifiers)) continue;
             if (b.WindowOnly && !WindowKeyFires(b.Owner, k.Captured != 0)) continue;  // a mod's window key: in its window only
             // bindings keep working while a mod's own window has the input (its toggle key must close it); only the
             // Kiln menu takes the keys for itself

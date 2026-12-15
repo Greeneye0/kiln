@@ -1404,7 +1404,7 @@ item (it now sees the item too: 64 call sites read `EquippedInstance`, of which 
 read); an eternal spell's instance on the player's game (pide 0 there: the game reads it as a plain stack of the same
 item; the server holds the instance and its perks).
 
-## 28. Per-instance perk effects (0.2.0-dev.32.38, dedicated servers) **[dis] [fixture]**
+## 28. Per-instance perk effects (0.2.0-dev.32.38, dedicated servers; hosted worlds on all six clients since 0.2.0-dev.33.4) **[dis] [fixture]**
 
 The item entity's `PerkContainerNew` only counts available and unlocked slots. The five IDs come
 from shared `ItemInfo.perkIds` at +0x658 on 26404334 / 26430253 and +0x65c on the later builds.
@@ -1419,6 +1419,31 @@ including entries from Kiln's PerkBlock clones.
 | 27054986 | 0x145336 | 0x195569 | 0x147eae | 0x950c00 |
 | 27094742 | 0x145336 | 0x195569 | 0x147eae | 0x951190 |
 | 27235125 | 0x145326 | 0x195559 | 0x147e9e | 0x951020 |
+
+A hosted world runs the same server-world code inside the game client (`enshrouded.exe`), so the client builds carry the same
+three consumers and the registry call. `server.d/perk-slots.json` is shared with the client unchanged and matches each build
+once; the build records qualify `items.gear.perks` on each (static):
+
+| Client build | Armour lookup call | Damage lookup call | Equipped cache comparison | PerkRegistryFind | `PerkSlots.ids` |
+|---|---|---|---|---|---|
+| 26404966 | 0x3833c6 | 0x3f0fd9 | 0x3861de | 0xe985c0 | 0x658 |
+| 26430625 | 0x3834a6 | 0x3f10b9 | 0x3862be | 0xe986a0 | 0x658 |
+| 27054636 | 0x387c26 | 0x3f6229 | 0x38aa3e | 0xeb80a0 | 0x65c |
+| 27063612 | 0x387c26 | 0x3f6229 | 0x38aa3e | 0xeb8b80 | 0x65c |
+| 27093864 | 0x387d56 | 0x3f6359 | 0x38ab6e | 0xeb9210 | 0x65c |
+| 27234833 | 0x387e46 | 0x3f64b9 | 0x38ac5e | 0xeb9540 | 0x65c |
+
+Before 0.2.0-dev.33.4 only 27234833's record qualified the feature. The core answers `qualified/items.gear.perks` from the
+running exe's own record or from the definition's `qualification.builds` (the five dedicated servers above); an exe in neither
+is "measured on game builds ... only", `perks_resolve` leaves the feature off, and every `perk_slots_write` answers
+`KILN_ERR_UNAVAILABLE` (native/core/src/sigdb.cpp `qualified`, native/services/items/perks.cpp `perks_resolve`). So the
+other five clients refused `Items.SetPerk` in a hosted world while the dedicated servers took it. The client and server
+exes differ, so the sites' call targets and the registry call are each resolved on their own exe; the checks (three call
+targets agree, the loop shapes, the item and cache offsets) are the same ones.
+
+In a hosted world the game also runs a client world with its own PerkRegistry in the same process. The three links steer
+only a call whose registry is the server world's, so the host's client world keeps the type's perks; the host's tooltip
+shows the copy through `ui.tooltip.perks` from the synced overrides, as a joined player's does.
 
 The following RVAs refer to server 26430253.
 
@@ -1475,8 +1500,9 @@ stamp epoch before using its ID.
 | `KILN_ERR_UNAVAILABLE` | Missing build qualification, world, registry, reader or required hook support, or inconsistent counts |
 | `KILN_ERR_WRONG_THREAD` | Call outside the tick thread |
 
-`native/services/items/tests/perk_slots_sigdb_test.py` checks all five archived executables
-and accepts `KILN_FPTOOL` for the hook contracts. `perk_slots_test.cpp` exercises the production
+`native/services/items/tests/perk_slots_sigdb_test.py` checks the five dedicated server executables and the six client
+executables (`--require-all` fails when one is not archived) and accepts `KILN_FPTOOL` for the hook contracts;
+`tools/sigport/tests/test_hosted_perks.py` checks that every client record lists, qualifies and addresses the same sites. `perk_slots_test.cpp` exercises the production
 handlers with synthetic frames, stamps and a registry. Those checks do not measure a live
 character's stats. A vanilla client continues to render its local item descriptions.
 

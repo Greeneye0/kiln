@@ -249,7 +249,7 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
 | `UiScreen.Resize(width, height)`, `UiWindow.Resize(...)` | sets the size, once; a resize alone keeps the top left corner |
 | `UiScreen.Placement`, `UiWindow.Placement` | a `UiPlacement` (`X`, `Y` = the centre, `Width`, `Height`, `Left`, `Top`, `Right`, `Bottom`): where it was drawn last; null before its first frame (always for a `FullScreen` screen), kept while it is closed |
 | `UiScreenOptions.RememberPlacement`, `UiWindowOptions.RememberPlacement` | Kiln keeps where the player left it, across opens and game starts |
-| `UiScreenOptions.PlacementId`, `UiWindowOptions.PlacementId` | the id it is remembered under, unique among your mod's screens (or windows); null = the title (a screen's in English) |
+| `UiScreenOptions.PlacementId`, `UiWindowOptions.PlacementId` | the id it is remembered under, unique among your mod's screens (or windows); null = the title (a screen's in English). A window's `PlacementId` (else its title when made) also names it to ImGui since 0.2.0-dev.33.4, so its saved place and size are the same in every game start whatever other mods loaded ([window ids](services/ui-layout-and-client-views.md#window-ids)) |
 
 - **Once, on the next frame.** `MoveTo` and `Resize` are applied on the next frame the screen or window is drawn, with
   ImGui's `Always` condition for that frame only; after it the player can drag and resize it again. Any thread. A later
@@ -1640,6 +1640,11 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
   virtual-key code: `Key223`. `Key3` to `Key255` parse (`Key1` and `Key2` are the left and right buttons: refused). The
   whole table is `native/services/ui/key_names.h`; Kiln.Ui uses the same one. In 0.2.0-dev.27 a key with no name was saved
   as `Key223` and lost at the next start (GitHub issue 33); such a line now loads and fires on that key again.
+- **A modifier key by itself fires** (0.2.0-dev.33.4): a binding on `Shift`, `Ctrl` or `Alt` takes either key of the pair, one
+  on `LeftShift` … `RightAlt` only that key (Windows sends the same code for both; Kiln tells them apart by the scan code).
+  The key's own modifier does not count: `LeftShift` fires although Shift is held while it goes down, and `Ctrl+LeftShift`
+  wants Ctrl too. Before, such a binding never fired. The Keys page still waits for the key a lone Ctrl, Shift or Alt goes with,
+  so a modifier by itself is a default or a keybinds.json line, and **Reset** puts it back.
 - **Punctuation names are physical keys** (0.2.0-dev.28): `Backquote`, `Minus`, `Equals`, `LeftBracket`, `RightBracket`,
   `Backslash`, `Semicolon`, `Quote`, `Comma`, `Period`, `Slash`, `IntlBackslash` (the ISO key left of Z), `IntlRo` and
   `NumpadComma` name the key at that place of a US keyboard, on every layout. `Backquote` is the key left of 1 also on a
@@ -1910,8 +1915,9 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
 - **Mixing.** Effects on one controller mix: each motor runs at the strongest effect's value at that moment. When the last
   effect on a controller ends, its motors stop. `State(controller)` reads the result (`Low`, `High`, `Effects`), the answer
   of XInput's last `XInputSetState` (`LastResult`: 0 OK, 1167 no controller there, `uint.MaxValue` never set) and `Sets`.
-- **Ownership.** Effects belong to the mod that played them: `StopAll()` ends the calling mod's, and they all end when the
-  mod unloads. One mod's `StopAll` never touches another mod's effects.
+- **Ownership.** Effects belong to the mod that played them (off the tick, found as in
+  [Which mod an any-thread call belongs to](modding/tasks.md#which-mod-an-any-thread-call-belongs-to)): `StopAll()` ends the
+  calling mod's, and they all end when the mod unloads. One mod's `StopAll` never touches another mod's effects.
 - **When the motors stop by themselves.** While the game window is not the foreground application (alt-tab: the motors
   stop, the effects' time keeps running, and the motors follow them again when the game is back in front); when the game
   closes its window and when Kiln exits; when the game crashes with a motor running (Kiln's crash filter sets every
@@ -2471,10 +2477,11 @@ stalls this way at every start and the log names the stall each time, turn the o
 (kiln.json `ui.overlay` "off") to see whether the game still stalls without it.
 
 On the next start only overlay drawing steps aside. Keys, native game-menu rows and
-`kiln.ui.tick` remain available. The drawing capability rows in
+`kiln.ui.tick` remain available. The Mods entry opens no menu then: it shows the reason as its caption in the game's own
+menu (until 0.2.0-dev.33.4 the log line said "the Mods menu still work", which was not so). The drawing capability rows in
 `kiln/state/capabilities.json` carry the reason. The log says:
 
-> ui: the game closed during the last start while Kiln's overlay was starting (stage: instance seen); the overlay's drawing stays off for this start, and the next start tries it again; key bindings and the Mods menu still work
+> ui: the game closed during the last start while Kiln's overlay was starting (stage: instance seen); the overlay's drawing stays off for this start, and the next start tries it again; key bindings and mods' own rows in the game's menus still work; Kiln's menu, windows and HUDs do not show, and the Mods entry shows why instead of opening a menu
 
 The stage varies. When detected it adds:
 “NVIDIA Streamline (a frame generation mod) is installed; it wraps the same graphics calls”.
@@ -2531,7 +2538,7 @@ queue Kiln cannot draw on. An allocation failure stops the backend immediately: 
 freed, with no further recording, submit or queue/device idle wait. Resources already in flight stay until the game's
 own device teardown, even if a swapchain is replaced or destroyed first. kiln.log says it once:
 
-> ui: Kiln's overlay drawing is off for the rest of this game session: its Vulkan submit failed; vkQueueSubmit of the overlay's frame returned -13 (VK_ERROR_UNKNOWN) on queue family 0. The game's frames go on as the game made them (Kiln hands each present on untouched); key bindings and the Mods menu still work, Kiln's windows and HUDs do not show. The next start tries the overlay again
+> ui: Kiln's overlay drawing is off for the rest of this game session: its Vulkan submit failed; vkQueueSubmit of the overlay's frame returned -13 (VK_ERROR_UNKNOWN) on queue family 0. The game's frames go on as the game made them (Kiln hands each present on untouched); key bindings and mods' own rows in the game's menus still work; Kiln's menu, windows and HUDs do not show, and the Mods entry shows why instead of opening a menu. The next start tries the overlay again
 
 From then on it is the [drawing-off](#frame-generation-mods-and-drawing-off) state for this session: nothing of
 Kiln's takes the game's keyboard or mouse (an open Kiln menu closes; a Kiln text field, the Mods page or a wheel lets
@@ -2562,8 +2569,17 @@ afterwards; Kiln does not draw on a tool's queue, whatever its family. Until 0.2
 queue and drew for the game's first queue family: its submit (and ImGui's texture upload before it) went to a queue of
 another family. In the player's report it failed with `VK_ERROR_UNKNOWN` and the game died right after (inbox 80; the
 most likely cause, not yet confirmed on his PC). Now kiln.log says how many queues a tool handed out when the device is
-made, Kiln draws nothing on them, and says so with the reason "frame generation presents the game's frames from its own
-queue". Pre-overlay subscribers (kiln_ui.h) are not called for such a present either.
+made, Kiln draws nothing on them, and says so (since 0.2.0-dev.33.4 with the tool's name and what to do, and not offering
+the "draw it anyway" switch, which cannot draw there; [OptiScaler and frame generation](#optiscaler-and-frame-generation)):
+the Mods entry reads "Mods: the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini
+for Kiln's overlay)" (next to Streamline: "Streamline's frame generation presents from its own queue (turn it off for
+Kiln's overlay)", with another tool: "frame generation presents the game's frames from its own queue (turn it off for
+Kiln's overlay)"), and kiln.log says the queue and its family, and that the next start does the same while frame generation
+is on:
+
+> ui: Kiln's overlay drawing is off for the rest of this game session: OptiScaler's frame generation is on (turn it off in OptiScaler.ini for Kiln's overlay); the game's frames are presented from a queue a tool under Kiln added to the game's device while it was being made (queue family 2, which cannot draw): OptiScaler is installed next to the game, and its frame generation presents the game's frames and its own from its own thread and queue, where Kiln's overlay does not draw, whatever kiln.json ui.overlay says; for Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling stays). The game's frames go on as the game made them (Kiln hands each present on untouched); key bindings and mods' own rows in the game's menus still work; Kiln's menu, windows and HUDs do not show, and the Mods entry shows why instead of opening a menu. The next start does the same while frame generation is on, and draws the overlay when it is off
+
+Pre-overlay subscribers (kiln_ui.h) are not called for such a present either.
 
 A present from a queue Kiln did not see the game get (another tool's patch on `vkGetDeviceQueue` that does not pass
 the call on to Kiln's, say), or saw handed out only while the device was being made, does not turn the drawing off by
@@ -2608,8 +2624,9 @@ For Steam on Linux, set the variable in the game's launch options (`KILN_UI_OVER
 
 With the drawing stepping aside for Streamline or OptiScaler, the Mods entry's reason names the setting that draws it
 anyway: "Mods: the overlay's drawing is off: NVIDIA Streamline is installed (kiln.json ui.overlay "on" draws it
-anyway)" (OptiScaler's two reasons end the same way). `Ui.Status.Error` and the drawing capability rows carry the same
-text.
+anyway)" (OptiScaler's own-menu reason ends the same way; its frame-generation reason says "turn it off in OptiScaler.ini for
+Kiln's overlay" instead, because the setting cannot draw there). `Ui.Status.Error` and the drawing capability rows carry
+the same text.
 
 With the drawing off for any of these reasons, or stepping aside for Streamline or OptiScaler, kiln.log names it in one
 line at the start ("ui: Kiln's overlay drawing steps aside for NVIDIA Streamline (sl.interposer.dll, a frame generation
@@ -2664,8 +2681,10 @@ OptiScaler). So `KILN_UI_OVERLAY=0` keeps the drawing off whatever kiln.json say
 `"off"` in it.
 
 **What "on" does: exactly what `KILN_UI_OVERLAY=1` does.**
-- The overlay draws next to NVIDIA Streamline, next to OptiScaler with its own menu or frame generation, and after a
-  start the crash guard counted (guarded or locked).
+- The overlay draws next to NVIDIA Streamline, next to OptiScaler with its own menu, and after a start the crash guard
+  counted (guarded or locked). Next to OptiScaler's frame generation Kiln tries too, and its drawing turns off at the
+  first present, because the game's frames are presented from OptiScaler's own queue, where Kiln cannot draw
+  ([OptiScaler and frame generation](#optiscaler-and-frame-generation)): the switch cannot help there.
 - The crash guard keeps recording: the attempt is written before Kiln's first Vulkan hook, as any other, and a death in
   it is counted at the next start (the first one guards, a second one at the same stage locks). But while the switch is
   on, that next start draws again anyway; kiln.log warns "ui: kiln.json ui.overlay "on": trying overlay drawing despite
@@ -2696,8 +2715,8 @@ device. Where Kiln draws depends on how the mod puts Streamline in front of the 
   the generated frames are made from frames with Kiln's windows in them, and moving text or HUDs may wobble or ghost
   between them, as the game's own HUD can.
 - When Streamline presents from a queue Kiln saw handed out while the device was being made, Kiln does not draw on it:
-  the drawing turns off for the session with "frame generation presents the game's frames from its own queue" in
-  kiln.log, as with OptiScaler's frame generation.
+  the drawing turns off for the session with "Streamline's frame generation presents from its own queue (turn it off for
+  Kiln's overlay)" in kiln.log and the Mods entry, as with OptiScaler's frame generation.
 - The crash at start that made Kiln step aside in 0.2.0-dev.29 happened while Kiln brought up its Vulkan hooks; its
   cause was never confirmed. 0.2.0-dev.29.18 removed one possible cause (Kiln drew, and uploaded its textures, on a
   queue of a family it had not made them for). If it still happens, the crash guard records it and the next start says
@@ -2731,7 +2750,7 @@ decides about its overlay's drawing before any Vulkan hook, from OptiScaler's ow
 | OptiScaler.ini | Kiln's overlay drawing |
 |---|---|
 | `[Menu] OverlayMenu=auto` or `true` (OptiScaler's default), or no OptiScaler.ini | off, on its own, as for Streamline |
-| `[FrameGen]` with an `FGInput` and an `FGOutput` other than `nofg`/`auto`, with its menu on or off | off, on its own |
+| `[FrameGen]` with an `FGInput` and an `FGOutput` other than `nofg`/`auto`, with its menu on or off | off, on its own; `ui.overlay` "on" cannot draw there ([why](#optiscaler-and-frame-generation)) |
 | `[Menu] OverlayMenu=false`, no frame generation | on, next to OptiScaler |
 
 Frame generation needs both keys: OptiScaler drops an input without an output, and makes none for an output without an
@@ -2742,15 +2761,16 @@ and stand-in swapchain are there with `Enabled=false` too.
 win over both, as everywhere ([Drawing it anyway](#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1)). Drawing off keeps what
 [drawing off](#frame-generation-mods-and-drawing-off) keeps: keys, the Mods entry (its caption then reads
 "Mods: the overlay's drawing is off: OptiScaler's own overlay menu is on (kiln.json ui.overlay "on" draws it anyway)",
-or "... OptiScaler's frame generation is on (...)"), mods' native menu rows and `kiln.ui.tick`. The
+or, with frame generation set, "... OptiScaler's frame generation is on (turn it off in OptiScaler.ini for Kiln's
+overlay)": no "draws it anyway" there, since it does not), mods' native menu rows and `kiln.ui.tick`. The
 capability rows and `Ui.Status.Error` carry the same reason. kiln.log says which file is OptiScaler, what its ini sets,
 and how to get Kiln's overlay:
 
-> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=auto (on), no frame generation in OptiScaler.ini: it draws its own overlay in the game's presents and opens its menu with Insert, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set OverlayMenu=false under [Menu] in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto (OptiScaler's menu and frame generation off, its upscaling on), or kiln.json ui.overlay "on" (or KILN_UI_OVERLAY=1) to try both at your own risk
+> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=auto (on), no frame generation in OptiScaler.ini: it draws its own overlay in the game's presents and opens its menu with Insert, so Kiln's overlay drawing steps aside (key bindings and mods' own rows in the game's menus still work; Kiln's menu, windows and HUDs do not show, and the Mods entry shows why instead of opening a menu). For Kiln's overlay, set OverlayMenu=false under [Menu] in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto (OptiScaler's menu and frame generation off, its upscaling on), or kiln.json ui.overlay "on" (or KILN_UI_OVERLAY=1) to try both at your own risk
 
 With its menu off and frame generation set:
 
-> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=false, frame generation set (FGInput=upscaler, FGOutput=fsrfg) in OptiScaler.ini: with frame generation the game's frames are presented from OptiScaler's own queue and swapchain, where Kiln cannot draw, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling stays), or kiln.json ui.overlay "on" (or KILN_UI_OVERLAY=1) to try at your own risk
+> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=false, frame generation set (FGInput=upscaler, FGOutput=fsrfg) in OptiScaler.ini: with frame generation the game's frames are presented from OptiScaler's own queue and swapchain, where Kiln cannot draw, so Kiln's overlay drawing steps aside (key bindings and mods' own rows in the game's menus still work; Kiln's menu, windows and HUDs do not show, and the Mods entry shows why instead of opening a menu). For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling stays). kiln.json ui.overlay "on" (or KILN_UI_OVERLAY=1) cannot draw next to frame generation
 
 Why (from OptiScaler's source: release v0.9.5, commit 90d9568d, and master 2df7ad9f of 2026-11-17, which its nightly
 builds come from; not yet seen on a PC with OptiScaler):
@@ -2797,6 +2817,76 @@ present hook below OptiScaler's whatever the order of patches (hook the device's
 does, instead of the loader's export and the `vkGetDeviceProcAddr` wrapper), follow the semaphore OptiScaler substitutes,
 share the Insert key, and stay out of FFX's present thread with frame generation on. That is a rework of `vk.cpp`'s
 Windows path that no test can check without OptiScaler in a real game.
+
+### OptiScaler and frame generation
+
+With OptiScaler's frame generation on, Kiln's overlay does not draw, and "Draw Kiln's overlay anyway" (kiln.json
+`ui.overlay` "on") does not change that. The report (Nexus 301, DreamStare, 2026-12-14): with the switch on, kiln.log said
+the game's frames are presented from a queue OptiScaler added while the device was made (queue family 2, which cannot
+draw), and Kiln's drawing was off for the session. The question was whether Kiln can draw before frame generation takes
+the frame. It cannot, as Kiln's hooks and OptiScaler's stand, and no small change to them would make it safe. The
+reading below is OptiScaler's source (master `c8603e54`, 2026-12-13, files `OptiScaler/hooks/Vulkan_Hooks.cpp`,
+`OptiScaler/framegen/IFGFeature_Vk.cpp`, `OptiScaler/framegen/ffx/FSRFG_Vk.cpp`) and Kiln's `vk.cpp`; it was not seen
+on a PC with OptiScaler.
+
+**Where each present goes with frame generation on:**
+1. **The game's present call** goes to the function `vkGetDeviceProcAddr` handed out, which is Kiln's present function
+   (Kiln wraps `vkGetDeviceProcAddr`). OptiScaler's `HookDevice` asked the same call for `vkQueuePresentKHR` and
+   detoured the function it got (`DetourAttach(&o_QueuePresentKHR, hkvkQueuePresentKHR)`, `Vulkan_Hooks.cpp` 574-593), so
+   OptiScaler's hook is the first code the game's present enters, and Kiln's present function is under it. (OptiScaler's
+   own `vkGetDeviceProcAddr` hook hands out no present function of its own, 1942-1985.)
+2. With frame generation on, `hkvkQueuePresentKHR` draws OptiScaler's own menu (when it is on), then calls `fg->QueuePresent` (1304,
+   1410-1412), FFX's swapchain present (`FSRFG_Vk.cpp` 362-405): OptiScaler prepares the frame in the game's queue
+   family (waiting on the game's semaphores) and FFX's present thread takes it. `o_QueuePresentKHR`, the path down to Kiln's
+   present function, is not called on the game's thread. **Kiln's hook never sees the game's own present, on the game's
+   graphics queue, while frame generation runs.**
+3. **FFX's present thread** presents the real frames and the generated ones through `FGOutputQueuePresent`, which calls
+   `o_QueuePresentKHR`: the path down to Kiln's present function (`Vulkan_Hooks.cpp` 274-279, 2100-2121; FFX's
+   swapchain imports are pointed at the same functions: `FSRFG_Vk.cpp` 101-137). The queue it presents on is the one
+   OptiScaler reserved for it while the device was made, in the family with the fewest abilities beyond presenting
+   (`IFGFeature_Vk.cpp` 74-215), a compute or transfer family on most GPUs. That is the queue family 2 of the report.
+   These are the only presents Kiln's hook sees, and none is on a queue Kiln can draw on.
+
+**Routes looked at, and why none is built:**
+- *Draw on FFX's present queue.* The report's family has no graphics, so a render pass cannot run there. Kiln does not
+  draw on any queue a tool added while the device was made, whatever its family (the swapchain images, their layouts and
+  queue-family ownership there are FFX's, and the queue is used from FFX's own thread).
+- *Draw on the game's graphics queue from FFX's thread.* `vkQueueSubmit` needs the queue externally synchronised, and
+  Kiln does not hook the game's submits, so it cannot hold the game's render thread off that queue. A submit from
+  another thread, unsynchronised, can corrupt the game's queue.
+- *Add a graphics queue of Kiln's own when the device is made.* Kiln would change the game's `VkDeviceCreateInfo` beside
+  OptiScaler's own change to it, and still not know the sharing mode, layouts and ownership of FFX's swapchain images.
+- *Draw before frame generation, on the game's own present.* This is the route the question points at, and the only one
+  that fits Vulkan's rules: Kiln's frame goes on the game's queue, waits on the game's frame and the present waits on
+  Kiln's. It needs Kiln's hook above OptiScaler's: a function the game calls that is not the one OptiScaler detours (a
+  second present function handed to the game only, by the caller's module, with OptiScaler getting the other), Kiln
+  tracking FFX's stand-in swapchain handle and its images (Kiln's swapchain hooks see only the real swapchain FFX
+  makes), and taking the frame before OptiScaler's own menu draw and its frame preparation. The overlay would then be
+  in the frames frame generation makes its generated frames from, so its text and HUDs ghost between frames, as
+  Streamline's "in front" case above. It is a rework of `vk.cpp`'s Windows path (as the full coexistence with
+  OptiScaler's menu above), whose order depends on which of Kiln and OptiScaler loads first, and no test here can check
+  it without OptiScaler's frame generation in a real game. A wrong guess closes the game at start for everyone who
+  switches "Draw anyway" on, so it is not built blind; it needs a PC with OptiScaler's frame generation.
+
+**What the player sees instead** (0.2.0-dev.33.4; until then kiln.log said "key bindings and the Mods menu still work" and
+the Mods entry said "draws it anyway" where it did not):
+- The Mods entry reads "Mods: the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in
+  OptiScaler.ini for Kiln's overlay)", at the start when OptiScaler.ini sets frame generation, and at the first present
+  when it shows only then. It does not offer "draws it anyway".
+- kiln.log says which queue and family, that the switch changes nothing there, that key bindings and mods' own menu rows in
+  the game's menus still work, that Kiln's menu, windows and HUDs do not show, that the Mods entry only shows the reason,
+  and that the next start does the same while frame generation is on.
+- With the switch on next to frame generation, kiln.log's OptiScaler line says at the start that the drawing turns off at the
+  first frame whatever the switch says.
+- The launcher's Play page note for OptiScaler with frame generation set says the same, and no longer offers the switch
+  as a way to get Kiln's overlay. The switch's own hint (Play page and Settings, Graphics) says it cannot draw next to
+  frame generation instead of "Kiln's windows, HUDs and Mods page show next to OptiScaler", the Graphics card's
+  step-aside line says the readout does not show with the switch on or off, and the support report's summary says the
+  overlay cannot draw there rather than "is drawn anyway" (`GameStatus.graphicsTools` `frameGen`). To get it: set `FGInput` and `FGOutput` under `[FrameGen]` in `OptiScaler.ini` to
+  `auto` (frame generation off; OptiScaler's upscaling stays) and leave "Draw Kiln's overlay anyway" as it was.
+
+Host tests: `native/services/ui/tests/overlay_guard_test.cpp` (the words), `overlay_guard_host_test.cpp` (the start with
+each ini and switch), `vk_present_test.cpp` (the queues); the launcher's note: `crates/kiln-manage/tests/engines.rs`.
 
 OptiScaler also hooks DLSS and has its own frame limiter: Kiln's own graphics tools (frame cap, DLSS settings) step
 aside while it is installed, whatever its ini says; the readout stays where Kiln's overlay draws

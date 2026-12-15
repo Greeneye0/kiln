@@ -127,6 +127,33 @@ The analyzers check this at build time:
 - [KILN105](analyzers.md#kiln105) reports blocking on a task, a `ToTick()` nobody awaits, a world read or write where
   the task's scope is gone (next section), and a compare-exchange write in tick code, which is always busy there.
 
+### Which mod an any-thread call belongs to
+
+Some `[AnyThread]` APIs tie what they register to the calling mod, so that it goes when the mod unloads:
+`Map.DrawCanvas` and `Map.LimitPan`, `PadInput.OnTouchpad`, `PadRumble.Play` and `StopAll`, `GrappleTargets.Subscribe`
+and `Readiness`, `Visuals.SetLocalPreview`, `ClearLocalPreview`, `ClearAllLocalPreview` and `EffectiveChanged`, and
+`Registries.Outcomes`. On the tick, and in every callback Kiln makes into your mod, the mod is known. Off it (a thread, a
+timer, a `Task.Run`, an `await ... ConfigureAwait(false)` continuation of yours) Kiln asks, in this order:
+1. **The code that calls.** The mod whose load context holds the calling code.
+2. **The framework in between.** When a framework frame called the API (a delegate invoker, `Lazy<T>`, `List.ForEach`), the
+   nearest mod code above it.
+3. **The entry the work descends from.** The mod whose callback Kiln was running when the work started: `OnLoad`, a
+   `Tick.Pre` or `Tick.Post` handler, scheduled work, a task, a command or config handler, `OnBoot`. It follows a
+   `Task.Run`, a `new Thread`, a `Timer` and an `await` the way any ambient value does, and it is the only answer that does not
+   read the stack.
+
+A worker started with `Context.Tasks.Run` needs none of this: its segments run as your mod.
+
+The third answer is what keeps a method that is nothing but the call (`MapCanvas Make() => Map.DrawCanvas(view)`) right in
+a Release build. The compiler's tail call removes that method's frame, so the first two cannot see your mod. Event and
+game-hook handlers are not entries of their own (their dispatch is Kiln's hottest path), so a worker you start in one has
+the first two only: start it from `OnLoad` or `Context.Tasks.Run`, or give it more to do around the call than the call
+itself. When the event or hook fires inside another mod's callback (its tick posted it or called the hooked game function),
+the third answer names your mod for that worker, never the other mod. Kiln's own calls into these APIs name no mod and are
+not logged. A call of yours that none of the three names is unattributed:
+`kiln.log` says `<API>: Kiln could not tell which mod called it` once per API, and what it registered is not removed when
+the mod unloads.
+
 ## Getting back to the tick
 
 There are three ways back. They land on the tick of the task's world (the server world's tick before the mods' `Tick.Pre`

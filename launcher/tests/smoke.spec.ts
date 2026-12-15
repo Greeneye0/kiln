@@ -490,6 +490,36 @@ test("the fire can be turned off: Play draws the plain button, as without WebGL"
   if (withGl) await expect(app).toHaveAttribute("data-gl", "1");
 });
 
+// 0.2.0-dev.33.4 (with the Deck fire's, b334-deck-flicker): a lost WebGL context used to leave the CSS mouth until the
+// launcher restarted; the fire is built again when the driver gives the context back, and draws again
+test("the fire is built again when a lost WebGL context comes back", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __draws: number };
+    w.__draws = 0;
+    const draw = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (this: WebGLRenderingContext, ...a: Parameters<typeof draw>) { w.__draws++; return draw.apply(this, a); };
+  });
+  await open(page, "/");
+  const app = page.locator(".k-app");
+  await page.waitForTimeout(600);
+  test.skip((await app.getAttribute("data-gl")) === null, "no WebGL in this browser");
+  const lose = await page.evaluate(() => {
+    const ext = document.querySelector<HTMLCanvasElement>(".k-stage-gl")?.getContext("webgl")?.getExtension("WEBGL_lose_context") ?? null;
+    (window as unknown as { __lose: unknown }).__lose = ext;
+    return !!ext;
+  });
+  test.skip(!lose, "no WEBGL_lose_context in this browser");
+  type Lose = { loseContext(): void; restoreContext(): void };
+  await page.evaluate(() => (window as unknown as { __lose: Lose }).__lose.loseContext());
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await page.evaluate(() => (window as unknown as { __lose: Lose }).__lose.restoreContext());
+  await expect(app).toHaveAttribute("data-gl", "1");
+  await expect(page.locator(".k-stage-gl")).toBeVisible();
+  const draws = () => page.evaluate(() => (window as unknown as { __draws: number }).__draws);
+  const n = await draws();
+  await expect.poll(draws).toBeGreaterThan(n + 3);
+});
+
 test("a refusal shows on Play, with or without a modpack, until dismissed", async ({ page }) => {
   await open(page, "/");
   const refused = page.locator(".k-hero-banner .k-banner").filter({ has: page.locator(".k-banner-title", { hasText: /^Refused$/ }) });
@@ -587,6 +617,12 @@ test("NVIDIA Streamline next to the game: Play says Kiln's overlay steps aside a
   const opti = banners.filter({ has: page.locator(".k-banner-title", { hasText: /^OptiScaler is installed/ }) });
   await expect(banner).toHaveCount(0);
   await expect(opti.getByTestId("overlay-anyway")).toContainText("next to OptiScaler.");
+  // (0.2.0-dev.33.4, Nexus 301) its frame generation set: the switch says it cannot draw there, not that Kiln's overlay shows
+  await page.evaluate(() => (window as unknown as OverlayMock).__kilnMock.setGraphicsTools([
+    { engine: "optiscaler", file: "winmm.dll", kilnOverlay: false, frameGen: true, text: "Kiln's in-game overlay steps aside while OptiScaler's frame generation is set." },
+  ]));
+  await expect(opti.getByTestId("overlay-anyway")).toContainText("Next to OptiScaler's frame generation this cannot draw Kiln's overlay");
+  await expect(opti.getByTestId("overlay-anyway")).not.toContainText("show next to OptiScaler");
   // its own menu off and no frame generation: Kiln draws next to it, nothing to offer
   await page.evaluate(() => (window as unknown as OverlayMock).__kilnMock.setGraphicsTools([
     { engine: "optiscaler", file: "winmm.dll", kilnOverlay: true, text: "Kiln's in-game overlay draws next to it." },

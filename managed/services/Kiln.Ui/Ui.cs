@@ -673,7 +673,11 @@ public sealed record UiWindowOptions
     public bool RememberPlacement { get; init; }
 
     /// <summary>The id the remembered placement is kept under, unique among your mod's windows; null = the window's title
-    /// when it was created.</summary>
+    /// when it was created. Since 0.2.0-dev.33.4 it also names the window to ImGui: the window's saved place and size in
+    /// imgui.ini (the ones a window without <see cref="RememberPlacement"/> keeps) belong to your mod id and this id, the
+    /// same in every game start whatever other mods loaded before yours. A window whose title changes before it is made (a
+    /// language, a count) should set one; two windows of your mod with the same id still get their own saved places, in
+    /// the order they are made.</summary>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     public string? PlacementId { get; init; }
 
@@ -768,8 +772,6 @@ public sealed record UiWindowOptions
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
 public sealed partial class UiWindow : IDisposable
 {
-    private static int _ids;
-
     internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
     {
         UiPlacer.CheckPivot(options.FirstUsePivot, nameof(UiWindowOptions.FirstUsePivot));
@@ -777,8 +779,6 @@ public sealed partial class UiWindow : IDisposable
         Draw = draw;
         Options = options;
         Owner = owner;
-        _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
-        _shown = new ShownTitle(title, null, _id);
         _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
@@ -788,10 +788,22 @@ public sealed partial class UiWindow : IDisposable
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
 #pragma warning restore KILNX033
+        // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
+        _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", UiWindowIds.KeyOf(options.PlacementId, title));
+        _shown = new ShownTitle(title, null, _id);
     }
 
+    // "###kiln.w." + the owner + the key + a hash (UiWindowIds.cs): the same every session, never another live window's
     private readonly string _id;
+    private int _idReleased;
     internal UiPlacer Placer { get; }
+
+    /// <summary>The window is gone (removed, or its mod unloaded): its id is free for the next window of the same name, which
+    /// then finds this one's saved place and size. Once.</summary>
+    internal void ReleaseId()
+    {
+        if (Interlocked.Exchange(ref _idReleased, 1) == 0) UiWindowIds.Release(_id);
+    }
 
     // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
     // name of another.
