@@ -505,6 +505,9 @@ public sealed class HudPanelRegistryTests : IDisposable
         var shown = HudPanels.LineLayout(anchor)!.Value;
         Assert.True(shown.Hidden);
         Assert.Equal(0.8f, shown.Scale);
+        Assert.Equal(HudPanels.LineBoxLookResult.HasOverride, HudPanels.TrySaveLineBoxLook(anchor, 1.5f, false, _dir));  // already saved: preserved
+        Assert.Equal(new HudPanelLayout(anchor, options.OffsetX, options.OffsetY, 0.8f, true), HudLayouts.Read(new("@kiln", "hud-lines-BottomRight")));
+        Assert.Equal(HudPanels.LineBoxLookResult.Unavailable, HudPanels.TrySaveLineBoxLook(anchor, 1.5f, false, Path.Combine(_dir, "other")));
         Assert.False(HudPanels.SaveLineBoxLook(HudAnchor.TopLeft, 1, true));  // another box that was not drawn
         Assert.False(HudPanels.SaveLineBoxLook((HudAnchor)99, 1, true));
     }

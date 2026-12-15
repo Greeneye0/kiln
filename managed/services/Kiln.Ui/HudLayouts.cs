@@ -50,6 +50,76 @@ internal static class HudLayouts
             return _profile is { } p && p.Directory == KilnPaths.Config && p.Entries.Keys.Any(match);
     }
 
+    internal enum ImportWriteResult
+    {
+        Written = 0,
+        ExistingLayout = 1,
+        Aborted = 2,
+    }
+
+    /// <summary>Atomically writes imported game parts and player bars into <paramref name="expectedProfile"/> only if that
+    /// profile is still active, writable, and has no saved game parts or player bars yet.</summary>
+    internal static ImportWriteResult TryWriteImportPartsAndBars(
+        string expectedProfile,
+        IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts,
+        BarsLayout bars)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        var batch = parts.ToArray();
+        foreach (var (key, layout) in batch)
+            if (!ValidId(key.Mod) || !ValidId(key.Id) || !HudLayout.Valid(layout))
+                throw new ArgumentException("Invalid panel key or HUD layout.", nameof(parts));
+        if (!BarsOps.IsValid(bars))
+            throw new ArgumentException("Invalid player bars layout.", nameof(bars));
+        lock (Gate)
+        {
+            if (_profile is not { } p || p.Directory != expectedProfile || p.Directory != KilnPaths.Config || p.ReadOnly)
+                return ImportWriteResult.Aborted;
+            if (p.Entries.Keys.Any(HudPanels.IsGameKey) || !p.Bars.IsEmpty)
+                return ImportWriteResult.ExistingLayout;
+            bool changed = false;
+            foreach (var (key, layout) in batch)
+            {
+                if (!Update(p.Entries, key, layout)) continue;
+                p.Pending[key] = layout;
+                changed = true;
+            }
+            if (!bars.IsEmpty && p.Bars != bars)
+            {
+                p.Bars = bars;
+                p.BarsPending = true;
+                Interlocked.Increment(ref _revision);
+                changed = true;
+            }
+            if (changed && p.Worker is null) Schedule(p);
+            return ImportWriteResult.Written;
+        }
+    }
+
+    /// <summary>Atomically writes <paramref name="layout"/> for <paramref name="key"/> only if the active profile is
+    /// writable (and matches <paramref name="expectedProfile"/> when given) and has no saved override for
+    /// <paramref name="key"/> yet.</summary>
+    internal static ImportWriteResult TryWritePanelIfAbsent(string? expectedProfile, HudPanelKey key, HudPanelLayout layout)
+    {
+        if (!ValidId(key.Mod) || !ValidId(key.Id) || !HudLayout.Valid(layout))
+            throw new ArgumentException("Invalid panel key or HUD layout.", nameof(layout));
+        lock (Gate)
+        {
+            if (_profile is not { } p || p.Directory != KilnPaths.Config || p.ReadOnly)
+                return ImportWriteResult.Aborted;
+            if (expectedProfile is not null && p.Directory != expectedProfile)
+                return ImportWriteResult.Aborted;
+            if (p.Entries.ContainsKey(key))
+                return ImportWriteResult.ExistingLayout;
+            if (Update(p.Entries, key, layout))
+            {
+                p.Pending[key] = layout;
+                if (p.Worker is null) Schedule(p);
+            }
+            return ImportWriteResult.Written;
+        }
+    }
+
     internal static bool ValidId(string id)
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 256) return false;

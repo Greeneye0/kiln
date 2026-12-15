@@ -191,8 +191,72 @@ public sealed class ConvertTests
     [Fact]
     public void A_repeated_name_keeps_the_last_and_trailing_commas_and_comments_are_forgiven()
     {
-        var r = EmfHudImport.Convert("""{"format":1, /* made by hand */ "elements":{"chatParent":{"x":1},"CHATPARENT":{"x":2},},}""", 1000);
+        var r = EmfHudImport.Convert("""
+            {"format":1, /* made by hand */
+             "colours":{"Panel":"#20202080","panel":"game"},
+             "elements":{"chatParent":{"x":1},"CHATPARENT":{"x":2},
+                         "bossRoot":{"hidden":true},"BOSSROOT":{"x":0,"y":0,"scale":1,"hidden":false},
+                         "lines:top_right":{"scale":1.5},"LINES:TOP_RIGHT":{"scale":1},},}
+            """, 1000);
         Assert.Equal(20f, r.Parts[Key("chat")].OffsetX);
+        Assert.False(r.Parts.ContainsKey(Key("boss")));
+        Assert.False(r.Stacks.ContainsKey(HudAnchor.TopRight));
+        Assert.Null(r.Bars.Panel);
+
+        // A later bad panel colour also clears an earlier spelling, matching EMF's layout.cpp and bar slots.
+        var badPanel = EmfHudImport.Convert("""{"format":1,"colours":{"Panel":"#20202080","panel":5}}""", 1000);
+        Assert.Null(badPanel.Bars.Panel);
+        Assert.Contains(badPanel.Notes, n => n.Contains("colours.panel"));
+
+        // Non-finite numbers (1e309) and negative zero are handled cleanly without throwing or writing -0.
+        var edge = EmfHudImport.Convert("""{"format":1,"elements":{"chatParent":{"x":1e309,"y":-0.0,"scale":1e309,"hidden":true}}}""", 1000);
+        Assert.Equal(0f, edge.Parts[Key("chat")].OffsetX);
+        Assert.False(float.IsNegative(edge.Parts[Key("chat")].OffsetY));
+        Assert.Equal(1f, edge.Parts[Key("chat")].Scale);
+        Assert.Contains(edge.Notes, n => n.Contains("chatParent.x"));
+        Assert.Contains(edge.Notes, n => n.Contains("chatParent.scale"));
+    }
+
+    [Theory]
+    [InlineData(1920f, 96f, 0f, -32f)]   // 16:9
+    [InlineData(2520f, 126f, 0f, -32f)]  // 21:9
+    [InlineData(3840f, 192f, 0f, -32f)]  // 32:9
+    [InlineData(1728f, 86.4f, 0f, -32f)] // 16:10
+    [InlineData(1440f, 72f, 0f, -32f)]   // 4:3
+    public void Real_EMF_layout_to_json_fixture_converts_accurately_across_aspect_ratios(float width, float vitalsX, float manaDx, float manaDy)
+    {
+        // Exact format written by EMF v0.6.22 layout_to_json() (src/core/hud_editor/layout.cpp).
+        const string emfWritten = """
+            {
+              "format": 1,
+              "name": "Default",
+              "build": 1287369,
+              "vitals_order": ["mana", "health", "stamina"],
+              "buffs_up": true,
+              "colours": {"health": {"fill": "#ff4040"}, "mana": {"empty": "#00000000"}, "panel": "#20202080"},
+              "elements": {
+                "playerStatusParent": {"x": 5, "y": -2.5, "scale": 1, "hidden": false},
+                "compassSurvivalMeterParent": {"x": 0, "y": 0, "scale": 1, "hidden": true},
+                "bar:mana": {"x": 0, "y": -3, "scale": 1, "hidden": false},
+                "lines:bottom_left": {"x": 2, "y": -5, "scale": 1.5, "hidden": false}
+              }
+            }
+            """;
+        var r = EmfHudImport.Convert(emfWritten, width);
+        Assert.Null(r.Refusal);
+        Assert.Equal(2, r.Parts.Count);
+        Assert.Equal(vitalsX, r.Parts[Key("vitals")].OffsetX, 0.01f);
+        Assert.Equal(-27f, r.Parts[Key("vitals")].OffsetY, 0.01f);
+        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 0, 0, 1, true), r.Parts[Key("compass")]);
+        Assert.Equal(new BarOrder(HudBar.Mana, HudBar.Health, HudBar.Stamina), r.Bars.Order);
+        Assert.Equal(true, r.Bars.StatusUp);
+        Assert.Equal(manaDx, r.Bars.Mana.Dx);
+        Assert.Equal(manaDy, r.Bars.Mana.Dy);
+        Assert.Equal(0xFF404000u, r.Bars.Health.Fill);
+        Assert.Equal(0x00000001u, r.Bars.Mana.Empty);
+        Assert.Equal(0x20202080u, r.Bars.Panel);
+        Assert.Equal(new EmfHudStack(1.5f, false), r.Stacks[HudAnchor.BottomLeft]);
+        Assert.Contains(r.Notes, n => n.StartsWith("lines:bottom_left") && n.Contains("not imported"));
     }
 
     [Fact]
@@ -249,6 +313,7 @@ internal sealed class FakeHost : IEmfHudImportHost
     public string Profile { get; set; } = "profile-a";
     public bool LayoutReadOnly { get; set; }
     public bool HasPartsOrBars { get; set; }
+    public bool HasPartsOrBarsDraft { get; set; }
     public bool Marker;
     public string? MarkerText;
     public string? Active;
@@ -257,17 +322,20 @@ internal sealed class FakeHost : IEmfHudImportHost
     public int Loads, Wants, MarkerWrites, ReadsOfFiles;
     public bool WriteFails;
     public readonly HashSet<HudAnchor> KnownBoxes = [];
+    public readonly HashSet<HudAnchor> OverriddenBoxes = [];
+    public readonly HashSet<HudAnchor> DraftBoxes = [];
+    public HudLayouts.ImportWriteResult? ForcePartsResult;
     public IReadOnlyDictionary<HudPanelKey, HudPanelLayout>? PartsApplied;
     public BarsLayout? BarsApplied;
     public readonly List<(HudAnchor, float, bool)> StacksApplied = [];
     public readonly List<string> Logs = [];
 
     public void LoadProfile() => Loads++;
-    public bool MarkerExists() => Marker;
-    public bool WriteMarker(string json)
+    public bool MarkerExists(string profile) => Marker;
+    public bool WriteMarker(string profile, string json)
     {
         MarkerWrites++;
-        if (WriteFails) return false;
+        if (WriteFails || profile != Profile) return false;
         Marker = true;
         MarkerText = json;
         return true;
@@ -281,17 +349,24 @@ internal sealed class FakeHost : IEmfHudImportHost
     }
     public float? MeasuredWidth() => Width;
     public void WantMeasurement() => Wants++;
-    public void ApplyParts(IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts, BarsLayout bars)
+    public HudLayouts.ImportWriteResult ApplyParts(string profile, IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts, BarsLayout bars)
     {
+        if (ForcePartsResult is { } forced) return forced;
+        if (profile != Profile || LayoutReadOnly) return HudLayouts.ImportWriteResult.Aborted;
+        if (HasPartsOrBars) return HudLayouts.ImportWriteResult.ExistingLayout;
         PartsApplied = parts;
         BarsApplied = bars;
         HasPartsOrBars = parts.Count > 0 || !bars.IsEmpty;
+        return HudLayouts.ImportWriteResult.Written;
     }
-    public bool ApplyStack(HudAnchor anchor, float scale, bool hidden)
+    public HudPanels.LineBoxLookResult ApplyStack(string profile, HudAnchor anchor, float scale, bool hidden)
     {
-        if (!KnownBoxes.Contains(anchor)) return false;
+        if (profile != Profile || LayoutReadOnly) return HudPanels.LineBoxLookResult.Unavailable;
+        if (!KnownBoxes.Contains(anchor)) return HudPanels.LineBoxLookResult.NotDrawn;
+        if (DraftBoxes.Contains(anchor)) return HudPanels.LineBoxLookResult.HasDraft;
+        if (OverriddenBoxes.Contains(anchor)) return HudPanels.LineBoxLookResult.HasOverride;
         StacksApplied.Add((anchor, scale, hidden));
-        return true;
+        return HudPanels.LineBoxLookResult.Saved;
     }
     public void Log(string line) => Logs.Add(line);
 }
@@ -478,6 +553,41 @@ public sealed class RunTests
         Assert.Equal(2, _host.MarkerWrites);
         Assert.Equal("profile-b", _run.DoneFor);
     }
+
+    [Fact]
+    public void Active_game_part_or_bar_draft_defers_import_until_apply_or_cancel()
+    {
+        _host.Files["default"] = Layout;
+        _host.HasPartsOrBarsDraft = true;
+        _run.Tick();
+        Assert.Null(_host.PartsApplied);
+        Assert.Equal(0, _host.MarkerWrites);
+        Assert.Null(_run.DoneFor);
+
+        // User applies their own edits: import stops with existing-layout.
+        _host.HasPartsOrBarsDraft = false;
+        _host.HasPartsOrBars = true;
+        _run.Tick();
+        Assert.Null(_host.PartsApplied);
+        Assert.Equal("existing-layout", Marker().GetProperty("result").GetString());
+    }
+
+    [Fact]
+    public void When_every_stack_is_omitted_and_no_parts_or_bars_exist_marker_reports_nothing_and_accurate_log()
+    {
+        _host.Files["default"] = """{"format":1,"elements":{"lines:top_right":{"scale":0.8},"lines:bottom_left":{"hidden":true}}}""";
+        _host.KnownBoxes.Add(HudAnchor.TopRight);
+        _host.OverriddenBoxes.Add(HudAnchor.TopRight);
+        _run.Tick();
+        Assert.Empty(_host.StacksApplied);
+        var marker = Marker();
+        Assert.Equal("nothing", marker.GetProperty("result").GetString());
+        Assert.Empty(marker.GetProperty("lineBoxes").EnumerateArray());
+        Assert.Equal(["TopRight", "BottomLeft"], marker.GetProperty("lineBoxesLeftOut").EnumerateArray().Select(e => e.GetString()).ToArray());
+        Assert.Contains(marker.GetProperty("notes").EnumerateArray().Select(e => e.GetString()), n => n!.Contains("TopRight") && n.Contains("saved layout"));
+        var log = Assert.Single(_host.Logs);
+        Assert.Contains("2 left out: 1 not drawn yet, 1 already customised or being arranged", log);
+    }
 }
 
 [Collection(UiSerial.Name)]
@@ -510,11 +620,12 @@ public sealed class LiveHostTests : IDisposable
     [Fact]
     public void The_marker_is_a_file_under_emf_in_the_profiles_config_folder()
     {
-        Assert.False(_host.MarkerExists());
-        Assert.True(_host.WriteMarker("{\"format\":1}\n"));
-        Assert.True(_host.MarkerExists());
+        Assert.False(_host.MarkerExists(_config));
+        Assert.True(_host.WriteMarker(_config, "{\"format\":1}\n"));
+        Assert.True(_host.MarkerExists(_config));
         Assert.True(File.Exists(Path.Combine(_config, "emf", "hud-import.json")));
         Assert.Empty(Directory.GetFiles(Path.Combine(_config, "emf"), "*.tmp"));
+        Assert.False(_host.WriteMarker(Path.Combine(_root, "other-profile"), "{\"format\":1}\n"));
     }
 
     [Fact]
@@ -549,15 +660,314 @@ public sealed class LiveHostTests : IDisposable
     public void Parts_and_bars_go_through_the_layout_store_and_count_as_the_profiles_own_layout()
     {
         _host.LoadProfile();
-        _host.ApplyParts(new Dictionary<HudPanelKey, HudPanelLayout> { [new("@kiln", "game-vitals")] = new(HudAnchor.TopLeft, 10, 20, 1.5f) },
-            BarsLayout.None);
+        Assert.Equal(HudLayouts.ImportWriteResult.Written,
+            _host.ApplyParts(_config, new Dictionary<HudPanelKey, HudPanelLayout> { [new("@kiln", "game-vitals")] = new(HudAnchor.TopLeft, 10, 20, 1.5f) },
+                BarsLayout.None));
         Assert.True(_host.HasPartsOrBars);
+        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 10, 20, 1.5f), HudLayouts.Read(new("@kiln", "game-vitals")));
+        // Second apply sees existing game part and refuses at point of application.
+        Assert.Equal(HudLayouts.ImportWriteResult.ExistingLayout,
+            _host.ApplyParts(_config, new Dictionary<HudPanelKey, HudPanelLayout> { [new("@kiln", "game-vitals")] = new(HudAnchor.TopLeft, 99, 99, 1f) },
+                BarsLayout.None));
         Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 10, 20, 1.5f), HudLayouts.Read(new("@kiln", "game-vitals")));
         HudLayouts.ResetForTests();
         _host.LoadProfile();
         Assert.False(_host.HasPartsOrBars);
-        _host.ApplyParts(new Dictionary<HudPanelKey, HudPanelLayout>(), BarsOps.SetStatusUp(BarsLayout.None, true));
+        Assert.Equal(HudLayouts.ImportWriteResult.Written,
+            _host.ApplyParts(_config, new Dictionary<HudPanelKey, HudPanelLayout>(), BarsOps.SetStatusUp(BarsLayout.None, true)));
         Assert.True(_host.HasPartsOrBars);
         HudLayouts.Flush();
+    }
+}
+
+[Collection(UiSerial.Name)]
+public sealed class LineBoxOwnershipRegressionTests : IDisposable
+{
+    private readonly IKilnBackend _previousBackend = Backend.Current;
+    private readonly bool _previousReady = UiEngine.HudReady;
+    private readonly string _previousConfig = KilnPaths.Config;
+    private readonly string _root = Directory.CreateTempSubdirectory("emf-hud-repro-").FullName;
+    private readonly string _config;
+    private readonly string _gameDir;
+    private static ulong _frame = 91000;
+
+    public LineBoxOwnershipRegressionTests()
+    {
+        _config = Path.Combine(_root, "profile-a");
+        _gameDir = Path.Combine(_root, "game");
+        Directory.CreateDirectory(_config);
+        Directory.CreateDirectory(Path.Combine(_gameDir, "emf", "hud"));
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        UiEngine.HudReady = true;
+        KilnPaths.Config = _config;
+        EmfHudImportRun.LiveHost.GameDir = () => _gameDir;
+        HudLayouts.ResetForTests();
+        HudLayouts.Debounce = TimeSpan.FromHours(1);
+        HudPanels.ResetGameParts();
+        HudPanels.SyncLines([]);
+        EmfHudImportRun.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        HudPanels.SyncLines([]);
+        HudPanels.ResetGameParts();
+        HudLayouts.ResetForTests();
+        EmfHudImportRun.ResetForTests();
+        EmfHudImportRun.LiveHost.GameDir = static () => KilnPaths.Server;
+        KilnPaths.Config = _previousConfig == Path.Combine(KilnPaths.Root, "config") ? null! : _previousConfig;
+        UiEngine.HudReady = _previousReady;
+        Backend.Current = _previousBackend;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+        Directory.Delete(_root, true);
+    }
+
+    private static void DrawLineBoxes(params HudAnchor[] anchors)
+    {
+        var lines = anchors.Select((a, i) => new HudLine("l" + i, a, null)).ToArray();
+        HudPanels.SyncLines(lines);
+        HudPanels.Plan(new UiViewport(1920, 1080, 1), ++_frame, false);
+        foreach (var a in anchors)
+        {
+            var rect = a switch
+            {
+                HudAnchor.TopRight => new UiRect(1740, 80, 150, 40),
+                HudAnchor.BottomRight => new UiRect(1740, 960, 150, 40),
+                _ => new UiRect(30, 960, 150, 40),
+            };
+            HudPanels.LineDrawn(a, new HudBox(rect, rect, 1f, 1f));
+        }
+    }
+
+    [Fact]
+    public void Profile_with_only_saved_moved_or_hidden_line_box_preserves_its_entire_layout_on_import()
+    {
+        var movedKey = new HudPanelKey("@kiln", "hud-lines-TopRight");
+        var hiddenKey = new HudPanelKey("@kiln", "hud-lines-BottomLeft");
+        var movedSaved = new HudPanelLayout(HudAnchor.TopLeft, 320, 140, 1.35f, false);
+        var hiddenSaved = new HudPanelLayout(HudAnchor.BottomLeft, 48, -90, 1.1f, true);
+        HudLayouts.Load();
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?>
+        {
+            [movedKey] = movedSaved,
+            [hiddenKey] = hiddenSaved,
+        });
+        HudLayouts.Flush();
+
+        // Reload fresh as on restart: only hud-lines-* exist (no game parts, no bars, no marker).
+        HudLayouts.ResetForTests();
+        HudLayouts.Debounce = TimeSpan.FromHours(1);
+        HudLayouts.Load();
+        Assert.False(new EmfHudImportRun.LiveHost().HasPartsOrBars);
+        Assert.False(File.Exists(Path.Combine(_config, "emf", EmfHudImportRun.MarkerName)));
+
+        // TopRight (moved), BottomLeft (hidden), and BottomRight (untouched positive control) are all live before import.
+        DrawLineBoxes(HudAnchor.TopRight, HudAnchor.BottomLeft, HudAnchor.BottomRight);
+        HudPanels.SyncGameParts([], 1920, 1080, true, measured: true);
+
+        File.WriteAllText(Path.Combine(_gameDir, "emf", "hud", "default.json"), """
+            {"format":1,"elements":{
+                "lines:top_right":{"x":-5,"y":5,"scale":0.75,"hidden":true},
+                "lines:bottom_left":{"scale":1.5,"hidden":false},
+                "lines:bottom_right":{"scale":1.25,"hidden":true}
+            }}
+            """);
+
+        EmfHudImportRun.Live.Tick();
+
+        // Existing saved line box overrides must be preserved completely (position, anchor, scale, hidden).
+        Assert.Equal(movedSaved, HudLayouts.Read(movedKey));
+        Assert.Equal(hiddenSaved, HudLayouts.Read(hiddenKey));
+        Assert.Equal(movedSaved, HudPanels.LineLayout(HudAnchor.TopRight));
+        Assert.Equal(hiddenSaved, HudPanels.LineLayout(HudAnchor.BottomLeft));
+
+        // Positive control: untouched measured BottomRight receives the non-default scale & hidden at Kiln's default offsets.
+        var brOptions = Assert.IsType<HudPanelOptions>(HudPanels.LineBoxOptions(HudAnchor.BottomRight));
+        Assert.Equal(new HudPanelLayout(HudAnchor.BottomRight, brOptions.OffsetX, brOptions.OffsetY, 1.25f, true),
+            HudLayouts.Read(new HudPanelKey("@kiln", "hud-lines-BottomRight")));
+
+        // Marker accurately records applied vs kept line boxes and why.
+        var markerPath = Path.Combine(_config, "emf", EmfHudImportRun.MarkerName);
+        using var markerDoc = JsonDocument.Parse(File.ReadAllText(markerPath));
+        var root = markerDoc.RootElement;
+        Assert.Equal("imported", root.GetProperty("result").GetString());
+        Assert.Equal(["BottomRight"], root.GetProperty("lineBoxes").EnumerateArray().Select(e => e.GetString()).ToArray());
+        Assert.Equal(["TopRight", "BottomLeft"], root.GetProperty("lineBoxesLeftOut").EnumerateArray().Select(e => e.GetString()).ToArray());
+        var notes = root.GetProperty("notes").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        Assert.Contains(notes, n => n.Contains("TopRight") && n.Contains("saved layout"));
+        Assert.Contains(notes, n => n.Contains("BottomLeft") && n.Contains("saved layout"));
+    }
+
+    [Fact]
+    public void Active_arrangement_draft_on_a_live_line_box_is_preserved_on_import()
+    {
+        var key = new HudPanelKey("@kiln", "hud-lines-TopRight");
+        HudLayouts.Load();
+        DrawLineBoxes(HudAnchor.TopRight);
+        HudPanels.SyncGameParts([], 1920, 1080, true, measured: true);
+
+        using var lease = Assert.IsType<HudArrangement>(HudPanels.BeginForKiln());
+        var snap = Assert.Single(Hud.Panels, p => p.LineGroup == HudAnchor.TopRight);
+        var draft = new HudPanelLayout(HudAnchor.TopLeft, 250, 90, 1.4f, false);
+        Assert.True(lease.SetLayout(snap, draft));
+
+        File.WriteAllText(Path.Combine(_gameDir, "emf", "hud", "default.json"), """
+            {"format":1,"elements":{"lines:top_right":{"scale":0.7,"hidden":true}}}
+            """);
+
+        EmfHudImportRun.Live.Tick();
+
+        // Draft stays active and no EMF override was written underneath it.
+        Assert.Equal(draft, HudPanels.LineLayout(HudAnchor.TopRight));
+        Assert.Null(HudLayouts.Read(key));
+        using (var markerDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(_config, "emf", EmfHudImportRun.MarkerName))))
+        {
+            var root = markerDoc.RootElement;
+            Assert.Equal("nothing", root.GetProperty("result").GetString());
+            Assert.Empty(root.GetProperty("lineBoxes").EnumerateArray());
+            Assert.Equal(["TopRight"], root.GetProperty("lineBoxesLeftOut").EnumerateArray().Select(e => e.GetString()).ToArray());
+            Assert.Contains(root.GetProperty("notes").EnumerateArray().Select(e => e.GetString()!),
+                n => n.Contains("TopRight") && n.Contains("arrangement draft"));
+        }
+        var backend = (FakeUiTable.Backend)Backend.Current;
+        lock (backend.Logs)
+        {
+            var log = Assert.Single(backend.Logs, l => l.Contains("read once into this profile"));
+            Assert.DoesNotContain("not drawn yet", log);
+            Assert.Contains("already customised or being arranged", log);
+        }
+        // Canceling restores the untouched default, never the EMF look.
+        Assert.True(lease.Cancel());
+        Assert.Null(HudPanels.LineLayout(HudAnchor.TopRight));
+        Assert.Null(HudLayouts.Read(key));
+    }
+
+    [Fact]
+    public void Absent_line_box_at_import_stays_untouched_when_it_appears_later()
+    {
+        var key = new HudPanelKey("@kiln", "hud-lines-BottomLeft");
+        HudLayouts.Load();
+        DrawLineBoxes(HudAnchor.TopRight);  // BottomLeft is NOT live yet
+        HudPanels.SyncGameParts([], 1920, 1080, true, measured: true);
+
+        const string emfJson = """
+            {"format":1,"elements":{
+                "lines:top_right":{"scale":0.8,"hidden":false},
+                "lines:bottom_left":{"scale":1.5,"hidden":true}
+            }}
+            """;
+        var layoutPath = Path.Combine(_gameDir, "emf", "hud", "default.json");
+        File.WriteAllText(layoutPath, emfJson);
+
+        EmfHudImportRun.Live.Tick();
+
+        Assert.NotNull(HudLayouts.Read(new HudPanelKey("@kiln", "hud-lines-TopRight")));
+        Assert.Null(HudLayouts.Read(key));
+
+        // BottomLeft appears later (one pass only: it must stay untouched across ticks and restart).
+        DrawLineBoxes(HudAnchor.TopRight, HudAnchor.BottomLeft);
+        EmfHudImportRun.Live.Tick();
+        EmfHudImportRun.ResetForTests();
+        EmfHudImportRun.Live.Tick();
+
+        Assert.Null(HudLayouts.Read(key));
+        Assert.Null(HudPanels.LineLayout(HudAnchor.BottomLeft));
+        // EMF file on disk was never modified.
+        Assert.Equal(emfJson, File.ReadAllText(layoutPath));
+    }
+
+    [Fact]
+    public void User_edit_while_waiting_for_measurement_is_preserved_and_never_overwritten()
+    {
+        var key = new HudPanelKey("@kiln", "hud-lines-TopRight");
+        HudLayouts.Load();
+        DrawLineBoxes(HudAnchor.TopRight);
+        File.WriteAllText(Path.Combine(_gameDir, "emf", "hud", "default.json"), """
+            {"format":1,"elements":{
+                "playerStatusParent":{"x":5,"y":0},
+                "lines:top_right":{"scale":0.7,"hidden":true}
+            }}
+            """);
+
+        // Tick 1: waiting for UI space measurement.
+        Assert.Null(HudPanels.MeasuredGameWidth());
+        EmfHudImportRun.Live.Tick();
+        Assert.False(File.Exists(Path.Combine(_config, "emf", EmfHudImportRun.MarkerName)));
+
+        // While waiting, the user moves and saves TopRight via the HUD editor.
+        var userSaved = new HudPanelLayout(HudAnchor.TopLeft, 410, 120, 1.2f, false);
+        using (var lease = Assert.IsType<HudArrangement>(HudPanels.BeginForKiln()))
+        {
+            var snap = Assert.Single(Hud.Panels, p => p.LineGroup == HudAnchor.TopRight);
+            Assert.True(lease.SetLayout(snap, userSaved));
+            Assert.True(lease.Apply());
+        }
+
+        // Measurement arrives on Tick 2: game part imports, user's line box override is preserved.
+        HudPanels.SyncGameParts([], 1920, 1080, true, measured: true);
+        EmfHudImportRun.Live.Tick();
+
+        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 96, 0), HudLayouts.Read(new HudPanelKey("@kiln", "game-vitals")));
+        Assert.Equal(userSaved, HudLayouts.Read(key));
+        Assert.Equal(userSaved, HudPanels.LineLayout(HudAnchor.TopRight));
+    }
+
+    [Fact]
+    public void Profile_switch_while_waiting_for_measurement_preserves_both_profiles_and_checks_ownership_at_apply()
+    {
+        var profileB = Path.Combine(_root, "profile-b");
+        Directory.CreateDirectory(profileB);
+        var key = new HudPanelKey("@kiln", "hud-lines-TopRight");
+        var profileBSaved = new HudPanelLayout(HudAnchor.BottomRight, -120, -80, 1.3f, true);
+
+        // Pre-populate Profile B with ONLY a saved hud-lines-TopRight override.
+        KilnPaths.Config = profileB;
+        HudLayouts.Load();
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [key] = profileBSaved });
+        HudLayouts.Flush();
+
+        // Start on Profile A (empty), draw TopRight, wait for measurement.
+        KilnPaths.Config = _config;
+        HudLayouts.ResetForTests();
+        HudLayouts.Debounce = TimeSpan.FromHours(1);
+        HudLayouts.Load();
+        DrawLineBoxes(HudAnchor.TopRight);
+
+        File.WriteAllText(Path.Combine(_gameDir, "emf", "hud", "default.json"), """
+            {"format":1,"elements":{
+                "playerStatusParent":{"x":10,"y":0},
+                "lines:top_right":{"scale":0.75,"hidden":false}
+            }}
+            """);
+
+        EmfHudImportRun.Live.Tick();
+        Assert.False(File.Exists(Path.Combine(_config, "emf", EmfHudImportRun.MarkerName)));
+
+        // Switch to Profile B while waiting for measurement (resets game parts measurement per 55ef75d84).
+        KilnPaths.Config = profileB;
+        HudPanels.ResetGameParts();
+        EmfHudImportRun.Live.Tick();  // still waits for Profile B's own measurement
+        Assert.False(File.Exists(Path.Combine(profileB, "emf", EmfHudImportRun.MarkerName)));
+
+        // Measurement arrives on Profile B: Profile B imports vitals, preserves its own hud-lines-TopRight, and leaves Profile A untouched.
+        HudPanels.SyncGameParts([], 2520, 1080, true, measured: true);
+        EmfHudImportRun.Live.Tick();
+
+        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 252, 0), HudLayouts.Read(new HudPanelKey("@kiln", "game-vitals")));
+        Assert.Equal(profileBSaved, HudLayouts.Read(key));
+        Assert.True(File.Exists(Path.Combine(profileB, "emf", EmfHudImportRun.MarkerName)));
+        Assert.False(File.Exists(Path.Combine(_config, "emf", EmfHudImportRun.MarkerName)));
+
+        // Direct point-of-application ownership check: stale expectedProfile is refused by both ApplyParts and TrySaveLineBoxLook.
+        var host = new EmfHudImportRun.LiveHost();
+        Assert.Equal(HudLayouts.ImportWriteResult.Aborted,
+            host.ApplyParts(_config, new Dictionary<HudPanelKey, HudPanelLayout> { [new("@kiln", "game-boss")] = new(HudAnchor.TopLeft, 1, 1) }, BarsLayout.None));
+        Assert.Equal(HudPanels.LineBoxLookResult.Unavailable,
+            host.ApplyStack(_config, HudAnchor.TopRight, 0.6f, false));
+        Assert.Null(HudLayouts.Read(new HudPanelKey("@kiln", "game-boss")));
+        Assert.Equal(profileBSaved, HudLayouts.Read(key));
     }
 }
