@@ -4976,6 +4976,23 @@ fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields()
 }
 
 #[test]
+fn library_support_never_attaches_unparsed_or_misplaced_evidence() {
+    let f = Fx::healthy("library-partial");
+    for source in [
+        r#"{"mods":[{"id":"market","libr\u0061ry":{"opaque":"private-payload"}"#,
+        r#"{"mods":{"library":{"opaque":"private-payload"}}}"#,
+        r#"{"mods":[],"library":{"opaque":"private-payload"}}"#,
+        r#"{"mods":[{"id":"market","meta":{"library":{"opaque":"private-payload"}}}]}"#,
+    ] {
+        f.w("kiln/state/mods.json", source);
+        let report = build(&f.input());
+        let raw = file(&report, "game/kiln/state/mods.json").unwrap();
+        assert!(!raw.contains("private-payload"), "{raw}");
+        assert!(!report.summary.contains("private-payload"));
+    }
+}
+
+#[test]
 fn library_support_keeps_only_a_verified_bounded_call_refusal() {
     let f = Fx::healthy("library-reentry");
     let mut snapshot: serde_json::Value = serde_json::from_str(
