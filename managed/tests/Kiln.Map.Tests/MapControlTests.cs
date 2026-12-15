@@ -288,11 +288,37 @@ public sealed class MapControlTests : MapTestBase
         MapControl.MainThreadOverride = () => false;
         Assert.Equal(MapControlRefusal.WrongThread, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
         MapControl.MainThreadOverride = () => true;
-        StateData = State(MapNative.StateInGame, ops: LegacyOps);
+        MapRuntime.IsClientOverride = () => false;
+        Assert.Equal(MapControlRefusal.NotOnClient, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
+        Assert.False(Map.CanControl(MapOperation.OpenMenu));
+        MapRuntime.IsClientOverride = () => true;
+        StateData = State(MapNative.StateInGame, ops: LegacyOps, reason: "map.hover is off");
         Assert.True(Map.CanControl(MapOperation.Open));
         Assert.False(Map.CanControl(MapOperation.OpenMenu));
-        Assert.Equal(MapControlRefusal.Unavailable, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
+        Assert.Contains("kiln-core", Map.ControlUnavailableReason(MapOperation.OpenMenu));
+        var oldCore = await Map.OpenMenu(MapMenuTab.Inventory);
+        Assert.Equal(MapControlRefusal.Unavailable, oldCore.Refusal);
+        Assert.Contains("kiln-core", oldCore.Reason);
         Assert.Empty(Asked);
+
+        // Native refusals and mod unload cancellation for OpenMenu
+        StateData = State(MapNative.StateInGame);
+        var busyTask = Map.OpenMenu(MapMenuTab.Journal);
+        Dones[0](Result(MapNative.Refused, 5, "another game screen is up: the menu was not opened"));
+        var busy = await busyTask;
+        Assert.False(busy.Ok);
+        Assert.Equal(MapOperation.OpenMenu, busy.Operation);
+        Assert.Equal(MapControlRefusal.Busy, busy.Refusal);
+
+        var mod = HostAccess.CreateContext(new ModInfo("modTab", "Mod Tab", "1.0.0", Path.GetTempPath()), 88, Path.GetTempPath());
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        Task<MapControlResult> pending;
+        try { pending = Map.OpenMenu(MapMenuTab.Skills); }
+        finally { ModContext.CurrentMod = previous; }
+        Assert.Equal(88ul, Owners[^1]);
+        mod.Retire();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
     }
 
     [Fact]

@@ -347,6 +347,11 @@ internal static unsafe class MapControl
         var s = MapNative.ReadState(out var reason);
         if (s is null) { why = reason.Length > 0 ? reason : "kiln.map is not available"; return false; }
         if (s.Has((uint)op)) { why = ""; return true; }
+        if (op == MapOperation.OpenMenu && s.Has(MapNative.OpOpen) && s.Has(MapNative.OpSwitchTab))
+        {
+            why = "this kiln-core does not support OpenMenu";
+            return false;
+        }
         why = s.Reason.Length > 0 ? s.Reason : $"{op} is not available on this game build";
         return false;
     }

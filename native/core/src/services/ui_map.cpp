@@ -812,8 +812,12 @@ void tab_read_body(MapCollect* c, uintptr_t slot) {
     const uint32_t want_tab = q->op == KILN_MAP_OP_OPEN ? static_cast<uint32_t>(KILN_MAP_TAB_MAP) : q->tab;
     const int64_t want = game_tab(want_tab);
     const uint32_t needed = q->op == KILN_MAP_OP_OPEN_MENU ? KILN_MAP_OP_OPEN_MENU : KILN_MAP_OP_SWITCH_TAB;
-    if (want < 0 || !(with_open_menu(g_ctl.ops.load()) & (1u << needed))) {
-        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "the menu's tabs are off on this build");
+    const uint32_t ops = g_ctl.ops.load();
+    if (want < 0 || !(with_open_menu(ops) & (1u << needed))) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                   q->op == KILN_MAP_OP_OPEN_MENU && want >= 0 && (ops & (1u << KILN_MAP_OP_SWITCH_TAB))
+                       ? "opening the menu on a tab is off for this session"
+                       : "the menu's tabs are off on this build");
         return;
     }
     if (static_cast<uint64_t>(want) != tab) {
@@ -1038,11 +1042,21 @@ void on_insertion_body() {
     if (!c) return;
     std::unique_lock lk(ctl_mu());
     Req* q = first_open_locked();
-    if (!q || q->asked || q->switch_tab) return;
-    if (stale_session_locked(*q, session_now())) return;
+    if (!q || q->asked) return;
+    const uint64_t session = session_now();
+    if (stale_session_locked(*q, session)) return;
     if (q->op == KILN_MAP_OP_OPEN_MENU && !(with_open_menu(g_ctl.ops.load()) & (1u << KILN_MAP_OP_OPEN_MENU))) {
         end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "opening the menu on a tab is off for this session");
         return;
+    }
+    if (q->switch_tab) {
+        if (c->menu) {
+            if ((g_tr.closing && menu_generation(session)) || c->game_close || c->kiln_close)
+                end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_CLOSING, "the menu is closing: the tab was not switched");
+            return;
+        }
+        // The menu closed before tab_read_body ran for this never-toggled request: re-evaluate from the current screen.
+        q->switch_tab = false;
     }
     KilnUiScreen s{};
     s.size = sizeof s;
@@ -1052,6 +1066,10 @@ void on_insertion_body() {
     }
     if (c->shown && q->op == KILN_MAP_OP_OPEN) return done_locked(*q, "the map shows already");
     if (c->menu) {
+        if ((g_tr.closing && menu_generation(session)) || c->game_close || c->kiln_close) {
+            end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_CLOSING, "the menu is closing: the tab was not switched");
+            return;
+        }
         if (!(g_ctl.ops.load() & (1u << KILN_MAP_OP_SWITCH_TAB))) {
             end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_BUSY,
                        "the in-game menu is up on another tab and its tabs are off on this build");
@@ -1066,7 +1084,9 @@ void on_insertion_body() {
         return;
     }
     if (static_cast<int64_t>(s.hud_screen) != g_ctl.hud_ingame.load()) {
-        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_BUSY, "another game screen is up: the map was not opened");
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_BUSY,
+                   q->op == KILN_MAP_OP_OPEN_MENU ? "another game screen is up: the menu was not opened"
+                                                  : "another game screen is up: the map was not opened");
         return;
     }
     uintptr_t ctx = 0;
@@ -1078,12 +1098,16 @@ void on_insertion_body() {
     lk.unlock();  // the game's code runs without Kiln's lock
     const bool ok = env().call_map_toggle && env().call_map_toggle(g_ctl.toggle, ctx, type);
     lk.lock();
+    if (!ok) {
+        g_ctl.ops &= ~(1u << KILN_MAP_OP_OPEN);
+        logf(KILN_LOG_ERROR, "kiln.map: the game's toggleHudScreen faulted: map.open is off for this session");
+    }
     for (Req& x : g_reqs) {
         if (x.id != id || x.ended) continue;
         if (!ok) {
-            g_ctl.ops &= ~(1u << KILN_MAP_OP_OPEN);
-            logf(KILN_LOG_ERROR, "kiln.map: the game's toggleHudScreen faulted: map.open is off for this session");
-            end_locked(x, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "opening the map faulted: off for this session");
+            end_locked(x, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                       x.op == KILN_MAP_OP_OPEN_MENU ? "opening the menu faulted: off for this session"
+                                                     : "opening the map faulted: off for this session");
         } else {
             x.asked = true;
             x.switch_tab = menu_tab;  // override the remembered tab before the menu draws its first frame
@@ -1211,11 +1235,11 @@ void control_after_frame(const MapCollect& c) {
                                KILN_MAP_FRAMES);
                 break;
             case KILN_MAP_OP_OPEN_MENU:
-                if (!(ops & (1u << KILN_MAP_OP_OPEN_MENU)))
+                if (q.asked && !q.switch_tab && t.menu && st.tab == q.tab && (q.tab != KILN_MAP_TAB_MAP || t.open))
+                    end_locked(q, KILN_MAP_DONE, KILN_MAP_WHY_NONE, "the menu shows %s", kTabNames[q.tab]);
+                else if (!(ops & (1u << KILN_MAP_OP_OPEN_MENU)))
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
                                "opening the menu on a tab went off for this session");
-                else if (q.asked && !q.switch_tab && t.menu && st.tab == q.tab && (q.tab != KILN_MAP_TAB_MAP || t.open))
-                    end_locked(q, KILN_MAP_DONE, KILN_MAP_WHY_NONE, "the menu shows %s", kTabNames[q.tab]);
                 else if (q.frames > KILN_MAP_FRAMES)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN, "the menu did not show %s in %u UI frames",
                                kTabNames[q.tab], KILN_MAP_FRAMES);

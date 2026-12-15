@@ -367,18 +367,18 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   on another tab it switches to the map tab; over a chest, a dialogue or the pause menu it refuses (`Busy`). Done when the
   map shows.
 - **`Map.OpenMenu(tab)`** opens the in-game menu from the HUD on `Map`, `Journal`, `Crafting`, `Inventory`, `Character`
-  or `Skills`. Select the backpack before the menu draws its first tab, even if the last tab was the map.
+  or `Skills`, selecting the tab before the menu draws its first frame even if the last tab was the map:
 
   ```csharp
   var backpack = await Map.OpenMenu(MapMenuTab.Inventory);
   if (!backpack.Ok) Log.Info($"Could not open the backpack. {backpack.Reason}");
   ```
 
-  If the menu is already up, the call selects the tab there. Other
-  screens return `Busy`. The task completes after the selected tab shows. Check `Map.State.Tab` for the active tab.
-  `Map.State.IsOpen` refers only to the map. Check `Map.CanControl(MapOperation.OpenMenu)` before offering this
-  control on older cores. `Social` returns `Unavailable`. As with `SwitchTab`, `None`, `Other` and undefined values
-  throw `ArgumentOutOfRangeException`.
+  If the menu (or the map key's map) is already up, the call selects the tab there; a closing menu returns `Closing`
+  and other screens return `Busy`. The task completes after the selected tab shows. Check `Map.State.Tab` for the
+  active tab (`Map.State.IsOpen` refers only to the map). Check `Map.CanControl(MapOperation.OpenMenu)` before
+  offering this control on older cores. `Social` returns `Unavailable`. As with `SwitchTab`, `None`, `Other` and
+  undefined values throw `ArgumentOutOfRangeException`.
 - **`Map.SwitchTab(tab, screen)`** switches the in-game menu (also the map key's map) to `Map`, `Journal`, `Crafting`,
   `Inventory`, `Character` or `Skills`, as the game's own tab keys do. Not to `Social` (the game offers it only in some
   sessions; refused `Unavailable`).
@@ -411,7 +411,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   `InputHeld`, `Closing` (also a centre on a map that fades out), `NotInGame`, `NotSeen` (the game did not do it in 120 UI
   frames), `QueueFull` (8 open requests, every mod together). Kiln acts in the game's next UI frame and checks the screen again there; the task completes on the
   game's main thread after that frame. A mod's unload cancels its open tasks, and Kiln then does nothing more for them.
-- **Builds.** Measured statically on clients 26430625, 27054636, 27063612, 27093864 and 27234833 (sigdb features `map.close`, `map.open`,
+- **Builds.** Measured statically on clients 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447 (sigdb features `map.close`, `map.open`,
   `map.tabs`, `map.center` and `map.zoom`, each with its measured-build qualification): another game build keeps them off
   until Kiln is updated for it. Client 26430625 keeps its map view's centre and zoom in other places than the newer
   builds. Kiln uses the map's own focus and zoom steps on each. The game's side:
@@ -583,7 +583,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
 | `map.actions` | Kiln.Map | map actions (needs `kiln.net`); a server's offers travel with it (`kiln:map.offers`), and a player's game shows them with `map.menu` |
-| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864, 27234833; static only); it also ends the span in which the map canvas counts as the map (kiln#282) |
+| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864, 27234833, 27410447; static only); it also ends the span in which the map canvas counts as the map (kiln#282) |
 | `map.tabs` | sigdb | `Map.SwitchTab`, `Map.OpenMenu` and the menu's tab in `Map.State`. Its tab read also starts the span in which the map canvas counts as the map (kiln#282) |
 | `map.open` | sigdb | `Map.Open` and `Map.OpenMenu` use toggleHudScreen from GameUiFrame's insertion point. kiln.types names the HUD screens |
 | `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |
