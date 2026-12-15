@@ -194,7 +194,7 @@ Water is **not a voxel material**. It flows and boils on some materials. Stone a
 walls included; on some ground it may soak away slowly (in a lab, a dirt basin and a pit dug in natural ground held
 their water unchanged for 40 minutes). Nothing makes water stay inside the selection. Lakes outside real bases can refill after
 a clear; Kiln save boxes do not disable the game's keep-lake-level rule. `Water.BehaviourOf(material)` reads the
-current reflected water resource and enum by name, not a compiled material-id list; unknown data answers `Unknown`.
+current resource by enum name. Unknown data returns `Unknown`. See [water boot settings](../modding/resource-patches.md#water-settings).
 `Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
 but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
 

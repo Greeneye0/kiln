@@ -1,1 +1,2 @@
 #nullable enable
+static Kiln.Items.Fuel.ReadUnitsPerCharge() -> uint?

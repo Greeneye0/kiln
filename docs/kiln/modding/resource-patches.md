@@ -400,3 +400,58 @@ static HashSet<string> Names(BootContext boot, string key)
 - Every patch counts against the 4,096 changes of a start; a hundred chests are a hundred changes.
 - Other settings sliders (`enemyHealth`, `playerHealth`, …) are siblings of `enemyDamage` under
   `difficultySettings.settingValues`; each is its own `replace` path.
+
+## Water settings
+
+Since 0.2.0-dev.33.8, `WaterPatches` builds ordinary shared resource patches. Choose the settings in
+`Mod.OnBoot` and stage them with `BootDefinitions`. Set `"boot": true` in the manifest. Use the same settings
+on both sides of a multiplayer game. A change takes effect at startup and needs a restart to change again.
+
+```csharp
+public override void OnBoot(BootContext boot)
+{
+    var definitions = BootDefinitions.For(boot);
+    void Stage(string name, ResourcePatchBlock patch)
+    {
+        var result = definitions.Define(name, patch);
+        if (!result.Ok) throw new InvalidOperationException(result.Reason);
+    }
+    // Shared game world and balancing table on server 27235125 and client 27234833.
+    var world = Guid.Parse("509feadb-4c60-425f-9c7c-deeefd9b6920");
+    var table = Guid.Parse("82706b40-61b1-4b8f-8b23-dcec6971bda1");
+    Stage("soil", WaterPatches.Materials(world, new Dictionary<byte, WaterBehaviour>
+    {
+        [1] = WaterBehaviour.Waterproof,
+        [9] = WaterBehaviour.SlowDrain,
+    }));
+    Stage("charge", WaterPatches.ChargeAmount(table, 32));
+}
+```
+
+| Factory | Selected field | What to pass |
+|---|---|---|
+| `Materials(world, changes)` | `WaterWorldResource.waterBehaviourTypes[id]` | A nonempty map of voxel material ids from 0 through 255 to `Waterproof`, `SlowDrain`, `FastDrain` or `Boil`. Only the listed entries change. |
+| `ChargeAmount(table, units)` | `BalancingTable.waterChargeAmount` | A positive divisor of `Water.UnitsPerCell` (256). The game uses integer division to convert container units to simulation units. |
+| `Dispenser(template, sourceVolume)` | `WaterDispenser.sourceVolume` | A dispenser template GUID and an unsigned volume per update. The dispenser mode stays unchanged. |
+| `Drain(template, drainVolume)` | `WaterDrain.drainVolume` | A drain template GUID and an unsigned volume per update. |
+
+All four factories take explicit GUIDs and work without a boot snapshot. Verify the GUIDs for your game build.
+The client archive can contain several water worlds. Select the one shared with the server. If boot game data
+is available, list `names:resources/keen::WaterWorldResource` and `names:resources/keen::BalancingTable`
+on each side and compare the part-zero ids. To find a dispenser or drain, list
+`names:templates/WaterDispenser` or `names:templates/WaterDrain` and read the selected
+`template:<debugName>` with `boot.GameData.Read`. Pass the returned `Data.ResourceId` to the factory.
+Kiln validates the component by name, so a change in template component order does not redirect the patch.
+
+A blocks file can use the same `resourcePatches` paths. For a template, use type `keen::ecs::TemplateResource`
+and the component path in the table. For materials, use `keen::WaterWorldResource` and an enum name, for example
+`"set": { "waterBehaviourTypes[1]": "Waterproof" }`. For charges, use `keen::BalancingTable` and a whole number.
+Use the same valid divisors in JSON. The generic patcher checks field types, while the typed factory also checks conversion.
+
+On the server, read back [material behaviour](../services/build.md#water-since-020-dev3217) with `Water.BehaviourOf`
+and the active charge size with `Items.Fuel.ReadUnitsPerCharge()` on the tick thread. The stock
+`Items.Fuel.UnitsPerCharge` constant and the existing convenience conversions keep their original 64-unit
+scale. When the setting changes, divide raw container units by the live value for display.
+
+A template patch applies to that template's uses. It cannot set individual running devices, lake height,
+the spread of a wave or the rendering material.

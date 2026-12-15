@@ -870,3 +870,33 @@ one pattern turns off only the feature that needs it. **The sphere flag:** no ga
 record and calls AddCore with the flag). Add hands the flag to AddCore unchanged, so `KILN_QUERY_WATER_F_SPHERE` takes
 AddCore's own sphere path, without the record. **Not seen in a game yet:** any write; the sphere pour; whether players
 see the change at once; a hosted game.
+
+### Water boot resources (server 27235125 and client 27234833) [data]
+
+The server has one `keen::WaterWorldResource`, part 0 of `509feadb-4c60-425f-9c7c-deeefd9b6920`.
+The client has five, including that same world. Select the shared world by GUID.
+Its 276 bytes are the two-dimensional tile count, three-component origin and a fixed array of 256 one-byte
+`keen::WaterBehaviourType` members at +20. The two builds agree on all four enum values and the distribution.
+
+| Behaviour | Stored value | Number of material ids |
+|---|---|---|
+| Waterproof | 0 | 225 |
+| SlowDrain | 1 | 7 |
+| FastDrain | 2 | 18 |
+| Boil | 3 | 6 |
+
+The managed enum has an extra `Unknown` sentinel. The boot factory emits the game enum name, so its ordinal
+cannot be confused with the stored byte. Of the templates, 23 have `keen::ecs::WaterDispenser` with
+`sourceVolume` at +4 and 47 have `keen::ecs::WaterDrain` with `drainVolume` at +0. Both fields are unsigned
+32-bit volumes. The named component path preserves `dispenserType`, including the separate KeepLakeLevel mode.
+
+The sole `keen::BalancingTable` contains the unsigned 32-bit `waterChargeAmount` at +252, initially 64.
+The conversion pair on 27054986 (RVAs 0x933240 and 0x933280) scales by the integer quotient of 256 by
+that amount and its reciprocal. A zero amount would divide by zero and a value above 256 would give a zero
+scale. `WaterPatches.ChargeAmount` accepts only exact positive divisors.
+
+`keen::water::LakeInfo.surfaceHeightToKeep` is a 32-bit member at +20 in a 40-byte record. The only reflected
+container of those records is `keen::water::LakeInfoMessage.lakes`. Neither the record nor the message has an
+archive resource on either side. The 1,600 `WaterChunkResource` parts contain a content reference, a wet flag
+and tile masks. There is no member path from a boot resource to the target height. The producer of the server's
+lake message and the authoritative owner of its level must be identified before exposing a setter.

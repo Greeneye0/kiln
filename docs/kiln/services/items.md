@@ -299,11 +299,11 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 - Blocks give items from an effect with `gives: { item, count }` ([blocks.md](../modding/blocks.md)).
 
 ## Water in containers (`Items.Fuel`)
-Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute, 64 units per
+Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute. The default is 64 units per
 charge (a can of 100 charges holds 6,400). `Items.Fuel` reads it and changes it through the game's tracked write, so
 players see the new amount and the next save keeps it, like after the game's own fill or pour. A raw write
 (`World.TryWrite`) reaches players too, but the save skips it on a container that was already saved
-(docs/re/items.md section 12).
+(docs/re/items.md section 12). With [water boot settings](../modding/resource-patches.md#water-settings), use `Items.Fuel.ReadUnitsPerCharge()` on the tick thread for the active scale. It returns null if the table cannot be read.
 
 ```csharp
 FuelLevel? w = Items.Fuel.Read(can);                       // (Units, Max), Charges, IsFull; null: it holds no water

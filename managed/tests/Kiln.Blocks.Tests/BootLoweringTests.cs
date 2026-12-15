@@ -56,6 +56,69 @@ public sealed class BootLoweringTests : IDisposable
     }
 
     [Fact]
+    public void Water_patches_lower_to_shared_boot_documents_for_explicit_targets_without_a_snapshot()
+    {
+        var water = Guid.NewGuid();
+        var table = Guid.NewGuid();
+        var boot = new BootContext("boot-gallery", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+        var d = BootDefinitions.For(boot);
+        var source = Guid.NewGuid();
+        var drain = Guid.NewGuid();
+        var changes = new Dictionary<byte, WaterBehaviour>
+        {
+            [0] = WaterBehaviour.FastDrain, [7] = WaterBehaviour.SlowDrain,
+            [32] = WaterBehaviour.Boil, [255] = WaterBehaviour.Waterproof,
+        };
+        var materials = WaterPatches.Materials(water, changes);
+        changes.Clear();
+        Assert.True(d.Define("terrain", materials).Ok);
+        Assert.True(d.Define("charge", WaterPatches.ChargeAmount(table, 32)).Ok);
+        Assert.True(d.Define("tap", WaterPatches.Dispenser(source, 512)).Ok);
+        Assert.True(d.Define("sink", WaterPatches.Drain(drain, 0)).Ok);
+        var lowered = Lower(Request(boot.Staged));
+        var docs = lowered["docs"]!["patches"]!.AsArray().ToDictionary(x => x!["key"]!.GetValue<string>(), x => x!["document"]!);
+        Assert.Equal(4, docs.Count);
+        Assert.All(docs.Values, doc => Assert.Null(doc["personal"]));
+        var world = docs["terrain"];
+        Assert.Equal(water, world["resource"]!.GetValue<Guid>());
+        Assert.Equal("keen::WaterWorldResource", (string?)world["type"]);
+        var set = world["set"]!.AsObject();
+        Assert.Equal(4, set.Count);
+        Assert.Equal("FastDrain", (string?)set["waterBehaviourTypes[0]"]);
+        Assert.Equal("SlowDrain", (string?)set["waterBehaviourTypes[7]"]);
+        Assert.Equal("Boil", (string?)set["waterBehaviourTypes[32]"]);
+        Assert.Equal("Waterproof", (string?)set["waterBehaviourTypes[255]"]);
+        Assert.Equal(table, docs["charge"]["resource"]!.GetValue<Guid>());
+        Assert.Equal("keen::BalancingTable", (string?)docs["charge"]["type"]);
+        Assert.Equal(32, (int)docs["charge"]["set"]!["waterChargeAmount"]!);
+        Assert.Equal(source, docs["tap"]["resource"]!.GetValue<Guid>());
+        Assert.Equal("keen::ecs::TemplateResource", (string?)docs["tap"]["type"]);
+        Assert.Equal(512, (int)docs["tap"]["set"]!["WaterDispenser.sourceVolume"]!);
+        Assert.Equal(drain, docs["sink"]["resource"]!.GetValue<Guid>());
+        Assert.Equal(0, (int)docs["sink"]["set"]!["WaterDrain.drainVolume"]!);
+    }
+
+    [Fact]
+    public void Water_patches_refuse_unknown_behaviour_empty_targets_and_lossy_or_zero_cell_conversions()
+    {
+        var water = Guid.NewGuid();
+        var table = Guid.NewGuid();
+        Assert.Throws<ArgumentException>(() => WaterPatches.Materials(water, new Dictionary<byte, WaterBehaviour>()));
+        foreach (var invalid in new[] { WaterBehaviour.Unknown, (WaterBehaviour)99 })
+            Assert.Throws<ArgumentOutOfRangeException>(() => WaterPatches.Materials(water,
+                new Dictionary<byte, WaterBehaviour> { [4] = invalid }));
+        for (var divisor = 1; divisor <= Water.UnitsPerCell; divisor *= 2)
+            Assert.Equal((long)divisor, WaterPatches.ChargeAmount(table, divisor).Set["waterChargeAmount"].Value);
+        foreach (var invalid in new[] { -1, 0, 3, 257, int.MaxValue })
+            Assert.Throws<ArgumentOutOfRangeException>(() => WaterPatches.ChargeAmount(table, invalid));
+        Assert.Throws<ArgumentException>(() => WaterPatches.Materials(Guid.Empty,
+            new Dictionary<byte, WaterBehaviour> { [1] = WaterBehaviour.Waterproof }));
+        Assert.Throws<ArgumentException>(() => WaterPatches.ChargeAmount(Guid.Empty, 32));
+        Assert.Throws<ArgumentException>(() => WaterPatches.Drain(Guid.Empty, 1));
+        Assert.Throws<ArgumentException>(() => WaterPatches.Dispenser(Guid.Empty, 1));
+    }
+
+    [Fact]
     public void A_resource_patch_is_staged_as_its_document_and_goes_to_the_patches_collector()
     {
         var f = new BootContext("boot-gallery", 1, BootRoles.DedicatedServer, new UnavailableGameData());

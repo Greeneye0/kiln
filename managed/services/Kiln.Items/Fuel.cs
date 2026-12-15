@@ -9,7 +9,7 @@ public static unsafe partial class Items
 {
     /// <summary>
     /// Water in containers: watering cans, water pouches, the water pump, barrels and wells. The game calls it Fuel; it
-    /// counts 64 units per charge (a can of 100 charges holds 6,400 units).
+    /// counts 64 units per charge by default (a stock can of 100 charges holds 6,400 units).
     /// </summary>
     /// <remarks>
     /// Writes run inside kiln.items' program in the next sim step, through the game's tracked write, so players see the
@@ -18,8 +18,27 @@ public static unsafe partial class Items
     /// </remarks>
     public static class Fuel
     {
-        /// <summary>Units per charge (the game's <c>waterChargeAmount</c>).</summary>
+        /// <summary>Stock units per charge. Use <see cref="ReadUnitsPerCharge"/> when boot patches can change the table.</summary>
         public const int UnitsPerCharge = 64;
+
+        /// <summary>Read the current balancing table's water units per charge after boot. Returns null when no
+        /// unique readable value is available. Since 0.2.0-dev.33.8.</summary>
+        [TickThreadOnly]
+        public static uint? ReadUnitsPerCharge()
+        {
+            Services.RequireTickThread("Items.Fuel.ReadUnitsPerCharge");
+            if (!ReflectedResources.Available) return null;
+            try
+            {
+                var tables = ReflectedResources.All("keen::BalancingTable").Take(2).ToArray();
+                if (tables.Length != 1) return null;
+                var value = tables[0].Get<uint>("waterChargeAmount");
+                return value == 0 ? null : value;
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException
+                or InvalidOperationException or NotSupportedException or OverflowException or InvalidCastException)
+            { return null; }
+        }
 
         /// <summary>True when the native service has the water functions and they resolved on this game build
         /// (capability <c>items.fuel</c>), and its program is not off (read live: it can break in a session).</summary>
@@ -283,14 +302,14 @@ public static unsafe partial class Items
     }
 }
 
-/// <summary>The water a container holds, in units (64 per charge).</summary>
+/// <summary>The water a container holds, in units (64 per stock charge).</summary>
 /// <param name="Units">The water the container holds now, in units.</param>
 /// <param name="Max">The most it can hold, in units.</param>
 public readonly record struct FuelLevel(int Units, int Max)
 {
-    /// <summary><see cref="Units"/> in charges (64 units each).</summary>
+    /// <summary><see cref="Units"/> in stock charges (64 units each).</summary>
     public double Charges => Units / (double)Items.Fuel.UnitsPerCharge;
-    /// <summary><see cref="Max"/> in charges (64 units each).</summary>
+    /// <summary><see cref="Max"/> in stock charges (64 units each).</summary>
     public double MaxCharges => Max / (double)Items.Fuel.UnitsPerCharge;
     /// <summary>True when the container holds its maximum.</summary>
     public bool IsFull => Units >= Max;
@@ -354,7 +373,7 @@ public sealed record FuelRefill
     /// <summary>Full every step.</summary>
     public static FuelRefill Full { get; } = new();
 
-    /// <summary><paramref name="charges"/> charges per second (64 units each).</summary>
+    /// <summary><paramref name="charges"/> stock charges per second (64 units each).</summary>
     public static FuelRefill ChargesPerSecond(double charges, int limitUnits = 0) =>
         new() { UnitsPerSecond = Math.Max(charges, 0.001) * Items.Fuel.UnitsPerCharge, Limit = Math.Max(limitUnits, 0) };
 

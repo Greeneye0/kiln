@@ -25,3 +25,8 @@ static Kiln.ItemPerksApi.get_ValueOverride(Kiln.PerkSlot! slot) -> float?
 static Kiln.ItemPerksApi.get_ValueSource(Kiln.PerkSlot! slot) -> Kiln.PerkRef?
 static Kiln.ItemPerksApi.SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+Kiln.WaterPatches
+static Kiln.WaterPatches.ChargeAmount(System.Guid table, int units) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Dispenser(System.Guid template, uint sourceVolume) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Drain(System.Guid template, uint drainVolume) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Materials(System.Guid world, System.Collections.Generic.IReadOnlyDictionary<byte, Kiln.WaterBehaviour>! changes) -> Kiln.ResourcePatchBlock!
