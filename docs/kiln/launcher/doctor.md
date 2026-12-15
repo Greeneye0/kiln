@@ -54,6 +54,20 @@ EML loader (`dbghelp.dll` or a chained EML loader, never by filename alone) does
 with `Advice` naming the active writer and affected mods instead of repeating Steam verification. Doctor never edits
 or moves third-party loaders automatically.
 
+In full Doctor scans (`doctor_scan`), when a stale `.bak` backup file (`enshrouded.kfc.bak` or
+`enshrouded.kfc_resources.bak` differing from Steam's current build) coexists with a PE-confirmed separate
+data-writing loader (standalone ShroudForge or EML in the game folder or active chain files, active on the current
+platform; never filename-only lookalikes or unrelated loaders like SET's `powrprof.dll`), Doctor explains why
+repeated Steam Verify runs can loop: Steam Verify replaces the live files while leaving the stale `.bak` files and
+separate loader behind, so starting again can reapply the old backup pair. While live files differ, Doctor keeps the
+`steam-verify` action (`Problem`), names the confirmed loaders, stale backup files, and affected profile/standalone
+mods, and tells the player to move the stale `.bak` files (and optionally the separate loader) aside manually before
+verifying once. Right after Steam Verify restores clean live files, any waiting `steam-verify` history record still
+marks **Done**, and Doctor emits a non-blocking `Warning` (`Advice`, `staleBackupAfterVerify`) warning that the
+remaining stale `.bak` files and separate loader can re-break the files on the next start. Doctor never deletes or
+modifies `.bak` files or third-party loaders automatically, and the pre-Play quick check skips this full-scan sweep
+to stay light.
+
 ### One EML file left after an update
 
 Steam can install a new `enshrouded.kfc` and leave the modded `enshrouded.kfc_resources` beside it.

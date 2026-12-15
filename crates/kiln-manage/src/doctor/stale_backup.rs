@@ -1,0 +1,502 @@
+//! Repeat-Steam-Verify loop guidance when a stale `.bak` game-data backup coexists with a confirmed
+//! separate data-writing loader (standalone ShroudForge or standalone EML).
+//!
+//! Full Doctor scans only (`hash == true`): the pre-Play quick check stays light.
+//! Read-only and non-destructive: Kiln never deletes or modifies `.bak` backups or third-party loaders.
+
+use super::*;
+use crate::engines::Engine;
+use crate::pe::ProxyKind;
+use std::collections::BTreeSet;
+
+/// Maximum standalone mod folders inspected directly under `<game>/mods/`.
+const MODS_SCAN_MAX: usize = 64;
+/// Maximum affected mod IDs listed in a Doctor finding.
+const MODS_LIST_MAX: usize = 12;
+/// Maximum `user.reg` size read when checking Wine/Proton DLL overrides.
+const USER_REG_MAX: u64 = 4 << 20;
+
+/// A confirmed separate data-writing loader (`ShroudForge` or `Eml`) that can touch `enshrouded.kfc*`
+/// and `.bak` files independently of Kiln's own data management.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ConfirmedDataLoader {
+    /// Game-relative path with '/' separators (`winmm.dll`, `dbghelp.dll`, `kiln/chain/sf.dll`).
+    pub file: String,
+    pub engine: Engine,
+    pub via_chain: bool,
+    /// Modified EML loader's extra feature (e.g. Holster Toggle), when PE inspection identified one.
+    pub modified: Option<String>,
+}
+
+impl ConfirmedDataLoader {
+    fn label(&self) -> String {
+        match (self.engine, self.modified.as_deref()) {
+            (Engine::Eml, Some(what)) => format!("{} (modified EML: {what})", self.file),
+            (Engine::Eml, None) => format!("{} (EML)", self.file),
+            (Engine::ShroudForge, _) => format!("{} (ShroudForge)", self.file),
+            (other, _) => format!("{} ({})", self.file, other.name()),
+        }
+    }
+
+    fn key(&self) -> String {
+        format!(
+            "{}:{}:{}:{}",
+            self.file.to_ascii_lowercase(),
+            engine_word(self.engine),
+            if self.via_chain { "chain" } else { "root" },
+            self.modified.as_deref().unwrap_or("")
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct StaleBackupContext {
+    pub loaders: Vec<ConfirmedDataLoader>,
+    /// Detailed per-file mismatch strings for the finding text.
+    pub backup_details: Vec<String>,
+    /// Plain stale backup filenames (`enshrouded.kfc.bak`, `enshrouded.kfc_resources.bak`).
+    pub backup_names: Vec<String>,
+    /// Combined profile + standalone `<game>/mods/` affected mod IDs.
+    pub mods: String,
+}
+
+fn inspect_data_loader(game: &Path, rel: &str, via_chain: bool) -> Option<ConfirmedDataLoader> {
+    let path = game_file(game, rel).ok()??;
+    let bytes = read_bounded(&path, 8 << 20).ok()??;
+    let class = crate::pe::inspect_bytes(&bytes);
+    let engine = match class.kind {
+        ProxyKind::ShroudForge => Engine::ShroudForge,
+        ProxyKind::Eml => Engine::Eml,
+        _ => return None,
+    };
+    let file = path
+        .strip_prefix(game)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|| rel.to_string());
+    Some(ConfirmedDataLoader {
+        file,
+        engine,
+        via_chain,
+        modified: (engine == Engine::Eml).then_some(class.modified).flatten(),
+    })
+}
+
+fn proton_override_loads(install: &GameInstall, roots: &[SteamRoot], file_name: &str) -> bool {
+    let base = file_name.rsplit('/').next().unwrap_or(file_name);
+    let stem = base
+        .strip_suffix(".dll")
+        .or_else(|| base.strip_suffix(".DLL"))
+        .unwrap_or(base);
+    if stem.is_empty() {
+        return false;
+    }
+    if let Some(lo) = crate::game::launch_options_info(install, roots)
+        && let Some(val) = lo.value.as_deref()
+        && let Some(ov) = crate::game::overrides_in_launch_options(val)
+        && crate::game::overrides_native(&ov, stem)
+    {
+        return true;
+    }
+    if let Some(prefix) = install.prefix.as_deref()
+        && let Ok(Some(bytes)) = read_bounded(&prefix.join("user.reg"), USER_REG_MAX)
+        && crate::game::user_reg_native(&String::from_utf8_lossy(&bytes), stem)
+    {
+        return true;
+    }
+    false
+}
+
+fn loader_active_on_platform(input: &ScanInput<'_>, roots: &[SteamRoot], loader: &ConfirmedDataLoader) -> bool {
+    if loader.via_chain || input.install.platform == Platform::Windows {
+        return true;
+    }
+    if loader.file.eq_ignore_ascii_case("dinput8.dll") {
+        return true;
+    }
+    let kind = match loader.engine {
+        Engine::ShroudForge => ModKind::ShroudForge,
+        Engine::Eml => ModKind::Eml,
+        _ => return false,
+    };
+    stood_aside_last_start(&input.install.path, &[kind])
+        || proton_override_loads(input.install, roots, &loader.file)
+}
+
+/// Positively PE-verified separate ShroudForge / EML loaders present in the game folder or active chain files
+/// that can run on this platform. Never guesses by filename alone and never attributes unrelated loaders
+/// (such as `powrprof.dll` SET/Flame/Enshwick).
+pub(super) fn confirmed_loaders(input: &ScanInput<'_>, roots: &[SteamRoot]) -> Vec<ConfirmedDataLoader> {
+    let game = input.install.path.as_path();
+    let mut found: Vec<ConfirmedDataLoader> = Vec::new();
+    let mut push = |loader: ConfirmedDataLoader| {
+        if !found.iter().any(|x| x.file.eq_ignore_ascii_case(&loader.file))
+            && loader_active_on_platform(input, roots, &loader)
+        {
+            found.push(loader);
+        }
+    };
+
+    // 1. Root proxy DLL slots (excluding steam_api64.dll).
+    for name in crate::engines::PROXY_NAMES {
+        if name.eq_ignore_ascii_case("steam_api64.dll") {
+            continue;
+        }
+        if let Some(loader) = inspect_data_loader(game, name, false) {
+            push(loader);
+        }
+    }
+
+    // 2. Chained entries in kiln/chain.ini ([chain], [profile], [late]).
+    if let Ok(Some(bytes)) = chain_bytes(game) {
+        let ini = crate::chain::parse(&bytes);
+        for entry in ini.chain.iter().chain(&ini.profile).chain(&ini.late) {
+            if entry.relative
+                && entry.status == crate::chain::EntryStatus::Ok
+                && let Some(rel) = mixed::normalize_chain_rel(&entry.path)
+                && let Some(loader) = inspect_data_loader(game, &rel, true)
+            {
+                push(loader);
+            }
+        }
+    }
+
+    // 3. EMF's dinput8-chain.ini (game-relative DLL lines).
+    if let Ok(Some(path)) = game_file(game, crate::paths::game::EMF_CHAIN)
+        && let Ok(Some(bytes)) = read_bounded(&path, crate::chain::MAX_BYTES as u64)
+    {
+        for raw in String::from_utf8_lossy(&bytes).lines() {
+            let line = raw.trim().trim_start_matches('\u{feff}');
+            if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with('[') {
+                continue;
+            }
+            if let Some(rel) = normalize_game_rel(line)
+                && rel.to_ascii_lowercase().ends_with(".dll")
+                && let Some(loader) = inspect_data_loader(game, &rel, true)
+            {
+                push(loader);
+            }
+        }
+    }
+
+    found.sort_by(|a, b| {
+        let rank = |e: Engine| match e {
+            Engine::ShroudForge => 0u8,
+            Engine::Eml => 1u8,
+            _ => 2u8,
+        };
+        rank(a.engine)
+            .cmp(&rank(b.engine))
+            .then_with(|| a.file.to_ascii_lowercase().cmp(&b.file.to_ascii_lowercase()))
+    });
+    found
+}
+
+/// Collects affected EML/ShroudForge mod IDs from the active profile plus enabled standalone folders directly
+/// under `<game>/mods/`, refusing symlinks and staying strictly bounded.
+fn affected_mods(game: &Path) -> String {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut push = |id: &str| {
+        let id = id.trim();
+        if !id.is_empty() && names.len() < MODS_LIST_MAX && seen.insert(id.to_ascii_lowercase()) {
+            names.push(id.to_string());
+        }
+    };
+
+    if let Some(profile) = quick::small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE)
+        .filter(|p| p.format == 1)
+    {
+        for m in profile.mods.eml.iter().filter(|m| m.enabled) {
+            push(&m.id);
+        }
+        for m in profile.mods.shroudforge.iter().filter(|m| m.enabled) {
+            push(&m.id);
+        }
+        for id in &profile.eml_runtime {
+            if !profile.eml_runtime_blocked.contains_key(id) {
+                push(id);
+            }
+        }
+    }
+
+    if let Ok(Some(mods_dir)) = game_file(game, "mods")
+        && std::fs::symlink_metadata(&mods_dir).is_ok_and(|m| m.is_dir() && !crate::quick::import_is_link(&m))
+        && let Ok(rd) = std::fs::read_dir(&mods_dir)
+    {
+        let mut folders: Vec<(String, PathBuf)> = Vec::new();
+        for entry in rd.take(MODS_SCAN_MAX).flatten() {
+            let p = entry.path();
+            if crate::engine_mods::refuse_symlink_path(game, &p).is_err() {
+                continue;
+            }
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !crate::quick::import_is_link(&m)) {
+                folders.push((entry.file_name().to_string_lossy().into_owned(), p));
+            }
+        }
+        folders.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+        for (_, folder) in folders {
+            // Skip explicitly disabled standalone ShroudForge/EML folders.
+            if let Ok(Some(ext)) = read_bounded(&folder.join("extended.mod.json"), 64 * 1024)
+                && let Ok(v) = serde_json::from_slice::<serde_json::Value>(ext.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&ext))
+                && v.get("enabled").and_then(|e| e.as_bool()) == Some(false)
+            {
+                continue;
+            }
+            let manifest_path = folder.join("mod.json");
+            if crate::engine_mods::refuse_symlink_path(game, &manifest_path).is_err() {
+                continue;
+            }
+            let Ok(Some(bytes)) = read_bounded(&manifest_path, 64 * 1024) else { continue };
+            let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)) else {
+                continue;
+            };
+            // Skip manifests belonging to EMF or Kiln DLL/C# mods.
+            if ["dll", "main", "emf", "emfMin", "emf_api", "entryAssembly"]
+                .iter()
+                .any(|k| v.get(*k).is_some())
+            {
+                continue;
+            }
+            if let Some(id) = v.get("id").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty()) {
+                push(id);
+            }
+        }
+    }
+
+    names.join(", ")
+}
+
+fn stale_backup_files(
+    header_bak: Option<(u64, Option<[u8; 20]>)>,
+    resources_bak: Option<(u64, Option<[u8; 20]>)>,
+    wanted_header: (u64, Option<[u8; 20]>),
+    wanted_resources_size: u64,
+) -> (Vec<String>, Vec<String>) {
+    let mut names = Vec::new();
+    let mut details = Vec::new();
+    if let Some((size, sha1)) = header_bak {
+        if size != wanted_header.0 {
+            names.push(BACKUP_FILES[0].to_string());
+            details.push(format!("{} ({size} bytes; Steam's is {})", BACKUP_FILES[0], wanted_header.0));
+        } else if sha1.is_some() && wanted_header.1.is_some() && sha1 != wanted_header.1 {
+            names.push(BACKUP_FILES[0].to_string());
+            details.push(format!("{} (differs from Steam's current build)", BACKUP_FILES[0]));
+        }
+    }
+    if let Some((size, _)) = resources_bak
+        && size != wanted_resources_size
+    {
+        names.push(BACKUP_FILES[1].to_string());
+        details.push(format!("{} ({size} bytes; Steam's is {wanted_resources_size})", BACKUP_FILES[1]));
+    }
+    (names, details)
+}
+
+pub(super) fn detect(
+    input: &ScanInput<'_>,
+    roots: &[SteamRoot],
+    header_bak: Option<(u64, Option<[u8; 20]>)>,
+    resources_bak: Option<(u64, Option<[u8; 20]>)>,
+    wanted_header: (u64, Option<[u8; 20]>),
+    wanted_resources_size: u64,
+) -> Option<StaleBackupContext> {
+    let (backup_names, backup_details) =
+        stale_backup_files(header_bak, resources_bak, wanted_header, wanted_resources_size);
+    if backup_names.is_empty() {
+        return None;
+    }
+    let loaders = confirmed_loaders(input, roots);
+    if loaders.is_empty() {
+        return None;
+    }
+    Some(StaleBackupContext {
+        loaders,
+        backup_details,
+        backup_names,
+        mods: affected_mods(&input.install.path),
+    })
+}
+
+fn format_loaders(loaders: &[ConfirmedDataLoader]) -> String {
+    loaders.iter().map(ConfirmedDataLoader::label).collect::<Vec<_>>().join(", ")
+}
+
+fn modified_eml_note(loaders: &[ConfirmedDataLoader]) -> String {
+    let mods: Vec<String> = loaders
+        .iter()
+        .filter_map(|l| l.modified.as_deref().map(|m| format!("{} ({m})", l.file)))
+        .collect();
+    if mods.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Note: {} is a modified EML loader with a built-in feature; moving it aside also stops that built-in feature.",
+            mods.join(", ")
+        )
+    }
+}
+
+fn loader_action_hint(loaders: &[ConfirmedDataLoader]) -> String {
+    let root_files: Vec<&str> = loaders.iter().filter(|l| !l.via_chain).map(|l| l.file.as_str()).collect();
+    let chain_files: Vec<&str> = loaders.iter().filter(|l| l.via_chain).map(|l| l.file.as_str()).collect();
+    match (root_files.is_empty(), chain_files.is_empty()) {
+        (false, true) => format!("move {} out of the game folder", root_files.join(", ")),
+        (true, false) => format!("switch off {} in kiln/chain.ini or dinput8-chain.ini", chain_files.join(", ")),
+        (false, false) => format!(
+            "move {} out of the game folder and switch off {} in kiln/chain.ini or dinput8-chain.ini",
+            root_files.join(", "),
+            chain_files.join(", ")
+        ),
+        (true, true) => "move or switch off the separate loader".into(),
+    }
+}
+
+fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut DoctorFinding) {
+    let loaders_text = format_loaders(&info.loaders);
+    let backups_joined = info.backup_names.join(", ");
+    let backups_detail = info.backup_details.join("; ");
+    let modified_note = modified_eml_note(&info.loaders);
+    let loader_hint = loader_action_hint(&info.loaders);
+    let mods_sentence = if info.mods.is_empty() {
+        String::new()
+    } else {
+        format!(" Affected mods: {}.", info.mods)
+    };
+
+    f.title = "The game's data files differ from Steam's files, and a stale backup with a separate loader can repeat a Steam Verify loop.".into();
+    f.text = format!(
+        "{live_summary}. Stale backup on disk: {backups_detail}. Confirmed separate data-writing {}: {loaders_text}. \
+         Verifying in Steam replaces {} and {}, but leaves {backups_joined} and {loaders_text} behind; starting the game while both remain can reapply the stale backup pair and repeat the Verify loop. \
+         Close the game, move {backups_joined} out of the game folder yourself, and if you want Kiln to manage game data, {loader_hint} (Kiln never deletes backups or third-party loaders automatically).{modified_note} \
+         Then verify integrity of game files in Steam once and start through Kiln.{mods_sentence}",
+        if info.loaders.len() == 1 { "loader" } else { "loaders" },
+        DATA_FILES[0],
+        DATA_FILES[1],
+    );
+    f.args.insert("staleBackupLoaders".into(), loaders_text);
+    f.args.insert("staleBackupFiles".into(), backups_joined);
+    if !info.mods.is_empty() {
+        f.args.insert("mods".into(), info.mods.clone());
+    }
+    if let Some(fix) = &mut f.fix {
+        let mut parts = vec![fix.token.clone(), info.backup_names.join(","), info.mods.clone()];
+        parts.extend(info.loaders.iter().map(ConfirmedDataLoader::key));
+        fix.token = token_of(&parts);
+    }
+}
+
+/// Enriches a full-scan `steam-verify` finding when stale `.bak` file(s) and confirmed separate
+/// ShroudForge/EML loader(s) can cause repeated Verify loops. Preserves `steam-verify` action and never
+/// deletes or modifies any files.
+pub(super) fn enrich_steam_verify(
+    input: &ScanInput<'_>,
+    roots: &[SteamRoot],
+    header_bak: Option<(u64, Option<[u8; 20]>)>,
+    resources_bak: Option<(u64, Option<[u8; 20]>)>,
+    wanted_header: (u64, Option<[u8; 20]>),
+    wanted_resources_size: u64,
+    live_summary: &str,
+    f: &mut DoctorFinding,
+) {
+    let Some(info) = detect(input, roots, header_bak, resources_bak, wanted_header, wanted_resources_size) else {
+        return;
+    };
+    apply_loop_enrichment(&info, live_summary, f);
+}
+
+/// Enriches the no-depot-manifest `sfStale` full-scan fallback when confirmed separate ShroudForge/EML
+/// loader(s) are present beside both `.bak` files.
+pub(super) fn enrich_sf_stale(input: &ScanInput<'_>, roots: &[SteamRoot], f: &mut DoctorFinding) {
+    let loaders = confirmed_loaders(input, roots);
+    if loaders.is_empty() {
+        return;
+    }
+    let info = StaleBackupContext {
+        loaders,
+        backup_details: vec![
+            format!("{} and {} (from another game build)", BACKUP_FILES[0], BACKUP_FILES[1]),
+        ],
+        backup_names: vec![BACKUP_FILES[0].into(), BACKUP_FILES[1].into()],
+        mods: affected_mods(&input.install.path),
+    };
+    apply_loop_enrichment(
+        &info,
+        "ShroudForge reported that the backup pair belongs to another game build",
+        f,
+    );
+}
+
+/// Non-blocking warning after Steam Verify (live `enshrouded.kfc` and `enshrouded.kfc_resources` match Steam,
+/// so `steam-verify` history still completes) when stale `.bak` file(s) and confirmed separate
+/// ShroudForge/EML loader(s) remain on disk and could reapply the old backup pair on the next start.
+pub(super) fn after_verify_finding(
+    input: &ScanInput<'_>,
+    roots: &[SteamRoot],
+    header_bak: Option<(u64, Option<[u8; 20]>)>,
+    resources_bak: Option<(u64, Option<[u8; 20]>)>,
+    wanted_header: (u64, Option<[u8; 20]>),
+    wanted_resources_size: u64,
+) -> Option<DoctorFinding> {
+    let info = detect(input, roots, header_bak, resources_bak, wanted_header, wanted_resources_size)?;
+    let loaders_text = format_loaders(&info.loaders);
+    let backups_joined = info.backup_names.join(", ");
+    let backups_detail = info.backup_details.join("; ");
+    let modified_note = modified_eml_note(&info.loaders);
+    let loader_hint = loader_action_hint(&info.loaders);
+    let mods_sentence = if info.mods.is_empty() {
+        String::new()
+    } else {
+        format!(" Affected mods: {}.", info.mods)
+    };
+
+    let mut args = BTreeMap::new();
+    args.insert("reason".into(), "staleBackupAfterVerify".into());
+    args.insert("staleBackupLoaders".into(), loaders_text.clone());
+    args.insert("staleBackupFiles".into(), backups_joined.clone());
+    if !info.mods.is_empty() {
+        args.insert("mods".into(), info.mods.clone());
+    }
+
+    let mut token_parts = vec![
+        "stale-backup-after-verify".into(),
+        backups_joined.clone(),
+        info.mods.clone(),
+    ];
+    token_parts.extend(info.loaders.iter().map(ConfirmedDataLoader::key));
+
+    let steps = vec![
+        format!("Close the game and move the stale backup {} out of the game folder to a safe location (Kiln never deletes backups automatically).", backups_joined),
+        format!("If you want Kiln to manage game data instead of a separate loader, {loader_hint} (keep a copy so you can put it back).{modified_note}"),
+        "Start the game through Kiln so a fresh backup is created from Steam's current game files.".into(),
+    ];
+
+    Some(DoctorFinding {
+        id: "game-data-not-steam".into(),
+        check: Check::GameData,
+        level: Level::Warning,
+        title: "Steam's game data is clean now, but a stale backup and separate loader can re-break it on the next start.".into(),
+        text: format!(
+            "{} and {} currently match Steam's files, but stale backup files remain ({backups_detail}) alongside confirmed separate data-writing {}: {loaders_text}. \
+             Starting the game while both remain can reapply the old backup pair over Steam's verified files and restart the Steam Verify loop. \
+             Move {backups_joined} out of the game folder yourself before starting again (and {loader_hint} if letting Kiln manage game data).{modified_note}{mods_sentence}",
+            DATA_FILES[0],
+            DATA_FILES[1],
+            if info.loaders.len() == 1 { "loader" } else { "loaders" },
+        ),
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Advice,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: None,
+            steps,
+            token: token_of(&token_parts),
+            blocked: None,
+        }),
+    })
+}
