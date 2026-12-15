@@ -8,7 +8,7 @@
     "managed/services/Kiln.Network/Admission.cs:229-245": "internal interface IGate",
     "managed/services/Kiln.Network/Admission.cs:504-553": "internal static void DecideVanilla",
     "managed/services/Kiln.Network/Admission.cs:658-666": "private static void RequireHoldAll",
-    "managed/services/Kiln.Network/Engine.cs:890": "var rc = NetAdmission",
+    "managed/services/Kiln.Network/Engine.cs:947": "var rc = NetAdmission",
     "managed/services/Kiln.Network/EntityHolds.cs:234-257": "private static void Report",
     "managed/services/Kiln.Network/Network.cs:552": "[RequiresCapability(\"",
     "managed/services/Kiln.Network/PlayerGate.cs:22-71": "internal static void Start",

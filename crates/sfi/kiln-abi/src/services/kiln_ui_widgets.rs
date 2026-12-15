@@ -239,4 +239,5 @@ pub struct KilnUiWidgetsApi {
     pub hint_bar_size: Option<unsafe extern "C" fn(*const KilnUiHint, u32, *mut f32, *mut f32)>,
     pub slider_map: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut f32, *const KilnUiSliderKnot, u32, f32, KilnStr, u32, KilnStr) -> u32>,
     pub show_focus: Option<unsafe extern "C" fn()>,
+    pub dropdown_highlight: Option<unsafe extern "C" fn(u32) -> i32>,
 }

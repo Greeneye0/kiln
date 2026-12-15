@@ -10612,7 +10612,7 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_ui_widgets::KilnUiSliderKnot>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiSliderKnot, at) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiSliderKnot, value) == 4);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_widgets::KilnUiWidgetsApi>() == 256);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_widgets::KilnUiWidgetsApi>() == 264);
     assert!(core::mem::align_of::<crate::services::kiln_ui_widgets::KilnUiWidgetsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsApi, place) == 8);
@@ -10646,6 +10646,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsApi, hint_bar_size) == 232);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsApi, slider_map) == 240);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsApi, show_focus) == 248);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsApi, dropdown_highlight) == 256);
     assert!(core::mem::size_of::<crate::services::kiln_vfx::KilnVfxPlay>() == 128);
     assert!(core::mem::align_of::<crate::services::kiln_vfx::KilnVfxPlay>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxPlay, size) == 0);

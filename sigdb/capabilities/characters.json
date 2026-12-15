@@ -54,37 +54,37 @@
         {
           "symbol": "characters/SendReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:469"
+          "at": "native/services/characters/server_transport.cpp:505"
         },
         {
           "symbol": "characters/WriteReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:470"
+          "at": "native/services/characters/server_transport.cpp:506"
         },
         {
           "symbol": "saves/PublishCharacters",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:471"
+          "at": "native/services/characters/server_transport.cpp:507"
         },
         {
           "symbol": "characters/StartUpload",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:472"
+          "at": "native/services/characters/server_transport.cpp:508"
         },
         {
           "symbol": "characters/SelectSpawn",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:473"
+          "at": "native/services/characters/server_transport.cpp:509"
         },
         {
           "symbol": "characters/PlanKnowledge",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:474"
+          "at": "native/services/characters/server_transport.cpp:510"
         },
         {
           "symbol": "characters/ParseUpload",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:475"
+          "at": "native/services/characters/server_transport.cpp:511"
         }
       ],
       "writes": [
@@ -106,7 +106,7 @@
             "native/services/characters/server_wire.h:40-54 Save2 entity and complete knowledge spans",
             "native/services/characters/server_wire.h:62-66 parser result layout and refusal code"
           ],
-          "at": "native/services/characters/server_transport.cpp:170-249"
+          "at": "native/services/characters/server_transport.cpp:199-278"
         },
         {
           "what": "Serialize the original entity and knowledge with the complete-map flag. Block replies without the matching private echo.",
@@ -124,7 +124,7 @@
           "literals": [
             "native/services/characters/server_wire.h:40-54 Save2 entity, generation, full-map flag and knowledge spans"
           ],
-          "at": "native/services/characters/server_transport.cpp:301-324"
+          "at": "native/services/characters/server_transport.cpp:330-353"
         },
         {
           "what": "Request a complete channel 10 player map once for the bound session after its knowledge is ready.",
@@ -143,7 +143,7 @@
             "players/know.block_valid",
             "players/rec.count"
           ],
-          "at": "native/services/characters/server_transport.cpp:328-347"
+          "at": "native/services/characters/server_transport.cpp:357-376"
         },
         {
           "what": "Choose the ordinary start or resolve a named spawn point and its transform for the joining character.",
@@ -161,10 +161,10 @@
             "characters/gs.world"
           ],
           "literals": [
-            "native/services/characters/server_transport.cpp:349-352 Spawn result status and size",
-            "native/services/characters/server_transport.cpp:433 respawn point follows CharacterId by 32 bytes"
+            "native/services/characters/server_transport.cpp:378-381 Spawn result status and size",
+            "native/services/characters/server_transport.cpp:462 respawn point follows CharacterId by 32 bytes"
           ],
-          "at": "native/services/characters/server_transport.cpp:358-435"
+          "at": "native/services/characters/server_transport.cpp:387-464"
         }
       ],
       "api": [
@@ -173,8 +173,8 @@
         "kiln.characters.enable"
       ],
       "evidence": [
-        "native/services/characters/server_transport.cpp:71-110",
-        "native/services/characters/server_transport.cpp:452-487",
+        "native/services/characters/server_transport.cpp:79-118",
+        "native/services/characters/server_transport.cpp:485-520",
         "docs/re/characters.md:153-264"
       ],
       "confidence": "checked",

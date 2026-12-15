@@ -257,7 +257,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:127",
-        "native/services/visuals/model_ref.cpp:409",
+        "native/services/visuals/model_ref.cpp:411",
         "native/services/visuals/visuals.cpp:1242"
       ],
       "confidence": "checked",
@@ -314,7 +314,7 @@
         "native/services/visuals/model_ref.cpp:342",
         "native/services/visuals/model_ref.cpp:209",
         "native/services/visuals/model_ref.cpp:255",
-        "native/services/visuals/model_ref.cpp:452",
+        "native/services/visuals/model_ref.cpp:456",
         "native/services/visuals/model_ref_core.h:69",
         "native/services/visuals/model_ref_core.h:140",
         "native/services/visuals/visuals.cpp:916"
