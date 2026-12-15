@@ -75,6 +75,7 @@ struct Host {
     unsigned original{}, notifications{}, faults{};
     Block* block = nullptr;
     bool unwind = false;
+    bool report_failure = false;
     KilnHandle recursive = 0;
     Code nested = Code::Ok;
     static uint32_t action(void* ctx, Site::Input args) {
@@ -85,7 +86,11 @@ struct Host {
         if (me.unwind) throw args.item;
         return args.item + args.amount;
     }
-    static void fault(void* ctx, KilnOwner, unsigned) { ++static_cast<Host*>(ctx)->faults; }
+    static void fault(void* ctx, KilnOwner, unsigned) {
+        auto& me = *static_cast<Host*>(ctx);
+        ++me.faults;
+        if (me.report_failure) throw std::runtime_error("reporting offline");
+    }
     explicit Host(uint32_t modes = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, Accounts* totals = nullptr)
         : accounts(totals), site(this, action, fault, modes, totals ? Accounts::find : nullptr) {}
     Site site;
@@ -532,20 +537,31 @@ void pair_retire(bool unwind, bool fallback) {
     expect(pair.finishes == 1 && pair.before.released == 1 && pair.after.released == 1, "one cleanup then release");
 }
 
-void pair_fault(bool before) {
+void pair_fault(bool before, bool report_failure, bool fallback) {
     PairProbe pair;
     Right caller;
+    unsigned serial = 0;
+    Phase peer{Phase::Observe, 0, &serial};
     Host host(editing);
+    host.report_failure = report_failure;
     caller.stage(host.site, 1);
     pair.fail_before = before;
     pair.fail_after = !before;
     pair.stage(host.site, 5);
+    expect(peer.attach(host.site, 2, 0), "stage unaffected observer");
     host.site.publish();
-    host.site.call(1, caller.token, {12, 7});
+    try {
+        const auto result = host.site.call(1, caller.token, {12, 7}, fallback);
+        expect(result.status == Code::Ok && result.value == 19 && peer.entries == 1 && peer.final.value == 19,
+               "reporting a pair fault does not suppress the original or an unrelated observer");
+    } catch (...) {
+        expect(false, "a diagnostic failure cannot escape an action or strand a pair");
+    }
     expect(pair.starts == 1 && pair.finishes == 1 && pair.disabled == 1 && host.faults == 1 &&
            pair.before.exited == 1 && pair.after.exited == 1, "fault closes both once without forgetting cleanup");
-    host.site.call(1, caller.token, {12, 7});
-    expect(host.original == 2 && pair.starts == 1 && pair.finishes == 1 && !host.site.ready(8, pair.ticket), "fault is terminal");
+    host.site.call(1, caller.token, {12, 7}, fallback);
+    expect(host.original == 2 && pair.starts == 1 && pair.finishes == 1 && !host.site.ready(8, pair.ticket) &&
+           peer.entries == 2 && peer.exits == 2, "fault is terminal");
 }
 
 struct TapProbe {
@@ -737,8 +753,10 @@ void community_actions() {
     for (bool fallback : {true, false}) owner_timing(fallback);
     for (bool fallback : {true, false}) tap_replace(fallback);
     for (bool flag : {true, false}) {
-        pair_fault(flag);
-        for (bool fallback : {true, false}) pair_retire(flag, fallback);
+        for (bool fallback : {true, false}) {
+            for (bool report_failure : {false, true}) pair_fault(flag, report_failure, fallback);
+            pair_retire(flag, fallback);
+        }
     }
     std::printf("community actions: %u checks passed\n", checks);
 }

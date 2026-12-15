@@ -4099,7 +4099,13 @@ struct CommunitySite::State {
                 for (const auto& link : s.callers)
                     if (link && link->owner == detail.owner) link->active.store(false, std::memory_order_release);
             }
-            if (s.fault) s.fault(s.context, detail.owner, detail.also_disabled);
+            // Reporting is advisory. An exception here would skip the pending
+            // disable notifications and could strand an entered pair before
+            // the dispatcher reaches its cleanup guard.
+            if (s.fault) {
+                try { s.fault(s.context, detail.owner, detail.also_disabled); }
+                catch (...) {}
+            }
         };
         return env;
     }
