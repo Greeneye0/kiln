@@ -842,11 +842,12 @@ int check() {
         ImGuiStyle st;
         kui::theme_make_style(kui::theme::defaults(), 1280.0f / 1920.0f, 1.2f, st);
         // The current game look uses theme tokens. The classic style host test stubs this path.
-        for (float opacity : {1.0f, 0.10f}) {
-            st.Colors[ImGuiCol_WindowBg].w = opacity;
+        for (float opacity : {1.0f, 0.10f, 0.0f}) {
+            ImGuiStyle sample = st;
+            sample.Colors[ImGuiCol_WindowBg].w = opacity;
             for (int slot : {ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive}) {
-                const double dark = kui::test::button_contrast(st, slot, 0);
-                const double bright = kui::test::button_contrast(st, slot, 1);
+                const double dark = kui::test::button_contrast(sample, slot, 0);
+                const double bright = kui::test::button_contrast(sample, slot, 1);
                 std::printf("game %.2f %s contrast %.2f dark, %.2f bright\n", opacity, ImGui::GetStyleColorName(slot), dark, bright);
                 req(dark >= 4.5 && bright >= 4.5, "plain game button label contrast >= 4.5");
             }

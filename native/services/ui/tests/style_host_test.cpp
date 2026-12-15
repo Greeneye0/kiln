@@ -113,6 +113,8 @@ static void button_contrast() {
     check_buttons("neutral", style);
     kui::set_background(style, neutral, 0.10f, look::kGameWindowAlpha);
     check_buttons("neutral minimum background", style);
+    kui::set_background(style, neutral, 0.0f, 0.10f);
+    check_buttons("neutral transparent theme", style);
     const uint32_t colors[look::kGameColors] = {0xffffffff, 0, 0x363246a9, 0, 0, 0xf5c558ff, 0x896828ff};
     auto game = look::game(colors, (1u << look::kRequiredGameColors) - 1);
     kui::make_game(style, game, 1);
@@ -121,6 +123,8 @@ static void button_contrast() {
     check_buttons("classic translucent", style);
     kui::set_background(style, game, 0.10f, 0.55f);
     check_buttons("classic minimum background", style);
+    kui::set_background(style, game, 0.0f, 0.10f);
+    check_buttons("classic transparent theme", style);
     kui::make_kiln(style, 1);
     check_buttons("ember", style);
     auto ember = look::ember();
@@ -864,7 +868,8 @@ int main() {
     CHECK(kui::theme_create(1, &bad, &h) == KILN_ERR_INVALID_ARGUMENT);
     // a game-based theme with an accent, a title colour, a spacing, rounding and a background
     KilnUiThemeDef d = theme_def(KILN_UI_STYLE_GAME);
-    d.role_mask = (1u << KILN_UI_ROLE_ACCENT) | (1u << KILN_UI_ROLE_HEADER);
+    d.role_mask = (1u << KILN_UI_ROLE_ACCENT) | (1u << KILN_UI_ROLE_HEADER) | (1u << KILN_UI_ROLE_BUTTON);
+    d.roles[KILN_UI_ROLE_BUTTON] = 0x243155ffu;
     d.roles[KILN_UI_ROLE_ACCENT] = 0x7fd4ff00u;
     d.roles[KILN_UI_ROLE_HEADER] = 0x275788ffu;
     d.color_mask = 1ull << KILN_UI_COLOR_TITLE_BG;
@@ -884,6 +889,7 @@ int main() {
         CHECK(kui::style_depth() == 1);
         const ImGuiStyle& st = ImGui::GetStyle();
         CHECK(same(st.Colors[ImGuiCol_CheckMark], 0x7fd4ffffu));
+        CHECK(same(st.Colors[ImGuiCol_Button], 0x243155ffu) && near(st.Colors[ImGuiCol_Button].w, 0.85f));
         CHECK(same(st.Colors[ImGuiCol_ButtonActive], 0x7fd4ffffu));
         CHECK(same(st.Colors[ImGuiCol_ButtonHovered], 0x275788ffu) && near(st.Colors[ImGuiCol_ButtonHovered].w, 0.90f));
         CHECK(same(st.Colors[ImGuiCol_TitleBg], 0x102030ffu));
@@ -919,6 +925,19 @@ int main() {
         CHECK(same(ImGui::GetStyle().Colors[ImGuiCol_WindowBg], 0x0f0d0cffu));
         kui::style_pop();
     });
+    // default-role themes on both bases keep readable plain buttons even at transparent background
+    for (uint32_t base : {KILN_UI_STYLE_GAME, KILN_UI_STYLE_KILN}) {
+        KilnUiThemeDef def = theme_def(base);
+        def.background = 0.0f;
+        KilnHandle th = 0;
+        CHECK(kui::theme_create(1, &def, &th) == KILN_OK && th != 0);
+        frame([&] {
+            CHECK(kui::theme_push(th));
+            check_buttons(base == KILN_UI_STYLE_KILN ? "ember theme pushed" : "game theme pushed", ImGui::GetStyle());
+            kui::style_pop();
+        });
+        CHECK(kui::theme_free(th) == KILN_OK);
+    }
     // the player picks the theme; it goes when freed
     CHECK(set(KILN_UI_LOOK_THEME, 0.55f, 1.0f, 1.0f, frost) == KILN_OK);
     frame([] { CHECK(same(ImGui::GetStyle().Colors[ImGuiCol_CheckMark], 0x7fd4ffffu)); });
