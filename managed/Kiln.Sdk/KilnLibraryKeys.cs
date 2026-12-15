@@ -156,10 +156,14 @@ public sealed partial class KilnLibraryKeys : Microsoft.Build.Utilities.Task
             foreach (var path in group.GroupBy(m => PathOf(m)[depth]))
             {
                 var name = SegmentName(parent, path.Key);
+                // The author owns this spelling even when a generated field or area
+                // intentionally hides an inherited System.Object member (CS0108).
+                var prefix = name is "Equals" or "GetHashCode" or "GetType" or
+                    "MemberwiseClone" or "ReferenceEquals" or "ToString" ? "internal new static" : "internal static";
                 var leaf = path.FirstOrDefault(m => PathOf(m).Length == depth + 1);
                 if (leaf is null)
                 {
-                    output.Append($"{indent}internal static class {name}\n{indent}{{\n");
+                    output.Append($"{indent}{prefix} class {name}\n{indent}{{\n");
                     Area(name, path.ToArray(), depth + 1, indent + "    ");
                     output.Append($"{indent}}}\n");
                     continue;
@@ -176,7 +180,7 @@ public sealed partial class KilnLibraryKeys : Microsoft.Build.Utilities.Task
                     _ => throw new InvalidDataException($"No C# projection for {leaf.Kind}."),
                 };
                 output.Append($"{indent}/// <summary>{leaf.Id} ({leaf.Kind}, {leaf.Role}, world). Requires an admitted grant.</summary>\n");
-                output.Append($"{indent}internal static readonly global::Kiln.{key} {name} = new(\"{leaf.Id}\", {JsonSerializer.Serialize(leaf.Canonical)});\n");
+                output.Append($"{indent}{prefix} readonly global::Kiln.{key} {name} = new(\"{leaf.Id}\", {JsonSerializer.Serialize(leaf.Canonical)});\n");
             }
         }
     }

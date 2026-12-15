@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Kiln.SdkTests;
 
-public sealed class LibraryKeysTests : IDisposable
+public sealed partial class LibraryKeysTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("kiln-bindings-").FullName;
     public void Dispose() => Directory.Delete(_dir, true);
