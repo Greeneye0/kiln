@@ -701,19 +701,15 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
 // ------------------------------------------------------------------------------------------------ building ------
 std::vector<std::pair<uint32_t, json>> g_last_edit_texts;  // kiln#236: Built::edit_texts of the tree served (g_mu)
 
-void register_texts() {
+void register_texts(tooltip::Descriptions& descriptions) {
     if (!g_set_texts) return;
     for (auto& d : g_defs) {
         if (d->state != kInTree || !d->node.texts.is_object()) continue;
-        static const char* const kSlots[3] = {"name", "description", "perLevel"};
-        for (int s = 0; s < 3; ++s) {
-            json per = json::object();
-            for (auto& [lang, t] : d->node.texts.items())
-                if (t.is_object() && t.contains(kSlots[s]) && t[kSlots[s]].is_string()) per[lang] = t[kSlots[s]];
-            if (per.empty()) continue;
+        const auto tags = tooltip::publish(*d, [](uint32_t tag, const json& per) {
             const std::string js = per.dump();
-            g_set_texts(text_tag(d->node.guid, s), js.data(), js.size());
-        }
+            g_set_texts(tag, js.data(), js.size());
+        });
+        if (tags[1]) descriptions.emplace(d->node.id, tags);
     }
     // kiln#236: the texts edits give game nodes (the last mod's, by id), under the node's edit tags
     for (const auto& [node, texts] : g_last_edit_texts) {
@@ -791,6 +787,7 @@ void rebuild_locked(const char* why) {
     KilnAssetKey key{};
     std::memcpy(key.guid, g_key_guid, 16);
     key.type = 0xe4b6994fu;  // keen::SkillTreeResource
+    tooltip::Descriptions descriptions;
     if (b.added_nodes == 0 && b.added_links == 0 && b.edited.empty()) {
         if (g_served && A) A->resource_remove(g_owner, &key);
         g_served = false;
@@ -810,10 +807,11 @@ void rebuild_locked(const char* why) {
             g_served = true;
             g_built = b.bytes;
             g_last_edit_texts = b.edit_texts;
-            register_texts();
+            register_texts(descriptions);
         }
     }
     if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node and link colours (look only)
+    if (g_api->side() == KILN_SIDE_CLIENT) look::set_descriptions(std::move(descriptions));
     shadow::set_tree(g_served ? b.shadow : std::vector<ShadowNode>{});
     {
         // kiln#236: the login guard repairs every joining character's list against the tree the worlds load, edits or not: a save made
@@ -2123,7 +2121,7 @@ void KILN_CALL on_ready(void*) {
     client_view::ready();
     canvas::ready();
     page_overflow::ready();
-    look::ready();  // kiln#283
+    look::ready(g_set_texts && g_load_on && g_api->feature(kstr("content.loca")));
     if (g_api->side() == KILN_SIDE_CLIENT && shadow::level()) {
         KilnHandle h = 0;
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);

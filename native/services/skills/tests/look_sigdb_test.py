@@ -48,11 +48,11 @@ KNOWN = {
     '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
     '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447,
 }
-FEATURES = ('skills.labels', 'skills.node_colors', 'skills.link_colors')
+FEATURES = ('skills.labels', 'skills.node_colors', 'skills.link_colors', 'skills.tooltip_values')
 QUALIFIED = (27054636, 27063612, 27093864, 27234833, 27410447)
 MEASURED = 27093864  # the build the hooked functions were read on (docs/re/game-ui.md, kiln#283)
 HOOKED = ('skills/ClassHints', 'skills/TreePageDrawNodeVisual', 'skills/TreePageDrawTooltip', 'skills/HintTagId',
-          'skills/TreePageInit', 'skills/TreePageDrawLink', 'skills/DrawLinkStyle')
+          'skills/TreePageInit', 'skills/TreePageDrawLink', 'skills/DrawLinkStyle', 'skills/TreePageDescription')
 SEEN = {}
 checks = 0
 
@@ -107,6 +107,13 @@ def one(exe, parts, doc):
 
     def c(n):
         return consts[n]['value']
+    desc = found['skills/TreePageDescription']['rva']
+    lookup = found['skills/TreePageDescriptionTag']['rva']
+    check(desc < lookup < desc + 512 and image.img[lookup - 3:lookup + 1] == bytes.fromhex('8B520CE8'),
+          f'{build}: the tap sees the description tag in EDX at the lookup call')
+    check(tuple(c(n) for n in ('skills/page.rec_max_level', 'skills/ui.rec_level', 'skills/ui.rec_low',
+                                'skills/ui.rec_unlocked')) == (64, 65, 66, 67),
+          f'{build}: the formatter reads the same four level bytes as the page')
     # TreePageInit builds each pair as (from, to). DrawLink's RSI points to the second inline entry,
     # including the scratch entry used by page_overflow. RDX already holds exactly one style here.
     link = found['skills/TreePageDrawLink']['rva']

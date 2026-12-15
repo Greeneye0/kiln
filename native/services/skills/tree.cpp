@@ -26,6 +26,7 @@
 #include <unordered_map>
 
 #include "look_logic.h"  // kiln#283: a node's "color"
+#include "tooltip_values.h"
 
 namespace kiln::skills {
 
@@ -309,6 +310,7 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         if (j.contains("perLevel")) t["perLevel"] = j["perLevel"];
         d->texts = json{{"*", t}};
     }
+    if (j.contains("tooltipValues") && !tooltip::parse(j["tooltipValues"], *d, *why)) return false;
     if (j.contains("unlocksAbility")) {
         if (!guid_parse(str("unlocksAbility"), d->ability))
             return *why = "\"unlocksAbility\" must be the ability item's GUID (its ItemId is FNV-1a of it)", false;
@@ -1328,7 +1330,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const bool own_texts = texts_ok && nd.texts.is_object() && !nd.texts.empty();
         for (int s = 0; s < 3; ++s) {
             const size_t f = s == 0 ? F::name : s == 1 ? F::desc : F::perlvl;
-            const uint32_t tag = own_texts ? text_tag(nd.guid, s) : (eff ? rd32(eff + f) : 0);
+            const uint32_t tag = own_texts ? tooltip::tag_for(nd, s) : (eff ? rd32(eff + f) : 0);
             wr32(n + f, tag);
             d->tag[s] = tag;
         }
@@ -1370,6 +1372,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         n[F::cls] = static_cast<uint8_t>(nd.cls >= 0 ? nd.cls : (like ? like[F::cls] : 3));
         // shadow nodes keep their max level (the screen shows it) with levelIndex 0: the game never reads their level
         n[F::max_level] = static_cast<uint8_t>(d->level_index >= 0 || d->shadow ? (nd.max_level >= 0 ? nd.max_level : (like ? like[F::max_level] : 0)) : 0);
+        d->built_max_level = n[F::max_level];
         n[F::level_index] = static_cast<uint8_t>(d->level_index >= 0 ? d->level_index : 0);
     }
 

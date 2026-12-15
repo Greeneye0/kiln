@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2315,
+    "symbols": 2319,
     "constants": 2494,
-    "features": 500
+    "features": 501
   },
   "features": {
     "abilities.attributes": true,
@@ -416,6 +416,7 @@
     "skills.page_overflow": true,
     "skills.shadow": true,
     "skills.shadow_ui": true,
+    "skills.tooltip_values": true,
     "skills.tree_load": true,
     "spawn.create": true,
     "spawn.destroy": true,
@@ -1481,6 +1482,8 @@
     "skills/TreePage": "0xcd3880",
     "skills/TreePageBestNode": "0xd56e40",
     "skills/TreePageCanUnlearn": "0xb34f70",
+    "skills/TreePageDescription": "0xd4ad30",
+    "skills/TreePageDescriptionTag": "0xd4ade4",
     "skills/TreePageDrawLink": "0xd22cf0",
     "skills/TreePageDrawNode": "0xccdba0",
     "skills/TreePageDrawNodeVisual": "0xd220a0",
@@ -9580,8 +9583,10 @@
         "@skills/ClassHints.layout": "static",
         "@skills/DrawLinkStyle.tints": "static",
         "@skills/TreePage.look": "static",
+        "@skills/TreePageDescription.level": "static",
         "@skills/TreePageDrawLink.layout": "static",
         "@skills/TreePageDrawNodeVisual.glow": "static",
+        "@skills/TreePageDrawTooltip.description": "static",
         "@skills/TreePageDrawTooltip.key": "static",
         "skills/ClassHints": "static",
         "skills/DrawLinkStyle": "static",
@@ -9589,6 +9594,8 @@
         "skills/TreeCanvasH": "static",
         "skills/TreeCanvasHalf": "static",
         "skills/TreeCanvasW": "static",
+        "skills/TreePageDescription": "static",
+        "skills/TreePageDescriptionTag": "static",
         "skills/TreePageDrawTooltip": "static",
         "skills/TreePageLinkStyle": "static"
       },
@@ -9622,7 +9629,8 @@
       "features": {
         "skills.labels": "static",
         "skills.link_colors": "static",
-        "skills.node_colors": "static"
+        "skills.node_colors": "static",
+        "skills.tooltip_values": "static"
       }
     },
     "skills-page": {

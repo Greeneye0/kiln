@@ -731,7 +731,13 @@ fn skills_native_reader_agrees() {
     let tree = root.join("native/services/skills/tree.cpp");
     let bin = Path::new(env!("CARGO_TARGET_TMPDIR")).join("skills-check");
     let mtime = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    let inputs = [mtime(&check), mtime(&tree), mtime(&root.join("native/services/skills/tree.h"))];
+    let inputs = [
+        mtime(&check),
+        mtime(&tree),
+        mtime(&root.join("native/services/skills/tree.h")),
+        mtime(&root.join("native/services/skills/look_logic.h")),
+        mtime(&root.join("native/services/skills/tooltip_values.h")),
+    ];
     if mtime(&bin).is_none_or(|b| inputs.iter().flatten().any(|i| *i > b)) {
         let st = std::process::Command::new("g++")
             .args(["-std=c++20", "-O0", "-o"])

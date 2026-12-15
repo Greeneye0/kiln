@@ -71,6 +71,7 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 | `like` | a node whose effect to copy: its `impactReference` program, config values and tooltip values, icons and (without `texts`) texts. Write your `texts` for what that node does: `0xcfa5985b` sits among the Mage nodes but its AttributeReference is Intelligence (`2609852d-…`), so a node copied from it raises Intelligence |
 | `program` | another ImpactProgram (a Kiln program from tools/impact, or a game one) |
 | `configs` / `scales` | `{"0x<configId>": number}`: number configs (Float, Sint32, Uint32, Bool) of the like node, or scale factors of its scaled configs. The tooltip value paired with a config follows |
+| `tooltipValues` | Replace `%k` in the node's own description and per-level line. [Show a level total](#showing-a-level-total-without-adding-an-effect) without a donor or program. |
 | `texts` | per language `{name, description, perLevel}`; also `displayName` / `description` for every language. Kiln hands them to the game's loca through kiln.content (`kc_nc_set_texts`); without it, the like node's texts show |
 | `icon` / `iconFile` | a UiTexture GUID (e.g. an icon your `assets/assets.json` registers), or a PNG relative to the mod folder (kiln.assets serves it on clients). An icon that the UI cache doesn't serve when the tree is built falls back to the like node's: the cache stops the game on an unknown key |
 | `unlocksAbility` | the `Ability_*` item GUID the node unlocks (`activeSkillUnlockRef`; its ItemId follows) |
@@ -93,6 +94,31 @@ between two game nodes (`skills.links` of a game node, at the start) is a link d
 false, "links": [{"from": "0x<id>", "to": "0x<id>"}]}`: one more link record, in `from`'s outgoing and `to`'s incoming list; a
 document's links replace its owner's earlier ones; a pair linked already stays as it is), built into the tree the next world
 reads. A link the registry takes away is no definition: the registry writes both nodes' lists in the world's tree.
+
+### Showing a level total without adding an effect
+
+When your mod handles the effect, omit `like`, `program` and `attribute`. Give the node its own text and
+one `tooltipValues` entry per `%k`. This three-level entry previews 4% at 0/3 and shows 4%, 8% and 12%
+as the player buys levels. The line below the description keeps showing 4% per level.
+
+```json
+{ "format": 1, "gameTree": { "nodes": [
+  { "guid": "b659ac6b-7ab5-448a-be69-df13151e07ff", "name": "rune_edge",
+    "position": [7000, 4300], "entry": true, "cost": 1, "maxLevel": 3,
+    "texts": { "*": { "name": "Rune Edge",
+      "description": "Melee damage while Spellblade is active increases by <b>%k</b>.",
+      "perLevel": "%k melee damage per level" } },
+    "tooltipValues": [{ "perLevel": 0.04, "format": "percent" }] }
+] } }
+```
+
+Use `{"perLevel": 1, "format": "integer"}` for 1, 2 and 3. Percent takes a fraction and rounds the
+total to a whole percent. Each translated description and per-level line can be static or use the whole list
+in order. Kiln starts at the first value again on each line. An explicit `like` still copies the donor's effect.
+
+In C#, set `GameNodeDefinition.TooltipValues` to `[(0.04, GameNodeTooltipFormat.Percent)]`.
+Check the client capability `skills.tooltip_values` (`SkillTreeCanvas.TooltipValuesCapability`) for level
+updates. If it is off and custom text is available, the description keeps the level-one preview.
 
 ### Editing the game's own nodes (since 0.2.0-dev.32.37)
 kiln#236 (cykel-far's Spellblade rework): re-lay out a whole branch of the game's tree and keep the game's own drawing,

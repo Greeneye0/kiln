@@ -3,6 +3,40 @@
   "side": "client",
   "comment": "kiln.skills page look (kiln-skills.dll, kiln#283): the SKILLS page's spec labels, node colours and incoming link tints, as the game keeps them in its UI bundle (FbUiBundle, [[preview/UiContext] + preview/ui.bundle]). Labels: menu.skilltree.classHints, a BlobArray<keen::UiSkillTreeClassHint> (36 B: label UiLocaTagReference +0, isPrimary +0x10, color UiColor +0x14, directionDegrees +0x1c, distanceFromRing +0x20), drawn by skills/ClassHints once per frame from skills/TreePage; a hint sits at the tree's centre (skills/TreeCanvasW, skills/TreeCanvasH times skills/TreeCanvasHalf) plus (centerRingRadius + distanceFromRing) in its direction. skills.labels points the bundle's classHints header at Kiln's copy while skills/ClassHints runs. Node colours: menu.skilltree.glowColors (mage, warrior, ranger, neutral: {idle, activated} UiColors) tint a node's glow in skills/TreePageDrawNodeVisual by the node record's class; the class key colours (mageKeyColor ...) tint the hover card in skills/TreePageDrawTooltip. skills.node_colors swaps the node's class slot for Kiln's colour while those two run. Incoming link tints: skills/TreePageDrawLink selects one of three 80-byte linkConfigs (bundle+0xf248: coreTint +0x18, glowTint +0x40) in RDX with destination entry in RSI; skills.link_colors installs a checked mid-function tap at skills/TreePageLinkStyle (the movss immediately before DrawLinkStyle) to redirect RDX to a thread-local copy for that draw without writing to the bundle. Static proofs: native/services/skills/tests/look_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833, 27410447; off on 26430625). Labels and nodes measured on 27093864, links on 27234833 (RE: docs/re/game-ui.md, 'The SKILLS page's spec labels and node colours').",
   "symbols": {
+    "@skills/TreePageDrawTooltip.description": {
+      "comment": "The page measures and draws the description through the same helper, passing the entry in RCX and the result address in RDX.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/TreePageDrawTooltip", "size": 4096 },
+          "pattern": "48 8D 95 ?? ?? ?? ?? 49 8B CE E8 {skills/TreePageDescription:rel32} 48 81 78 08 C2 01 00 00"
+        }
+      ]
+    },
+    "skills/TreePageDescriptionTag": {
+      "comment": "The description lookup call. R14 is the SKILLS page entry. EDX is the description tag selected by the game. Only that argument changes.",
+      "find": [
+        {
+          "scope": { "symbol": "skills/TreePageDescription", "size": 512 },
+          "pattern": "49 8B 56 {skills/page.entry_record:d8} 48 8D 4C 24 50 8B 52 0C E8 ?? ?? ?? ?? 0F 10 00 F2 0F 10 48 10 0F 11 07",
+          "offset": 12
+        }
+      ],
+      "site": {
+        "reads": {
+          "r14": ["mov r14, rcx"],
+          "rdx": ["mov edx, dword [rdx+0xc]"]
+        },
+        "writes": { "rdx": ["use: call rel"] }
+      }
+    },
+    "@skills/TreePageDescription.level": {
+      "comment": "The game's skill argument formatter. It uses level 1 unless this is a description and the node is unlocked and levelled, then adds the two level bytes.",
+      "find": [
+        {
+          "pattern": "80 78 {skills/ui.rec_unlocked:d8} 00 B1 01 74 0B 80 78 {skills/page.rec_max_level:d8} 00 76 05 0F B6 D1 EB 02 32 D2 38 0E 75 0B 84 D2 74 07 0F B6 48 {skills/ui.rec_low:d8} 02 48 {skills/ui.rec_level:d8} 44 0F B6 C9 48 8D 55 64"
+        }
+      ]
+    },
     "@skills/TreePageDrawLink.layout": {
       "comment": "TreePageInit stores link_from first, link_to second. DrawLink keeps the state in RDI, computes RSI = state.entries + pair[1] * 80, and selects a link config in RDX. Two indices can be page_overflow scratch slots.",
       "find": [
@@ -238,6 +272,77 @@
     }
   },
   "features": {
+    "skills.tooltip_values": {
+      "symbols": [
+        "skills/TreePageDrawTooltip",
+        "@skills/TreePageDrawTooltip.description",
+        "skills/TreePageDescription",
+        "skills/TreePageDescriptionTag",
+        "@skills/TreePageDescription.level"
+      ],
+      "constants": [
+        "skills/page.entry_id",
+        "skills/page.entry_record",
+        "skills/page.rec_max_level",
+        "skills/ui.rec_level",
+        "skills/ui.rec_low",
+        "skills/ui.rec_unlocked"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          }
+        ]
+      }
+    },
     "skills.link_colors": {
       "symbols": [
         "skills/TreePageDrawLink",

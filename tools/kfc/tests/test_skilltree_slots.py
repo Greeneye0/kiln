@@ -15,6 +15,7 @@ import subprocess
 import sys
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +33,8 @@ def compile_cli():
     OUT.mkdir(parents=True, exist_ok=True)
     exe = OUT / "skilltree_cli"
     src = [HERE / "skilltree_cli.cpp", ROOT / "native/services/skills/tree.cpp"]
-    if not exe.exists() or any(s.stat().st_mtime > exe.stat().st_mtime for s in src + [ROOT / "native/services/skills/tree.h"]):
+    headers = [ROOT / "native/services/skills" / name for name in ("tree.h", "look_logic.h", "tooltip_values.h")]
+    if not exe.exists() or any(s.stat().st_mtime > exe.stat().st_mtime for s in src + headers):
         subprocess.run(["c++", "-std=c++20", "-O1", f"-I{ROOT}/native/third_party", f"-I{ROOT}/native/services/skills", f"-I{ROOT}/native/core/abi",
                         *map(str, src), "-o", str(exe)], check=True)
     return exe
@@ -56,8 +58,8 @@ class Slots(unittest.TestCase):
         cls.exe = compile_cli()
         exe = GAME / "enshrouded.exe"
         types = TypeDb.from_exe(exe)
-        kfc = Kfc(GAME)
-        data = kfc.read(ResourceKey(TREE, types.get("keen::SkillTreeResource")["hash"], 0))
+        with closing(Kfc(GAME)) as kfc:
+            data = kfc.read(ResourceKey(TREE, types.get("keen::SkillTreeResource")["hash"], 0))
         cls.res = OUT / "tree.bin"
         cls.res.write_bytes(data)
         cls.sample = nodes_of(ROOT / "mods/samples/SkillTreeSample/skills/sample.json", "skilltreesample")

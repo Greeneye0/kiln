@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +39,8 @@ class Edits(unittest.TestCase):
     def setUpClass(cls):
         cls.exe = slots.compile_cli()
         cls.types = TypeDb.from_exe(slots.GAME / "enshrouded.exe")
-        data = Kfc(slots.GAME).read(ResourceKey(slots.TREE, cls.types.get("keen::SkillTreeResource")["hash"], 0))
+        with closing(Kfc(slots.GAME)) as kfc:
+            data = kfc.read(ResourceKey(slots.TREE, cls.types.get("keen::SkillTreeResource")["hash"], 0))
         cls.res = slots.OUT / "tree.bin"
         cls.res.write_bytes(data)
         cls.vanilla = cls.decode(data)
@@ -161,6 +163,21 @@ class Edits(unittest.TestCase):
         native = sum(1 for n in after["nodes"] if n["state"] == 1 and not n["shadow"])
         self.assertEqual(after["vanilla"] - 2 + native, 256)
         self.assertEqual(len(tree["nodes"]), after["nodeCount"])
+
+    def test_tooltip_values_without_an_effect(self):
+        r, tree = self.build([{"mod": "spellblade", "node": {
+            "guid": "b659ac6b-7ab5-448a-be69-df13151e07ff", "name": "rune_edge",
+            "entry": True, "position": [7000, 4300], "maxLevel": 3,
+            "texts": {"*": {"name": "Rune Edge", "description": "<b>%k</b> damage.", "perLevel": "%k per level"}},
+            "tooltipValues": [{"perLevel": 0.04, "format": "percent"}]}}])
+        self.assertTrue(r["verify"]["ok"], r["verify"])
+        self.assertTrue(r["nodes"][0]["shadow"])
+        n = self.node(tree, int(r["nodes"][0]["id"], 16))
+        self.assertEqual(n["maxLevel"], 3)
+        self.assertEqual(n["impactReference"], str(uuid.UUID(int=0)))
+        self.assertEqual(n["configValues"], {"simple": [], "scaled": []})
+        self.assertEqual(n["uiValues"], [])
+        self.assertEqual(len({val(n[k]) for k in ("name", "description", "perLevelEffectDescription")} - {0}), 3)
 
     def test_a_mod_section_is_drawn_from_its_own_entry(self):
         def g(name):

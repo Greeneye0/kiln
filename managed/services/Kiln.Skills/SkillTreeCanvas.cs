@@ -354,6 +354,9 @@ public static unsafe class SkillTreeCanvas
     /// or <see cref="GameNodeEdit.LinkColor"/>. The game still chooses the link state.</summary>
     public const string LinkColorsCapability = "skills.link_colors";
 
+    /// <summary>The SKILLS page can show <see cref="GameNodeDefinition.TooltipValues"/> at the node's current level.</summary>
+    public const string TooltipValuesCapability = "skills.tooltip_values";
+
     internal static readonly ServiceCapRows Rows = new(SkillTreeCanvasNative.Service, LowerWithoutService);
 
     static SkillTreeCanvas() => Rows.Ensure();
@@ -361,7 +364,8 @@ public static unsafe class SkillTreeCanvas
     private static void LowerWithoutService()
     {
         if (SkillTreeCanvasNative.T == null)
-            ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, Capability, LabelsCapability, NodeColorsCapability, LinkColorsCapability);
+            ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, Capability, LabelsCapability, NodeColorsCapability,
+                LinkColorsCapability, TooltipValuesCapability);
         else if (SkillTreeCanvasNative.T2 == null) ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, LabelsCapability);
     }
 

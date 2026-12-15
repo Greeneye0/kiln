@@ -126,6 +126,7 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `scales` | [configMap](#configmap) |  |  |
 | `texts` | [nodeTexts](#nodetexts) |  |  |
 | `to` | [nodeRefs](#noderefs) |  |  |
+| `tooltipValues` | array of [tooltipValue](#tooltipvalue) |  | One value per %k in the node's own description or perLevel text, in order. With `{"description": "Gain %k.", "perLevel": "%k per level", "tooltipValues": [{"perLevel": 0.04, "format": "percent"}]}`, levels 1, 2 and 3 show 4%, 8% and 12%. Adds no effect or configs. min items 1 |
 | `type` | `"PassiveSkill"` \| `"Passive"` \| `"Attribute"` \| `"ActiveSkill"` \| `"Active"` |  | "type" must be PassiveSkill, Attribute or ActiveSkill (new roots are not allowed: a section starts at an "entry" node) |
 | `unlocksAbility` | [guid](#guid) |  | The ability item's GUID (its ItemId is FNV-1a of it). Names a **items** entry (checked against the catalog). |
 
@@ -192,6 +193,15 @@ Type: object
 A text: a string (every language) or {"<language>": "text"}.
 
 Type: string or object
+
+## tooltipValue
+
+A number per skill level. In a description the page shows the total, with one level as the locked preview. In the perLevel line it always shows one level.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `format` | `"percent"` \| `"integer"` | yes |  |
+| `perLevel` | number | yes | A fraction for percent (0.04 for 4%), or a whole amount for integer. |
 
 ## tree
 

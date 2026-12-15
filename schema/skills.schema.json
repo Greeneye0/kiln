@@ -83,6 +83,18 @@
         "x-kiln-unknownKeys": "warning"
       }
     },
+    "tooltipValue": {
+      "type": "object",
+      "description": "A number per skill level. In a description the page shows the total, with one level as the locked preview. In the perLevel line it always shows one level.",
+      "required": ["perLevel", "format"],
+      "properties": {
+        "perLevel": { "type": "number", "description": "A fraction for percent (0.04 for 4%), or a whole amount for integer." },
+        "format": { "enum": ["percent", "integer"] }
+      },
+      "if": { "properties": { "format": { "const": "integer" } } },
+      "then": { "properties": { "perLevel": { "multipleOf": 1 } } },
+      "additionalProperties": false
+    },
     "gameNode": {
       "type": "object",
       "description": "A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.",
@@ -121,6 +133,10 @@
         "icon": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "A UiTexture GUID (\"iconFile\" takes a PNG)." },
         "iconFile": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png" },
         "texts": { "$ref": "#/$defs/nodeTexts" },
+        "tooltipValues": {
+          "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tooltipValue" },
+          "description": "One value per %k in the node's own description or perLevel text, in order. With `{\"description\": \"Gain %k.\", \"perLevel\": \"%k per level\", \"tooltipValues\": [{\"perLevel\": 0.04, \"format\": \"percent\"}]}`, levels 1, 2 and 3 show 4%, 8% and 12%. Adds no effect or configs."
+        },
         "displayName": { "type": "string" },
         "description": { "type": "string" },
         "perLevel": { "type": "string" },

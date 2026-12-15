@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.29",
+      "version": "0.1.30",
       "since": "0.1.0",
       "history": [
         {
@@ -8951,6 +8951,9 @@
         },
         {
           "version": "0.1.29"
+        },
+        {
+          "version": "0.1.30"
         }
       ],
       "fields": {
@@ -25250,6 +25253,40 @@
               ],
               "writes": [
                 "tint:u64@r9"
+              ]
+            }
+          ]
+        },
+        "skills.treePageDescription": {
+          "id": 609,
+          "since": "0.1.30",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "skills/TreePageDescription",
+          "modes": [],
+          "taps": [
+            "descriptionTag"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "entry:opaquePtr@rcx",
+            "textOut:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "descriptionTag",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "entry:opaquePtr@r14",
+                "tag:u32@rdx"
+              ],
+              "writes": [
+                "tag:u32@rdx"
               ]
             }
           ]

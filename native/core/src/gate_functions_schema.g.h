@@ -2666,6 +2666,15 @@ inline constexpr KilnSigArg kParams_Skills_TreePage[] = {
     {{"arg2", 4}, KILN_SIG_U64, 8u},
 };
 
+inline constexpr TapDesc kTaps_Skills_TreePageDescription[] = {
+    {"descriptionTag", "skills/TreePageDescriptionTag", "skills.tooltip_values", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R14 | KILN_GF_REG_RDX, KILN_GF_REG_RDX},
+};
+
+inline constexpr KilnSigArg kParams_Skills_TreePageDescription[] = {
+    {{"entry", 5}, KILN_SIG_PTR, 8u},
+    {{"textOut", 7}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Skills_TreePageDrawLink[] = {
     {"linkStyle", "skills/TreePageLinkStyle", "skills.link_colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDI | KILN_GF_REG_RSI | KILN_GF_REG_RDX, KILN_GF_REG_RDX},
 };
@@ -4083,6 +4092,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"skills.reset", "Skills: Reset", "skills/Reset", "skills.shadow", 0x00360199u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"skills.treeUi", "Skills: Tree Ui", "skills/TreeUi", "", 0x0036019au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"skills.treePage", "Skills: Tree Page", "skills/TreePage", "skills.canvas", 0x0036019bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"skills.treePageDescription", "Skill Tree Description", "skills/TreePageDescription", "skills.tooltip_values", 0x00360261u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Skills_TreePageDescription, 1u},
     {"skills.treePageDrawLink", "Skill Tree Link Style", "skills/TreePageDrawLink", "skills.link_colors", 0x0036025fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Skills_TreePageDrawLink, 1u},
     {"skills.uiLayerBegin", "Skills: Ui Layer Begin", "skills/UiLayerBegin", "skills.canvas", 0x0036019cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 6u, 2u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"skills.uiLayerEnd", "Skills: Ui Layer End", "skills/UiLayerEnd", "skills.canvas", 0x0036019du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -4696,6 +4706,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Skills_Reset, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Skills_TreeUi, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Skills_TreePage, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Skills_TreePageDescription, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Skills_TreePageDrawLink, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Skills_UiLayerBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Skills_UiLayerEnd, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

@@ -41,6 +41,11 @@ constexpr uint32_t kCfgAttributeRef = 0xffdb7ac7u, kCfgTemplateRef = 0x893d42c6u
 constexpr uint32_t kConfigAttribute = 0x36f0ee47u, kConfigAmount = 0x0a0c87e7u;
 extern const uint8_t kAttributeProgram[16];
 
+struct TooltipValue {
+    double per_level;
+    bool percent;
+};
+
 struct NodeDef {
     uint8_t guid[16] = {};
     uint32_t id = 0;
@@ -64,6 +69,7 @@ struct NodeDef {
     uint8_t icon[16] = {};
     std::string icon_file;   // resolved by the service (kiln.assets); then has_icon/icon are set
     json texts;              // {"en": {"name", "description", "perLevel"}, ...} or null
+    std::vector<TooltipValue> tooltip_values;  // kiln#289, %k in the mod's texts only
     bool has_ability = false;
     uint8_t ability[16] = {};
     // kiln#236: GUID configs ({"0x<configId>": "<guid>"}, e.g. an attribute node's AttributeReference 0x36f0ee47)
@@ -93,6 +99,7 @@ struct Def {
     int level_index = -1;
     bool shadow = false;    // state lives in Kiln's shadow table, including for entries below index 256
     uint32_t tag[3] = {};   // name / description / perLevel LocaTagIds used
+    uint8_t built_max_level = 0;  // includes the default taken from a like node
 };
 
 // Parses one node object. why = the reason when false.

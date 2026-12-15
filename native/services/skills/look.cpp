@@ -50,7 +50,9 @@ namespace {
 constexpr const char* kLabels = "skills.labels";
 constexpr const char* kColors = "skills.node_colors";
 constexpr const char* kLinks = "skills.link_colors";
+constexpr const char* kDescriptions = "skills.tooltip_values";
 using LinkTap = kiln::gate::functions::skills::treePageDrawLink::tap_linkStyle;
+using DescriptionTap = kiln::gate::functions::skills::treePageDescription::tap_descriptionTag;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -67,6 +69,7 @@ struct Layout {
     int64_t entry_record = -1, entry_id = -1;  // skills/page.entry_record, skills/page.entry_id
     int64_t rec_class = -1;                    // skills/page.rec_class
     LinkLayout link;
+    tooltip::Layout description;
 } L;
 uintptr_t g_ui_context = 0, g_canvas_w = 0, g_canvas_h = 0, g_canvas_half = 0;
 
@@ -76,6 +79,7 @@ kiln::RawHook g_hk_tooltip;
 std::atomic<bool> g_labels_hooked{false}, g_colors_hooked{false};
 std::atomic<bool> g_labels_on{false}, g_colors_on{false};
 LinkTapState g_links_state;
+std::atomic<bool> g_descriptions_hooked{false}, g_descriptions_on{false};
 
 KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -338,6 +342,19 @@ void hk_hints(void* state) {
     g_hk_hints.call<void>(state);
 }
 
+// ---- level-scaled descriptions ----
+
+tooltip::Descriptions g_descriptions;
+
+void on_description(DescriptionTap::ModifyEvent& ev) {
+    if (!g_descriptions_on.load(std::memory_order_relaxed)) return;
+    {
+        std::lock_guard lock(g_mu);
+        if (tooltip::select(ev, L.description, g_descriptions, rdn)) return;
+    }
+    turn_off(kDescriptions, g_descriptions_on, KILN_CAP_REASON_FAULTED, "the skill level could not be read");
+}
+
 // ---- node colours ----
 
 std::shared_ptr<const std::unordered_map<uint32_t, NodeColor>> g_colors;
@@ -548,6 +565,23 @@ void init(const KilnApi* api, KilnOwner owner) {
     const bool want_labels = usable(kLabels, "the SKILLS page's labels");
     const bool want_colors = usable(kColors, "the SKILLS page's node colours");
     const bool want_links = usable(kLinks, "the SKILLS page's link colours");
+    if (usable(kDescriptions, "the SKILLS page's level-scaled descriptions")) {
+        auto& d = L.description;
+        if (!cst("skills/page.entry_id", &d.id) || !cst("skills/page.entry_record", &d.record) ||
+            !cst("skills/page.rec_max_level", &d.max_level) || !cst("skills/ui.rec_level", &d.level) ||
+            !cst("skills/ui.rec_low", &d.low) || !cst("skills/ui.rec_unlocked", &d.unlocked) || !d.ok()) {
+            lower(kDescriptions, KILN_CAP_REASON_SYMBOL_MISSING, "the SKILLS level layout is missing or invalid");
+        } else {
+            auto sub = DescriptionTap::modify(owner, &on_description, 0, KILN_GF_SUB_CHECKED, "skills/TreePageDescriptionTag", [](KilnHandle) {
+                g_descriptions_hooked = false;
+                turn_off(kDescriptions, g_descriptions_on, KILN_CAP_REASON_FAULTED, "the checked description tap was disabled");
+            });
+            if (sub.ok()) {
+                (void)sub.detach();
+                g_descriptions_hooked = true;
+            } else lower(kDescriptions, KILN_CAP_REASON_FAULTED, "the checked description tap did not install");
+        }
+    }
     if (!want_labels && !want_colors && !want_links) return;
     Fn fn;
     if (const char* why = load_common()) {
@@ -608,7 +642,11 @@ void init(const KilnApi* api, KilnOwner owner) {
     }
 }
 
-void ready() {
+void ready(bool node_texts) {
+    if (g_descriptions_hooked && !node_texts)
+        lower(kDescriptions, KILN_CAP_REASON_SERVICE_MISSING, "the client cannot register skill descriptions");
+    else if (g_descriptions_hooked && !g_descriptions_on.exchange(true))
+        logf(KILN_LOG_INFO, "skills: node descriptions can show level-scaled values (skills.tooltip_values)");
     if (g_labels_hooked && !g_labels_on.exchange(true))
         logf(KILN_LOG_INFO, "skills: mods can move, recolour, retext and hide the SKILLS page's labels and add their own (skills.labels)");
     if (g_colors_hooked && !g_colors_on.exchange(true))
@@ -619,6 +657,11 @@ void ready() {
 
 bool labels_on() { return g_labels_on.load(); }
 bool colors_on() { return g_colors_on.load(); }
+
+void set_descriptions(tooltip::Descriptions descriptions) {
+    std::lock_guard lock(g_mu);
+    g_descriptions = std::move(descriptions);
+}
 
 void set_labels(std::vector<LabelDef> defs) {
     std::lock_guard lock(g_mu);

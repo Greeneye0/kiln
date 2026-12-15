@@ -202,6 +202,15 @@ public sealed record GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool Ga
         $"{(TreeExpansion ? "on" : "OFF")}, login guard {(LoginGuard ? "on" : "OFF")}, shadow table {(ShadowLevel == 2 ? "on (+screen)" : ShadowLevel == 1 ? "on" : "OFF")}{(Reason.Length > 0 ? $" ({Reason})" : "")}";
 }
 
+/// <summary>How a <c>%k</c> on a game-tree node is displayed.</summary>
+public enum GameNodeTooltipFormat
+{
+    /// <summary>A whole amount per level, such as 2 mana.</summary>
+    Integer,
+    /// <summary>A fraction per level. For example 0.04 shows as 4%, 8%, 12% at levels one through three.</summary>
+    Percent,
+}
+
 /// <summary>A node for the game's own skill tree (drawn by the game's skill-tree screen, unlocked with the game's skill
 /// points, effects run by the game). The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game
 /// nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for, and
@@ -252,6 +261,10 @@ public sealed class GameNodeDefinition
     public string? IconFile { get; init; }
     /// <summary>language ("en", "de", "*") -> (name, description, perLevel).</summary>
     public IReadOnlyDictionary<string, (string Name, string Description, string? PerLevel)>? Texts { get; init; }
+    /// <summary>One entry per <c>%k</c>, in order, in each translated description or per-level line that uses them.
+    /// The description shows the current total (one level before the first unlock). The per-level line always shows
+    /// one level. Adds no program or configs. See <see cref="SkillTreeCanvas.TooltipValuesCapability"/>.</summary>
+    public IReadOnlyList<(double PerLevel, GameNodeTooltipFormat Format)>? TooltipValues { get; init; }
     /// <summary>The Ability_* item the node unlocks (its activeSkillUnlockRef).</summary>
     public Guid? UnlocksAbility { get; init; }
     /// <summary>GUID configs of the effect to change (kiln#236): config id -> GUID, e.g. the AttributeReference <c>0x36f0ee47</c> of
@@ -313,6 +326,43 @@ public sealed class GameNodeDefinition
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
         if (Texts is { Count: > 0 }) j["texts"] = TextsJson(Texts);
+        if (TooltipValues is { } values)
+        {
+            if (values.Count == 0) throw new ArgumentException("Give one tooltip value per %k.", nameof(TooltipValues));
+            var rows = new JsonArray();
+            foreach (var (perLevel, format) in values)
+            {
+                var name = format switch
+                {
+                    GameNodeTooltipFormat.Integer when Math.Truncate(perLevel) == perLevel => "integer",
+                    GameNodeTooltipFormat.Percent => "percent",
+                    _ => throw new ArgumentException("Use a whole integer or a percentage fraction.", nameof(TooltipValues)),
+                };
+                if (!double.IsFinite(perLevel * (format == GameNodeTooltipFormat.Percent ? 100 : 1) * 7))
+                    throw new ArgumentException("Tooltip totals must be finite.", nameof(TooltipValues));
+                rows.Add(new JsonObject { ["perLevel"] = perLevel, ["format"] = name });
+            }
+            bool found = false;
+            if (Texts is not null)
+            {
+                foreach (var (_, description, perLevel) in Texts.Values)
+                {
+                    CheckLine(description);
+                    CheckLine(perLevel);
+                }
+            }
+            if (!found) throw new ArgumentException("Include %k in a description or per-level line.", nameof(Texts));
+            j["tooltipValues"] = rows;
+
+            void CheckLine(string? line)
+            {
+                int count = line.AsSpan().Count("%k".AsSpan());
+                if (count == 0) return;
+                if (count != values.Count)
+                    throw new ArgumentException("Give one tooltip value per %k in each line that uses them.", nameof(TooltipValues));
+                found = true;
+            }
+        }
         if (UnlocksAbility is { } ab) j["unlocksAbility"] = ab.ToString();
         return j;
     }

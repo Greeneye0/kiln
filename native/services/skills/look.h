@@ -12,6 +12,7 @@
 
 #include "kiln_api.h"
 #include "look_logic.h"
+#include "tooltip_values.h"
 #include "services/kiln_skills_canvas.h"
 
 namespace kiln::skills::look {
@@ -20,7 +21,7 @@ namespace kiln::skills::look {
 void init(const KilnApi* api, KilnOwner owner);
 
 // on_ready: turns them on.
-void ready();
+void ready(bool node_texts);
 
 // The labels the mods define, in apply order (mod id, then definition order). Any thread; the page draws them from its
 // next frame.
@@ -28,6 +29,9 @@ void set_labels(std::vector<LabelDef> defs);
 
 // Node and incoming-link colours by node id, including section defaults. Any thread.
 void set_colors(std::unordered_map<uint32_t, NodeColor> colors, LinkColors links);
+
+// Prepared descriptions, replaced whenever a new tree is served or the old one is removed.
+void set_descriptions(tooltip::Descriptions descriptions);
 
 bool labels_on();
 bool colors_on();

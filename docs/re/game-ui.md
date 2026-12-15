@@ -1670,3 +1670,19 @@ not covered.
   access) turns the row off. How the game protects the bundle on a real client is not yet seen.
 - Unconfirmed: none of this has run in a game. Whether the bundle's pages are read-only on a real client, and how the
   labels, glows and link tints look, are still to be seen.
+
+### SKILLS description values (kiln#289, client 27234833) [dis]
+
+- The resource has separate description and per-level tags at node +0x10 and +0x14. TreeUi (0x31bc30)
+  puts them at +0xc and +0x10 of the page record. TreePageDrawTooltip (0xccf370) calls the same description
+  helper (0xd4ad30) for measurement (0xccffc9) and drawing (0xcd1beb). R14 holds the entry throughout the
+  lookup. At 0xd4ade1 the game loads EDX from record +0xc and calls 0xb05590 at 0xd4ade4.
+- The argument path at 0xd31c98..0xd31ccf uses level one for a locked or single-unlock node and for
+  the per-level line (separate lookup near 0xcd1c96). An unlocked levelled description uses record +0x41
+  plus the pending byte at +0x42. The config lookup follows at 0xd31d10. The game's Healer node
+  (`0xab7d6537`) has a scaled percentage config `0x0a0c87e7` with factor 0.15 and an empty `uiValues` list.
+  That predicts 15% at 0/3 and 30% at 2/3.
+- Kiln's custom localization records carry plain text. The service prepares one tag per level and changes
+  only the description lookup's EDX when both the entry id and original tag match. The per-level lookup
+  uses its original tag. See [the author example](../kiln/services/skills.md#showing-a-level-total-without-adding-an-effect).
+  The signatures and register flow were checked statically on four clients. Rendering still needs a client check.

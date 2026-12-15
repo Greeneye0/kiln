@@ -4017,9 +4017,39 @@ fn mod_values(out: &mut Out, files: &[&LFile], root: Option<&Path>) {
 
 // --------------------------------------------------------------------------------------------- skills ----
 
-/// What Kiln.Skills' Validate (TreeRuntime.cs) refuses beyond the schema: the whole tree fails to register.
+/// The native node reader and Kiln.Skills' Validate (TreeRuntime.cs) also check relationships between fields.
 fn skills(out: &mut Out, f: &LFile) {
     let Some(r) = &f.root else { return };
+    let nodes = r.pointer("/gameTree/nodes").or_else(|| r.get("gameTree")).and_then(Node::as_array);
+    for n in nodes.into_iter().flatten() {
+        let Some(values) = n.get("tooltipValues") else { continue };
+        let Some(rows) = values.as_array().filter(|a| !a.is_empty()) else { continue };
+        let mut any = false;
+        let mut check = |text: &Node| {
+            for field in ["description", "perLevel"] {
+                let Some(line) = text.get(field) else { continue };
+                let count = line.as_str().unwrap_or("").matches("%k").count();
+                if count == 0 {
+                    continue;
+                }
+                any = true;
+                if count != rows.len() {
+                    out.push(Diagnostic::new(&f.display, codes::SCHEMA_RULE, line.span,
+                        &format!("{field} has {count} %k placeholders but tooltipValues has {} entries", rows.len())));
+                }
+            }
+        };
+        if let Some(texts) = n.get("texts") {
+            for lang in texts.as_object().into_iter().flatten() {
+                check(&lang.value);
+            }
+        } else if n.get("displayName").is_some() || n.get("description").is_some() {
+            check(n);
+        }
+        if !any {
+            out.push(Diagnostic::new(&f.display, codes::SCHEMA_RULE, values.span, "tooltipValues needs %k in the node's own description or perLevel text"));
+        }
+    }
     for t in r.get("trees").and_then(Node::as_array).into_iter().flatten() {
         let nodes: Vec<&Node> = t.get("nodes").and_then(Node::as_array).into_iter().flatten().collect();
         let ids: Vec<&str> = nodes.iter().filter_map(|n| n.str_of("id")).collect();

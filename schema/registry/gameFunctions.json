@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -15503,6 +15503,39 @@
       "returns": "u64",
       "capability": "skills.canvas",
       "doc": "Client-only UI page function; hooked to snapshot skill-tree canvas widget layout and execute glide pan."
+    },
+    {
+      "id": "skills.treePageDescription",
+      "displayName": "Skill Tree Description",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "skills/TreePageDescription",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "skills.tooltip_values",
+      "doc": "Looks up the description used for both measuring and drawing a node's SKILLS hover card.",
+      "params": [
+        { "name": "entry", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "textOut", "type": "opaquePtr", "reg": "rdx" }
+      ],
+      "returns": "opaquePtr",
+      "taps": [
+        {
+          "name": "descriptionTag",
+          "symbol": "skills/TreePageDescriptionTag",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "entry", "reg": "r14", "type": "opaquePtr" },
+            { "name": "tag", "reg": "rdx", "type": "u32" }
+          ],
+          "writes": [
+            { "name": "tag", "reg": "rdx", "type": "u32" }
+          ],
+          "notes": "Pass the prepared description tag for the current level to the game's text lookup. The per-level line keeps its own tag."
+        }
+      ]
     },
     {
       "id": "skills.treePageDrawLink",
