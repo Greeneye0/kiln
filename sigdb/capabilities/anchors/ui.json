@@ -137,7 +137,7 @@
     "native/core/src/services/ui_values_service.cpp:1129": "KILN_SERVICE_ON(ui_playerbars",
     "native/core/tests/ui_game_hud_parts_sigdb_test.py:1": "#!/usr/bin/env python3",
     "native/core/tests/ui_player_bar_edits_sigdb_test.py:1": "#!/usr/bin/env python3",
-    "native/services/tools/ammo_runtime.inl:475-485": "bool reveal_setup(uintptr_t",
+    "native/services/tools/ammo_runtime.inl:479-489": "bool reveal_setup(uintptr_t",
     "native/services/ui/backpack_scroll.cpp:248-253": "void report(uint32_t",
     "native/services/ui/backpack_scroll.cpp:345-359": "backpack_scroll::arm_vector(base + g_bp.layout.model_indices",
     "native/services/ui/backpack_scroll.cpp:676": "std::memset(g_bp.scroll_layout",
