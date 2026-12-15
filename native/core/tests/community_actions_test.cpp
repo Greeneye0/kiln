@@ -381,6 +381,7 @@ struct Replacement {
     unsigned entered{}, left{};
     KilnHandle previous{};
     Code from_worker{}, from_notification{}, first{}, second{}, foreign{}, stale{};
+    unsigned masked_actions{};
     static int32_t run(void* c, Site::Input, KilnHandle token, uint32_t* result) {
         auto& me = *static_cast<Replacement*>(c);
         auto& site = me.host.site;
@@ -391,7 +392,11 @@ struct Replacement {
         if (me.mode == FailBefore) throw 1;
         // A synchronous observer executing on the right thread, even with
         // the right owner and token, is outside the replacement invocation.
-        Site other(nullptr, [](void*, uint32_t) {}, nullptr);
+        Site other(c, [](void* context, uint32_t) {
+            auto& link = *static_cast<Replacement*>(context);
+            if (link.host.site.original(link.owner, link.previous).status == Code::Closed) ++link.masked_actions;
+        }, nullptr);
+        other.dispatch(1, true); // Empty pinned action must still mask the outer original.
         auto attempt = [](void* context, uint32_t) -> int32_t {
             auto& link = *static_cast<Replacement*>(context);
             link.from_notification = link.host.site.original(link.owner, link.previous).status;
@@ -442,7 +447,8 @@ void original_rights(Replacement::Mode mode) {
     expect(winner.disabled == failure && host.faults == unsigned(failure), "exact fault owner");
     expect(site.original(4, winner.previous).status == Code::Closed, "expired token");
     if (mode != Replacement::FailBefore) {
-        expect(winner.from_notification == Code::Closed, "notification masks outer original");
+        expect(winner.masked_actions == 2 && winner.from_notification == Code::Closed,
+               "empty and observed nested actions mask the outer original");
         expect(winner.from_worker == Code::Closed && winner.foreign == Code::Closed && winner.first == Code::Ok &&
                winner.second == Code::Closed, "single-use, thread and owner");
     }
@@ -479,7 +485,7 @@ void original_generations() {
     struct Stream {
         std::array<KilnHandle, 1025 + 3> ids{};
         Site* site = nullptr;
-        unsigned count = 3;
+        unsigned count = 3, exits = 0;
         static int32_t replace(void* ctx, Site::Input, KilnHandle token, uint32_t* value) {
             auto& stream = *static_cast<Stream*>(ctx);
             if (stream.count > 3 && stream.site->original(3, stream.ids[stream.count - 1]).status != Code::Closed)
@@ -493,7 +499,15 @@ void original_generations() {
             Host host(KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE);
             site = &host.site;
             const Site::Lease lease{this, [](void*) noexcept { return true; }, [](void*) noexcept {}, nullptr};
-            ids[0] = site->stage_call(1, lease);
+            auto caller = lease;
+            caller.exit = [](void* raw) noexcept {
+                auto& stream = *static_cast<Stream*>(raw);
+                // The caller is still leaving the site but its trace has
+                // already expired. This check must not access a dead frame.
+                if (stream.count > 3 && stream.site->original(3, stream.ids[stream.count - 1]).status == Code::Closed)
+                    ++stream.exits;
+            };
+            ids[0] = site->stage_call(1, caller);
             ids[1] = site->stage_handler(3, 0, {lease, nullptr, nullptr, nullptr, KILN_GF_MODE_OVERRIDE, replace});
             if (!ids[0] || !ids[1] || !site->publish()) return false;
             for (unsigned i = 3; i < ids.size(); ++i) {
@@ -504,7 +518,7 @@ void original_generations() {
                 const auto result = site->call(1, ids[0], {i, 7}, i % 2);
                 if (result.status != Code::Ok || result.value != i + 7 || host.faults || count != i + 1) return false;
             }
-            return host.original == ids.size() - 3;
+            return host.original == ids.size() - 3 && exits == host.original;
         }
     };
     Stream first, second;
@@ -798,6 +812,16 @@ void caller_slots(bool pin) {
            "a changed slot cannot select a neighbor");
     expect(site.call(1, rights.back().token, in, pin).value == 19 && rights.back().entered == 2,
            "other callers do not move on close");
+    const auto old = rights.front().token;
+    expect(site.close(1, old) && site.publish() && rights.front().releases == 1 && !site.ready(1, old) &&
+           site.call(1, old, in, pin).status == Code::Closed &&
+           site.call(2, rights[1].token, in, pin).value == 19 && rights[1].entered == 2,
+           "an empty first slot never shifts or exposes the following caller");
+    overflow.stage(site, 1);
+    expect(site.publish() && site.call(1, old, in, pin).status == Code::Closed &&
+           site.call(1, overflow.token, in, pin).value == 19 && overflow.entered == 1 &&
+           site.call(1, rights.back().token, in, pin).value == 19 && rights.back().entered == 3,
+           "refilling the first slot preserves the original tail and rejects stale callers");
 }
 
 void churn() {

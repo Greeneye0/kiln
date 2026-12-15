@@ -321,8 +321,12 @@ struct CommunityTrace {
     uint64_t reached[(CommunitySite::before_limit + 63) / 64]{};
     uint64_t entered[(CommunitySite::before_limit + 63) / 64]{};
     const uint32_t* pair_before = nullptr;
+    KilnOwner winner = 0;
+    KilnHandle original = 0;
+    KilnGameFuncCall* call = nullptr;
     uint32_t before = 0;
     bool skipped = false;
+    bool cancelled = false;
 };
 
 struct EntryPlan {
@@ -1876,7 +1880,8 @@ struct GameFunctionsCore::Impl {
         call.reserved = nullptr;
         if constexpr (!std::is_void_v<Scalar>) {
             // The outcome is read-only, including for owed cleanup.
-            if (!Scalar::checked_handler(sub, call)) [[unlikely]] report_after_fault(func_idx, plan, meta, unwinding);
+            if (!Scalar::template checked_handler<KILN_GF_PHASE_AFTER>(sub, call)) [[unlikely]]
+                report_after_fault(func_idx, plan, meta, unwinding);
         } else {
             const uint64_t saved_rax = frame->rax;
             uint8_t saved_xmm0r[16];
@@ -2085,7 +2090,7 @@ struct GameFunctionsCore::Impl {
                 // The private scalar adapter exposes only an Edit copy and
                 // commits it after successful validation. A rejected proposal
                 // has no frame writes to roll back. Keep full v1 snapshots below.
-                if (!Scalar::checked_handler(sub, call)) [[unlikely]] {
+                if (!Scalar::template checked_handler<KILN_GF_PHASE_BEFORE>(sub, call)) [[unlikely]] {
                     report_before_fault(func_idx, plan, bmeta[bi]);
                     continue;
                 }
@@ -2232,7 +2237,10 @@ struct GameFunctionsCore::Impl {
                         {
                             OrigScope scope(orig_ctx);
                             call.reserved = &orig_ctx;
-                            ok = invoke_sub(win.fn, &call, win.user, &orig_ctx.in_original, win.account);
+                            if constexpr (community)
+                                ok = Scalar::template checked_handler<KILN_GF_PHASE_OVERRIDE>(win, call);
+                            else
+                                ok = invoke_sub(win.fn, &call, win.user, &orig_ctx.in_original, win.account);
                             call.reserved = nullptr;
                         }
                         if (!ok) [[unlikely]] {
@@ -3872,14 +3880,21 @@ struct CommunitySite::State {
     };
     struct Publication {
         uint64_t generation = 0;
+        // Keep the only caller of a single-consumer site in the snapshot
+        // itself. Additional callers retain their exact slot, including holes.
+        std::shared_ptr<Caller> first;
+        bool direct = false;
         std::shared_ptr<const EntryPlan> plan;
         std::shared_ptr<const TapPlan> tap;
-        std::vector<std::shared_ptr<Caller>> callers;
+        std::vector<std::shared_ptr<Caller>> additional;
         std::vector<uint32_t> pair_before;
         Caller* caller(KilnOwner owner, KilnHandle ticket) const noexcept {
             const auto slot = caller_slot(ticket);
-            if (slot >= callers.size()) return nullptr;
-            auto* link = callers[slot].get();
+            auto* link = first.get();
+            if (slot) {
+                if (slot > additional.size()) return nullptr;
+                link = additional[slot - 1].get();
+            }
             return link && link->ticket == ticket && link->owner == owner ? link : nullptr;
         }
         void index_pairs() {
@@ -3900,20 +3915,18 @@ struct CommunitySite::State {
         inline static thread_local Invocation* top = nullptr;
         State* site;
         Invocation* parent;
-        bool cancelled = false;
-        // Taps still mask outer originals and check recursion. Only a call
-        // with subscribers needs the pair bitsets and unwind record.
-        std::optional<CommunityTrace> trace;
-        KilnOwner winner = 0;
-        KilnHandle original = 0;
-        KilnGameFuncCall* call = nullptr;
+        // Taps and nested observations must mask any outer original, but
+        // only the scalar call dispatcher publishes an active trace here.
+        CommunityTrace* trace = nullptr;
         explicit Invocation(State& state) : site(&state), parent(top) { top = this; }
-        CommunityTrace* prepare(const Publication& active) {
-            if (active.plan->kind == PlanKind::Empty) return nullptr;
-            auto& data = trace.emplace();
-            data.pair_before = active.pair_before.empty() ? nullptr : active.pair_before.data();
-            return &data;
-        }
+        struct ActiveTrace : CommunityTrace {
+            Invocation& invocation;
+            ActiveTrace(Invocation& scope, const Publication& active) : invocation(scope) {
+                pair_before = active.pair_before.empty() ? nullptr : active.pair_before.data();
+                invocation.trace = this;
+            }
+            ~ActiveTrace() { invocation.trace = nullptr; }
+        };
         ~Invocation() { top = parent; }
         static bool contains(State& state) {
             for (auto* p = top; p; p = p->parent) if (p->site == &state) return true;
@@ -3942,6 +3955,39 @@ struct CommunitySite::State {
         return pin.get();
     }
 
+    // Keep the full register frame, cleanup bitsets and exception state off
+    // the empty call's stack. Timed calls still need the original's clock pause.
+    KILN_GF_NOINLINE Result call_plan(const Publication& view, ebr::ReadGuard& guard, Invocation& current, Input input) {
+        KilnCallFrame frame{};
+        frame.gpr[0] = input.item;
+        frame.gpr[1] = input.amount;
+        Invocation::ActiveTrace trace(current, view);
+        auto& engine = *core.impl_;
+        const auto result = engine.dispatch_entry_with_plan<State>(0, engine.hot_funcs[0], view.plan.get(), nullptr,
+            guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, &trace);
+        if (result != KILN_OK) return {Status::Interrupted, 0, view.generation};
+        return {trace.cancelled ? Status::Cancelled : Status::Ok, static_cast<uint32_t>(frame.rax), view.generation};
+    }
+    KILN_GF_ALWAYS_INLINE Result call_on(const Publication& view, ebr::ReadGuard& guard, KilnOwner owner,
+                                        KilnHandle ticket, Input input, void* ctx, Capture after_capture) {
+        if (after_capture) after_capture(ctx);
+        Invocation current(*this);
+        auto* link = view.caller(owner, ticket);
+        if (!link || !link->active.load(std::memory_order_acquire)) return {Status::Closed};
+        if (!link->lease.enter(link->lease.context)) return {Status::Denied};
+        struct Exit {
+            const Lease& lease;
+            ~Exit() { lease.exit(lease.context); }
+        } exit{link->lease};
+        if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
+        const auto result = view.direct
+            ? Result{Status::Ok, GameFunctionsCore::Impl::dispatch_empty(guard, [&] { return function(context, input); }),
+                     view.generation}
+            : call_plan(view, guard, current, input);
+        if (!link->active.load(std::memory_order_acquire)) return {Status::Interrupted, 0, view.generation};
+        return result;
+    }
+
     struct CallbackFault {};
     static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
     static bool admit_override(void* ctx) noexcept {
@@ -3956,7 +4002,8 @@ struct CommunitySite::State {
     static void KILN_CALL observe(KilnGameFuncCall* call, void* user) {
         if (!notify(static_cast<uint32_t>(call->frame->gpr[0]), user)) throw CallbackFault{};
     }
-    static void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
+    template<uint32_t phase>
+    static KILN_GF_ALWAYS_INLINE void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
         const auto& link = *static_cast<const Subscription*>(user);
         auto& frame = *call->frame;
         Input input{static_cast<uint32_t>(frame.gpr[0]), static_cast<uint32_t>(frame.gpr[1])};
@@ -3964,36 +4011,39 @@ struct CommunitySite::State {
         const auto& lease = handler.lease;
         // The latest eligible override has already acquired its lease in the
         // winner walk. A held replacement must not shadow an earlier live one.
-        if (link.pair && handler.before) {
-            auto& trace = *Invocation::top->trace;
-            if (!link.pair->enter()) { trace.skipped = true; return; }
-            trace.entered[trace.before / 64] |= uint64_t{1} << (trace.before % 64);
-        } else if (!link.pair && !handler.replace && !lease.enter(lease.context)) {
-            Invocation::top->trace->skipped = true;
-            return;
+        auto& current = *Invocation::top->trace;
+        if constexpr (phase != KILN_GF_PHASE_OVERRIDE) {
+            if (link.pair) {
+                if constexpr (phase == KILN_GF_PHASE_BEFORE) {
+                    if (!link.pair->enter()) { current.skipped = true; return; }
+                    current.entered[current.before / 64] |= uint64_t{1} << (current.before % 64);
+                }
+            } else if (!lease.enter(lease.context)) {
+                current.skipped = true;
+                return;
+            }
         }
         struct Exit {
             const Subscription& link;
             ~Exit() {
                 if (link.pair) {
-                    if (link.handler.finish) link.pair->exit();
+                    if constexpr (phase == KILN_GF_PHASE_AFTER) link.pair->exit();
                 } else link.handler.lease.exit(link.handler.lease.context);
             }
         } exit{link};
-        if (handler.replace) {
-            auto& current = *Invocation::top;
+        if constexpr (phase == KILN_GF_PHASE_OVERRIDE) {
             current.original = issue_original();
             if (!current.original) throw CallbackFault{};
             current.winner = link.owner;
             current.call = call;
             struct Expire {
-                Invocation& current;
+                CommunityTrace& current;
                 ~Expire() { current.original = 0; current.call = nullptr; current.winner = 0; }
             } expire{current};
             uint32_t value{};
             if (handler.replace(lease.context, input, current.original, &value) != 1) throw CallbackFault{};
             frame.rax = value;
-        } else if (handler.before) {
+        } else if constexpr (phase == KILN_GF_PHASE_BEFORE) {
             Edit proposed{input, 0, 0};
             if (handler.before(lease.context, &proposed) != 1 || !valid(proposed.input) ||
                 (!(handler.rights & edit_arguments) && (proposed.input.item != input.item || proposed.input.amount != input.amount)) ||
@@ -4005,7 +4055,7 @@ struct CommunitySite::State {
             if (proposed.cancel) {
                 call->flags |= KILN_GF_CALL_CANCELLED;
                 frame.rax = proposed.value;
-                Invocation::top->cancelled = true;
+                current.cancelled = true;
             }
         } else {
             const Outcome outcome{input, call->flags, call->flags & KILN_GF_CALL_UNWINDING ? 0u : static_cast<uint32_t>(frame.rax)};
@@ -4076,16 +4126,18 @@ struct CommunitySite::State {
             return static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
         }
     };
-    // Only stage_handler/stage_pair can create a before or after subscription
-    // in this private core. Use the same checked adapter and accounting without
-    // handing the frame to a subscriber or copying a v1 rollback snapshot.
-    static bool checked_handler(const HotSub& sub, KilnGameFuncCall& call) noexcept {
-        if (sub.fn != invoke) return false;
-        if (sub.account) {
+    // The phase was checked at registration. Dispatch its exact adapter
+    // without a second walk through the other handler shapes. The optional
+    // clock and the exception boundary cover the entire lease as before.
+    template<uint32_t phase>
+    static KILN_GF_ALWAYS_INLINE bool checked_handler(const HotSub& sub, KilnGameFuncCall& call) noexcept {
+        if (sub.fn != invoke<phase>) return false;
+        if (sub.account) [[unlikely]] {
             hooks::timing::Scope<Clock> timer(static_cast<hooks::timing::Counter*>(sub.account));
-            return guarded(nullptr, invoke, &call, sub.user, nullptr);
+            return guarded(nullptr, sub.fn, &call, sub.user, nullptr);
         }
-        return guarded(nullptr, invoke, &call, sub.user, nullptr);
+        try { invoke<phase>(&call, sub.user); return true; }
+        catch (...) { return false; }
     }
     GameFunctionsEnv environment() {
         GameFunctionsEnv env{};
@@ -4208,7 +4260,10 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
     spec.destroy_user = State::destroy;
     spec.on_disabled = State::disabled;
     KilnHandle local = 0;
-    const auto callback = observer.notify ? State::observe : State::invoke;
+    // Scalar observers share the read-only outcome adapter with after handlers.
+    const auto callback = observer.notify ? State::observe :
+        handler.before ? State::invoke<KILN_GF_PHASE_BEFORE> :
+        handler.replace ? State::invoke<KILN_GF_PHASE_OVERRIDE> : State::invoke<KILN_GF_PHASE_AFTER>;
     if (state_->core.subscribe(owner, &spec, callback, copy.get(), &local) != KILN_OK) return 0;
     copy.release();
     if (cleanup) {
@@ -4218,7 +4273,7 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
         try {
             auto other = std::make_unique<State::Subscription>(State::Subscription{ticket, owner, {}, *cleanup, pair});
             spec.phase = KILN_GF_PHASE_AFTER;
-            if (state_->core.subscribe(owner, &spec, State::invoke, other.get(), &after) == KILN_OK) {
+            if (state_->core.subscribe(owner, &spec, State::invoke<KILN_GF_PHASE_AFTER>, other.get(), &after) == KILN_OK) {
                 other.release();
                 auto& engine = *state_->core.impl_;
                 std::lock_guard lock(engine.mu);
@@ -4326,9 +4381,13 @@ uint64_t CommunitySite::publish() {
         std::lock_guard l(engine.mu);
         if (s.staging.test(std::memory_order_acquire)) return 0;
         next->plan = engine.cold_funcs[0].plan;
+        next->direct = !s.account && next->plan->kind == PlanKind::Empty;
         if (s.descriptor.tap_count) next->tap = engine.cold_taps[0].plan;
         next->index_pairs();
-        next->callers = s.callers;
+        if (!s.callers.empty()) {
+            next->first = s.callers.front();
+            next->additional.assign(s.callers.begin() + 1, s.callers.end());
+        }
         next->generation = s.published ? s.published->generation + 1 : 1;
         prior = std::move(s.published);
         s.published = next;
@@ -4361,14 +4420,14 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
     // The single-value descriptor cannot install handlers or direct callers.
     // A nested notification still needs an Invocation to mask any outer
     // original token for the duration of its callbacks.
-    if (State::Invocation::top)
-        return execute(0, 0, {value, 0}, no_slot, context, after_capture).generation;
     ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
     std::shared_ptr<const State::Publication> pin;
     const auto* captured = s.capture(guard, pin);
     if (after_capture) after_capture(context);
+    std::optional<State::Invocation> nested;
+    if (State::Invocation::top) [[unlikely]] nested.emplace(s);
     auto& engine = *s.core.impl_;
-    if (!s.account && captured->plan->kind == PlanKind::Empty) {
+    if (captured->direct) {
         return engine.dispatch_empty(guard, [&] {
             if (s.action) s.action(s.context, value);
             return captured->generation;
@@ -4381,18 +4440,11 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
     return captured->generation;
 }
 
-CommunitySite::Result CommunitySite::call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
-                                          void* context, Capture after_capture) {
-    if (!(state_->descriptor.modes & KILN_GF_MODE_CALL)) return {Status::Unsupported};
-    if (!owner || !ticket || !State::valid(input)) return {Status::Invalid};
-    if (state_->tick != std::this_thread::get_id()) return {Status::WrongThread};
-    if (State::Invocation::contains(*state_)) return {Status::Recursive};
-    return execute(owner, ticket, input, no_slot, context, after_capture);
-}
-
 CommunitySite::Result CommunitySite::original(KilnOwner owner, KilnHandle token) noexcept {
-    auto* current = State::Invocation::top;
-    if (!current || !token || current->site != state_.get() || current->winner != owner ||
+    auto* scope = State::Invocation::top;
+    if (!scope || !token || scope->site != state_.get()) return {Status::Closed};
+    auto* current = scope->trace;
+    if (!current || current->winner != owner ||
         current->original != token || !current->call) return {Status::Closed};
     current->original = 0; // Consume before transferring control, even when the action throws.
     try {
@@ -4400,7 +4452,7 @@ CommunitySite::Result CommunitySite::original(KilnOwner owner, KilnHandle token)
         return {Status::Ok, static_cast<uint32_t>(current->call->frame->rax)};
     } catch (...) {
         // Defer until we have left the reverse callback and processed its own status.
-        current->trace->unwind = std::current_exception();
+        current->unwind = std::current_exception();
         return {Status::Interrupted};
     }
 }
@@ -4424,43 +4476,18 @@ CommunitySite::Result CommunitySite::sample(Input input, bool no_slot, void* con
     return {Status::Ok, static_cast<uint32_t>(sample.rdx), captured->generation};
 }
 
-CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
-                                             void* context, Capture after_capture) {
+CommunitySite::Result CommunitySite::call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
+                                          void* context, Capture after_capture) {
     auto& s = *state_;
+    if (!(s.descriptor.modes & KILN_GF_MODE_CALL)) return {Status::Unsupported};
+    if (!owner || !ticket || !State::valid(input)) return {Status::Invalid};
+    if (s.tick != std::this_thread::get_id()) return {Status::WrongThread};
+    if (State::Invocation::contains(s)) return {Status::Recursive};
     ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
+    if (guard.active()) [[likely]]
+        return s.call_on(*s.admission.load(ebr::kGuardedLoad), guard, owner, ticket, input, context, after_capture);
     std::shared_ptr<const State::Publication> pin;
-    const auto* captured = s.capture(guard, pin);
-    if (after_capture) after_capture(context);
-    State::Invocation current(s);
-    struct Exit {
-        State::Caller* caller = nullptr;
-        ~Exit() { if (caller) caller->lease.exit(caller->lease.context); }
-    } exit;
-    if (ticket) {
-        auto* link = captured->caller(owner, ticket);
-        if (!link || !link->active.load(std::memory_order_acquire)) return {Status::Closed};
-        if (!link->lease.enter(link->lease.context)) return {Status::Denied};
-        exit.caller = link;
-        if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
-    }
-    // The empty, uninstrumented fixture has exactly one scalar implementation.
-    // Keep capture, caller admission, recursion masking, unwind and final
-    // revocation checks identical. Timed sites retain their clock pause.
-    auto& engine = *s.core.impl_;
-    if (exit.caller && !s.account && captured->plan->kind == PlanKind::Empty) {
-        const auto value = engine.dispatch_empty(guard, [&] { return s.function(s.context, input); });
-        if (!exit.caller->active.load(std::memory_order_acquire))
-            return {Status::Interrupted, 0, captured->generation};
-        return {Status::Ok, value, captured->generation};
-    }
-    KilnCallFrame frame{};
-    frame.gpr[0] = input.item;
-    frame.gpr[1] = input.amount;
-    const auto result = engine.dispatch_entry_with_plan<State>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
-        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, current.prepare(*captured));
-    if (result != KILN_OK || (exit.caller && !exit.caller->active.load(std::memory_order_acquire)))
-        return {Status::Interrupted, 0, captured->generation};
-    return {current.cancelled ? Status::Cancelled : Status::Ok, static_cast<uint32_t>(frame.rax), captured->generation};
+    return s.call_on(*s.capture(guard, pin), guard, owner, ticket, input, context, after_capture);
 }
 
 }  // namespace kiln::gate

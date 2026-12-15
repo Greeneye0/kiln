@@ -87,7 +87,6 @@ public:
 private:
     KilnHandle stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler,
                            const Handler* cleanup = nullptr);
-    Result execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot, void* context, Capture after_capture);
     struct State;
     std::unique_ptr<State> state_;
 };
