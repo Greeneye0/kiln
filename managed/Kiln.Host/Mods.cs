@@ -501,9 +501,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             return false;
         }
         var candidates = new List<ModCandidate> { c };
-        foreach (var r in FailedDependents([c.Id]))
-            if (candidates.TrueForAll(x => x.Directory != r.Directory))
-                candidates.Add(ReadCandidate(r.Directory));
+        AddFailedDependents(candidates, [c.Id]);
         PublishContentSources(candidates);
         affected = LoadSet(candidates);
         if (affected.Contains(c.Id)) { PublishContentSources(); EnsurePackageWatchers(); return true; }
@@ -946,6 +944,32 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return _mods.Where(m => m.Id != id && set.Contains(m.Id)).ToList();
     }
 
+    // A provider's first installation, or its return after an unload, can
+    // retry packages that failed at runtime. Keep the exact candidate we
+    // check. A different package in the same slot needs its own load.
+    private void AddFailedDependents(List<ModCandidate> candidates, string[] ids)
+    {
+        foreach (var row in FailedDependents(ids))
+        {
+            if (candidates.Exists(c => SourceComparer.Equals(c.Directory, row.Directory)) ||
+                PendingLibraryUpdate(row.Key, row.Directory) is not null) continue;
+            var candidate = ReadCandidate(row.Directory);
+            if (row.Manifest?.Libraries is not null || candidate.Manifest?.Libraries is not null)
+            {
+                if (row.Manifest is not { Libraries: not null } prior ||
+                    candidate.Manifest is not { Libraries: not null } current ||
+                    row.Key != current.Id || prior.Side != current.Side ||
+                    GateGeneration.Of(prior) != GateGeneration.Of(current)) continue;
+                // Every link must still lead to a package admitted above.
+                // Skipping a changed parent also skips its former children.
+                if (!current.Dependencies.Any(d => (row.BlockedBy is null || row.BlockedBy == d.Id) &&
+                    prior.Dependencies.Any(old => old.Id == d.Id && old.Optional == d.Optional) &&
+                    candidates.Exists(c => c.Id == d.Id))) continue;
+            }
+            candidates.Add(candidate);
+        }
+    }
+
     /// <summary>Failed mods whose manifest requires one of <paramref name="ids"/> (directly or transitively).</summary>
     private List<ModRecord> FailedDependents(IEnumerable<string> ids)
     {
@@ -955,7 +979,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             changed = false;
             foreach (var r in _records)
-                if (r.State == ModState.Failed && r.Manifest is { } m && !found.Contains(r) && m.Dependencies.Any(d => set.Contains(d.Id)))
+                if (r.State == ModState.Failed && r.Manifest is { } m && !found.Contains(r) &&
+                    (m.Libraries is not null && r.BlockedBy is { } blocker
+                        ? set.Contains(blocker) : m.Dependencies.Any(d => set.Contains(d.Id))))
                 {
                     found.Add(r);
                     set.Add(m.Id);
@@ -1497,10 +1523,6 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, bool reloading,
         IReadOnlyDictionary<string, ModCandidate>? packageSnapshots = null, LibraryReplacement? replacement = null)
     {
-        if (replacement is null)
-            foreach (var f in FailedDependents([id, .. cascade]))
-                if (!directories.Contains(f.Directory))
-                    directories.Add(f.Directory);
         List<string> loaded;
         ModOperationResult? activation = null;
         _registryReload = true;
@@ -1514,6 +1536,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             else
             {
                 var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
+                AddFailedDependents(candidates, [id, .. cascade]);
                 PublishContentSources(candidates);
                 loaded = LoadSet(candidates);
             }

@@ -348,7 +348,8 @@ When a required provider is missing, check where the failure happened.
   call `kiln.Reload(shop)` to request a fresh check of Shop.
 * **After startup.** If `LoadLibraryPackage` throws `ModLoadException`
   because Shop needs Market, get the failed handle with `kiln.Mod("shop")`.
-  Loading a compatible Market retries Shop. For a version mismatch, copy
+  Loading a compatible Market retries Shop. A different mod at Shop's
+  path or a changed requirement needs an explicit load. For a version mismatch, copy
   the compatible Market archive over `market.Folder` in this disposable
   harness and call `kiln.Reload(market)`.
 
