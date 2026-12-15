@@ -1,0 +1,13 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>market</KilnModId>
+    <Version>2.5.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnDeclaredRegistries>false</KilnDeclaredRegistries>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../MarketPrices/*.cs" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

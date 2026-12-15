@@ -130,6 +130,16 @@ public sealed class ModFiles
             Views.TryRemove(new(source, old)); // a folder can replace a .kiln file at the same source path
     }
 
+    // A refused setup may have registered its files before OnLoad failed.
+    // Invalidate only this view, keeping the cache's no-follow tombstone.
+    internal void RetirePackage()
+    {
+        if (!IsPackage) return;
+        foreach (var key in new[] { ViewKey(_directory), ViewKey(PhysicalDirectory) })
+            if (Views.TryGetValue(key, out var view) && view.View.TryGetTarget(out var current) && current == this)
+                view.View.SetTarget(null!);
+    }
+
     internal bool IsPackage => _open is not null;
     // Only the host sets this: native APIs need real files, never a fictitious path inside a zip.
     internal string PhysicalDirectory { get; set; }

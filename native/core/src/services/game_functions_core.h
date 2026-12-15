@@ -147,6 +147,15 @@ public:
     KilnResult unsubscribe(KilnHandle h);
     uint32_t revoke_owner(KilnOwner owner);
 
+    // Private host-only catalog observations. A hooked function alone says
+    // nothing about the installation or ownership of a particular ticket.
+    bool observer_available(uint32_t id) const noexcept;
+    KilnResult subscribe_observer(KilnOwner owner, const KilnGameFuncSubDesc* desc,
+                                  KilnGameFuncFn fn, void* user, KilnHandle* out);
+    bool observer_ready(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) const noexcept;
+    void close_observer(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) noexcept;
+    void observer_fault(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) noexcept;
+
     KilnResult call(KilnOwner owner, uint32_t stable_id, KilnCallFrame* frame);
     KilnResult call_ex(KilnOwner owner, uint32_t stable_id, KilnCallFrame* frame, int32_t below_priority,
                        uint32_t flags);
@@ -192,6 +201,9 @@ public:
 
 private:
     friend class CommunitySite;
+    KilnResult subscribe_impl(KilnOwner owner, const KilnGameFuncSubDesc* desc, KilnGameFuncFn fn,
+                              void* user, KilnHandle* out, bool catalog);
+    bool has_observer(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) const noexcept;
     std::unique_ptr<Impl> impl_;
 };
 

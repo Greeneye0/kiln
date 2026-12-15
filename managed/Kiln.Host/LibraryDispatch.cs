@@ -250,48 +250,23 @@ internal sealed partial class LibraryRuntime
         }
 
         var start = Stopwatch.GetTimestamp();
-        var answer = new LibraryResult<R>(LibraryStatus.ProviderFault);
-        var entered = false;
-        try
-        {
-            using var entry = new FrameScope(t_frame with
-            {
-                Owner = provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
-                Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
-            });
-            if (inputs is { Current: false }) return answer = new(LibraryStatus.Unavailable);
-            if (implementation is not null || numberCall is not null)
-            {
-                entered = true;
-                LibraryAnswer<R> reply;
-                try { reply = numberCall is not null ? numberCall(input, ((NumberPass)inputs!).Stamp.Value) : implementation!(input); }
-                catch (Exception)
-                {
-                    Fail(member, LibraryStatus.ProviderFault);
-                    return answer;
-                }
-                if (reply.Status == LibraryStatus.Rejected) answer = new(LibraryStatus.Rejected);
-                else if (reply.Status == LibraryStatus.Success && member.ValidValue!(reply.Value))
-                    answer = new(LibraryStatus.Success, reply.Value);
-                else
-                {
-                    answer = new(LibraryStatus.InvalidResponse);
-                    Fail(member, answer.Status);
-                }
-            }
-            else answer = RunLinks(member, snapshot, input, initial, ref entered);
-            if (answer.Succeeded && inputs is { Current: false })
-                answer = new(LibraryStatus.Unavailable, interrupted: entered);
-        }
+        var work = new MemberWork<T, R>(right, member, input, initial, inputs, implementation, numberCall, snapshot);
+        try { OwnedWork<MemberWork<T, R>>.Invoke(provider, ref work); }
         finally
         {
             lock (_gate)
             {
+                ref var answer = ref work.Answer;
                 // Commit the reply under the same gate as world transitions. A
                 // previously admitted callback may finish. Its value belongs
                 // only to the world and applied inputs that authorized it.
-                if (answer.Succeeded && WorldFor(world.Role).Epoch != world.Epoch)
-                    answer = new(LibraryStatus.StaleGeneration, interrupted: entered);
+                if (answer.Outcome == LibraryOutcome.Completed)
+                {
+                    if (WorldFor(world.Role).Epoch != world.Epoch)
+                        answer = new(LibraryStatus.StaleGeneration, interrupted: work.Entered);
+                    else if (inputs is { Current: false })
+                        answer = new(LibraryStatus.Unavailable, interrupted: work.Entered);
+                }
                 if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
                 member.LastCaller = right.User.Id;
                 member.LastStatus = answer.Status;
@@ -302,7 +277,45 @@ internal sealed partial class LibraryRuntime
                 right.User.Inside--;
             }
         }
-        return answer;
+        return work.Answer;
+    }
+
+    private struct MemberWork<T, R>(Invocation<T, R> right, Member<T, R> member, T input, R initial,
+        InputPass? inputs, Func<T, LibraryAnswer<R>>? implementation, Func<T, int, LibraryAnswer<R>>? numberCall,
+        Link[] snapshot) : IOwnedWork
+    {
+        internal LibraryResult<R> Answer = new(LibraryStatus.ProviderFault);
+        internal bool Entered;
+
+        public void Run()
+        {
+            using var entry = new FrameScope(t_frame with
+            {
+                Owner = member.Provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
+                Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
+            });
+            if (inputs is { Current: false }) { Answer = new(LibraryStatus.Unavailable); return; }
+            if (implementation is not null || numberCall is not null)
+            {
+                Entered = true;
+                LibraryAnswer<R> reply;
+                try { reply = numberCall is not null ? numberCall(input, ((NumberPass)inputs!).Stamp.Value) : implementation!(input); }
+                catch (Exception)
+                {
+                    member.Provider.Runtime.Fail(member, LibraryStatus.ProviderFault);
+                    return;
+                }
+                if (reply.Status == LibraryStatus.Rejected) Answer = new(LibraryStatus.Rejected);
+                else if (reply.Status == LibraryStatus.Success && member.ValidValue!(reply.Value))
+                    Answer = new(LibraryStatus.Success, reply.Value);
+                else
+                {
+                    Answer = new(LibraryStatus.InvalidResponse);
+                    member.Provider.Runtime.Fail(member, Answer.Status);
+                }
+            }
+            else Answer = member.Provider.Runtime.RunLinks(member, snapshot, input, initial, ref Entered);
+        }
     }
 
     private void ReportManagedFault(LoadedMod owner, string id, LibraryStatus status)
@@ -350,49 +363,64 @@ internal sealed partial class LibraryRuntime
             }
             try
             {
-                using var entry = new FrameScope(t_frame with { Owner = link.User, Caller = member.Provider, Admission = link });
-                LibraryStatus failed;
-                try
-                {
-                    if (member.Notice)
-                    {
-                        ((Action<T>)handler)(input);
-                        continue;
-                    }
-                    if (member.Decision)
-                    {
-                        switch (((Func<T, LibraryVote>)handler)(input))
-                        {
-                            case LibraryVote.Pass: continue;
-                            case LibraryVote.Allow: return Verdict<R>(true);
-                            case LibraryVote.Deny: return Verdict<R>(false);
-                        }
-                    }
-                    else
-                    {
-                        var change = ((Func<T, R, R, LibraryChange<R>>)handler)(input, initial, current);
-                        switch (change.Verdict)
-                        {
-                            case PointVerdict.Pass: continue;
-                            case PointVerdict.Set when member.ValidValue!(change.Value): current = change.Value; continue;
-                            case PointVerdict.Refuse: return new(LibraryStatus.Rejected);
-                        }
-                    }
-                    failed = LibraryStatus.InvalidResponse;
-                }
-                catch (Exception) { failed = LibraryStatus.ProviderFault; }
-                lock (_gate)
-                {
-                    link.Disable(failed);
-                    CancelCaptures(link);
-                    Changed();
-                }
-                ReportManagedFault(link.User.Mod, member.Declaration.Id, failed);
-                if (member.Decision) return Verdict<R>(member.FaultAllow);
+                var visit = new Visit<T, R>(member, link, handler, input, initial, current);
+                OwnedWork<Visit<T, R>>.Invoke(link.User, ref visit);
+                if (visit.Result is { } answer) return answer;
+                current = visit.Current;
             }
             finally { lock (_gate) link.User.Inside--; }
         }
         return member.Decision ? Verdict<R>(member.DefaultAllow) : new(LibraryStatus.Success, current);
+    }
+
+    private struct Visit<T, R>(Member<T, R> member, Link link, Delegate handler, T input, R initial, R current) : IOwnedWork
+    {
+        internal R Current = current;
+        internal LibraryResult<R>? Result;
+
+        public void Run()
+        {
+            using var entry = new FrameScope(t_frame with { Owner = link.User, Caller = member.Provider, Admission = link });
+            LibraryStatus failed;
+            try
+            {
+                if (member.Notice)
+                {
+                    ((Action<T>)handler)(input);
+                    return;
+                }
+                if (member.Decision)
+                {
+                    switch (((Func<T, LibraryVote>)handler)(input))
+                    {
+                        case LibraryVote.Pass: return;
+                        case LibraryVote.Allow: Result = Verdict<R>(true); return;
+                        case LibraryVote.Deny: Result = Verdict<R>(false); return;
+                    }
+                }
+                else
+                {
+                    var change = ((Func<T, R, R, LibraryChange<R>>)handler)(input, initial, Current);
+                    switch (change.Verdict)
+                    {
+                        case PointVerdict.Pass: return;
+                        case PointVerdict.Set when member.ValidValue!(change.Value): Current = change.Value; return;
+                        case PointVerdict.Refuse: Result = new LibraryResult<R>(LibraryStatus.Rejected); return;
+                    }
+                }
+                failed = LibraryStatus.InvalidResponse;
+            }
+            catch (Exception) { failed = LibraryStatus.ProviderFault; }
+            var runtime = member.Provider.Runtime;
+            lock (runtime._gate)
+            {
+                link.Disable(failed);
+                runtime.CancelCaptures(link);
+                runtime.Changed();
+            }
+            runtime.ReportManagedFault(link.User.Mod, member.Declaration.Id, failed);
+            if (member.Decision) Result = Verdict<R>(member.FaultAllow);
+        }
     }
 
     // A decision's result was proven to be bool at declaration.

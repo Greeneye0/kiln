@@ -113,7 +113,7 @@ public abstract class LibraryHarness : ModsFixture
     {
         var env = LibraryManifestTests.Environment with
         {
-            Libraries = LibraryTarget.Fixture with { AllowTestMutations = true, AllowTestObservations = _observations, AllowTestNumbers = _numbers },
+            Libraries = LibraryTarget.Fixture with { AllowTestMutations = true, HasObservationDriver = _observations, HasNumberReader = _numbers },
             Side = packages[0].Manifest!.Side,
             Loaded = _active.Where(p => !p.Value.Closing).ToDictionary(p => p.Key, p => p.Value.Mod.Manifest),
         };

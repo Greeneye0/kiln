@@ -164,6 +164,11 @@ internal sealed partial class ModManager
                 continue;
             }
             if (candidate.Manifest is null) { TryLoad(path, out _); continue; }
+            // A copied archive can be loaded and explicitly unloaded before
+            // its Created/Renamed notification reaches this tick. Ignore only
+            // that exact source and image, including delayed rescans.
+            if (previous is null && RecordById(candidate.Id) is { UnloadedPackageHash: { } hash } stopped &&
+                SourceComparer.Equals(stopped.Directory, path) && candidate.Package?.Hash == hash) continue;
             if (Discover().Where(Directory.Exists).Select(ReadCandidate).Any(c => c.Manifest?.Id == candidate.Id))
             {
                 if (Find(candidate.Id) is { PackageHash: not null })

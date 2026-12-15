@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // This trusted companion runs the same package reader and resolver as the host.
 // No mod assembly is loaded, no author is constructed, and nothing is published.
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -65,9 +66,17 @@ internal static class Program
             // Keep only metadata for resolution. The reader checks one immutable archive at a time.
             candidates.Add(new ModCandidate { Directory = file.Path, Manifest = manifest, RequiredBlocks = read.LibraryImage?.BlocksVersion });
         }
-        var env = new ResolveEnvironment(SemVersion.Parse("0.2"), SemVersion.Parse(LibraryManifest.FixtureApi),
+        var local = !candidates.Any(c => c.Manifest?.Libraries is not null) ||
+            candidates.Any(c => c.Manifest?.Libraries?.BindingPin is not null);
+        var target = local ? LibraryInstallation.Installed ??
+            throw new InvalidDataException("Restore a checker with matching host and API library components.") : LibraryTarget.Fixture;
+        // Both tools derive this version from the same tree's build stamp.
+        var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (version is null || !SemVersion.TryParse(version.Split('+')[0], out var kiln))
+            throw new InvalidDataException("Restore the matching Kiln CLI and library checker.");
+        var env = new ResolveEnvironment(kiln, target.Api,
             request.Mode == "server" ? ManifestSide.Server : ManifestSide.Client, _ => false, ResolveEnvironment.NoneLoaded)
-            { Libraries = LibraryTarget.Fixture, ShareHostedSources = request.Mode == "hosted" };
+            { Libraries = target, SelectingLibraryFiles = true, ShareHostedSources = request.Mode == "hosted" };
         ResolveResult Resolve(ResolveEnvironment current)
         {
             var result = Resolver.Resolve(candidates, current);

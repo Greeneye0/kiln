@@ -24,6 +24,7 @@
 #include "game_functions_core.h"
 #include "game_functions_host.h"
 #include "game_functions_link.h"
+#include "library_observations.h"
 #include "hooks_chain.h"
 #include "hooks_code.h"
 #include "hooks_internal.h"
@@ -612,6 +613,14 @@ bool init() {
 // ---- game_functions_host.h ------------------------------------------------------------------------------------------
 
 const KilnGateFunctionsApi* table() { return g_core ? &kTable : nullptr; }
+
+const void* observation_table() {
+    if (!g_core || image().side != KILN_SIDE_SERVER) return nullptr;
+    static library_observations::Bridge bridge(*g_core, &reg::owner_managed_host, [] {
+        return tick::on_tick_thread() && tick::on_world_thread(KILN_WORLD_SERVER);
+    });
+    return &bridge.table;
+}
 
 std::string resolve_address_label(uintptr_t addr) {
     return g_core ? g_core->resolve_address_string(addr) : std::string();

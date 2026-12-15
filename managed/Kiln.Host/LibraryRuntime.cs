@@ -32,11 +32,27 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
     internal static Dictionary<string, Publication> Plan(IReadOnlyList<ModCandidate> order, bool together = false)
     {
         var sets = new Dictionary<string, Publication>(StringComparer.Ordinal);
+        // A required path can cross an ordinary data pack or legacy mod. Keep
+        // the nearest library ids, not the sets, since a later join can merge
+        // two sets. An optional edge never joins activation barriers.
+        Dictionary<string, string[]>? through = null;
         foreach (var c in order)
         {
-            if (c.Manifest!.Libraries is null) continue;
-            var prior = c.Manifest.Dependencies.Where(d => !d.Optional && sets.ContainsKey(d.Id))
-                .Select(d => sets[d.Id]).Distinct().ToArray();
+            var manifest = c.Manifest!;
+            if (manifest.Libraries is null && sets.Count == 0) continue;
+            var roots = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var d in manifest.Dependencies)
+            {
+                if (d.Optional) continue;
+                if (sets.ContainsKey(d.Id)) roots.Add(d.Id);
+                else if (through?.TryGetValue(d.Id, out var parents) == true) roots.UnionWith(parents);
+            }
+            if (manifest.Libraries is null)
+            {
+                if (roots.Count != 0) (through ??= new(StringComparer.Ordinal)).Add(c.Id, [.. roots]);
+                continue;
+            }
+            var prior = roots.Select(id => sets[id]).Distinct().ToArray();
             var set = (together ? sets.Values.FirstOrDefault() : prior.FirstOrDefault()) ?? new Publication();
             foreach (var group in prior)
                 if (group != set)
@@ -138,6 +154,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
     internal sealed class Participant(LibraryRuntime runtime, LoadedMod mod, Publication set, long generation) : ILibraryClient
     {
         internal readonly LoadedMod Mod = mod;
+        internal readonly OwnerFlow Flow = new(mod.ModContext);
         internal readonly Publication Set = set;
         internal readonly long Generation = generation;
         internal readonly object Stamp = new();

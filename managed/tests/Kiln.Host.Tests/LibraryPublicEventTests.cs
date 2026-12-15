@@ -81,6 +81,12 @@ public sealed partial class LibraryIntegrationTests
     [InlineData("event", true)]
     [InlineData("nested", false)]
     [InlineData("nested", true)]
+    [InlineData("log", false)]
+    [InlineData("log", true)]
+    [InlineData("messages", false)]
+    [InlineData("messages", true)]
+    [InlineData("scheduled", false)]
+    [InlineData("scheduled", true)]
     public void ClosingAPackageInsideAHandlerStopsItsNextHandlerButKeepsOtherOwners(string channel, bool close)
     {
         Sample("Ledger", true);
@@ -97,6 +103,9 @@ public sealed partial class LibraryIntegrationTests
         {
             if (channel == "pre") mod.ModContext.Tick.Pre += (in TickInfo _) => handler();
             else if (channel == "post") mod.ModContext.Tick.Post += (in TickInfo _) => handler();
+            else if (channel == "log") mod.ModContext.GameLog.Line += (_, _) => handler();
+            else if (channel == "messages") mod.ModContext.Messages.On("probe", _ => handler());
+            else if (channel == "scheduled") mod.ModContext.Scheduler.Post(handler);
             else ListenForProbe(mod, handler);
         }
         Listen(ledger, () =>
@@ -114,8 +123,14 @@ public sealed partial class LibraryIntegrationTests
         if (channel == "nested")
             ledger.ModContext.Tick.Pre += (in TickInfo _) => manager.PostEvent(new DeliveryProbe());
 
+        if (channel == "messages")
+        {
+            Assert.True(manager.Send(null, "ledger", "probe", null));
+            Assert.True(manager.Send(null, "travel", "probe", null));
+        }
         if (channel == "event") manager.PostEvent(new DeliveryProbe());
         else if (channel == "post") manager.Post(Tick(1));
+        else if (channel == "log") manager.Pre(Tick(1), [(LogLevel.Info, "probe")]);
         else manager.Pre(Tick(1), []);
         Assert.Equal(close ? new[] { "begin", "return", "other" } : ["begin", "return", "second", "other"], seen);
         Assert.Equal(close, accepted);
@@ -125,7 +140,9 @@ public sealed partial class LibraryIntegrationTests
         if (!close) return;
 
         seen.Clear();
-        manager.Pre(Tick(2), []);
+        if (channel == "messages") Assert.True(manager.Send(null, "travel", "probe", null));
+        if (channel == "scheduled") Listen(travel, () => seen.Add("other"));
+        manager.Pre(Tick(2), channel == "log" ? [(LogLevel.Info, "again")] : []);
         manager.Post(Tick(2));
         manager.PostEvent(new DeliveryProbe());
         Assert.Equal(["other"], seen);

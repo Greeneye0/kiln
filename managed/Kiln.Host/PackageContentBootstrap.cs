@@ -43,6 +43,7 @@ internal static unsafe class PackageContentBootstrap
                     Profile = profile,
                     Side = KilnAbi.SideName(api) == "client" ? ManifestSide.Client : ManifestSide.Server,
                     HostedServerMods = config.Hosted,
+                    Libraries = LibraryInstallation.Select(config),
                     KilnVersion = api->Version().ToString(),
                     HasFeature = host.HasFeature,
                 });

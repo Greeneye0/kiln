@@ -2,7 +2,7 @@
 //! Offline selection of local .kiln archives. A preview is a statement about metadata, never
 //! a claim that a future host will admit the code. Import immutable versions first, then use
 //! the existing generation-checked durable profile save as the only visibility switch.
-use crate::community_libraries::{FIXTURE_API, Target};
+use crate::community_libraries::Target;
 use crate::engine_mods::refuse_symlink_path;
 use crate::library::{self, ImportSource, LibraryRef, TempDir};
 use crate::manifest::{self, KilnManifest, ModKind, RunSide};
@@ -232,8 +232,9 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
         unavailable_features.extend(m.features.iter().cloned());
         candidates.push(Candidate { dir: m.id.clone(), manifest: Some(m), error: None });
     }
+    let target = Target::offline(candidates.iter().filter_map(|c| c.manifest.as_ref()));
     let mut env = Environment {
-        kiln: "0.2".into(), api: FIXTURE_API.into(), loaded: vec![], unavailable_features,
+        kiln: crate::VERSION.into(), api: target.api.clone(), loaded: vec![], unavailable_features,
         side: if mode == Mode::Server { RunSide::Server } else { RunSide::Client }, hosting: false,
     };
     let mut order = Vec::new();
@@ -241,7 +242,7 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
     for hosting in [false, true] {
         if hosting && mode != Mode::Hosted { break; }
         env.hosting = hosting;
-        let resolved = resolver::resolve_process(&candidates, &env, Some(&Target::fixture()), mode == Mode::Hosted)?;
+        let resolved = resolver::resolve_process(&candidates, &env, Some(&target), mode == Mode::Hosted)?;
         if let Some(r) = resolved.rejected.iter().find(|r| r.state == ModState::Failed) {
             return Err(conflict(format!("{} cannot load. {} Review the selected closure before installing.", r.id, r.reason)));
         }

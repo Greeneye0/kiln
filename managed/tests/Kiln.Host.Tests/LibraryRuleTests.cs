@@ -6,6 +6,40 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryRuleTests : LibraryHarness
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EvenADomainRefusalBelongsToTheWorldThatAdmittedIt(bool modifier)
+    {
+        Plan(Package("market", "quote price/modifier"), Package("shop", uses: "market:quote market:price/modifier"));
+        var quote = Key("market:api.quote");
+        var price = Modifier("market:api.price");
+        LibraryBinding<int, int> binding = default;
+        LibraryModifierSource<int, int> source = default;
+        void Switch() => Runtime.WorldChanged(LibraryRole.Authority, 2, "new-world");
+        Stage("market", api =>
+        {
+            api.Provide(quote, _ => { Switch(); return LibraryAnswer<int>.Reject(); });
+            source = api.Define(price);
+        });
+        Stage("shop", api =>
+        {
+            binding = api.Bind(quote);
+            api.Subscribe(price, (_, _, _) => { Switch(); return LibraryChange<int>.Refuse(); });
+        });
+        Publish();
+        LibraryResult<int> result = default;
+        void Run() => Step(modifier ? "market" : "shop", api =>
+            result = modifier ? source.Apply(api.World, 1, 5) : binding.TryCall(api.World, 5));
+        Run();
+        Assert.Equal(LibraryStatus.StaleGeneration, result.Status);
+        Assert.Equal(LibraryOutcome.Uncertain, result.Outcome);
+        Run();
+        Assert.Equal(LibraryStatus.Rejected, result.Status);
+        Assert.Equal(LibraryOutcome.Completed, result.Outcome);
+        Assert.Empty(Faults);
+    }
+
     [Fact]
     public void RetiringTheCallerDuringANestedRuleClosesAdmissionToLaterListeners()
     {

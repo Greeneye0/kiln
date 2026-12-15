@@ -63,7 +63,12 @@ internal sealed partial class ModManager
             Error = $"libraries: {pin?.Id ?? c.Id} changed since preflight. Restart with one consistent package and role." };
     }
 
-    private ModFiles ContentFiles(ModCandidate candidate)
+    // Only roots first opened by a hot activation are disposable on failure.
+    // Cold preflight, previous generations and other processes keep their leases.
+    private HashSet<string>? _provisionalRoots;
+    private int _activationDepth;
+
+    private ModFiles ContentFiles(ModCandidate candidate, bool staging = false)
     {
         if (candidate.Package is not { } package)
         {
@@ -72,7 +77,11 @@ internal sealed partial class ModManager
             return folder;
         }
         var root = Path.Combine(_dataDirectory, candidate.Id, ModPackageCache.Folder, package.Hash);
-        if (!_packages.Leases.ContainsKey(root)) _packages.Leases[root] = ModPackageCache.Materialize(package, root);
+        if (!_packages.Leases.ContainsKey(root))
+        {
+            _packages.Leases[root] = ModPackageCache.Materialize(package, root);
+            if (staging && _startComplete) (_provisionalRoots ??= new(StringComparer.Ordinal)).Add(root);
+        }
         if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
         {
             _packages.Sources[root] = candidate;
@@ -92,12 +101,34 @@ internal sealed partial class ModManager
         return candidate.Manifest is not null ? ContentFiles(candidate).PhysicalDirectory : directory;
     }
 
+    private void ForgetRoot(string root)
+    {
+        _provisionalRoots?.Remove(root);
+        if (_packages.Files.Remove(root, out var files)) files.RetirePackage();
+        _packages.Sources.Remove(root);
+        if (_packages.Leases.Remove(root, out var lease)) lease.Dispose();
+    }
+
+    private void DiscardFailedContent()
+    {
+        if (_activationDepth != 0 || _provisionalRoots is not { Count: > 0 }) return;
+        foreach (var root in _provisionalRoots.ToArray())
+        {
+            if (_mods.Exists(m => m.ModContext.Files.PhysicalDirectory == root)) continue; // may still be draining
+            ForgetRoot(root);
+            try { ModPackageCache.DiscardUnpublished(root); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { _host.Log(LogLevel.Warn, $"package cache: unpublished content could not be removed: {e.Message}"); }
+        }
+    }
+
     private void RetireContent(string root)
     {
+        _provisionalRoots?.Remove(root);
         try
         {
             foreach (var old in _packages.Files.Keys.Where(k => Path.GetDirectoryName(k) == Path.GetDirectoryName(root) && k != root).ToArray())
-            { _packages.Files.Remove(old); _packages.Sources.Remove(old); _packages.Leases[old].Dispose(); _packages.Leases.Remove(old); }
+                ForgetRoot(old);
             ModPackageCache.RetireOtherHashes(root);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -119,7 +150,7 @@ internal sealed partial class ModManager
         // Ordinary folder-only installations keep their discovery. Two folders for one id need the
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
-        var resolved = ResolveProcess(candidates);
+        var resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
         if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order, _packages.LibraryPacks);
         if (preflight && _packages.Preflight is null)
         {
@@ -136,11 +167,20 @@ internal sealed partial class ModManager
             && !candidates.Any(c => c.Manifest?.Libraries is not null || c.Error?.Contains("libraries:", StringComparison.Ordinal) == true)
             && !candidates.GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())) return;
         var rows = new List<NativeContentRow>();
+        HashSet<string>? managed = null;
+        bool RequiresPublication(ModCandidate c)
+        {
+            if (!_startComplete) return false;
+            var manifest = c.Manifest!;
+            if (manifest.Libraries is null &&
+                (managed is null || !manifest.Dependencies.Any(d => !d.Optional && managed.Contains(d.Id)))) return false;
+            (managed ??= new(StringComparer.Ordinal)).Add(c.Id);
+            return true;
+        }
         foreach (var c in resolved.Order)
         {
-            // A fresh disk scan after a refused load or a failed update cannot re-admit an opted-in
-            // source. Only a running owner or an explicitly vetted replacement can publish it now.
-            if (_startComplete && c.Manifest!.Libraries is not null) continue;
+            // Disk eligibility alone cannot publish a library or its required dependents.
+            if (RequiresPublication(c)) continue;
             rows.Add(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory));
         }
         void Set(NativeContentRow row)
@@ -149,10 +189,14 @@ internal sealed partial class ModManager
             if (at < 0) rows.Add(row); else rows[at] = row;
         }
         // Disk can already contain a later update. Active instances keep their snapshot until the accepted reload replaces them.
-        foreach (var mod in _mods) Set(new(mod.Id, mod.ModContext.Files.PhysicalDirectory, mod.Directory));
+        foreach (var mod in _mods)
+            if (mod.Library is not { Published: false } &&
+                !mod.ResolvedDependencies.Any(id => Find(id)?.Library is { Published: false }))
+                Set(new(mod.Id, mod.ModContext.Files.PhysicalDirectory, mod.Directory));
         if (replacements is not null)
             foreach (var c in ResolveRuntime(replacements).Order)
             {
+                if (RequiresPublication(c)) continue;
                 try { Set(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 { _host.Log(LogLevel.Error, $"mod {c.Id}: package cache: {e.Message}"); }

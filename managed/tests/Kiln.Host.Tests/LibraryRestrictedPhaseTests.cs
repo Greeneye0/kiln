@@ -8,6 +8,44 @@ public sealed class LibraryRestrictedPhaseTests : LibraryHarness
     private sealed class FactEvent : KilnEvent;
 
     [Fact]
+    public void APointWaitsForPublicationAndRunsUnderItsOwnRestrictedContext()
+    {
+        Plan(Package("market", "quote"), Package("shop", uses: "market:quote"));
+        var registry = new PointRegistry();
+        var point = registry.Define<int, int>("market", "cost", PointMode.Override);
+        var trace = new List<(string?, string?, bool, LibraryStatus, bool)>();
+        var key = Key("market:api.quote");
+        var market = Stage("market", api => api.Provide(key, n => LibraryAnswer<int>.Accept(n)));
+        var shop = Stage("shop", api =>
+        {
+            registry.Extend<int, int>("shop", "market:cost", (_, n) =>
+            {
+                var owner = Owner("shop");
+                trace.Add((ModContext.CurrentMod?.Info.Id, ModAttribution.FlowedMod?.Info.Id,
+                    ReferenceEquals(SynchronizationContext.Current, owner.Mod.ModContext.Scheduler.SynchronizationContext),
+                    api.World.Status, owner.Inside > 0));
+                owner.Close();
+                return (PointVerdict.Set, n + 1);
+            });
+            registry.Extend<int, int>("shop", "market:cost", (_, n) => (PointVerdict.Set, n + 10));
+        });
+        Assert.Equal(PointOutcome.Kept, point.Decide(1, 1).Outcome);
+        Assert.Empty(trace);
+        Publish();
+        Step("market", api =>
+        {
+            var outer = SynchronizationContext.Current;
+            Assert.Equal(PointOutcome.Changed, point.Decide(1, 1).Outcome);
+            Assert.Same(market.Mod.ModContext, ModAttribution.FlowedMod);
+            Assert.Same(outer, SynchronizationContext.Current);
+            Assert.Equal(LibraryStatus.Success, api.World.Status);
+        });
+        Assert.Equal(("shop", "shop", true, LibraryStatus.UnauthorizedOrigin, true), Assert.Single(trace));
+        Assert.Equal(0, shop.Inside);
+        Assert.Equal(PointOutcome.Kept, point.Decide(1, 1).Outcome);
+    }
+
+    [Fact]
     public void PublicPointCannotBorrowItsOwnLinkedModTickAndRestoresItAfterFaultAndRefusal()
     {
         Plan(Package("market", "quote"), Package("shop", uses: "market:quote"));

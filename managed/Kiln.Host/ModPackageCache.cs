@@ -113,13 +113,28 @@ internal static class ModPackageCache
         {
             var name = Path.GetFileName(old);
             if (old == root || name.Length != 64 || !name.All(Uri.IsHexDigit)) continue;
-            NoLinks(old + ".use", parent);
-            try { using var exclusive = new FileStream(old + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None); }
-            catch (IOException) { continue; } // another host is still serving this hash
-            Delete(old);
-            File.Delete(old + ".ready"); // previous cache format
-            File.Delete(old + ".use");
+            RetireUnderLock(parent, old);
         }
+    }
+
+    public static void DiscardUnpublished(string root)
+    {
+        var parent = Path.GetDirectoryName(root)!;
+        var name = Path.GetFileName(root);
+        if (Path.GetFileName(parent) != Folder || name.Length != 64 || !name.All(Uri.IsHexDigit)) return;
+        using var gate = new CacheLock(parent);
+        NoLinks(parent, parent);
+        if (Directory.Exists(root)) RetireUnderLock(parent, root);
+    }
+
+    private static void RetireUnderLock(string parent, string old)
+    {
+        NoLinks(old + ".use", parent);
+        try { using var exclusive = new FileStream(old + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None); }
+        catch (IOException) { return; } // another host is still serving this hash
+        Delete(old);
+        File.Delete(old + ".ready"); // previous cache format
+        File.Delete(old + ".use");
     }
 
     private static void NoLinks(string path, string cacheFolder)

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+#pragma warning disable KILNX036
+using System.Runtime.CompilerServices;
+using Xunit;
+
+namespace Kiln.Host.Tests;
+
+public sealed partial class LibraryIntegrationTests
+{
+    [Fact]
+    public void WarmPackageTickReusesItsOwnFlowAcrossStepsAndRestoresTheHost()
+    {
+        // Mirror HostRuntime and TestKit. Without HostDriven the fallback
+        // installs all of Kiln's unrelated services inside the first mod.
+        var old = ServiceTick.HostDriven;
+        ServiceTick.HostDriven = true;
+        try { MeasureSteps(); }
+        finally { ServiceTick.HostDriven = old; }
+    }
+
+    private void MeasureSteps()
+    {
+        Sample("Ledger", true);
+        using var manager = NewManager(new FakeHost(), Options);
+        manager.LoadAll();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "world");
+        var ledger = manager.Find("ledger")!;
+        int pre = 0, post = 0;
+        ledger.ModContext.Tick.Pre += (in TickInfo _) =>
+        {
+            if (ModAttribution.FlowedMod == ledger.ModContext && ledger.ModContext.Libraries.World.Status == LibraryStatus.Success) pre++;
+        };
+        ledger.ModContext.Tick.Post += (in TickInfo _) =>
+        {
+            if (ModAttribution.FlowedMod == ledger.ModContext && ledger.ModContext.Libraries.World.Status == LibraryStatus.UnauthorizedOrigin) post++;
+        };
+        var original = ExecutionContext.Capture();
+        long Step(ulong n)
+        {
+            var tick = Tick(n);
+            ServiceTick.Run(in tick);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            manager.Pre(tick, []);
+            manager.Post(tick);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        // Stay between the scheduled diagnostic writes.
+        for (ulong i = 1; i <= 1025; ++i) Step(i);
+        long bytes = 0;
+        for (ulong i = 1026; i <= 1041; ++i) bytes += Step(i);
+        Assert.Equal(1041, pre);
+        Assert.Equal(pre, post);
+        Assert.Equal(0, bytes);
+        Assert.Same(original, ExecutionContext.Capture());
+    }
+}
+
+public sealed class LibraryFlowTests : LibraryHarness
+{
+    [Fact]
+    public void WarmValueCallsAndAllThreeKindsOfListenerAllocateNoManagedBytes()
+    {
+        Plan(Package("market", "price fee/modifier allowed/decision done/notice"),
+            Package("shop", uses: "market:price market:fee/modifier market:allowed/decision market:done/notice"));
+        var price = Key("market:api.price");
+        var fee = Modifier("market:api.fee");
+        var allowed = Decision("market:api.allowed");
+        var done = Notice("market:api.done");
+        LibraryBinding<int, int> binding = default;
+        LibraryModifierSource<int, int> modifier = default;
+        LibraryDecisionSource<int> decision = default;
+        LibraryNoticeSource<int> notice = default;
+        int visits = 0;
+        Stage("market", api =>
+        {
+            api.Provide(price, n => LibraryAnswer<int>.Accept(n + 1));
+            modifier = api.Define(fee);
+            decision = api.Define(allowed);
+            notice = api.Define(done);
+        });
+        Stage("shop", api =>
+        {
+            binding = api.Bind(price);
+            api.Subscribe(fee, (_, _, n) => LibraryChange<int>.Replace(n + 1));
+            api.Subscribe(allowed, n => n == 0 ? LibraryVote.Allow : LibraryVote.Deny);
+            api.Subscribe(done, _ => visits++);
+        });
+        Publish();
+        static void Measure(Func<int, bool> run)
+        {
+            bool valid = true;
+            for (int i = 0; i < 1024; i++) valid &= run(i);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 4096; i++) valid &= run(i);
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(valid);
+            Assert.Equal(0, bytes);
+        }
+        Step("shop", api =>
+        {
+            var world = api.World;
+            Measure(i => binding.TryCall(world, i).Value == i + 1);
+        });
+        Step("market", api =>
+        {
+            var world = api.World;
+            Measure(i => modifier.Apply(world, 0, i).Value == i + 1);
+            Measure(i => decision.Decide(world, i % 2).Value == (i % 2 == 0));
+            Measure(i => notice.Publish(world, i) == LibraryStatus.Success);
+        });
+        Assert.Equal(5120, visits);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void AttributionUsesTheExactOuterFlowAndRestoresItOnReturnAndFault()
+    {
+        Plan(Package("market", "price"), Package("shop", uses: "market:price"));
+        var price = Key("market:api.price");
+        LibraryBinding<int, int> binding = default;
+        var seen = new List<(string?, string?, string?, bool)>();
+        var restored = new List<LibraryStatus>();
+        ModLibraries? caller = null;
+        var tag = new AsyncLocal<string?>(change =>
+        {
+            if (change.ThreadContextChanged && change.PreviousValue == "inside")
+                restored.Add(caller!.World.Status);
+        });
+        Stage("market", api => api.Provide(price, n =>
+        {
+            seen.Add((tag.Value, ModContext.CurrentMod?.Info.Id, ModAttribution.FlowedMod?.Info.Id, api.World.Status == LibraryStatus.Success));
+            tag.Value = "inside";
+            if (n == 3) throw new InvalidOperationException();
+            return LibraryAnswer<int>.Accept(n + 1);
+        }));
+        Stage("shop", api => { caller = api; binding = api.Bind(price); });
+        Publish();
+        Step("shop", api =>
+        {
+            var world = api.World;
+            for (int i = 0; i < 4; ++i)
+            {
+                var expected = i < 2 ? "first" : "second";
+                tag.Value = expected;
+                var before = ExecutionContext.Capture();
+                var reply = binding.TryCall(world, i);
+                Assert.Equal(i == 3 ? LibraryStatus.ProviderFault : LibraryStatus.Success, reply.Status);
+                Assert.Equal(expected, tag.Value);
+                Assert.Same(before, ExecutionContext.Capture());
+                Assert.Equal("shop", ModAttribution.FlowedMod?.Info.Id);
+                Assert.Equal(LibraryStatus.Success, api.World.Status);
+            }
+            tag.Value = null;
+        });
+        Assert.Equal(4, seen.Count);
+        Assert.Equal(["first", "first", "second", "second"], seen.Select(s => s.Item1));
+        Assert.All(seen, row => Assert.Equal(("market", "market", true), (row.Item2, row.Item3, row.Item4)));
+        Assert.Equal(4, restored.Count);
+        Assert.All(restored, status => Assert.Equal(LibraryStatus.UnauthorizedOrigin, status));
+        Assert.Single(Faults);
+    }
+
+    [Fact]
+    public void SuppressedFlowStaysSuppressedAndAWorkerNeverInheritsActionAuthority()
+    {
+        Plan(Package("market", "price"), Package("shop", uses: "market:price"));
+        var price = Key("market:api.price");
+        LibraryBinding<int, int> binding = default;
+        var visits = new List<(bool, string?, string?, LibraryStatus)>();
+        var tag = new AsyncLocal<string?>();
+        Stage("market", api => api.Provide(price, n =>
+        {
+            tag.Value = "changed";
+            var worker = Task.Factory.StartNew(() => (ModAttribution.FlowedMod?.Info.Id, api.World.Status),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+            visits.Add((ExecutionContext.IsFlowSuppressed(), ModAttribution.FlowedMod?.Info.Id, worker.Id, worker.Status));
+            return LibraryAnswer<int>.Accept(n);
+        }));
+        Stage("shop", api => binding = api.Bind(price));
+        Publish();
+        Step("shop", api =>
+        {
+            tag.Value = "outer";
+            Assert.True(binding.TryCall(api.World, 1).Succeeded);
+            using (ExecutionContext.SuppressFlow())
+            {
+                Assert.True(binding.TryCall(api.World, 2).Succeeded);
+                Assert.True(ExecutionContext.IsFlowSuppressed());
+                Assert.Equal("shop", ModAttribution.FlowedMod?.Info.Id);
+                Assert.Equal("outer", tag.Value);
+            }
+            Assert.True(binding.TryCall(api.World, 3).Succeeded);
+            Assert.Equal("outer", tag.Value);
+            tag.Value = null;
+        });
+        Assert.Equal(3, visits.Count);
+        Assert.Equal((false, "market", "market", LibraryStatus.WrongThread), visits[0]);
+        Assert.Equal((true, "market", (string?)null, LibraryStatus.WrongThread), visits[1]);
+        Assert.Equal(visits[0], visits[2]);
+    }
+
+    [Fact]
+    public void AProviderCacheDoesNotRetainTheCallersExecutionContext()
+    {
+        Plan(Package("market", "price"), Package("shop", uses: "market:price"));
+        var price = Key("market:api.price");
+        LibraryBinding<int, int> binding = default;
+        var slot = new AsyncLocal<object?>();
+        Stage("market", api => api.Provide(price, n => slot.Value is not null ?
+            LibraryAnswer<int>.Accept(n) : LibraryAnswer<int>.Reject()));
+        Stage("shop", api => binding = api.Bind(price));
+        Publish();
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        WeakReference Set()
+        {
+            var payload = new object();
+            slot.Value = payload;
+            Step("shop", api => Assert.True(binding.TryCall(api.World, 4).Succeeded));
+            slot.Value = null;
+            return new WeakReference(payload);
+        }
+        var reference = Set();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(reference.IsAlive);
+        Assert.True(Owner("market").Ready);
+    }
+}

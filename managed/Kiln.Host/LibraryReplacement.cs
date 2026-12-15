@@ -252,7 +252,7 @@ internal sealed partial class ModManager
         if (withdrawn.Length == 0) return;
         foreach (var consumer in consumers)
         {
-            if (consumer.Library is not { Closing: false }) continue;
+            if (consumer.Library is { Closing: true }) continue;
             var retained = consumer.ResolvedDependencies;
             int before = retained.Count;
             retained.ExceptWith(withdrawn);
@@ -273,6 +273,7 @@ internal sealed partial class ModManager
         // No CLR references in portable consumers. Closing the provider detaches their rights and
         // subscriptions. Their base functionality stays active until an explicit reactivation.
         DropLibraryDependencies(dependents, [id]);
+        if (RecordById(id) is { } record) record.UnloadedPackageHash = provider.PackageHash;
         UnloadOne(provider, ModState.Unloaded, "unloaded by request");
         UnloadCaches.Clear(_host.Log);
         PublishSnapshot();

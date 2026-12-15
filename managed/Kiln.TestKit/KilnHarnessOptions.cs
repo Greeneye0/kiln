@@ -28,6 +28,9 @@ public sealed class KilnHarnessOptions
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public bool CommunityLibraries { get; init; }
 
+    // Internal integration tests retain the prerelease negative controls.
+    internal bool FixtureLibraries { get; init; }
+
     // Exclusive to the fixture that supplies a real Blocks application ledger
     // and drives its fake content-ready passes. The stock harness lacks that service.
     internal bool CommunityBlockQueries { get; init; }

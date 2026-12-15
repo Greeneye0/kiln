@@ -2,6 +2,7 @@
 #if KILN_NUMBER_FIXTURE
 #pragma warning disable KILNX036
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -11,6 +12,55 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryAppliedPrices : ModsFixture
 {
+    internal static LibraryTarget Target => Environment.GetEnvironmentVariable("KILN_LIBRARY_LOCAL") == "1"
+        ? LibraryInstallation.Installed ?? throw new InvalidOperationException("Missing installed library binding.")
+        : LibraryTarget.Fixture;
+
+    private static bool s_published;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint Server() => KilnAbi.SideServer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* NumberService(KilnStr name, uint revision) =>
+        s_published && name.ToString() == "kiln.internal.registry.numbers" && revision == 1
+            ? (void*)Prices.price_numbers() : null;
+
+    [Fact]
+    public unsafe void InstalledReaderNeedsTheLivePrivateTableAndAQualifiedBuild()
+    {
+        var host = new FakeHost();
+        using var stage = new Prices(host, LoadPackages(false));
+        var api = new KilnApi { Size = (uint)sizeof(KilnApi), AbiVersion = KilnAbi.Version, Service = &NumberService, Side = &Server };
+        var build = new KilnBuildInfo { Size = (uint)sizeof(KilnBuildInfo), Side = KilnAbi.SideServer };
+        s_published = true;
+        try
+        {
+            Assert.Null(NativeLibraryNumbers.FromHost(&api, in build));
+            build.Verified = 1;
+            Assert.Null(NativeLibraryNumbers.FromHost(&api, in build));
+            build.HooksEnabled = 1;
+            build.Side = KilnAbi.SideClient;
+            Assert.Null(NativeLibraryNumbers.FromHost(&api, in build));
+            build.Side = KilnAbi.SideServer;
+            using var reader = NativeLibraryNumbers.FromHost(&api, in build);
+            Assert.NotNull(reader);
+            var field = new LibraryNumber("market:prices", "market:torch", "price", SemVersion.Parse("0.3.2"),
+                1, 1000, 100, "number", "now", null, null, false);
+            var lease = reader.Attach(field, stage.Digest);
+            Assert.NotNull(lease);
+            var applied = lease.Read()!;
+            Assert.True(lease.Current(applied.Revision));
+            s_published = false;
+            Assert.Null(NativeLibraryNumbers.FromHost(&api, in build));
+            Assert.False(lease.Current(applied.Revision));
+            s_published = true;
+            Assert.Null(lease.Read());
+            Assert.Null(reader.Attach(field, stage.Digest));
+        }
+        finally { s_published = false; }
+    }
+
     internal sealed class Prices : IDisposable
     {
         private const string Dll = "kiln_number_fixture";
@@ -92,7 +142,7 @@ public sealed class LibraryAppliedPrices : ModsFixture
         var host = new FakeHost();
         using var prices = new Prices(host, LoadPackages(reverse));
         var file = Path.Combine(LogsDir, "mods.json");
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = prices.Reader, ModsJsonFile = file });
+        using var manager = NewManager(host, new() { Libraries = LibraryAppliedPrices.Target, Numbers = prices.Reader, ModsJsonFile = file });
         manager.PreparePackageFiles();
         manager.LoadAll();
         Assert.True(manager.Mods.Count == 4, host.Dump());
@@ -142,7 +192,7 @@ public sealed class LibraryAppliedPrices : ModsFixture
         var host = new FakeHost { ServerWorldThread = () => server };
         using var prices = new Prices(host, LoadPackages(true));
         using var manager = NewManager(host, new() { Side = ManifestSide.Client, HostedServerMods = true,
-            Libraries = LibraryTarget.Fixture, Numbers = prices.Reader });
+            Libraries = LibraryAppliedPrices.Target, Numbers = prices.Reader });
         manager.PreparePackageFiles();
         manager.LoadAll();
         Assert.Empty(manager.Mods);
@@ -293,7 +343,7 @@ public sealed class LibraryAppliedPrices : ModsFixture
     {
         var host = new FakeHost();
         using var prices = new Prices(host, LoadPackages(false), mismatch: true);
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = prices.Reader });
+        using var manager = NewManager(host, new() { Libraries = LibraryAppliedPrices.Target, Numbers = prices.Reader });
         manager.LoadAll();
         Assert.True(manager.Mods.Count == 4, host.Dump());
         Prices.price_owner(manager.Find("rates")!.Owner);

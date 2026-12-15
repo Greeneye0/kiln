@@ -679,7 +679,7 @@ pub fn runtime_build(dirs: &DataDirs, receipt: &crate::install::InstallReceipt) 
 }
 
 /// Kiln.Mods.ApiVersion of this Kiln (managed/Kiln.Api/Mods.cs; a test keeps them equal).
-pub const KILN_API: &str = "0.2.62";
+pub const KILN_API: &str = "0.2.63";
 pub const META: &str = "meta.json";
 
 use crate::library::LibraryRef;
@@ -1255,7 +1255,19 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     let extra_dirs: std::collections::BTreeSet<String> = extra.iter().map(|c| c.dir.clone()).collect();
     let extra_ids: std::collections::BTreeSet<String> = extra.iter().map(Candidate::id).collect();
     candidates.extend(extra);
-    let mut kiln = crate::resolver::resolve_process(&candidates, &environment(side), None, hosted)?;
+    let has_libraries = candidates.iter().any(|c| c.manifest.as_ref().is_some_and(|m| m.libraries.is_some()));
+    let mut managed_env = environment(side);
+    let library_target = if has_libraries {
+        let target = game.and_then(|root| crate::community_libraries::Target::installed(dirs, root, side));
+        if let Some(verified) = &target {
+            managed_env.api.clone_from(&verified.api);
+            warnings.push("Community libraries have a matching installation. This is a static preview. Check the running host for live status.".into());
+        } else {
+            warnings.push("Community library runtime unverified. Select an installed bundle with matching host and API files, enable mods.community_libraries in kiln.json and restart.".into());
+        }
+        target
+    } else { None };
+    let mut kiln = crate::resolver::resolve_process(&candidates, &managed_env, library_target.as_ref(), hosted)?;
     let mut starts_with_world = Vec::new();
     if side == RunSide::Client {
         // Kiln.Host says when a server mod loads (ModManager.LoadSet); the resolver's "not loaded on a client" is not it
@@ -1264,7 +1276,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
         let world = if hosted {
             // ModManager.StartHosting keeps the menu's mods running: ordering edges cannot reorder them. It resolves
             // the skipped server mods first, then retries failed dependents of the server mods that resolved.
-            let mut env = Environment { hosting: true, ..environment(side) };
+            let mut env = Environment { hosting: true, ..managed_env };
             let manifests = |result: &crate::resolver::Resolution| candidates.iter().filter_map(|c|
                 c.manifest.as_ref().filter(|m| result.order.contains(&m.id)
                     && result.selected_sources.get(&m.id).is_none_or(|source| source == &c.dir)
@@ -1272,7 +1284,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             env.loaded = manifests(&kiln);
             let servers: Vec<_> = candidates.iter().filter(|c| kiln.rejected.iter().any(|r|
                 r.dir == c.dir && r.state == ModState::Skipped && server_dirs.contains(&r.dir))).cloned().collect();
-            let mut world = crate::resolver::resolve(&servers, &env)?;
+            let mut world = crate::resolver::resolve_with_target(&servers, &env, library_target.as_ref())?;
             let mut dependents: std::collections::BTreeSet<String> = world.order.iter().cloned().collect();
             let mut retry_dirs = std::collections::BTreeSet::new();
             loop {
@@ -1291,7 +1303,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             }
             let retry: Vec<_> = candidates.iter().filter(|c| retry_dirs.contains(&c.dir) && !servers.iter().any(|s| s.dir == c.dir)).cloned().collect();
             env.loaded.extend(manifests(&world));
-            let retried = crate::resolver::resolve(&retry, &env)?;
+            let retried = crate::resolver::resolve_with_target(&retry, &env, library_target.as_ref())?;
             world.order.extend(retried.order);
             world.rejected.extend(retried.rejected);
             Some(world)

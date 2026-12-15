@@ -29,7 +29,7 @@ internal sealed class FaultPolicy
 
 internal sealed class ModManagerOptions
 {
-    // The fixture host must supply explicit evidence. No config flag on a released runtime creates it.
+    // A host must supply binding evidence separately from per-operation services.
     internal LibraryTarget? Libraries { get; init; }
     internal LibraryObservationHost? Observations { get; init; }
     internal ILibraryNumberSource? Numbers { get; init; }
@@ -211,6 +211,7 @@ internal sealed class ModRecord
     public ModState State { get; set; }
     public string? Error { get; set; }
     internal string? BlockedBy { get; set; }
+    internal string? UnloadedPackageHash { get; set; }
     public LoadedMod? Mod { get; set; }
 }
 
@@ -501,10 +502,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             return false;
         }
         var candidates = new List<ModCandidate> { c };
-        AddFailedDependents(candidates, [c.Id]);
-        PublishContentSources(candidates);
-        affected = LoadSet(candidates);
-        if (affected.Contains(c.Id)) { PublishContentSources(); EnsurePackageWatchers(); return true; }
+        affected = LoadIncremental(candidates, [c.Id]);
+        if (affected.Contains(c.Id)) { EnsurePackageWatchers(); return true; }
         error = _records.Find(r => r.Directory == directory)?.Error ?? $"mod folder {c.Folder} did not load";
         return false;
     }
@@ -517,15 +516,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             Capability = _options.Capability,
             Libraries = _options.Libraries is { } target ? target with
             {
-                AllowTestObservations = _options.Side == ManifestSide.Server && _options.Observations is not null,
-                AllowTestNumbers = _options.Numbers is not null,
+                HasObservationDriver = _options.Side == ManifestSide.Server && _options.Observations is not null,
+                HasNumberReader = _options.Numbers is not null,
                 // A plan may resolve peer requirements offline. It is never itself a live admission lease.
                 AllowTestPeers = _options.PeerHost is { Reserved: true },
             } : null,
         };
 
-    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates) =>
-        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client));
+    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates, bool selectingLibraryFiles = false) =>
+        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client) with { SelectingLibraryFiles = selectingLibraryFiles });
 
     private ResolveResult ResolveRuntime(IReadOnlyList<ModCandidate> candidates) =>
         Resolver.Resolve(candidates, EnvironmentFor(Hosting, _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal)));
@@ -544,7 +543,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (_reportStart) StartProgress.Step("mods", "Loading the mods", "", 0, 0);
             return FinishLoadSet([], 0);
         }
-        return ActivateCandidates(candidates, joint);
+        _activationDepth++;
+        try { return ActivateCandidates(candidates, joint); }
+        finally
+        {
+            _activationDepth--;
+            DiscardFailedContent();
+        }
     }
 
     private List<string> ActivateCandidates(IReadOnlyList<ModCandidate> candidates, bool joint)
@@ -575,6 +580,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (joint && result.Rejected.Count > 0) return [];
         var publications = _libraries?.Prepare(result.Order, joint);
         Dictionary<LibraryRuntime.Publication, string>? setupFailures = null;
+        HashSet<string>? deferred = null;
         var loaded = new List<string>();
         var position = 0UL;
         var count = (ulong)result.Order.Count;
@@ -609,7 +615,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var sw = Stopwatch.StartNew();
             // A retained dependency is alive for its old callers, not a provider for a new load. Otherwise that new
             // dependent would escape the cascade already waiting and keep using the dependency after disposal.
-            var retiringDependency = DependencyClosure(m).FirstOrDefault(UnloadWaiting);
+            var closure = DependencyClosure(m);
+            var retiringDependency = closure.FirstOrDefault(UnloadWaiting);
             if (retiringDependency is not null)
             {
                 var why = $"dependency {retiringDependency} is unloading; wait for its retirement before loading {m.Id}";
@@ -617,8 +624,21 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} not loaded: {why}");
                 continue;
             }
+            // Reentrant loads must not publish a new consumer against a
+            // different batch's provisional provider, even via a legacy mod.
+            if (_libraries is not null && closure.FirstOrDefault(id =>
+                Find(id)?.Library is { Published: false } owner &&
+                publications?.GetValueOrDefault(id) != owner.Set) is { } pending)
+            {
+                var why = $"Unavailable: dependency {pending} is still activating or retiring. Wait and retry {m.Id}.";
+                SetRecord(c, ModState.Failed, why, blockedBy: pending);
+                LogLifecycle(m, LogLevel.Warn, $"mod {c} not loaded: {why}");
+                continue;
+            }
             _options.Probation?.Loading(c.Directory);
-            if (!LoadCore(c, publications?.GetValueOrDefault(m.Id), out var error))
+            var provisional = publications is { Count: > 0 } &&
+                (m.Libraries is not null || closure.Any(publications.ContainsKey));
+            if (!LoadCore(c, publications?.GetValueOrDefault(m.Id), provisional, out var error))
             {
                 // Save the first failure for rollback diagnostics. Changing
                 // admission here would skip the rest of this component.
@@ -630,7 +650,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _options.Probation?.Failed(c.Directory, error);
                 continue;
             }
-            if (m.Libraries is null) _options.Probation?.Loaded(c.Directory);
+            if (provisional) (deferred ??= new(StringComparer.Ordinal)).Add(m.Id);
+            else _options.Probation?.Loaded(c.Directory);
             loaded.Add(m.Id);
             var shared = Find(m.Id)!.ResolvedDependencies;
             var (check, code, onLoad) = _loadSplit;
@@ -641,14 +662,31 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (publications is not null)
         {
             var refused = _libraries!.Publish(publications);
-            DropLibraryDependencies(_mods, refused);
-            foreach (var id in loaded.Where(refused.Contains).Reverse().ToArray())
+            if (refused.Length != 0)
             {
-                var why = publications[id].Refusal ?? setupFailures?.GetValueOrDefault(publications[id]) ??
-                    $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.";
-                LogLibraryDiagnostic(LogLevel.Error, why);
-                if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
-                loaded.Remove(id);
+                var failures = refused.ToDictionary(id => id, id =>
+                    publications[id].Refusal ?? setupFailures?.GetValueOrDefault(publications[id]) ??
+                    $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.",
+                    StringComparer.Ordinal);
+                // Legacy dependents have no broker participant. Propagate
+                // forward in load order, then retire dependents first.
+                foreach (var id in loaded)
+                    if (Find(id) is { Library: null } legacy && legacy.Manifest.Dependencies
+                        .FirstOrDefault(d => !d.Optional && failures.ContainsKey(d.Id)) is { } lost)
+                        failures.TryAdd(id, $"Unavailable: {id} requires {lost.Id}, which failed activation. Repair it and retry.");
+                DropLibraryDependencies(_mods, [.. failures.Keys]);
+                for (int i = loaded.Count - 1; i >= 0; --i)
+                {
+                    var id = loaded[i];
+                    if (!failures.TryGetValue(id, out var why)) continue;
+                    LogLibraryDiagnostic(LogLevel.Error, why);
+                    if (Find(id) is { } mod)
+                    {
+                        _options.Probation?.Failed(mod.Directory, why);
+                        UnloadOne(mod, ModState.Failed, why);
+                    }
+                    loaded.RemoveAt(i);
+                }
             }
             if (Hosting && _packages.Hosted is { } pins)
                 foreach (var c in result.Order)
@@ -657,11 +695,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                         pins[c.Directory] = new(c.Id, digest, _options.Side, _options.HostedServerMods, null);
             foreach (var id in loaded)
             {
-                if (Find(id) is not { Library: not null } mod) continue;
+                if (deferred?.Contains(id) != true || Find(id) is not { } mod) continue;
                 _options.Probation?.Loaded(mod.Directory);
-                var files = mod.ModContext.Files;
-                if (files.IsPackage) RetireContent(files.PhysicalDirectory);
-                _registry?.Loaded(mod.Instance, mod.ModContext, files.PhysicalDirectory, _registryReload);
+                CommitLoad(mod);
             }
         }
         return FinishLoadSet(loaded, count);
@@ -682,7 +718,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         var key = c.Manifest?.Id ?? "folder:" + c.Folder;
         // A rejected package must not take the folder's primary id, even if it was recorded before that folder loaded.
-        if (c.Package is not null && state == ModState.Skipped && error == PackageConflict(c.Id)) key += "@" + c.Folder;
+        if (c.Package is not null && state == ModState.Skipped && error == PackageConflict(c.Id))
+        {
+            if (Find(c.Id) is { } active && SourceComparer.Equals(active.Directory, c.Directory))
+            {
+                ReportPackageFailure(c.Directory, $"{error}. The loaded archive stays active until a successful switch.");
+                return;
+            }
+            key += "@" + c.Folder;
+        }
         var existing = _records.Find(r => r.Key == key);
         if (existing is not null && existing.Directory != c.Directory && existing.Mod is null && state == ModState.Pending)
         {
@@ -701,6 +745,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _records.Add(existing);
         }
         existing.Directory = c.Directory;
+        if (state == ModState.Pending) existing.UnloadedPackageHash = null;
         existing.Source = SourceOf(c.Directory);
         existing.Manifest = c.Manifest;
         existing.State = state;
@@ -751,8 +796,17 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     // layout stamp: Kiln.Game), its assemblies to a bound instance, and OnLoad (with the registration of its handlers)
     private (double Check, double Code, double OnLoad) _loadSplit;
 
+    private void CommitLoad(LoadedMod mod)
+    {
+        var files = mod.ModContext.Files;
+        if (files.IsPackage) RetireContent(files.PhysicalDirectory);
+        _registry?.Loaded(mod.Instance, mod.ModContext, files.PhysicalDirectory, _registryReload);
+        if (mod.Manifest.Boot != ManifestBoot.None && BootGeneration.Report(mod.Id) is { State: BootModState.Committed })
+            ActivateBoot(mod.Id);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool LoadCore(ModCandidate candidate, LibraryRuntime.Publication? publication, out string error)
+    private bool LoadCore(ModCandidate candidate, LibraryRuntime.Publication? publication, bool provisional, out string error)
     {
         var directory = candidate.Directory;
         var manifest = candidate.Manifest!;
@@ -770,7 +824,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             return false;
         }
         ModFiles files;
-        try { files = ContentFiles(candidate); }
+        try { files = ContentFiles(candidate, staging: provisional); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { error = $"package cache: {e.Message}"; _host.Log(LogLevel.Error, error); return false; }
         var phase = Stopwatch.StartNew();
@@ -863,14 +917,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 mod.Loaded = true;
                 _packageFailures.Remove(directory);
-                if (publication is null)
-                {
-                    if (files.IsPackage) RetireContent(files.PhysicalDirectory);
-                    _registry?.Loaded(instance, context, files.PhysicalDirectory, _registryReload);
-                }
-                // a committed boot mod's runtime activation: its definitions' runtime parts and BootDefinitionsCommittedEvent (Kiln.Blocks)
-                if (manifest.Boot != ManifestBoot.None && BootGeneration.Report(manifest.Id) is { State: BootModState.Committed })
-                    ActivateBoot(manifest.Id);
+                if (!provisional) CommitLoad(mod);
             }
             else
             {
@@ -947,9 +994,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     // A provider's first installation, or its return after an unload, can
     // retry packages that failed at runtime. Keep the exact candidate we
     // check. A different package in the same slot needs its own load.
-    private void AddFailedDependents(List<ModCandidate> candidates, string[] ids)
+    private List<string> LoadIncremental(List<ModCandidate> candidates, string[] ids)
     {
         Dictionary<string, ModCandidate>? selected = null;
+        List<ModCandidate>? review = null;
         foreach (var row in FailedDependents(ids))
         {
             if (candidates.Exists(c => SourceComparer.Equals(c.Directory, row.Directory)) ||
@@ -989,10 +1037,35 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 // While another required provider is still missing the
                 // resolver can refresh the error, but cannot start the mod.
                 if (!candidates.Exists(c => c.Id == dependency) && (_byId.ContainsKey(dependency) ||
-                    current.Dependencies.Any(d => d.Id == dependency && d.Optional))) continue;
+                    current.Dependencies.Any(d => d.Id == dependency && d.Optional)))
+                {
+                    (review ??= []).Add(candidate);
+                    continue;
+                }
             }
             candidates.Add(candidate);
         }
+        PublishContentSources(candidates);
+        try
+        {
+            var loaded = LoadSet(candidates);
+            // A newly installed provider can remove one of several reasons
+            // without clearing the recorded blocker. Refresh diagnostics only.
+            if (review is not null && loaded.Count > 0)
+            {
+                foreach (var rejected in ResolveRuntime(review).Rejected)
+                    if (rejected.BlockedBy is not null && RecordById(rejected.Candidate.Id) is
+                        { State: ModState.Failed, Mod: null } row &&
+                        SourceComparer.Equals(row.Directory, rejected.Candidate.Directory))
+                    {
+                        row.BlockedBy = rejected.BlockedBy;
+                        row.Error = rejected.Reason;
+                    }
+                PublishSnapshot();
+            }
+            return loaded;
+        }
+        finally { PublishContentSources(); }
     }
 
     /// <summary>Failed mods whose manifest requires one of <paramref name="ids"/> (directly or transitively).</summary>
@@ -1109,6 +1182,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         if (!done) return;
         UnloadCaches.Clear(_host.Log);
+        DiscardFailedContent();
+        if (_libraries is not null) PublishContentSources();
         PublishSnapshot();
         for (var i = 0; i < _afterUnloads.Count; i++)
         {
@@ -1466,7 +1541,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private string? ProcessRefusal(Manifest m)
     {
         if (SideRefusal(m) is { } side) return side;
-        if (m.ApiVersion == "=" + LibraryManifest.FixtureApi && _startGenerations.TryGetValue(m.Id, out var start)
+        if ((m.ApiVersion == "=" + LibraryManifest.FixtureApi || m.ApiVersion == LibraryManifest.LocalApi)
+            && _startGenerations.TryGetValue(m.Id, out var start)
             && GateGeneration.Of(m) is var next && start != next)
             return $"RestartRequired: {m.Id} changes Gate generation {start} to {next}. Check the composition diff and restart.";
         return null;
@@ -1559,9 +1635,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             else
             {
                 var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
-                AddFailedDependents(candidates, [id, .. cascade]);
-                PublishContentSources(candidates);
-                loaded = LoadSet(candidates);
+                loaded = LoadIncremental(candidates, [id, .. cascade]);
             }
         }
         finally
@@ -1577,7 +1651,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         _records.RemoveAll(r => r.Mod is null && r.Manifest?.Id == id && Find(id) is not null && !Directory.Exists(r.Directory) && !File.Exists(r.Directory));
         RefreshPackageConflicts();
-        PublishContentSources();
+        if (replacement is not null) PublishContentSources();
         EnsurePackageWatchers();
         if (activation is not null)
         {
@@ -1642,10 +1716,21 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             .Select(r => r.Directory).Distinct().ToList();
         if (dirs.Count == 0) return [];
         var sw = Stopwatch.StartNew();
-        var loaded = LoadSet(dirs.Select(ReadHostedCandidate).ToList());
-        // Client and both mods that require a server mod failed in the menu ("dependency ... did not load"): now.
-        var dependents = FailedDependents(loaded).Select(r => r.Directory).Where(d => !dirs.Contains(d)).Distinct().ToList();
-        if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ReadHostedCandidate).ToList()));
+        var candidates = dirs.Select(ReadHostedCandidate).ToList();
+        // A both-side consumer that waited for the hosted server joins the same
+        // publication as its required providers. Independent sets stay separate.
+        var together = _libraries is not null && (candidates.Exists(c => c.Manifest?.Libraries is not null)
+            || _records.Exists(r => r.State == ModState.Failed && r.Manifest?.Libraries is not null));
+        var loaded = together ? new List<string>() : LoadSet(candidates);
+        var dependents = FailedDependents(together ? candidates.Select(c => c.Id) : loaded)
+            .Select(r => r.Directory).Where(d => !dirs.Contains(d)).Distinct().ToList();
+        if (together)
+        {
+            candidates.AddRange(dependents.Select(ReadHostedCandidate));
+            loaded = LoadSet(candidates);
+            PublishContentSources();
+        }
+        else if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ReadHostedCandidate).ToList()));
         _host.Log(LogLevel.Info, $"hosting: {loaded.Count} of {dirs.Count} server-side mod folder(s) loaded for the hosted world " +
                                  $"in {sw.Elapsed.TotalMilliseconds:F1} ms{(loaded.Count > 0 ? ": " + string.Join(", ", loaded) : "")}" +
                                  (dependents.Count > 0 ? $" (with {dependents.Count} mod(s) that need them)" : ""));
@@ -1687,6 +1772,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 r.Error = "a server-side dependency unloaded with the hosted world; it loads again with the next one";
             }
         }
+        if (_libraries is not null && unloaded.Count > 0) PublishContentSources();
         PublishSnapshot();
         ChangeNoticeQueue.FlushFinal(reason);  // what the unloads' writes left waiting: the hosted world has no next step
         if (unloaded.Count > 0 || _options.HostedServerMods)
@@ -1713,49 +1799,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         PreTiming.Lap(UnloadsLabel, t);
         foreach (var mod in TickView)
         {
-            if (mod.Disabled || _libraries is not null && mod.ModContext.Unloading) continue;
+            if (mod.Disabled || mod.Library is { Ready: false } || _libraries is not null && mod.ModContext.Unloading) continue;
             var start = PreTiming.Now();
             PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
-            var previous = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
-            HostAccess.Current = mod.ModContext;
-            try
-            {
-                DrainPending(mod);
-                if (!mod.Disabled && mod.ModContext.Messages.HasDeliverable)
-                    mod.ModContext.Messages.Deliver((m, e) => Fault(mod, $"message handler '{m.Method}' (from {m.Sender})", e));
-                if (!mod.Disabled && gameLines.Count > 0 && mod.ModContext.GameLog.HasListeners)
-                    foreach (var (level, text) in gameLines)
-                    {
-                        try
-                        {
-                            mod.ModContext.GameLog.Raise(level, text);
-                        }
-                        catch (Exception e)
-                        {
-                            Fault(mod, "GameLog", e);
-                            if (mod.Disabled) break;
-                        }
-                    }
-                if (!mod.Disabled)
-                {
-                    try
-                    {
-                        if (mod.Library is { } participant) _libraries!.Tick(participant, role, in tick);
-                        else mod.ModContext.Tick.RaisePre(in tick);
-                    }
-                    catch (Exception e)
-                    {
-                        Fault(mod, "Pre", e);
-                    }
-                }
-            }
-            finally
-            {
-                SynchronizationContext.SetSynchronizationContext(previous);
-                HostAccess.Current = null;
-                PreTiming.Leave();
-            }
+            DeliverTick(mod, tick, role, gameLines);
             var ticks = PreTiming.Now() - start;
             Account(mod, ticks, pre: true);
             PreTiming.Account(mod.PreLabel, ticks);  // over 250 ms: "mod <id> took N ms in Pre", once per session
@@ -1776,28 +1823,94 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (mod.Disabled || !mod.ModContext.Tick.HasPost || _libraries is not null && mod.ModContext.Unloading) continue;
             var start = Stopwatch.GetTimestamp();
             PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
-            var previous = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
-            HostAccess.Current = mod.ModContext;
-            try
-            {
-                if (mod.Library is null) mod.ModContext.Tick.RaisePost(in tick);
-                else mod.ModContext.Tick.RaiseLibrary(in tick, mod.ModContext.Libraries, post: true);
-            }
-            catch (Exception e)
-            {
-                Fault(mod, "Post", e);
-            }
-            finally
-            {
-                SynchronizationContext.SetSynchronizationContext(previous);
-                HostAccess.Current = null;
-                PreTiming.Leave();
-            }
+            DeliverTick(mod, tick, LibraryRole.None, null);
             Account(mod, Stopwatch.GetTimestamp() - start, pre: false);
         }
         FlushDeferred();
     }
+
+    // Enter the same cached flow for the whole tick. Creating a fresh outer
+    // AsyncLocal map each step would also invalidate every member's cache.
+    private void DeliverTick(LoadedMod mod, TickInfo tick, LibraryRole role, IReadOnlyList<(LogLevel Level, string Text)>? lines)
+    {
+        try
+        {
+            var work = new TickDelivery(this, mod, tick, role, lines);
+            if (mod.Library is { } owner) LibraryRuntime.OwnedWork<TickDelivery>.Invoke(owner, ref work);
+            else work.Run();
+        }
+        finally { PreTiming.Leave(); }
+    }
+
+    private readonly struct TickDelivery(ModManager manager, LoadedMod mod, TickInfo tick, LibraryRole role,
+        IReadOnlyList<(LogLevel Level, string Text)>? lines) : LibraryRuntime.IOwnedWork
+    {
+        public void Run()
+        {
+            using var ordinary = new LibraryExecution.Suspension();
+            var previous = SynchronizationContext.Current;
+            var prior = ModContext.CurrentMod;
+            var token = ModAttribution.Enter(mod.ModContext);
+            SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
+            ModContext.CurrentMod = mod.ModContext;
+            try
+            {
+                if (lines is not null) manager.DeliverPre(mod, in tick, role, lines);
+                else
+                {
+                    try
+                    {
+                        if (mod.Library is null) mod.ModContext.Tick.RaisePost(in tick);
+                        else mod.ModContext.Tick.RaiseLibrary(in tick, mod.ModContext.Libraries, post: true);
+                    }
+                    catch (Exception e) { manager.Fault(mod, "Post", e); }
+                }
+            }
+            finally
+            {
+                ModContext.CurrentMod = prior;
+                ModAttribution.Restore(token);
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+    }
+
+    private void DeliverPre(LoadedMod mod, in TickInfo tick, LibraryRole role, IReadOnlyList<(LogLevel Level, string Text)> gameLines)
+    {
+        DrainPending(mod);
+        if (!mod.Disabled && mod.ModContext.Messages.HasDeliverable)
+            DeliverMessages(mod);
+        if (!mod.Disabled && gameLines.Count > 0 && mod.ModContext.GameLog.HasListeners)
+            foreach (var (level, text) in gameLines)
+            {
+                try
+                {
+                    if (mod.Library is null) mod.ModContext.GameLog.Raise(level, text);
+                    else mod.ModContext.GameLog.RaiseLibrary(level, text, mod.ModContext.Libraries);
+                }
+                catch (Exception e)
+                {
+                    Fault(mod, "GameLog", e);
+                    if (mod.Disabled) break;
+                }
+            }
+        if (!mod.Disabled)
+        {
+            try
+            {
+                if (mod.Library is { } participant) _libraries!.Tick(participant, role, in tick);
+                else mod.ModContext.Tick.RaisePre(in tick);
+            }
+            catch (Exception e)
+            {
+                Fault(mod, "Pre", e);
+            }
+        }
+    }
+
+    // Allocate a callback for a non-empty inbox only.
+    private void DeliverMessages(LoadedMod mod) =>
+        mod.ModContext.Messages.Deliver((m, e) => Fault(mod, $"message handler '{m.Method}' (from {m.Sender})", e));
 
     /// <summary>Per-mod time spent since the last call, then resets the counters.</summary>
     public IEnumerable<string> TakeStats(double seconds)
@@ -1844,6 +1957,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         lock (ctx.PendingLock) count = Math.Min(ctx.Pending.Count, 4096);
         for (; count > 0 && !mod.Disabled; count--)
         {
+            using var admission = new ModLibraries.EventAdmission(ctx.Libraries);
+            if (admission.Refused) return;
             Action? next;
             lock (ctx.PendingLock)
                 if (!ctx.Pending.TryDequeue(out next)) return;
@@ -2144,6 +2259,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             case ModOperation.Unload:
             {
+                if (PendingLibraryUpdate(arg, RecordById(arg)?.Directory) is { } pending) return new(false, pending, []);
                 if (UnloadLibraryByRequest(arg) is { } result) return result;
                 var ok = Unload(arg, ModState.Unloaded, "unloaded by request", out _, out var affected);
                 return new ModOperationResult(ok, ok ? $"unloaded {string.Join(", ", affected)}" : $"mod {arg} is not loaded", affected);
@@ -2188,6 +2304,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private void Callback(Action<ModOperationResult> done, ModContext? caller, ModOperationResult result)
     {
         if (caller is not null && !caller.Alive) return;
+        using var admission = new ModLibraries.EventAdmission(caller?.Libraries);
+        if (admission.Refused) return;
         var mod = caller is null ? null : _mods.Find(m => ReferenceEquals(m.ModContext, caller));
         if (mod is not null)
         {

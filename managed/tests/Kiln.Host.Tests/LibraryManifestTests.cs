@@ -83,7 +83,7 @@ public sealed class LibraryManifestTests
         Assert.Equal(Manifest.Parse(Fixture("market")).Libraries!.Provides["market:api.quote"].Canonical,
             required.Provides["market:api.quote"].Canonical);
         Assert.Contains("applied", Assert.Single(Resolver.Resolve([provider], Environment).Rejected).Reason);
-        var target = Environment with { Libraries = LibraryTarget.Fixture with { AllowTestNumbers = true } };
+        var target = Environment with { Libraries = LibraryTarget.Fixture with { HasNumberReader = true } };
         Assert.Single(Resolver.Resolve([provider], target).Order);
     }
 

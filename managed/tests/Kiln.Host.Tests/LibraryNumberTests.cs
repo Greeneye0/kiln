@@ -29,6 +29,7 @@ public sealed class LibraryNumberTests : LibraryHarness
     private LibraryBinding<(string, long), long> _binding;
     private int _reached;
     private Action<ModLibraries>? _during;
+    private bool _decline;
     public LibraryNumberTests() : this(new Source()) { }
     private LibraryNumberTests(Source source) : base(null, source) => _source = source;
 
@@ -71,6 +72,7 @@ public sealed class LibraryNumberTests : LibraryHarness
             {
                 _reached++;
                 _during?.Invoke(lib);
+                if (_decline) return LibraryAnswer<long>.Reject();
                 return LibraryAnswer<long>.Accept(request.Item2 * percent / 100);
             });
         });
@@ -84,6 +86,19 @@ public sealed class LibraryNumberTests : LibraryHarness
         Step("shop", lib => result = _binding.TryCall(lib.World, ("market:gold", 100L)));
         Assert.Empty(Faults);
         return result;
+    }
+
+    [Fact]
+    public void ARefusedPriceStillRequiresItsOriginalAppliedInputs()
+    {
+        Open();
+        _decline = true;
+        Assert.Equal(LibraryStatus.Rejected, Call().Status);
+        _during = _ => _source.State = _source.State with { Revision = 3, Accepted = false, Effective = false };
+        var result = Call();
+        Assert.Equal(LibraryStatus.Unavailable, result.Status);
+        Assert.Equal(LibraryOutcome.Uncertain, result.Outcome);
+        Assert.Equal(2, _reached);
     }
 
     [Fact]

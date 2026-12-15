@@ -1,0 +1,14 @@
+{
+  "id":"dungeon", "version":"1.0.0", "apiVersion":"0.2.63",
+  "gate":1, "entryAssembly":"Dungeon.dll", "dependencies":{"travel":"^1"},
+  "libraries":{
+    "format":1, "binding":1,
+    "uses":[
+      {
+        "id":"travel:api.board", "range":"^1", "major":1, "kind":"decision",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"playerKey", "units":"eligible", "default":"allow", "fault":"deny", "order":"points"
+      }
+    ]
+  }
+}

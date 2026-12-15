@@ -38,7 +38,7 @@ public sealed partial class KilnLibraryKeys
         var text = new JsonObject
         {
             ["id"] = ModId, ["version"] = TestVersion, ["name"] = $"TestKit double for {ModId}",
-            ["apiVersion"] = "=" + LibraryManifest.FixtureApi, ["gate"] = 1,
+            ["apiVersion"] = LibraryManifest.LocalApi, ["gate"] = 1,
             ["side"] = role == "authority" ? "server" : "client",
             ["entryAssembly"] = TestEntry, ["entryType"] = "Kiln.Contracts.ProviderDouble",
             ["libraries"] = new JsonObject { ["format"] = 1, ["binding"] = 1, ["provides"] = provisions },

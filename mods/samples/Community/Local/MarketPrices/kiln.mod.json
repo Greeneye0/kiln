@@ -1,0 +1,34 @@
+{
+  "id":"market","version":"2.5.0","apiVersion":"0.2.63","gate":1,
+  "side":"server","clients":"none","entryAssembly":"MarketPrices.dll",
+  "dependencies":{"rates":{"version":"^1","optional":true}},
+  "libraries":{
+    "format":1,"binding":1,
+    "numbers":{
+      "api.quote":{
+        "registry":"market:prices","entry":"market:torch","field":"price","version":"0.3.2",
+        "type":"int","min":"1","max":"1000","default":"100","ops":"number","applies":"now",
+        "edit":{"owner":"rates","key":"starter","op":"set","proof":"effective"}
+      }
+    },
+    "provides":[
+      {
+        "name":"api.quote","version":"1.1.0","kind":"call",
+        "role":"authority","thread":"serverTick","scope":"world","effect":"query",
+        "input":{"fields":[{"name":"currency","type":"contentId"},{"name":"amount","type":"i64","min":"0"}]},
+        "output":{"type":"i64","min":"0"},"units":"goldMinor"
+      },
+      {
+        "name":"api.discount","version":"1.0.0","kind":"modifier",
+        "role":"authority","thread":"serverTick","scope":"world","effect":"query",
+        "input":"contentId","output":{"type":"i64","min":"0"},"units":"goldMinor",
+        "order":"points","refusal":"stop"
+      },
+      {
+        "name":"api.quoted","version":"1.0.0","kind":"notice",
+        "role":"authority","thread":"serverTick","scope":"world","effect":"query",
+        "input":{"type":"i64","min":"0"},"units":"goldMinor","phase":"final","order":"points"
+      }
+    ]
+  }
+}

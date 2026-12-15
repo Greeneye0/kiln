@@ -64,6 +64,10 @@ const void* find(std::string_view name, uint32_t v) {
 }
 }
 namespace profile { const void* table() { return nullptr; } }
+namespace gate::game_functions {
+const KilnServiceHeader catalog{sizeof(KilnServiceHeader), 1};
+const void* observation_table() { return &catalog; }
+}
 namespace progress { const void* table() { return nullptr; } }
 namespace compat {
 const OriginalCodeApi original{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, nullptr, nullptr, nullptr, nullptr, nullptr};
@@ -129,6 +133,14 @@ void managed_host_view() {
     const KilnServiceHeader spoof{sizeof(KilnServiceHeader), 1};
     check(api_service_managed_host(host, 1) == &tasks_svc::host, "the host view resolves the core's lease table");
     check(api_service_managed_host(host, 2) == nullptr, "...not for a later version");
+    constexpr char observations[] = "kiln.internal.library.observations";
+    const KilnStr observer{observations, sizeof observations - 1};
+    check(api_service_managed_host(observer, 1) == &gate::game_functions::catalog &&
+          !api_service_managed_host(observer, 2) && !api_service(observer, 1) && !api_service_services(observer, 1),
+          "only this host sees the matching in-core catalog observation table");
+    check(api_register_service_services(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT &&
+          api_register_service(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT,
+          "the core reserves the catalog observation name even from signed services");
     check(api_service(host, 1) == nullptr, "the plugins' view never resolves it");
     check(api_service_services(host, 1) == nullptr, "the services' view never resolves it");
     check(api_register_service_services(1, host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
@@ -387,11 +399,22 @@ void registry_host_view() {
     check(api_service_managed_host(name, 6) == &table, "a v6 request resolves its 104-byte table");
     check(api_service_managed_host(name, 7) == nullptr, "...not for a later version");
     check(api_service(name, 1) == nullptr && api_service(name, 6) == nullptr, "the plugins' view never resolves it, at any version");
+    constexpr char numbers[] = "kiln.internal.registry.numbers";
+    const KilnStr reader{numbers, sizeof(numbers) - 1};
+    const KilnServiceHeader reader_table{56, 1};
+    const auto before = caps::published;
+    check(api_service_managed_host(reader, 1) == nullptr, "no reader before publication");
+    check(api_register_service(9, reader, &reader_table) == KILN_ERR_INVALID_ARGUMENT, "a plugin cannot supply the private reader");
+    check(api_register_service_services(9, reader, &reader_table) == KILN_OK, "the content service supplies the reader");
+    check(api_service_managed_host(reader, 1) == &reader_table && !api_service_managed_host(reader, 2),
+          "the host resolves the supported reader revision only");
+    check(!api_service(reader, 1) && caps::published == before, "a registry reader stays private");
     const KilnStr other{"kiln.internal.example2", 22};
     check(api_register_service_services(9, other, &table) == KILN_OK && api_service_managed_host(other, 1) == nullptr,
           "another published internal table stays out of the host view");
     alive.erase(9);
     check(api_service_managed_host(name, 1) == nullptr, "its owner revoked: gone");
+    check(!api_service_managed_host(reader, 1), "a retired registry cannot supply new reads");
 }
 
 void hud_panel_host_view() {

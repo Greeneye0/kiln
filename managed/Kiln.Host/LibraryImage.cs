@@ -118,6 +118,7 @@ internal sealed class LibraryImage
                 || name.StartsWith("Kiln.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase))
                 throw Bad(manifest, $"assembly identity {name} does not match a private entry named {manifest.EntryAssembly}.");
             var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (manifest.Libraries!.BindingPin is { } binding) expected.Add("Kiln.Library.Binding.v1", binding);
             foreach (var member in manifest.Libraries!.Members)
             {
                 expected.Add("Kiln.Library.v1." + member.Id, member.Fingerprint);

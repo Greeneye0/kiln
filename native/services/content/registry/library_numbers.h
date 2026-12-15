@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Private, process-local reader for the library host. A fixture injects it separately
-// from the unchanged kiln.registry.declared v1 table. Never handed to an author.
+// Private, process-local reader for the managed host. Separate from the
+// unchanged kiln.registry.declared v1 table. Never handed to an author.
 #pragma once
 #include "declared.h"
 

@@ -1,0 +1,4 @@
+{
+  "id":"amber", "name":"Amber coins", "version":"1.0.0", "apiVersion":"0.2.63",
+  "side":"server", "clients":"none", "gate":1
+}

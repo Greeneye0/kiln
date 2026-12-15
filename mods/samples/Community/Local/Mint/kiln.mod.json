@@ -1,0 +1,26 @@
+{
+  "id":"mint", "version":"1.0.0", "apiVersion":"0.2.63",
+  "side":"server", "clients":"none", "gate":1, "entryAssembly":"Mint.dll",
+  "dependencies":{"amber":"^1.0","market":"^2.3"},
+  "libraries":{
+    "format":1, "binding":1,
+    "numbers":{
+      "api.quote":{
+        "dataPack":"amber","registry":"amber:currencies","entry":"amber:coin","field":"rate",
+        "version":"1.0.0","type":"int","min":"1","max":"1000","default":"1","ops":"set","applies":"restart"
+      }
+    },
+    "provides":[{
+      "name":"api.quote","version":"1.0.0","kind":"call","effect":"query",
+      "role":"authority","thread":"serverTick","scope":"world","units":"goldMinor",
+      "input":{"fields":[{"name":"currency","type":"contentId"},{"name":"amount","type":"i64","min":"0"}]},
+      "output":{"type":"i64","min":"0"}
+    }],
+    "uses":[{
+      "id":"market:api.quote","range":"^1.0","major":1,"kind":"call","effect":"query",
+      "role":"authority","thread":"serverTick","scope":"world","units":"goldMinor",
+      "input":{"fields":[{"name":"currency","type":"contentId"},{"name":"amount","type":"i64","min":"0"}]},
+      "output":{"type":"i64","min":"0"}
+    }]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "clockbook",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "da7ede30784112cb342b6e2bb2fc6719b3c209db17ac5a3a0538aa842b481e23",
+      "shape": {
+        "effect": "query",
+        "id": "clockbook:api.seconds",
+        "input": "u32",
+        "kind": "call",
+        "major": 1,
+        "output": "u32",
+        "role": "client",
+        "scope": "world",
+        "thread": "clientTick",
+        "units": "seconds"
+      }
+    }
+  ]
+}

@@ -9,7 +9,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod installed;
+
 pub const FIXTURE_API: &str = "0.2.63-libraries.1";
+pub const LOCAL_API: &str = "0.2.63";
+pub const LOCAL_PIN: &str = "csharp/1/1/0.2.63";
 const MAX_MEMBERS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,9 +94,25 @@ impl Target {
         Self { api: FIXTURE_API.into(), format: 1, binding: 1 }
     }
 
+    /// Model one API for the entire graph. This supplies no installation evidence.
+    /// A graph containing both bindings fails the older package's exact API check.
+    pub(crate) fn offline<'a>(manifests: impl Iterator<Item = &'a KilnManifest>) -> Self {
+        let mut fixture = false;
+        for m in manifests {
+            if m.libraries.is_none() { continue; }
+            if m.api_version == LOCAL_API { fixture = false; break; }
+            fixture = true;
+        }
+        if fixture { Self::fixture() } else { Self { api: crate::profile::KILN_API.into(), format: 1, binding: 1 } }
+    }
+
     pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>, checking_offer: bool) -> Option<String> {
         let libraries = m.libraries.as_ref()?;
-        if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()) {
+        if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()
+            && if m.api_version == LOCAL_API {
+                !actual.is_prerelease() && actual.major == 0 && actual.build.is_empty()
+                    && SemVersion::try_parse(LOCAL_API).is_some_and(|floor| actual.compare(&floor).is_ge())
+            } else { t.api == FIXTURE_API && m.api_version == format!("={FIXTURE_API}") }) {
             return Some(format!("Unavailable: {} {} needs library format 1 binding {}. Verify the target runtime before loading.",
                 m.id, m.version, libraries.binding));
         }
@@ -102,7 +122,9 @@ impl Target {
         if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.kind == "function") {
             return Some(format!("Unavailable: {} requires a shared function binding. Use a target with a qualified mapping.", m.id));
         }
-        if !libraries.numbers.is_empty() {
+        // Static file selection for the local binding precedes registry staging.
+        // Live admission always requires the content service and an applied revision.
+        if !libraries.numbers.is_empty() && m.api_version != LOCAL_API {
             return Some(format!("Unavailable: {} requires applied declared data. Use a target with verified data support.", m.id));
         }
         if !checking_offer && !libraries.peers.is_empty() {
@@ -499,8 +521,8 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, deps: &[Depende
         return Err(bad("duplicate libraries selector"));
     }
     if !valid_owner(id) { return Err(bad(format!("reserved or invalid owner '{id}'"))); }
-    if api != format!("={FIXTURE_API}") {
-        return Err(bad(format!("this experimental format requires apiVersion ={FIXTURE_API}")));
+    if api != LOCAL_API && api != format!("={FIXTURE_API}") {
+        return Err(bad(format!("binding 1 requires apiVersion {LOCAL_API} and an explicit Gate generation")));
     }
     if !matches!(root.get("gate").and_then(Node::as_number), Some("0" | "1")) {
         return Err(bad("record the existing Gate generation explicitly before changing apiVersion"));
