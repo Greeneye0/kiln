@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?"usage: pack.sh <new absolute output directory>"}
 [[ "$out" == /* && ! -e "$out" ]] || { echo "Use a new absolute output directory" >&2; exit 2; }
 mkdir -p "$out"
-for name in Shop Loyalty Guild Ledger Market Travel; do
+for name in Shop Loyalty Guild Ledger Dungeon Timetable FerryBoard Market Travel; do
     dotnet build "$here/$name/$name.csproj" -c Release -v quiet -nologo -m:4 -t:KilnPack -p:KilnPackageOutputPath="$out"
     case "$name" in
         Market|Travel)

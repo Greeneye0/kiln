@@ -31,9 +31,30 @@ bash managed/tests/LibraryFixtures/library-install.sh "$PWD/community-checked"
 
 This repository's shared wave runners wrap these scripts with `tools/run exec`. Use `--need dotnet` plus `--need cargo` for the second script and a fresh output path under the runner's `KILN_OUT`.
 
+## A ferry with independent boarding rules
+
+[Travel](Travel/TravelMod.cs) owns the [boarding and arrival contract](../../../docs/kiln/modding/libraries/travel.api.md).
+The same packing script builds [Dungeon](Dungeon/DungeonMod.cs) and [Timetable](Timetable/TimetableMod.cs)
+from the pinned JSON before it builds Travel. These packages have no dependency on Market.
+
+* Timetable binds two read-only calls. `Travel.Api.CanBoard` asks about one passenger.
+  `Travel.Api.MountPrerequisites` reports the individual root attachment and ground control capabilities.
+  Neither query starts a trip. Even two positive capability answers cannot authorize a ride.
+* Travel simulates three passengers once per fixture world. Dungeon passes on the sailor, denies
+  the delver and votes to allow the guest. The operator still refuses guests. Remove Dungeon
+  to see the all-pass default admit the delver.
+* On the next turn Timetable logs `Ferry arrived at travel:harbor`. It receives no arrival for
+  denied trips or a trip abandoned on world change. Without Dungeon it also logs the cavern arrival.
+* [FerryBoard](FerryBoard/FerryBoardMod.cs) is an optional client overlay for a locally hosted session.
+  Timetable passes the completed destination to it through Kiln's existing same-process inbox.
+  The overlay accepts two known labels from Timetable and queues a success toast. A dedicated
+  server needs no UI assembly or remote client. No transport to a joined client is declared.
+
+The [host tests](../../../managed/tests/Kiln.Host.Tests/LibraryTravelTests.cs) run with both mount
+capabilities absent. The hosted fixture checks toast submission only. It has no game renderer.
+
 ## Extend it
 
-- [Travel](Travel/TravelMod.cs) demonstrates a decision with all-pass and fault defaults. The provider still checks its own mandatory rule.
 - [MarketPrices](MarketPrices/) and [Rates](Rates/) show a quote that depends on an applied declared number.
 - [Observations](Observations/README.md) shows advanced providers sharing a controlled function and an ordinary consumer of a typed result.
 - [Companions](Companions/README.md) uses separate server and client packages for a private transport fixture.

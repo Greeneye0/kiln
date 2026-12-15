@@ -13,6 +13,7 @@ in `libraries.uses`. The examples below pin exact member versions. Import `Kiln`
 | `travel:api.arrived` | notice | 1.0.0 | authority | `destination` |
 | `travel:api.board` | decision | 1.0.0 | authority | `eligible` |
 | `travel:api.canBoard` | call | 1.0.0 | authority | `eligible` |
+| `travel:api.mountPrerequisites` | call | 1.0.0 | authority | `capabilities` |
 
 ## `Travel.Api.Arrived`
 
@@ -112,6 +113,49 @@ Add this object to the consumer’s `libraries.uses` array.
 ```
 
 Shape SHA-256 `fba30a99e469c6eba00eae2e95ee96546e676aa074c138d174b2d0a021c16b7d`
+
+## `Travel.Api.MountPrerequisites`
+
+`travel:api.mountPrerequisites` · call 1.0.0 · query · `serverTick` · world scope
+
+The input type is `string`. The output type is `(bool @root, bool @ground)`.
+
+Bind during setup and retain the binding. Call it on the indicated tick with the current world and a validated input.
+
+```csharp
+var binding = Context.Libraries.Bind(Travel.Api.MountPrerequisites);
+```
+
+Add this object to the consumer’s `libraries.uses` array.
+
+```json
+{
+  "effect": "query",
+  "id": "travel:api.mountPrerequisites",
+  "input": "contentId",
+  "kind": "call",
+  "major": 1,
+  "output": {
+    "fields": [
+      {
+        "name": "root",
+        "type": "bool"
+      },
+      {
+        "name": "ground",
+        "type": "bool"
+      }
+    ]
+  },
+  "role": "authority",
+  "scope": "world",
+  "thread": "serverTick",
+  "units": "capabilities",
+  "range": "=1.0.0"
+}
+```
+
+Shape SHA-256 `1d29c12b77870ca1193ab66d4b35a1aa9d1c879f2e6b91be762012108ebb26a4`
 
 ## Checking an update
 
