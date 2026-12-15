@@ -263,6 +263,10 @@ void note_shroud(KilnOwner owner, uint32_t e, const KilnShroudTimeGain& gain) {
     if (g_registered && owner && owner != g_owner) g_journal.shroud_gain(owner, e, gain);
 }
 
+void note_shroud_change(KilnOwner owner, uint32_t e, int32_t before, int32_t after, const char* source) {
+    if (g_registered && owner && owner != g_owner) g_journal.shroud_change(owner, e, before, after, source);
+}
+
 void god_hold(KilnOwner owner, uint32_t e, bool on) {
     if (!g_registered || !g_gate || !owner || owner == g_owner || !g_binder) return;
     const auto at = std::make_pair(owner, e);

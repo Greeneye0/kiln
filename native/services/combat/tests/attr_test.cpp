@@ -78,7 +78,7 @@ static_assert(offsetof(KilnAttributeValue, size) == 0 && offsetof(KilnAttributeV
               offsetof(KilnAttributeValue, has_max) == 37 && offsetof(KilnAttributeValue, is_current) == 38 &&
               sizeof(KilnAttributeValue) == 40);
 static_assert(KILN_ATTR_HEALTH == 1 && KILN_ATTR_STAMINA == 2 && KILN_ATTR_MANA == 3 && KILN_ATTR_BODY_HEAT == 4 &&
-              KILN_ATTR_OXYGEN == 5);
+              KILN_ATTR_OXYGEN == 5 && KILN_ATTR_SHROUD_TIME == 6);
 // kiln.attributes v1 (since 0.2.0-dev.32.37; managed mirror: Kiln.Players/PlayerAttributes.cs, AttributeValues.Native)
 static_assert(KILN_ATTRIBUTES_VERSION == 1);
 static_assert(offsetof(KilnAttributesApi, header) == 0 && offsetof(KilnAttributesApi, status) == 8 &&
@@ -272,7 +272,7 @@ void shroud_resource() {
     std::vector<GroupSpec> five;
     for (const auto& spec : attr::kKinds)
         five.push_back({{{spec.root, spec.kind}, {std::string(spec.root) + "_Max", spec.kind + 10}}, {}});
-    const Layout L;
+    Layout L;
     std::vector<attr::Group> all;
     std::string why;
     auto verify = [&](const std::vector<uint8_t>& bytes, bool skip) {
@@ -319,6 +319,23 @@ void shroud_resource() {
         CHECK(attr::resolve_pair(all, {2, "Stamina"}, L, &stamina, &why) && stamina.cur_id == 2,
               "optional failure does not disturb Stamina");
     }
+    all.back() = fog;
+    L.shroud_ops_known = false;
+    CHECK(!qualifies(), "no fallback to default Shroud opcodes when reflection failed");
+    L.shroud_ops_known = true;
+    L.op_load = 102; L.op_push = 105; L.op_add = 106; L.op_sub = 107; L.op_clamp = 112; L.op_max = 115;
+    CHECK(!qualifies(), "resource must agree with reflection");
+    auto& shifted = all.back();
+    for (auto& formula : shifted.formulas)
+        for (auto& word : formula)
+            if (word >> 16) word += 100u << 16;
+    shifted.first_formula = shifted.formulas[0];
+    CHECK(qualifies(), "matching reflected opcodes independent of ScaleToNewMax");
+    L.max_ops_known = false;
+    CHECK(qualifies(), "a missing health operation does not disable Shroud time");
+    L.op_add = L.op_sub;
+    shifted.formulas[1][6] = shifted.formulas[1][5];
+    CHECK(!qualifies(), "ambiguous operation numbers");
     static_assert(std::size(attr::kKinds) == 5);
 }
 

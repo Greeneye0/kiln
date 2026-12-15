@@ -12,7 +12,8 @@ public sealed unsafe class ShroudTimeTests : FakeTableTest
     private static PlayerStates.Native.InputSessionData _token;
     private static uint _areas;
     private static byte _available;
-    private static bool _badReply;
+    private static bool _badReply, _pending, _pair;
+    private static int _rc, _seconds;
     private static ShroudTimeOutcome _refusal;
     private readonly CombatNative.TableV7* _table;
     private static PlayerInputSession Session(uint entity) => new(new()
@@ -29,6 +30,7 @@ public sealed unsafe class ShroudTimeTests : FakeTableTest
     {
         ++_calls;
         _owner = owner;
+        if (_rc != CombatNative.Ok) return _rc;
         _token = *token;
         _areas = areas;
         gain->Size = (uint)sizeof(CombatNative.ShroudGain);
@@ -47,7 +49,47 @@ public sealed unsafe class ShroudTimeTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Ids(uint kind, CombatNative.AttributeIds* ids) => kind <= 5 ? 0 : 1;
+    private static int Ids(uint kind, CombatNative.AttributeIds* ids)
+    {
+        if (_pending) return CombatNative.ErrUnavailable;
+        if (kind <= 5) return 0;
+        if (kind != 6 || !_pair) return CombatNative.ErrInvalidArgument;
+        ids->Kind = kind;
+        ids->CurrentId = 101;
+        ids->MaxId = 102;
+        ids->MinId = 103;
+        ids->GameClamp = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Get(uint entity, uint id, CombatNative.AttributeValue* v) => Read(id, v);
+
+    private static int Read(uint id, CombatNative.AttributeValue* v)
+    {
+        if (id != 101 && id != 102) return CombatNative.ErrInvalidArgument;
+        v->Id = id;
+        v->CurrentId = 101;
+        v->MaxId = 102;
+        v->IsCurrent = (byte)(id == 101 ? 1 : 0);
+        v->Kind = 6;
+        v->HasMin = v->HasMax = 1;
+        v->Max = 300;
+        v->Current = _seconds;
+        v->Value = id == 101 ? _seconds : v->Max;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Add(ulong owner, uint entity, uint id, int delta, CombatNative.AttributeValue* v)
+    {
+        ++_calls;
+        _owner = owner;
+        if (_rc != 0) return _rc;
+        if (id != 101) return CombatNative.ErrInvalidArgument;
+        if (_seconds < 300) _seconds = Math.Min(300, _seconds + delta);
+        return Read(id, v);
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Status(CombatNative.Status* s) { s->Health = 1; return 0; }
@@ -63,13 +105,16 @@ public sealed unsafe class ShroudTimeTests : FakeTableTest
     {
         _available = 1;
         _refusal = default;
-        _badReply = false;
-        _calls = 0;
+        _badReply = _pending = _pair = false;
+        _calls = _rc = 0;
+        _seconds = 45;
         _table = Alloc<CombatNative.TableV7>();
         var t = (CombatNative.Table*)_table;
         t->Header = new ServiceHeader { Size = (uint)sizeof(CombatNative.TableV7), Version = 2 };
         t->GetStatus = &Status;
         ((CombatNative.TableV2*)t)->AttributeIdsFn = &Ids;
+        ((CombatNative.TableV2*)t)->AttributeGet = &Get;
+        ((CombatNative.TableV4*)t)->AttributeAddBy = &Add;
         ((CombatNative.TableV3*)t)->HoldFilter = &HoldFilter;
         ((CombatNative.TableV5*)t)->MaxHealthGet = &MaxHealth;
         _table->ShroudTimeAvailable = &Available;
@@ -79,20 +124,154 @@ public sealed unsafe class ShroudTimeTests : FakeTableTest
     }
 
     [Fact]
+    public void Pair_and_checked_restore_stay_pending_until_the_attribute_resource_is_ready()
+    {
+        _pending = true;
+        _available = 0;
+        StartRows(typeof(Combat).Assembly);
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get("combat.shroud_restore").State);
+        _pending = false;
+        CombatCaps.Rows.Refresh();
+        Assert.Equal(CapabilityReason.SymbolMissing, Capabilities.Get("combat.shroud_restore").Reason);
+    }
+
+    [Theory]
+    [InlineData(CombatNative.ErrUnavailable)]
+    [InlineData(CombatNative.ErrWrongThread)]
+    [InlineData(CombatNative.ErrRevoked)]
+    [InlineData(CombatNative.ErrInvalidArgument)]
+    [InlineData(CombatNative.ErrNotFound)]
+    public void Preflight_refusal_is_not_an_indeterminate_gain(int rc)
+    {
+        _rc = rc;
+        Assert.Equal(ShroudTimeOutcome.Unavailable, Attributes.RestoreShroudTime(Session(3), 10).Outcome);
+    }
+
+    [Fact]
+    public void TryAdd_distinguishes_an_uncertain_write_from_an_unchanged_refusal()
+    {
+        _pair = true;
+        _rc = CombatNative.ErrUnavailable;
+        Assert.False(Attributes.TryAdd(Session(3).Entity, GameAttribute.ShroudTime, 10, out var result));
+        Assert.Equal(default, result);
+        _rc = 7; // KILN_ERR_INTERNAL after an attempted Shroud write
+        var ex = Assert.Throws<InvalidOperationException>(() => Attributes.TryAdd(Session(3).Entity, GameAttribute.ShroudTime, 10, out _));
+        Assert.Contains("indeterminate", ex.Message);
+        Assert.Equal(2, _calls);
+    }
+
+    [Theory]
+    [InlineData(45, 55)]
+    [InlineData(296, 300)]
+    [InlineData(300, 300)]
+    [InlineData(310, 310)]
+    public void Ordinary_pair_is_synchronous_with_or_without_listeners(int before, int after)
+    {
+        _pair = true;
+        _available = 0; // no checked restore
+        var entity = Session(3).Entity;
+        var ids = Attributes.Ids(GameAttribute.ShroudTime)!.Value;
+        Assert.False(Attributes.ShroudTimeRestoreAvailable);
+        Assert.Equal((101u, 102u), (ids.CurrentId, ids.MaxId));
+        _seconds = before;
+        var initial = Attributes.Get(entity, GameAttribute.ShroudTime)!.Value;
+        Assert.Equal((before, (int?)300), (initial.Current, initial.Max));
+        Assert.True(Attributes.TryAdd(entity, GameAttribute.ShroudTime, 10, out var result));
+        Assert.Equal((after, (int?)300, GameAttribute.ShroudTime), (result.Current, result.Max, result.Kind));
+        Assert.Equal(after - before, result.Current - initial.Current);
+        Assert.Equal(77ul, _owner);
+        Assert.Equal(300, Attributes.Get(entity, ids.MaxId)!.Value.Value);
+        var seen = new List<CombatChangedEvent>();
+        using var listener = Events.On<CombatChangedEvent>(seen.Add);
+        _seconds = before;
+        Assert.True(Attributes.TryAdd(entity, GameAttribute.ShroudTime, 10, out var again));
+        Assert.Equal(result, again);
+        if (after == before) Assert.Empty(seen);
+        else
+        {
+            var change = Assert.Single(seen);
+            Assert.Equal(("Attribute.ShroudTime", before, after, "writer"), (change.What, change.Before, change.After, change.Origin));
+        }
+        _seconds = before;
+        Assert.Equal(after, Attributes.Add(entity, ids.CurrentId, 10));
+        Assert.Equal(77ul, _owner);
+        Assert.Equal(3, _calls);
+    }
+
+    [Fact]
+    public void Ordinary_pair_claim_reserves_before_notifications_and_reopens_only_on_a_clean_refusal()
+    {
+        _pair = true;
+        bool open = true;
+        int CollectSeconds(EntityId collector)
+        {
+            const GameAttribute timer = GameAttribute.ShroudTime;
+            if (!open || Attributes.Get(collector, timer) is not { Current: > 0, Max: int cap } before ||
+                before.Current >= cap) return 0;
+
+            open = false;
+            if (Attributes.TryAdd(collector, timer, 10, out var after) && after.Current > before.Current)
+                return after.Current - before.Current;
+            open = true;
+            return 0;
+        }
+
+        var first = Session(1).Entity;
+        var second = Session(2).Entity;
+        int reentry = -1;
+        using var listener = Events.On<CombatChangedEvent>(_ => reentry = CollectSeconds(first));
+        foreach (int value in new[] { 0, 300, 310 })
+        {
+            _seconds = value;
+            Assert.Equal(0, CollectSeconds(first));
+        }
+        Assert.Equal(0, _calls);
+        _seconds = 296;
+        _rc = CombatNative.ErrUnavailable;
+        Assert.Equal(0, CollectSeconds(first));
+        Assert.True(open);
+        _rc = 0;
+        Assert.Equal(4, CollectSeconds(second));
+        Assert.Equal(0, reentry);
+        Assert.Equal(0, CollectSeconds(first));
+        Assert.Equal(2, _calls);
+        open = true;
+        _seconds = 45;
+        _rc = 7;
+        Assert.Throws<InvalidOperationException>(() => CollectSeconds(first));
+        Assert.False(open);
+        Assert.Equal(0, CollectSeconds(second));
+        Assert.Equal(3, _calls);
+    }
+
+    [Fact]
+    public void Missing_pair_entry_points_never_fall_back_to_an_unattributed_write()
+    {
+        _pair = true;
+        var t = (CombatNative.TableV4*)_table;
+        t->AttributeAddBy = null;
+        Assert.False(Attributes.TryAdd(Session(1).Entity, GameAttribute.ShroudTime, 10, out _));
+        t->V3.V2.AttributeGet = null;
+        Assert.Null(Attributes.Ids(GameAttribute.ShroudTime));
+        Assert.Equal(0, _calls);
+    }
+
+    [Fact]
     public void Earlier_tables_and_unsupported_resources_leave_ordinary_pairs_alone()
     {
         Assert.Equal(232, sizeof(CombatNative.TableV6));
         Assert.Equal(248, sizeof(CombatNative.TableV7));
         Assert.Equal(24, sizeof(CombatNative.ShroudGain));
         Assert.Equal(240, (int)Marshal.OffsetOf<CombatNative.TableV7>(nameof(CombatNative.TableV7.RestoreShroudTimeBy)));
-        Assert.Equal(5, Enum.GetValues<GameAttribute>().Length);
-        Assert.Null(Attributes.Ids((GameAttribute)6));
+        Assert.Equal(6, (int)GameAttribute.ShroudTime);
+        Assert.Null(Attributes.Ids(GameAttribute.ShroudTime));
         var t = (CombatNative.Table*)_table;
         foreach (var size in new uint[] { 232, 240, 248 })
         {
             t->Header.Size = size;
             _available = (byte)(size == 248 ? 0 : 1);
             Assert.True(Attributes.Available);
+            Assert.False(Attributes.TryAdd(Session(3).Entity, GameAttribute.ShroudTime, 10, out _));
             Assert.False(Attributes.ShroudTimeRestoreAvailable);
             Assert.Equal(ShroudTimeOutcome.Unavailable, Attributes.RestoreShroudTime(Session(3), 10).Outcome);
         }

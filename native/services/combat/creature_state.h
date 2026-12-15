@@ -608,12 +608,16 @@ struct Journal {
         if (!first || !note_fn || !owner || field == UINT32_MAX) return KILN_ERR_UNAVAILABLE;
         return note_fn(user, owner, first + field, &key, &before, &after, kind, KilnStr{source, std::strlen(source)});
     }
-    // A pickup is a spent action. Unloading its mod must never put the player's old timer back.
-    void shroud_gain(KilnOwner owner, uint32_t entity, const KilnShroudTimeGain& gain) const {
+    // A pickup or Shroud-time edit is a spent action. Unloading its mod must never put the player's old timer back.
+    void shroud_change(KilnOwner owner, uint32_t entity, int32_t before, int32_t after, const char* source) const {
         KilnGateKey key{};
-        if (owner && binder && gain.outcome == KILN_SHROUD_APPLIED && gain.applied_seconds > 0 && binder->key_of(entity, &key))
-            note(owner, binder->index_of("attributes.shroudTime"), key, v_int(gain.before), v_int(gain.after),
-                 KILN_GATE_ACTION, "Attributes.RestoreShroudTime");
+        if (owner && binder && before != after && source && binder->key_of(entity, &key))
+            note(owner, binder->index_of("attributes.shroudTime"), key, v_int(before), v_int(after),
+                 KILN_GATE_ACTION, source);
+    }
+    void shroud_gain(KilnOwner owner, uint32_t entity, const KilnShroudTimeGain& gain) const {
+        if (gain.outcome == KILN_SHROUD_APPLIED && gain.applied_seconds > 0)
+            shroud_change(owner, entity, gain.before, gain.after, "Attributes.RestoreShroudTime");
     }
 };
 
