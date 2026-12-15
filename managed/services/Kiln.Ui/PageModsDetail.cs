@@ -247,6 +247,32 @@ internal sealed partial class PageMods
         return new Color(L(a.R, b.R), L(a.G, b.G), L(a.B, b.B), L(a.A, b.A));
     }
 
+    /// <summary>Opens a mod's page (Client.OpenUrl asks the player first; tests give their own).</summary>
+    internal Func<string, bool> OpenUrl = static url =>
+    {
+        _ = Client.OpenUrl(url);  // the dialog answers later; the click's part is done
+        return true;
+    };
+
+    /// <summary>The line of the mod's own page was chosen: false when the mod names none.</summary>
+    internal bool OpenHomepage(ModDetail d) => d.Homepage is { Length: > 0 } url && OpenUrl(url);
+
+    // The mod's own page under the byline: a quiet line at the left (a selectable: the pointer, A / Enter); the link's
+    // dialog names the host and asks before anything opens.
+    private void HomepageLine(UiDraw ui, ShellPageContext ctx, ModDetail d, float width)
+    {
+        var words = Fit(ui, d.HomepageLabel, GameTextStyle.UiSecondary, 17, width - U(8));
+        var th = Measure(ui, words, GameTextStyle.UiSecondary, 17).H;
+        var h = th + U(16);
+        using (ui.PushColor(UiColorSlot.Header, Color.Black.WithAlpha(0)))
+        using (ui.PushColor(UiColorSlot.HeaderHovered, _t[UiToken.Hover]))
+        using (ui.PushColor(UiColorSlot.HeaderActive, _t[UiToken.Selected]))
+            if (ui.Selectable("##kiln.mods.homepage", false, width, h)) OpenHomepage(d);
+        var it = ui.LastItem;
+        if (it.Focused) ctx.Focused(FocusPrimary);
+        Text(ui, it.MinX + U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.CaptionGold);
+    }
+
     // ---- the body ----
 
     private void Body(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d)
@@ -272,6 +298,7 @@ internal sealed partial class PageMods
             y += Paragraph(ui, x, y, w, d.Title, GameTextStyle.UiWindowTitle, 0, UiToken.Ink);
             if (d.Byline.Length > 0) y += U(8) + Byline(ui, x, y + U(8), w, d.Byline);
             Advance(ui, c, y);
+            if (d.Homepage is not null) HomepageLine(ui, ctx, d, w);
             if (d.DoNotSave is { } warning) Safety(ui, ctx, warning, w);
             if (d.Problem is not null) Problem(ui, d);
             if (d.MetadataError is not null) MetadataWarning(ui, d.MetadataError);

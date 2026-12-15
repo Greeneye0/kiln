@@ -14,6 +14,7 @@
 //    shown on demand say for each kind of mod.
 //  - What a mod's manifest says beyond the catalog (authors, description), read on a worker (ModAboutCache).
 // Nothing here draws or touches ImGui; ModAboutCache reads files on a worker only.
+using System.Globalization;
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -61,7 +62,7 @@ internal enum ModPackageState
 }
 
 /// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line) and its description.</summary>
-internal sealed record ModAbout(string Authors, string Description)
+internal sealed record ModAbout(string Authors, string Description, string Url = "")
 {
     public static readonly ModAbout None = new("", "");
 }
@@ -502,6 +503,10 @@ internal sealed record ModDetail
     public required string Title { get; init; }
     /// <summary>"By Iona Vale · Version 1.4.2" (either part alone when the other is not known; empty with neither).</summary>
     public required string Byline { get; init; }
+    /// <summary>The mod's own page (its manifest's "url", https), and the words of the line that opens it ("View on
+    /// Nexus Mods" for a nexusmods.com link, else the host named); null: the manifest gives none, no line.</summary>
+    public string? Homepage { get; init; }
+    public string HomepageLabel { get; init; } = "";
     public required string Description { get; init; }
     public required string Badge { get; init; }
     public required UiTone Tone { get; init; }
@@ -542,6 +547,14 @@ internal sealed record ModDetail
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
     /// <summary>The player muted this mod's "What's new" window (the section's switch "Show after updates" is off).</summary>
     public bool ChangelogMuted { get; init; }
+
+    /// <summary>The words of the line that opens a mod's page: Nexus Mods by its name, any other site by its host.</summary>
+    internal static string HomepageWords(string url)
+    {
+        var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.IdnHost : "";
+        return host is "nexusmods.com" || host.EndsWith(".nexusmods.com", StringComparison.Ordinal)
+            ? KilnText.T("modspage.detail.homepage_nexus") : KilnText.T("modspage.detail.homepage", ("host", host));
+    }
 
     /// <summary>The detail of <paramref name="row"/>'s mod.</summary>
     public static ModDetail For(ModsRow row, ModAbout? about, in ModDetailFacts f)
@@ -649,6 +662,8 @@ internal sealed record ModDetail
             Caption = KilnText.T("modspage.detail.kind", ("engine", ModsRules.EngineLabel(m.Engine))),
             Title = row.Title,
             Byline = byline,
+            Homepage = about is { Url.Length: > 0 } ? about.Url : null,
+            HomepageLabel = about is { Url.Length: > 0 } ? HomepageWords(about.Url) : "",
             Description = description,
             Badge = row.Badge,
             Tone = row.Tone,
@@ -1302,7 +1317,8 @@ internal sealed partial class ModAboutCache
             var line = Clean(string.Join(", ", authors.Select(a => Clean(a, false, MaxAuthors)).Where(a => a.Length > 0)), false, MaxAuthors);
             var description = root.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
                 ? Clean(d.GetString() ?? "", true, MaxDescription) : "";
-            about = line.Length == 0 && description.Length == 0 ? ModAbout.None : new ModAbout(line, description);
+            var url = root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? PageUrl(u.GetString() ?? "") : "";
+            about = line.Length == 0 && description.Length == 0 && url.Length == 0 ? ModAbout.None : new ModAbout(line, description, url);
             return true;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
@@ -1311,6 +1327,22 @@ internal sealed partial class ModAboutCache
             detail = e.Message;
             return false;  // a lone surrogate escape, a broken file
         }
+    }
+
+    /// <summary>The most of a manifest's "url" kept (Client.OpenUrl's own bound).</summary>
+    internal const int MaxUrl = 2048;
+
+    /// <summary>A manifest's "url" as the page offers it: an absolute https link with a host and no user name, at most
+    /// <see cref="MaxUrl"/> characters, none of them a space, a backslash, a control or a format character; "" for
+    /// anything else (the page shows no link). Client.OpenUrl judges it again and asks the player before it opens.</summary>
+    internal static string PageUrl(string s)
+    {
+        s = s.Trim();
+        if (s.Length is 0 or > MaxUrl) return "";
+        foreach (var c in s)
+            if (c == '\\' || char.IsWhiteSpace(c) || char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) return "";
+        return Uri.TryCreate(s, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0 && uri.UserInfo.Length == 0
+            ? s : "";
     }
 
     // Control and format characters out (a direction override would turn the rest of the line, a zero-width one hide
