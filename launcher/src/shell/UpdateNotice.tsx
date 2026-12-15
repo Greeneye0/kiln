@@ -27,6 +27,7 @@ import { useUpdate, useUpdateFeed, useUpdateStore } from "../api/update";
 import { buildLabel } from "../api/channel";
 import { Button, IconButton, ProgressBar, toast, useTasks, waitTask } from "../ui";
 import { updateGame } from "./runtimeChange";
+import { RuntimeFailure } from "./RuntimeFailure";
 import { useLaunchMemo } from "./play";
 import { useStartWarnings } from "./sfiWarnings";
 import { applyKey, applyWait, autoTried, loadDecided, restartHold, runtimeToApply, saveDecided, sessionStore, type ApplyWait, type RestartDecision } from "./updateApply";
@@ -139,9 +140,10 @@ function SelfUpdateTray() {
   // no countdown runs out of sight
   const stop = useRef(plan.stop);
   stop.current = plan.stop;
-  const close = useCallback(() => {
-    if (useUpdateStore.getState().status?.phase === "ready") stop.current();
-    if (useUpdateStore.getState().status?.justUpdated && trayRef.current?.contains(document.activeElement)) {
+  const close = useCallback((focusWord = false) => {
+    const st = useUpdateStore.getState();
+    if (st.status?.phase === "ready") stop.current();
+    if (st.open && st.status?.justUpdated && (focusWord || trayRef.current?.contains(document.activeElement))) {
       wordRef.current?.focus({ preventScroll: true });
     }
     setFlight({ kind: "none" });
@@ -368,11 +370,11 @@ function SelfUpdateTray() {
   const expanded = open && flight.kind === "none";
   return (
     <div ref={trayRef} className="k-upd">
-      <button ref={wordRef} type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (expanded ? close() : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
+      <button ref={wordRef} type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (expanded ? close(true) : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
         aria-label={t("shell.updateNotice.trayAria", { word: word.text })}>
         <span className="k-sc">{word.text}</span>
       </button>
-      {open && <UpdateCard s={s} plan={plan} apply={apply} onClose={close} offerFrame={offerFrame} />}
+      {open && <UpdateCard s={s} plan={plan} apply={apply} onClose={() => close(true)} offerFrame={offerFrame} />}
     </div>
   );
 }
@@ -632,16 +634,31 @@ function JustUpdated({ s, apply, onClose }: { s: UpdateStatus; apply: ApplyPlan;
   const qc = useQueryClient();
   const { game } = useGame();
   const gs = useGameStatus(game?.id);
+  const change = useRuntimeChanges((x) => (game ? x.last[game.id] : undefined));
   const u = s.justUpdated!;
   const rt = gs.data?.runtime;
   const running = !!gs.data?.running;
+  const steamUpdating = !!gs.data?.steamUpdating;
   // the launcher ships a runtime: after an update it is in the launcher, not yet in the game; after a switch back from a
   // test build it is older than the game's, which came with the test build (InstallState.switchBack)
   const back = rt?.installed ? rt.switchBack ?? null : null;
   const next = rt?.installed ? rt.upgradeAvailable ?? back?.to ?? null : null;
-  const ack = () => { api.updateAck().catch(() => {}); onClose(); };
+  const failed = !apply.applying && !!next && change?.state === "failed" && change.version === next;
+  const holdTitle = running ? t("shell.updateNotice.closeGame") : steamUpdating ? t("play.banner.behindSteam") : undefined;
+  const ack = () => {
+    // Close before updateAck emits the next status so an available offer waiting behind justUpdated is not closed.
+    onClose();
+    void api.updateAck()
+      .then((res) => {
+        if (res && res.distribution !== "nexus" && useUpdateStore.getState().status?.justUpdated) {
+          useUpdateStore.getState().setStatus(res);
+        }
+      })
+      .catch((e) => toast.error(e));
+  };
   const onUpdateGame = async () => {
     if (!game || !next) return;
+    autoTried.add(applyKey(u.to, game.id));
     if (await updateGame(qc, game, next)) ack();
   };
   return (
@@ -652,10 +669,16 @@ function JustUpdated({ s, apply, onClose }: { s: UpdateStatus; apply: ApplyPlan;
       {!apply.applying && apply.next && apply.wait === "running" && <span className="k-hint" data-testid="update-game-waiting">{t("shell.updateNotice.afterGame", { version: apply.next })}</span>}
       {!apply.applying && apply.next && apply.wait === "steam" && <span className="k-hint" data-testid="update-game-waiting">{t("shell.updateNotice.afterSteam", { version: apply.next })}</span>}
       {back && !rt?.upgradeAvailable && <span className="k-hint" data-testid="switch-back-runtime">{t("shell.updateNotice.switchBack", { from: back.from, to: back.to })}</span>}
+      {failed && (
+        <div className="k-hint k-error-text" role="alert" data-testid="update-game-failed">
+          {t("play.banner.behindFailed")}{" "}
+          <RuntimeFailure error={change?.error} platform={game?.platform} fallback={t("play.banner.noReason")} game={game ?? undefined} version={change?.version} />
+        </div>
+      )}
       {next && !apply.applying && (
         <div className="k-upd-actions">
           <Button variant="ghost" onClick={onClose}>{t("shell.channelSwitch.later")}</Button>
-          <Button variant="primary" disabled={running} title={running ? t("shell.updateNotice.closeGame") : undefined} onClick={onUpdateGame}>{t("shell.updateNotice.updateGame")}</Button>
+          <Button variant="primary" disabled={running || steamUpdating} title={holdTitle} onClick={onUpdateGame}>{t("shell.updateNotice.updateGame")}</Button>
         </div>
       )}
     </Card>

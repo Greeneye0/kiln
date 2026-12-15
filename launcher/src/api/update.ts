@@ -27,11 +27,48 @@ function autoKey(s: UpdateStatus): string | null {
   return null;
 }
 
+const ANNOUNCED_KEY = "kiln.update.announced";
+
+function sessionStore(): Storage | null {
+  try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; }
+}
+
+/** Success announcements already shown during this run of the launcher (sessionStorage: survives a webview reload,
+ *  resets on a fresh launcher start). Only `updated:<to>` keys are stored so offers and ready notices keep their
+ *  existing reload behavior. */
+export function loadAnnouncedSuccess(store: Pick<Storage, "getItem"> | null): string[] {
+  try {
+    const raw = store?.getItem(ANNOUNCED_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === "string" && item.startsWith("updated:") && !seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveAnnouncedSuccess(store: Pick<Storage, "setItem"> | null, shown: readonly string[]): void {
+  try {
+    store?.setItem(ANNOUNCED_KEY, JSON.stringify(shown.filter((k) => k.startsWith("updated:"))));
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
 export const useUpdateStore = create<UpdateStore>((set, get) => ({
   status: null,
   open: false,
   openMode: "auto",
-  shown: [],
+  shown: loadAnnouncedSuccess(sessionStore()),
   setStatus: (s) => {
     const cur = get();
     if (s.justUpdated) {
@@ -57,10 +94,13 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
     const key = `updated:${to}`;
     // A late strip can replace an automatic fallback, never details opened by the user.
     if (cur.shown.includes(key)) {
-      if (source === "strip" && cur.open && cur.openMode === "auto") set({ open: false });
+      if (source === "strip" && cur.open && cur.openMode === "auto") set({ open: false, openMode: "auto" });
       return;
     }
-    set({ shown: [...cur.shown, key], open: (cur.open && cur.openMode === "manual") || source === "fallback" });
+    const nextShown = [...cur.shown, key];
+    saveAnnouncedSuccess(sessionStore(), nextShown);
+    const manualOpen = cur.open && cur.openMode === "manual";
+    set({ shown: nextShown, open: manualOpen || source === "fallback", openMode: manualOpen ? "manual" : "auto" });
   },
   setOpen: (open, mode = "manual") => set({ open, openMode: open ? mode : "auto" }),
 }));

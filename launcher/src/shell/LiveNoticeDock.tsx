@@ -72,7 +72,7 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [notesModal, setNotesModal] = useState<{ version: string; body: string; url: string | null } | null>(null);
-  const [busyAction, setBusyAction] = useState<"install" | "restart" | null>(null);
+  const [busyAction, setBusyAction] = useState<"install" | "restart" | "ack" | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -213,6 +213,8 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
     }
     const ro = new ResizeObserver(updateHeight);
     ro.observe(dock);
+    const success = dock.querySelector<HTMLElement>("[data-updated-version]");
+    if (success) ro.observe(success);
     return () => {
       ro.disconnect();
       syncNoticeHeight(root, null, false);
@@ -253,9 +255,21 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
     dismissDirectStrip(strip.dismissKey);
   };
 
-  const handleDirectAck = () => {
-    api.updateAck().catch(() => {});
+  const handleDirectAck = async () => {
+    if (busyAction === "ack") return;
+    // Close any open details card before updateAck emits the next status so a queued offer is not clobbered.
     useUpdateStore.getState().setOpen(false);
+    setBusyAction("ack");
+    try {
+      const next = await api.updateAck();
+      if (next && next.distribution !== "nexus" && useUpdateStore.getState().status?.justUpdated) {
+        useUpdateStore.getState().setStatus(next);
+      }
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   return (
@@ -274,7 +288,7 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
       onInstall={(strip) => void handleDirectInstall(strip)}
       onRestart={() => void handleDirectRestart()}
       onLater={handleDirectLater}
-      onAck={handleDirectAck}
+      onAck={() => void handleDirectAck()}
       onOpenNotes={setNotesModal}
       onDismissNexus={dismissNexusUpdate}
       onToggleMore={() => setMoreOpen((v) => !v)}
@@ -295,7 +309,7 @@ export interface LiveNoticeDockViewProps {
   extraAnns: FeedAnnouncement[];
   moreOpen: boolean;
   notesModal: { version: string; body: string; url: string | null } | null;
-  busyAction: "install" | "restart" | null;
+  busyAction: "install" | "restart" | "ack" | null;
   onInstall: (strip: Extract<ResolvedUpdateStrip, { kind: "direct" }>) => void;
   onRestart: () => void;
   onLater: (strip: Extract<ResolvedUpdateStrip, { kind: "direct" }>) => void;
@@ -463,7 +477,7 @@ function DirectUpdateStrip({
   actionRef?: RefObject<HTMLButtonElement>;
   absorbed?: boolean;
   pulsing?: boolean;
-  busy: "install" | "restart" | null;
+  busy: "install" | "restart" | "ack" | null;
   onInstall: () => void;
   onRestart: () => void;
   onLater: () => void;
@@ -567,7 +581,7 @@ function DirectUpdateStrip({
         )}
 
         {strip.phase === "justUpdated" && (
-          <button type="button" className="k-strip-btn" onClick={onAck}>
+          <button type="button" className="k-strip-btn" disabled={busy === "ack"} onClick={onAck}>
             {t("liveNotice.ackOk")}
           </button>
         )}

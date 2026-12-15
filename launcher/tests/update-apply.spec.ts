@@ -36,7 +36,9 @@ async function expectSuccessStrip(page: Page, version: string) {
 
 async function updateNow(page: Page) {
   await mock(page, "offer", "0.2.0-dev.43");
-  await page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" }).getByRole("button", { name: "Update", exact: true }).click();
+  // Click the live strip's Update action rather than the transient offer popover so heavy worker load cannot lose the
+  // click to the 2 s offer-absorption flight.
+  await page.getByTestId("live-update-action").click();
   const ready = page.getByRole("dialog", { name: "Ready to restart" });
   await expect(ready).toBeVisible({ timeout: 8000 });
   return ready;
@@ -123,6 +125,7 @@ test("a start of the game during the countdown holds it: Play pressed, then the 
 });
 
 test("Escape or the header word closes the notice and stops the restart by itself", async ({ page }) => {
+  test.slow();
   await open(page, "", 4000);
   let ready = await updateNow(page);
   await expect(ready.getByTestId("update-restart-in")).toBeVisible();
@@ -353,6 +356,7 @@ test("manual details show the Steam wait and Later preserves the install", async
   await word.click();
   const details = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
   await expect(details.getByTestId("update-game-waiting")).toContainText("Steam is updating the game");
+  await expect(details.getByRole("button", { name: "Update game" })).toBeDisabled();
   await mock(page, "justUpdated", "0.2.0-dev.41");
   await details.getByRole("button", { name: "Later" }).click();
   await expect(word).toBeFocused();
@@ -362,4 +366,100 @@ test("manual details show the Steam wait and Later preserves the install", async
   await expect(toastOk(page)).toBeVisible({ timeout: 15_000 });
   expect(await game(page, "installs")).toEqual([BUNDLE]);
   await expect(word).toHaveCount(0);
+});
+
+test("reload keeps the green success strip with zero automatic dialogs", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { successCards: number };
+    w.successCards = 0;
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        const card = '[role="dialog"][aria-label^="Updated to "]';
+        if (node.matches(card) || node.querySelector(card)) w.successCards++;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await open(page, "?justUpdated=0.2.0-dev.41");
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  expect(await page.evaluate(() => (window as unknown as { successCards: number }).successCards)).toBe(0);
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  expect(await page.evaluate(() => (window as unknown as { successCards: number }).successCards)).toBe(0);
+  const word = page.getByRole("button", { name: "Launcher update: Updated", exact: true });
+  await word.click();
+  await expect(page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" })).toBeVisible();
+  await expect(word).toHaveAttribute("aria-expanded", "true");
+});
+
+test("reload after closing a fallback success dialog does not reopen it automatically", async ({ page }) => {
+  await page.addInitScript(() => {
+    const inject = () => {
+      const style = document.createElement("style");
+      style.textContent = ".k-notice-dock { display: none !important; }";
+      (document.head ?? document.documentElement)?.appendChild(style);
+    };
+    if (document.head || document.documentElement) inject();
+    else document.addEventListener("DOMContentLoaded", inject, { once: true });
+  });
+  await open(page, "?justUpdated=0.2.0-dev.41");
+  const word = page.getByRole("button", { name: "Launcher update: Updated", exact: true });
+  const details = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
+  await expect(details).toBeVisible();
+  await expect(word).toHaveAttribute("aria-expanded", "true");
+  await word.click();
+  await expect(details).toHaveCount(0);
+  await expect(word).toHaveAttribute("aria-expanded", "false");
+  expect(await calls(page)).not.toContain("update_ack");
+
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(word).toBeVisible();
+  await expect(details).toHaveCount(0);
+  await expect(word).toHaveAttribute("aria-expanded", "false");
+  await word.click();
+  await expect(details).toBeVisible();
+  await expect(word).toHaveAttribute("aria-expanded", "true");
+});
+
+test("failed bundled install stays visible with retry in manual details and acknowledges on recovery", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { location.hash = "#/settings/online"; });
+  await expect(page.getByRole("heading", { name: "Launcher updates", exact: true })).toBeVisible();
+  await game(page, "failNextInstall", "No space left on device");
+  await game(page, "setUpgradeAvailable", BUNDLE);
+  await mock(page, "justUpdated", "0.2.0-dev.41", "Notes https://frostdev.io/kiln/releases/0.2.0-dev.42-wrap-check");
+  await expect(page.locator(".k-toast-err")).toContainText("No space left on device", { timeout: 15_000 });
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  expect(await calls(page)).not.toContain("update_ack");
+  expect(await game(page, "installs")).toEqual([BUNDLE]);
+
+  const word = page.getByRole("button", { name: "Launcher update: Updated", exact: true });
+  await word.click();
+  const details = page.getByRole("dialog", { name: "Updated to 0.2.0-dev.42" });
+  await expect(details.getByTestId("update-game-failed")).toContainText("No space left on device");
+  await expect(details).toContainText("0.2.0-dev.42-wrap-check");
+  const retry = details.getByRole("button", { name: "Update game" });
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(toastOk(page)).toBeVisible({ timeout: 15_000 });
+  await expect(details).toHaveCount(0);
+  await expect(page.getByTestId("live-update-strip")).toHaveCount(0);
+  await expect(word).toHaveCount(0);
+  expect(await game(page, "installs")).toEqual([BUNDLE, BUNDLE]);
+  expect((await calls(page)).filter((c) => c === "update_ack")).toHaveLength(1);
+});
+
+test("acknowledging the success strip reveals a queued available update without closing it", async ({ page }) => {
+  await open(page, "?justUpdated=0.2.0-dev.41");
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  await mock(page, "set", {
+    phase: "available",
+    available: { version: "0.2.0-dev.43", notes: null, date: null, source: "frostdev.io", page: "https://frostdev.io/kiln", runtime: null },
+  });
+  await expectSuccessStrip(page, "0.2.0-dev.42");
+  await page.getByTestId("live-update-strip").getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" })).toBeVisible();
+  expect((await calls(page)).filter((c) => c === "update_ack")).toHaveLength(1);
 });

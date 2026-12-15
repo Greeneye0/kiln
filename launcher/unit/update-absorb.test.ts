@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { UpdateStatus } from "../src/api/commands";
-import { useUpdateStore } from "../src/api/update";
+import { loadAnnouncedSuccess, saveAnnouncedSuccess, useUpdateStore } from "../src/api/update";
 import {
   ABSORB_RESUME_MAX_MS,
   ABSORB_RESUME_MIN_MS,
@@ -182,7 +182,52 @@ describe("useUpdateAbsorbStore and revealUpdateOffer", () => {
     setStatus(success("44"));
     announceSuccess("44", "fallback");
     expect(state().open).toBe(true);
+    expect(state().openMode).toBe("auto");
     expect(state().shown).toEqual(["updated:43", "updated:44"]);
+  });
+
+  test("loadAnnouncedSuccess and saveAnnouncedSuccess persist only updated keys and handle corrupt or throwing storage", () => {
+    const map = new Map<string, string>();
+    const store = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+    };
+    saveAnnouncedSuccess(store, ["available:43", "ready:43", "updated:42", "updated:43", "updated:42"]);
+    expect(loadAnnouncedSuccess(store)).toEqual(["updated:42", "updated:43"]);
+
+    map.set("kiln.update.announced", "{not-json");
+    expect(loadAnnouncedSuccess(store)).toEqual([]);
+
+    map.set("kiln.update.announced", JSON.stringify(["available:43", 42, null, "updated:44", "updated:44"]));
+    expect(loadAnnouncedSuccess(store)).toEqual(["updated:44"]);
+
+    const broken = {
+      getItem: () => { throw new Error("denied"); },
+      setItem: () => { throw new Error("quota"); },
+    };
+    expect(() => saveAnnouncedSuccess(broken, ["updated:45"])).not.toThrow();
+    expect(loadAnnouncedSuccess(broken)).toEqual([]);
+    expect(loadAnnouncedSuccess(null)).toEqual([]);
+  });
+
+  test("closing before ack preserves a queued available offer waiting behind justUpdated", () => {
+    const state = useUpdateStore.getState;
+    const { setStatus, announceSuccess, setOpen } = state();
+    setStatus(success("42"));
+    announceSuccess("42", "strip");
+    setOpen(true, "manual");
+    const queued = makeStatus({
+      phase: "available",
+      available: { version: "43", notes: null, date: null, source: "frostdev.io", page: "https://frostdev.io/kiln", runtime: null },
+      justUpdated: { from: "41", to: "42", at: "2026-12-15T01:00:00Z", source: "frostdev.io", notes: null },
+    });
+    setStatus(queued);
+    expect(state().open).toBe(true);
+    setOpen(false);
+    setStatus({ ...queued, justUpdated: null });
+    expect(state().open).toBe(true);
+    expect(state().openMode).toBe("auto");
+    expect(state().shown).toContain("available:43");
   });
 
   test("markAbsorbed and clearPulse manage absorbed state and sequence-guarded pulse", () => {
