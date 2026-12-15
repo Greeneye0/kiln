@@ -6,6 +6,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -13,6 +14,7 @@
 
 #include "character_name.h"
 #include "emf_internal.h"
+#include "hud_service.h"
 #include "services/kiln_items_storage.h"
 #include "slow_parts.h"
 #include "v26_model.h"
@@ -1250,6 +1252,10 @@ struct HudLine {
 };
 std::mutex g_hud_mutex;
 std::map<std::string, HudLine> g_hud;  // by id
+// kiln.emf.hud (hud_service.h): goes up under g_hud_mutex when a line is added, changed or removed; read without a lock
+std::atomic<uint32_t> g_hud_generation{0};
+// when the consumer's last claim runs out (now_ms()); 0: none attached
+std::atomic<uint64_t> g_hud_consumer_until{0};
 struct Note {
     std::string text;
     uint64_t until;
@@ -1261,6 +1267,11 @@ void update_demand() {
     if (S.ui) S.ui->set_demand((g_hud.empty() && g_notes.empty() && !windows_want_frame()) ? 0u : 1u);
 }
 
+bool consumer_attached(uint64_t now) {
+    const uint64_t until = g_hud_consumer_until.load(std::memory_order_acquire);
+    return until != 0 && now <= until;
+}
+
 void KILN_CALL hud_frame(const KilnUiFrame* f, void*) {
     std::lock_guard lock(g_hud_mutex);
     const uint64_t now = now_ms();
@@ -1269,12 +1280,15 @@ void KILN_CALL hud_frame(const KilnUiFrame* f, void*) {
     std::erase_if(g_notes, [now](const Note& n) { return n.until < now; });
     const float lh = 20.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f);
     float y[3] = {f->height * 0.25f, f->height - 40.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f), f->height - 40.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f)};
+    // A consumer of kiln.emf.hud (Kiln.Ui's line boxes) draws the lines while its claim holds; the notes below stay here
+    const bool consumer_draws = consumer_attached(now);
     // bottom places grow upwards: count lines first
     int count[3] = {0, 0, 0};
     for (const auto& [id, l] : g_hud) count[std::min<uint32_t>(l.place, 2)]++;
     y[1] -= lh * static_cast<float>(count[1] - 1);
     y[2] -= lh * static_cast<float>(count[2] - 1);
     for (const auto& [id, l] : g_hud) {
+        if (consumer_draws) break;
         const uint32_t p = std::min<uint32_t>(l.place, 2);
         float w = 0, h = 0;
         S.ui->text_size(kstr(l.text), 0, &w, &h);
@@ -1312,19 +1326,30 @@ bool valid_hud_id(std::string_view id) {
     return true;
 }
 
+// The text cut to at most KILN_EMF_HUD_TEXT_MAX bytes without ending inside a UTF-8 character (EMF's HudModel::set)
+std::string cut_hud_text(std::string_view text) {
+    size_t cut = std::min<size_t>(text.size(), KILN_EMF_HUD_TEXT_MAX);
+    if (cut < text.size())
+        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
+    return std::string(text.substr(0, cut));
+}
+
 bool api_hud_set(const char* id, const char* text, uint32_t place, uint32_t rgba) {
     Mod* m = caller_mod(_ReturnAddress());
     if (!id || !valid_hud_id(id) || place > EMF_HUD_BOTTOM_LEFT) return refuse(m, "hud_set", "bad id or place", true), false;
     std::lock_guard lock(g_hud_mutex);
     if (!text || !*text) {
-        g_hud.erase(id);
+        if (g_hud.erase(id)) g_hud_generation.fetch_add(1, std::memory_order_release);
         update_demand();
         return true;
     }
-    if (!g_hud.count(id) && g_hud.size() >= 32) return refuse(m, "hud_set", "32 lines exist", true), false;
-    std::string t(text);
-    if (t.size() > 160) t.resize(160);
-    g_hud[id] = HudLine{t, place, rgba};
+    const auto old = g_hud.find(id);
+    if (old == g_hud.end() && g_hud.size() >= KILN_EMF_HUD_MAX_LINES) return refuse(m, "hud_set", "32 lines exist", true), false;
+    HudLine line{cut_hud_text(text), place, rgba};
+    if (old == g_hud.end() || old->second.text != line.text || old->second.place != line.place || old->second.rgba != line.rgba) {
+        g_hud[id] = std::move(line);
+        g_hud_generation.fetch_add(1, std::memory_order_release);
+    }
     if (g_side == KILN_SIDE_CLIENT && !S.ui) unsupported(m, "hud_set", "kiln.ui is not available: the line is kept, not shown");
     if (S.ui) {
         ensure_frame();
@@ -1372,6 +1397,42 @@ void screen_note(std::string_view text) {
 }
 
 void hud_on_ready() {}
+
+namespace {
+uint32_t KILN_CALL hud_service_generation() { return g_hud_generation.load(std::memory_order_acquire); }
+
+KilnResult KILN_CALL hud_service_snapshot(KilnEmfHudLine* out, uint32_t capacity, uint32_t* out_count, uint32_t* out_generation) {
+    if (!out_count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_hud_mutex);
+    *out_count = static_cast<uint32_t>(g_hud.size());
+    if (out_generation) *out_generation = g_hud_generation.load(std::memory_order_relaxed);
+    if (g_hud.size() > capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    uint32_t n = 0;
+    for (uint32_t place = 0; place <= EMF_HUD_BOTTOM_LEFT; ++place)  // place first, then the id's bytes (g_hud is ordered by id)
+        for (const auto& [id, l] : g_hud) {
+            if (l.place != place) continue;
+            KilnEmfHudLine& o = out[n++];
+            std::memset(&o, 0, sizeof o);
+            o.place = l.place;
+            o.rgba = l.rgba;
+            o.id_len = static_cast<uint32_t>(id.size());
+            o.text_len = static_cast<uint32_t>(l.text.size());
+            std::memcpy(o.id, id.data(), id.size());
+            std::memcpy(o.text, l.text.data(), l.text.size());
+        }
+    return KILN_OK;
+}
+
+// A claim lasts KILN_EMF_HUD_CLAIM_MS from the call; the consumer asks again before that. Any thread.
+void KILN_CALL hud_service_claim(uint32_t on) {
+    g_hud_consumer_until.store(on ? now_ms() + KILN_EMF_HUD_CLAIM_MS : 0, std::memory_order_release);
+}
+
+const KilnEmfHudApi g_hud_service = {{sizeof(KilnEmfHudApi), KILN_EMF_HUD_VERSION}, &hud_service_generation, &hud_service_snapshot,
+                                     &hud_service_claim};
+}  // namespace
+
+const KilnEmfHudApi* hud_service() { return &g_hud_service; }
 
 void ui_refresh_demand() {
     std::lock_guard lock(g_hud_mutex);

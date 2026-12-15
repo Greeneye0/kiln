@@ -335,6 +335,12 @@ internal static unsafe partial class UiEngine
         return line;
     }
 
+    /// <summary>The HUD lines in registration order, which is the order a box draws them in (tests).</summary>
+    internal static HudLine[] HudLines()
+    {
+        lock (Lock) return _hud;
+    }
+
     public static HudLine? FindHud(string id)
     {
         lock (Lock) return _hud.FirstOrDefault(h => h.Id == id);

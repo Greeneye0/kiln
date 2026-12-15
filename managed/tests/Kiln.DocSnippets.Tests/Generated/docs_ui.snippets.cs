@@ -363,7 +363,7 @@ namespace DocSnippets.docs_ui_41
 {
     public sealed partial class Snippet : Mod
     {
-#line 3668 "docs/kiln/ui.md"
+#line 3678 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
     if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
@@ -380,7 +380,7 @@ namespace DocSnippets.docs_ui_42
 {
     public sealed partial class Snippet : Mod
     {
-#line 3685 "docs/kiln/ui.md"
+#line 3695 "docs/kiln/ui.md"
 private IDisposable? _compassHidden;
 
 public override void OnLoad()
