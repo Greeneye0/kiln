@@ -9,6 +9,7 @@
     <DefineConstants Condition="'$(KilnNumberTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE</DefineConstants>
     <DefineConstants Condition="'$(KilnCurrencyTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE;KILN_CURRENCY_FIXTURE</DefineConstants>
     <DefineConstants Condition="'$(KilnPeerTests)' == 'true'">$(DefineConstants);KILN_PEER_FIXTURE</DefineConstants>
+    <DefineConstants Condition="'$(KilnLocalReloadTests)' == 'true'">$(DefineConstants);KILN_LOCAL_RELOAD_FIXTURE</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(KilnEmfLuaTests)' == 'true'">
     <Compile Include="../../../mods/samples/Community/EmfQuotes/PriceBoard/PriceBoardMod.cs" Link="Fixtures/PriceBoardMod.cs" />

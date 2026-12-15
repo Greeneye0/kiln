@@ -18,6 +18,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -725,7 +726,7 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
 
 
 
-# A stand-in for dotnet in check_template's tests: `new install`, `new kiln-mod -n NAME` (the template's files: a csproj
+# A stand-in for dotnet in check_template's tests: `new install`, `new kiln-library` and `new kiln-mod -n NAME` (a csproj
 # naming Kiln.Sdk/$FAKE_SDK_VERSION, NAMEMod.cs with OnLoad) and `build` (kiln.mod.json with "boot": true when the csproj
 # has <KilnBoot>true</KilnBoot> and the source an OnBoot). FAKE_BOOT_BUILD=fail: a KilnBoot build fails (KILN034);
 # FAKE_BOOT_BUILD=drop: it leaves "boot" out. Every call logs NUGET_PACKAGES.
@@ -736,7 +737,7 @@ with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(" ".join(a[:2]) + " NUGET_PACKAGES=" + os.environ.get("NUGET_PACKAGES", "") + "\n")
 if a[:2] == ["new", "install"]:
     sys.exit(0)
-if a[:2] == ["new", "kiln-mod"]:
+if a[:2] in (["new", "kiln-mod"], ["new", "kiln-library"]):
     name = a[a.index("-n") + 1]
     d = pathlib.Path(name)
     d.mkdir()
@@ -752,6 +753,15 @@ if a[:1] == ["build"]:
     if boot and mode == "fail":
         print("error KILN034: 'M.OnBoot' never runs")
         sys.exit(1)
+    if pathlib.Path.cwd().name == "CheckLibrary":
+        assert "-t:KilnPack" in a
+        packs = pathlib.Path(next(x.split("=", 1)[1] for x in a if x.startswith("-p:KilnPackageOutputPath=")))
+        packs.mkdir(parents=True)
+        obj = pathlib.Path("obj/Release/net10.0")
+        obj.mkdir(parents=True)
+        for artifact in (packs / "check-library-0.1.0.kiln", obj / "check-library.contract.json", obj / "check-library.api.md"):
+            if artifact.name != mode:
+                artifact.write_text("fixture")
     out = pathlib.Path("bin/Release/net10.0")
     out.mkdir(parents=True)
     (out / "kiln.mod.json").write_text('{"id": "m"' + (', "boot": true' if boot and mode != "drop" else "") + "}")
@@ -772,14 +782,24 @@ class TemplateCheckTests(unittest.TestCase):
         fake = self.dir / "bin" / "dotnet"
         fake.write_text(FAKE_DOTNET)
         fake.chmod(0o755)
-        (self.dir / "out" / "sdk").mkdir(parents=True)
+        sdk = self.dir / "out" / "sdk"
+        sdk.mkdir(parents=True)
+        package = sdk / "Kiln.Sdk.9.9.9-test.nupkg"
+        with zipfile.ZipFile(package, "w") as archive:
+            archive.writestr("Kiln.Sdk.nuspec", "<package><metadata><id>Kiln.Sdk</id>"
+                             "<version>9.9.9-test</version></metadata></package>")
+        (sdk / "Kiln.Api.9.9.9-test.nupkg").touch()
+        self.examples = sdk / "kiln-library-examples-9.9.9.zip"
+        subprocess.run([sys.executable, "-I", str(HERE.parents[1] / "mods/samples/Community/Local/export.py"),
+                        str(package), str(self.examples)], check=True, capture_output=True)
 
     def run_check(self, mode=""):
         env = dict(os.environ, PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}", FAKE_LOG=str(self.dir / "dotnet.log"),
                    FAKE_SDK_VERSION="9.9.9-test", FAKE_BOOT_BUILD=mode, NUGET_PACKAGES="/caller/packages")
-        script = ('set -euo pipefail; source "$1"; ck=$2; out=$3; sdk_version=9.9.9-test; '
+        script = ('set -euo pipefail; source "$1"; ck=$2; out=$3; src=$4; version=9.9.9; sdk_version=9.9.9-test; '
                   'if check_template; then rc=0; else rc=1; fi; echo "after NUGET_PACKAGES=$NUGET_PACKAGES DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-}"; exit $rc')
-        r = subprocess.run(["bash", "-c", script, "test", str(HERE / "checks.sh"), str(self.dir / "ck"), str(self.dir / "out")],
+        r = subprocess.run(["bash", "-c", script, "test", str(HERE / "checks.sh"), str(self.dir / "ck"),
+                            str(self.dir / "out"), str(HERE.parents[1])],
                            env=env, capture_output=True, text=True)
         log = (self.dir / "dotnet.log").read_text() if (self.dir / "dotnet.log").exists() else ""
         return r, log
@@ -795,10 +815,24 @@ class TemplateCheckTests(unittest.TestCase):
         self.assertIn("override void OnBoot(BootContext boot)", src)
         self.assertIn("Config.Register<BootCheckSettings>().Value", src)
         # every dotnet call used the check's own cache; the caller's shell keeps its own
-        self.assertEqual(log.count("NUGET_PACKAGES="), 5, log)
+        self.assertIn("new kiln-library ", log)
+        self.assertEqual(log.count("NUGET_PACKAGES="), 7, log)
         self.assertNotIn("NUGET_PACKAGES=/caller/packages", log)
-        self.assertEqual(log.count(f"NUGET_PACKAGES={self.dir / 'ck' / 'template' / 'packages'}"), 5, log)
+        self.assertEqual(log.count(f"NUGET_PACKAGES={self.dir / 'ck' / 'template' / 'packages'}"), 7, log)
         self.assertIn("after NUGET_PACKAGES=/caller/packages DOTNET_CLI_HOME=\n", r.stdout)
+
+    def test_a_library_without_a_package_contract_or_page_fails_the_check(self):
+        for name in ("check-library-0.1.0.kiln", "check-library.contract.json", "check-library.api.md"):
+            with self.subTest(artifact=name):
+                r, _ = self.run_check(name)
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("after NUGET_PACKAGES=/caller/packages DOTNET_CLI_HOME=\n", r.stdout)
+
+    def test_the_shipped_examples_have_to_match_the_sdk(self):
+        self.examples.write_bytes(b"other SDK")
+        r, _ = self.run_check()
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("examples.zip", r.stdout + r.stderr)
 
     def test_a_KilnBoot_build_that_fails_fails_the_check_and_leaks_no_cache(self):
         r, _ = self.run_check("fail")

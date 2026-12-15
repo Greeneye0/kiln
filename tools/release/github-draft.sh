@@ -8,7 +8,8 @@
 #   the AppImage, deb, rpm, setup.exe and their .sig files, latest.json (the update manifest with GitHub URLs),
 #   kiln-runtime-<v>.zip, kiln-server-<v>.zip (the server pack), kiln-systemd-units-<v>.tar.gz (kilnctl's systemd
 #   units: GitHub would rename kiln@.service, so they go up as one tarball), kilnctl-<v>-linux-x86_64, kilnctl-<v>-windows-x86_64.exe, kiln-<v>-linux-x86_64,
-#   kiln-<v>-windows-x86_64.exe, kiln-debug-inspect-<v>.zip (kiln debug's Windows helper for that kiln), the nupkgs,
+#   kiln-<v>-windows-x86_64.exe, kiln-debug-inspect-<v>.zip (kiln debug's Windows helper for that kiln),
+#   kiln-library-check-<v>.zip (offline metadata checker), kiln-library-examples-<v>.zip (editable source), the nupkgs,
 #   the vsix, kiln-samples-<v>.zip, the source tarball, README.txt,
 #   INSTALL-RUNTIME.txt, THIRD-PARTY-NOTICES.txt, SHA256SUMS.
 # Never nexus/: the Nexus Mods build of the launcher (no self-update) goes only to Nexus Mods (nexus.py). GitHub gets
@@ -77,6 +78,9 @@ if [[ -z $beta && -d $dir/sdk ]]; then
   [[ -f $dir/sdk/kiln.exe ]] && put "$dir/sdk/kiln.exe" "kiln-$version-windows-x86_64.exe"
   # kiln debug's Windows helper for a kiln downloaded on its own: unpacked into the Kiln data folder (lib/debug-inspect.sh)
   [[ -f $dir/sdk/kiln-debug-inspect-$version.zip ]] && put "$dir/sdk/kiln-debug-inspect-$version.zip" "kiln-debug-inspect-$version.zip"
+  # offline trusted metadata checker for a kiln downloaded on its own: unpacked beside kiln (tools/package/library-check.sh)
+  [[ -f $dir/sdk/kiln-library-check-$version.zip ]] && put "$dir/sdk/kiln-library-check-$version.zip" "kiln-library-check-$version.zip"
+  [[ -f $dir/sdk/kiln-library-examples-$version.zip ]] && put "$dir/sdk/kiln-library-examples-$version.zip" "kiln-library-examples-$version.zip"
   for f in "$dir"/sdk/*.nupkg "$dir"/sdk/*.vsix; do put "$f" "$(basename "$f")"; done
   # the Kiln MCP server's data (docs/kiln/modding/mcp.md), for a kiln downloaded on its own
   [[ -f $dir/sdk/kiln-mcp-data-$version.zip ]] && put "$dir/sdk/kiln-mcp-data-$version.zip" "kiln-mcp-data-$version.zip"

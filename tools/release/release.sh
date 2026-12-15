@@ -62,6 +62,7 @@
 #   sdk/      Kiln.Sdk, Kiln.Api, Kiln.Templates nupkgs, kiln, kiln.exe (the CLI), the VS Code extension .vsix;
 #             kiln-mcp-data-VERSION.zip (the data of `kiln mcp`, the Kiln MCP server: docs/kiln/modding/mcp.md);
 #             tools/debug-inspect/ (kiln debug's Windows helper + manifest, next to kiln) and kiln-debug-inspect-VERSION.zip;
+#             library-check/ (Kiln.LibraryCheck[.exe] + manifest, next to kiln/kiln.exe) and kiln-library-check-VERSION.zip;
 #             feed/: the nupkgs as a static NuGet v3 feed (lib/feed.py; its URLs: KILN_FEED_URL, default this folder on
 #             frostdev.io); api/: the modding site and API reference (tools/docs-site/build.sh, when the export has it).
 #             Both are built only: publish.sh uploads them with --sdk-site, github-draft.sh never
@@ -782,7 +783,8 @@ elif ((resume)); then
       cook-tools) rm -rf -- "$KILN_OUT/soundcook" ;;
       runtime) rm -rf -- "$KILN_OUT" && mkdir -p "$KILN_OUT"
                seed "netcoredbg-$nc-win64.zip" "$KILN_OUT/vscode/netcoredbg/$nc/netcoredbg-win64.zip" ;;
-      sdk|samples) rm -rf -- "$KILN_OUT/dotnet" ;;
+      sdk) rm -rf -- "$KILN_OUT/dotnet" "$KILN_OUT/library-check" "$KILN_OUT/library-check-dotnet" ;;
+      samples) rm -rf -- "$KILN_OUT/dotnet" ;;
       *) continue ;;
     esac
     note "resume: $st was cut off in the run before: its intermediate build files are removed"
@@ -1092,7 +1094,15 @@ sdk_and_vsix() {
   step "VS Code extension"
   rm -f "$KILN_OUT"/vscode/kiln-vscode-*.vsix
   (cd "$src/tools/vscode" && KILN_OUT="$KILN_OUT/vscode" quiet low node scripts/package.mjs)
-  stage_done sdk -- "$KILN_OUT/nuget" "$KILN_OUT/mdk-stage" "$KILN_OUT"/vscode/kiln-vscode-*.vsix
+  step "Kiln.LibraryCheck companion"
+  local lc_args=()
+  if ((skip_windows)); then lc_args=(--skip-windows); fi
+  # A changed SDK input or a stale stamp reruns this stage on --resume.
+  # Rebuild only its scratch output. Standalone staging refuses to overwrite.
+  rm -rf -- "${KILN_OUT:?}/library-check" "$KILN_OUT/library-check-dotnet"
+  quiet low "$src/tools/package/library-check.sh" build "$KILN_OUT/library-check" \
+    --version "$version" --artifacts "$KILN_OUT/library-check-dotnet" "${lc_args[@]}"
+  stage_done sdk -- "$KILN_OUT/nuget" "$KILN_OUT/mdk-stage" "$KILN_OUT/library-check" "$KILN_OUT"/vscode/kiln-vscode-*.vsix
 }
 if ((!launcher_only)) && [[ ${KILN_RELEASE_SERIAL_LAUNCHERS:-} != 1 ]] && stage_run sdk; then
   sdk_and_vsix bg & sdk_pid=$!
@@ -1340,7 +1350,21 @@ note "MCP data bundle: sdk/kiln-mcp-data-$name.zip"
 # kiln debug's Windows side (the signed kiln.exe as tools/debug-inspect/win-x64/kiln.exe with its manifest, next to
 # sdk/kiln; and the same as kiln-debug-inspect-VERSION.zip for a kiln downloaded on its own): lib/debug-inspect.sh
 ((skip_windows)) || quiet "$lib/debug-inspect.sh" "$win_bin/kiln.exe" "$out/sdk" "$version"
+# offline trusted metadata checker (Kiln.LibraryCheck[.exe] + Kiln.Host/Api/Blocks + manifest.json next to
+# sdk/kiln and sdk/kiln.exe; and kiln-library-check-VERSION.zip for a standalone kiln): tools/package/library-check.sh
+rm -rf "$out/sdk/library-check" && cp -a "$KILN_OUT/library-check" "$out/sdk/library-check"
+if ((signing)) && ((!skip_windows)); then
+  mapfile -t lc_pes < <(find "$out/sdk/library-check" -maxdepth 1 -type f \( -iname '*.dll' -o -iname '*.exe' \) | sort)
+  ((${#lc_pes[@]})) && sign_pe "${lc_pes[@]}"
+fi
+lc_fin_args=()
+if ((skip_windows)); then lc_fin_args=(--platforms linux-x86_64); fi
+quiet "$src/tools/package/library-check.sh" finalize "$out/sdk" "$version" "${lc_fin_args[@]}"
 for f in "$KILN_OUT"/nuget/*."$sdk_version".nupkg; do cp "$f" "$out/sdk/"; done
+# Editable source projects use the packed SDK version, which can differ from
+# the runtime version on the file name. Keep them out of installable samples.
+quiet python3 -I "$src/mods/samples/Community/Local/export.py" \
+  "$out/sdk/Kiln.Sdk.$sdk_version.nupkg" "$out/sdk/kiln-library-examples-$version.zip"
 cp "$vsix" "$out/sdk/"
 # the modding site (guide + API reference, DocFX) in sdk/api/, when the export has its build script
 if [[ -f $src/tools/docs-site/build.sh ]]; then

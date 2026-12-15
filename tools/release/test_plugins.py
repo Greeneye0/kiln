@@ -393,7 +393,7 @@ class WiringTests(unittest.TestCase):
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.touch()
             required = ("cmake/bin/plugins/kiln-eml.dll", "host/Kiln.Eml.dll", "cmake/bin/services/kiln-foo.dll",
-                        "host/Kiln.Foo.dll", "host/Kiln.Game.dll", "host/Kiln.Api.dll",
+                        "host/Kiln.Foo.dll", "host/Kiln.Game.dll", "host/Kiln.Api.dll", "host/Kiln.Libraries.json",
                         "mods/kiln-admin/Kiln.Admin.dll", "mods/kiln-admin/kiln.mod.json",
                         "mods/hello/Hello.dll", "mods/hello/kiln.mod.json", "cmake/bin/kiln-native-hello.dll",
                         "host/game/server-0123456789ab/Kiln.Game.dll")  # one per verified game build (typegen)

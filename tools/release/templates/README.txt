@@ -39,6 +39,8 @@ Server owners and tinkerers:
 Mod authors:
   sdk/*.nupkg                    the Kiln SDK (Kiln.Sdk, Kiln.Api, Kiln.Templates @SDK_VERSION@) for `dotnet new kiln-mod`
   sdk/kiln, sdk/kiln.exe         the `kiln` command line (new, build, run, deploy, lint, pack, ...)
+  sdk/library-check/, sdk/kiln-library-check-@VERSION@.zip  offline trusted metadata checker for `kiln library install` (unpack the zip beside a standalone `kiln`)
+  sdk/kiln-library-examples-@VERSION@.zip  editable C# projects. Extract examples/ beside sdk/ and read examples/README.md.
   sdk/@VSIX@   the VS Code extension (Extensions: Install from VSIX...)
   samples/*.zip                  sample mods; import a zip in the launcher's Library
   source/kiln-@VERSION@-src.tar.gz   the source of this release

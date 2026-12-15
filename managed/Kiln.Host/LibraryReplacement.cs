@@ -31,6 +31,12 @@ internal sealed partial class ModManager
     // yet and others have already finished unloading.
     private HashSet<LibraryReplacement>? _pendingLibraryUpdates;
 
+    // The host may confirm startup records before a reload request arrives.
+    // A clean current directory cannot retrospectively qualify such a boot.
+    private readonly bool _idleLibraryStartup;
+    private bool StagingBlocksLibraryReload() => _options.Probation is { } tracker &&
+        (!_idleLibraryStartup || !tracker.IdleForLibraryReload());
+
     private string? PendingLibraryUpdate(string id, string? directory)
     {
         if (_pendingLibraryUpdates is null) return null;
@@ -63,7 +69,7 @@ internal sealed partial class ModManager
             var old = closure[i];
             if (old.LibraryPackage is not { } prior || !snapshots.TryGetValue(directories[i], out var replacement)
                 || !SourceComparer.Equals(old.Directory, replacement.Directory) || old.Id != replacement.Id
-                || !Stageable(prior) || !Stageable(replacement) || _options.Probation is not null)
+                || !Stageable(prior) || !Stageable(replacement))
                 return $"RestartRequired: the update of {root.Id} includes {old.Id} without an isolated, recoverable library package. Restart with a verified set.";
             if (UnloadWaiting(old.Id))
                 return $"Unavailable: {old.Id} is still retiring. Wait for retirement before another update.";
@@ -122,6 +128,8 @@ internal sealed partial class ModManager
         foreach (var rejection in result.Rejected) diagnostics.Add($"{rejection.Candidate}: {rejection.Reason}");
         if (diagnostics.Count != 0)
             return $"Library update refused for {root.Id}. {string.Join(" | ", diagnostics)}. Install compatible packages or migrate the affected consumers.";
+        if (StagingBlocksLibraryReload())
+            return $"RestartRequired: cannot verify idle server staging for {root.Id}. Finish staged updates and restart with a verified set.";
         plan = new(previous, next, retry, waiting);
         return null;
     }
@@ -187,7 +195,10 @@ internal sealed partial class ModManager
         m.Exports.Count == 0 && !m.SteamMessages && libraries.Numbers.Count == 0 &&
         libraries.Members.All(member => member.Effect == "query" && (member.Kind != "function" ||
             _options.Side == ManifestSide.Server && _options.Observations is not null)) &&
+        // The SDK includes this root menu icon by convention. Unlike an
+        // arbitrary manifest icon path, it cannot name a game asset folder.
         package.Names.All(file => file == Manifest.FileName || file == m.EntryAssembly
+            || file == "mod-icon.png"
             || candidate.LibraryImage.Functions is not null && file is "gameFunctions.json" or "sigdb/server.json"
             || file.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
             || file.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
@@ -195,8 +206,10 @@ internal sealed partial class ModManager
     private ModOperationResult ActivateReplacement(string id, LibraryReplacement plan)
     {
         var ids = plan.Next.Select(c => c.Id).ToArray();
-        var loaded = LoadSet(plan.Next, joint: true);
-        if (loaded.Count == ids.Length)
+        // Retirement may have drained asynchronously. If staging began while
+        // we waited, recover the old in-memory closure without loading new code.
+        var staging = StagingBlocksLibraryReload();
+        if (!staging && LoadSet(plan.Next, joint: true).Count == ids.Length)
         {
             // Only a successful publication can advance a waiting row.
             // A deferred drain can change other members of the running set.
@@ -213,7 +226,8 @@ internal sealed partial class ModManager
             }
             return new(true, $"reloaded {id} {Find(id)!.Manifest.Version} with one library activation for {string.Join(", ", ids)}", ids);
         }
-        var reason = ids.Select(name => RecordById(name)?.Error).FirstOrDefault(why => why is not null)
+        var reason = staging ? "RestartRequired: cannot verify idle server staging" :
+            ids.Select(name => RecordById(name)?.Error).FirstOrDefault(why => why is not null)
             ?? "an affected participant failed setup";
         // Never overwrite a draining generation. A failed recovery leaves every member closed.
         if (ids.All(name => !UnloadWaiting(name) && Find(name) is null)
