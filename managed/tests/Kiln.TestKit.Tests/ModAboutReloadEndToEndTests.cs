@@ -3,6 +3,7 @@
 // verifies changed authors/descriptions appear on reload (same folder, same size, coarse timestamp),
 // transient invalid manifests preserve last good details and show a failure, removed mods drop their entries,
 // and the mod runs only once per load/reload (metadata refreshes never re-run the mod).
+using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 using TkLifeBase;
@@ -32,6 +33,51 @@ public sealed class ModAboutReloadEndToEndTests
         var row = new ModsRow(mod, ModManagerLogic.KeyOf(mod), ModPackageState.On, ModsRules.DisplayName(mod),
             ModsRules.Subtitle(mod, about), "On", UiTone.Ok, null, ModsRules.VersionText(mod));
         return ModDetail.For(row, about, new ModDetailFacts("client", snap, [], false, null, false, false, PageMods.About.Failure(mod)));
+    }
+
+    [Fact]
+    public async Task Explicit_metadata_reads_leave_the_running_mod_alone()
+    {
+        using var kiln = new KilnHarness();
+        var handle = kiln.Load<TkLifeBaseMod>(new ModManifest("tk-base") { Name = "Life Base", Version = "1.0.0" });
+        kiln.Step();
+        Assert.True(handle.IsLoaded);
+        var running = Assert.Single(Mods.All, m => m.Id == "tk-base");
+        var path = Path.Combine(running.Directory, "kiln.mod.json");
+        var manifest = (JsonObject)JsonNode.Parse(File.ReadAllText(path))!;
+        var stamp = DateTime.UtcNow.AddHours(-1);
+        var previous = ModCatalog.Sources;
+        PageMods.About.ResetForTests();
+        try
+        {
+            ModCatalog.Sources = ModCatalog.DefaultSources;
+            // The control reply type is private to Kiln.Api's friends. Bind the real command
+            // as a Task so the harness can check the mod's lifecycle without exposing that type.
+            var refresh = typeof(PageMods).GetMethod("RefreshMetadata", BindingFlags.Static | BindingFlags.NonPublic)!
+                .CreateDelegate<Func<string?, Task>>();
+            async Task Refresh(string? target, string text)
+            {
+                manifest["description"] = text;
+                File.WriteAllText(path, manifest.ToJsonString());
+                File.SetLastWriteTimeUtc(path, stamp);
+                await refresh(target);
+                var snapshot = ModCatalog.WaitForSnapshot();
+                var row = Assert.Single(snapshot.Mods, m => m.Id == "tk-base");
+                Assert.Equal(text, DetailOf(snapshot, row).Description);
+                Assert.Equal(running.LoadIndex, row.LoadIndex);
+                Assert.Equal(ModRunState.Loaded, row.State);
+                Assert.True(handle.IsLoaded);
+                Assert.Single(kiln.Lines("tk-base", "life: OnLoad"));
+                Assert.Empty(kiln.Lines("tk-base", "life: OnUnload"));
+            }
+            await Refresh("tk-base", "First");
+            await Refresh(null, "Other");
+        }
+        finally
+        {
+            PageMods.About.ResetForTests();
+            ModCatalog.Sources = previous;
+        }
     }
 
     [Fact]

@@ -126,9 +126,15 @@ pub fn command(tool: &str, a: &Value) -> Result<(Vec<String>, Duration), String>
             min(2)
         }
         "kiln_refresh_metadata" => {
+            if a.as_object().is_some_and(|o| o.keys().any(|k| !matches!(k.as_str(), "mod" | "all" | "server"))) {
+                return Err("expected `mod` or `all: true` and an optional `server`".into());
+            }
             v.push("refresh-metadata".into());
             match (a.get("mod"), a.get("all")) {
-                (Some(Value::String(id)), None) => v.push(crate::control::metadata_id(id)?),
+                (Some(Value::String(_)), None) => {
+                    let id = arg(a, "mod")?.ok_or("give a nonempty mod id")?;
+                    v.push(crate::control::metadata_id(&id)?);
+                }
                 (None, Some(Value::Bool(true))) => v.push("--all".into()),
                 _ => return Err("give exactly one of `mod` or `all: true`".into()),
             }
@@ -296,6 +302,7 @@ mod tests {
             json!({"mod":"a b"}), json!({"mod":"x\nreload y"}), json!({"all":true,"mod":"a"}),
             json!({"all":true,"mod":null}), json!({"all":false}), json!({"all":"true"}),
             json!({"all":true,"server":false}), json!({"mod":"a","server":""}),
+            json!({"all":true,"id":"a"}), json!({"mod":"a","servers":"other"}), json!({"mod":"x".repeat(4097)}),
         ] {
             assert!(args(invalid.clone()).is_err(), "{invalid}");
         }

@@ -54,6 +54,8 @@ each with its icon (or its framework's emblem), its name, its author and framewo
 
 - **Search** names, authors and frameworks as you type. The **X** in the box clears it. **Ctrl+F** or **Y** (Triangle)
   jumps to the box.
+- From a focused mod, press **Right** on the keyboard or D-pad to focus its main action. If the launcher has
+  disabled the action, **Right** focuses the installation details instead. **Left** returns to the selected mod.
 - **Filters**: the framework selector (All, Kiln, ShroudForge, EML, XHL, Other) and the state tabs (All, On, Off,
   Error, Needs restart) work together. The counter under the list ("12-19 of 46") says which rows you see.
 - **Sort** (since the next release): the selector beside the search orders the list by **Load order** (as it was), **Name**,
@@ -66,9 +68,10 @@ each with its icon (or its framework's emblem), its name, its author and framewo
     do when you sort by author. Kiln does not guess a day from a file's date.
 - **The mod's page** on the right: its description, what is wrong and what to do about it (a missing requirement, an
   error), where it runs and its load order. Its ids and folder show on demand, with **Copy path** under the folder: it
-  puts the whole path on the clipboard (of a mod that is one DLL: the file's). When a mod's author and description change
-  on disk, the open page shows the new ones within a few seconds. A manifest it cannot read keeps the last readable ones
-  and says why.
+  puts the whole path on the clipboard (of a mod that is one DLL: the file's). Every two seconds the open page checks
+  for changes to the manifest's location, size or timestamp. Reopen the page or use
+  [`kiln refresh-metadata`](modding/cli.md) to pick up edits that preserve all three.
+  If a manifest cannot be read, the page keeps the last readable text and shows why.
 - **The mod's own page** (since the next release): when the author gave a link, a line under the name opens it: **View on
   Nexus Mods** for a mod's page there, else **Open** and the site ("Open github.com"). Kiln asks first and names the site;
   you can copy the link instead. How an author sets it: [the manifest's `url`](modding/manifest.md#the-mods-own-page-url).

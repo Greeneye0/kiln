@@ -775,7 +775,8 @@ internal sealed partial class ModAboutCache
 
     /// <summary>What a look compares without reading a manifest: where the mod's content is, the manifest's name, and the
     /// size and time of its file (a package's archive, a link's target); -1 and no time where there is no file.</summary>
-    internal sealed record FileLook(string ContentDir, string FileName, long Length, DateTime Written);
+    internal sealed record FileLook(string ContentDir, string FileName, string Path, long Length, DateTime Written,
+        DateTime Created, bool FollowLinks);
 
     /// <summary>One manifest on disk. <paramref name="Look"/>: what a later look may compare instead of reading it again;
     /// null when only another read can tell (it could not be read, or was written just now).</summary>
@@ -1149,17 +1150,21 @@ internal sealed partial class ModAboutCache
 
         // Unregistered .kiln archive file on disk (not materialized via ModFiles.Views).
         var archive = engine == "kiln" && followLinks && contentDir.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(contentDir);
-        var path = archive ? contentDir : Path.Combine(contentDir, file);
-        if (engine == "shroudtopia" && !File.Exists(path))
-        {
-            var alt = Path.Combine(contentDir, "shroudtopia.json");
-            if (File.Exists(alt)) (path, file) = (alt, "shroudtopia.json");
-        }
+        if (engine == "shroudtopia" && !File.Exists(Path.Combine(contentDir, file)) &&
+            File.Exists(Path.Combine(contentDir, "shroudtopia.json"))) file = "shroudtopia.json";
+        return ProbeManifest(contentDir, file, followLinks, archive, known, MaxBytes);
+    }
 
+    // The catalog's display name and version use the same disk checks and bounded reads as the details.
+    internal static ProbeResult ProbeManifest(string contentDir, string file, bool followLinks, bool archive,
+        FileLook? known, int maxBytes, Action<string>? opened = null)
+    {
+        var path = archive ? contentDir : Path.Combine(contentDir, file);
         var now = DateTime.UtcNow;
         var look = LookAt(contentDir, file, path, followLinks);  // before the read: a change during it is seen at the next look
-        if (look is not null && look == known) return new ProbeResult(ProbeStatus.Same, contentDir, file, null, null, null, null);
-        var read = archive ? ProbeKilnArchive(contentDir, file) : ProbeFile(contentDir, file, path, followLinks);
+        if (look is not null && look == known) return new ProbeResult(ProbeStatus.Same, contentDir, file, null, null, null, null, known);
+        var read = archive ? ProbeKilnArchive(contentDir, file, maxBytes, opened)
+            : ProbeFile(contentDir, file, path, followLinks, maxBytes, opened);
         // What the file system says is not to be trusted about a file that could not be read, one that came or went
         // meanwhile, and one written just now: where times are kept to two seconds, the next write can have the same time.
         var settled = look is not null && read.FailureKind is not (ModAboutFailureKind.Unreadable or ModAboutFailureKind.ChangedWhileReading)
@@ -1177,9 +1182,11 @@ internal sealed partial class ModAboutCache
             if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0)
             {
                 if (!followLinks) return null;  // refused by the read
-                info = info.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? info;
+                if (info.ResolveLinkTarget(returnFinalTarget: true) is not FileInfo target) return null;
+                info = target;
             }
-            return info.Exists ? new FileLook(contentDir, file, info.Length, info.LastWriteTimeUtc) : new FileLook(contentDir, file, -1, default);
+            if (!info.Exists) return new FileLook(contentDir, file, path, -1, default, default, followLinks);
+            return new FileLook(contentDir, file, info.FullName, info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, followLinks);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -1187,7 +1194,7 @@ internal sealed partial class ModAboutCache
         }
     }
 
-    private static ProbeResult ProbeFile(string contentDir, string file, string path, bool followLinks)
+    private static ProbeResult ProbeFile(string contentDir, string file, string path, bool followLinks, int maxBytes, Action<string>? opened)
     {
         try
         {
@@ -1197,7 +1204,8 @@ internal sealed partial class ModAboutCache
                 if (parent is null) return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
                 using var stream = parent.Read(file);
                 if (stream is null) return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
-                return ReadBoundedStream(stream, contentDir, file);
+                opened?.Invoke(path);
+                return ReadBoundedStream(stream, contentDir, file, maxBytes);
             }
 
             if (!Directory.Exists(contentDir))
@@ -1205,7 +1213,8 @@ internal sealed partial class ModAboutCache
 
             // Shared with a launcher or editor writing it; never more than MaxBytes read, however large the file is or grows meanwhile.
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return ReadBoundedStream(fs, contentDir, file);
+            opened?.Invoke(path);
+            return ReadBoundedStream(fs, contentDir, file, maxBytes);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -1217,12 +1226,12 @@ internal sealed partial class ModAboutCache
         }
     }
 
-    private static ProbeResult ReadBoundedStream(Stream stream, string contentDir, string file)
+    private static ProbeResult ReadBoundedStream(Stream stream, string contentDir, string file, int maxBytes)
     {
         if (stream.CanSeek)
         {
             var expected = stream.Length;
-            if (expected > MaxBytes)
+            if (expected > maxBytes)
                 return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.TooLarge, $"{expected} bytes");
             var buffer = new byte[(int)expected + 1];  // one more: detects concurrent growth while reading
             int read = 0, n;
@@ -1238,19 +1247,20 @@ internal sealed partial class ModAboutCache
         while ((count = stream.Read(scratch, 0, scratch.Length)) > 0)
         {
             total += count;
-            if (total > MaxBytes)
-                return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.TooLarge, $">{MaxBytes} bytes");
+            if (total > maxBytes)
+                return new ProbeResult(ProbeStatus.Failed, contentDir, file, null, null, ModAboutFailureKind.TooLarge, $">{maxBytes} bytes");
             chunks.Write(scratch, 0, count);
         }
         var result = chunks.ToArray();
         return new ProbeResult(ProbeStatus.Ok, contentDir, file, result, DigestOf(result), null, null);
     }
 
-    private static ProbeResult ProbeKilnArchive(string archivePath, string file)
+    private static ProbeResult ProbeKilnArchive(string archivePath, string file, int maxBytes, Action<string>? opened)
     {
         try
         {
             using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            opened?.Invoke(archivePath);
             using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
             ZipArchiveEntry? match = null;
             var matches = 0;
@@ -1267,21 +1277,10 @@ internal sealed partial class ModAboutCache
                 return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.InvalidArchive, "duplicate manifest entry");
             if (match is null)
                 return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.Missing, "missing root manifest in package");
-            if (match.Length > MaxBytes)
+            if (match.Length > maxBytes)
                 return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.TooLarge, $"{match.Length} bytes");
             using var entryStream = match.Open();
-            var ms = new MemoryStream((int)Math.Min(Math.Max(match.Length, 0), MaxBytes));
-            var scratch = new byte[8192];
-            int total = 0, n;
-            while ((n = entryStream.Read(scratch, 0, scratch.Length)) > 0)
-            {
-                total += n;
-                if (total > MaxBytes)
-                    return new ProbeResult(ProbeStatus.Failed, archivePath, file, null, null, ModAboutFailureKind.TooLarge, $">{MaxBytes} bytes");
-                ms.Write(scratch, 0, n);
-            }
-            var bytes = ms.ToArray();
-            return new ProbeResult(ProbeStatus.Ok, archivePath, file, bytes, DigestOf(bytes), null, null);
+            return ReadBoundedStream(entryStream, archivePath, file, maxBytes);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
