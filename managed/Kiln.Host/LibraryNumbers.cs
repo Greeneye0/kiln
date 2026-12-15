@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Runtime.CompilerServices;
+
 namespace Kiln.Host;
 
 // A host-owned view of one staged declared field. The adapter compares the digest of the
@@ -159,6 +161,14 @@ internal sealed partial class LibraryRuntime
 
     private sealed class ProductPass(ILibraryProduct product, InputPass? parent) : InputPass(parent)
     {
+        // Only the wrapper is reusable. Each admission, result and continuation
+        // still asks the service about the exact applied generation. Never key
+        // by a contract name or keep a retired plan alive through the cache.
+        private static readonly ConditionalWeakTable<ILibraryProduct, ProductPass> Roots = new();
+
+        internal static ProductPass Acquire(ILibraryProduct product, InputPass? parent) =>
+            parent is null ? Roots.GetValue(product, static proof => new(proof, null)) : new(product, parent);
+
         protected override bool Valid => product.Current;
     }
 }
