@@ -53,7 +53,7 @@ struct Replication {
     uint8_t cursor[8];
     Buffer wire;
 };
-// kiln-game-value: kept: Save2 spans reviewed by the server character lane on all five qualified server SHAs, anchored by labbot/save.upload and tested by server_characters_sigdb_test.py
+// kiln-game-value: kept: Save2 spans reviewed by the server character lane on all six qualified server SHAs, anchored by labbot/save.upload and tested by server_characters_sigdb_test.py
 static_assert(offsetof(Replication, entity) == 24 && offsetof(Replication, mode) == 64 &&
               offsetof(Replication, ids) == 160 && offsetof(Replication, values) == 200 &&
               offsetof(Replication, full) == 248 && offsetof(Replication, version) == 260 &&
@@ -67,12 +67,13 @@ struct Result {
 };
 
 // The upload always contains isNewCharacter. The inversion that yields R.has_entity
-// moved from the caller into ParseUpload on 27235125. Preserve the raw result for the caller.
+// moved from the caller into ParseUpload on 27235125 and stayed there on 27410843. Preserve the raw result for the caller.
 enum class UploadResult { Unknown, IsNew, HasEntity };
 
 constexpr UploadResult upload_result(std::string_view sha) {
-    // kiln-game-value: sigdb characters.server.qualification.builds, ParseUpload returns hasEntity on this verified image.
-    if (sha == "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3")
+    // kiln-game-value: sigdb characters.server.qualification.builds, ParseUpload returns hasEntity on these verified images.
+    if (sha == "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3" ||
+        sha == "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427")
         return UploadResult::HasEntity;
     // kiln-game-value: sigdb characters.server.qualification.builds, Reassemble inverts isNew on these verified images.
     if (sha == "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f" ||
