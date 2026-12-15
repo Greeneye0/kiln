@@ -134,6 +134,11 @@ receives notices. The host reports the import as `Ready` in an active world and
 warns about the disabled listener. Check the provider's ordered list to see the
 status and call count for each registration.
 
+Check `subscription.Readiness` for a single registration. When a listener
+throws or returns an invalid proposal, its state changes from `Ready` to
+`Disabled` and its revision changes. The status distinguishes `ProviderFault`
+from `InvalidResponse`. Disposing that listener moves it to `Stale`.
+
 ```csharp
 private LibrarySubscription? _firstQuote;
 

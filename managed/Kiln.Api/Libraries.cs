@@ -27,15 +27,25 @@ public enum LibrarySubscriptionState { Unavailable, AcceptedPending, Ready, Clos
 [Experimental("KILNX036")]
 public readonly record struct LibraryReadiness(LibrarySubscriptionState State, long Revision, LibraryStatus Status, string Reason)
 {
-    internal static LibraryReadiness From(LibraryStatus status, string? reason = null) => new(status switch
+    internal static LibraryReadiness From(LibraryStatus status, string? reason = null)
     {
-        LibraryStatus.Pending => LibrarySubscriptionState.AcceptedPending,
-        LibraryStatus.Success => LibrarySubscriptionState.Ready,
-        LibraryStatus.StaleGeneration => LibrarySubscriptionState.Stale,
-        LibraryStatus.ProviderFault => LibrarySubscriptionState.Disabled,
-        _ => LibrarySubscriptionState.Unavailable,
-    }, status == LibraryStatus.StaleGeneration ? long.MaxValue : status == LibraryStatus.Pending ? 1 : 2,
-        status, reason ?? LibraryReasons.Text(status));
+        var (state, revision) = status switch
+        {
+            LibraryStatus.Pending => (LibrarySubscriptionState.AcceptedPending, 1L),
+            LibraryStatus.Success => (LibrarySubscriptionState.Ready, 2L),
+            LibraryStatus.InvalidResponse or LibraryStatus.ProviderFault => (LibrarySubscriptionState.Disabled, 3L),
+            LibraryStatus.StaleGeneration => (LibrarySubscriptionState.Stale, long.MaxValue),
+            _ => (LibrarySubscriptionState.Unavailable, 2L),
+        };
+        return new(state, revision, status, reason ?? Describe(status));
+    }
+
+    internal static string Describe(LibraryStatus status) => status switch
+    {
+        LibraryStatus.ProviderFault => "This listener threw an exception and was disabled.",
+        LibraryStatus.InvalidResponse => "This listener returned an invalid answer and was disabled.",
+        _ => LibraryReasons.Text(status),
+    };
 }
 
 [Experimental("KILNX036")]
@@ -126,7 +136,7 @@ public sealed class LibrarySubscription : IDisposable
         LibraryReadiness.From(_registration is null ? _status : LibraryStatus.StaleGeneration, _reason);
     public LibraryStatus Status => _registration is null ? _status :
         _registration.TryGetTarget(out var row) ? row.Status : LibraryStatus.StaleGeneration;
-    public string Reason => _reason ?? LibraryReasons.Text(Status);
+    public string Reason => _reason ?? LibraryReadiness.Describe(Status);
     public void Dispose()
     {
         if (_registration is not null && _registration.TryGetTarget(out var row)) row.Dispose();

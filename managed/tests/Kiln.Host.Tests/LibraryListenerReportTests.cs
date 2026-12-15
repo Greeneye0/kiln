@@ -6,6 +6,47 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryListenerReportTests : LibraryHarness
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADisabledListenerChangesItsReadinessAndNamesTheListenerInItsReason(bool throws)
+    {
+        Plan(Package("market", "price/modifier"), Package("member", uses: "market:price/modifier"));
+        var price = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        LibrarySubscription? ticket = null;
+        Stage("market", api => source = api.Define(price));
+        Stage("member", api =>
+        {
+            ticket = api.Subscribe(price, (_, _, _) => throws
+                ? throw new InvalidDataException("private failure") : LibraryChange<int>.Replace(-1));
+            api.Subscribe(price, (_, _, amount) => LibraryChange<int>.Replace(amount + 1));
+        });
+        var pending = ticket!.Readiness;
+        Assert.Equal(LibrarySubscriptionState.AcceptedPending, pending.State);
+        Publish();
+        var ready = ticket.Readiness;
+        Assert.Equal(LibrarySubscriptionState.Ready, ready.State);
+        Assert.True(ready.Revision > pending.Revision);
+        LibraryResult<int> result = default;
+        Step("market", api => result = source.Apply(api.World, 1, 3));
+        Assert.Equal(4, result.Value);
+        var failed = ticket.Readiness;
+        Assert.Equal(throws ? LibraryStatus.ProviderFault : LibraryStatus.InvalidResponse, failed.Status);
+        Assert.Equal(LibrarySubscriptionState.Disabled, failed.State);
+        Assert.True(failed.Revision > ready.Revision);
+        Assert.Contains("listener", failed.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("private failure", failed.Reason);
+        Assert.Equal(failed.Reason, ticket.Reason);
+        Step("market", api => result = source.Apply(api.World, 1, 4));
+        Assert.Equal(5, result.Value);
+        Assert.Equal(failed, ticket.Readiness);
+        Assert.Equal("member", Assert.Single(Faults).Owner);
+        ticket.Dispose();
+        Assert.Equal(LibrarySubscriptionState.Stale, ticket.Readiness.State);
+        Assert.True(ticket.Readiness.Revision > failed.Revision);
+    }
+
     private LibraryFact Read(string id = "board")
     {
         var rows = new List<ModRecord>();
