@@ -219,6 +219,14 @@ check_template() (
   local m; m=$(find "$d/CheckMod" -path '*/bin/*' -name kiln.mod.json | head -1)
   [[ -n $m ]] || { echo "no kiln.mod.json in the build output"; return 1; }
   echo "built: ${m#"$d"/}"; cat "$m"
+  (cd "$d" && dotnet new kiln-library -n CheckLibrary --feed "$out/sdk" --debug:custom-hive "$d/hive") || return
+  grep -Fq "Sdk=\"Kiln.Sdk/$sdk_version\"" "$d/CheckLibrary/CheckLibrary.csproj" || return 1
+  (cd "$d/CheckLibrary" && dotnet build -c Release -nologo -v q -t:KilnPack -p:KilnPackageOutputPath="$d/packs") || return
+  [[ -s $d/packs/check-library-0.1.0.kiln &&
+     -s $d/CheckLibrary/obj/Release/net10.0/check-library.contract.json &&
+     -s $d/CheckLibrary/obj/Release/net10.0/check-library.api.md ]] || return 1
+  python3 -I "$src/mods/samples/Community/Local/export.py" "$out/sdk/Kiln.Sdk.$sdk_version.nupkg" "$d/examples.zip" || return
+  cmp "$d/examples.zip" "$out/sdk/kiln-library-examples-$version.zip" || return
   check_template_boot "$d"
 )
 
@@ -269,6 +277,10 @@ check_vsix() {
 check_authenticode() {
   local d; d=$(mktemp -d -p "$ck")
   local files=("$out/runtime/kilnctl.exe" "$out/sdk/kiln.exe")
+  if [[ -d $out/sdk/library-check ]]; then
+    mapfile -t lc_signed < <(find "$out/sdk/library-check" -maxdepth 1 -type f \( -iname '*.dll' -o -iname '*.exe' \) | sort)
+    files+=("${lc_signed[@]}")
+  fi
   [[ -n $setup ]] && files+=("$out/windows/$S")
   [[ -n $nexus_setup ]] && files+=("$out/nexus/windows/$S")
   (cd "$d" && 7z x -y "$out/windows/$S" >/dev/null 2>&1) || true
@@ -304,6 +316,34 @@ check_mcp_bundle() {
   t=$(env -u KILN_REPO -u KILN_MCP_DATA "$out/sdk/kiln" mcp --offline --data "$z" call kiln_versions) || return
   grep -q "Kiln ${name:-$version}" <<<"$t" || { echo "kiln_versions does not name ${name:-$version}: $t"; return 1; }
   env -u KILN_REPO -u KILN_MCP_DATA "$out/sdk/kiln" mcp --offline --data "$z" call kiln_api '{"name": "Mod"}' >/dev/null
+}
+
+# The offline trusted library checker (tools/package/library-check.sh): sdk/library-check/ and
+# sdk/kiln-library-check-<version>.zip match, pass binary/glibc/hash audits, and pair cleanly with sdk/kiln
+# both in-place and unpacked beside a standalone copy of kiln.
+check_library_check() {
+  local plats=linux-x86_64
+  if [[ -n ${setup:-} || -f $out/sdk/kiln.exe ]]; then plats=linux-x86_64,windows-x86_64; fi
+  "$src/tools/package/library-check.sh" check "$out/sdk" "$version" --platforms "$plats" --max-glibc "${glibc_max:-2.35}" || return
+  "$out/sdk/kiln" library checker --verify-bundle || return
+  local d=$ck/library-check-standalone
+  rm -rf "$d" && mkdir -p "$d" || return
+  install -m 755 "$out/sdk/kiln" "$d/kiln" || return
+  if "$d/kiln" library checker --verify-bundle >/dev/null 2>&1; then
+    echo "standalone kiln without library-check unexpectedly passed" >&2
+    return 1
+  fi
+  python3 -I -c 'import os, stat, sys, zipfile
+zpath, dest = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(zpath) as z:
+    for info in z.infolist():
+        target = os.path.join(dest, info.filename)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as f: f.write(z.read(info))
+        mode = (info.external_attr >> 16) & 0o777
+        if mode: os.chmod(target, mode)
+' "$out/sdk/kiln-library-check-$version.zip" "$d" || return
+  "$d/kiln" library checker --verify-bundle
 }
 
 run_checks() {
@@ -348,6 +388,9 @@ run_checks() {
       python3 -I "$src/tools/sfi/sfi_stage.py" check "$src" "$work/stage"
   fi
   check "kilnctl and kiln --version (Linux)" check_cli_versions
+  if [[ -d $out/sdk ]]; then
+    check "sdk/kiln finds and verifies its library-check companion (in sdk/ and unpacked from kiln-library-check-$version.zip)" check_library_check
+  fi
   check "sdk/kiln-mcp-data loads in kiln mcp and answers kiln_api ActionSpeed and kiln_versions (no network)" check_mcp_bundle
   check "kiln cooks a made-up game with the cook tools it carries (no checkout), soundcook's helper included" check_cook_shipped
   check "server pack: only the server components, the runtime's files, no .exe, rebuilt byte-identically; systemd units" \
