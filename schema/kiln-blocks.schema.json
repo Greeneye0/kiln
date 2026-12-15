@@ -288,7 +288,7 @@
       "additionalProperties": false,
       "properties": {
         "format": { "const": 1 },
-        "villagers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^game:[a-z0-9_]+$" }, "description": "Creatures registry ids: \"game:\" and the template's name in lower case (game:townsfolk_male_villager_01_gunthergaleforth). This build takes the 39 villagers on the player's skeleton." },
+        "villagers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*:[a-zA-Z0-9._-]+$" }, "description": "A game villager on the player's skeleton (game:townsfolk_male_villager_01_gunthergaleforth) or an NPC block cloned from one (mod:originalBlockName, using was after a rename)." },
         "styles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["unarmed", "swordAndShield", "greatsword", "hammer", "dualDaggers"] }, "description": "The player's melee move sets his graph gets. Default [\"swordAndShield\"]." },
         "brain": { "enum": ["companion", "vukah", "scavenger", "heavy"], "description": "The tuning premade (AIs.*) of his enemy brain. Default \"companion\"." }
       }
@@ -2314,6 +2314,15 @@
         "body": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/body" } ] },
         "animation": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/animation" } ], "description": "Only with an authored roster body (body.model of this mod): its cooked clips and graph. A game NPC body refuses it." },
         "motions": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/npcMotions" } ], "description": "Motion-role bindings for an authored Fisher/Villager body: this mod's npcMotions block by name, or inline bindings." },
+        "combat": {
+          "type": "object",
+          "description": "Give only this villager clone a combat body at startup. Use a game villager on the player's skeleton and enable boot for both sides. The villager waits for an order.",
+          "additionalProperties": false,
+          "properties": {
+            "brain": { "$ref": "#/$defs/villagerCombat/properties/brain" },
+            "styles": { "$ref": "#/$defs/villagerCombat/properties/styles" }
+          }
+        },
         "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "not": {} },
         "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "not": {} },
         "talk": { "type": "string", "description": "A dialogue block or quests/*.json dialogue of this mod. Another mod's dialogue is not supported by the startup build." },

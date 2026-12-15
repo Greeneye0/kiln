@@ -34,7 +34,8 @@ public sealed record VillagerCombatBlock : IBlock
     /// <summary>The villagers, by creatures registry id: <c>"game:"</c> and the template's name in lower case
     /// (<c>"game:townsfolk_male_villager_01_gunthergaleforth"</c>). At least one. This build takes the 39 villagers on the
     /// player's skeleton (the townsfolk, the crafters' assistants, the fisher, Mei-Yin, Loraine and the Alchemist's 8k copies);
-    /// the crafters with skeletons of their own and Kiln's own NPC blocks come later and are refused with that reason.</summary>
+    /// or name an <see cref="NpcBlock"/> based on one of them by <c>mod:originalBlockName</c> (its <see cref="NpcBlock.Was"/>
+    /// if renamed). Crafters with their own skeleton and authored models cannot use the player's moves.</summary>
     public IReadOnlyList<string> Villagers { get; init; } = [];
 
     /// <summary>The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them. Default: sword and
@@ -59,15 +60,31 @@ public sealed record VillagerCombatBlock : IBlock
             if (string.IsNullOrWhiteSpace(v)) return $"Villagers[{i}] is empty: a villager is \"game:<template name>\"";
             if (!seen.Add(v)) return $"Villagers[{i}]: {v} is named twice";
         }
-        if (Styles is null || Styles.Count == 0) return "Styles names at least one fight style";
-        var styles = new HashSet<VillagerFightStyle>();
-        for (var i = 0; i < Styles.Count; i++)
+        return FightProblem(Brain, Styles);
+    }
+
+    internal static string? FightProblem(string brain, IReadOnlyList<VillagerFightStyle> styles)
+    {
+        if (styles is null || styles.Count == 0) return "Styles names at least one fight style";
+        var seen = new HashSet<VillagerFightStyle>();
+        for (var i = 0; i < styles.Count; i++)
         {
-            if (!Enum.IsDefined(Styles[i])) return $"Styles[{i}]: {(int)Styles[i]} is not a fight style";
-            if (!styles.Add(Styles[i])) return $"Styles[{i}]: {Styles[i]} is named twice";
+            if (!Enum.IsDefined(styles[i])) return $"Styles[{i}]: {(int)styles[i]} is not a fight style";
+            if (!seen.Add(styles[i])) return $"Styles[{i}]: {styles[i]} is named twice";
         }
-        if (Brain is null || Array.IndexOf(Brains, Brain.ToLowerInvariant()) < 0)
-            return $"Brain \"{Brain}\" is not a brain a villager fights with ({string.Join(", ", Brains)})";
+        if (brain is null || Array.IndexOf(Brains, brain.ToLowerInvariant()) < 0)
+            return $"Brain \"{brain}\" is not a brain a villager fights with ({string.Join(", ", Brains)})";
         return null;
     }
+}
+
+/// <summary>A combat body for one <see cref="NpcBlock"/> clone. The original and its other clones stay as they were.
+/// The villager needs the same death guard as a <see cref="VillagerCombatBlock"/>. Without it the clone stays a civilian.</summary>
+public sealed record NpcCombat
+{
+    /// <inheritdoc cref="VillagerCombatBlock.Styles"/>
+    public IReadOnlyList<VillagerFightStyle> Styles { get; init; } = [VillagerFightStyle.SwordAndShield];
+
+    /// <inheritdoc cref="VillagerCombatBlock.Brain"/>
+    public string Brain { get; init; } = "companion";
 }

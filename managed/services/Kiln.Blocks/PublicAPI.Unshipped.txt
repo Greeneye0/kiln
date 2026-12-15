@@ -2,3 +2,18 @@
 [KILNX036]Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!
 [KILNX036]Kiln.BlockPlan.QueryId.get -> string?
 [KILNX036]static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>
+Kiln.NpcBlock.Combat.get -> Kiln.NpcCombat?
+Kiln.NpcBlock.Combat.init -> void
+Kiln.NpcCombat
+Kiln.NpcCombat.<Clone>$() -> Kiln.NpcCombat!
+Kiln.NpcCombat.Brain.get -> string!
+Kiln.NpcCombat.Brain.init -> void
+Kiln.NpcCombat.Equals(Kiln.NpcCombat? other) -> bool
+Kiln.NpcCombat.NpcCombat() -> void
+Kiln.NpcCombat.Styles.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerFightStyle>!
+Kiln.NpcCombat.Styles.init -> void
+override Kiln.NpcCombat.Equals(object? obj) -> bool
+override Kiln.NpcCombat.GetHashCode() -> int
+override Kiln.NpcCombat.ToString() -> string!
+static Kiln.NpcCombat.operator !=(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
+static Kiln.NpcCombat.operator ==(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool

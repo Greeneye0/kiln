@@ -36,15 +36,39 @@ const TType* TType::resolved() const { return this; }
 const TType* TType::inner() const { return nullptr; }
 const TField* TType::field(const std::string&) const { return nullptr; }
 const TType* TField::type() const { return nullptr; }
-const TType* type_named(const std::string&) { return nullptr; }  // no keen::ItemInfo: types are checked when the patches are written
-bool leaf_of(const TType*, Field*) { return false; }
+TType tmpl, scalar, flags;
+const TType* type_named(const std::string& name) { return name == villagercombat::kTemplateType ? &tmpl : nullptr; }
+bool leaf_of(const TType* t, Field* f) {
+    f->bytes = 1;
+    f->vt = KILN_CV_INT;
+    if (t == &flags) f->enum_kind = KILN_CONTENT_FLAGS;
+    return true;
+}
 gjson leaf_json(const Field&, const uint8_t*, bool) { return nullptr; }
-bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string* err, bool*) { return *err = "no types here", false; }
-bool parse_leaf(const Field&, const gjson&, const uint8_t*, uint8_t*, bool*, std::string* err) { return *err = "no types here", false; }
+bool resolve(Root, Node root, const std::string& path, std::vector<Resolved>* out, std::string*, bool*) {
+    Resolved r{};
+    r.path = path;
+    r.node = {path == "Enemy01BehaviorState.enabledFeatures" ? &flags : &scalar, root.addr};
+    out->push_back(r);
+    return true;
+}
+bool parse_leaf(const Field&, const gjson&, const uint8_t*, uint8_t* out, bool*, std::string*) { *out = 1; return true; }
 bool boot_remove_components(const TType*, const std::vector<std::string>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
 bool boot_add_components(const TType*, const std::vector<std::string>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
-bool boot_copy_components(const TType*, const std::vector<CopySource>&, std::vector<uint8_t>*, size_t* n, std::string*, size_t) { return *n = 0, true; }
-bool boot_merge_colliders(const TType*, const MergeSource&, std::vector<uint8_t>*, size_t* n, std::string*, size_t, size_t*) { return *n = 0, true; }
+// The real component and collider edits have their own byte-level tests. Mark each edit on the compiler's copy.
+bool boot_copy_components(const TType*, const std::vector<CopySource>& copies, std::vector<uint8_t>* bytes, size_t* n, std::string* err, size_t) {
+    for (const auto& c : copies) {
+        if (!c.data || !c.len) return *err = "missing " + c.brief, false;
+        if (c.brief == "Health") bytes->at(1) = c.data[0];
+        if (c.brief == "HitReactionBehavior") bytes->at(2) = c.data[0];
+    }
+    return *n = copies.size(), true;
+}
+bool boot_merge_colliders(const TType*, const MergeSource& src, std::vector<uint8_t>* bytes, size_t* n, std::string* err, size_t, size_t*) {
+    if (!src.data || src.flags.empty()) return *err = "missing shapes", false;
+    ++bytes->at(3);
+    return *n = 1, true;
+}
 bool boot_clear(Root, const TType*, const std::string&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
 bool boot_remove(Root, const TType*, const std::string&, const gjson&, const std::vector<gjson>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }  // EMBER #22
 bool boot_replace(Root, const TType*, const std::string&, const std::vector<gjson>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
@@ -186,6 +210,77 @@ void without_guard() {
     g_guard_up = true;
 }
 
+void npc_blocks() {
+    g_guard_up = true;
+    const auto ir = json::parse(R"({"owners":[{"id":"village"}]})");
+    const std::string fisher = "NPC_Workshop_Fisher_Trader";
+    const json index = {{"village:watch", {{"template", fisher}, {"combat", {{"brain","heavy"},{"styles",{"hammer"}}}}}},
+                        {"village:other", {{"template", fisher}}}};
+    bootpack::npc_blocks = index.dump();
+    check(prepared(ir) && plan_of->clones.size() == 1 && plan_of->resources.empty(), "only a clone patch");
+    check(plan_of->clones.count("village:watch") && old_docs(plan_of).empty(), "no registry write or sibling copy");
+    check(has(rows.at(villagercombat::kBodyRow).second, "village:watch/e7666cd3-e530-4f9d-9586-519e4ab969dc/heavy/hammer"), "join outcome");
+    check(bootpack::npc_blocks.empty(), "index consumed");
+    static int puts = 0;
+    static uint8_t player = 41, brain = 66;
+    asset.resource_data = [](const KilnAssetKey* key, const void** p, size_t* n) -> KilnResult {
+        *p = guid_text(key->guid) == villagercombat::kPlayerTemplate ? &player : &brain;
+        return *n = 1, KILN_OK;
+    };
+    asset.resource_put = [](KilnOwner, const KilnAssetKey*, const void*, size_t, uint32_t) -> KilnResult { ++puts; return KILN_OK; };
+    boot.active_plan = [](KilnStr, uint64_t*) -> const void* { return plan_of; };
+    gd::tmpl.kind = gd::K_STRUCT;
+    gd::tmpl.size = 4;
+    apply(nullptr);
+    player = brain = 0;  // the pre-write snapshot must be used
+    const uint8_t original[4] = {};
+    const uint8_t* result = nullptr;
+    size_t len = 0;
+    KilnStr error{};
+    auto copy = [&](const std::string& id, const uint8_t* base) {
+        return kc_npc_combat_v1({id.data(), id.size()}, base, original, sizeof original, &result, &len, &error);
+    };
+    const auto* source = plan_of->clones.at("village:watch").res.guid;
+    check(copy("village:watch", source) == KILN_OK && len == 4 && result[0] == 1 && result[1] == 66 &&
+        result[2] == 41 && result[3] == 1, "sets, brain and hit reaction copied and colliders merged once");
+    check(!puts && !original[0] && !original[1] && !original[2] && !original[3], "no resource_put or base mutation");
+    check(copy("village:other", source) == KILN_ERR_NOT_FOUND && !result && !len, "sibling uses ordinary clone path");
+    const uint8_t wrong[16] = {};
+    check(copy("village:watch", wrong) == KILN_ERR_UNAVAILABLE && !result, "source id mismatch fails closed");
+    g_guard_up = false;
+    check(copy("village:watch", source) == KILN_ERR_UNAVAILABLE && !result, "guard rechecked at publication");
+    bootpack::npc_blocks = index.dump();
+    check(prepared(ir) && plan_of->clones.empty() && plan_of->resources.empty(), "guard off leaves all clones untouched");
+    g_guard_up = true;
+    check(prepared(ir) && plan_of->clones.empty(), "a second prepare cannot revive an old block index");
+    for (const auto& bad : {json{{"brain","still"}}, json{{"styles",json::array()}}, json{{"villagers",{kHannah}}}, json(false)}) {
+        auto invalid = index;
+        invalid["village:watch"]["combat"] = bad;
+        bootpack::npc_blocks = invalid.dump();
+        check(!prepared(ir) && has(issue.key, "watch") && strncmp(issue.mod_id, "village", 7) == 0, "invalid inline combat");
+    }
+    const auto foreign = envelope({{"guard", "villagerCombat@post", {{"villagers", {"village:other"}}}}});
+    bootpack::npc_blocks = index.dump();
+    check(prepared(foreign) && plan_of->clones.size() == 1 && plan_of->clones.count("village:other") &&
+        plan_of->resources.empty(), "another mod can name a passive villager block");
+    check(!prepared(foreign) && has(issue.reason, "NPC block"), "missing target is refused");
+    auto conflict = envelope({{"guard", "villagerCombat@post", {{"villagers", {"village:watch"}}, {"brain","vukah"}}}});
+    conflict["owners"].push_back({{"id", "village"}});
+    bootpack::npc_blocks = index.dump();
+    check(!prepared(conflict) && std::string(issue.mod_id) == "guard" && has(issue.reason, "heavy"),
+          "a conflicting external request cannot exclude the block owner");
+    auto crafter = index;
+    crafter["village:other"]["template"] = "NPC_Workshop_Blacksmith01";
+    bootpack::npc_blocks = crafter.dump();
+    check(!prepared(foreign) && has(issue.reason, "skeleton"), "own skeleton refused");
+    auto both = envelope({{"village", "villagerCombat@also", {{"villagers", {"game:npc_workshop_fisher_trader"}}, {"brain","heavy"}}}});
+    bootpack::npc_blocks = index.dump();
+    check(prepared(both) && plan_of->clones.empty() && plan_of->resources.size() == 1, "already patched base inherited once");
+    both["collectors"]["patches"][0]["document"]["brain"] = "companion";
+    bootpack::npc_blocks = index.dump();
+    check(!prepared(both) && has(issue.reason, "inherits"), "two brains for the same clone refused");
+}
+
 // A blocks file's "villagerCombat" section: read as a staged block is; a name both have stays the file's.
 void block_files() {
     namespace fs = std::filesystem;
@@ -232,6 +327,7 @@ int main() {
         with_guard();
         without_guard();
         block_files();
+        npc_blocks();
     } catch (const std::exception& e) {
         std::printf("villagercombat-collector-test: FAIL %s (after %d checks)\n", e.what(), checks);
         return 1;

@@ -8,8 +8,7 @@
 //   {"villagers": ["game:townsfolk_male_villager_01_gunthergaleforth", ...]   creatures registry ids, at least one
 //    "styles": ["swordAndShield", ...]   the moves his graph gets (kiln.playeranim's villager merge); default swordAndShield
 //    "brain": "companion"}               the tuning premade (Kiln.Blocks AIs.*): companion (default), vukah, scavenger, heavy
-// Phase 1 is the 39 villager templates on the player's skeleton (graph 402df515); the crafters with skeletons of their own
-// and Kiln's NPC blocks come later and are refused with that reason.
+// The 39 villager templates on the player's skeleton (graph 402df515), and NPC blocks based on one of them.
 //
 // The body of one villager template (patch()): the enemy brain and the components a hit needs, copied whole from the
 // brain's own template (the companion premade: the necromancy gem's skeleton, a player ally that fights), the player's
@@ -28,6 +27,7 @@
 #pragma once
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -141,6 +141,7 @@ struct Expanded {
     const Villager* villager = nullptr;
     std::vector<std::string> styles;  // of every block naming him, in order, once each
     nlohmann::json doc;               // the resource patch
+    std::string brain;
 };
 struct Refusal {
     std::string mod, name, why;
@@ -170,8 +171,25 @@ inline std::string brain_list() {
     return s;
 }
 
+// Stable addresses for parse/expand. Each clone has its own identity but reads its game source's bytes.
+using Clones = std::map<std::string, Villager>;
+
+inline bool add_clone(Clones& clones, const std::string& id, const std::string& source) {
+    const auto colon = id.find(':');
+    if (!colon || colon == std::string::npos || colon + 1 == id.size() || lower(id.substr(0, colon)) == "game") return false;
+    for (size_t i = 0; i < id.size(); ++i) {
+        const char c = id[i];
+        if (i != colon && !std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') return false;
+    }
+    const auto* v = find_villager("game:" + source);
+    if (!v) return false;
+    auto [it, fresh] = clones.emplace(id, *v);
+    it->second.id = it->first.c_str();
+    return fresh;
+}
+
 // One block's document; false + *err (naming the member) when it is not one.
-inline bool parse(const nlohmann::json& doc, Body* b, std::string* err) {
+inline bool parse(const nlohmann::json& doc, Body* b, std::string* err, const Clones* clones = nullptr) {
     *b = Body{b->mod, b->name, {}, {}, "companion"};
     if (!doc.is_object())
         return *err = "a villager combat block is an object: {\"villagers\": [\"game:<villager>\", ...], \"styles\": [\"swordAndShield\", ...], "
@@ -186,6 +204,10 @@ inline bool parse(const nlohmann::json& doc, Body* b, std::string* err) {
                 if (!e.is_string()) return *err = "\"villagers\": " + e.dump() + " is not a villager id (\"game:<template name>\")", false;
                 const std::string id = e.get<std::string>();
                 const Villager* found = find_villager(id);
+                if (!found && clones) {
+                    const auto it = clones->find(id);
+                    if (it != clones->end()) found = &it->second;
+                }
                 if (!found) {
                     const std::string l = lower(id);
                     for (const char* own : kOwnSkeleton)
@@ -194,8 +216,8 @@ inline bool parse(const nlohmann::json& doc, Body* b, std::string* err) {
                                                                    "phase (this build has the 39 villagers on the player's skeleton)",
                                    false;
                     if (l.rfind("game:", 0) != 0 && l.find(':') != std::string::npos && l.find(':') > 0)
-                        return *err = "\"villagers\": " + id + " names a Kiln NPC block: NPC blocks take \"combat\" in their own block, a villager combat "
-                                                               "block names game villagers (\"game:<template name>\")",
+                        return *err = "\"villagers\": " + id + " needs an enabled Kiln NPC block cloned from a game villager on the player's skeleton "
+                                                               "(mod:originalBlockName, using was after a rename)",
                                false;
                     return *err = "\"villagers\": " + id + " is not one of the 39 game villagers that can fight in this build (ids are \"game:\" and the "
                                                            "template's name, as game:townsfolk_male_villager_01_gunthergaleforth)",
@@ -269,16 +291,14 @@ inline nlohmann::json patch(const Body& b, const Villager& v) {
 // Every block's villagers, one patch per template. false + *r: a second brain for a villager (the later mod is refused).
 inline bool expand(const std::vector<Body>& bodies, std::vector<Expanded>* out, Refusal* r) {
     out->clear();
-    std::vector<std::string> brains;  // per out entry
     for (const Body& b : bodies) {
         for (const Villager* v : b.villagers) {
             auto it = std::find_if(out->begin(), out->end(), [&](const Expanded& e) { return e.villager == v; });
             if (it == out->end()) {
-                out->push_back({b.mod, key_of(b, *v), v, b.styles, patch(b, *v)});
-                brains.push_back(b.brain);
+                out->push_back({b.mod, key_of(b, *v), v, b.styles, patch(b, *v), b.brain});
                 continue;
             }
-            const std::string& had = brains[static_cast<size_t>(it - out->begin())];
+            const std::string& had = it->brain;
             if (had != b.brain) {
                 *r = {b.mod, b.name,
                       std::string(v->id) + " fights with the brain \"" + had + "\" of mod " + it->mod + "'s villager combat block already; one villager has one "

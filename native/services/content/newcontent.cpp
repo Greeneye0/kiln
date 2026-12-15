@@ -7064,6 +7064,10 @@ extern "C" __declspec(dllexport) KilnResult KILN_CALL kc_nc_boot_pack_v1(
                 if (world.world) return reply(KILN_ERR_UNAVAILABLE, "a content registry is bound to a world");
         }
         const std::string text(document ? document : "", length);
+        if (operation == bootpack::NpcBlocks) {
+            bootpack::npc_blocks = text;
+            return reply(KILN_OK, "prepared");
+        }
         if (operation == bootpack::Begin) {
             const json input = json::parse(text, nullptr, false, true);
             if (!input.is_object() || !input.contains("mod") || !input["mod"].is_string() ||

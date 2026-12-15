@@ -1050,6 +1050,14 @@ internal static class NpcCompiler
         JsonObject? ownBody = null;
         IReadOnlyDictionary<string, BodyAttachmentPoint> points = System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
         var authored = body.Block.Model != null;
+        if (n.Combat is { } combat)
+        {
+            if (authored || body.Block.Template is not { } source || source == Bodies.Vukah.Template ||
+                source == Bodies.Scavenger.Template || GameTemplate(source) is { IsVillager: false })
+                throw new BlockError(ctx.Block, "combat", "a combat body needs a game villager on the player's skeleton, such as Bodies.Fisher");
+            if (VillagerCombatBlock.FightProblem(combat.Brain, combat.Styles) is { } problem)
+                throw new BlockError(ctx.Block, "combat", problem);
+        }
         NpcBodyCapRows.Rows.Ensure();  // an NPC block is a first use of Kiln.Blocks: blocks.npc_body from here
         if (authored)
         {
@@ -1190,6 +1198,7 @@ internal static class NpcCompiler
             ["clone"] = new JsonObject { ["guid"] = cloneGuid.ToString(), ["name"] = cloneName },
             ["names"] = new JsonObject(names.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
         };
+        if (n.Combat != null) o["combat"] = JsonSerializer.SerializeToNode(n.Combat, BlockJson.SharedOptions);
         if (dialogue != null) o["dialogue"] = dialogue;
         if (n.Roster?.Description is { } desc) o["description"] = new JsonObject { ["en"] = desc };
         if (n.Place is { } p)

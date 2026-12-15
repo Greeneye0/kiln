@@ -73,7 +73,14 @@ void parsing() {
     check(has(refused({{"villagers", {kGunther, kGunther}}}), "twice"), "a villager named twice");
     check(has(refused({{"villagers", {"game:nobody"}}}), "game:nobody"), "an unknown villager is named");
     check(has(refused({{"villagers", {"game:npc_workshop_blacksmith01"}}}), "skeleton of their own"), "a crafter: phase 2");
-    check(has(refused({{"villagers", {"legends:gunther"}}}), "Kiln NPC block"), "a Kiln NPC block: not in this build");
+    check(has(refused({{"villagers", {"legends:gunther"}}}), "Kiln NPC block"), "an absent Kiln NPC block");
+    Clones clones;
+    check(add_clone(clones, "legends:gunther", "NPC_Workshop_Fisher_Trader"), "a game villager block");
+    check(!add_clone(clones, "legends:other", "NPC_Workshop_Blacksmith01"), "a dedicated skeleton");
+    check(!add_clone(clones, "legends:bad,block", "NPC_Workshop_Fisher_Trader"), "no ambiguous outcome ids");
+    std::string err;
+    check(parse({{"villagers", {"legends:gunther","game:npc_workshop_fisher_trader"}}}, &b, &err, &clones) &&
+              b.villagers.size() == 2 && b.villagers[0] != b.villagers[1], "separate clone identity");
     check(has(refused({{"villagers", {42}}}), "id"), "a villager is an id string");
     check(has(refused({{"villagers", {kGunther}}, {"styles", {"bow"}}}), "bow"), "an unknown style");
     check(has(refused({{"villagers", {kGunther}}, {"styles", json::array()}}), "styles"), "no styles");

@@ -47,8 +47,13 @@ public override void OnBoot(BootContext boot) =>
 - **`villagers`**: creatures registry ids, `"game:"` and the template's name in lower case. This build takes the 39
   villagers on the player's skeleton: the ten townsfolk, the nine crafters' assistants, the fisher, Mei-Yin, Loraine,
   the Alchemist's 8k copies and the test and base templates. The crafters with skeletons of their own (Oswald, Cade,
-  Balthazar, Emily, Athalan, Valory, Elio, the Collector) and Kiln's own NPC blocks are refused with that reason; they
-  come later.
+  Balthazar, Emily, Athalan, Valory, Elio, the Collector) cannot use those moves.
+- To name a [villager block](../modding/npc-blocks.md#a-combat-body-for-one-villager), use the mod id and original
+  block name, for example `"villagers": ["village:tobin"]`. Use the value of `was` after a rename. The block must
+  be present at startup and clone one of the supported game villagers. A missing block, an authored model or a
+  regular quest NPC is refused. If another mod supplies the block, declare that mod as a dependency.
+  The block's own author can also set `NpcBlock.Combat` or `"combat": {}` directly on the NPC.
+  The block's own brain takes precedence. A mod asking for another brain for that NPC is refused.
 - **`styles`**: the player's melee moves his graph gets (`unarmed`, `swordAndShield`, `greatsword`, `hammer`,
   `dualDaggers`); default sword and shield. Several blocks naming one villager add up their styles.
 - **`brain`**: the tuning premade of his enemy brain, `companion` (the default: `AIs.Companion`, the game's own
@@ -62,6 +67,9 @@ public override void OnBoot(BootContext boot) =>
 
 [Quest clones](npcs.md) inherit the combat body of the patched original at startup. Name the original once.
 The clone has its own entity and can receive orders independently. A clone of an unpatched civilian stays a civilian.
+An explicit NPC block request applies only to the named clone. Kiln checks its source, brain and styles at the join.
+The original and siblings never receive that patch. If another mod gives the original a body, the clone inherits it
+without adding the colliders twice. A different brain for that clone is refused.
 
 ### What the body is
 
@@ -201,6 +209,6 @@ PASS the default policy: up at a quarter of his health (21, want 21), a civilian
 
 ## Not seen in a real game yet
 
-Everything here was checked on hand-made data on the host and on a dedicated lab server without a player
-(`mods/tests/villager-guard-test`). Not seen: the merged colliders and the health bar drawn in a client, his flinches, a
+The game villagers were checked on hand-made data on the host and on a dedicated lab server without a player
+(`mods/tests/villager-guard-test`). The NPC block path has host tests only. Not seen: the merged colliders and the health bar drawn in a client, his flinches, a
 fight with a player near (the villager's own worker then runs), a hosted world, a client joined to a server.

@@ -36,6 +36,10 @@ int main() {
     using namespace kc::bootpack;
     fake::api.session = &session;
     kc::N.on = true;
+    const std::string blocks = R"({"village:post":{"template":"NPC_Workshop_Fisher_Trader","combat":{}}})";
+    CHECK(call(NpcBlocks, 10, blocks) == KILN_OK && npc_blocks == blocks);
+    CHECK(call(NpcBlocks, 10, "{}") == KILN_OK && npc_blocks == "{}");
+    CHECK(!kc::g_boot_text_undo.count(10));
     const auto definition = item("12345678-1234-5678-9234-123456789abc", "BootItem", "owned text");
     uint8_t guid[16]{}, tag_guid[16]{};
     kc::guid_parse("12345678-1234-5678-9234-123456789abc", guid);
@@ -115,6 +119,7 @@ int main() {
     CHECK(entry(tag) == published_text && entry(42) == foreign);
     CHECK(call(Abort, 15) == KILN_ERR_UNAVAILABLE);
     CHECK(call(Begin, 14, R"({"mod":"too-late"})") == KILN_ERR_UNAVAILABLE);
+    CHECK(call(NpcBlocks, 10, blocks) == KILN_ERR_UNAVAILABLE && npc_blocks == "{}");
     CHECK(!kc::g_boot_text_undo.count(14));
     std::printf("boot content: %d checks, %d failed\n", boot_checks, failures);
     return failures ? 1 : 0;

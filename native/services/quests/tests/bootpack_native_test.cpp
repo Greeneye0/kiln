@@ -95,8 +95,13 @@ KilnContentApi content = [] {
 }();
 
 // The private DLL helper's opcodes are intentionally not a mod-facing service table.
+std::string prepared_npcs;
+KilnResult KILN_CALL no_combat(KilnStr, const uint8_t*, const uint8_t*, size_t, const uint8_t**, size_t*, KilnStr*) {
+    return KILN_ERR_NOT_FOUND;
+}
 KilnResult KILN_CALL boot_content(uint32_t op, KilnOwner owner, uint32_t kind, const char* json, size_t len,
                                 char* out, size_t capacity, size_t* size) {
+    if (op == kc::bootpack::NpcBlocks) prepared_npcs.assign(json, len);
     if (op == 1) before_texts[owner] = texts;
     else if (op == 2) return define(owner, kind, KilnStr{json, len}, out, capacity, size);
     else if (op == 3) {
@@ -112,6 +117,7 @@ KilnResult KILN_CALL boot_content(uint32_t op, KilnOwner owner, uint32_t kind, c
     return reply("ok", out, capacity, size);
 }
 void* find_proc(const char* name) {
+    if (std::string(name) == kc::bootpack::kCombatExport) return reinterpret_cast<void*>(&no_combat);
     return std::string(name) == "kc_nc_boot_pack_v1" ? reinterpret_cast<void*>(&boot_content) : nullptr;
 }
 const void* KILN_CALL services(KilnStr name, uint32_t version) {
@@ -174,6 +180,51 @@ void test_survivors() {
             std::find(base.begin(), base.end(), uint8_t('b')) == base.end();
     CHECK(compiled_on_survivors);
     CHECK(std::all_of(layers.begin(), layers.end(), [](const Layer& layer) { return layer.owner != g_owner && owners[layer.owner].rfind("bootpack:", 0) == 0; }));
+}
+void test_combat_index() {
+    reset("only a winning NpcBlock can opt into a clone patch");
+    mod("village", R"({"npcs":{"quest":{"template":"Hannah","clone":true}}})");
+    mod("private", "", R"(,"clients":"none")");
+    write(t_root / "mods/private/blocks/folk.json", R"({"npcs":{"solo":{"name":"Solo","body":"villager"}}})");
+    write(t_root / "mods/village/blocks/parts.json", R"({"bodies":{"trader":{"like":"fisher"}}})");
+    write(t_root / "mods/village/blocks/folk.json", R"({"npcs":{
+        "watch":{"name":"Watch","was":"post","body":"trader","combat":{"brain":"vukah"}},
+        "other":{"name":"Other","body":"villager"},
+        "quest":{"name":"Shadowed by quests","body":"villager","combat":{}}
+    }})");
+    const auto guid = kiln::qb::guid_text(kiln::qb::derive_guid("village", "npc", "code"));
+    write(t_root / "data/kiln-quests/native/village.blocks.json", R"({"npcs":{
+        "forged":{"template":"NPC_Workshop_Fisher_Trader","clone":{"guid":"wrong"}},
+        "code":{"template":"NPC_Workshop_Fisher_Trader","combat":{},"clone":{"guid":")" + guid + R"("}},
+        "other":{"template":"NPC_Workshop_Fisher_Trader","clone":true,"combat":{"brain":"heavy"}}
+    }})");
+    std::vector<kiln::qb::ModInput> mods;
+    collect_mods(&mods, false);
+    CHECK(mods.size() == 2);
+    const auto rows = npc_block_index(mods);
+    CHECK(rows.size() == 3);
+    CHECK(rows.at("village:post").at("combat").at("brain") == "vukah");
+    CHECK(rows.at("village:post").at("template") == kiln::qb::kBodyChassis);
+    CHECK(!rows.at("village:other").contains("combat"));
+    CHECK(rows.at("village:code").at("combat").is_object());
+    CHECK(!rows.contains("private:solo"));
+    CHECK(std::any_of(mods.begin(), mods.end(), [](const auto& m) {
+        return m.id == "village" && m.block_clones == (std::set<std::string>{"post","other","code"});
+    }));
+    t_boot = true;
+    native_pack_install();
+    native_pack_boot();
+    auto prepare = [](std::string env) {
+        KilnBootPrepareInputV1 in{sizeof in, KILN_BOOT_VERSION, 1, KilnStr{env.data(), env.size()}};
+        KilnBootPreparedV1 out{sizeof out};
+        KilnBootIssueV1 issue{sizeof issue};
+        CHECK(t_prepare && t_prepare(nullptr, &in, &out, &issue) == KILN_OK && out.ok);
+        if (out.ok) out.destroy(out.plan);
+    };
+    prepare(R"({"owners":[{"id":"village","owner":11}]})");
+    CHECK(kiln::qb::ojson::parse(prepared_npcs) == rows);
+    prepare(R"({"excluded":["village"]})");
+    CHECK(prepared_npcs == "{}");
 }
 void test_text_restore() {
     reset("16f: refusal after a definition restores its text-tag before-image");
@@ -377,6 +428,7 @@ int main(int argc, char** argv) {
     g_api = &t_api;
     test_mid_pack();
     test_survivors();
+    test_combat_index();
     test_text_restore();
     test_rollback_fault_is_named();
     test_dependencies_and_cycles();

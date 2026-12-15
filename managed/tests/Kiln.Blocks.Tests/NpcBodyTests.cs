@@ -187,6 +187,37 @@ public sealed class NpcBodyTests
     }
 
     [Fact]
+    public void A_villager_can_request_combat_only_on_its_own_clone()
+    {
+        var mod = new ModBlocks("village", 1) { ManifestClients = "mod" };
+        var npc = BlockJson.Parse<NpcBlock>("""{"name":"Tobin","was":"fisher","body":"villager","combat":{"brain":"heavy","styles":["hammer","unarmed"]}}""");
+        var (_, low, _) = Compiler.Lower(mod, "tobin", npc);
+        var file = low.Json["npc"]!;
+        Assert.Equal(BlockIds.Derive(mod.Id, "npc", "fisher").ToString(), (string?)file["clone"]!["guid"]);
+        Assert.Equal("heavy", (string?)file["combat"]!["brain"]);
+        Assert.Equal("""["hammer","unarmed"]""", file["combat"]!["styles"]!.ToJsonString());
+        var (_, plain, _) = Compiler.Lower(mod, "other", BlockJson.Parse<NpcBlock>("""{"name":"Other","body":"fisher","combat":{}}"""));
+        Assert.Equal("companion", (string?)plain.Json["npc"]!["combat"]!["brain"]);
+        Assert.Equal("swordAndShield", (string?)plain.Json["npc"]!["combat"]!["styles"]![0]);
+        Assert.Throws<JsonException>(() => BlockJson.Parse<NpcBlock>("""{"name":"Other","body":"fisher","combat":{"villagers":["game:base_npc"]}}"""));
+        foreach (var body in new[] { Body(), Bodies.Vukah, Bodies.Scavenger })
+            Assert.Equal("combat", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "other",
+                new NpcBlock { Name = "Other", Body = body, Combat = new NpcCombat() })).Field);
+    }
+
+    [Theory]
+    [InlineData("""{"brain":"still"}""")]
+    [InlineData("""{"styles":[]}""")]
+    [InlineData("""{"styles":["unarmed","unarmed"]}""")]
+    [InlineData("""{"styles":[1234]}""")]
+    public void A_bad_fight_setup_is_refused_on_the_NPC(string combat)
+    {
+        var mod = new ModBlocks("village", 1) { ManifestClients = "mod" };
+        var npc = BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":COMBAT}""".Replace("COMBAT", combat));
+        Assert.Equal("combat", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "tobin", npc)).Field);
+    }
+
+    [Fact]
     public void Capability_row_follows_every_dependency_and_is_not_a_release_gate()
     {
         Capability Available(string name) => new(name, CapabilityState.Available, CapabilityReason.None, "", "test");

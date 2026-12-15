@@ -45,6 +45,46 @@ void quest_clone_keeps_served_components() {
         CHECK(store.layers[patched ? 1 : 0].bytes == served);
     }
 }
+void combat_is_applied_to_the_selected_block_alone() {
+    Guid source;
+    CHECK(parse_guid("e7666cd3-e530-4f9d-9586-519e4ab969dc", &source));
+    for (bool refuse : {false, true}) {
+        Store store;
+        const Bytes civilian = body_fixture::fisher();
+        store.layers.push_back({50, source, kTypeTemplate, civilian});
+        auto backend = store.backend();
+        int calls = 0;
+        backend.game.combat = [&](const std::string& id, const Guid& base, const uint8_t* data, size_t len, Bytes* copy, std::string* why) {
+            ++calls;
+            CHECK(base == source && len == civilian.size() && !std::memcmp(data, civilian.data(), len));
+            if (id != "village:watch") return true;
+            if (refuse) return *why = "the combat patch failed", false;
+            *copy = body_fixture::fisher({{"Enemy01BehaviorState", 16}, {"Health", 8}});
+            return true;
+        };
+        auto mod = knowledge_mod("village");
+        mod.block_clones = {"watch", "other"};
+        for (const auto* name : {"watch", "other", "quest"})
+            mod.documents.push_back({{"npcs", {{name, {{"template", guid_text(source)}, {"clone", true}}}}}});
+        const auto result = bootpack::build({mod}, backend);
+        CHECK(!result.stopped && store.layers[0].bytes == civilian);
+        if (refuse) {
+            CHECK(result.applied.empty() && store.layers.size() == 1 && !result.errors.empty());
+            continue;
+        }
+        CHECK(calls == 2 && result.applied.size() == 1);
+        for (const auto* name : {"watch", "other", "quest"}) {
+            const auto it = std::find_if(store.layers.begin(), store.layers.end(), [&](const Store::Layer& l) {
+                return l.type == kTypeTemplate && l.guid == derive_guid("village", "npc", name);
+            });
+            CHECK(it != store.layers.end());
+            if (it == store.layers.end()) continue;
+            CHECK(body_fixture::component(it->bytes, "ActiveNpcState"));
+            for (const auto* component : {"Enemy01BehaviorState", "Health"})
+                CHECK((body_fixture::component(it->bytes, component) != 0) == (std::string(name) == "watch"));
+        }
+    }
+}
 void missing_template_refuses_only_its_mod() {
     Store store;
     const auto backend = store.backend();
@@ -96,6 +136,7 @@ void shared_reads_still_stop_everything() {
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
     quest_clone_keeps_served_components();
+    combat_is_applied_to_the_selected_block_alone();
     missing_template_refuses_only_its_mod();
     shared_reads_still_stop_everything();
     std::printf("bootpack compile: %d checks, %d failed\n", checks, failures);

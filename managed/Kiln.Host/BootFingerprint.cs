@@ -148,7 +148,7 @@ internal static class BootFingerprint
     internal static string Of(string modId, string directory, JsonObject collectors, string? bodies = null)
     {
         var entries = Entries(modId, directory, collectors);
-        WithBodies(entries, bodies);
+        WithBodies(modId, entries, bodies);
         var text = CanonicalText(entries, Roots(directory));
         LabDump(modId, text);
         return Sha(text);
@@ -162,7 +162,7 @@ internal static class BootFingerprint
         var rows = Rows(modId, directory, collectors);
         var personal = rows.Any(r => r.ResourcePatch && Personal(r.Document));
         var entries = rows.Where(r => !(r.ResourcePatch && Personal(r.Document))).Select(r => (r.Collector, r.Key, r.Document)).ToList();
-        WithBodies(entries, bodies);
+        WithBodies(modId, entries, bodies);
         return new SharedFingerprint(Sha(CanonicalText(entries, Roots(directory), SharedScheme)), personal);
     }
 
@@ -174,9 +174,14 @@ internal static class BootFingerprint
     // villager combat bodies (since 0.2.0-dev.31.33): what kiln.content made of them in this process counts too, for a mod with a
     // villagerCombat block: a process whose villager death guard was off made none (fail closed) from the same block, and its
     // villagers' templates differ from those of a process that made them
-    private static void WithBodies(List<(string Collector, string Key, JsonNode? Document)> entries, string? bodies)
+    private static void WithBodies(string modId, List<(string Collector, string Key, JsonNode? Document)> entries, string? bodies)
     {
-        if (bodies != null && entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
+        // An NpcBlock can come from the previous start's C# export. Hash the resolved clone, source, brain and
+        // styles from the native plan even when its author has no separate villagerCombat document.
+        if (bodies == null) return;
+        var ownsClone = bodies.StartsWith("made ", StringComparison.Ordinal) && bodies[5..].Split(',')
+            .Any(id => id.StartsWith(modId + ":", StringComparison.Ordinal));
+        if (ownsClone || entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
             entries.Add(("outcome", VillagerBodyRow, JsonValue.Create(bodies)));
     }
 

@@ -220,8 +220,18 @@ survivor belongs to the world.
 6. **Phase 2:** the 8 crafter bodies, by retargeting the same clips to their skeletons (animcook; Carpenter needs a
    joint map). **Phase 3:** bows and staffs (projectiles).
 
-The same mechanism lifts `NpcCompiler.cs:981` for Kiln's own NPC blocks on the Fisher chassis: a villager block gets
-`combat` (styles, stats), compiled into its clone's template, instead of the refusal.
+### NPC block clones
+
+The knowledge collector indexes the winning game-body NPC blocks by mod and original key, including code exports.
+The patches collector consumes that index on the same boot attempt. It checks the source against the 39 templates,
+checks the death guard, and prepares a separate copy of the same combat patch for each requested clone. A patched
+original supplies the body directly. This avoids merging the player's colliders twice.
+
+At resource start, the assets callback snapshots the player and brain donors before writing game patches.
+The quest compiler then passes its served base snapshot and resolved GUID to kiln.content. For a clone with its
+own patch, the private helper checks the source GUID and guard again and edits a copy. Only the quest pack publishes
+the new GUID. Refusing or withdrawing the pack leaves the source untouched. This path has host coverage with
+synthetic resources. Fighting and animation on a live NPC block remain unverified.
 
 ## 5. Draft API (not built; lanes add it to PublicAPI.Unshipped.txt)
 

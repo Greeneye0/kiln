@@ -58,6 +58,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -66,6 +67,7 @@
 
 #include "gamedata.h"
 #include "baserules.hpp"
+#include "bootpack_internal.h"
 #include "villagercombat.hpp"
 #include "gamedata_bootview.h"
 #include "gear.h"
@@ -126,6 +128,8 @@ struct ResPatch {
 };
 struct BootPlan {
     std::vector<ResPatch> resources;
+    // Owned by the quest pack. Never handed to the registry or written over their source templates.
+    std::map<std::string, ResPatch> clones;
     size_t sets = 0;  // changes, against kMaxSets
     std::vector<baserules::Rule> rules;  // Kiln's base rules (baserules.hpp), in load order: one composed pass after every patch
     // the base view the plan was checked against before the start (gamedata_bootview.h); empty: none, the bytes decide
@@ -752,7 +756,7 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
 // The plan against the base view of this start's game data, every document in load order; the plan keeps the view's
 // digest. false + *r: the first document the data refuses. true: none refused, or no view (nothing is checked).
 bool check_base(BootPlan* plan, BaseRefusal* r) {
-    if (plan->resources.empty() || !bootview::has_source()) return true;
+    if ((plan->resources.empty() && plan->clones.empty()) || !bootview::has_source()) return true;
     std::string why;
     bootview::BaseView* view = bootview::current(&why);
     if (!view) {
@@ -773,6 +777,8 @@ bool check_base(BootPlan* plan, BaseRefusal* r) {
     };
     std::vector<Item> order;
     for (const ResPatch& rp : plan->resources)
+        for (const DocPatch& d : rp.docs) order.push_back({d.seq, &rp, &d});
+    for (const auto& [id, rp] : plan->clones)
         for (const DocPatch& d : rp.docs) order.push_back({d.seq, &rp, &d});
     std::sort(order.begin(), order.end(), [](const Item& a, const Item& b) { return a.seq < b.seq; });
     std::map<std::string, bootview::Read> reads;  // by query: each resource read once
@@ -834,6 +840,8 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // The game's entry point is held until publication (boot_service.cpp b_commit / after_clr).
     // Read once for this prepare; apply may also run on the resource-initialization thread.
     const bool missed_deadline = g_ready_before_publication.load();
+    std::string block_index;
+    block_index.swap(bootpack::npc_blocks);
     const kiln::boot::Input input = kiln::boot::parse(in);
     if (!input.ok) return kiln::boot::refuse(out, issue, "", "", "", "kiln.content: the boot envelope is not JSON");
     KilnBuildInfo bi{};
@@ -957,7 +965,39 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // Villager combat bodies (villagercombat.hpp): every mod's blocks checked, then one resource patch per villager template,
     // appended to the documents and checked with them. Only with kiln.combat's death guard on (fail closed).
     const size_t first_body = docs.size();
+    std::map<size_t, std::string> clone_docs;
+    std::string body_outcome;
     {
+        villagercombat::Clones clones;
+        if (!block_index.empty()) {
+            const auto rows = nlohmann::json::parse(block_index, nullptr, false);
+            if (!rows.is_object()) return kiln::boot::refuse(out, issue, "", "", "", "kiln.knowledge: malformed NPC block index");
+            // The block's own brain wins. A conflicting request from another mod must refuse that requester,
+            // never the NPC's owner (whose exclusion would also remove the target on the next prepare).
+            std::vector<kiln::boot::Doc> local;
+            for (const auto& [id, row] : rows.items()) {
+                const auto mod = id.substr(0, id.find(':'));
+                if (input.out(mod)) continue;
+                const bool supported = row.contains("template") && row["template"].is_string() &&
+                    villagercombat::add_clone(clones, id, row["template"].get<std::string>());
+                if (!row.contains("combat")) continue;
+                if (!input.owner.count(mod)) {
+                    LOGW("boot: %s has combat but its mod does not take part in the boot generation. Add \"boot\": true to kiln.mod.json", id.c_str());
+                    continue;
+                }
+                const auto key = "npcs." + id.substr(id.find(':') + 1) + ".combat";
+                if (!supported)
+                    return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat needs a game villager on the player's skeleton, side: both and clients: mod");
+                const auto& setup = row["combat"];
+                if (!setup.is_object() || std::any_of(setup.begin(), setup.end(), [](const auto& value) { return value.is_null(); }) ||
+                    setup.size() != setup.count("styles") + setup.count("brain"))
+                    return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat is an object with optional styles and brain");
+                auto doc = setup;
+                doc["villagers"] = {id};
+                local.push_back({mod, std::string(villagercombat::kPrefix) + key, std::move(doc)});
+            }
+            body_docs.insert(body_docs.begin(), std::make_move_iterator(local.begin()), std::make_move_iterator(local.end()));
+        }
         std::vector<villagercombat::Body> bodies;
         std::set<std::string> said;
         for (const auto& d : body_docs) {
@@ -976,7 +1016,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             b.mod = d.owner;
             b.name = name;
             std::string err;
-            if (!villagercombat::parse(d.document, &b, &err)) return refused(err);
+            if (!villagercombat::parse(d.document, &b, &err, &clones)) return refused(err);
             bodies.push_back(std::move(b));
         }
         if (!bodies.empty()) {
@@ -991,6 +1031,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 std::vector<villagercombat::Expanded> expanded;
                 villagercombat::Refusal r;
                 if (!villagercombat::expand(bodies, &expanded, &r)) return kiln::boot::refuse(out, issue, r.mod, villagercombat::kKind, r.name, r.why);
+                std::map<std::string, const villagercombat::Expanded*> originals;
+                for (const auto& e : expanded)
+                    if (!clones.count(e.villager->id)) originals.emplace(e.villager->guid, &e);
                 std::string names;
                 for (const auto& e : expanded) {
                     std::string styles;
@@ -998,9 +1041,24 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                     LOGI("boot: villager combat: %s (%s) gets a combat body from mod %s; styles %s", e.villager->id, e.villager->name, e.mod.c_str(),
                          styles.c_str());
                     names += (names.empty() ? "" : ", ") + std::string(e.villager->id);
+                    if (clones.count(e.villager->id)) {
+                        // Include the resolved configuration even for C# NPCs with no staged patch document.
+                        names += "/" + std::string(e.villager->guid) + "/" + e.brain;
+                        auto sorted = e.styles;
+                        std::sort(sorted.begin(), sorted.end());
+                        for (const auto& style : sorted) names += "/" + style;
+                        // A served original already carries the colliders. Inherit it exactly once.
+                        if (const auto game = originals.find(e.villager->guid); game != originals.end()) {
+                            if (game->second->brain != e.brain)
+                                return kiln::boot::refuse(out, issue, e.mod, villagercombat::kKind, e.key,
+                                    std::string(e.villager->id) + " inherits the " + game->second->brain + " brain of " + game->second->villager->id);
+                            continue;
+                        }
+                        clone_docs.emplace(docs.size(), e.villager->id);
+                    }
                     docs.push_back({e.mod, e.key, nlohmann::json::parse(e.doc.dump())});
                 }
-                body_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, std::to_string(expanded.size()) + " villager template(s) get a combat body: " + names);
+                body_outcome = std::to_string(expanded.size()) + " villager template(s) get a combat body: " + names;
             }
         }
     }
@@ -1066,7 +1124,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         const gd::TType* type = types ? gd::type_named(rp.type) : nullptr;
         if (types && (!type || !type->resolved() || type->resolved()->kind != gd::K_STRUCT))
             return refused("", "UnknownType: this game build has no struct type \"" + rp.type + "\" (the qualified name, as keen::BalancingTable)");
-        const std::string res_key = guid_text(rp.res.guid) + "/" + rp.type + "/" + std::to_string(rp.res.part);
+        const auto clone = clone_docs.find(di);
+        const std::string res_key = clone != clone_docs.end() ? "npc/" + clone->second :
+            guid_text(rp.res.guid) + "/" + rp.type + "/" + std::to_string(rp.res.part);
         rp.tmpl = rp.type == "keen::ecs::TemplateResource";
         DocPatch dp{d.owner, d.key, {}, {}};
         dp.personal = doc.contains("personal") && doc["personal"].get<bool>();  // a boolean (checked above)
@@ -1469,6 +1529,11 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             }
             dp.sets.push_back({path, value});
         }
+        if (clone != clone_docs.end()) {
+            rp.docs.push_back(std::move(dp));
+            plan->clones.emplace(clone->second, std::move(rp));
+            continue;
+        }
         const std::string res_bytes(reinterpret_cast<const char*>(&rp.res), sizeof rp.res);
         if (const auto at = res_at.find(res_bytes); at != res_at.end()) {
             plan->resources[at->second].docs.push_back(std::move(dp));
@@ -1483,6 +1548,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         BaseRefusal r;
         if (!check_base(plan.get(), &r)) return kiln::boot::refuse(out, issue, r.mod, kKind, r.key, (r.path.empty() ? std::string() : "\"" + r.path + "\": ") + r.why);
     }
+    if (!body_outcome.empty()) body_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, body_outcome);
     LOGI("boot generation %llu prepared: %zu resource patch change(s) on %zu resource(s), %zu base rule(s)%s", static_cast<unsigned long long>(input.generation),
          plan->sets, plan->resources.size(), plan->rules.size(), types || !plan->sets ? "" : " (types are checked when they are applied)");
     return kiln::boot::prepared(out, plan.release(), &destroy_plan);
@@ -1495,6 +1561,9 @@ struct Source {
     std::string why;  // not read: why (bytes empty)
 };
 using Sources = std::map<std::string, Source>;
+// Only the player and selected brain donors. ResourceInit captures them before writing any game patches,
+// and the subsequent quest compiler reads them while building each clone's own private snapshot.
+std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
 // One build of a resource's copy from the game's bytes, with every document that is not left out: every document's
 // removeComponents, then addComponents, copyComponents, clear, replace and append (kPhases; each on the copy as the one
@@ -1795,7 +1864,7 @@ void KILN_CALL apply(void*) {
     auto reg_fail = [&](const registry::stage::BootResource& rb, const std::string& why) {
         for (const auto& f : rb.fields) outcomes.push_back({f.field, false, {}, why});
     };
-    if (plan && (!plan->resources.empty() || rules_here)) {
+    if (plan && (!plan->resources.empty() || !plan->clones.empty() || rules_here)) {
     LOGI("boot: the game's resource service is up: resource patches of %zu resource(s)%s are written into copies of the bytes kiln.assets serves now",
          plan->resources.size(), plan->rules.empty() ? "" : (" and " + std::to_string(plan->rules.size()) + " base rule(s)").c_str());
     // a plan checked before the start against a base view: a fault now comes from the bytes served now (another provider's
@@ -1837,8 +1906,7 @@ void KILN_CALL apply(void*) {
         }
     }
     // the templates copyComponents copies from, read before any patched copy is served
-    Sources sources;
-    for (const ResPatch& rp : plan->resources)
+    const auto donors = [&](Sources& sources, const ResPatch& rp) {
         for (const DocPatch& d : rp.docs)
             for (const StructOp& o : d.ops)
                 for (size_t k = 0; copies_from(o.op) && k < o.sources.size(); ++k) {
@@ -1853,6 +1921,14 @@ void KILN_CALL apply(void*) {
                     }
                     sources[g].bytes.assign(static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n);
                 }
+    };
+    Sources sources;
+    for (const ResPatch& rp : plan->resources) donors(sources, rp);
+    if (!plan->clones.empty()) {
+        auto clone_sources = std::make_shared<Sources>();
+        for (const auto& [id, rp] : plan->clones) donors(*clone_sources, rp);
+        g_clone_sources.store(std::move(clone_sources));
+    }
     auto one = [&](const ResPatch& rp) {
         const std::string what = rp.type + " " + guid_text(rp.res.guid);
         const bool is_table = &rp == table;
@@ -2161,6 +2237,46 @@ KilnResult KILN_CALL base_state(char* buf, size_t cap, size_t* out_len) {
 const KilnBaseRulesApi kBaseRulesTable = {{sizeof(KilnBaseRulesApi), KILN_BASE_RULES_VERSION}, &base_state};
 
 }  // namespace
+
+// Private to the quest compiler. No resource_put here: only the quest pack can publish or withdraw the clone.
+extern "C" KILN_EXPORT KilnResult KILN_CALL kc_npc_combat_v1(KilnStr block, const uint8_t* base, const uint8_t* data, size_t length,
+                                                            const uint8_t** result, size_t* size, KilnStr* error) {
+    if (!block.ptr || !block.len || !base || !data || !result || !size || !error) return KILN_ERR_INVALID_ARGUMENT;
+    *result = nullptr;
+    *size = 0;
+    *error = {};
+    try {
+        const auto* plan = static_cast<const BootPlan*>(kiln::boot::published(g_api, "patches"));
+        if (!plan) return KILN_ERR_NOT_FOUND;
+        const auto it = plan->clones.find(std::string(block.ptr, block.len));
+        if (it == plan->clones.end()) return KILN_ERR_NOT_FOUND;
+        const auto& rp = it->second;
+        thread_local std::string why;
+        thread_local std::vector<uint8_t> copy;
+        const auto refused = [&](const std::string& reason) {
+            why = reason;
+            *error = {why.data(), why.size()};
+            return KILN_ERR_UNAVAILABLE;
+        };
+        if (std::memcmp(rp.res.guid, base, 16) != 0) return refused("the resolved clone source differs from the prepared game villager");
+        std::string err;
+        if (!villager_guard_on(&err)) return refused(err);
+        const auto sources = g_clone_sources.load();
+        if (!sources) return refused("the combat body sources were not captured at resource start");
+        const auto* type = gd::type_named(rp.type);
+        if (!type || !type->resolved() || type->resolved()->kind != gd::K_STRUCT || length < type->resolved()->size || length > kMaxResource)
+            return refused("the game villager template layout or size is unavailable");
+        size_t changed = 0, bad = 0;
+        std::vector<std::string> notes;
+        if (!build(rp, type, data, length, std::vector<char>(rp.docs.size()), *sources, nullptr, &copy, &changed, &notes, &bad, &err))
+            return refused(err);
+        *result = copy.data();
+        *size = copy.size();
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
 
 // kiln.content's bind (content.cpp, after gd_boot): the collector of a boot profile and the row.
 void gd_boot_patches_bind() {
