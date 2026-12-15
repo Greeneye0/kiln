@@ -818,22 +818,29 @@ descriptors' flags `+0x180` read from all 7 exes, **[refl]** `sigdb/types/*/`). 
 
 ### Prop collider boxes
 
-Static inspection and resource replay on server 27235125 / client 27234833. All pairs below are RVAs in that order.
+Static inspection and resource replay on server 27235125 / client 27234833, re-verified on Hotfix 9 server 27410843 /
+client 27410447. All pairs below are server / client RVAs.
 
-- `static_collider` at `0x6bf960` / `0xa25e90` reads the rotation at CurrentTransform +24 and only the scale at +40.
-  Its call at `0x6bfb19` / `0xa26049` enters `ColliderCreate` at `0x61f280` / `0x986410`. The bounds walk at
-  `0x61d900` / `0x984a90` visits the 12-byte variants of `dataArray` before the physics lock. The dispatch at
-  `0x61f990` / `0x986b20` composes the offset (+8) and orientation (+20) with the part pose via
-  `0x65fb10` / `0x9c6ca0`. The shape starts at +80. Kiln reads these fields by reflected name.
-- The box path at `0x61db20` / `0x984cb0` uses the corners at ±halfSize (`0x838110` / `0x11bada0`).
-  The capsule at `0x8383f0` / `0x11bb080` extends along the rotated local Y axis from the offset by the signed length.
-  Its endpoints each extend by the radius in all directions. The cylinder at `0x838620` / `0x11bb2b0` centres the
+- `static_collider` at `0x6bf960` / `0xa25e90` (Hotfix 9: `0x6bf9c0` / `0xa25f60`) reads the rotation at CurrentTransform +24 and only the scale at +40.
+  Its call at `0x6bfb19` / `0xa26049` (`0x6bfb79` / `0xa26119`) enters `ColliderCreate` at `0x61f280` / `0x986410` (`0x61f2e0` / `0x9864e0`). The bounds walk at
+  `0x61d900` / `0x984a90` (`0x61d960` / `0x984b60`) visits the 12-byte variants of `dataArray` before the physics lock. The dispatch at
+  `0x61f990` / `0x986b20` (`0x61f9f0` / `0x986bf0`) composes the offset (+8) and orientation (+20) with the part pose via
+  `0x65fb10` / `0x9c6ca0` (`0x65fb70` / `0x9c6d70`). The shape starts at +80. Kiln reads these fields by reflected name.
+- The box path at `0x61db20` / `0x984cb0` (`0x61db80` / `0x984d80`) uses the corners at ±halfSize (`0x838110` / `0x11bada0`; Hotfix 9: `0x838170` / `0x11baff0`).
+  The capsule at `0x8383f0` / `0x11bb080` (`0x838450` / `0x11bb2d0`) extends along the rotated local Y axis from the offset by the signed length.
+  Its endpoints each extend by the radius in all directions. The cylinder at `0x838620` / `0x11bb2b0` (`0x838680` / `0x11bb500`) centres the
   segment at half the length. Kiln projects the two end discs onto each world axis. A sphere at
-  `0x838aa0` / `0x11bb730` extends by the radius about its offset.
+  `0x838aa0` / `0x11bb730` (`0x838b00` / `0x11bb980`) extends by the radius about its offset.
 - Each build has 3,888 `Prop_` templates. Nine lack `ColliderResourceComponent`. The other 3,879 have one Root
   entry each, including 21 empty shape lists. The game data reader decoded 6,669 boxes, 621 capsules, 262 spheres
   and two cylinders on each side. Signed half sizes and lengths occur in the data. The reflected JSON walker
   flattens the single scalar in a sphere shape to a number.
+- Across all 1,724 unique `ItemInfo.equipment.placedEntity` templates on Hotfix 9 (`27410843` / `27410447`), 170 are
+  living/non-prop (excluded by `TemplateFamily` / ECS components), 1,475 decode with shapes, 9 lack
+  `ColliderResourceComponent`, 64 have an empty shape list, 4 are multi-mode (`modes=11`) skeleton companions, and 2
+  (`Shelf_Secret_01`, `Shelf_Secret_02`) attach a dynamic collider to bone slot `Chest` and stay unknown (fail closed).
+  Zero single-mode Root templates have `enabled=false`, `colliderModeSetup.defaultMode=false`, or an unsupported shape
+  subtype across all 12,454 templates on either build.
 
 The query encloses the authored shapes at the current part transforms. It includes trigger shapes. A static
 collider can retain its initial pose after a transform edit or scale restoration as described above. Neither the

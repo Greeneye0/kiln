@@ -8,6 +8,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-/tmp/kiln-prop-filter-test}/prop-filter
 mkdir -p "$out"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I"$here/../../../core/abi" "$here/prop_filter_test.cpp" -o "$out/prop-filter"
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/prop_filter_test.cpp" -o "$out/prop-filter"
 "$out/prop-filter"
 echo "prop-filter: PASS"

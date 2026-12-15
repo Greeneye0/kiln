@@ -38,6 +38,8 @@ struct FakeEntity {
     std::set<uint32_t> comps;
     std::set<uint32_t> tpl_comps;
     bool missing_template = false;
+    bool multi_mode_collider = false;
+    double collider_offset_x = 0;
     bool zero_used_item = false;
     bool helper_link = false;
 };
@@ -52,13 +54,16 @@ KilnSpawnApi g_test_spawn{};
 KilnWorldApi g_test_world{};
 KilnQueriesApi g_test_queries{};
 KilnModelRefApi g_test_model{};
+KilnGamedataApi g_test_gd{};
 KilnTypesApi g_test_types_default{};
 KilnTypesApi g_test_types_renumbered{};
 const KilnTypesApi* g_active_types = &g_test_types_default;
+uint32_t g_test_side = KILN_SIDE_CLIENT;
 std::vector<FakeEnumEntry> g_family_enum_default;
 std::vector<FakeEnumEntry> g_family_enum_renumbered;
 std::unordered_map<KilnEntity, FakeEntity> g_entities;
 std::unordered_map<uint8_t, FakeEntity> g_templates;
+std::unordered_map<uint32_t, uint8_t> g_gd_by_id;
 std::vector<KilnEntity> g_destroyed;
 std::unordered_map<KilnEntity, uint32_t> g_comp_reads;
 std::unordered_map<KilnEntity, uint32_t> g_tpl_comp_reads;
@@ -74,6 +79,7 @@ const void* test_service(KilnStr key, uint32_t) {
     const auto s = kb::sv(key);
     if (s == KILN_QUERIES_SERVICE) return &g_test_queries;
     if (s == KILN_MODEL_REF_SERVICE) return &g_test_model;
+    if (s == KILN_GAMEDATA_SERVICE) return &g_test_gd;
     if (s == KILN_TYPES_SERVICE) return g_active_types;
     return nullptr;
 }
@@ -81,13 +87,19 @@ const void* test_service(KilnStr key, uint32_t) {
 void init_types_table(KilnTypesApi* api) { api->header = {sizeof *api, KILN_TYPES_VERSION}; }
 
 void add_entity(FakeEntity e) {
-    if (!e.missing_template) g_templates[e.tpl_id] = e;
+    if (!e.missing_template) {
+        uint8_t guid[16]{};
+        guid[0] = e.tpl_id;
+        g_gd_by_id[kmr::fnv_guid(guid)] = e.tpl_id;
+        g_templates[e.tpl_id] = e;
+    }
     g_entities[e.id] = std::move(e);
 }
 
 void clear_world() {
     g_entities.clear();
     g_templates.clear();
+    g_gd_by_id.clear();
     g_destroyed.clear();
     g_comp_reads.clear();
     g_tpl_comp_reads.clear();
@@ -95,6 +107,7 @@ void clear_world() {
     g_last_log_level = -1;
     g_test_world.header = {sizeof g_test_world, KILN_WORLD_VERSION};
     g_active_types = &g_test_types_default;
+    g_test_side = KILN_SIDE_CLIENT;
 }
 
 void init_fakes() {
@@ -110,7 +123,7 @@ void init_fakes() {
 
     g_test_api.size = sizeof g_test_api;
     g_test_api.service = &test_service;
-    g_test_api.side = [] { return uint32_t{KILN_SIDE_CLIENT}; };
+    g_test_api.side = [] { return g_test_side; };
     g_test_api.feature = [](KilnStr) { return true; };
 
     init_types_table(&g_test_types_default);
@@ -260,6 +273,46 @@ void init_fakes() {
         d->local_max[0] = d->local_max[1] = d->local_max[2] = 0.5f;
         return KILN_OK;
     };
+
+    g_test_gd.header = {sizeof g_test_gd, KILN_GAMEDATA_VERSION};
+    g_test_gd.count = [](uint32_t section) -> uint32_t {
+        return section == KILN_GD_TEMPLATES ? static_cast<uint32_t>(g_templates.size()) : 0u;
+    };
+    g_test_gd.find = [](uint32_t section, KilnStr key, KilnGdEntry* out) -> KilnResult {
+        if (section != KILN_GD_TEMPLATES || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+        for (const auto& [id, tpl_id] : g_gd_by_id) {
+            char hex[16]{};
+            std::snprintf(hex, sizeof hex, "0x%08x", id);
+            if (kb::sv(key) != hex) continue;
+            out->section = section;
+            out->id = id;
+            std::memset(out->guid, 0, sizeof out->guid);
+            out->guid[0] = tpl_id;
+            return KILN_OK;
+        }
+        return KILN_ERR_NOT_FOUND;
+    };
+    g_test_gd.get_json = [](uint32_t section, uint32_t id, KilnStr path, char* buf, size_t cap,
+                            size_t* len) -> KilnResult {
+        if (section != KILN_GD_TEMPLATES || kb::sv(path) != "ColliderResourceComponent") return KILN_ERR_NOT_FOUND;
+        auto it = g_gd_by_id.find(id);
+        if (it == g_gd_by_id.end()) return KILN_ERR_NOT_FOUND;
+        const auto& tpl = g_templates.at(it->second);
+        std::string data;
+        if (tpl.multi_mode_collider) {
+            // Mirror real living animal/NPC templates (modes.size() > 1): must be filtered before decode so complete stays true.
+            data = R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":[{"attachmentSlot":"Root","dataArray":[]},{"attachmentSlot":"Root","dataArray":[]}]}})";
+        } else {
+            char off[64]{};
+            std::snprintf(off, sizeof off, "%.17g", tpl.collider_offset_x);
+            data = std::string(R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":[{"attachmentSlot":"Root","dataArray":[{"$type":"BoxColliderData","enabled":true,"offset":{"x":)") +
+                   off + R"(,"y":0,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"halfSize":{"x":0.5,"y":0.5,"z":0.5}}}]}]}})";
+        }
+        if (len) *len = data.size();
+        if (cap <= data.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(buf, data.c_str(), data.size() + 1);
+        return KILN_OK;
+    };
 }
 
 std::set<KilnEntity> box_ids(uint32_t filter) {
@@ -273,10 +326,11 @@ std::set<KilnEntity> box_ids(uint32_t filter) {
     return ids;
 }
 
-std::set<KilnEntity> overlap_ids(uint32_t filter, KilnBuildOverlapResult* out_res = nullptr) {
+std::set<KilnEntity> overlap_ids(uint32_t filter, KilnBuildOverlapResult* out_res = nullptr,
+                                 uint32_t extent = KILN_BUILD_EXTENT_MODEL) {
     KilnBuildOverlapQuery q{};
     q.size = sizeof q;
-    q.extent = KILN_BUILD_EXTENT_MODEL;
+    q.extent = extent;
     q.filter = filter;
     q.min = {0, 0, 0};
     q.max = {10, 10, 10};
@@ -349,28 +403,29 @@ int main() {
     // Player entity id (1..1023)
     add_entity({7, 0, 1, "1_Player_AG2", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 0, {5, 5, 5}, 0, {kActor}, {}});
-    // Placed farm goat (exact build 27410843 profile: kind=OTHER, family=Animal, UsedItem=3759274245, no DoNotSave)
+    // Placed farm goat (exact build 27410843 profile: kind=OTHER, family=Animal, UsedItem=3759274245, no DoNotSave, multi-mode collider)
     add_entity({2001, 0, 2, "PLACEMENT_HELPER_T1_Animal_Farm_Goat", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 3759274245u,
-                {kIsTame, kDynamicWildlife, kAnimalSaved, kActor, kNpcCommon, kFaction, kHealth}, {kAnimal, kWildlife}});
-    // Placed pet dog & pet cat
+                {kIsTame, kDynamicWildlife, kAnimalSaved, kActor, kNpcCommon, kFaction, kHealth}, {kAnimal, kWildlife},
+                false, true});
+    // Placed pet dog & pet cat (multi-mode collider)
     add_entity({2002, 0, 3, "PLACEMENT_HELPER_Animal_Pet_Dog_01_bright", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 0x1002u,
-                {kIsTame, kDynamicWildlife, kAnimalSaved, kActor}, {kAnimal, kWildlife}});
+                {kIsTame, kDynamicWildlife, kAnimalSaved, kActor}, {kAnimal, kWildlife}, false, true});
     add_entity({2003, 0, 4, "PLACEMENT_HELPER__Pet_Cat_01_dark", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 0x1003u,
-                {kIsTame, kDynamicWildlife, kAnimalSaved, kActor}, {kAnimal, kWildlife}});
+                {kIsTame, kDynamicWildlife, kAnimalSaved, kActor}, {kAnimal, kWildlife}, false, true});
     // Wild/modded animal with kind=OTHER, family=None, only DynamicWildlife + IsTame
     add_entity({2004, 0, 5, "Custom_Tamed_Beast", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 0 /*None*/, {5, 5, 5}, 0x1004u,
-                {kIsTame, kDynamicWildlife}, {}});
-    // NPC with kind=OTHER, family=Npc / Npc_Townsfolk
+                {kIsTame, kDynamicWildlife}, {}, false, true});
+    // NPC with kind=OTHER, family=Npc / Npc_Townsfolk (multi-mode collider)
     add_entity({2005, 0, 6, "Base_NPC_Workshop", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 6 /*Npc*/, {5, 5, 5}, 0x1005u,
-                {kActor, kNpcCommon, kFaction}, {}});
+                {kActor, kNpcCommon, kFaction}, {}, false, true});
     add_entity({2006, 0, 7, "Base_NPC_Townfolk", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 7 /*Npc_Townsfolk*/, {5, 5, 5}, 0x1006u,
-                {kActor, kNpcCommon, kFaction}, {}});
+                {kActor, kNpcCommon, kFaction}, {}, false, true});
     // Flying arrow projectile (Projectile in template_component, DoNotSave + LifeTime, UsedItem)
     add_entity({2007, 0, 8, "Projectile_Player_ArrowT0_Wood", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_LIFETIME |
@@ -485,17 +540,19 @@ int main() {
     assert_eq_set("box(ALL)", box_ids(KILN_BUILD_PROPS_ALL), want_all);
 
     KilnBuildOverlapResult res{};
-    assert_eq_set("overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), want_placed);
-    assert(res.complete && res.undecided == 0 && res.scanned == want_placed.size());
-    assert_eq_set("overlap(PLACED|ALL)", overlap_ids(KILN_BUILD_PROPS_PLACED | KILN_BUILD_PROPS_ALL, &res),
-                  want_placed);
-    assert(res.complete && res.undecided == 0 && res.scanned == want_placed.size());
-    assert_eq_set("overlap(SAVED)", overlap_ids(KILN_BUILD_PROPS_SAVED, &res), want_saved);
-    assert(res.complete && res.undecided == 0 && res.scanned == want_saved.size());
-    assert_eq_set("overlap(STATIC)", overlap_ids(0, &res), want_static);
-    assert(res.complete && res.undecided == 0 && res.scanned == want_static.size());
-    assert_eq_set("overlap(ALL)", overlap_ids(KILN_BUILD_PROPS_ALL, &res), want_all);
-    assert(res.complete && res.undecided == 0 && res.scanned == want_all.size());
+    for (uint32_t extent : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
+        assert_eq_set("overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, extent), want_placed);
+        assert(res.complete && res.undecided == 0 && res.scanned == want_placed.size());
+        assert_eq_set("overlap(PLACED|ALL)", overlap_ids(KILN_BUILD_PROPS_PLACED | KILN_BUILD_PROPS_ALL, &res, extent),
+                      want_placed);
+        assert(res.complete && res.undecided == 0 && res.scanned == want_placed.size());
+        assert_eq_set("overlap(SAVED)", overlap_ids(KILN_BUILD_PROPS_SAVED, &res, extent), want_saved);
+        assert(res.complete && res.undecided == 0 && res.scanned == want_saved.size());
+        assert_eq_set("overlap(STATIC)", overlap_ids(0, &res, extent), want_static);
+        assert(res.complete && res.undecided == 0 && res.scanned == want_static.size());
+        assert_eq_set("overlap(ALL)", overlap_ids(KILN_BUILD_PROPS_ALL, &res, extent), want_all);
+        assert(res.complete && res.undecided == 0 && res.scanned == want_all.size());
+    }
 
     // prop_info: KILN_BUILD_PROP_PLACED must be clear on every living/pickup/projectile/bait/transient entity,
     // and set on every legitimate placed prop; out->kind must reflect classified reality so managed guards agree.
@@ -534,13 +591,14 @@ int main() {
         assert(kb::prop_info(2012, &info) == KILN_OK && (info.flags & KILN_BUILD_PROP_SAVED) == 0);
     }
 
-    // prop_geometry (Build.PropBounds) and prop_remove must refuse players, living animals/pets/NPCs, projectiles,
+    // Both geometry modes and prop_remove must refuse players, living animals/pets/NPCs, projectiles,
     // bait, and child attachments of living entities or players.
     for (KilnEntity id :
          {7u, 2001u, 2002u, 2003u, 2004u, 2005u, 2006u, 2007u, 2008u, 2015u, 2016u, 2017u, 2018u, 2019u, 2020u}) {
         KilnBuildPropGeometry geo{};
         geo.size = sizeof geo;
-        assert(kb::prop_geometry(id, &geo) == KILN_ERR_INVALID_ARGUMENT);
+        assert(kb::prop_geometry(id, &geo, false) == KILN_ERR_INVALID_ARGUMENT);
+        assert(kb::prop_geometry(id, &geo, true) == KILN_ERR_INVALID_ARGUMENT);
         assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
         assert(g_entities.count(id) == 1);  // never destroyed!
     }
@@ -549,7 +607,9 @@ int main() {
           3016u, 3017u}) {
         KilnBuildPropGeometry geo{};
         geo.size = sizeof geo;
-        assert(kb::prop_geometry(id, &geo) == KILN_OK && (geo.flags & KILN_BUILD_GEO_MODEL));
+        assert(kb::prop_geometry(id, &geo, false) == KILN_OK && (geo.flags & KILN_BUILD_GEO_MODEL));
+        assert(kb::prop_geometry(id, &geo, true) == KILN_OK && (geo.flags & KILN_BUILD_GEO_COLLIDER) &&
+               !(geo.flags & (KILN_BUILD_GEO_MODEL | KILN_BUILD_GEO_VISIBLE_KNOWN | KILN_BUILD_GEO_VISIBLE)));
         assert(geo.prop.kind != KILN_TEMPLATE_CREATURE && geo.prop.kind != KILN_TEMPLATE_NPC);
     }
 
@@ -651,10 +711,16 @@ int main() {
     add_entity({4010, 0, 10, "Legit_Prop_NoFlags", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x300au, {kActor, kFaction},
                 {}});
     assert_eq_set("fallback(no-types) box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {4010});
-    assert_eq_set("fallback(no-types) overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {4010});
+    assert_eq_set("fallback(no-types) overlap-model(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_MODEL), {4010});
     assert(res.complete && res.scanned == 1);
-    for (KilnEntity id : {4001u, 4002u, 4003u, 4004u, 4005u, 4006u, 4007u, 4011u})
+    assert_eq_set("fallback overlap-collider(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_COLLIDER), {4010});
+    assert(res.complete && res.scanned == 1);
+    for (KilnEntity id : {4001u, 4002u, 4003u, 4004u, 4005u, 4006u, 4007u, 4011u}) {
+        KilnBuildPropGeometry geo{};
+        geo.size = sizeof geo;
+        assert(kb::prop_geometry(id, &geo, true) == KILN_ERR_INVALID_ARGUMENT);
         assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
+    }
     {
         KilnBuildPropInfo info{};
         info.size = sizeof info;
@@ -699,11 +765,17 @@ int main() {
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 2 /*Container in renumbered*/, {5, 5, 5},
                 0x4006u, {}, {}});
     assert_eq_set("renumbered box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {5005, 5006});
-    assert_eq_set("renumbered overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {5005, 5006});
+    assert_eq_set("renumbered overlap-model(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_MODEL), {5005, 5006});
+    assert_eq_set("renumbered overlap-collider(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_COLLIDER), {5005, 5006});
+    assert(res.complete && res.scanned == 2);
     assert_eq_set("renumbered box(ALL)", box_ids(KILN_BUILD_PROPS_ALL), {5004, 5005, 5006});
-    assert(kb::prop_remove(5001) == KILN_ERR_INVALID_ARGUMENT);
-    assert(kb::prop_remove(5002) == KILN_ERR_INVALID_ARGUMENT);
-    assert(kb::prop_remove(5003) == KILN_ERR_INVALID_ARGUMENT);
+    assert_eq_set("renumbered overlap-collider(ALL)", overlap_ids(KILN_BUILD_PROPS_ALL, &res, KILN_BUILD_EXTENT_COLLIDER), {5004, 5005, 5006});
+    for (KilnEntity id : {5001u, 5002u, 5003u}) {
+        KilnBuildPropGeometry geo{};
+        geo.size = sizeof geo;
+        assert(kb::prop_geometry(id, &geo, true) == KILN_ERR_INVALID_ARGUMENT);
+        assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
+    }
     assert(kb::prop_remove(5005) == KILN_OK);
     assert(kb::prop_remove(5006) == KILN_OK);
 
@@ -729,15 +801,55 @@ int main() {
         z.zero_used_item = true;
         add_entity(std::move(z));
     }
-    assert_eq_set("older-world overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {6003});
+    assert_eq_set("older-world overlap-model(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_MODEL), {6003});
+    assert(res.complete && res.undecided == 0 && res.scanned == 1);
+    assert_eq_set("older-world overlap-collider(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_COLLIDER), {6003});
     assert(res.complete && res.undecided == 0 && res.scanned == 1);
     assert_eq_set("zero-used-item overlap(SAVED)", overlap_ids(KILN_BUILD_PROPS_SAVED, &res), {6003});
     assert(!res.complete && (res.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
 
-    // Unclassified entity WITHOUT any non-prop marker MUST still fail closed (incomplete = MODEL_UNKNOWN)
+    // Unclassified entity WITHOUT any non-prop marker MUST still fail closed in both model and collider modes
     add_entity({6004, 0, 4, "Unknown_Prop", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x5004u, {}, {}, true});
-    assert_eq_set("unknown-prop overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {6003});
+    assert_eq_set("unknown-prop overlap-model(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_MODEL), {6003});
     assert(!res.complete && (res.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
+    assert_eq_set("unknown-prop overlap-collider(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_COLLIDER), {6003});
+    assert(!res.complete && (res.incomplete & KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN));
+
+    // ---- 5. Dedicated server collider overlap: distant landmark reaches box while living/non-prop/transient entities stay excluded ----
+    clear_world();
+    g_test_side = KILN_SIDE_SERVER;
+    add_entity({7001, 0, 1, "PLACEMENT_HELPER_T1_Animal_Farm_Goat", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 3759274245u,
+                {kIsTame, kDynamicWildlife, kAnimalSaved}, {kAnimal}, false, true});
+    add_entity({7002, 0, 2, "Base_NPC_Workshop", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 6 /*Npc*/, {5, 5, 5}, 0x6002u,
+                {kActor, kNpcCommon}, {}, false, true});
+    add_entity({7003, 0, 3, "Projectile_Player_ArrowT0_Wood", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_LIFETIME |
+                    KILN_TEMPLATE_FLAG_FAMILY,
+                0, {5, 5, 5}, 0x6003u, {kDoNotSave, kLifeTime}, {kProjectile}});
+    add_entity({7004, 0, 4, "FoodBait_T1_Goat", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_FAMILY, 0, {5, 5, 5},
+                0x6004u, {kDoNotSave}, {kFoodBait}});
+    add_entity({7005, 0, 5, "Prop_Player_Ally_Totem_Projectile_Fire_1", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_LIFETIME |
+                    KILN_TEMPLATE_FLAG_FAMILY,
+                9 /*Prop*/, {5, 5, 5}, 0x6005u, {kDoNotSave, kLifeTime}, {}});
+    add_entity({7006, 0, 6, "Prop_Landmark_Archway", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {500, 5, 5}, 0x6006u, {}, {}, false,
+                false, -495.0});
+    assert_eq_set("server model overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_MODEL), {});
+    assert(!res.complete && (res.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
+    assert_eq_set("server collider overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res, KILN_BUILD_EXTENT_COLLIDER), {7006});
+    assert(res.complete && res.undecided == 0 && res.scanned == 1);
+    {
+        KilnBuildPropGeometry geo{};
+        geo.size = sizeof geo;
+        for (KilnEntity id : {7001u, 7002u, 7003u, 7004u})
+            assert(kb::prop_geometry(id, &geo, true) == KILN_ERR_INVALID_ARGUMENT);
+        assert(kb::prop_geometry(7006, &geo, true) == KILN_OK && geo.flags == KILN_BUILD_GEO_COLLIDER &&
+               geo.model_min[0] == 4.5 && geo.model_max[0] == 5.5);
+    }
 
     // ---- 5. Hot-path checks: props_in_box skips out-of-box & non-placed entities before ECS classification ----
     clear_world();

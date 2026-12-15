@@ -39,7 +39,7 @@ Positions are in world metres. Y points up. A `WorldAabb` includes both corners,
 
 ## Collider boxes
 
-`Build.PropColliderBounds(entity)` and `Build.PropsOverlapping(min, max, PropExtent.Collider)` use each loaded part's current world position, rotation and uniform collider scale. Kiln encloses the template's enabled root boxes, spheres, capsules and cylinders, including trigger shapes. The box can include gaps between parts. It describes authored geometry and cannot tell which shapes are registered or blocking at this instant.
+`Build.PropColliderBounds(entity)` and `Build.PropsOverlapping(min, max, PropExtent.Collider)` use each loaded part's current world position, rotation and uniform collider scale. Kiln encloses the template's enabled root boxes, spheres, capsules and cylinders, including trigger shapes. The box can include gaps between parts. It describes authored geometry and cannot tell which shapes are registered or blocking at this instant. `PropColliderBounds` returns null for a missing entity, player, creature, pet, farm animal, NPC, active projectile or animal bait.
 
 Read `Collider` when `ColliderKnown` is true. A null box then means every part lacks shapes. Missing data, an unsupported mode, a disabled or unrecognized shape, or an unreadable part leaves the extent unknown. See `Reason` for details. A collider request leaves `ModelKnown` false and `HasVisibleModel` null. A model request leaves `ColliderKnown` false.
 

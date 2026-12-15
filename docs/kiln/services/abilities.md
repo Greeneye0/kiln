@@ -217,8 +217,11 @@ Combat events arrive after transient impact or buff entities may already have de
   Ice Totem hits remain distinct even when both share the same Impact `ProgramId`.
 - **Direct hits and periodic damage.** A light melee hit or Fireball impact stays `Direct` even when
   its program applies a status. The later poison or burning hit from the buff's own entity or impact
-  is `DoT`. A refused status application leaves the source unchanged. Kiln keeps a more specific
-  `Gem` or `Mod` origin when it can identify one.
+  is `DoT` (including late buff slots, live buff components on the tick thread, and `DamageCalculation`
+  callbacks). A refused status application leaves the source unchanged, a `ResetTime` refresh keeps the
+  running buff's established caster and item, and reused entity/impact ids or world transitions do not
+  carry an old buff snapshot onto a new hit. Kiln keeps a more specific `Gem` or `Mod` origin when it
+  can identify one.
 - **`Abilities.EnableOwnerResolution()`**: activates snapshot tracking eagerly (and connects `Kiln.Combat`'s owner
   resolver when available on the loaded host).
 

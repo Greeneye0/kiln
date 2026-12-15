@@ -13,6 +13,9 @@ KilnWorldApi world{};
 KilnQueriesApi queries{};
 KilnModelRefApi model{};
 KilnGamedataApi gd{};
+KilnCapsApi caps_api{};
+bool gd_on = true;
+std::map<std::string, std::pair<uint32_t, uint32_t>> reported_caps;
 uint32_t template_reads = 0;
 std::string shape = R"({"$type":"BoxColliderData","enabled":true,"offset":{"x":-490,"y":0,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"halfSize":{"x":1,"y":1,"z":1}}})";
 bool mismatched = false, absent = false;
@@ -31,7 +34,8 @@ uint32_t template_flags = 0, transforms = 0;
 uint32_t walks = 0, item_reads = 0;
 bool helper = false, linked = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
-    if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return &gd;
+    if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return gd_on ? &gd : nullptr;
+    if (kb::sv(key) == KILN_CAPS_SERVICE) return &caps_api;
     if (kb::sv(key) == KILN_WORLD_LIFETIME_INTERNAL_SERVICE && ledger_on) return &ledger;
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
     if (kb::sv(key) == KILN_MODEL_REF_SERVICE) return missing ? nullptr : &model;
@@ -73,6 +77,24 @@ static void composed_shapes() {
     assert(kpb::shape_box(s, part, &box));
     assert(box.min[0] == -22 && box.min[1] == -26 && box.min[2] == -14);
     assert(box.max[0] == 6 && box.max[1] == 2 && box.max[2] == 6);
+    // Direct shape_box calls reject zero local rotation, negative radius, non-finite inputs and unknown kind.
+    kpb::Shape bad = s;
+    bad.rotation[3] = 0;
+    assert(!kpb::shape_box(bad, part, &box));
+    bad = s;
+    bad.radius = -0.5f;
+    assert(!kpb::shape_box(bad, part, &box));
+    bad = s;
+    bad.offset[1] = NAN;
+    assert(!kpb::shape_box(bad, part, &box));
+    bad = s;
+    bad.length = INFINITY;
+    assert(!kpb::shape_box(bad, part, &box));
+    bad = s;
+    bad.kind = static_cast<kpb::Shape::Kind>(99);
+    assert(!kpb::shape_box(bad, part, &box));
+    bad = {kpb::Shape::BoxShape, {0, 0, 0}, {0, 0, 0, 1}, {1, NAN, 1}};
+    assert(!kpb::shape_box(bad, part, &box));
 }
 
 int main() {
@@ -341,6 +363,15 @@ int main() {
     data["shape"]["radius"] = 1e100;
     assert(!measure());
     data["shape"]["radius"] = 2;
+    data["offset"]["x"] = 1e100;
+    assert(!measure());
+    data["offset"]["x"] = -490;
+    data["orientation"]["w"] = 1e100;
+    assert(!measure());
+    data["orientation"]["w"] = 1;
+    data["shape"]["length"] = -1e100;
+    assert(!measure());
+    data["shape"]["length"] = -7;
     data["enabled"] = false;
     assert(!measure());
     data["enabled"] = true;
@@ -354,9 +385,46 @@ int main() {
     child = true;
     assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.parts == 2 &&
            hit.flags == KILN_BUILD_GEO_COLLIDER && hit.model_min[2] == -952);
+    linked = true;
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.parts == 3 &&
+           hit.flags == KILN_BUILD_GEO_COLLIDER && hit.model_min[2] == -952);
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.parts == 3);
+    linked = false;
     missing_pose = true;
     assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
     missing_pose = child = false;
+    // Capability reporting for collider & model rows across dedicated server, residency loss, missing gamedata, pending and host.
+    caps_api.header = {sizeof caps_api, KILN_CAPS_VERSION};
+    caps_api.report = [](KilnOwner, KilnStr name, uint32_t avail, uint32_t reason, KilnStr) -> KilnResult {
+        reported_caps[std::string(kb::sv(name))] = {avail, reason};
+        return KILN_OK;
+    };
+    kb::props_geometry_caps();
+    assert((reported_caps["build.prop_collider_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
+    assert((reported_caps["build.props_overlap_collider"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
+    assert((reported_caps["build.prop_model_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE}));
+    assert((reported_caps["build.props_overlap"] == std::pair<uint32_t, uint32_t>{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE}));
+    qualified = false;
+    kb::props_geometry_caps();
+    assert((reported_caps["build.prop_collider_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
+    assert((reported_caps["build.props_overlap_collider"] == std::pair<uint32_t, uint32_t>{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING}));
+    qualified = true;
+    gd_on = false;
+    kb::props_geometry_caps();
+    assert((reported_caps["build.prop_collider_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING}));
+    assert((reported_caps["build.props_overlap_collider"] == std::pair<uint32_t, uint32_t>{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING}));
+    gd_on = true;
+    session = 0;
+    kb::props_geometry_caps();
+    assert((reported_caps["build.prop_collider_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_PENDING, KILN_CAP_REASON_SESSION}));
+    assert((reported_caps["build.props_overlap_collider"] == std::pair<uint32_t, uint32_t>{KILN_CAP_PENDING, KILN_CAP_REASON_SESSION}));
+    session = 1;
+    side = KILN_SIDE_CLIENT;
+    kb::props_geometry_caps();
+    assert((reported_caps["build.prop_collider_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
+    assert((reported_caps["build.props_overlap_collider"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
+    assert((reported_caps["build.prop_model_bounds"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
+    assert((reported_caps["build.props_overlap"] == std::pair<uint32_t, uint32_t>{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE}));
     q.extent = KILN_BUILD_EXTENT_MODEL;
     count = 0;
     side = KILN_SIDE_CLIENT;
