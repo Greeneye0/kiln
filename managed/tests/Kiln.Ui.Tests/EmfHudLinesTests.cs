@@ -241,11 +241,202 @@ public sealed class EmfHudLinesTests : IDisposable
     [Fact]
     public void A_line_of_the_same_id_that_exists_is_taken_over_not_doubled()
     {
-        using var other = UiEngine.AddHud(EmfHudLines.Prefix + "a", HudAnchor.TopRight);
+        using var other = UiEngine.AddHud(EmfHudLines.Prefix + "a", HudAnchor.BottomLeft);
         _svc.Set("a", 0, "from emf");
         EmfHudLines.Tick();
         Assert.Single(UiEngine.HudLines());
         Assert.Equal("from emf", other.Text);
+        Assert.Equal(HudAnchor.TopRight, other.Anchor);
+    }
+
+    [Fact]
+    public void Shutdown_hands_back_claim_removes_mirrored_lines_and_restarts_cleanly()
+    {
+        _svc.Set("kills", 0, "Kills: 4");
+        _svc.Set("clock", 1, "14:05");
+        EmfHudLines.Tick();
+        var kills = Line("kills");
+        Assert.Equal([true], _svc.Claims);
+        Assert.Equal(["kills"], Box(HudAnchor.TopRight));
+        Assert.Equal(["clock"], Box(HudAnchor.BottomRight));
+
+        EmfHudLines.Shutdown();
+        Assert.Equal([true, false], _svc.Claims);
+        Assert.True(kills.Disposed);
+        Assert.Empty(UiEngine.HudLines());
+        Assert.Empty(EmfHudLines.IdsOf(0));
+        Assert.Empty(EmfHudLines.IdsOf(1));
+
+        // Second shutdown is a safe no-op (no duplicate claim(false)).
+        EmfHudLines.Shutdown();
+        Assert.Equal([true, false], _svc.Claims);
+
+        // Clean restart after shutdown: re-syncs, re-claims, no duplicates, fresh handles.
+        EmfHudLines.Tick();
+        Assert.Equal([true, false, true], _svc.Claims);
+        Assert.Equal(["kills"], Box(HudAnchor.TopRight));
+        Assert.Equal(["clock"], Box(HudAnchor.BottomRight));
+        Assert.NotSame(kills, Line("kills"));
+        Assert.False(Line("kills").Disposed);
+    }
+
+    [Fact]
+    public void Drawing_off_does_not_claim_and_releases_an_active_claim()
+    {
+        var drawing = false;
+        EmfHudLines.DrawingEnabled = () => drawing;
+        _svc.Set("a", 0, "a");
+        EmfHudLines.Tick();
+        Assert.Empty(_svc.Claims);
+        Assert.Empty(UiEngine.HudLines());
+
+        drawing = true;
+        EmfHudLines.Tick();
+        Assert.Equal([true], _svc.Claims);
+        Assert.Equal(["a"], Box(HudAnchor.TopRight));
+
+        drawing = false;
+        EmfHudLines.Tick();
+        Assert.Equal([true, false], _svc.Claims);
+        Assert.Empty(UiEngine.HudLines());
+    }
+
+    [Fact]
+    public void Failed_initial_read_does_not_claim_so_kiln_emf_keeps_drawing_fallback()
+    {
+        _svc.Set("a", 0, "a");
+        _svc.Fail = true;
+        EmfHudLines.Tick();
+        Assert.Empty(_svc.Claims);
+        Assert.Empty(UiEngine.HudLines());
+
+        _svc.Fail = false;
+        EmfHudLines.Tick();
+        Assert.Equal([true], _svc.Claims);
+        Assert.Equal(["a"], Box(HudAnchor.TopRight));
+    }
+
+    [Fact]
+    public void Another_mods_line_is_never_hijacked_and_externally_disposed_handles_recover()
+    {
+        var dir = Directory.CreateTempSubdirectory("emf-hud-owner-").FullName;
+        var mod = HostAccess.CreateContext(new ModInfo("other.mod", "Other", "1", dir), 33001, dir);
+        try
+        {
+            HostAccess.Current = mod;
+            var modLine = UiEngine.AddHud(EmfHudLines.Prefix + "owned", HudAnchor.BottomLeft);
+            modLine.Text = "belongs to mod";
+            HostAccess.Current = null;
+
+            _svc.Set("owned", 0, "from emf");
+            _svc.Set("mine", 0, "emf mine");
+            EmfHudLines.Tick();
+
+            // Other mod's line is untouched (text, anchor, owner preserved).
+            Assert.Equal("belongs to mod", modLine.Text);
+            Assert.Equal(HudAnchor.BottomLeft, modLine.Anchor);
+            Assert.Same(mod, modLine.Owner);
+            Assert.Equal(["mine"], Box(HudAnchor.TopRight));
+
+            // Externally disposing a mirrored line leaves no stale handle on the next update.
+            var firstMine = Line("mine");
+            UiEngine.RemoveHud(firstMine);
+            Assert.True(firstMine.Disposed);
+            _svc.Set("mine", 0, "emf mine 2");
+            EmfHudLines.Tick();
+            var recreated = Line("mine");
+            Assert.NotSame(firstMine, recreated);
+            Assert.False(recreated.Disposed);
+            Assert.Equal("emf mine 2", recreated.Text);
+
+            UiEngine.RemoveHud(modLine);
+        }
+        finally
+        {
+            HostAccess.Current = null;
+            mod.Retire();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Hud_editor_Apply_Cancel_and_Reset_work_with_mixed_Kiln_and_EMF_lines()
+    {
+        var prevConfig = KilnPaths.Config;
+        var prevReady = UiEngine.HudReady;
+        var dir = Directory.CreateTempSubdirectory("emf-hud-mixed-").FullName;
+        var mod = HostAccess.CreateContext(new ModInfo("kiln.mod", "KilnMod", "1", dir), 33002, dir);
+        try
+        {
+            UiEngine.HudReady = true;
+            KilnPaths.Config = dir;
+            HudLayouts.ResetForTests();
+            HudLayouts.Debounce = TimeSpan.FromHours(1);
+            HudLayouts.Load();
+
+            // Register a Kiln mod HUD line and two EMF lines in the same TopRight box.
+            HostAccess.Current = mod;
+            var kilnLine = UiEngine.AddHud("kiln.mod.status", HudAnchor.TopRight);
+            kilnLine.Text = "Kiln line";
+            HostAccess.Current = null;
+
+            _svc.Set("b", 0, "EMF B");
+            _svc.Set("a", 0, "EMF A");
+            EmfHudLines.Tick();
+
+            var allTopRight = UiEngine.HudLines().Where(l => l.Anchor == HudAnchor.TopRight).Select(l => l.Id).ToArray();
+            Assert.Equal(["kiln.mod.status", "emf:a", "emf:b"], allTopRight);
+
+            HudPanels.SyncLines(UiEngine.HudLines());
+            HudPanels.Plan(new UiViewport(1920, 1080, 1), 95001, false);
+            var rect = new UiRect(1720, 80, 180, 60);
+            HudPanels.LineDrawn(HudAnchor.TopRight, new HudBox(rect, rect, 1f, 1f));
+
+            // 1. Cancel discards draft edits.
+            using (var cancelLease = Assert.IsType<HudArrangement>(HudPanels.BeginForKiln()))
+            {
+                var snap = Assert.Single(Hud.Panels, p => p.LineGroup == HudAnchor.TopRight);
+                Assert.True(cancelLease.Resize(snap, 1.4f));
+                Assert.True(cancelLease.SetHidden(snap, true));
+                Assert.Equal(1.4f, HudPanels.LineLayout(HudAnchor.TopRight)!.Value.Scale);
+                Assert.True(cancelLease.Cancel());
+            }
+            Assert.Null(HudPanels.LineLayout(HudAnchor.TopRight));
+
+            // 2. Apply saves layout while keeping mixed Kiln + EMF lines intact.
+            var applied = new HudPanelLayout(HudAnchor.TopLeft, 300, 120, 1.25f, false);
+            using (var applyLease = Assert.IsType<HudArrangement>(HudPanels.BeginForKiln()))
+            {
+                var snap = Assert.Single(Hud.Panels, p => p.LineGroup == HudAnchor.TopRight);
+                Assert.True(applyLease.SetLayout(snap, applied));
+                Assert.True(applyLease.Apply());
+            }
+            Assert.Equal(applied, HudPanels.LineLayout(HudAnchor.TopRight));
+            Assert.Equal(applied, HudLayouts.Read(new HudPanelKey("@kiln", "hud-lines-TopRight")));
+            Assert.Equal(["kiln.mod.status", "emf:a", "emf:b"],
+                UiEngine.HudLines().Where(l => l.Anchor == HudAnchor.TopRight).Select(l => l.Id).ToArray());
+
+            // 3. Reset restores defaults and clears saved override.
+            using (var resetLease = Assert.IsType<HudArrangement>(HudPanels.BeginForKiln()))
+            {
+                var snap = Assert.Single(Hud.Panels, p => p.LineGroup == HudAnchor.TopRight);
+                Assert.True(resetLease.Reset(snap));
+                Assert.True(resetLease.Apply());
+            }
+            Assert.Null(HudPanels.LineLayout(HudAnchor.TopRight));
+            Assert.Null(HudLayouts.Read(new HudPanelKey("@kiln", "hud-lines-TopRight")));
+
+            UiEngine.RemoveHud(kilnLine);
+        }
+        finally
+        {
+            HostAccess.Current = null;
+            mod.Retire();
+            HudLayouts.ResetForTests();
+            KilnPaths.Config = prevConfig == Path.Combine(KilnPaths.Root, "config") ? null! : prevConfig;
+            UiEngine.HudReady = prevReady;
+            Directory.Delete(dir, true);
+        }
     }
 }
 

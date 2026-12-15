@@ -27,6 +27,7 @@
 // Where only the log wording differs, the case asserts Kiln's wording.
 #include <doctest.h>
 
+#include <atomic>
 #include <cstdarg>
 #include <cstring>
 #include <filesystem>
@@ -34,6 +35,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "emf/emf.hpp"
@@ -73,8 +75,8 @@ void mod_logf(const Mod*, int, const char* fmt, ...) {
     g_lines.push_back(vformat(fmt, ap));
     va_end(ap);
 }
-uint64_t g_now = 1000;  // now_ms(); the lease cases move it
-uint64_t now_ms() { return g_now; }
+std::atomic<uint64_t> g_now{1000};  // now_ms(); the lease cases move it
+uint64_t now_ms() { return g_now.load(std::memory_order_relaxed); }
 uint64_t qpc_ns() { return 0; }
 uint32_t server_session() { return 1; }
 bool windows_want_frame() { return false; }
@@ -515,6 +517,9 @@ TEST_CASE("kiln.emf.hud: the table's header, and the lines come out by place, th
         CK(h->header.size == sizeof(KilnEmfHudApi) && h->header.version == KILN_EMF_HUD_VERSION);
         CK(h->generation() == 0);
         CK(hud_lines(h).empty());
+        // capacity 0 with no lines succeeds without touching out
+        uint32_t empty_n = 77, empty_gen = 77;
+        CK(h->snapshot(nullptr, 0, &empty_n, &empty_gen) == KILN_OK && empty_n == 0 && empty_gen == 0);
         const EmfApi* api = &f.table;
         CK(api->hud_set("b", "bottom right b", EMF_HUD_BOTTOM_RIGHT, 0x11223344u));
         CK(api->hud_set("z", "top z", EMF_HUD_TOP_RIGHT, 0));
@@ -645,5 +650,80 @@ TEST_CASE("kiln.emf.hud: kiln-emf draws the lines until a consumer claims them, 
         draw_frame();
         CK(drew("line a2"));
         g_now = 1000;
+    });
+}
+
+TEST_CASE("kiln.emf.hud: concurrent hud_set, generation, snapshot, claim and hud_frame are race-free and hand back cleanly") {
+    in_child("hud_service threads", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        const KilnEmfHudApi* h = hud_service();
+        g_now.store(5000, std::memory_order_relaxed);
+        CK(api->hud_set("seed", "init", EMF_HUD_TOP_RIGHT, 0));  // installs g_frame_fn before threads start
+        std::atomic<bool> stop{false};
+        std::atomic<bool> bad{false};
+
+        std::thread writer([&] {
+            for (int i = 0; i < 400; ++i) {
+                const std::string id = "t" + std::to_string(i % 12);
+                const std::string text = (i % 5 == 0) ? "" : ("val-" + std::to_string(i));
+                const uint32_t place = static_cast<uint32_t>(i % 3);
+                const uint32_t rgba = (i % 2 == 0) ? 0u : 0x112233FFu;
+                if (!api->hud_set(id.c_str(), text.c_str(), place, rgba)) bad.store(true, std::memory_order_relaxed);
+            }
+            stop.store(true, std::memory_order_release);
+        });
+
+        std::thread consumer([&] {
+            uint32_t last_gen = 0;
+            KilnEmfHudLine buf[KILN_EMF_HUD_MAX_LINES];
+            int step = 0;
+            while (!stop.load(std::memory_order_acquire) || step < 50) {
+                const uint32_t g = h->generation();
+                if (g < last_gen) bad.store(true, std::memory_order_relaxed);
+                uint32_t n = 0, snap_gen = 0;
+                const KilnResult rc = h->snapshot(buf, KILN_EMF_HUD_MAX_LINES, &n, &snap_gen);
+                if (rc != KILN_OK || n > KILN_EMF_HUD_MAX_LINES || snap_gen < g) bad.store(true, std::memory_order_relaxed);
+                for (uint32_t i = 0; i < n; ++i) {
+                    if (buf[i].place > EMF_HUD_BOTTOM_LEFT || buf[i].id_len == 0 || buf[i].id_len > KILN_EMF_HUD_ID_MAX ||
+                        buf[i].text_len > KILN_EMF_HUD_TEXT_MAX)
+                        bad.store(true, std::memory_order_relaxed);
+                    if (i > 0) {
+                        const bool order_ok = buf[i - 1].place < buf[i].place ||
+                                              (buf[i - 1].place == buf[i].place && id_of(buf[i - 1]) < id_of(buf[i]));
+                        if (!order_ok) bad.store(true, std::memory_order_relaxed);
+                    }
+                }
+                last_gen = snap_gen;
+                h->claim((step % 3 == 0) ? 0u : 1u);
+                ++step;
+            }
+        });
+
+        std::thread renderer([&] {
+            int frames = 0;
+            while (!stop.load(std::memory_order_acquire) || frames < 50) {
+                g_now.fetch_add(10, std::memory_order_relaxed);
+                draw_frame();
+                ++frames;
+            }
+        });
+
+        writer.join();
+        consumer.join();
+        renderer.join();
+        CK(!bad.load(std::memory_order_relaxed));
+
+        // Clean hand-back after concurrent churn: release claim and verify kiln-emf draws the current lines.
+        h->claim(0);
+        CK(api->hud_set("after", "back to emf", EMF_HUD_BOTTOM_LEFT, 0));
+        draw_frame();
+        CK(drew("back to emf"));
+        h->claim(1);
+        draw_frame();
+        CK(!drew("back to emf"));
+        h->claim(0);
+        draw_frame();
+        CK(drew("back to emf"));
     });
 }

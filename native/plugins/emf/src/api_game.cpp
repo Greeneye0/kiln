@@ -1431,20 +1431,20 @@ void KILN_CALL hud_frame(const KilnUiFrame* f, void*) {
     const float lh = 20.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f);
     float y[3] = {f->height * 0.25f, f->height - 40.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f), f->height - 40.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f)};
     // A consumer of kiln.emf.hud (Kiln.Ui's line boxes) draws the lines while its claim holds; the notes below stay here
-    const bool consumer_draws = consumer_attached(now);
-    // bottom places grow upwards: count lines first
-    int count[3] = {0, 0, 0};
-    for (const auto& [id, l] : g_hud) count[std::min<uint32_t>(l.place, 2)]++;
-    y[1] -= lh * static_cast<float>(count[1] - 1);
-    y[2] -= lh * static_cast<float>(count[2] - 1);
-    for (const auto& [id, l] : g_hud) {
-        if (consumer_draws) break;
-        const uint32_t p = std::min<uint32_t>(l.place, 2);
-        float w = 0, h = 0;
-        S.ui->text_size(kstr(l.text), 0, &w, &h);
-        const float x = p == 2 ? 24.0f : f->width - w - 24.0f;
-        S.ui->draw_text(x, y[p], l.rgba ? l.rgba : 0xFFFFFFE6u, 0, kstr(l.text));
-        y[p] += lh;
+    if (!consumer_attached(now)) {
+        // bottom places grow upwards: count lines first
+        int count[3] = {0, 0, 0};
+        for (const auto& [id, l] : g_hud) count[std::min<uint32_t>(l.place, 2)]++;
+        y[1] -= lh * static_cast<float>(count[1] - 1);
+        y[2] -= lh * static_cast<float>(count[2] - 1);
+        for (const auto& [id, l] : g_hud) {
+            const uint32_t p = std::min<uint32_t>(l.place, 2);
+            float w = 0, h = 0;
+            S.ui->text_size(kstr(l.text), 0, &w, &h);
+            const float x = p == 2 ? 24.0f : f->width - w - 24.0f;
+            S.ui->draw_text(x, y[p], l.rgba ? l.rgba : 0xFFFFFFE6u, 0, kstr(l.text));
+            y[p] += lh;
+        }
     }
     // a note is at most three rows that fit the screen (EMF: "an on-screen note has 3 rows"), each centred
     const auto text_width = [](std::string_view t) {
