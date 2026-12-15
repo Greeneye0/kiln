@@ -111,6 +111,19 @@ Ledger can continue without Market. A mod that requires Market, such as Shop,
 must be removed first. A package needed only by Market no longer causes
 Ledger to reload once Market is gone.
 
+Suppose Shop requires exactly Market 2.3.2, but you started with 2.3.1.
+When you update Market to 2.3.2, the host retries Shop and any consumers
+that were waiting for Shop. Each must still be enabled at the same path
+and waiting for the same dependency. Newly added files, moved copies and
+packages you unloaded stay out of this retry. A waiting consumer that
+needs a folder instead of a recoverable archive requires a restart.
+
+The update stages these packages together. If a participant fails during
+setup and recovery succeeds, the previous packages run again and the
+waiting consumers stay blocked. Fix the named package on disk and retry
+the provider update. If recovery fails, stop and repair the set before
+restarting.
+
 When several dependencies conflict, the host lists the incompatible package
 ranges and required member mismatches together. Start with the named versions
 and fields. For an indirect failure, follow the dependency chain in the state

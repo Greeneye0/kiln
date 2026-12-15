@@ -5,7 +5,7 @@ internal sealed partial class ModManager
 {
     // Holds only verified archive snapshots and manifest data, never an instance, ALC, delegate or
     // owner. A fallible recovery runs normal activation again with new generations.
-    private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next);
+    private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next, Rejection[] Retry);
 
     private string? PrepareLibraryReplacement(LoadedMod root, List<LoadedMod> dependents, List<string> directories,
         IReadOnlyDictionary<string, ModCandidate> snapshots, out LibraryReplacement? plan)
@@ -48,6 +48,7 @@ internal sealed partial class ModManager
         if (next.Any(c => !after.Contains(c)))
             return $"RestartRequired: the allowed sources for {root.Id} changed. Check the enabled profile and restart.";
         var diagnostics = new SortedSet<string>(StringComparer.Ordinal);
+        var retry = new List<Rejection>();
         void VerifyRole(bool hosted)
         {
             var env = EnvironmentFor(hosted);
@@ -61,13 +62,37 @@ internal sealed partial class ModManager
                     ?? "the selected source changed";
                 diagnostics.Add($"{selected.Id} {selected.Manifest!.Version}: {why}");
             }
-            if (hosted == Hosting)
-                foreach (var candidate in next.Where(c => !now.Order.Contains(c)))
-                    diagnostics.Add($"{candidate.Id} {candidate.Manifest!.Version}: " +
-                        (now.Rejected.FirstOrDefault(r => r.Candidate == candidate)?.Reason ?? "different selected source"));
+            if (hosted != Hosting) return;
+            foreach (var candidate in next.Where(c => !now.Order.Contains(c)))
+                diagnostics.Add($"{candidate.Id} {candidate.Manifest!.Version}: " +
+                    (now.Rejected.FirstOrDefault(r => r.Candidate == candidate)?.Reason ?? "different selected source"));
+
+            // Match the same enabled source in both resolutions. Only an
+            // actual dependency refusal lifted by this update can add a
+            // consumer to the activation, never a new or unloaded package.
+            var blocked = was.Rejected.Where(r => r.State == ModState.Failed && r.BlockedBy != null)
+                .ToDictionary(r => r.Candidate);
+            var affected = closure.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var candidate in now.Order)
+            {
+                if (candidate.Manifest is not { Libraries: { } library } manifest ||
+                    !blocked.TryGetValue(candidate, out var refusal) || refusal.BlockedBy is not { } dependency ||
+                    !affected.Contains(dependency) ||
+                    RecordById(candidate.Id) is not { State: ModState.Failed, Mod: null, Manifest.Libraries: not null } failed ||
+                    failed.BlockedBy != dependency || !SourceComparer.Equals(failed.Directory, candidate.Directory)) continue;
+                if (!Stageable(candidate) || library.Members.Any(m => m.Kind == "function") ||
+                    GateGeneration.Of(failed.Manifest) != GateGeneration.Of(manifest))
+                {
+                    diagnostics.Add($"RestartRequired: {candidate.Id} now satisfies its dependencies but requires a fresh start.");
+                    continue;
+                }
+                retry.Add(refusal);
+                affected.Add(candidate.Id);
+            }
         }
         VerifyRole(false);
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods) VerifyRole(true);
+        if (retry.Count > 0) next = [.. next, .. retry.Select(r => r.Candidate)];
 
         // The live graph may have different versions from disk. Check it as well before the
         // first revocation, then recheck at activation if a deferred drain let the graph change.
@@ -76,7 +101,7 @@ internal sealed partial class ModManager
         foreach (var rejection in result.Rejected) diagnostics.Add($"{rejection.Candidate}: {rejection.Reason}");
         if (diagnostics.Count != 0)
             return $"Library update refused for {root.Id}. {string.Join(" | ", diagnostics)}. Install compatible packages or migrate the affected consumers.";
-        plan = new(previous, next);
+        plan = new(previous, next, [.. retry]);
         return null;
     }
 
@@ -103,8 +128,15 @@ internal sealed partial class ModManager
             ?? "an affected participant failed setup";
         // Never overwrite a draining generation. A failed recovery leaves every member closed.
         if (ids.All(name => !UnloadWaiting(name) && Find(name) is null)
-            && LoadSet(plan.Previous, joint: true).Count == ids.Length)
+            && LoadSet(plan.Previous, joint: true).Count == plan.Previous.Length)
+        {
+            // Restore the blocked rows as well as the old active packages.
+            // A repaired update must still be able to retry this chain.
+            foreach (var prior in plan.Retry)
+                SetRecord(prior.Candidate, prior.State, prior.Reason, blockedBy: prior.BlockedBy);
+            if (plan.Retry.Length > 0) PublishSnapshot();
             return new(false, $"Library update of {id} failed. {reason}. The previous packages were restored under fresh generations. Repair the update on disk.", ids);
+        }
         return new(false, $"RestartRequired: library update of {id} failed and the previous set could not be restored. Stop and repair the packages before restarting.", ids);
     }
 

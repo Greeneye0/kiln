@@ -567,6 +567,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         if (joint && result.Rejected.Count > 0) return [];
         var publications = _libraries?.Prepare(result.Order, joint);
+        Dictionary<LibraryRuntime.Publication, string>? setupFailures = null;
         var loaded = new List<string>();
         var position = 0UL;
         var count = (ulong)result.Order.Count;
@@ -612,6 +613,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _options.Probation?.Loading(c.Directory);
             if (!LoadCore(c, publications?.GetValueOrDefault(m.Id), out var error))
             {
+                // Save the first failure for rollback diagnostics. Changing
+                // admission here would skip the rest of this component.
+                if (publications?.GetValueOrDefault(m.Id) is { } group)
+                    (setupFailures ??= []).TryAdd(group,
+                        $"library activation failed for {m.Id} {m.Version} during setup. Repair the package and retry.");
                 SetRecord(c, ModState.Failed, error);
                 if (c.Package is not null) ReportPackageFailure(c.Directory, error);
                 _options.Probation?.Failed(c.Directory, error);
@@ -631,7 +637,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             DropLibraryDependencies(_mods, refused);
             foreach (var id in loaded.Where(refused.Contains).Reverse().ToArray())
             {
-                var why = publications[id].Refusal ??
+                var why = publications[id].Refusal ?? setupFailures?.GetValueOrDefault(publications[id]) ??
                     $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.";
                 LogLibraryDiagnostic(LogLevel.Error, why);
                 if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
@@ -1312,6 +1318,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 return new(false, conflict, []);
             }
             cascade.AddRange(dependents.Select(d => d.Id));
+            if (replacement is not null)
+                foreach (var refusal in replacement.Retry)
+                {
+                    var retry = refusal.Candidate;
+                    directories.Add(retry.Directory);
+                    packageSnapshots.Add(retry.Directory, retry);
+                }
             // a new version that adds boot content can never load in this process: refused before anything unloads, so the
             // running versions stay (before, the reload unloaded them and the new one was refused, until a restart)
             if (NewBootRefusal(directories, packageSnapshots) is { } boot)
@@ -1466,9 +1479,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, bool reloading,
         IReadOnlyDictionary<string, ModCandidate>? packageSnapshots = null, LibraryReplacement? replacement = null)
     {
-        foreach (var f in FailedDependents([id, .. cascade]))
-            if (!directories.Contains(f.Directory))
-                directories.Add(f.Directory);
+        if (replacement is null)
+            foreach (var f in FailedDependents([id, .. cascade]))
+                if (!directories.Contains(f.Directory))
+                    directories.Add(f.Directory);
         List<string> loaded;
         ModOperationResult? activation = null;
         _registryReload = true;
@@ -1504,7 +1518,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             if (!activation.Ok) ReportPackageFailure(directories[0], activation.Message);
             else LogLibraryDiagnostic(LogLevel.Info, activation.Message);
-            PostEvent(new ModReloadedEvent(id, Find(id)?.Manifest.Version ?? "?", activation.Ok, cascade));
+            PostEvent(new ModReloadedEvent(id, Find(id)?.Manifest.Version ?? "?", activation.Ok,
+                activation.Ok ? activation.Affected.Skip(1).ToArray() : cascade));
             return activation;
         }
         var ok = loaded.Contains(id) && cascade.TrueForAll(loaded.Contains);
