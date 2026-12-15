@@ -2,7 +2,7 @@
 // Creature and template names for players (since 0.2.0-dev.31.35): CreatureTemplate.DisplayName and TemplateInfo.DisplayName
 // are never empty (Kiln's catalog name, else one made from the template name), DisplayNameSource says which (Derived: the
 // catalog has none); CreatureInfo, EntityInfo and TrackedEntity name their creature through its template. No game here: no
-// catalog is loaded. The placed-item-name gate (since 0.2.0-dev.33.6, kiln#303) decides whether EntityInfo.DisplayName
+// catalog is loaded. The placed-item-name gate (since 0.2.0-dev.33.7, kiln#303) decides whether EntityInfo.DisplayName
 // uses the placing item's name; Spawn.TemplateOverride stands in for the build's template list.
 using Kiln;
 using Xunit;
@@ -91,12 +91,94 @@ public sealed class DisplayNameTests
             Assert.Equal("Feeder", plain.DisplayName);
             Assert.Equal(DisplayNameSource.Catalog, plain.DisplayNameSource);
 
-            // a sentinel id, an item nothing names, no Kiln.Items at all: the template chain answers
-            Assert.Equal("Feeder", (placed with { ItemId = uint.MaxValue }).DisplayName);
+            // a sentinel id, an item nothing names, blank item text, no Kiln.Items at all: the template chain answers
+            var sentinel = placed with { ItemId = uint.MaxValue };
+            Assert.Equal(0u, sentinel.ItemId);
+            Assert.Equal(plain, sentinel);
+            Assert.Equal(plain.GetHashCode(), sentinel.GetHashCode());
+            Assert.Equal("Feeder", sentinel.DisplayName);
+            Assert.Equal("Feeder", (new EntityInfo(entity, Vukah, "Animal_Feeding_Feeder", default, 0, false, 0, null, EntityId.None) { ItemId = uint.MaxValue }).DisplayName);
+            Assert.Equal(0u, (new EntityInfo(entity, Vukah, "Animal_Feeding_Feeder", default, 0, false, 0, null, EntityId.None) { ItemId = uint.MaxValue }).ItemId);
+
+            // with-expression keeps ItemId, and 9-tuple deconstruction stays compatible with shipped callers
+            var renamed = placed with { TemplateName = "Other_Feeder" };
+            Assert.Equal(1234u, renamed.ItemId);
+            var (dEntity, dTemplate, dName, dPos, dYaw, dTracked, dSerial, dSpawnTime, dParent) = placed;
+            Assert.Equal((entity, (Guid?)Vukah, "Animal_Feeding_Feeder", default(WorldPosition), 0f, false, 0UL, (long?)null, EntityId.None),
+                (dEntity, dTemplate, dName, dPos, dYaw, dTracked, dSerial, dSpawnTime, dParent));
+
+            // Game and Mod item sources win too; blank text and Derived fall back to the template chain
+            DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Game Dog Bowl", DisplayNameSource.Game) : null;
+            Assert.Equal(("Game Dog Bowl", DisplayNameSource.Game), (placed.DisplayName, placed.DisplayNameSource));
+            DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Mod Dog Bowl", DisplayNameSource.Mod) : null;
+            Assert.Equal(("Mod Dog Bowl", DisplayNameSource.Mod), (placed.DisplayName, placed.DisplayNameSource));
+            DisplayNames.ItemOverride = (id, language) => ("   ", DisplayNameSource.Game);
+            Assert.Equal(("Feeder", DisplayNameSource.Catalog), (placed.DisplayName, placed.DisplayNameSource));
             DisplayNames.ItemOverride = (id, language) => ("Made up", DisplayNameSource.Derived);
             Assert.Equal("Feeder", placed.DisplayName);
             DisplayNames.ItemOverride = null;
             Assert.Equal("Feeder", placed.DisplayName);
+        }
+        finally
+        {
+            DisplayNames.ResetForTests();
+            Spawn.TemplateOverride = null;
+        }
+    }
+
+    [Fact]
+    public void Npcs_transient_expiring_and_unknown_creature_families_keep_their_templates_name()
+    {
+        var entity = new EntityId(42);
+        var npcId = new Guid("0a1b2c3d-0000-4000-8000-000000000010");
+        var townsfolkId = new Guid("0a1b2c3d-0000-4000-8000-000000000011");
+        var npcNoneId = new Guid("0a1b2c3d-0000-4000-8000-000000000012");
+        var npcStatueId = new Guid("0a1b2c3d-0000-4000-8000-000000000013");
+        var npcSwitchId = new Guid("0a1b2c3d-0000-4000-8000-000000000014");
+        var futurePetId = new Guid("0a1b2c3d-0000-4000-8000-000000000015");
+        var helperNoFamilyId = new Guid("0a1b2c3d-0000-4000-8000-000000000016");
+        var baitId = new Guid("0a1b2c3d-0000-4000-8000-000000000017");
+        var fireworkId = new Guid("0a1b2c3d-0000-4000-8000-000000000018");
+        var bedId = new Guid("0a1b2c3d-0000-4000-8000-000000000019");
+        var loreId = new Guid("0a1b2c3d-0000-4000-8000-00000000001a");
+        try
+        {
+            DisplayNames.ItemOverride = (id, language) => id == 888 ? ("Placing Item", DisplayNameSource.Catalog) : null;
+            var map = new Dictionary<Guid, TemplateInfo>
+            {
+                [npcId] = new(npcId, "NPC_Workshop_Blacksmith", "Blacksmith", TemplateKind.Npc, true, true, false, false) { Family = "Npc" },
+                [townsfolkId] = new(townsfolkId, "Base_NPC_Townfolk", "Townsfolk", TemplateKind.Other, true, true, false, false) { Family = "Npc_Townsfolk" },
+                [npcNoneId] = new(npcNoneId, "NPC_Villager_Extra", "Villager", TemplateKind.Npc, true, true, false, false) { Family = "None" },
+                [npcStatueId] = new(npcStatueId, "NPC_unlock_Soul_knowledge_SpawnStatue", "Statue", TemplateKind.Npc, true, true, false, false) { Family = "Prop" },
+                [npcSwitchId] = new(npcSwitchId, "NPC_unlock_Soul_knowledge", "Switch", TemplateKind.Npc, true, true, false, false) { Family = "Switch" },
+                [futurePetId] = new(futurePetId, "Animal_Pet_Dog_New", "Dog", TemplateKind.Creature, true, true, false, false) { Family = "Pet" },
+                [helperNoFamilyId] = new(helperNoFamilyId, "PLACEMENT_HELPER_Animal_Pet_Cat", "Cat", TemplateKind.Other, true, true, false, false) { Family = "None" },
+                [baitId] = new(baitId, "FoodBait_T1_Goat", "Goat Bait", TemplateKind.Other, false, true, true, false) { Family = "Prop" },
+                [fireworkId] = new(fireworkId, "Player_Consumable_Fireworks_01_Shooter_purple", "Fireworks", TemplateKind.Other, false, true, false, true) { Family = "Prop" },
+                [bedId] = new(bedId, "Animal_Pet_Housing_Sleeping_Bed_Cat", "Cat Bed Template", TemplateKind.Creature, true, true, false, false) { Family = "Prop" },
+                [loreId] = new(loreId, "LoreText_Note", "Lore Note", TemplateKind.Other, true, true, false, false) { Family = "None" },
+            };
+            Spawn.TemplateOverride = id => map.GetValueOrDefault(id);
+            EntityInfo Of(Guid id) => new(entity, id, map[id].Name, default, 0, false, 0, null, EntityId.None) { ItemId = 888 };
+
+            // NPC and Npc_Townsfolk (even with Kind Other), plus Kind Npc with Family None: template name
+            Assert.Equal("Blacksmith", Of(npcId).DisplayName);
+            Assert.Equal("Townsfolk", Of(townsfolkId).DisplayName);
+            Assert.Equal("Villager", Of(npcNoneId).DisplayName);
+            // unknown future family on Kind Creature, or PLACEMENT_HELPER_* outside prop families: fail closed
+            Assert.Equal("Dog", Of(futurePetId).DisplayName);
+            Assert.Equal("Cat", Of(helperNoFamilyId).DisplayName);
+            // transient-only (DoNotSave without LifeTime) and expiring-only (LifeTime without DoNotSave): template name
+            Assert.Equal("Goat Bait", Of(baitId).DisplayName);
+            Assert.Equal("Fireworks", Of(fireworkId).DisplayName);
+            // ItemId is still reported on every carrier
+            Assert.Equal(888u, Of(baitId).ItemId);
+            Assert.Equal(888u, Of(fireworkId).ItemId);
+            // concrete non-living prop families (even with Kind Creature or Npc) and saved non-expiring LoreText take the item name
+            Assert.Equal("Placing Item", Of(bedId).DisplayName);
+            Assert.Equal("Placing Item", Of(npcStatueId).DisplayName);
+            Assert.Equal("Placing Item", Of(npcSwitchId).DisplayName);
+            Assert.Equal("Placing Item", Of(loreId).DisplayName);
         }
         finally
         {

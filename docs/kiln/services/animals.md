@@ -81,7 +81,7 @@ without one), `Fits(animal)` and `Fits(kind)`: the kinds test the game's own sea
 target)` takes the two entities). `Animals.BedsFor(animal)` runs the rest of the game's bed search too: the beds that fit
 its kind, are usable (not in water), are free or its own, and stand within `BedRadius` of its home, nearest to the animal
 first. `DisplayName` is the name of the item that placed the bed or feeder — the game's text of it on a client, its
-English catalog name on a server (since 0.2.0-dev.33.6; ungated: a bed or feeder is a placed prop by definition) — else
+English catalog name on a server (since 0.2.0-dev.33.7; ungated: a bed or feeder is a placed prop by definition) — else
 the template's display name, else one made from the template's name; a tamed animal (`AnimalInfo`) is never named by a
 placing item and is named through its template.
 

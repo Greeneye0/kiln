@@ -19,7 +19,7 @@
     <InternalsVisibleTo Include="Kiln.Saves" />
     <!-- 0.2.0-dev.32.18: TemplateInfo.Family's names in place of kiln.types' (Spawn.FamilyValuesOverride) -->
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
-    <!-- 0.2.0-dev.33.6: the placed-item-name gate's tests (Spawn.IsPlacedProp, Spawn.TemplateOverride) -->
+    <!-- 0.2.0-dev.33.7: the placed-item-name gate's tests (Spawn.IsPlacedProp, Spawn.TemplateOverride) -->
     <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
   </ItemGroup>
   <ItemGroup>

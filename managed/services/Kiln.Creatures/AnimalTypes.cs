@@ -209,7 +209,7 @@ public sealed record AnimalTargetInfo
     public string? TemplateName { get; init; }
 
     /// <summary>The name players see for it, never null or empty: the name of the item that placed it (a placed bed or
-    /// feeder — the game's text of the item on a client, its English catalog name on a server; since 0.2.0-dev.33.6),
+    /// feeder — the game's text of the item on a client, its English catalog name on a server; since 0.2.0-dev.33.7),
     /// else its template's display name, else one made from the template's name.</summary>
     public required string DisplayName { get; init; }
 

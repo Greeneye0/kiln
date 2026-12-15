@@ -493,15 +493,19 @@ internal sealed unsafe class GameAnimals : IAnimalGame
     {
         EntityInfo? info = null;
         try { info = Spawn.Inspect(entity); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
         {
             // kiln.spawn is off: named from the entity id below
         }
-        // A placed prop's placing item names it through the gated EntityInfo.DisplayName (kiln#303: only where the
-        // template's record says a placed prop); a tamed animal is never named by one, and a bed or feeder's item
-        // step runs ungated in AnimalReads.Target (it is a placed prop by definition).
-        if (info is not null && info.DisplayNameSource != DisplayNameSource.Derived)
-            return (info.Template, info.TemplateName, info.DisplayName, info.DisplayNameSource);
+        // Always resolve through the template chain here so AnimalInfo (a tamed animal) is never named by a placing
+        // item even under an unrecognized or custom family (kiln#303). AnimalReads.Target runs PlacedItemName ungated
+        // once for beds and feeders, which are placed props by definition.
+        if (info is not null)
+        {
+            var templateOnly = info.ItemId == 0 ? info : info with { ItemId = 0 };
+            if (templateOnly.DisplayNameSource != DisplayNameSource.Derived)
+                return (templateOnly.Template, templateOnly.TemplateName, templateOnly.DisplayName, templateOnly.DisplayNameSource);
+        }
         // the creature catalog names the animals the game data does not (it falls back to a name made from the template's)
         var (name, source) = Creatures.NameOf(info?.Template ?? Guid.Empty, info?.TemplateName, entity);
         return (info?.Template, info?.TemplateName, name, source);
@@ -517,7 +521,7 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         var item = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(used);
         if (item is 0 or uint.MaxValue) return null;
         var (name, source) = DisplayNames.Item(item, null);
-        return source == DisplayNameSource.Derived ? null : (name, source);
+        return source == DisplayNameSource.Derived || DisplayNames.Clean(name) is not { } clean ? null : (clean, source);
     }
 
     public Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit)

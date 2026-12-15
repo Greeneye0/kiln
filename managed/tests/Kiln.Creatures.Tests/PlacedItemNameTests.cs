@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A placed prop is named by the item that placed it (since 0.2.0-dev.33.6): GameAnimals.PlacedItemName reads the
+// A placed prop is named by the item that placed it (since 0.2.0-dev.33.7): GameAnimals.PlacedItemName reads the
 // UsedItem component over a fake game and answers the item's name (the game's text on a client, its English catalog
 // name on a server), null when nothing names it so the caller's next source answers. The read paths (kiln#303):
 // AnimalReads.Target runs it ungated — a bed or feeder is a placed prop by definition — while AnimalReads.Animal
 // never names a tamed animal by one.
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.CreaturesTests;
@@ -13,7 +14,12 @@ public sealed class PlacedItemNameTests : IDisposable
 {
     private static readonly EntityId Feeder = new(7);
 
-    public void Dispose() => DisplayNames.ResetForTests();
+    public void Dispose()
+    {
+        DisplayNames.ResetForTests();
+        Spawn.TemplateOverride = null;
+        Spawn.FamilyValuesOverride = null;
+    }
 
     private static FakeAnimalGame GameWith(uint? item)
     {
@@ -49,8 +55,10 @@ public sealed class PlacedItemNameTests : IDisposable
     {
         DisplayNames.ItemOverride = (id, language) => ("Made up", DisplayNameSource.Derived);
         Assert.Null(GameAnimals.PlacedItemName(GameWith(1234), Feeder));  // the item names nothing: next source answers
+        DisplayNames.ItemOverride = (id, language) => ("   ", DisplayNameSource.Game);
+        Assert.Null(GameAnimals.PlacedItemName(GameWith(1234), Feeder));  // blank text must not win over the template chain
         DisplayNames.ItemOverride = null;
-        Assert.Null(GameAnimals.PlacedItemName(GameWith(1234), Feeder));  // no Kiln.Items in a test: same
+        Assert.Null(GameAnimals.PlacedItemName(GameWith(1234), Feeder));  // unknown item id: same
     }
 
     // The read paths (kiln#303): a tamed animal is never named by a placing item even where its template carries one
@@ -71,6 +79,25 @@ public sealed class PlacedItemNameTests : IDisposable
     }
 
     [Fact]
+    public void GameAnimals_Names_never_names_a_tamed_animal_by_its_placing_item_even_under_a_prop_family()
+    {
+        DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Animal Crate", DisplayNameSource.Catalog) : null;
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        var tpl = kiln.Spawned.AddTemplate("Mod_Custom_Pet", TemplateKind.Other, "Custom Pet");
+        var entity = kiln.Run(() => Spawn.Entity(tpl, default).GetAwaiter().GetResult());
+        kiln.Entities.SetBytes(entity, "UsedItem", BitConverter.GetBytes(1234u));
+        // Even if Spawn.IsPlacedProp would say true for this template (e.g. modded/future family),
+        // GameAnimals.Names must return the template chain so AnimalInfo never takes a placing item name.
+        Spawn.TemplateOverride = id => id == tpl
+            ? new TemplateInfo(tpl, "Mod_Custom_Pet", "Custom Pet", TemplateKind.Other, true, true, false, false) { Family = "Prop" }
+            : null;
+        var (_, _, display, source) = kiln.Run(() => new GameAnimals().Names(entity));
+        Assert.Equal("Custom Pet", display);
+        Assert.Equal(DisplayNameSource.Catalog, source);
+    }
+
+    [Fact]
     public void A_bed_or_feeder_is_named_by_its_placing_item()
     {
         DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Dog Bowl", DisplayNameSource.Catalog) : null;
@@ -82,11 +109,42 @@ public sealed class PlacedItemNameTests : IDisposable
         Assert.Equal("Dog Bowl", info!.DisplayName);      // ungated: a bed or feeder is a placed prop by definition
         Assert.Equal(DisplayNameSource.Catalog, info.DisplayNameSource);
 
+        // feeder too (IsBed false, IsFood true), and Mod item source
+        DisplayNames.ItemOverride = (id, language) => id == 4321 ? ("Fancy Trough", DisplayNameSource.Mod) : null;
+        var feeder = g.Target(11, bed: false);
+        g.Components[(feeder.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(4321);
+        var feederInfo = AnimalReads.Target(g, AnimalsTests.L, feeder);
+        Assert.NotNull(feederInfo);
+        Assert.Equal("Fancy Trough", feederInfo!.DisplayName);
+        Assert.Equal(DisplayNameSource.Mod, feederInfo.DisplayNameSource);
+
         // without the placing item: the template chain answers
         var plain = g.Target(10, bed: false);
         var plainInfo = AnimalReads.Target(g, AnimalsTests.L, plain);
         Assert.NotNull(plainInfo);
         Assert.Equal("Animal 10", plainInfo!.DisplayName);
         Assert.Equal(DisplayNameSource.Derived, plainInfo.DisplayNameSource);
+    }
+
+    [Fact]
+    public void A_bed_or_feeder_still_names_by_item_when_kiln_spawn_is_off()
+    {
+        DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Dog Bowl", DisplayNameSource.Game) : null;
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        var entity = kiln.Entities.Create();
+        var l = AnimalsTests.L;
+        var dyn = new byte[l.TargetSize];
+        dyn[l.Available] = 1;
+        kiln.Entities.SetBytes(entity, AnimalComponents.Target, dyn);
+        kiln.Entities.SetBytes(entity, AnimalComponents.UsedItem, BitConverter.GetBytes(1234u));
+        kiln.Capabilities.Override("kiln.spawn", false);
+        var game = new GameAnimals();
+        var (_, _, templateDisplay, templateSource) = kiln.Run(() => game.Names(entity));
+        Assert.Equal(DisplayNameSource.Derived, templateSource);
+        Assert.StartsWith("Entity ", templateDisplay);
+        var placed = kiln.Run(() => GameAnimals.PlacedItemName(game, entity));
+        Assert.True(placed is { });
+        Assert.Equal(("Dog Bowl", DisplayNameSource.Game), placed.Value);
     }
 }

@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -104,5 +108,247 @@ public sealed class SpawnContractTests : ContractTest
         AssertHas<AnyThreadAttribute>(Method(typeof(Spawn), "Lookup", typeof(string)));
         AssertHas<AnyThreadAttribute>(Property(typeof(Spawn), "Templates"));
         AssertHas<AnyThreadAttribute>(Property(typeof(Spawn), "WorldRunning"));
+    }
+}
+
+/// <summary>Spawn.Inspect's UsedItem capture (kiln#303) against real native table layouts: missing kiln.world, missing
+/// Kiln.World.dll, valid item id, 0 and uint.MaxValue sentinels, short component bytes, and identity/Exists callers.</summary>
+public sealed unsafe class SpawnPlacedItemContractTests : FakeTableTest
+{
+    private static readonly Guid FeederGuid = new("0a1b2c3d-0000-4000-8000-000000000303");
+    private static readonly uint UsedItemHash = World.ComponentHash("UsedItem");
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Vec3 { public double X, Y, Z; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeSnapshot
+    {
+        public uint Size, HasTemplate;
+        public fixed byte Template[16];
+        public Vec3 Position;
+        public fixed float Rotation[4];
+        public float Yaw;
+        public uint Tracked;
+        public ulong Serial;
+        public long SpawnTime;
+        public uint HasSpawnTime, Parent;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeSpawnTable
+    {
+        public ServiceHeader Header;
+        public nint Spawn, SpawnItem, Destroy;
+        public delegate* unmanaged[Cdecl]<uint, FakeSnapshot*, int> EntityInfo;
+        public nint Find, TemplateFind;
+        public delegate* unmanaged[Cdecl]<byte*, void*, int> TemplateGet;
+        public nint TemplateCount, TemplateAt, TrackedCount, TrackedAt, Cleanup, Refresh, WorldKey;
+        public delegate* unmanaged[Cdecl]<uint> WorldState;
+        public delegate* unmanaged[Cdecl]<uint> Capabilities;
+    }
+
+    private static uint _liveEntity;
+    private static byte[]? _usedItemBytes;
+    private static byte* _usedItemBuf;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeEntityInfo(uint entity, FakeSnapshot* s)
+    {
+        if (entity != _liveEntity) return 2;
+        s->HasTemplate = 1;
+        FeederGuid.TryWriteBytes(new Span<byte>(s->Template, 16));
+        s->Position = new Vec3 { X = 1, Y = 2, Z = 3 };
+        s->Yaw = 45f;
+        s->SpawnTime = 123456;
+        s->HasSpawnTime = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeTemplateGet(byte* guid, void* info) => 2;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeWorldState() => 2;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeCapabilities() => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void* FakeComponent(uint entity, uint hash, uint* size)
+    {
+        if (entity != _liveEntity || hash != UsedItemHash || _usedItemBytes is null)
+        {
+            if (size != null) *size = 0;
+            return null;
+        }
+        for (var i = 0; i < _usedItemBytes.Length; i++) _usedItemBuf[i] = _usedItemBytes[i];
+        if (size != null) *size = (uint)_usedItemBytes.Length;
+        return _usedItemBuf;
+    }
+
+    private FakeSpawnTable* ServeSpawn()
+    {
+        Assert.Equal(sizeof(FakeSnapshot), Marshal.SizeOf(typeof(Spawn).GetNestedType("NativeSnapshot", BindingFlags.NonPublic)!));
+        Assert.Equal(sizeof(FakeSpawnTable), Marshal.SizeOf(typeof(Spawn).GetNestedType("Table", BindingFlags.NonPublic)!));
+        var table = Alloc<FakeSpawnTable>();
+        table->Header = new ServiceHeader { Size = (uint)sizeof(FakeSpawnTable), Version = 1 };
+        table->EntityInfo = &FakeEntityInfo;
+        table->TemplateGet = &FakeTemplateGet;
+        table->WorldState = &FakeWorldState;
+        table->Capabilities = &FakeCapabilities;
+        var f = typeof(Spawn).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Spawn), "_table", Pointer.Box(table, f.FieldType));
+        Backend.Tables["kiln.spawn"] = (nint)table;
+        return table;
+    }
+
+    private void ServeWorld()
+    {
+        var table = Alloc<WorldNative.Table>();
+        table->Header = new ServiceHeader { Size = (uint)sizeof(WorldNative.Table), Version = 1 };
+        table->Component = &FakeComponent;
+        Backend.Tables["kiln.world"] = (nint)table;
+        WorldNative.Reset();
+    }
+
+    public override void Dispose()
+    {
+        DisplayNames.ResetForTests();
+        Spawn.TemplateOverride = null;
+        _usedItemBytes = null;
+        WorldNative.Reset();
+        base.Dispose();
+    }
+
+    [Fact]
+    public void Inspect_Exists_and_entity_stamps_work_when_kiln_world_is_absent()
+    {
+        _liveEntity = 4200;
+        ServeSpawn();
+        Backend.Tables.Remove("kiln.world");
+        WorldNative.Reset();
+        Spawn.TemplateOverride = id => id == FeederGuid
+            ? new TemplateInfo(FeederGuid, "Animal_Feeding_Feeder_Dog", "Feeder", TemplateKind.Creature, true, true, false, false) { Family = "Container" }
+            : null;
+        DisplayNames.ItemOverride = (id, _) => ("Dog Bowl", DisplayNameSource.Catalog);
+
+        var entity = new EntityId(_liveEntity);
+        var info = Spawn.Inspect(entity);
+        Assert.NotNull(info);
+        Assert.Equal(0u, info!.ItemId);
+        Assert.Equal("Feeder", info.DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, info.DisplayNameSource);
+        Assert.True(Spawn.Exists(entity));
+
+        Assert.Equal(EntitySerialAnswer.Alive, SpawnStampSource.Instance.Query(entity, out var stamp));
+        Assert.NotEqual(0UL, stamp);
+    }
+
+    [Fact]
+    public void Inspect_reads_UsedItem_and_normalizes_sentinels_and_short_bytes_to_zero()
+    {
+        _liveEntity = 4201;
+        _usedItemBuf = (byte*)NativeMemory.AllocZeroed(16);
+        try
+        {
+            ServeSpawn();
+            ServeWorld();
+            Spawn.TemplateOverride = id => id == FeederGuid
+                ? new TemplateInfo(FeederGuid, "Animal_Feeding_Feeder_Dog", "Feeder", TemplateKind.Creature, true, true, false, false) { Family = "Container" }
+                : null;
+            DisplayNames.ItemOverride = (id, _) => id == 1234 ? ("Dog Bowl", DisplayNameSource.Catalog) : null;
+            var entity = new EntityId(_liveEntity);
+
+            _usedItemBytes = BitConverter.GetBytes(1234u);
+            var placed = Spawn.Inspect(entity);
+            Assert.NotNull(placed);
+            Assert.Equal(1234u, placed!.ItemId);
+            Assert.Equal("Dog Bowl", placed.DisplayName);
+            Assert.Equal(DisplayNameSource.Catalog, placed.DisplayNameSource);
+
+            _usedItemBytes = BitConverter.GetBytes(uint.MaxValue);
+            var sentinel = Spawn.Inspect(entity);
+            Assert.NotNull(sentinel);
+            Assert.Equal(0u, sentinel!.ItemId);
+            Assert.Equal("Feeder", sentinel.DisplayName);
+
+            _usedItemBytes = BitConverter.GetBytes(0u);
+            var zero = Spawn.Inspect(entity);
+            Assert.NotNull(zero);
+            Assert.Equal(0u, zero!.ItemId);
+            Assert.Equal("Feeder", zero.DisplayName);
+
+            _usedItemBytes = [1, 2];
+            var shortComp = Spawn.Inspect(entity);
+            Assert.NotNull(shortComp);
+            Assert.Equal(0u, shortComp!.ItemId);
+            Assert.Equal("Feeder", shortComp.DisplayName);
+
+            _usedItemBytes = null;
+            var absent = Spawn.Inspect(entity);
+            Assert.NotNull(absent);
+            Assert.Equal(0u, absent!.ItemId);
+            Assert.Equal("Feeder", absent.DisplayName);
+        }
+        finally
+        {
+            NativeMemory.Free(_usedItemBuf);
+            _usedItemBuf = null;
+        }
+    }
+
+    private sealed class MissingWorldAlc(string dir) : AssemblyLoadContext("kiln-missing-world-test", isCollectible: true)
+    {
+        protected override Assembly? Load(AssemblyName name)
+        {
+            if (name.Name == "Kiln.World") throw new FileNotFoundException("simulated missing Kiln.World.dll", "Kiln.World.dll");
+            if (name.Name is "Kiln.Api" or "Kiln.Spawn" || name.Name == typeof(SpawnPlacedItemContractTests).Assembly.GetName().Name)
+            {
+                var path = Path.Combine(dir, name.Name + ".dll");
+                if (File.Exists(path)) return LoadFromAssemblyPath(path);
+            }
+            return null;
+        }
+    }
+
+    [Fact]
+    public void Inspect_falls_back_when_Kiln_World_assembly_is_not_loadable()
+    {
+        _liveEntity = 4202;
+        var table = Alloc<FakeSpawnTable>();
+        table->Header = new ServiceHeader { Size = (uint)sizeof(FakeSpawnTable), Version = 1 };
+        table->EntityInfo = &FakeEntityInfo;
+        table->TemplateGet = &FakeTemplateGet;
+        table->WorldState = &FakeWorldState;
+        table->Capabilities = &FakeCapabilities;
+
+        var alc = new MissingWorldAlc(AppContext.BaseDirectory);
+        try
+        {
+            const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+            var api = alc.LoadFromAssemblyName(new AssemblyName("Kiln.Api"));
+            var self = alc.LoadFromAssemblyName(typeof(SpawnPlacedItemContractTests).Assembly.GetName());
+            var spawnAsm = alc.LoadFromAssemblyName(new AssemblyName("Kiln.Spawn"));
+
+            var backend = Activator.CreateInstance(self.GetType(typeof(OfflineBackend).FullName!, throwOnError: true)!, nonPublic: true)!;
+            var tables = (Dictionary<string, nint>)backend.GetType().GetField("Tables", All)!.GetValue(backend)!;
+            tables["kiln.spawn"] = (nint)table;
+            api.GetType("Kiln.Backend", throwOnError: true)!.GetProperty("Current", All)!.SetValue(null, backend);
+
+            var entityIdType = api.GetType("Kiln.EntityId", throwOnError: true)!;
+            var entityId = Activator.CreateInstance(entityIdType, _liveEntity)!;
+            var spawnType = spawnAsm.GetType("Kiln.Spawn", throwOnError: true)!;
+            var inspect = spawnType.GetMethod("Inspect", All, [entityIdType])!;
+
+            var info = inspect.Invoke(null, [entityId]);
+            Assert.NotNull(info);
+            Assert.Equal(0u, (uint)info!.GetType().GetProperty("ItemId")!.GetValue(info)!);
+            Assert.StartsWith("Entity ", (string)info.GetType().GetProperty("DisplayName")!.GetValue(info)!);
+        }
+        finally
+        {
+            alc.Unload();
+        }
     }
 }
