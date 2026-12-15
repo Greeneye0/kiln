@@ -361,7 +361,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 p.texture = p.fallback_texture;
                 p.texture_linear = p.fallback_linear;
                 if (answer == CookOptions::ModelAnswer::Refused)
-                    diag.warnings.push_back(at + why + ": using the fallback sprite");
+                    diag.warnings.push_back(at + (why.empty() ? std::string("no rigid model") : why) + ": using the fallback sprite");
                 else
                     diag.warnings.push_back(at + (why.empty() ? std::string("not known on this start") : why) +
                                             ": using the fallback sprite. A model learned in a world draws from the next start");

@@ -18,4 +18,6 @@ kvb::CookOptions::ModelAnswer model_of(const std::string& key, kvb::Guid* model,
 // After the boot cook: one post-tick subscription that resolves each recorded key through kiln.internal.model_ref (on the tick
 // thread, once per resolver generation), and writes the table when an answer changed. Once per process.
 void start(const KilnApi* api, KilnOwner owner);
+// On boot rollback (build_forget): clears keys queued by the discarded cook without dropping the carried table loaded for this build.
+void forget();
 }  // namespace kvx::mp

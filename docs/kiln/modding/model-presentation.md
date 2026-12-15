@@ -88,8 +88,8 @@ What each field does on a model particle:
 
 - **`model`**: `"item:0x1234abcd"` (an item id in hex, or `"item:305441741"` in decimal) or `"prop:<template name>"`. C# writes
   the hex form. `"none"` and `"live"` are refused.
-- **`size`**: scales the model. 1 (the default for a model) is its own size. A quad's size is metres across, with a default of
-  0.25.
+- **`size`**: scales the model. 1 (the default for a model) is its own size. While the fallback sprite is shown, `size` is in
+  metres across (so omitting `size` draws the fallback at 1 m, not a quad's default of 0.25).
 - **`color`** tints the model. **`alpha`** fades it out through the material's dissolve, as the game's own model particles do.
   A material that can't dissolve should draw whole until alpha reaches 0 (not yet checked in a real client).
 - **`spin`** (degrees per second) and **`roll`** (degrees at spawn) turn the model about **`spinAxis`**. The default axis is up,

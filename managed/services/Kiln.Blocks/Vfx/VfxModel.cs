@@ -725,11 +725,18 @@ internal sealed class VfxTextureConverter : JsonConverter<VfxTexture>
         if (r.TokenType == JsonTokenType.String) return r.GetString()!;
         using var doc = JsonDocument.ParseValue(ref r);
         var e = doc.RootElement;
-        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("file", out var file) || file.GetString() is not { } path)
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("file", out var file) || file.ValueKind != JsonValueKind.String || file.GetString() is not { } path)
             throw new JsonException("a texture is a path to a PNG, or {\"file\": path, \"linear\": true}");
         foreach (var p in e.EnumerateObject())
             if (p.Name is not ("file" or "linear")) throw new JsonException($"\"{p.Name}\" is not part of a texture; it takes file and linear");
-        return new VfxTexture(path, e.TryGetProperty("linear", out var l) ? l.GetBoolean() : null);
+        bool? linear = null;
+        if (e.TryGetProperty("linear", out var l))
+        {
+            if (l.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new JsonException("a texture's \"linear\" must be true or false");
+            linear = l.GetBoolean();
+        }
+        return new VfxTexture(path, linear);
     }
 
     public override void Write(Utf8JsonWriter w, VfxTexture v, JsonSerializerOptions o)

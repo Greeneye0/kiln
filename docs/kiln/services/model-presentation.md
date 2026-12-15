@@ -28,7 +28,8 @@ as the scene lane's held parts don't. Each arrives with its evidence.
   entity in one world session.
 - `ParticleBlock.FallbackTexture` takes an optional `VfxTexture` and requires `Model`. In JSON, use
   `"fallbackTexture": "vfx/spark.png"` or `"fallbackTexture": {"file": "vfx/spark.png", "linear": true}`.
-  The sprite faces the camera. Size is in metres, spin is in the plane of the sprite and the model's orbit is inactive.
+  The sprite faces the camera. Size is in metres (omitted `size` uses the model's default of 1, so 1 m across), spin is in
+  the plane of the sprite and the model's orbit is inactive.
 - `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
   error.
 - `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
@@ -102,9 +103,11 @@ So:
    tick of the world kiln.content serves, because kiln.gamedata answers only on that world's thread. It listens to both the
    server world's tick and the client world's: a joined client has no server world, and a host steps both. A key the other
    world's tick asks for (`KILN_ERR_WRONG_THREAD`) goes back in the queue with the rest of that tick's batch. It resolves at
-   most 16 per tick and starts again after a generation change. When none is pending and an answer changed, it writes the
-   table atomically (`.tmp` and a replace), this session's keys first, within the reader's 1 MiB and 4096 keys. With every
-   key answered it only looks for a new generation, twice a second.
+   most 16 per tick and starts again after a generation change. When none is pending or in flight and an answer changed, it
+   writes the table atomically (serialized across world threads, `.tmp` and replace, with bounded retry on transient write
+   failure), this session's keys first, within the reader's 1 MiB and 4096 keys. A boot rollback (`build_forget`) or prepare
+   retry clears queued keys from the discarded build. With every key answered it only looks for a new generation, twice a
+   second.
 4. A refused model keeps the sprite and logs the reason. Refusals include `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`,
    `NO_RESOURCE`, `MODEL_MISSING`, `SKINNED` and `EMPTY`. Other failures stay unknown and are asked again.
 

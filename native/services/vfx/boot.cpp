@@ -1205,7 +1205,6 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         const uint64_t t0 = GetTickCount64();
         const kvb::CookResult r = kvb::cook_mods(mods, opt);
-        kvx::mp::start(api, self);  // learns the models the blocks named, for the next start
         // a required participant whose VFX or materials did not all build is refused before anything is served (the prepare's
         // catch takes back what this build did); another mod's errors are logged below as they always were
         record_cook_failures(failures, r.mod_errors);
@@ -1294,6 +1293,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             if (replacing) KV_I("vfx: %u material(s) of mods draw in place of the game's own (\"replaces\")", replacing);
         }
         if (r.blocks.empty()) return;
+        kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start
         g_late_done.store(false);
         if (r.mod_modules) KV_I("vfx: %u particle shader(s) of mods passed their checks and are served (kiln/config/vfx.json \"shaders\": false turns them off)", r.mod_modules);
         KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",
@@ -1332,6 +1332,7 @@ void build_forget() {
     g_off.store(false);
     g_status = "{}";
     ledger::forget();
+    kvx::mp::forget();
     KV_I("vfx: the boot generation's prepared VFX and materials are taken back");
 }
 

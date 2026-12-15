@@ -429,16 +429,23 @@ void parse_shader(P& p, const ojson& v, const std::string& path, ParticleDef* d)
         p.err(path, "expected the path of a compiled .spv in your mod (build it with kiln-vfxcook shader build), got " + v.dump());
 }
 
-void parse_texture(P& p, const ojson& v, const std::string& path, std::string* file, bool* linear) {
-    if (v.is_string()) *file = v.get<std::string>();
-    else if (v.is_object()) {
-        p.unknown(v, path, {"file", "linear"});
-        if (v.contains("file") && v["file"].is_string()) *file = v["file"].get<std::string>();
-        else p.err(path + ".file", "expected a path to a PNG in your mod");
-        if (v.contains("linear")) p.boolean(v["linear"], path + ".linear", linear);
-    } else {
-        p.err(path, "expected a path to a PNG in your mod, got " + v.dump());
+bool parse_texture(P& p, const ojson& v, const std::string& path, std::string* file, bool* linear) {
+    if (v.is_string()) {
+        *file = v.get<std::string>();
+        return true;
     }
+    if (v.is_object()) {
+        p.unknown(v, path, {"file", "linear"});
+        if (v.contains("linear")) p.boolean(v["linear"], path + ".linear", linear);
+        if (v.contains("file") && v["file"].is_string()) {
+            *file = v["file"].get<std::string>();
+            return true;
+        }
+        p.err(path + ".file", "expected a path to a PNG in your mod");
+        return false;
+    }
+    p.err(path, "expected a path to a PNG in your mod, got " + v.dump());
+    return false;
 }
 
 // The model particle's fields. A model particle draws the game's own
@@ -458,8 +465,7 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
     if ((it = find(v, "fallbackTexture")) != v.end()) {
         const auto field = at("fallbackTexture");
         if (!model) p.err(field, "a fallback texture needs \"model\"");
-        else {
-            parse_texture(p, *it, field, &d->fallback_texture, &d->fallback_linear);
+        else if (parse_texture(p, *it, field, &d->fallback_texture, &d->fallback_linear)) {
             const std::string& file = d->fallback_texture;
             if (!safe_relative_path(file) || file.find('\0') != std::string::npos)
                 p.err(field, "expected a relative path inside the mod's folder");

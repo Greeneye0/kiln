@@ -64,8 +64,12 @@ public sealed class ModelParticleTests
             Particles = [Burst with { Model = Lantern, FallbackTexture = "vfx/spark.png" }],
         }).GetProperty("particles")[0].GetProperty("fallbackTexture").GetString());
         Refused(Burst with { FallbackTexture = "vfx/spark.png" }, "fallbackTexture");
-        foreach (var invalid in new[] { "../x.png", @"dir\..\x.png", @"\x.png", "C:/x.png", "/x.png", "x.jpg", "a\0b.png" })
+        foreach (var invalid in new[] { "", "../x.png", @"dir\..\x.png", @"\x.png", "C:/x.png", "/x.png", "x.jpg", "a\0b.png" })
             Refused(Burst with { Model = Lantern, FallbackTexture = invalid }, "fallbackTexture");
+        Refused(Burst with { Model = Lantern, FallbackTexture = new VfxTexture(null!) }, "fallbackTexture");
+        Lower(new VfxBlock { Particles = [Burst with { Model = Lantern, FallbackTexture = "vfx/a..b.png" }] });
+        foreach (var badJson in new[] { "123", "{}", """{"file":123}""", """{"file":"a.png","linear":"yes"}""", """{"file":"a.png","linear":null}""", """{"file":"a.png","extra":1}""" })
+            Assert.ThrowsAny<JsonException>(() => Read($$"""{"particles":[{"burst":1,"model":"prop:P","fallbackTexture":{{badJson}}}]}"""));
     }
 
     [Fact]
@@ -73,7 +77,7 @@ public sealed class ModelParticleTests
     {
         // an existing block's JSON (and so its id and the boot build's comparison) is unchanged by the new fields
         var quad = Json(new VfxBlock { Particles = [Burst] }).GetProperty("particles")[0];
-        foreach (var field in new[] { "model", "orbit", "spinAxis" })
+        foreach (var field in new[] { "model", "fallbackTexture", "orbit", "spinAxis" })
             Assert.False(quad.TryGetProperty(field, out _), field);
         Assert.Equal("""{"burst":4,"lifetime":1}""", quad.GetRawText());
     }
