@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+#pragma warning disable KILNX036
+using Xunit;
+
+namespace Kiln.Host.Tests;
+
+public sealed class LibraryRuleTests : LibraryHarness
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompositionFollowsPointsConstraintsStableTiesAndCycleFallback(bool reverse)
+    {
+        var packages = new[] { "zeta", "alpha", "beta" }.Select(id => Package(id, uses: "market:price/modifier")).ToArray();
+        Plan([Package("market", "price/modifier"), .. packages]);
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        var provider = Stage("market", owner => source = owner.Define(key));
+        var calls = new List<string>();
+        var handles = new Dictionary<string, LibrarySubscription>();
+        void Listen(string id, ModLibraries api, PointOrder order)
+        {
+            handles[id] = api.Subscribe(key, (subject, initial, current) =>
+            {
+                calls.Add($"{id} {subject} {initial} {current}");
+                return LibraryChange<int>.Replace(current + 1);
+            }, order);
+        }
+        foreach (var c in reverse ? packages.Reverse() : packages)
+            Stage(c.Id, api => Listen(c.Id, api, c.Id == "zeta" ? new PointOrder { Before = ["alpha"] } : PointOrder.Default));
+        Publish();
+        Step("market", a => Assert.Equal(13, source.Apply(a.World, 1, 10).Value));
+        Assert.Equal(["beta 1 10 10", "zeta 1 10 11", "alpha 1 10 12"], calls);
+        handles["alpha"].Dispose();
+        Step("alpha", api => Listen("alpha", api, new PointOrder { Before = ["zeta"] }));
+        Assert.True(provider.Members[key.Id].Cycle);
+        calls.Clear();
+        Step("market", a => Assert.Equal(13, source.Apply(a.World, 2, 10).Value));
+        Assert.Equal(["alpha 2 10 10", "beta 2 10 11", "zeta 2 10 12"], calls);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void BrokenProposalsKeepTheLastValueAndRefusalStopsTheChain()
+    {
+        Plan(Package("market", "price/modifier"), Package("member", uses: "market:price/modifier"));
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        Stage("market", owner => source = owner.Define(key));
+        var seen = new List<int>();
+        LibrarySubscription? refused = null;
+        Stage("member", a =>
+        {
+            a.Subscribe(key, (_, _, v) => LibraryChange<int>.Replace(v + 1));
+            a.Subscribe(key, (_, _, _) => LibraryChange<int>.Replace(-1));
+            a.Subscribe(key, (_, _, _) => throw new Exception("bad link"));
+            a.Subscribe(key, (_, _, v) => { seen.Add(v); return LibraryChange<int>.Pass(); });
+            refused = a.Subscribe(key, (_, _, _) => LibraryChange<int>.Refuse());
+            a.Subscribe(key, (_, _, v) => LibraryChange<int>.Replace(v + 2));
+        });
+        Publish();
+        Step("market", a =>
+        {
+            Assert.Equal(LibraryStatus.InvalidRequest, source.Apply(a.World, 1, -1).Status);
+            Assert.Equal(LibraryStatus.Rejected, source.Apply(a.World, 1, 5).Status);
+            refused!.Dispose();
+            Assert.Equal(8, source.Apply(a.World, 1, 5).Value);
+        });
+        Assert.Equal([6, 6], seen);
+        Assert.Equal([LibraryStatus.InvalidResponse, LibraryStatus.ProviderFault], Faults.Select(x => x.Status));
+        Assert.All(Faults, x => Assert.Equal("member", x.Owner));
+    }
+
+    [Fact]
+    public void VoteDefaultsDecisivenessStickyFailureAndWithdrawal()
+    {
+        Plan(Package("travel", "board/decision"), Package("tickets", uses: "travel:board/decision"));
+        var key = Decision("travel:api.board");
+        LibraryDecisionSource<int> board = default;
+        Stage("travel", a => board = a.Define(key));
+        var attempts = 0;
+        var late = 0;
+        LibrarySubscription? broken = null;
+        Stage("tickets", a =>
+        {
+            a.Subscribe(key, player => player == 1 ? LibraryVote.Deny : player == 2 ? LibraryVote.Allow : LibraryVote.Pass);
+            broken = a.Subscribe(key, player =>
+            {
+                attempts++;
+                return player == 0 ? LibraryVote.Pass : throw new Exception("voter");
+            });
+            a.Subscribe(key, _ => { late++; return LibraryVote.Pass; });
+        });
+        Publish();
+        Step("travel", a =>
+        {
+            Assert.True(board.Decide(a.World, 0).Value);
+            Assert.False(board.Decide(a.World, 1).Value);
+            Assert.True(board.Decide(a.World, 2).Value);
+            Assert.False(board.Decide(a.World, 3).Value);
+            Assert.False(board.Decide(a.World, 0).Value);
+            Assert.True(board.Decide(a.World, 2).Value);
+            Assert.Equal(1, late);
+            broken!.Dispose();
+            broken.Dispose();
+            Assert.True(board.Decide(a.World, 0).Value);
+        });
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, late);
+        Assert.Equal("tickets", Assert.Single(Faults).Owner);
+    }
+
+    [Fact]
+    public void ASubscriberCanWithdrawAndAddWithoutChangingTheCapturedDispatch()
+    {
+        Plan(Package("market", "quoted/notice"), Package("shop", uses: "market:quoted/notice"));
+        var key = Notice("market:api.quoted");
+        LibraryNoticeSource<int> publish = default;
+        Stage("market", a => publish = a.Define(key));
+        var seen = new List<string>();
+        LibrarySubscription? first = null, second = null;
+        LibraryStatus stolen = default;
+        Stage("shop", a =>
+        {
+            first = a.Subscribe(key, v =>
+            {
+                seen.Add("first " + v);
+                stolen = publish.Publish(a.World, 999);
+                first!.Dispose();
+                second!.Dispose();
+                a.Subscribe(key, n => seen.Add("added " + n));
+            });
+            second = a.Subscribe(key, _ => seen.Add("removed"));
+            a.Subscribe(key, _ => throw new Exception("observer"));
+            a.Subscribe(key, n => seen.Add("last " + n));
+        });
+        Publish();
+        Step("market", a =>
+        {
+            Assert.Equal(LibraryStatus.Success, publish.Publish(a.World, 1));
+            Assert.Equal(LibraryStatus.Success, publish.Publish(a.World, 2));
+        });
+        Assert.Equal(LibraryStatus.UnauthorizedOrigin, stolen);
+        Assert.Equal(["first 1", "last 1", "last 2", "added 2"], seen);
+        Assert.Equal("shop", Assert.Single(Faults).Owner);
+    }
+}
