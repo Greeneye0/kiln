@@ -7441,6 +7441,12 @@
           "gamePending": true
         },
         {
+          "title": "Game files after a Steam update",
+          "text": "Doctor warns before Play if an update leaves old modded files behind. It offers a repair when it can verify the original files and Kiln’s changes. Otherwise it names the affected mods and directs you to Steam’s file check.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
           "title": "HUD editor",
           "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Thanks to Maskinen for the editor and player bar controls.",
           "area": "content"
