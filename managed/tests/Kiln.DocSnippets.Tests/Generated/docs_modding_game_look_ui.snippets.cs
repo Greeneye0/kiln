@@ -563,7 +563,7 @@ namespace DocSnippets.docs_modding_game_look_ui_26
         public async Task Run()
         {
             IDisposable? _actions;
-#line 754 "docs/kiln/modding/game-look-ui.md"
+#line 756 "docs/kiln/modding/game-look-ui.md"
 _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 {
     Description = "Relight the nearby lanterns with your chosen light.",
@@ -582,7 +582,7 @@ _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 namespace DocSnippets.docs_modding_game_look_ui_27
 {
     using Kiln;
-#line 812 "docs/kiln/modding/game-look-ui.md"
+#line 814 "docs/kiln/modding/game-look-ui.md"
 
 
 public sealed class LanternKeeper : Mod
