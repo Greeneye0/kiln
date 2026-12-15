@@ -306,6 +306,40 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, advanced: bool
     Ok(Member { id, owner: owner.into(), kind: kind.into(), effect: effect.into(), version, range, major, canonical, fingerprint, optional })
 }
 
+/// Read a reference emitted by KilnLibraryKeys. Reconstruct the canonical shape through
+/// the same validator as the manifest. Neither the shape nor its digest grants a binding.
+pub(crate) fn reference(root: &Node) -> Result<(String, BTreeMap<String, Member>)> {
+    unique(root)?;
+    let doc = root.to_value();
+    keys(&doc, &["owner", "format", "binding", "members"])?;
+    let owner = text(&doc, "owner")?;
+    if !valid_owner(owner) || doc["format"] != 1 || doc["binding"] != 1 {
+        return Err(bad("invalid owner or unsupported reference revision"));
+    }
+    let mut provides = BTreeMap::new();
+    let rows = doc["members"].as_array().ok_or_else(|| bad("missing public members"))?;
+    for row in rows {
+        keys(row, &["shape", "version", "sha256"])?;
+        let original = &row["shape"];
+        let id = text(original, "id")?;
+        let name = id.strip_prefix(&format!("{owner}:")).ok_or_else(|| bad("reference owner mismatch"))?;
+        let mut entry = original.clone();
+        let map = entry.as_object_mut().ok_or_else(|| bad("expected a member shape"))?;
+        map.remove("id");
+        map.remove("major");
+        map.insert("name".into(), name.into());
+        map.insert("version".into(), row["version"].clone());
+        // Private mappings are deliberately absent from a reference.
+        if original["kind"] == "function" { map.insert("mapping".into(), "private".into()); }
+        let parsed = member(&entry, owner, true, Side::Both, true, &[])?;
+        if parsed.fingerprint != text(row, "sha256")? || serde_json::from_str::<Value>(&parsed.canonical).map_err(bad)? != *original {
+            return Err(bad(format!("reference shape changed for {id}. Regenerate it from the provider.")));
+        }
+        if provides.insert(id.to_owned(), parsed).is_some() { return Err(bad(format!("duplicate member {id}"))); }
+    }
+    Ok((owner.into(), provides))
+}
+
 pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool, deps: &[Dependency]) -> Result<Option<Libraries>> {
     let Some(section) = root.get("libraries") else { return Ok(None) };
     if root.members().iter().filter(|m| m.key == "libraries").count() != 1 {

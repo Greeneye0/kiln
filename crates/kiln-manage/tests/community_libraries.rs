@@ -134,3 +134,38 @@ fn shared_process_refuses_different_menu_and_world_sources() {
     assert_eq!(result.selected_sources["x"], "b");
     assert!(result.order.iter().any(|id| id == "shop"));
 }
+
+#[test]
+fn offline_diff_and_reference_discovery_do_not_grant_an_implementation() {
+    use kiln_manage::library_tools::{inspect, diff, preview};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sample = root.join("schema/fixtures/libraries");
+    let old = inspect(&sample.join("market.json")).unwrap();
+    let shop = inspect(&sample.join("shop.json")).unwrap();
+    let reference = inspect(&root.join("mods/samples/Community/contracts/market.contract.json")).unwrap();
+    assert_eq!(reference.provides, old.provides);
+    assert_eq!(reference.source, "reference");
+    let fixtures = root.join("managed/tests/LibraryFixtures");
+    let next = inspect(&fixtures.join("MarketNext/kiln.mod.json")).unwrap();
+    let broken = inspect(&fixtures.join("ChangedQuote/kiln.mod.json")).unwrap();
+    let added = diff(&old, &next).unwrap();
+    assert_eq!(added.added, ["market:api.accepts"]);
+    assert!(added.breaking.is_empty());
+    let changed = diff(&old, &broken).unwrap();
+    assert_eq!(changed.breaking, ["market:api.quote"]);
+    assert!(diff(&old, &shop).is_err());
+    let report = preview(&[old.clone(), shop.clone()], RunSide::Server, false).unwrap();
+    assert_eq!(report.status, "Unknown");
+    assert_eq!(report.order, ["market", "shop"]);
+    assert!(report.rejected.is_empty());
+    assert!(!report.can_switch);
+    let missing = preview(&[reference.clone(), shop.clone()], RunSide::Server, false).unwrap();
+    assert!(missing.order.is_empty());
+    assert_eq!(missing.status, "Unknown");
+    assert!(!missing.can_switch);
+    let mixed = preview(&[reference, broken.clone(), shop.clone()], RunSide::Server, false).unwrap();
+    assert_eq!(mixed.status, "Incompatible");
+    let report = preview(&[broken, shop], RunSide::Server, false).unwrap();
+    assert_eq!(report.status, "Incompatible");
+    assert!(report.rejected.iter().any(|r| r.reason.contains("market:api.quote") && r.reason.contains("units")));
+}

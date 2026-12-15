@@ -447,3 +447,43 @@ fn portable_library_inventory_uses_the_actual_folder_or_package() {
     std::fs::write(staged.path().join("kiln.mod.json"), String::from_utf8_lossy(json).replace("2.3.1", "2.4.0")).unwrap();
     assert!(read_kiln(staged.path()).is_err());
 }
+
+#[test]
+fn library_migration_uses_the_frozen_generation_and_never_edits_the_input() {
+    use kiln_manage::library_tools::{inspect, migrate};
+    let s = scratch("library-migrate");
+    let original = r#"{// keep my note
+    "id":"first", "version":"1", "apiVersion":"0.2",
+    }"#;
+    let m = s.0.join("kiln.mod.json");
+    std::fs::write(&m, original).unwrap();
+    let package = s.0.join("first.kiln");
+    zip(&package, &[("kiln.mod.json", original.as_bytes()), ("mod-values/item.json", b"{}")]);
+    let saved = std::fs::read(&package).unwrap();
+    for path in [&s.0, &package, &m] {
+        let artifact = inspect(path).unwrap();
+        assert_eq!(artifact.gate, Some(0));
+        let pin = migrate(path, None, None).unwrap();
+        assert_eq!((pin.frozen, pin.proposed, pin.restart_required), (0, 0, false));
+        assert!(pin.manifest.contains("keep my note"));
+        assert_eq!(kiln_manage::manifest::gate_generation(&pin.manifest).unwrap(), 0);
+        let change = migrate(path, Some(0), Some(1)).unwrap();
+        assert_eq!((change.frozen, change.proposed, change.restart_required), (0, 1, true));
+        assert_eq!(kiln_manage::manifest::gate_generation(&change.manifest).unwrap(), 1);
+        assert!(migrate(path, Some(2), None).is_err());
+        let with_live = migrate(path, Some(1), None).unwrap();
+        assert_eq!(with_live.proposed, 1); // use the actual running generation when supplied
+    }
+    assert_eq!(std::fs::read_to_string(&m).unwrap(), original);
+    assert_eq!(std::fs::read(package).unwrap(), saved);
+    for invalid in [
+        original.replace("0.2", "0.9"),
+        original.replace("0.2", ">=0.3.0"),
+        original.replace(r#""id":"first""#, r#""id":"other", "id":"first""#),
+        original.replace(r#""id":"first""#, r#""id":"first", "Gate":1"#),
+        original.replace(r#""id":"first""#, r#""id":"first", "gate":1, "gate":0"#),
+    ] {
+        std::fs::write(&m, &invalid).unwrap();
+        assert!(migrate(&m, None, None).is_err(), "{invalid}");
+    }
+}
