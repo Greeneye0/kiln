@@ -42,10 +42,10 @@ public sealed class LibraryAdoptionTests : ModsFixture
             Assert.True(driver.Ready(_grant.Slot, Owner, _ticket));
         }
 
-        public int Notify(uint destination)
+        public int Notify(long destination)
         {
             if (!_grant.TryEnter()) return 0;
-            try { Destinations.Add(destination); return 1; }
+            try { Destinations.Add(checked((uint)destination)); return 1; }
             finally { _grant.Exit(); }
         }
 

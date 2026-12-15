@@ -49,6 +49,23 @@ internal sealed unsafe class LibraryWorldDriver(ModManager mods, bool client)
             session == _serial) Retire();
     }
 
+    // A catalog observation may enter between host updates. Verify the same
+    // session again rather than relying on a tick thread surviving world reuse.
+    internal bool InDedicatedWorld(KilnApi* api)
+    {
+        const uint kind = KilnAbi.WorldServer;
+        if (client || _role != LibraryRole.Authority || _serial == 0 || _world == 0 ||
+            api == null || api->Size < sizeof(KilnApi) || api->AbiVersion != KilnAbi.Version ||
+            api->Session == null || api->World == null || api->OnWorldThread == null ||
+            api->Side == null || api->Side() != KilnAbi.SideServer || api->OnWorldThread(kind) == 0) return false;
+        KilnSessionInfo session = default;
+        session.Size = (uint)sizeof(KilnSessionInfo);
+        return api->Session(&session) == KilnAbi.Ok && session.Size == sizeof(KilnSessionInfo) &&
+            session.Side == KilnAbi.SideServer && session.State == KilnSessionInfo.Dedicated &&
+            session.Steps[kind] != 0 && session.Sessions[kind] == _serial &&
+            session.Worlds[kind] == _world && api->World(kind) == _world;
+    }
+
     internal void Retire()
     {
         if (_role == LibraryRole.None) return;

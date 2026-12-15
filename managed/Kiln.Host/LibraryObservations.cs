@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln.Host;
 
-// The controlled server supplies both pieces. No loader config, mod-supplied resolver or
-// public service can enable an executable-side mapping. All ids below stay inside the host.
+// The host supplies both pieces. No mod-supplied resolver or public service can
+// enable an executable-side mapping. All site and ticket IDs stay inside the host.
 internal sealed record LibraryObservationHost(LibrarySiteCatalog Catalog, ILibraryObservationDriver Driver);
 
 internal interface ILibraryObservationDriver
@@ -16,7 +16,7 @@ internal interface ILibraryObservationDriver
 
 internal interface ILibraryObservation
 {
-    int Notify(uint destination);
+    int Notify(long value);
     void Disabled();
     void Released();
 }
@@ -109,10 +109,10 @@ internal sealed partial class LibraryRuntime
     private long _installation;
 
     internal sealed class Observation(Participant user, Member target, LibrarySiteCatalog.Grant grant,
-        ILibraryObservationDriver driver, Action<uint> receive, int priority, long serial)
+        ILibraryObservationDriver driver, Action<long> receive, int priority, long serial)
         : Right(user, target), ILibraryRegistration, ILibraryObservation
     {
-        private Action<uint>? _receive = receive;
+        private Action<long>? _receive = receive;
         private ulong _ticket;
         private int _outstanding;
         private long _revision = 1;
@@ -134,7 +134,10 @@ internal sealed partial class LibraryRuntime
             {
                 _ticket = driver.Stage(Slot, User.Mod.Owner, priority, this);
                 if (_ticket != 0) Sequence = ++User.Runtime._installation;
-                return _ticket != 0;
+                // A catalog subscription installs synchronously. It must prove the
+                // exact checked ticket before any member of this set can open.
+                return _ticket != 0 && (!grant.Request.Entry.WeatherTimestamp ||
+                    driver.Ready(Slot, User.Mod.Owner, _ticket));
             }
             finally { if (_ticket == 0) Released(); }
         }
@@ -243,10 +246,19 @@ internal sealed partial class LibraryRuntime
         }
 
         public void Disabled() { lock (User.Runtime._gate) Disable(); }
-        public int Notify(uint destination) => User.Runtime.Notify(this, _receive, destination);
+        public int Notify(long value) => User.Runtime.Notify(this, _receive, value);
     }
 
-    private int Notify(Observation row, Action<uint>? handler, uint destination)
+    private readonly struct ObservationWork(Frame frame, Action<long> handler, long value) : IOwnedWork
+    {
+        public void Run()
+        {
+            using var entry = new FrameScope(frame);
+            handler(value);
+        }
+    }
+
+    private int Notify(Observation row, Action<long>? handler, long value)
     {
         var owner = row.User;
         if (handler is null || LibraryExecution.InObservation || !Game.IsTickThread ||
@@ -268,8 +280,8 @@ internal sealed partial class LibraryRuntime
         try
         {
             using var phase = new LibraryExecution.Observation();
-            using var entry = new FrameScope(frame);
-            handler(destination);
+            var work = new ObservationWork(frame, handler, value);
+            OwnedWork<ObservationWork>.Invoke(owner, ref work);
             result = LibraryStatus.Success;
             return 1;
         }
@@ -280,7 +292,7 @@ internal sealed partial class LibraryRuntime
             lock (_gate)
                 foreach (var right in owner.Rights)
                     if (right is Observation other && other.Slot == row.Slot) other.Disable();
-            fault(owner.Mod, row.Target.Declaration.Id, LibraryStatus.ProviderFault);
+            ReportManagedFault(owner.Mod, row.Target.Declaration.Id, LibraryStatus.ProviderFault);
             return 0;
         }
         finally
