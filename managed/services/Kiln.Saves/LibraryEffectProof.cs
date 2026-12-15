@@ -17,6 +17,7 @@ internal sealed record LibraryEffect(string World, string Provider, string Domai
 
 internal interface ILibraryEffectProof
 {
+    string Protocol { get; }
     // Require the complete, ordered set of effects in this world for this domain,
     // including absence of any additional grant. Only a domain-specific reader can
     // supply this. The confirmation step never calls code from the saved provider.
@@ -48,7 +49,8 @@ internal sealed partial class LibrarySavedDomain
     {
         receipts = new LibraryEffect[row.Count];
         intent = null;
-        if (bundle.Mod != LibraryProvenance.Authority || bundle.Keys.Count > ReceiptLimit + 7) return false;
+        if (row.Protocol != _evidence?.Protocol || bundle.Mod != LibraryProvenance.Authority ||
+            bundle.Keys.Count > ReceiptLimit + 7) return false;
         var state = bundle.Keys[State].Json!;
         foreach (var (key, slot) in bundle.Keys)
         {
@@ -82,7 +84,7 @@ internal sealed partial class LibrarySavedDomain
         {
             if (previous != null) return false;
         }
-        else if (Decode(previous) is not { } old || old.Count != row.Count - 1 ||
+        else if (Decode(previous) is not { } old || old.Protocol != row.Protocol || old.Count != row.Count - 1 ||
             Hash(previous!) != receipts[^1].Before || Extend(old.History, receipts[^1]) != history) return false;
 
         var before = bundle.Keys.GetValueOrDefault(Prior)?.Json;
@@ -90,7 +92,8 @@ internal sealed partial class LibrarySavedDomain
         if (before == null && migration == null)
             return row.Count == 0 || BytesDigest(row.Data.Bytes) == receipts[^1].Replacement;
         if (Decode(before) is not { } prior || Parse<MigrationReceipt>(migration) is not { } change ||
-            prior.Schema != change.From || row.Schema != change.To || change.From.Version >= change.To.Version ||
+            prior.Protocol != row.Protocol || prior.Schema != change.From || row.Schema != change.To ||
+            change.From.Version >= change.To.Version ||
             change.Revision == 0 || change.Unix == 0 || change.Before != Hash(before!) || !Fingerprint(change.After) ||
             prior.Count > row.Count || !Preserved(prior.Data, row.Data)) return false;
         if (prior.Count == row.Count) return change.After == Hash(state);

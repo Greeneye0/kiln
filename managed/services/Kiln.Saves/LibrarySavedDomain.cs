@@ -26,7 +26,7 @@ internal sealed partial class LibrarySavedDomain
     private WorldStore.Bundle? Bundle => Active ? _store.FindBundle(Scope) : null;
 
     private sealed record Document(int Format, string World, string Owner, string Domain, LibrarySchema Schema, LibraryValue Data,
-        int Count, string History);
+        int Count, string History, string? Protocol);
     private sealed record MigrationReceipt(LibrarySchema From, LibrarySchema To, string Before, string After, uint Revision, uint Unix);
 
     private static readonly JsonSerializerOptions Json = new()
@@ -109,7 +109,9 @@ internal sealed partial class LibrarySavedDomain
     {
         if (!Active) return LibrarySaveStatus.Stale;
         if (!Schema(schema) || !Valid(data) || !_store.CanStartLibraryDomain(Scope)) return LibrarySaveStatus.Refused;
-        var row = Encoded(new Document(1, _world, _owner, _name, schema, data, 0, EmptyHistory));
+        if (_evidence != null && (!Qualified(_evidence.Protocol) ||
+            !_evidence.Protocol.StartsWith(_owner + ":", StringComparison.Ordinal))) return LibrarySaveStatus.Refused;
+        var row = Encoded(new Document(1, _world, _owner, _name, schema, data, 0, EmptyHistory, _evidence?.Protocol));
         _store.GetBundleRaw(Scope, LibraryProvenance.Authority).Keys.Add(State, row);
         return LibrarySaveStatus.Pending;
     }
@@ -122,6 +124,7 @@ internal sealed partial class LibrarySavedDomain
         if (Bundle is not { } bundle) return LibrarySaveStatus.Missing;
         if (bundle.Keys.ContainsKey(LibraryProvenance.Hold)) return LibrarySaveStatus.Quarantined;
         if (Decode(bundle.Keys.GetValueOrDefault(State)?.Json) is not { } record) return LibrarySaveStatus.Incompatible;
+        if (record.Protocol != _evidence?.Protocol) return LibrarySaveStatus.Quarantined;
         if (!Inventory(bundle, record, out var receipts, out var intent)) return LibrarySaveStatus.Incompatible;
         if (intent is not null) return LibrarySaveStatus.Pending;
         if (_store.ConfirmLibraryBundle(bundle) is not { } pair) return LibrarySaveStatus.Pending;
