@@ -155,35 +155,44 @@ repository calls one of them (they were typed by the player), so nothing a mod d
 
 Not released yet. Seen in a game once (client 1317040, an offline world, EMF 0.6.24's Minimap 1.1.0, 2560x1440): the game's map in the rectangle with the frame, the north mark, the player's arrow and a marker drawn over it at the same place; hidden in the pause menu and under the world map; the mod's key hides and shows it. Not seen: zoom, the round shape, the other corners, a moving player, a picture, another aspect ratio or UI scale, the world's edge, a joined world. `canvas_set` and `canvas_draw` (Lua: `emf.canvas`, `emf.canvas_draw`) give a mod a drawing
 panel over the HUD, and EMF's Minimap mod is made of one. They run on the client; on a dedicated server both answer false
-and say so once in `kiln.log`. Two parts of Kiln draw a canvas:
+and say so once in `kiln.log`. True means the canvas or the drawing was taken and is kept, not that it is on the screen. False
+is for a bad request: a bad id or numbers, an unknown canvas, another mod's. Two parts of Kiln draw a canvas:
 
 - **The map.** A `map` item is the game's own map, drawn by the game through `kiln.map` v5's canvases. kiln-emf keeps one
   `kiln.map` canvas for each canvas that is not hidden and has a `map` item (the last one in the list counts). Its rectangle is the
   canvas's rectangle in the game's UI units, the item's world point is at the rectangle's centre, and one canvas unit is the
   item's metres-per-unit. Changing the canvas or the item updates it; hiding it, removing it or a list with no `map` any more
-  takes it away. A game without `kiln.map` v5, or with its map canvases off, draws no map and nothing else breaks.
+  takes it away. Without `kiln.map` v5, or while it refuses, the map is missing and the rest of the canvas is drawn;
+  `kiln.log` says why once, and the map comes by itself when the game can draw it. The mod has nothing to do.
 - **Everything else.** Rectangles, circles, lines, triangles, text, pictures, the fog of war and the markers are drawn by
   Kiln.Ui, on top of the map, from kiln-emf's private service `kiln.emf.canvas` (a table of `generation`, `snapshot` and
   `map_ready`, only Kiln.Ui uses it, outside `EmfApi`). It gets each canvas as flat shapes in canvas units. A `fog` item
   becomes cells of whole 8 m fog pixels (at most 72 across, in runs), a `markers` item becomes a dot for each marker of
   `marker_set` that has `EMF_MARKER_MINIMAP`. Kiln.Ui reads the service when its generation changes, and twice a second while a
-  canvas has fog, markers or a picture on its way; it hooks nothing while no canvas exists.
+  shown canvas has fog, markers or a picture on its way; it hooks nothing while no canvas exists. All canvases together
+  have half of a frame handler's time, shared evenly: one whose drawing is too slow loses its last items for some
+  seconds (said once in `kiln.log`), the others stay whole.
 
 The limits are EMF's: ids of 1 to 48 of `A-Z a-z 0-9 _ . - :`, 32 canvases, 2048 items for a list (more are cut), a canvas
 `w` and `h` of 8 to 1080 units of a 1080-pixel-high screen, a mod's canvas is its own (another mod's `canvas_set` or
-`canvas_draw` on it is refused). What a list puts before its last `map` is drawn only while the game does not draw the map.
-Canvases show on the play HUD only: not on the map screen, in menus or in the console.
+`canvas_draw` on it is refused). What a list puts before its last `map` is drawn only while the game does not draw that
+canvas's map. Canvases show on the play HUD only: not on the map screen or in the game's menus (a window of Kiln's own does
+not hide them). When a world ends the canvases and their drawings stay, and show again in the next one.
 
 What differs from EMF:
 - Without Kiln.Ui only the map is drawn.
 - The map is drawn by the game, under Kiln's overlay; everything else is drawn over it by Kiln.Ui.
-- A round canvas does not cut the game's map to a circle (as in EMF): the mod paints the corners. Fog cells and markers stay inside the circle.
-- Kiln's drawing has no clip, so Kiln.Ui cuts each shape at the canvas's rectangle itself. A text that does not fit whole inside the
-  rectangle is not drawn (EMF cut it at the edge).
+- A round canvas does not cut the game's map to a circle (as in EMF): the mod paints the corners. Fog cells and markers are cut at the circle.
+- Kiln's drawing has no clip, so Kiln.Ui cuts each shape at the canvas's rectangle itself. A text keeps the characters that
+  fit whole; a line of text that reaches over the top or bottom edge is not drawn (EMF cut both at the edge).
 - A minimap shows the markers the mod itself set with `marker_set`. The ones `marker_send` delivered to a player are not on it
-  (EMF's marker store holds them). A marker that follows an entity moves once per client step.
+  (EMF's marker store holds them). A marker that follows an entity moves once per client step, and one the player
+  deletes on the game's map leaves the minimap too.
 - The fog and the markers are read twice a second, not every frame.
-- Until one of the map canvases has been drawn, the game's UI canvas is taken as 1920 x 1080 units; when it says another size, the canvases are laid out again.
+- Until one of the map canvases has been drawn, the game's UI canvas is taken as 1920 x 1080 units; when it says another size, the
+  canvases are laid out again. After the window became smaller, a map that is off the screen is looked for with smaller
+  sizes and can show at a wrong place for a moment.
+- While the game hides its own HUD the map is not drawn, but the rest of a canvas still is.
 - kiln-emf never unloads a mod before the game ends, so a mod's canvases stay until it removes them (a Lua script's go with the script) or kiln-emf unloads.
 
 The row in [emf-parity.md](emf-parity.md#v28-to-v40-emf-063-to-068) has the rest.
@@ -385,7 +394,7 @@ says once per mod and function `emf: <mod> called <fn>, not supported (<why>)`, 
 also name unavailable functions it called. This warning does not mark the whole mod failed or stop its other features.
 
 What that means for EMF's own mods of 0.6.8, read from their source (not seen with a player):
-- **minimap** (not released yet; seen in a game once, see Canvases): `emf.canvas` is carried ([Canvases](#canvases-the-minimap-mod)): the game draws its map,
+- **minimap** (not released yet; its author saw it in a game once, see Canvases): `emf.canvas` is carried ([Canvases](#canvases-the-minimap-mod)): the game draws its map,
   Kiln.Ui the panel, the arrow and the markers. 0.2.0-dev.32.23 carries fog sampling and the
   game-marker list (with the parity differences above); `emf.player_view` is carried since 0.2.0-dev.31.13.
 - **Beastmaster** (1.22.0): since 0.2.0-dev.31.13 it runs fully on Kiln alone, without EMF (read from its source; not
