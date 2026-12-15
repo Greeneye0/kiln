@@ -85,8 +85,8 @@ fn stdio_round_trip() {
 
     let list = c.request("tools/list", json!({}));
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names.len(), 22, "{names:?}");
-    for t in ["kiln_search", "kiln_api", "kiln_validate", "kiln_request_api", "kiln_build", "kiln_deploy", "kiln_status"] {
+    assert_eq!(names.len(), 23, "{names:?}");
+    for t in ["kiln_search", "kiln_api", "kiln_validate", "kiln_request_api", "kiln_build", "kiln_deploy", "kiln_status", "kiln_refresh_metadata"] {
         assert!(names.contains(&t), "{t}");
     }
     let api = list["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "kiln_api").unwrap();
@@ -154,5 +154,70 @@ fn offline_without_a_bundle_says_what_to_do() {
     if !out.status.success() {
         assert!(err.contains("--offline") || err.contains("checkout"), "{err}");
         assert!(!err.contains("downloading"), "{err}");
+    }
+}
+
+/// Respond like the control folder consumer, without a game or a real mod.
+fn reply_to_refresh(scratch: &Scratch, target: &'static str, reply: Value) -> std::thread::JoinHandle<()> {
+    let dir = scratch.0.join("kiln/control");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        loop {
+            for file in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = file.path();
+                if !path.extension().is_some_and(|x| x == "cmd") {
+                    continue;
+                }
+                let command = std::fs::read_to_string(&path).unwrap();
+                std::fs::remove_file(&path).unwrap();
+                let tmp = path.with_extension("tmp");
+                std::fs::write(&tmp, reply.to_string()).unwrap();
+                std::fs::rename(tmp, path.with_extension("result.json")).unwrap();
+                assert_eq!(command.trim_end(), format!("refresh-metadata {target}"));
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(15), "no metadata command received");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    })
+}
+
+#[test]
+fn refresh_metadata_control_keeps_partial_failure_details() {
+    let scratch = Scratch::new("metadata-cli");
+    let reply = json!({"ok":false,"message":"partial","data":{"changed":["one"],"unchanged":["two"],
+        "failed":[{"id":"three","reason":"bad manifest"}],"missing":["four"]}});
+    let thread = reply_to_refresh(&scratch, "--all", reply.clone());
+    let output = Command::new(kiln()).args(["--json", "refresh-metadata", "--all", "--server"]).arg(&scratch.0)
+        .env("KILN_DATA_DIR", scratch.0.join("data")).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(serde_json::from_slice::<Value>(&output.stdout).unwrap(), reply);
+    thread.join().unwrap();
+}
+
+#[test]
+fn refresh_metadata_stdio_uses_the_control_folder_without_reload() {
+    let scratch = Scratch::new("metadata-mcp");
+    let mut c = Client::start(&scratch);
+    c.request("initialize", json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kiln-test","version":"1"}}));
+    c.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let thread = reply_to_refresh(&scratch, "my-mod", json!({"ok":true,"message":"done","data":{"changed":["my-mod"]}}));
+    let (text, error) = c.call("kiln_refresh_metadata", json!({"mod":"my-mod","server":scratch.0}));
+    assert!(!error && text.contains("changed") && text.contains("my-mod"), "{text}");
+    thread.join().unwrap();
+    drop(c.stdin.take());
+    assert!(c.child.wait().unwrap().success());
+}
+
+#[test]
+fn refresh_metadata_rejects_implicit_and_ambiguous_targets() {
+    let scratch = Scratch::new("metadata-args");
+    std::fs::create_dir_all(scratch.0.join("kiln")).unwrap();
+    for args in [&[][..], &["id", "--all"], &["id x"], &["--", "--all"], &[""], &["id\nreload x"]] {
+        let out = Command::new(kiln()).args(["refresh-metadata", "--server"]).arg(&scratch.0)
+            .args(["--timeout", "1"]).args(args).env("KILN_DATA_DIR", scratch.0.join("data")).output().unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(!scratch.0.join("kiln/control").exists(), "sent an invalid request for {args:?}");
     }
 }

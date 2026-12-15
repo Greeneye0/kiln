@@ -257,9 +257,9 @@ fn request_api_drafts_and_never_posts() {
 fn tool_lists_of_both_transports() {
     let local: Vec<&str> = tools::listed(true).iter().map(|t| t.name).collect();
     let http: Vec<&str> = tools::listed(false).iter().map(|t| t.name).collect();
-    assert_eq!(local.len(), 22);
+    assert_eq!(local.len(), 23);
     assert_eq!(http.len(), 12);
-    for t in ["kiln_new", "kiln_build", "kiln_lint", "kiln_test", "kiln_deploy", "kiln_reload", "kiln_logs", "kiln_blocks", "kiln_catalog_query", "kiln_status"] {
+    for t in ["kiln_new", "kiln_build", "kiln_lint", "kiln_test", "kiln_deploy", "kiln_reload", "kiln_refresh_metadata", "kiln_logs", "kiln_blocks", "kiln_catalog_query", "kiln_status"] {
         assert!(local.contains(&t) && !http.contains(&t), "{t}");
     }
     for t in tools::all() {
@@ -276,7 +276,7 @@ fn tool_lists_of_both_transports() {
 async fn the_http_handler_runs_no_project_tool() {
     let b = Bundle::load(&fixture_path()).unwrap();
     let remote = KilnMcp { data: Data::new(b), local: false, stats: None };
-    for t in ["kiln_build", "kiln_deploy", "kiln_status", "kiln_logs", "kiln_new"] {
+    for t in ["kiln_build", "kiln_deploy", "kiln_status", "kiln_logs", "kiln_new", "kiln_refresh_metadata"] {
         assert!(remote.run_tool(t, json!({})).await.is_none(), "{t} must be unknown over HTTP");
     }
     let (text, is_err) = remote.run_tool("kiln_api", json!({"name": "ActionSpeed.SetDefault"})).await.unwrap();

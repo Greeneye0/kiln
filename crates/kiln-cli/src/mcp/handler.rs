@@ -127,7 +127,7 @@ impl KilnMcp {
             b.meta.kiln, b.meta.mod_api
         );
         if self.local {
-            ins.push_str(" Project tools (kiln_new, kiln_build, kiln_lint, kiln_deploy, kiln_reload, kiln_test, kiln_logs, kiln_blocks, kiln_catalog_query, kiln_status) run the kiln CLI here: use a local test server, never one players use.");
+            ins.push_str(" Project tools (kiln_new, kiln_build, kiln_lint, kiln_deploy, kiln_reload, kiln_refresh_metadata, kiln_test, kiln_logs, kiln_blocks, kiln_catalog_query, kiln_status) run the kiln CLI here: use a local test server, never one players use.");
         }
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_prompts().enable_resources().build()).with_server_info(imp).with_instructions(ins)
     }

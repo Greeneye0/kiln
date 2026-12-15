@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! `kiln reload` and `kiln test`: the running server's control folder (kiln/control/<name>.cmd -> .result.json) and
+//! `kiln reload`, `kiln refresh-metadata` and `kiln test`: the running server's control folder (kiln/control/<name>.cmd -> .result.json) and
 //! Kiln.Testing's report (kiln/logs/tests/<id>.json).
 
 use crate::out::{self, CliError};
@@ -18,6 +18,28 @@ pub struct ReloadArgs {
     /// Seconds to wait for the server's answer.
     #[arg(long, default_value_t = 60)]
     pub timeout: u64,
+}
+
+#[derive(clap::Args)]
+pub struct RefreshMetadataArgs {
+    /// One installed mod id.
+    #[arg(required_unless_present = "all", conflicts_with = "all", value_parser = metadata_id)]
+    pub id: Option<String>,
+    /// Refresh the details of every installed mod with a manifest.
+    #[arg(long)]
+    pub all: bool,
+    #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub server: Option<String>,
+    /// Seconds to wait for the local host's answer.
+    #[arg(long, default_value_t = 60)]
+    pub timeout: u64,
+}
+
+pub(crate) fn metadata_id(id: &str) -> Result<String, String> {
+    if id.is_empty() || id.starts_with('-') || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("give one mod id without spaces, or use --all".into());
+    }
+    Ok(id.to_string())
 }
 
 #[derive(clap::Args)]
@@ -99,6 +121,33 @@ pub fn reload(a: ReloadArgs, json: bool) -> Result<i32> {
         out::print_json(&r);
     } else {
         println!("reload {id}: {}", r["message"].as_str().unwrap_or(if ok { "ok" } else { "failed" }));
+    }
+    Ok(if ok { 0 } else { 1 })
+}
+
+pub fn refresh_metadata(a: RefreshMetadataArgs, json: bool) -> Result<i32> {
+    let project = Project::find(None).ok();
+    let srv = server::resolve(a.server.as_deref(), project.as_ref())?;
+    let target = match (a.id.as_deref(), a.all) {
+        (Some(id), false) => id,
+        (None, true) => "--all",
+        _ => return Err(CliError::usage("give a mod id or --all").into()),
+    };
+    let r = send(&srv.dir, &format!("refresh-metadata {target}"), a.timeout)?;
+    let ok = r["ok"].as_bool().unwrap_or(false);
+    if json {
+        out::print_json(&r);
+    } else {
+        println!("{}", r["message"].as_str().unwrap_or(if ok { "ok" } else { "metadata refresh failed" }));
+        for group in ["changed", "unchanged", "failed", "missing"] {
+            for item in r["data"][group].as_array().into_iter().flatten() {
+                if let Some(id) = item.as_str() {
+                    println!("{group}: {id}");
+                } else if let Some(id) = item["id"].as_str() {
+                    println!("{group}: {id} ({})", item["reason"].as_str().unwrap_or("unknown reason"));
+                }
+            }
+        }
     }
     Ok(if ok { 0 } else { 1 })
 }

@@ -67,6 +67,8 @@ enum Cmd {
     Run(server::RunArgs),
     /// Hot-reload a mod in the running server (control folder `reload <id>`).
     Reload(control::ReloadArgs),
+    /// Re-read Installed Mods details from the manifests on disk without reloading any code.
+    RefreshMetadata(control::RefreshMetadataArgs),
     /// Run a mod's [KilnTest] methods in the running server and print the report.
     Test(control::TestArgs),
     /// Attach a debugger to the mods of a running local server or game client (--dap: a debug adapter for editors; never ends the game).
@@ -193,6 +195,7 @@ fn main() {
         Cmd::Publish(a) => publish::run(a, json),
         Cmd::Run(a) => server::run(a, json),
         Cmd::Reload(a) => control::reload(a, json),
+        Cmd::RefreshMetadata(a) => control::refresh_metadata(a, json),
         Cmd::Test(a) => control::test(a, json),
         Cmd::Debug(a) => debug::run(a, json),
         Cmd::DebugInspect(a) => debug_inspect::run(a, json),

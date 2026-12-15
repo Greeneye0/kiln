@@ -121,6 +121,14 @@ pub fn all() -> Vec<ToolDef> {
                      "configuration": en("Debug or Release.", &["Debug", "Release"])}), &[]), false, true),
         l("kiln_reload", "Hot-reload a Kiln mod", "Hot-reloads a mod in the running local server (`kiln reload`).",
           obj(json!({"mod": st("Mod id (default: the project's)."), "server": st("Server folder, lab name or instance id.")}), &[]), false, false),
+        l("kiln_refresh_metadata", "Refresh Installed Mods details",
+          "Re-read a mod's manifest or all manifests on a running local host. Reports changed, unchanged, failed and missing ids without reloading code.",
+          {
+              let mut schema = obj(json!({"mod": st("One mod id."), "all": {"type":"boolean", "const":true, "description":"Refresh every mod with a manifest."},
+                                         "server": st("Game or server folder, lab name or instance id.")}), &[]);
+              schema["oneOf"] = json!([{"required":["mod"]},{"required":["all"]}]);
+              schema
+          }, false, false),
         l("kiln_logs", "Read kiln.log", "The last lines of a local server's kiln.log (`kiln logs`), filtered by mod, level and text. Never follows.",
           obj(json!({"server": st("Server folder, lab name or instance id."), "mod": st("Only this mod's lines."), "level": en("Lowest level.", &["D", "I", "W", "E"]),
                      "lines": int("How many of the last lines (default 100).", 1, 2000), "grep": st("Only lines containing this text."),

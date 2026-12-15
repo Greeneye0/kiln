@@ -158,7 +158,7 @@ fn http_serves_the_knowledge_tools_only() {
     let list = rpc(a, 2, "tools/list", json!({}));
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap_or_else(|| panic!("{list}")).iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names.len(), 12, "{names:?}");
-    for local in ["kiln_new", "kiln_build", "kiln_lint", "kiln_test", "kiln_deploy", "kiln_reload", "kiln_logs", "kiln_blocks", "kiln_catalog_query", "kiln_status"] {
+    for local in ["kiln_new", "kiln_build", "kiln_lint", "kiln_test", "kiln_deploy", "kiln_reload", "kiln_refresh_metadata", "kiln_logs", "kiln_blocks", "kiln_catalog_query", "kiln_status"] {
         assert!(!names.contains(&local), "{local} must not be listed over HTTP");
         let r = rpc(a, 3, "tools/call", json!({"name": local, "arguments": {}}));
         assert!(r["error"].is_object() || r["result"]["isError"] == true, "{local} must not run over HTTP: {r}");

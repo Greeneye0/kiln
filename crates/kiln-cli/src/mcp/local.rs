@@ -125,6 +125,19 @@ pub fn command(tool: &str, a: &Value) -> Result<(Vec<String>, Duration), String>
             push_opt(&mut v, "--server", arg(a, "server")?);
             min(2)
         }
+        "kiln_refresh_metadata" => {
+            v.push("refresh-metadata".into());
+            match (a.get("mod"), a.get("all")) {
+                (Some(Value::String(id)), None) => v.push(crate::control::metadata_id(id)?),
+                (None, Some(Value::Bool(true))) => v.push("--all".into()),
+                _ => return Err("give exactly one of `mod` or `all: true`".into()),
+            }
+            if a.get("server").is_some() {
+                let server = arg(a, "server")?.ok_or("give a nonempty server name or folder")?;
+                push_opt(&mut v, "--server", Some(server));
+            }
+            min(2)
+        }
         "kiln_logs" => {
             v.push("logs".into());
             push_opt(&mut v, "--server", arg(a, "server")?);
@@ -272,6 +285,21 @@ fn status_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_metadata_requires_an_explicit_target() {
+        let args = |a| command("kiln_refresh_metadata", &a).map(|(argv, _)| argv);
+        assert_eq!(args(json!({"mod":"my.pack", "server":"lab1"})).unwrap(), ["refresh-metadata", "my.pack", "--server", "lab1"]);
+        assert_eq!(args(json!({"all":true})).unwrap(), ["refresh-metadata", "--all"]);
+        for invalid in [
+            json!({}), json!({"mod":""}), json!({"mod":42}), json!({"mod":"--all"}),
+            json!({"mod":"a b"}), json!({"mod":"x\nreload y"}), json!({"all":true,"mod":"a"}),
+            json!({"all":true,"mod":null}), json!({"all":false}), json!({"all":"true"}),
+            json!({"all":true,"server":false}), json!({"mod":"a","server":""}),
+        ] {
+            assert!(args(invalid.clone()).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn argv_never_takes_an_option_from_a_value() {
