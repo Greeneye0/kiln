@@ -562,6 +562,7 @@ import overridden from "../../schema/fixtures/libraries/state/overridden.json";
 import dependency from "../../schema/fixtures/libraries/state/dependency.json";
 import unmatched from "../../schema/fixtures/libraries/state/unmatched.json";
 import recursion from "../../schema/fixtures/libraries/state/recursion.json";
+import repacked from "../../schema/fixtures/libraries/state/repacked.json";
 import shop from "../../schema/fixtures/libraries/shop.json";
 import type { LibraryReport } from "../src/api/commands";
 
@@ -580,6 +581,17 @@ test("a successful outer call keeps a separate bounded refusal path", () => {
   expect(renderDetails(row)).toContain("17 earlier calls omitted");
   expect(renderDetails(row)).toContain("At most 32 calls");
   expect(actual).not.toContain("world-a");
+});
+
+test("the caller can identify its missing verified data pack without leaking the registry", () => {
+  const row = makeRow({ id: "mint-shop", version: "1.0.0" });
+  row.lastLibrary = repacked.mods.find(m => m.id === "mint-shop")!.library as LibraryReport;
+  const actual = renderDetails(row);
+  expect(actual).toContain("mint-shop → mint → amber");
+  expect(actual).toContain("Restore the verified data pack amber");
+  expect(actual).toContain("restart with its matching registry");
+  expect(actual).not.toContain("amber:coin");
+  expect(actual).not.toContain("currencies.json");
 });
 
 test("order reports count unmatched requests without exporting target names", () => {

@@ -401,3 +401,42 @@ fn a_large_consumer_major_cannot_wrap_to_the_provider_major() {
     }
     assert!(parse_kiln(&input("2147483647")).is_ok());
 }
+
+#[test]
+fn applied_pack_report_names_only_the_selected_cold_dependency() {
+    use kiln_manage::state::ModsJson;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../schema/fixtures/libraries/state/repacked.json")).unwrap();
+    let parse = |v: &Value| serde_json::from_value::<ModsJson>(v.clone()).unwrap();
+    let state = parse(&fixture);
+    for id in ["mint", "mint-shop"] {
+        let owner = state.mods.iter().position(|m| m.id == id).unwrap();
+        let report = state.mods[owner].library_report().expect("valid pack refusal");
+        let index = report.members.iter().position(|f| f.id == "mint:api.quote").unwrap();
+        let saved = serde_json::to_value(report).unwrap();
+        let fact = &saved["members"][index];
+        assert_eq!(fact["status"], "Unavailable");
+        assert_eq!(fact["conflictField"], "dataPack");
+        assert_eq!(fact["chain"].as_array().unwrap().last().unwrap(), "amber");
+        for (field, bad) in [
+            ("chain", serde_json::json!([id, "mint"])),
+            ("chain", serde_json::json!([id, "mint", "amber", "more"])),
+            ("role", "client".into()),
+            ("status", "Ready".into()),
+            ("remedy", "Inspect my private files".into()),
+        ] {
+            let mut invalid = fixture.clone();
+            invalid["mods"][owner]["library"]["members"][index][field] = bad;
+            assert!(parse(&invalid).mods[owner].library_report().is_none(), "{id}.{field}");
+        }
+        for replacement in ["../amber", "bad\npack", "mint", id] {
+            let mut invalid = fixture.clone();
+            let entry = &mut invalid["mods"][owner]["library"]["members"][index];
+            *entry["chain"].as_array_mut().unwrap().last_mut().unwrap() = replacement.into();
+            for field in ["summary", "remedy"] {
+                entry[field] = entry[field].as_str().unwrap().replace("amber", replacement).into();
+            }
+            assert!(parse(&invalid).mods[owner].library_report().is_none(), "{replacement}");
+        }
+    }
+}

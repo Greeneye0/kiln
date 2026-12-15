@@ -142,6 +142,10 @@ impl Member {
         let importing = self.direction == "uses";
         let field = self.conflict_field.as_deref();
         let edit = field == Some("requiredEdit") && self.status == "Unavailable";
+        let pack = field == Some("dataPack");
+        if pack && (self.status != "Unavailable" || self.kind != "call" || self.role != "authority") {
+            return false;
+        }
         let dependency = field == Some("dependency");
         let last = if importing { 1 } else { 0 };
         if dependency {
@@ -149,7 +153,7 @@ impl Member {
                 || self.chain.len() > 16 || self.chain.iter().enumerate().any(|(i, id)| {
                     !crate::manifest::is_mod_id(id) || id.ends_with('\n') || self.chain[..i].contains(id)
                 }) { return false; }
-        } else if self.chain.len() != last + 1 + usize::from(edit) { return false; }
+        } else if self.chain.len() != last + 1 + usize::from(edit || pack) { return false; }
         let Some((provider, _)) = self.id.split_once(':') else { return false };
         if !qualified(&self.id) || self.provider != provider || !matches!(self.role.as_str(), "authority" | "client")
             || self.scope != "world" || !(importing || self.direction == "provides")
@@ -158,7 +162,9 @@ impl Member {
             || self.last_result.as_deref().is_some_and(|s| !result(s))
             || self.last_call_refusal.as_ref().is_some_and(|r| self.refusals == 0 || !r.valid(&self.id))
             || self.chain.first() != Some(&package.owner)
-            || self.chain.get(last) != Some(&self.provider) || edit && !valid_owner(&self.chain[last + 1])
+            || self.chain.get(last) != Some(&self.provider)
+            || (edit || pack) && !valid_owner(&self.chain[last + 1])
+            || pack && self.chain[..=last].contains(&self.chain[last + 1])
             || self.package_range.is_some() != importing || self.contract_range.is_some() != importing
             || [&self.package_range, &self.contract_range, &self.provider_version, &self.contract_version]
                 .into_iter().flatten().any(|v| !version(v))
@@ -180,6 +186,10 @@ impl Member {
             }
             "Unavailable" if edit => {
                 named = format!("Restore the named edit from {} and check for later overrides.", self.chain[last + 1]);
+                &named
+            }
+            "Unavailable" if pack => {
+                named = format!("Restore the verified data pack {} and restart with its matching registry.", self.chain[last + 1]);
                 &named
             }
             "Unavailable" if matches!(field, Some("field" | "version")) => "Check the installed registry schema and the staged package. Restart with compatible data.",

@@ -5081,3 +5081,22 @@ fn library_diagnostic_chain_can_end_at_the_required_contributor() {
         assert!(!read(&snapshot).contains("shop > market >"));
     }
 }
+
+#[test]
+fn library_diagnostic_chain_can_end_at_a_verified_cold_pack() {
+    let f = Fx::healthy("library-pack-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/repacked.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "mint-shop").unwrap();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input()).summary
+    };
+    let valid = read(&snapshot);
+    assert!(valid.contains("mint-shop > mint > amber") && valid.contains("Restore the verified data pack amber"), "{valid}");
+    assert!(!valid.contains("amber:coin") && !valid.contains("currencies.json"));
+    snapshot["mods"][shop]["library"]["members"][0]["chain"][2] = "../amber".into();
+    assert!(!read(&snapshot).contains("mint-shop > mint >"));
+}

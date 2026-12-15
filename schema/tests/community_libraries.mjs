@@ -8,7 +8,8 @@ const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8"
 const fixture = name => read("fixtures/libraries/" + name + ".json");
 const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
 const validate = ajv.compile(JSON.parse(read("kiln.mod.schema.json")));
-for (const name of ["market", "shop", "loyalty", "travel", "voyager", "observation/watcher", "legacy"]) {
+for (const name of ["market", "shop", "loyalty", "travel", "voyager", "observation/watcher", "legacy",
+                    "blocks/wick", "blocks/camp-lights", "data/mint-shop"]) {
   assert(validate(JSON.parse(fixture(name))), name + JSON.stringify(validate.errors));
 }
 for (const row of JSON.parse(fixture("contract-cases")).cases) {
@@ -22,7 +23,7 @@ for (const observations of [{}, [], {"api.last": "depart"}, {"last": "voyager:ap
   watcher.libraries.observations = observations;
   assert.equal(validate(watcher), false, JSON.stringify(observations));
 }
-console.log("Library editor schema accepts all seven packages and rejects malformed contract shapes.");
+console.log("Library editor schema accepts the reference packages and rejects malformed contract shapes.");
 
 ajv.addSchema(JSON.parse(read("registry-function.schema.json")));
 const functions = ajv.compile(JSON.parse(read("library-functions.schema.json")));
@@ -40,7 +41,7 @@ console.log("Private observation mapping follows the restricted registry schema.
 
 ajv.addSchema(JSON.parse(read("common.schema.json")));
 const state = ajv.compile(JSON.parse(read("state-mods.schema.json")));
-for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency", "unmatched", "recursion"]) {
+for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency", "unmatched", "recursion", "repacked"]) {
   const sample = JSON.parse(fixture("state/" + name));
   assert(state(sample), name + JSON.stringify(state.errors));
   if (name === "recursion") {
