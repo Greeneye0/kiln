@@ -23,32 +23,17 @@ public sealed partial class KilnLibraryKeys
             throw new InvalidDataException("A test provider needs a separate project without a manifest, imports or dependencies.");
         if (TestManifestFile.Length == 0 || TestEntry.Length == 0 || TestVersion.Length == 0)
             throw new InvalidDataException("Specify the simulated provider version, assembly and test manifest output.");
-        using var doc = JsonDocument.Parse(File.ReadAllText(TestContract));
-        var root = doc.RootElement;
-        LibraryManifest.UniqueKeys(root);
-        if (root.GetProperty("owner").GetString() != ModId)
+        var (owner, members) = LibraryManifest.ReadReference(TestContract);
+        if (owner != ModId)
             throw new InvalidDataException("The test project's KilnModId must match its public contract owner.");
-        var rows = root.GetProperty("members");
-        if (rows.GetArrayLength() is < 1 or > LibraryManifest.MaxMembers)
-            throw new InvalidDataException($"A test contract must have 1 to {LibraryManifest.MaxMembers} members.");
         string? role = null;
         var provisions = new JsonArray();
-        foreach (var row in rows.EnumerateArray())
+        foreach (var member in members.Values.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
-            var shape = row.GetProperty("shape");
-            var id = shape.GetProperty("id").GetString();
-            if (id is null || !id.StartsWith(ModId + ":", StringComparison.Ordinal))
-                throw new InvalidDataException("Every test member must belong to the indicated owner.");
-            role ??= shape.GetProperty("role").GetString();
-            if (role != shape.GetProperty("role").GetString() || shape.GetProperty("effect").GetString() != "query" ||
-                shape.GetProperty("kind").GetString() == "function")
+            role ??= member.Role;
+            if (role != member.Role || member.Effect != "query" || member.Kind == "function")
                 throw new InvalidDataException("Test providers support one role and only local queries, modifiers, decisions and notices.");
-            var provision = JsonNode.Parse(shape.GetRawText())!.AsObject();
-            provision.Remove("id");
-            provision.Remove("major");
-            provision["name"] = id[(ModId.Length + 1)..];
-            provision["version"] = row.GetProperty("version").GetString();
-            provisions.Add(provision);
+            provisions.Add(JsonSerializer.SerializeToNode(member.Definition));
         }
         var text = new JsonObject
         {
@@ -59,11 +44,10 @@ public sealed partial class KilnLibraryKeys
             ["libraries"] = new JsonObject { ["format"] = 1, ["binding"] = 1, ["provides"] = provisions },
         }.ToJsonString();
         var manifest = Manifest.Parse(text);
-        // Round-trip through the production reader and reference writer. This also
-        // checks every hash, major, version, binding, field and unknown property.
-        var normalized = Reference(ModId, manifest.Libraries!);
-        if (!JsonNode.DeepEquals(JsonNode.Parse(normalized), JsonNode.Parse(root.GetRawText())))
-            throw new InvalidDataException("Use the unmodified SDK contract, including its member versions, hashes and binding revision.");
+        // Replay each public member through provider admission without any private rights.
+        foreach (var member in members.Values)
+            if (manifest.Libraries!.Provides[member.Id].Fingerprint != member.Fingerprint)
+                throw new InvalidDataException($"The simulated {member.Id} does not match the public contract.");
         var source = Render(manifest, testProvider: true) + DoubleSource(manifest);
         Write(TestManifestFile, text);
         Write(OutputFile, source);

@@ -440,3 +440,46 @@ fn applied_pack_report_names_only_the_selected_cold_dependency() {
         }
     }
 }
+
+#[test]
+fn public_reference_vectors_match_the_sdk() {
+    use kiln_manage::{library::TempDir, library_tools::inspect};
+    let scratch = TempDir::new(&std::env::temp_dir(), "library-pins").unwrap();
+    let path = scratch.path().join("market.contract.json");
+    let raw = include_str!("../../../mods/samples/Community/contracts/market.contract.json").replace("\r\n", "\n");
+    let vectors: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/reference-cases.json")).unwrap();
+    for row in vectors.as_array().unwrap() {
+        let input = raw.replacen(row["replace"].as_str().unwrap(), row["with"].as_str().unwrap(), 1);
+        assert_ne!(input, raw, "unused fixture {row}");
+        std::fs::write(&path, input).unwrap();
+        let result = inspect(&path);
+        assert_eq!(result.is_ok(), row["accept"].as_bool().unwrap(), "case {}: {result:?}", row["id"]);
+    }
+    let mut pin: Value = serde_json::from_str(&raw).unwrap();
+    pin["members"].as_array_mut().unwrap().reverse();
+    std::fs::write(&path, pin.to_string()).unwrap();
+    assert_eq!(inspect(&path).unwrap().provides.len(), 3);
+    pin["members"] = serde_json::json!([]);
+    std::fs::write(&path, pin.to_string()).unwrap();
+    assert!(inspect(&path).is_err(), "an empty reference is not public contract evidence");
+
+    // All 129 rows would be valid separately. The extra row must be refused
+    // because it no longer fits a provider, even if it is never imported.
+    let mut manifest: Value = serde_json::from_str(MARKET).unwrap();
+    let base = manifest["libraries"]["provides"][0].clone();
+    manifest["libraries"]["provides"] = Value::Array((0..128).map(|i| {
+        let mut row = base.clone();
+        row["name"] = Value::String(format!("api.quote{i}"));
+        row
+    }).collect());
+    let api = parse_kiln(&manifest.to_string()).unwrap().libraries.unwrap();
+    pin["members"] = Value::Array(api.provides.values().map(|m| serde_json::json!({
+        "shape": serde_json::from_str::<Value>(&m.canonical).unwrap(),
+        "sha256": m.fingerprint, "version": m.version,
+    })).collect());
+    std::fs::write(&path, pin.to_string()).unwrap();
+    assert_eq!(inspect(&path).unwrap().provides.len(), 128);
+    pin["members"].as_array_mut().unwrap().push(serde_json::from_str::<Value>(&raw).unwrap()["members"][0].clone());
+    std::fs::write(&path, pin.to_string()).unwrap();
+    assert!(inspect(&path).unwrap_err().to_string().contains("128 members"));
+}

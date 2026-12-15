@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const FIXTURE_API: &str = "0.2.63-libraries.1";
+const MAX_MEMBERS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Libraries {
@@ -429,7 +430,8 @@ pub(crate) fn reference(root: &Node) -> Result<(String, BTreeMap<String, Member>
         return Err(bad("invalid owner or unsupported reference revision"));
     }
     let mut provides = BTreeMap::new();
-    let rows = doc["members"].as_array().ok_or_else(|| bad("missing public members"))?;
+    let rows = doc["members"].as_array().filter(|a| (1..=MAX_MEMBERS).contains(&a.len()))
+        .ok_or_else(|| bad(format!("a public reference needs 1 to {MAX_MEMBERS} members")))?;
     for row in rows {
         keys(row, &["shape", "version", "sha256"])?;
         let original = &row["shape"];
@@ -515,7 +517,7 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     };
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
-        for row in array.as_array().filter(|a| a.len() <= 128).ok_or_else(|| bad(format!("{key} must have at most 128 entries")))? {
+        for row in array.as_array().filter(|a| a.len() <= MAX_MEMBERS).ok_or_else(|| bad(format!("{key} must have at most {MAX_MEMBERS} entries")))? {
             let m = member(row, id, key == "provides", side, advanced, deps)?;
             if key == "provides" && m.kind == "function" {
                 result.mappings.insert(m.id.clone(), text(row, "mapping")?.to_owned());

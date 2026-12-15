@@ -83,27 +83,15 @@ public sealed partial class KilnLibraryKeys : Microsoft.Build.Utilities.Task
 
     private static void CheckReference(string path, LibraryManifest libraries, HashSet<string> owners)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        var root = doc.RootElement;
-        LibraryManifest.UniqueKeys(root);
-        var owner = root.GetProperty("owner").GetString()!;
+        var (owner, members) = LibraryManifest.ReadReference(path);
         var uses = libraries.Uses.Values.Where(member => member.Owner == owner).ToArray();
-        if (root.GetProperty("format").GetInt32() != 1 || root.GetProperty("binding").GetInt32() != libraries.Binding
-            || uses.Length == 0 || !owners.Add(owner))
-            throw new InvalidDataException($"Unknown, duplicate or incompatible contract reference {path}.");
-        var rows = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var row in root.GetProperty("members").EnumerateArray())
-        {
-            var id = row.GetProperty("shape").GetProperty("id").GetString();
-            if (id is null || !id.StartsWith(owner + ":", StringComparison.Ordinal) || !rows.TryAdd(id, row))
-                throw new InvalidDataException($"Invalid or repeated public member in {path}.");
-        }
+        if (uses.Length == 0 || !owners.Add(owner))
+            throw new InvalidDataException($"Unknown or duplicate contract reference {path}.");
         foreach (var use in uses)
         {
-            if (!rows.TryGetValue(use.Id, out var row) || !SemVersion.TryParse(row.GetProperty("version").GetString(), out var version)
-                || use.Major != version.Major || !use.Range!.Satisfies(version)
-                || use.Fingerprint != row.GetProperty("sha256").GetString()
-                || use.Canonical != JsonSerializer.Serialize(row.GetProperty("shape")))
+            if (!members.TryGetValue(use.Id, out var member) || member.Version is not { } version ||
+                use.Major != member.Major || !use.Range!.Satisfies(version) ||
+                use.Fingerprint != member.Fingerprint || use.Canonical != member.Canonical)
                 throw new InvalidDataException($"{use.Id} does not match {path}. Refresh the pinned contract or select a compatible version.");
         }
     }

@@ -130,7 +130,7 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     }
 }
 
-internal sealed class LibraryManifest
+internal sealed partial class LibraryManifest
 {
     // No released API has this version. Exact prerelease equality prevents an older reader silently opting in.
     internal const string FixtureApi = "0.2.63-libraries.1";

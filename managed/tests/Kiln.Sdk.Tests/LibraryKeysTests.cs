@@ -76,6 +76,59 @@ public sealed class LibraryKeysTests : IDisposable
     }
 
     [Fact]
+    public void ReadPublicPinsLikeTheOfflineCli()
+    {
+        var (code, output) = Generate(Fixture("market"), "market");
+        Assert.True(code == 0, output);
+        var pack = Path.Combine(_dir, "market.contract.json");
+        var original = File.ReadAllText(pack).ReplaceLineEndings("\n");
+        var unexpected = new List<string>();
+        foreach (var vector in JsonNode.Parse(Fixture("reference-cases"))!.AsArray())
+        {
+            var from = (string)vector!["replace"]!;
+            var offset = original.IndexOf(from, StringComparison.Ordinal);
+            Assert.True(offset >= 0, from);
+            var input = original[..offset] + (string)vector["with"]! + original[(offset + from.Length)..];
+            File.WriteAllText(pack, input);
+            var expected = (bool)vector["accept"]!;
+            (code, output) = Generate(Fixture("shop"), "shop", pack);
+            if (code == 0 != expected || code != 0 && !output.Contains("KILN041"))
+                unexpected.Add($"{vector["id"]} expected accept={expected}, got {code}: {output}");
+        }
+        Assert.True(unexpected.Count == 0, string.Join("\n", unexpected));
+    }
+
+    [Fact]
+    public void ContractLimitAppliesEvenWhenTheExtraRowsHaveValidFingerprints()
+    {
+        var source = JsonNode.Parse(Fixture("market"))!;
+        var exports = source["libraries"]!["provides"]!.AsArray();
+        var pack = Path.Combine(_dir, "market.contract.json");
+        var (code, output) = Generate(source.ToJsonString(), "market");
+        Assert.True(code == 0, output);
+        var spare = JsonNode.Parse(File.ReadAllText(pack))!["members"]![0]!.DeepClone();
+        var quote = exports.Single(m => m!["name"]!.GetValue<string>() == "api.quote")!;
+        exports.Clear();
+        exports.Add(quote);
+        for (int i = 1; i < 128; i++)
+        {
+            var copy = quote.DeepClone();
+            copy["name"] = "api.quote" + i;
+            exports.Add(copy);
+        }
+        (code, output) = Generate(source.ToJsonString(), "market");
+        Assert.True(code == 0, output);
+        (code, output) = Generate(Fixture("shop"), "shop", pack);
+        Assert.True(code == 0, output);
+        var pin = JsonNode.Parse(File.ReadAllText(pack))!;
+        pin["members"]!.AsArray().Add(spare);
+        File.WriteAllText(pack, pin.ToJsonString());
+        (code, output) = Generate(Fixture("shop"), "shop", pack);
+        Assert.NotEqual(0, code);
+        Assert.Contains("128 members", output);
+    }
+
+    [Fact]
     public void FinalPackChecksExclusionsAndTheActualSource()
     {
         var stub = Path.Combine(_dir, "stage.proj");

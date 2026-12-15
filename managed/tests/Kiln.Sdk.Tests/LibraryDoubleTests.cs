@@ -58,6 +58,25 @@ public sealed class LibraryDoubleTests : IDisposable
     }
 
     [Theory]
+    [InlineData("market")]
+    [InlineData("travel")]
+    public void MemberOrderAndObjectKeyOrderAreIndependentOfFieldOrder(string owner)
+    {
+        var pin = JsonNode.Parse(Pin(owner))!;
+        var array = pin["members"]!.AsArray();
+        var first = array[0]!;
+        array.RemoveAt(0);
+        array.Add(first);
+        var shape = first["shape"]!.AsObject();
+        var id = shape["id"]!;
+        shape.Remove("id");
+        shape.Add("id", id);
+        var (code, output) = Generate(owner, pin.ToJsonString());
+        Assert.True(code == 0, output);
+        Assert.Contains(id.GetValue<string>(), File.ReadAllText(Path.Combine(_dir, "Test.g.cs")));
+    }
+
+    [Theory]
     [InlineData("hash")]
     [InlineData("owner")]
     [InlineData("major")]

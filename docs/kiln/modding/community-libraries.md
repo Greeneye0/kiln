@@ -54,6 +54,8 @@ private void OnTick(in TickInfo tick)
 
 Shop accepts Market package `^2.3` and quote member `^1.0` with major 1. Both ranges must match. So must the public shape, including the names and order of record fields. Future member additions leave unchanged imports usable. Changing gold to silver breaks an existing quote contract, even if the CLR types and version strings stay the same.
 
+The SDK checks the entire pinned contract, including members your project does not use. If a hash is stale, regenerate the pin from the selected archive. Public member rows and JSON object properties may be reordered. The order of fields inside a record remains part of its signature. The offline reader, generated test provider and consumer build all require one to 128 distinct public members.
+
 Set an optional package dependency only for a feature you can omit. Missing optional members leave the base mod usable. [Ledger](../../../mods/samples/Community/Ledger/LedgerMod.cs) checks its subscription and keeps its own tick. A present optional package must still satisfy the existing package version rule. Binding 1 accepts one private entry assembly using the supported platform and Kiln API references. Keep a CLR integration in a separate required adapter. A hidden optional assembly reference in the base DLL fails package checks.
 
 ## Choose the right kind
