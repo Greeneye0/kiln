@@ -2496,7 +2496,7 @@
       },
       "evidence": [
         "native/core/src/services/caps.cpp:1081-1086",
-        "native/services/net/net.cpp:2403-2408"
+        "native/services/net/net.cpp:2418-2423"
       ],
       "confidence": "checked",
       "note": "kiln.net's Steam peer-to-peer messages: Steam API calls, no game memory"

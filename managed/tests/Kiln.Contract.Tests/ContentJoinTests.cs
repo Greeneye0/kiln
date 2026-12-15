@@ -22,6 +22,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
 {
     private const uint Peer = 0x81;
     private const string HeldAnswer = "kiln.content.held-answer";  // the handshake property: part of the wire contract
+    private const string Resend = "kiln.content.resend";            // a server's WELCOME: it takes message 2 (since 0.2.0-dev.32.1)
     private static readonly Guid Rage = Guid.Parse("3f0d6c2e-5b7a-5c1e-9d42-0a1b2c3d4e5f"), Hunt = Guid.Parse("8e2a4b6c-1d3f-5a7b-8c9d-0e1f2a3b4c5d");
 
     private readonly Gate _gate = new();
@@ -32,6 +33,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     private static string? _registryExport;
     private static ulong _registryGeneration;
     private static JsonObject _clientRegistry = new();
+    private static int _applies;       // the client role's applies of a server state (kiln.content's ApplyJson)
 
     private sealed class Gate : NetAdmission.IGate
     {
@@ -120,6 +122,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     {
         // As kiln.content's apply: the document's values go on top of the owner's layer, and only RevertOwner takes the layer
         // away. So a removal shows on the client only when ContentSync reverts the previous server state first.
+        _applies++;
         var doc = JsonNode.Parse(document.ToString())!.AsObject();
         foreach (var section in new[] { "items", "recipes" })
         {
@@ -174,7 +177,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     public ContentJoinTests()
     {
         _ready = 0;
-        _registryExport = null; _registryGeneration = 1; _clientRegistry = new();
+        _registryExport = null; _registryGeneration = 1; _clientRegistry = new(); _applies = 0;
         _capacity = 4096;
         _reserved = 2;
         NetNative.TestTransport = _loop;
@@ -205,6 +208,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         NetAdmission.ResetForTests();  // after Start: one kiln.content decider, registered below
         Swap(typeof(ContentSync), "_owner", 77UL);
         Swap(typeof(ContentSync), "_appliedState", 0u);
+        ForgetLostState();  // an earlier test's leave may have kept one
         Swap(typeof(ContentSync), "_contentAdmission", null);
         Holds().Clear();
         typeof(ContentSync).GetMethod("EnsureContentAdmission", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
@@ -214,6 +218,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     {
         NetEngine.OnPeer(NetNative.PeerServer, false);  // the client role leaves: ContentSync forgets the state it got
         NetEngine.OnPeer(Peer, false);
+        ForgetLostState();  // and what that leave kept for a next connection
         if (_registryExport is not null)
         {
             typeof(ContentSync).GetMethod("ResetServer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, ["registry test ended"]);
@@ -228,8 +233,13 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Lifecycle.ModsLoaded = _modsLoaded;
         HostAccess.Current = null;  // Kiln's own property, as ContentSync.Start sets it
         Network.SetHandshakeProperty(HeldAnswer, static () => "1");
+        Network.SetHandshakeProperty(Resend, static () => "1");
         base.Dispose();
     }
+
+    /// <summary>The state a dropped connection lost (ContentSync._lostState, KR-36MA) is this test's alone.</summary>
+    private static void ForgetLostState() =>
+        typeof(ContentSync).GetField("_lostState", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
 
     private static System.Collections.IDictionary Holds() =>
         (System.Collections.IDictionary)typeof(ContentSync).GetField("ContentHolds", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
@@ -599,6 +609,169 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.Equal(2, _gate.Released.Count(x => x == Peer));
         Assert.Null(RejectTo(Peer));
     }
+
+    /// <summary>The client role's link to the server drops and comes back while the server keeps the connection (kiln.net's
+    /// client took the server for gone while the game's thread was held), and the client's HELLO goes out again.</summary>
+    private void ClientLinkDropsAndComesBack(NetPeer serverSide)
+    {
+        OffTick(() => NetEngine.OnPeer(NetNative.PeerServer, false));
+        OffTick(() => NetEngine.OnPeer(NetNative.PeerServer, true));
+        NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            OffTick(NetEngine.ClientUiFrame);
+            _loop.Pump();
+        }
+        Assert.Same(serverSide, NetEngine.ServerPeers().Single(x => x.Id == Peer));  // the server never saw it leave
+        Assert.Equal(NetPeerState.Ready, serverSide.State);
+        Assert.Equal(NetPeerState.Ready, NetEngine.ServerLink!.State);
+    }
+
+    /// <summary>The server's tick (its registries ready) and the client's (its world runs now), with the frames between them.</summary>
+    private void BothRolesStep()
+    {
+        var clientReady = _ready;
+        _ready = 1;
+        try
+        {
+            typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [25UL]);
+            _loop.Pump();
+            typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+            _loop.Pump();
+        }
+        finally { _ready = clientReady; }
+    }
+
+    [Fact]
+    public void A_client_link_that_dropped_while_its_world_was_held_asks_for_the_state_again_and_applies_it()
+    {
+        // KR-36MA (Kiln 0.2.0-dev.33.4): right after the join, the game's own first world steps held its thread for 4 s;
+        // kiln.net's client took the server for gone and connected again 70 ms later, on the same game connection. The
+        // server's peer stayed (a Ready peer's second HELLO is a re-announce) and had taken the deferred answer as the
+        // answer, so it never sent the state again; the client had dropped it with the link, never applied it, and the
+        // item remap sent that player every mod item as an empty slot.
+        var p = JoinHeldGame();
+        var id = SendPlaceholderState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal(ContentSync.AckDeferred, Assert.Single(Acks()).Result);
+        Assert.Null(ContentSync.AckedStateOf(p));
+
+        ClientLinkDropsAndComesBack(p);
+        Assert.Equal(1, ResendRequests());  // the new connection asked for the lost state's parts, once
+        _loop.OffTickClient = null;  // its world runs now: the client role is on its tick
+        for (var step = 0; step < 3 && ContentSync.AckedStateOf(p) is null; step++) BothRolesStep();
+
+        Assert.Contains(Acks(), a => a.StateId == id && a.Result == 0);
+        Assert.Equal(id, ContentSync.AckedStateOf(p));  // the server counts it as having the content: no remap for it
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Null(RejectTo(Peer));
+    }
+
+    [Fact]
+    public void A_client_link_that_comes_back_after_the_state_was_applied_asks_for_nothing()
+    {
+        _reserved = 0; _ready = 1;
+        var p = Join();
+        var id = SendPlaceholderState(p);
+        BothRolesStep();
+        Assert.Equal(id, ContentSync.AckedStateOf(p));
+        var sent = _loop.Sent.Count(s => s.To == NetNative.PeerServer);
+
+        _ready = 0;
+        ClientLinkDropsAndComesBack(p);
+        BothRolesStep();
+
+        Assert.True(_loop.Sent.Count(s => s.To == NetNative.PeerServer) > sent);  // its HELLO went again
+        Assert.Equal(0, ResendRequests());  // and no request for parts: it had applied the state
+        Assert.Equal(id, ContentSync.AckedStateOf(p));
+    }
+
+    /// <summary>The KR-36MA join up to the lost state's request: a held game answers the state with a deferral, its link drops
+    /// and comes back while the server keeps the connection, and its world runs from then on.</summary>
+    private (NetPeer Peer, uint State) HeldJoinWhoseLinkCameBack()
+    {
+        var p = JoinHeldGame();
+        var id = SendPlaceholderState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal(ContentSync.AckDeferred, Assert.Single(Acks()).Result);
+        ClientLinkDropsAndComesBack(p);
+        _loop.OffTickClient = null;  // its world runs now: the client role is on its tick
+        return (p, id);
+    }
+
+    [Fact]
+    public void A_lost_state_that_comes_once_more_after_it_was_applied_is_not_applied_again()
+    {
+        // review of the KR-36MA fix: the state the client asked for again comes a second time after it applied it (a server
+        // that answers twice, its retry, or the first send arriving late): applied once, its answer repeated, nothing else
+        var (p, id) = HeldJoinWhoseLinkCameBack();
+        for (var step = 0; step < 3 && ContentSync.AckedStateOf(p) is null; step++) BothRolesStep();
+        Assert.Equal(id, ContentSync.AckedStateOf(p));
+        var applies = _applies;
+        Assert.True(applies > 0);
+        var answers = Acks().Count(a => a.StateId == id && a.Result == 0);
+
+        var parts = (ushort)ContentSync.Serving!.Value.Parts;
+        ContentChannel.SendToServer(new ContentSync.ResendMsg(id, parts, Enumerable.Range(0, parts).Select(i => (ushort)i).ToList()));
+        _loop.Pump();
+        for (var step = 0; step < 3; step++) BothRolesStep();
+
+        Assert.Equal(applies, _applies);  // not applied again
+        Assert.Equal(answers + 1, Acks().Count(a => a.StateId == id && a.Result == 0));  // the same answer, once more
+        Assert.Equal(id, ContentSync.AckedStateOf(p));
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Null(RejectTo(Peer));
+    }
+
+    [Fact]
+    public void A_server_that_ignores_the_lost_state_request_is_asked_once_and_the_client_waits_as_before()
+    {
+        // a server that does not answer the request (it takes no more for this state here; one serving another state ignores it
+        // the same way): one request, no repeats at the client's later steps nor at its link's next drop
+        var p = JoinHeldGame();
+        SendPlaceholderState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        var deliveries = (System.Collections.IDictionary)typeof(ContentSync).GetField("Deliveries", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        ((ContentSync.Delivery)deliveries[Peer]!).Requests = ContentSync.MaxResendRequests + 1;
+
+        ClientLinkDropsAndComesBack(p);
+        _loop.OffTickClient = null;
+        for (var step = 0; step < 5; step++) BothRolesStep();
+        ClientLinkDropsAndComesBack(p);
+        for (var step = 0; step < 5; step++) BothRolesStep();
+
+        Assert.Equal(1, ResendRequests());
+        Assert.Null(ContentSync.AckedStateOf(p));  // as before the fix: the server still counts the deferral as the answer
+        Assert.DoesNotContain(Acks(), a => a.Result == 0);
+    }
+
+    [Fact]
+    public void A_server_before_resends_gets_no_request_after_a_link_came_back()
+    {
+        // a server before 0.2.0-dev.32.1 has no handler for message 2 and its WELCOME lacks kiln.content.resend: the client asks
+        // it nothing and keeps nothing to ask a later connection
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(Resend, static () => "0");
+        HostAccess.Current = Mod;
+        var p = JoinHeldGame();
+        SendPlaceholderState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+
+        ClientLinkDropsAndComesBack(p);
+        ClientLinkDropsAndComesBack(p);
+
+        Assert.Equal(0, ResendRequests());
+        Assert.Null(typeof(ContentSync).GetField("_lostState", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null));
+        Assert.Null(ContentSync.AckedStateOf(p));
+    }
+
+    /// <summary>The client role's requests for parts (kiln:content message 2) so far.</summary>
+    private int ResendRequests() => _loop.Sent.Count(s =>
+    {
+        if (s.To != NetNative.PeerServer || !Wire.TryHeader(s.Frame, out var t) || t != Wire.Type.Data) return false;
+        var r = new NetReader(s.Frame.AsSpan(Wire.HeaderSize));
+        return r.UInt16() == ContentChannel.ServerId && r.UInt16() == 2;
+    });
 
     [Fact]
     public void A_held_game_without_kiln_content_says_so_at_once_instead_of_timing_out()

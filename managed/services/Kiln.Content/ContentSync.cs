@@ -358,8 +358,17 @@ public static unsafe class ContentSync
     private static uint? _refusedSizeState;
     private static AckMsg? _lastAnswer;
     private static DateTime _answeredAgainAt;
-    private sealed record ReceivedContent(NetPeer Sender, uint WorldSession, uint StateId, string Json, uint Fields, int Compressed);
+    private sealed record ReceivedContent(NetPeer Sender, uint WorldSession, uint StateId, string Json, uint Fields, int Compressed)
+    {
+        /// <summary>The parts it came in (0: not known), for asking a later connection for them again (<see cref="_lostState"/>).</summary>
+        public ushort Parts { get; init; }
+    }
     private static ReceivedContent? _pending;
+    // A state the last connection got (whole or in part) and never applied: a link that dropped while this game was held (its
+    // world's first steps took the game's thread for seconds and kiln.net's client took the server for gone, KR-36MA) loses it
+    // here, and a server that kept the connection never sends it again (it took the deferred answer as the answer). The next
+    // connection asks for its parts once (RequestLostState). Under Lock.
+    private static (uint StateId, ushort Parts)? _lostState;
     private static uint _appliedState;
     private static ulong _appliedGeneration;
     private static volatile bool _dirty, _leavePending;
@@ -415,6 +424,7 @@ public static unsafe class ContentSync
                 _channel.Ready += peer =>
                 {
                     if (OfferTextSync.PeerReady(peer)) RequestOfferExport();
+                    if (RequestLostState(peer) is { } lost) _channel?.SendToServer(lost);
                 };
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
@@ -1534,7 +1544,7 @@ public static unsafe class ContentSync
             RefuseIncoming(m.StateId, error ?? "invalid document");
             return false;
         }
-        _pending = new ReceivedContent(inc.Sender, inc.WorldSession, m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length);
+        _pending = new ReceivedContent(inc.Sender, inc.WorldSession, m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length) { Parts = m.Parts };
         Log(LogLevel.Info, $"content state {m.StateId:x8} from the server: {m.Fields} change(s), {raw.Length / 1024.0:F1} KiB ({packed.Length / 1024.0:F1} KiB compressed, {m.Parts} part(s))" +
                            (inc.Asks > 0 ? $"; whole after {inc.Asks} request(s) for lost parts" : ""));
         return true;
@@ -2004,6 +2014,7 @@ public static unsafe class ContentSync
     {
         lock (Lock)
         {
+            if (LostLocked() is { } lost) _lostState = lost;  // kept past the next connection's own OnLeave (ServerReady)
             _incoming = null;
             _pending = null;
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
@@ -2018,6 +2029,37 @@ public static unsafe class ContentSync
         }
         if (Game.IsTickThread) Leave(why);
         else _leavePending = true;
+    }
+
+    /// <summary>The state this connection has and did not apply: the one still coming in, or the whole one it answered only with a
+    /// deferral (or not at all). Null when it applied it, or answered it with a failure or refusal (asking again would get the same
+    /// state and the same answer). Under Lock.</summary>
+    private static (uint StateId, ushort Parts)? LostLocked()
+    {
+        if (_incoming is { } inc) return (inc.StateId, (ushort)inc.Parts.Length);
+        if (_pending is not { } p || p.Parts == 0 || _appliedState == p.StateId) return null;
+        return _lastAnswer is { } a && a.StateId == p.StateId && a.Result != AckDeferred ? null : (p.StateId, p.Parts);
+    }
+
+    /// <summary>Client: the kiln:content channel reaches a server again (a new connection): when the last one lost a state it never
+    /// applied, ask this server for all of its parts once. A server that still serves that state to this connection sends them again
+    /// (ResendMsg, servers since 0.2.0-dev.32.1); one that serves another state, or no delivery to this connection, ignores the
+    /// request and sends its own state as it always does.</summary>
+    internal static ResendMsg? RequestLostState(NetPeer server)
+    {
+        (uint StateId, ushort Parts) lost;
+        lock (Lock)
+        {
+            if (!server.IsServer || _lostState is not { } l) return null;
+            _lostState = null;  // once: a server that does not have it any more sends its own
+            lost = l;
+        }
+        if (!ServerTakesResends || lost.Parts == 0 || lost.Parts > MaxParts) return null;
+        var all = new ushort[lost.Parts];
+        for (var i = 0; i < all.Length; i++) all[i] = (ushort)i;
+        Log(LogLevel.Info, $"content state {lost.StateId:x8}: the connection that got it ended before this game applied it; asked the server for its " +
+                           $"{lost.Parts} part(s) again");
+        return new ResendMsg(lost.StateId, lost.Parts, all);
     }
 
     private static void Leave(string? why)

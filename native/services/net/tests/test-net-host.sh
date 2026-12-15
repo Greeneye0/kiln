@@ -7,7 +7,8 @@
 # the game's network session (health_test.cpp: the packet pool, the game's trouble lines, the stall watchdog, the receive
 # budget, the tick-stats "net" section) and the guard's bookkeeping on a Kiln client's create path (create_guard_test.cpp:
 # the creates of this connection Kiln or the game dropped, so their children are dropped too; both reader shapes), under
-# ASan/UBSan and then TSan; and entity holds' tables and parent walk (holds_test.cpp: kiln.net.holds, holds.h).
+# ASan/UBSan and then TSan; entity holds' tables and parent walk (holds_test.cpp: kiln.net.holds, holds.h); and when the
+# client counts the server connection as gone (client_watch_test.cpp: client_watch.h, a held game thread is no silence, KR-36MA).
 #   native/services/net/tests/test-net-host.sh
 # Build output: $KILN_OUT/net-host-tests (KILN_OUT default native/build).
 set -euo pipefail
@@ -34,6 +35,10 @@ timeout 600 "$out/health_test-tsan"
 timeout 600 "$out/create_guard_test-asan"
 "$cxx" "${flags[@]}" -fsanitize=thread "$here/create_guard_test.cpp" "$here/../create_guard.cpp" -o "$out/create_guard_test-tsan"
 timeout 600 "$out/create_guard_test-tsan"
+"$cxx" "${flags[@]}" -fsanitize=address,undefined "$here/client_watch_test.cpp" -o "$out/client_watch_test-asan"
+timeout 600 "$out/client_watch_test-asan"
+"$cxx" "${flags[@]}" -fsanitize=thread "$here/client_watch_test.cpp" -o "$out/client_watch_test-tsan"
+timeout 600 "$out/client_watch_test-tsan"
 "$cxx" "${flags[@]}" -fsanitize=address,undefined "$here/holds_test.cpp" -o "$out/holds_test-asan"
 timeout 600 "$out/holds_test-asan"
 "$cxx" "${flags[@]}" -fsanitize=thread "$here/holds_test.cpp" -o "$out/holds_test-tsan"
