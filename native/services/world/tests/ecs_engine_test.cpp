@@ -685,12 +685,13 @@ void availability() {
     own.map_keys = 0x28; own.entity_id = 0x10; own.entity_layout = 0x18; own.entity_chunk = 0x20; own.entity_row = 0x30;
     own.layout_offsets = 0x84; own.layout_strides = 0xA84;
     // world.storage of the builds where it moved: the world's program table grew by 0x1c00 in game svn 1313305, server
-    // 27054986 and client 27054636, and client updates 27063612, 27093864 and 27234833 and server updates 27094742 and
-    // 27235125 kept it (sigdb_check.py on those exes: world.storage 0xe195c0)
+    // 27054986 and client 27054636, and client updates 27063612, 27093864, 27234833 and 27410447 and server updates
+    // 27094742, 27235125 and 27410843 kept it (sigdb_check.py on those exes: world.storage 0xe195c0)
     const std::pair<const char*, int64_t> moved[] = {{"enshrouded-server-27054986", 0xE195C0}, {"enshrouded-client-27054636", 0xE195C0},
                                                      {"enshrouded-client-27063612", 0xE195C0}, {"enshrouded-server-27094742", 0xE195C0},
                                                      {"enshrouded-client-27093864", 0xE195C0}, {"enshrouded-server-27235125", 0xE195C0},
-                                                     {"enshrouded-client-27234833", 0xE195C0}};
+                                                     {"enshrouded-client-27234833", 0xE195C0}, {"enshrouded-server-27410843", 0xE195C0},
+                                                     {"enshrouded-client-27410447", 0xE195C0}};
     for (const auto& p : generated::kProfiles) {
         OwnResolution mine = own;
         bool differs = false;
