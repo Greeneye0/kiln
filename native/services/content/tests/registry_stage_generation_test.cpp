@@ -77,6 +77,22 @@ static const FieldOutcome* outcome(const Result& r) {
 static void compose_partition() {
     const Schema s = schema();
     const BaseModel b = base();
+    // D09. Raising an API floor may silently change the data-only default. The migration
+    // tool freezes the earlier signal. Compare restart composition with the running one.
+    {
+        auto compose_with = [&](int generation) {
+            return compose(s, b, {}, {mod("first", generation, {batch(s, "first", "alter", set(100))}),
+                                      mod("second", 0, {batch(s, "second", "alter", set(200))})});
+        };
+        const int frozen = gate::manifest_generation(R"({"id":"first","version":"1","apiVersion":"0.2"})");
+        const int pinned = gate::manifest_generation(R"({"id":"first","version":"1","apiVersion":"=0.2.63-libraries.1","gate":0})");
+        const int changed = gate::manifest_generation(R"({"id":"first","version":"1","apiVersion":"=0.2.63-libraries.1","gate":1})");
+        CHECK(result(compose_with(frozen)).as_double() == 200, "before migration and while running the frozen generation");
+        CHECK(result(compose_with(pinned)).as_double() == 200, "a pinned legacy API migration keeps the second writer");
+        const auto restarted = compose_with(changed);
+        CHECK(result(restarted).as_double() == 100 && outcome(restarted)->winner == "first",
+              "after a deliberate Gate change the first pack composes last");
+    }
     // a set of old mods only: the same result and rows, every row generation 0
     {
         std::vector<ModInput> in = {mod("registry-mixed-test", 0, {batch(s, "registry-mixed-test", "alter", set(2000))}),

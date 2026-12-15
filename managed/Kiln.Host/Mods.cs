@@ -721,7 +721,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             return false;
         }
         // a mod's side holds for the process (the join's mod lists and the start's registry values): RestartRequired otherwise
-        if (SideRefusal(manifest) is { } side)
+        if (ProcessRefusal(manifest) is { } side)
         {
             error = side + ". It was not loaded";
             _host.Log(LogLevel.Warn, $"mod {manifest.Id} not loaded: {error}");
@@ -1269,7 +1269,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 return new ModOperationResult(false, boot, [id]);
             }
             // nor can one that changes its side: the side holds for the process (registry-fixes item 1)
-            if (NewSideRefusal(directories, packageSnapshots) is { } side)
+            if (NewProcessRefusal(directories, packageSnapshots) is { } side)
             {
                 var message = side + ". The running version stays loaded";
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
@@ -1307,7 +1307,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         else
         {
             directories.Add(record!.Directory);
-            if (NewSideRefusal(directories, packageSnapshots) is { } side)
+            if (NewProcessRefusal(directories, packageSnapshots) is { } side)
             {
                 var message = side + ". Nothing was loaded";
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
@@ -1319,13 +1319,25 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     }
 
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
-    /// (the mod's and its dependents' folders) names another side than the mod has in this process (<see cref="SideRefusal"/>).
+    /// (the mod's and its dependents' folders) changes a property held until restart (<see cref="ProcessRefusal"/>).
     /// Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
-    private string? NewSideRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
+    private string? NewProcessRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
-            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is { } m && SideRefusal(m) is { } refusal)
+            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is { } m && ProcessRefusal(m) is { } refusal)
                 return refusal;
+        return null;
+    }
+
+    // A data-only participant can migrate its API floor without publishing any members. A
+    // deliberate Gate change then needs the same restart as a code package. Older manifests
+    // keep the established warn-and-use-the-start-generation behavior below.
+    private string? ProcessRefusal(Manifest m)
+    {
+        if (SideRefusal(m) is { } side) return side;
+        if (m.ApiVersion == "=" + LibraryManifest.FixtureApi && _startGenerations.TryGetValue(m.Id, out var start)
+            && GateGeneration.Of(m) is var next && start != next)
+            return $"RestartRequired: {m.Id} changes Gate generation {start} to {next}. Check the composition diff and restart.";
         return null;
     }
 
