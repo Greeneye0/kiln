@@ -321,7 +321,7 @@ internal static class HudArrange
             if (_lease.Inner is KilnLease own) own.Use(data.Panels ?? Hud.Panels);
             var screen = new UiRect(0, 0, ui.Width, ui.Height);
             var (anchors, barFrame) = BarAnchors();
-            var bars = _lease.Entries(anchors, barFrame, ui.Height);
+            var bars = _lease.Entries(anchors, barFrame, screen);
             Controller.Refresh(bars.Count == 0 ? data.Entries : [.. data.Entries, .. bars], screen);
             if (!Controller.Active)
             {
@@ -448,8 +448,18 @@ internal static class HudArrange
                 var (mx, my) = HudPadMotion.Stick(pad.LeftStick.X, pad.LeftStick.Y, dt, ui.Height);
                 if (mx == 0) _ax.Clear();
                 if (my == 0) _ay.Clear();
-                int px = _ax.Add(mx), py = _ay.Add(my);
-                if ((px != 0 || py != 0) && c.SelectedEntry is { HasRect: true } e) c.MoveSelectionTo(e.Rect.X + px, e.Rect.Y + py);
+                if (c.SelectedEntry is { HasRect: true } e)
+                {
+                    // accumulate whole UI units for bars so slow stick tilts never get lost when a unit spans multiple pixels
+                    var unit = HudBarItems.IsBar(e) ? _lease.UnitPixelsOf(e) : 1f;
+                    int px = _ax.Add(mx / unit), py = _ay.Add(my / unit);
+                    if (px != 0 || py != 0) c.MoveSelectionTo(e.Rect.X + px * unit, e.Rect.Y + py * unit);
+                }
+                else
+                {
+                    _ax.Clear();
+                    _ay.Clear();
+                }
             }
             else
             {
@@ -702,12 +712,15 @@ internal static class HudArrange
             var py = sel is { HasRect: true } ? (long)MathF.Round(sel.Rect.Y) : 0;
             var maxX = sel is { HasRect: true } ? Math.Max(0, (long)MathF.Floor(c.Screen.Width - sel.Rect.Width)) : 0;
             var maxY = sel is { HasRect: true } ? Math.Max(0, (long)MathF.Floor(c.Screen.Height - sel.Rect.Height)) : 0;
+            var step = sel is not null && HudBarItems.IsBar(sel)
+                ? Math.Max(1L, (long)MathF.Round(_lease.UnitPixelsOf(sel), MidpointRounding.AwayFromZero))
+                : 1L;
             k.Text(x0, y + k.U(8), KilnText.T("hudarrange.x"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
-            if (k.Stepper("hudarrange.x", x0 + label, y, ref px, 0, maxX, new UiStepperOptions { Step = 1, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
+            if (k.Stepper("hudarrange.x", x0 + label, y, ref px, 0, maxX, new UiStepperOptions { Step = step, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
                 c.MoveSelectionTo(px, sel.Rect.Y);
             y += k.U(44);
             k.Text(x0, y + k.U(8), KilnText.T("hudarrange.y"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
-            if (k.Stepper("hudarrange.y", x0 + label, y, ref py, 0, maxY, new UiStepperOptions { Step = 1, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
+            if (k.Stepper("hudarrange.y", x0 + label, y, ref py, 0, maxY, new UiStepperOptions { Step = step, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
                 c.MoveSelectionTo(sel.Rect.X, py);
             y += k.U(46);
             // scale, in hundredths

@@ -200,7 +200,10 @@ internal static class HudList
         if (e.Part is not { } part) return keys;
         var parent = GameHudPartsPlan.ParentOf(part);
         foreach (var o in all)
+        {
             if (o.Part is { } p && (p == parent || GameHudPartsPlan.ParentOf(p) == part)) keys.Add(o.Key);
+            else if (part == GameHudPart.Vitals && HudBarItems.IsBar(o)) keys.Add(o.Key);
+        }
         return keys;
     }
 

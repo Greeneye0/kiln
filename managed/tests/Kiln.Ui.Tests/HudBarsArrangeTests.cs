@@ -68,8 +68,8 @@ public sealed class BarsArrangeTests
         return (lease, c);
     }
 
-    private void Frame(HudBarsArrange lease, HudArrangeController c, PlayerBarAnchor[]? anchors, ulong frame = 100, float height = 1080) =>
-        c.Refresh([.. _panels.Entries, .. lease.Entries(anchors, frame, height)], Screen);
+    private void Frame(HudBarsArrange lease, HudArrangeController c, PlayerBarAnchor[]? anchors, ulong frame = 100, UiRect? screen = null) =>
+        c.Refresh([.. _panels.Entries, .. lease.Entries(anchors, frame, screen ?? Screen)], screen ?? Screen);
 
     private static string Key(HudBar bar) => HudBarItems.ModId + "/" + HudBarItems.Id(bar);
 
@@ -149,12 +149,41 @@ public sealed class BarsArrangeTests
     }
 
     [Fact]
-    public void ADifferenceOfAHalfUnitMovesOneUnitAwayFromWhereItIs()
+    public void OffsetForIsIdempotentAtHalfUnitsAndClampOffsetKeepsBarsInsideTheScreenAtEveryScale()
     {
-        Assert.Equal(11f, HudBarItems.OffsetFor(target: 121, home: 100, unitPixels: 2, current: 10));
-        Assert.Equal(9f, HudBarItems.OffsetFor(target: 119, home: 100, unitPixels: 2, current: 10));
-        Assert.Equal(10f, HudBarItems.OffsetFor(target: 120.4f, home: 100, unitPixels: 2, current: 10));
-        Assert.Equal(-7f, HudBarItems.OffsetFor(target: 86, home: 100, unitPixels: 2, current: -7));
+        // holding the pointer still on a half-unit pixel never alternates between two offsets
+        Assert.Equal(11f, HudBarItems.OffsetFor(target: 121, home: 100, unitPixels: 2));
+        Assert.Equal(11f, HudBarItems.OffsetFor(target: 121, home: 100, unitPixels: 2));
+        Assert.Equal(10f, HudBarItems.OffsetFor(target: 120.4f, home: 100, unitPixels: 2));
+        Assert.Equal(-7f, HudBarItems.OffsetFor(target: 86, home: 100, unitPixels: 2));
+
+        // clamping to in-bounds whole units prevents rounding past either screen edge at fractional or >1 scales
+        foreach (var scale in new[] { 0.75f, 1f, 1.3333334f, 1.5f, 2f, 2.5f, 3f })
+        {
+            float screenW = 1920f * scale, home = 101.3f, size = 200f * scale;
+            var leftU = HudBarItems.ClampOffset(HudBarItems.OffsetFor(0, home, scale), home, size, scale, 0, screenW);
+            var rightU = HudBarItems.ClampOffset(HudBarItems.OffsetFor(screenW - size, home, scale), home, size, scale, 0, screenW);
+            Assert.True(home + leftU * scale >= -1e-3f, $"scale {scale}: left {home + leftU * scale} < 0");
+            Assert.True(home + rightU * scale + size <= screenW + 1e-3f, $"scale {scale}: right {home + rightU * scale + size} > {screenW}");
+        }
+    }
+
+    [Fact]
+    public void HoldingADragStillAtAHalfUnitPixelOnATwoTimesDisplayDoesNotOscillate()
+    {
+        var (lease, c) = Start(Anchors(scale: 2f));
+        Assert.True(c.PointerDown(150, 905));
+        // odd pixel delta (+21 px = +10.5 units) repeated every frame while button is held still
+        c.PointerMove(150 + 21, 905, bypassSnap: true);
+        var first = lease.Layout.Health.X;
+        var previews = _backend.Previews.Count;
+        for (var i = 0; i < 5; i++)
+        {
+            Frame(lease, c, Anchors(scale: 2f), frame: (ulong)(100 + i));
+            c.PointerMove(150 + 21, 905, bypassSnap: true);
+            Assert.Equal(first, lease.Layout.Health.X);
+        }
+        Assert.Equal(previews, _backend.Previews.Count);
     }
 
     // ---- dragging ----
@@ -257,7 +286,7 @@ public sealed class BarsArrangeTests
     // ---- nudging, steppers, the stick ----
 
     [Fact]
-    public void ANudgeMovesOneUnitAtOnePixelAUnitAndAlsoWhenAUnitIsTwoPixels()
+    public void ANudgeMovesOneUnitAtEveryUiScaleAndStaysInsideTheScreenBounds()
     {
         var (lease, c) = Start();
         c.Select(Key(HudBar.Mana));
@@ -265,15 +294,70 @@ public sealed class BarsArrangeTests
         Assert.Equal(1, lease.Layout.Mana.X);
         Assert.True(c.Nudge(0, 1, shift: true));
         Assert.Equal(10, lease.Layout.Mana.Y);
-        // two pixels a unit: the entry follows the draft, so a one pixel step is half a unit that still counts as one
-        var (lease2, c2) = Start(Anchors(scale: 2f));
-        c2.Select(Key(HudBar.Stamina));
-        for (var i = 1; i <= 4; i++)
+
+        foreach (var scale in new[] { 0.75f, 1.5f, 2f, 2.5f, 3f })
         {
-            Frame(lease2, c2, Anchors(scale: 2f));
-            Assert.True(c2.Nudge(1, 0, false));
-            Assert.Equal(i, lease2.Layout.Stamina.X);
+            var scaledScreen = new UiRect(0, 0, 1920f * scale, 1080f * scale);
+            var scaledAnchors = new[]
+            {
+                Bar(HudBar.Health, 101, 900, 100, true, scale),
+                Bar(HudBar.Mana, 101, 930, 100, true, scale),
+                Bar(HudBar.Stamina, 101, 960, 100, true, scale),
+                new PlayerBarAnchor { Bar = PlayerBar.Focus },
+            };
+            var l2 = new HudBarsArrange(new FakeLease(), new FakeBackend());
+            var c2 = new HudArrangeController(l2);
+            c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+            c2.Select(Key(HudBar.Stamina));
+            for (var i = 1; i <= 4; i++)
+            {
+                c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+                Assert.True(c2.Nudge(1, 0, false));
+                Assert.Equal(i, l2.Layout.Stamina.X);
+            }
+            // drag to left and right edges, then nudge outward: rectangle stays strictly inside screen bounds without oscillating
+            c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+            Assert.True(c2.MoveSelectionTo(0, 0));
+            c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+            var atLeft = c2.SelectedEntry!.Rect;
+            Assert.True(atLeft.X >= -1e-3f && atLeft.Y >= -1e-3f, $"scale {scale}: left/top {atLeft}");
+            Assert.True(c2.Nudge(-1, -1, false));
+            c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+            Assert.Equal(atLeft, c2.SelectedEntry!.Rect);
+
+            Assert.True(c2.MoveSelectionTo(scaledScreen.Width, scaledScreen.Height));
+            c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+            var atRight = c2.SelectedEntry!.Rect;
+            Assert.True(atRight.X + atRight.Width <= scaledScreen.Width + 1e-3f && atRight.Y + atRight.Height <= scaledScreen.Height + 1e-3f,
+                $"scale {scale}: right/bottom {atRight} vs {scaledScreen}");
+            Assert.True(c2.Nudge(1, 1, false));
+            c2.Refresh(l2.Entries(scaledAnchors, 100, scaledScreen), scaledScreen);
+            Assert.Equal(atRight, c2.SelectedEntry!.Rect);
         }
+    }
+
+    [Fact]
+    public void ABarHiddenInTheSavedLayoutIsSkippedEvenIfItsAnchorStillReportsVisible()
+    {
+        _backend.Saved = BarsOps.SetHidden(BarsLayout.None, HudBar.Mana, true);
+        var (_, c) = Start(Anchors(mana: true));
+        Assert.DoesNotContain(c.Entries, e => HudBarItems.BarOf(e) == HudBar.Mana);
+        Assert.Equal(2, c.Entries.Count(HudBarItems.IsBar));
+    }
+
+    [Fact]
+    public void DraggingVitalsDoesNotSnapToItsOwnBars()
+    {
+        var vitals = HudEditorModelTests.Make.Part(GameHudPart.Vitals, new UiRect(80, 880, 400, 130));
+        var (_, c) = Start(null, vitals);
+        var family = HudList.Family(vitals, c.Entries);
+        Assert.Contains(Key(HudBar.Health), family);
+        Assert.Contains(Key(HudBar.Mana), family);
+        Assert.Contains(Key(HudBar.Stamina), family);
+        // dragging Vitals 3px right of Health bar's left edge (100) must not snap back to Health
+        c.PointerDown(90, 885);  // inside Vitals, outside bars: grab 10, 5
+        c.PointerMove(113, 885, bypassSnap: false);  // target x = 103, 3px from Health's x=100
+        Assert.Equal("move game-vitals 103 880", _panels.Calls[^1]);
     }
 
     [Fact]
@@ -451,5 +535,60 @@ public sealed class BarsArrangeTests
         var entry = HudBarItems.Entry(HudBar.Health, BarEdit.None, new UiRect(100, 900, 200, 20));
         Assert.False(lease.MoveTo(entry, 120, 900));
         Assert.Empty(_backend.Previews);
+    }
+
+    [Fact]
+    public void ResetAllDoesNotPreviewOrMutateBarsWhenTheLeaseIsInactive()
+    {
+        _backend.Saved = BarsOps.Move(BarsLayout.None, HudBar.Health, 10, 5);
+        var (lease, c) = Start();
+        _panels.Held = false;
+        Assert.False(c.ResetAll());
+        Assert.Equal(10, lease.Layout.Health.X);
+        Assert.Empty(_backend.Previews);
+    }
+
+    [Fact]
+    public void ResetAllClearingAHiddenOrUndrawnBarsOffsetStillMarksArrangeDirtyAndAsksOnBack()
+    {
+        _backend.Saved = BarsOps.Move(BarsOps.SetHidden(BarsLayout.None, HudBar.Mana, true), HudBar.Mana, 25, 0);
+        var (lease, c) = Start(Anchors(mana: false));
+        Assert.DoesNotContain(c.Entries, e => HudBarItems.BarOf(e) == HudBar.Mana);
+        Assert.False(c.Dirty);
+        Assert.True(c.ResetAll());
+        Frame(lease, c, Anchors(mana: false));
+        Assert.True(c.Dirty);
+        Assert.Equal(1, c.ChangedCount);
+        Assert.Equal(HudExit.Ask, c.Back());
+    }
+
+    [Fact]
+    public void HudPageAndArrangeModeEditTheSameSavedLayoutWithoutOverwritingEachOther()
+    {
+        var pageEditor = new HudBarsEditor(_backend, () => new FakeLease());
+        Assert.Equal(HudEditResult.Done, pageEditor.Edit(l =>
+            BarsOps.SetPanel(BarsOps.MoveInOrder(BarsOps.SetColor(BarsOps.Move(l, HudBar.Health, 10, -5), HudBar.Health, BarColorSlot.Fill, 0xC0303000), HudBar.Mana, -1), 0x20283000)));
+        Assert.True(pageEditor.Apply());
+
+        // arrange mode starts from the page's applied layout, nudges Health, and keeps colors, order and panel intact
+        var (arrange, c) = Start();
+        c.Select(Key(HudBar.Health));
+        Assert.True(c.Nudge(1, 0, shift: true));
+        Assert.True(c.Apply());
+        Assert.Equal(20, pageEditor.Layout.Health.X);
+        Assert.Equal(-5, pageEditor.Layout.Health.Y);
+        Assert.Equal(0xC0303000u, pageEditor.Layout.Health.Fill);
+        Assert.Equal(new BarOrder(HudBar.Mana, HudBar.Health, HudBar.Stamina), pageEditor.Layout.Order);
+        Assert.Equal(0x20283000u, pageEditor.Layout.Panel);
+
+        // a cancelled arrange session leaves the page's values untouched
+        var panels2 = new FakeLease();
+        var arrange2 = new HudBarsArrange(panels2, _backend);
+        var c2 = new HudArrangeController(arrange2);
+        c2.Refresh(arrange2.Entries(Anchors(), 100, Screen), Screen);
+        c2.Select(Key(HudBar.Health));
+        Assert.True(c2.Nudge(1, 0, shift: true));
+        c2.Cancel();
+        Assert.Equal(20, pageEditor.Layout.Health.X);
     }
 }

@@ -14,7 +14,7 @@ part has no public managed side. Kiln.Ui itself uses it as owner 0: the HUD page
 |---|---|
 | C table | `native/core/abi/services/kiln_ui_playerbars.h` (`kiln.ui.playerbars` v1) |
 | Core service | `native/core/src/services/ui_native_playerbars.cpp`, `ui_playerbars_core.h`; the bar edits' rules in `ui_playerbar_edits_core.h` |
-| Managed | `managed/services/Kiln.Ui/PlayerBars.cs` (`Ui.PlayerBars`, `PlayerBar`, `PlayerBarAnchor`); `ShieldBars.cs` (`Ui.ShieldBars`, the Kiln channel `kiln:shields`); `PlayerBarEdits.cs`, `HudBars.cs`, `HudBarsEditor.cs`, `PageHud.Bars.cs` (the player's saved layout and the HUD editor, internal: `set_bar_edits` as owner 0) |
+| Managed | `managed/services/Kiln.Ui/PlayerBars.cs` (`Ui.PlayerBars`, `PlayerBar`, `PlayerBarAnchor`); `ShieldBars.cs` (`Ui.ShieldBars`, the Kiln channel `kiln:shields`); `PlayerBarEdits.cs`, `HudBars.cs`, `HudBarsEditor.cs`, `HudBarsArrange.cs`, `PageHud.Bars.cs` (the player's saved layout and the HUD editor, internal: `set_bar_edits` as owner 0) |
 | TestKit | `managed/Kiln.TestKit/Fakes/UiPlayerBars/UiPlayerBarsFake.cs` (`KilnHarness.UiPlayerBars`) |
 | Sigdb | `sigdb/symbols/client.d/ui-player-bars.json` (features `ui.player_bars`, `ui.focus_full_cue`); `ui-shield-bars.json` (`ui.shield_bars`, `ui.shield_overhead`); `ui-player-bar-edits.json` (`ui.player_bar_edits`, `ui.player_bar_panel`) |
 | gameFunctions | `ui.resourceBar` (before/after), `ui.hudEventPost` (call), `ui.hudStatus` (the panel's tap), all internal; the bar edits also use `ui.uiScopeOpen` (after), `ui.uiScopeClose` (before, after) and `ui.uiPushTransform` / `ui.uiPopTransform` ([game-hud.md](game-hud.md)) |
