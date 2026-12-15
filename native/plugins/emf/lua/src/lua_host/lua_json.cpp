@@ -70,13 +70,14 @@ struct Encoder {
     lua_State* L;
     std::string out;
     std::string error;
+    size_t max_text = kMaxText;
 
     bool fail(std::string msg) {
         if (error.empty()) error = std::move(msg);
         return false;
     }
     bool room(size_t more) {
-        if (out.size() + more > kMaxText) return fail("the JSON text would be longer than 1 MiB");
+        if (out.size() + more > max_text) return fail("the JSON text would be longer than 1 MiB");
         return true;
     }
 
@@ -108,7 +109,7 @@ struct Encoder {
                 out.append(p + i, static_cast<size_t>(len));
                 i += static_cast<size_t>(len);
             }
-            if (out.size() > kMaxText) return fail("the JSON text would be longer than 1 MiB");
+            if (out.size() > max_text) return fail("the JSON text would be longer than 1 MiB");
         }
         out += '"';
         return room(0);
@@ -190,7 +191,7 @@ struct Encoder {
             out += "{}";
             return true;
         }
-        if (all_int && count > kMaxText / 2) return fail("the JSON text would be longer than 1 MiB");
+        if (all_int && count > max_text / 2) return fail("the JSON text would be longer than 1 MiB");
         if (all_int && static_cast<lua_Integer>(count) == max_key) {  // keys are distinct, so 1..count are all present
             out += '[';
             for (lua_Integer i = 1; i <= max_key; ++i) {
@@ -211,7 +212,7 @@ struct Encoder {
             return fail("a table with " + bad +
                         " cannot be written as JSON (an array has the keys 1..n, an object only string keys)");
         }
-        if (count > kMaxText / 5) return fail("the JSON text would be longer than 1 MiB");
+        if (count > max_text / 5) return fail("the JSON text would be longer than 1 MiB");
         std::vector<std::string> keys;
         keys.reserve(count);
         lua_pushnil(L);
@@ -524,10 +525,10 @@ int l_decode(lua_State* L) {
 
 }  // namespace
 
-bool encode_value(lua_State* L, int index, std::string& text) {
+bool encode_value(lua_State* L, int index, std::string& text, size_t max_bytes) {
     const int top = lua_gettop(L);
     lua_pushvalue(L, index);
-    Encoder e{L, {}, {}};
+    Encoder e{L, {}, {}, std::min(max_bytes, kMaxText)};
     const bool ok = e.value(0);
     lua_settop(L, top);
     if (ok) text = std::move(e.out);

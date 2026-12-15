@@ -44,7 +44,9 @@ The SDK marks this surface with `KILNX036`. No Advanced or Native flag is needed
    A listener runs later in its own Lua environment. It cannot alter a decision in progress.
 
 The default role is `LibraryRole.Authority` on a dedicated server or a host. Use `LibraryRole.Client` for
-a joined client's local integration. There is no remote call or automatic export of C# members. If the
+a joined client's local integration; a `side: "client"` mod exports only `LibraryRole.Client`, and an ordinary
+`side: "server"` mod exports only `LibraryRole.Authority`. When Kiln's bundled Lua host is not active, registration
+still succeeds and `Publish` returns `false`. There is no remote call or automatic export of C# members. If the
 handler calls another C# library, declare its import and bind during setup as usual. Kiln attributes
 the library call to the C# adapter. See [Lua limits and failure handling](../emf-lua-api.md#calling-a-c-mod-from-lua).
 

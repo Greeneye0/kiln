@@ -49,9 +49,14 @@ public sealed unsafe class EmfLua
     private Endpoint Register(string member, int major, LibraryRole role, Func<string, JsonElement, JsonElement>? handler)
     {
         if (!ReferenceEquals(ModContext.CurrentMod, _owner) || !_owner.Alive || _owner.Unloading || _closed ||
-            _started || LibraryExecution.InObservation || LibraryExecution.ReadOnly)
+            _started || LibraryExecution.InObservation || LibraryExecution.ReadOnly ||
+            TaskExecutionScope.Current is not null || (_owner.Libraries != ModLibraries.None && _owner.Libraries.MayReceiveEvent))
             throw new InvalidOperationException("Register EMF Lua exports in the owning mod's OnLoad.");
         if (role is not (LibraryRole.Authority or LibraryRole.Client)) throw new ArgumentOutOfRangeException(nameof(role));
+        if (_owner.Info.Side == ModSide.Client && role == LibraryRole.Authority)
+            throw new InvalidOperationException("Client-only mods can only export LibraryRole.Client to EMF Lua.");
+        if (_owner.Libraries == ModLibraries.None && _owner.Info.Side == ModSide.Server && role == LibraryRole.Client)
+            throw new InvalidOperationException("Server-only mods can only export LibraryRole.Authority to EMF Lua.");
         if (major <= 0) throw new ArgumentOutOfRangeException(nameof(major));
         if (string.IsNullOrEmpty(member) || member.Length > 128 ||
             member.Split('.').Any(part => part.Length == 0 || !char.IsAsciiLetter(part[0]) ||
@@ -76,6 +81,15 @@ public sealed unsafe class EmfLua
 
     private static LibraryRole CurrentRole => Backend.Current.OnServerWorldThread ? LibraryRole.Authority : LibraryRole.Client;
 
+    private void RetireAll(Table* api)
+    {
+        foreach (var item in _entries)
+        {
+            if (item.Id != 0) api->Retire(api->Self, item.Id);
+            item.Id = 0;
+        }
+    }
+
     private void Pump(in TickInfo tick)
     {
         if (!Live || !Game.IsTickThread) return;
@@ -85,6 +99,7 @@ public sealed unsafe class EmfLua
             api->Epoch == null || api->Offer == null || api->Retire == null || api->Take == null ||
             api->Reply == null || api->Publish == null)
         {
+            foreach (var item in _entries) item.Id = 0;
             _api = null;
             return;
         }
@@ -97,11 +112,19 @@ public sealed unsafe class EmfLua
         if (_owner.Libraries != ModLibraries.None)
         {
             var world = _owner.Libraries.World;
-            if (world.Status != LibraryStatus.Success || world.Role != role) return;
+            if (world.Status != LibraryStatus.Success || world.Role != role)
+            {
+                RetireAll(api);
+                return;
+            }
         }
         var kind = role == LibraryRole.Authority ? 0u : 2u;
         var epoch = api->Epoch(api->Self, kind);
-        if (epoch == 0) return;
+        if (epoch == 0)
+        {
+            RetireAll(api);
+            return;
+        }
         foreach (var item in _entries)
         {
             if (item.Role != role)
@@ -142,17 +165,21 @@ public sealed unsafe class EmfLua
                     var caller = Encoding.UTF8.GetString(_buffer, 0, (int)request.CallerSize);
                     using var document = JsonDocument.Parse(_buffer.AsMemory((int)request.CallerSize, (int)request.PayloadSize));
                     // An exported handler may bind C# library calls. Keep the tick's normal admissions and
-                    // authority, and isolate any ExecutionContext changes made by the individual handler.
+                    // authority, and isolate any ExecutionContext or SynchronizationContext changes made by the handler.
                     var input = document.RootElement.Clone();
-                    var context = ExecutionContext.Capture();
+                    using var context = ExecutionContext.Capture();
                     if (context == null) throw new InvalidOperationException("EMF Lua callback has no execution context.");
-                    ExecutionContext.Run(context, _ => reply = Encode(item.Handler(caller, input)), null);
+                    var sync = SynchronizationContext.Current;
+                    try { ExecutionContext.Run(context, _ => reply = Encode(item.Handler(caller, input)), null); }
+                    finally { SynchronizationContext.SetSynchronizationContext(sync); }
+                    if (reply == null)
+                        _owner.Log.Warn($"EMF Lua {item.Name} v{item.Major} returned an empty or oversized reply (limit {MaxBytes} bytes).");
                 }
                 catch (Exception error)
                 {
                     _owner.Log.Warn($"EMF Lua {item.Name} v{item.Major} failed ({error.GetType().Name}).");
                 }
-                if (!Live) return;
+                if (!Live || (nint)api != Backend.Current.Service("kiln.emf.libraries", 1)) return;
                 fixed (byte* bytes = reply)
                     api->Reply(api->Self, item.Id, request.Ticket,
                         new NativeStr { Ptr = bytes, Len = (nuint)(reply?.Length ?? 0) }, reply == null ? 1 : 0);
@@ -200,10 +227,16 @@ public sealed unsafe class EmfLua
             // A checked observation cannot invoke game APIs. It can copy a fact into the
             // local queue on its original authority tick without calling a Lua listener.
             bool observation = LibraryExecution.InObservation && Role == LibraryRole.Authority &&
-                Backend.Current.IsTickThread && Backend.Current.OnServerWorldThread;
+                Backend.Current.IsTickThread && Backend.Current.OnServerWorldThread && !TaskExecutionScope.InMenuHop;
             if ((!observation && !Game.IsTickThread) || !provider.Live || Role != CurrentRole || Id == 0) return false;
+            if (provider._owner.Libraries != ModLibraries.None)
+            {
+                var world = provider._owner.Libraries.World;
+                if (world.Status != LibraryStatus.Success || world.Role != Role) return false;
+            }
             var api = provider._api;
-            if (api == null || api->Epoch(api->Self, Role == LibraryRole.Authority ? 0u : 2u) != Epoch) return false;
+            if (api == null || (nint)api != Backend.Current.Service("kiln.emf.libraries", 1) ||
+                api->Epoch(api->Self, Role == LibraryRole.Authority ? 0u : 2u) != Epoch) return false;
             var payload = Encode(value);
             if (payload == null) return false;
             fixed (byte* bytes = payload)

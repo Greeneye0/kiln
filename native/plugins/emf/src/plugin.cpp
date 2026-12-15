@@ -244,6 +244,7 @@ void KILN_CALL on_ready(void*) {
 void KILN_CALL on_unload(void*) {
     reset_libraries(KILN_WORLD_SERVER);
     reset_libraries(KILN_WORLD_CLIENT);
+    lua_libraries.store(nullptr, std::memory_order_release);
     unbind_mod_keys();
     settings_service_sync(false);
     environment_hits_shutdown();
@@ -269,21 +270,25 @@ void KILN_CALL on_unload(void*) {
 
 void install_ticks() {
     KilnHandle h = 0;
-    if (g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) != KILN_OK)
-        logf(KILN_LOG_WARN, "EMF world cleanup subscription failed");
-    else if (lua_libraries && g_api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && g_api->register_service &&
-             g_api->register_service(g_owner, kstr("kiln.emf.libraries"), lua_libraries) != KILN_OK)
-        logf(KILN_LOG_WARN, "EMF Lua library service is unavailable");
+    const bool world_ok = g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) == KILN_OK;
+    if (!world_ok) logf(KILN_LOG_WARN, "EMF world cleanup subscription failed");
     const KilnResult a = g_api->subscribe_tick(g_owner, KILN_TICK_POST, &on_post, nullptr, &h);
     const KilnResult b = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (a != KILN_OK || b != KILN_OK) logf(KILN_LOG_WARN, "server-world ticks unavailable (%d/%d): mods get no on_tick there", a, b);
+    bool client_post_ok = false;
     if (g_side == KILN_SIDE_CLIENT) {
         for (uint32_t kind : {static_cast<uint32_t>(KILN_WORLD_CLIENT), static_cast<uint32_t>(KILN_WORLD_PREDICTION)}) {
             const KilnResult r = g_api->subscribe_world_tick(g_owner, kind, KILN_TICK_POST, &on_world_post,
                                                               reinterpret_cast<void*>(static_cast<uintptr_t>(kind)), &h);
             if (r != KILN_OK) logf(KILN_LOG_WARN, "world kind %u ticks unavailable (%d)", kind, r);
+            else if (kind == KILN_WORLD_CLIENT) client_post_ok = true;
         }
     }
+    const auto* bridge = lua_libraries.load(std::memory_order_acquire);
+    if (bridge && world_ok && a == KILN_OK && (g_side != KILN_SIDE_CLIENT || client_post_ok) &&
+        g_api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && g_api->register_service &&
+        g_api->register_service(g_owner, kstr("kiln.emf.libraries"), bridge) != KILN_OK)
+        logf(KILN_LOG_WARN, "EMF Lua library service is unavailable");
 }
 
 // The server world's Pre. Nothing here waits for the disk (0.2.0-dev.29.17): emf.json goes to the disk thread, and

@@ -263,6 +263,8 @@ end)
 
 - `call(world, name, major, value, fn)` returns `true` when queued. A refusal returns `nil, reason`.
   Reasons include `unavailable`, `version_mismatch`, `not_callable`, `wrong_world`, `invalid_payload` and `busy`.
+  Check `world:is_server()` or `world:is_client()` inside `emf.on_tick`; prediction worlds return `wrong_world`.
+  Names must use a single `provider:member` colon and stay within 192 bytes, or the call raises a Lua error.
   The provider can become available on a later tick. Resolve missing packages before retrying.
 - Kiln runs the handler during a normal C# tick. On a later Lua step the callback receives a fresh world,
   the result and `nil`, or a nil result and `provider_error`, `provider_unloaded`, `invalid_reply` or `timeout`.

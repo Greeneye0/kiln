@@ -16,7 +16,9 @@ std::string key(lua_State* L, int index) {
     size_t size;
     const char* bytes = luaL_checklstring(L, index, &size);
     const std::string_view name(bytes, size);
-    if (size > 192 || name.find(':') == std::string_view::npos || name.find('\0') != std::string_view::npos)
+    const auto colon = name.find(':');
+    if (size > 192 || colon == std::string_view::npos || colon == 0 || colon + 1 == size ||
+        name.find(':', colon + 1) != std::string_view::npos || name.find('\0') != std::string_view::npos)
         luaL_error(L, "expected a provider:member name of at most 192 bytes");
     return std::string(name);
 }
@@ -26,15 +28,29 @@ uint32_t version(lua_State* L, int index) {
     return static_cast<uint32_t>(major);
 }
 
+void prune_stale(LibraryPeer s) {
+    for (auto it = s.inbox.pending.begin(); it != s.inbox.pending.end();) {
+        if (it->second.epoch != s.exchange.epoch(it->second.world)) {
+            s.exchange.cancel(s.inbox.instance, it->first);
+            luaL_unref(s.L, LUA_REGISTRYINDEX, it->second.callback);
+            it = s.inbox.pending.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 int request(lua_State* L) {
     auto s = library_peer(L);
     const uint32_t kind = library_world_kind(L);
     const auto name = key(L, 2);
     const auto major = version(L, 3);
     luaL_checktype(L, 5, LUA_TFUNCTION);
+    if (kind != LibraryExchange::server && kind != LibraryExchange::client) return refused(L, "wrong_world");
+    if (s.inbox.pending.size() >= LibraryExchange::max_pending) prune_stale(s);
     if (s.inbox.pending.size() >= LibraryExchange::max_pending) return refused(L, "busy");
     std::string input;
-    if (!encode_value(L, 4, input)) return refused(L, "invalid_payload");
+    if (!encode_value(L, 4, input, LibraryExchange::max_bytes)) return refused(L, "invalid_payload");
     lua_pushvalue(L, 5);
     const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
     uint64_t ticket = 0, epoch = 0;
@@ -43,7 +59,13 @@ int request(lua_State* L) {
         luaL_unref(L, LUA_REGISTRYINDEX, callback);
         return refused(L, why);
     }
-    s.inbox.pending.emplace(ticket, LibraryPending{callback, kind, epoch, deadline});
+    try {
+        s.inbox.pending.emplace(ticket, LibraryPending{callback, kind, epoch, deadline});
+    } catch (...) {
+        s.exchange.cancel(s.inbox.instance, ticket);
+        luaL_unref(L, LUA_REGISTRYINDEX, callback);
+        throw;
+    }
     lua_pushboolean(L, true);
     return 1;
 }
@@ -53,14 +75,21 @@ int subscribe(lua_State* L) {
     auto name = key(L, 1);
     const auto major = version(L, 2);
     luaL_checktype(L, 3, LUA_TFUNCTION);
-    if (s.inbox.listeners.size() >= LibraryExchange::max_listeners) return refused(L, "busy");
-    const std::string_view side = luaL_optstring(L, 4, "server");
+    size_t side_len = 0;
+    const char* side_ptr = luaL_optlstring(L, 4, "server", &side_len);
+    const std::string_view side(side_ptr, side_len);
     if (side != "server" && side != "client") return refused(L, "wrong_world");
+    if (s.inbox.listeners.size() >= LibraryExchange::max_listeners) return refused(L, "busy");
     const uint32_t kind = side == "server" ? LibraryExchange::server : LibraryExchange::client;
     lua_pushvalue(L, 3);
     const int callback = luaL_ref(L, LUA_REGISTRYINDEX);
     const auto token = s.exchange.next();
-    s.inbox.listeners.emplace(token, LibraryListener{callback, {std::move(name), major, kind, token}});
+    try {
+        s.inbox.listeners.emplace(token, LibraryListener{callback, {std::move(name), major, kind, token}});
+    } catch (...) {
+        luaL_unref(s.L, LUA_REGISTRYINDEX, callback);
+        throw;
+    }
     lua_pushinteger(L, static_cast<lua_Integer>(token));
     return 1;
 }
@@ -120,25 +149,28 @@ void drop_libraries(LibraryPeer s) {
 void deliver_libraries(LibraryPeer s, EmfWorld* world, int kind) {
     if (kind != LibraryExchange::client && kind != LibraryExchange::server) return;
     auto& exchange = s.exchange;
-    const auto epoch = exchange.epoch(kind);
     const auto boundary = exchange.next();
     const auto now = LibraryExchange::now_ms();
-    for (auto it = s.inbox.pending.begin(); it != s.inbox.pending.end() && it->first < boundary;) {
-        const auto [ticket, item] = *it;
-        LibraryExchange::Delivery msg{};
-        if (item.epoch != (item.world == static_cast<uint32_t>(kind) ? epoch : exchange.epoch(item.world))) {
+    uint64_t ticket = 0;
+    for (;;) {
+        auto it = s.inbox.pending.upper_bound(ticket);
+        if (it == s.inbox.pending.end() || it->first >= boundary) break;
+        ticket = it->first;
+        const auto item = it->second;
+        if (item.epoch != exchange.epoch(item.world)) {
             exchange.cancel(s.inbox.instance, ticket);
             luaL_unref(s.L, LUA_REGISTRYINDEX, item.callback);
-            it = s.inbox.pending.erase(it);
+            s.inbox.pending.erase(it);
             continue;
         }
-        if (item.world != static_cast<uint32_t>(kind)) { ++it; continue; }
+        if (item.world != static_cast<uint32_t>(kind)) continue;
+        LibraryExchange::Delivery msg{};
         if (!exchange.receive(s.inbox.instance, ticket, msg)) {
-            if (now < item.deadline) { ++it; continue; }
+            if (now < item.deadline) continue;
             exchange.cancel(s.inbox.instance, ticket);
             msg.error = "timeout";
         }
-        it = s.inbox.pending.erase(it);
+        s.inbox.pending.erase(it);
         if (!deliver(s, world, item.callback, msg, true)) return;
     }
     // Look the token up again after every callback. A listener may remove itself or a later listener.

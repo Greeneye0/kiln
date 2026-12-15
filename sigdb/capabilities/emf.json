@@ -136,7 +136,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:415",
+        "native/plugins/emf/src/plugin.cpp:420",
         "native/plugins/emf/src/settings.cpp:843",
         "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
       ],
