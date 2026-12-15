@@ -277,6 +277,30 @@ In the launcher, open a mod and expand **Declared integrations**. Compare the re
 
 Create a `KilnHarness` with `CommunityLibraries = true`. Load each separate archive with `LoadLibraryPackage`. If you set `WaitForWorldRunning = true`, check that requests stay unavailable before `ReportWorldRunning()` and wait for the next world proof before asserting replies. [The TestKit tests](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs) exercise dedicated and hosted roles using the production loader.
 
+To test a late installation, start Ledger on its own. Use the local archive
+paths you built for each project. This xUnit example uses `Kiln.TestKit`.
+
+```csharp
+using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+var ledger = kiln.LoadLibraryPackage(ledgerPath);
+kiln.Step(3);
+var market = kiln.LoadLibraryPackage(marketPath);
+var shop = kiln.LoadLibraryPackage(shopPath);
+kiln.Step(2);
+Assert.Empty(kiln.Lines("ledger", "Ledger saw"));
+kiln.Reload(ledger);
+kiln.Step(2);
+Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+Assert.Throws<InvalidOperationException>(() => kiln.Unload(market));
+kiln.Unload(shop);
+kiln.Unload(market);
+Assert.True(ledger.IsLoaded);
+```
+
+The harness copies each archive. Use `kiln.Reload(market)` and
+`kiln.Reload(shop)` to load those copies again. Ledger still has no price
+listener until you reload it. The original input files stay untouched.
+
 To test a consumer before you have the provider DLL, create a separate SDK project like [MarketDouble](../../../managed/tests/LibraryFixtures/MarketDouble/MarketDouble.csproj). Give it the provider's `KilnModId`, set `Version` to the package version you want to simulate, and point `KilnLibraryTestContract` at the pinned public JSON. Leave out the manifest, dependencies and import items. The SDK checks the public member set and hashes, then generates the keys, manifest and a partial `Kiln.Contracts.ProviderDouble`. Build the project and pass its output directory to `LoadFolder`. Keep the real provider out of that harness.
 
 Unconfigured queries reject the request. To supply answers, implement `partial void Configure()` in the [partial class](../../../managed/tests/LibraryFixtures/MarketDouble/MarketDouble.cs). The SDK defines the rule sources before calling `Configure`. Assign synchronous replies there and use the sources from inside a reply. The example starts with 50 gold, applies Guild's five-gold discount and publishes the final quote. [The test harness](../../../managed/tests/LibraryFixtures/DoubleHarness/Program.cs) checks both 45 gold and an explicit rejection with unchanged Shop and Guild archives.

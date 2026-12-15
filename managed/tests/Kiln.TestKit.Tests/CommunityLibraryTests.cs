@@ -82,27 +82,68 @@ public sealed class CommunityLibraryTests
         Assert.False(kiln.HasLog("Shop quote ="));
     }
 
+    private static string MakePackage(KilnHarness kiln, string project)
+    {
+        var path = Path.Combine(kiln.KilnDirectory, $"test-{project}.kiln");
+        if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
+            File.Copy(Assert.Single(Directory.GetFiles(dir, project.ToLowerInvariant() + "-*.kiln")), path);
+        else
+        {
+            using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+            foreach (var file in new[] { project + ".dll", "kiln.mod.json" })
+                archive.CreateEntryFromFile(Path.Combine(TestMods.Folder(project), file), file);
+        }
+        return path;
+    }
+
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer)]
+    [InlineData(HarnessSide.HostingClient)]
+    public void AnOptionalListenerSelectsItsProviderOnExplicitReloadAndSurvivesWithdrawal(HarnessSide side)
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        var ledger = kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
+        kiln.Step(3);
+        Assert.True(ledger.IsLoaded, ledger.Error);
+        Assert.Single(kiln.Lines("ledger", "Ledger tick active"));
+        Assert.True(kiln.HasLog("Ledger works without prices. MissingDependency"));
+
+        var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
+        var shop = kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
+        kiln.Step(2);
+        Assert.Single(kiln.Lines("shop", "Shop quote = 100 gold"));
+        Assert.Empty(kiln.Lines("ledger", "Ledger saw"));
+        kiln.Reload(ledger);
+        kiln.Step(2);
+        Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+
+        var refusal = Assert.Throws<InvalidOperationException>(() => kiln.Unload(market));
+        Assert.Contains("shop", refusal.Message);
+        Assert.True(market.IsLoaded && shop.IsLoaded && ledger.IsLoaded);
+        kiln.Unload(shop);
+        kiln.Unload(market);
+        Assert.True(ledger.IsLoaded);
+        Assert.Equal(ModState.Unloaded, market.State);
+        Assert.Equal(ModState.Unloaded, shop.State);
+
+        kiln.Reload(market);
+        kiln.Reload(shop);
+        kiln.Step(2);
+        Assert.Equal(2, kiln.Lines("shop", "Shop quote = 100 gold").Count);
+        Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+        kiln.Reload(ledger);
+        kiln.Step(2);
+        Assert.Equal(2, kiln.Lines("ledger", "Ledger saw 100 gold").Count);
+    }
+
     [Fact]
     public void TheSamePackageCopyCanReloadWithoutChangingTheSource()
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
-        string MakePackage(string project)
-        {
-            var path = Path.Combine(kiln.KilnDirectory, $"test-{project}.kiln");
-            if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
-                File.Copy(Assert.Single(Directory.GetFiles(dir, project.ToLowerInvariant() + "-*.kiln")), path);
-            else
-            {
-                using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-                foreach (var file in new[] { project + ".dll", "kiln.mod.json" })
-                    archive.CreateEntryFromFile(Path.Combine(TestMods.Folder(project), file), file);
-            }
-            return path;
-        }
-        var source = MakePackage("Market");
+        var source = MakePackage(kiln, "Market");
         var before = File.ReadAllBytes(source);
         var market = kiln.LoadLibraryPackage(source);
-        kiln.LoadLibraryPackage(MakePackage("Shop"));
+        kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
         Assert.Throws<InvalidOperationException>(() => kiln.LoadLibraryPackage(source));
         kiln.Step(2);
         Assert.Single(kiln.FindLogs("Shop quote = 100 gold"));
