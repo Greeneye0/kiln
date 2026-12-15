@@ -456,6 +456,79 @@ void pair_fault(bool before) {
     expect(host.original == 2 && pair.starts == 1 && pair.finishes == 1 && !host.site.ready(8, pair.ticket), "fault is terminal");
 }
 
+struct TapProbe {
+    unsigned hits{}, entered{}, left{}, releases{}, disabled{};
+    Site::Input last{};
+    bool edit = false;
+    uint32_t replacement = 0;
+    KilnHandle ticket{};
+    static int32_t visit(void* context, Site::Input input, uint32_t* amount) {
+        auto& self = *static_cast<TapProbe*>(context);
+        ++self.hits;
+        self.last = input;
+        if (self.edit != bool(amount)) std::abort();
+        if (amount) *amount = self.replacement;
+        return 1;
+    }
+    KilnHandle stage(Site& site, KilnOwner owner, int priority) {
+        Site::Lease lease{this, [](void* c) noexcept { ++static_cast<TapProbe*>(c)->entered; return true; },
+            [](void* c) noexcept { ++static_cast<TapProbe*>(c)->left; },
+            [](void* c) noexcept { ++static_cast<TapProbe*>(c)->releases; }};
+        auto disable = [](void* c) { ++static_cast<TapProbe*>(c)->disabled; };
+        return ticket = site.stage_tap(owner, priority, lease, visit, edit, disable);
+    }
+};
+
+void tap_rollback() {
+    TapProbe seen, bad, good, sibling, denied;
+    Right faulted;
+    Host host(editing | Site::observe_amount | Site::edit_amount);
+    Host readonly(editing | Site::observe_amount);
+    Host none;
+    auto& site = host.site;
+    denied.edit = good.edit = bad.edit = true;
+    good.replacement = 29;
+    expect(!denied.stage(readonly.site, 1, 0) && !denied.releases, "read-only descriptor");
+    expect(!denied.stage(none.site, 1, 0) && none.site.sample({12, 7}).status == Code::Unsupported, "undeclared tap");
+    expect(good.stage(site, 1, 30) && bad.stage(site, 2, 20) && sibling.stage(site, 2, 10) && seen.stage(site, 3, 0),
+           "tap rights");
+    faulted.stage(site, 2);
+    expect(!site.ready(1, good.ticket) && site.sample({12, 7}).value == 7 && !good.hits, "pending tap");
+    auto generation = site.publish();
+    auto result = site.sample({12, 7});
+    expect(result.generation == generation && result.value == 29 && bad.last.amount == 29 && seen.last.item == 12 &&
+           seen.last.amount == 29 && !host.original, "only validated amount changes");
+    expect(host.faults == 1 && !sibling.hits && sibling.disabled == 1 && bad.disabled == 1 &&
+           !site.ready(2, faulted.token) && !site.ready(2, sibling.ticket), "tap fault reaches all same-owner aliases");
+    expect(site.sample({12, 7}, true).value == 29 && bad.hits == 1 && good.hits == 2 && seen.hits == 2, "one surviving chain");
+    expect(site.close(1, good.ticket) && !site.close(1, good.ticket), "tap exact close");
+    site.publish();
+    expect(good.releases == 1 && bad.releases == 1 && sibling.releases == 1 && seen.left == seen.entered,
+           "tap context cleanup");
+}
+
+void tap_replace(bool fallback) {
+    TapProbe old, current;
+    old.edit = current.edit = true;
+    old.replacement = 18;
+    current.replacement = 28;
+    Host host(editing | Site::observe_amount | Site::edit_amount);
+    auto& site = host.site;
+    expect(old.stage(site, 3, 0) != 0, "original tap");
+    auto generation = site.publish();
+    Block block;
+    std::thread replace([&] {
+        block.in.wait();
+        if (!site.close(3, old.ticket) || !current.stage(site, 3, 0) || !site.publish() || old.releases) std::abort();
+        block.resume.count_down();
+    });
+    auto result = site.sample({12, 7}, fallback, &block, Block::pause);
+    replace.join();
+    expect(result.generation == generation && result.value == 7 && !old.hits && !current.hits && old.releases == 1,
+           "a captured tap never follows the replacement");
+    expect(site.sample({12, 7}).value == 28 && current.hits == 1 && !site.ready(3, old.ticket), "next tap uses replacement");
+}
+
 void churn() {
     Host host;
     for (unsigned i = 0; i < 1000; ++i) {
@@ -479,6 +552,8 @@ void community_actions() {
     for (auto mode : {Replacement::Use, Replacement::FailBefore, Replacement::FailAfter}) original_rights(mode);
     for (bool fail : {true, false}) original_unwind(fail);
     pair_cancellation();
+    tap_rollback();
+    for (bool fallback : {true, false}) tap_replace(fallback);
     for (bool flag : {true, false}) {
         pair_fault(flag);
         for (bool fallback : {true, false}) pair_retire(flag, fallback);

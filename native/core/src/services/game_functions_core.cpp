@@ -2279,6 +2279,11 @@ struct GameFunctionsCore::Impl {
             return;
         }
         const TapPlan* plan = ht.plan_raw.load(ebr::kGuardedLoad);
+        dispatch_tap_with_plan(ht, flat_tap_idx, plan, regs, caller);
+    }
+
+    void dispatch_tap_with_plan(HotTap& ht, uint32_t flat_tap_idx, const TapPlan* plan, KilnRegisters* regs,
+                                 uintptr_t caller) {
         const uint32_t n = plan->count;
         const HotTapSub* subs = plan->subs.get();
         const TapSubMeta* meta = plan->meta.get();
@@ -3760,6 +3765,7 @@ struct CommunitySite::State {
         Observer observer;
         Handler handler;
         std::shared_ptr<Pair> pair;
+        Tap tap = nullptr;
     };
     // Never registered in the generated catalog. The stable id is private to this one-row view.
     inline static constexpr functions_schema::FuncDesc observation{
@@ -3768,14 +3774,21 @@ struct CommunitySite::State {
         1, 0, KILN_SIG_VOID, 0, false, nullptr, 0
     };
     static functions_schema::FuncDesc direct(Function original, uint32_t modes) {
+        static constexpr functions_schema::TapDesc read_only{
+            "amount", "", "", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RCX | KILN_GF_REG_RDX, 0};
+        static constexpr functions_schema::TapDesc checked_edit{
+            "amount", "", "", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RCX | KILN_GF_REG_RDX, KILN_GF_REG_RDX};
+        const auto* tap = (modes & edit_amount) ? &checked_edit : (modes & observe_amount) ? &read_only : nullptr;
+        constexpr uint32_t options = edit_arguments | observe_amount | edit_amount;
         constexpr uint32_t supported = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE |
-            KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE | edit_arguments;
+            KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE | options;
         if (!original || !modes || (modes & ~supported) ||
+            ((modes & edit_amount) && !(modes & observe_amount)) ||
             ((modes & (edit_arguments | KILN_GF_MODE_CANCEL)) && !(modes & KILN_GF_MODE_BEFORE)))
             throw std::invalid_argument("unsupported community modes");
         return {"fixture.action", "Community action", "", "", 1, KILN_GF_SIDE_SERVER,
-            KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, modes & ~edit_arguments,
-            2, 0, KILN_SIG_U32, 4, false, nullptr, 0};
+            KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, modes & ~options,
+            2, 0, KILN_SIG_U32, 4, false, tap, tap ? 1u : 0u};
     }
     struct Caller {
         KilnOwner owner;
@@ -3788,6 +3801,7 @@ struct CommunitySite::State {
     struct Publication {
         uint64_t generation = 0;
         std::shared_ptr<const EntryPlan> plan;
+        std::shared_ptr<const TapPlan> tap;
         std::vector<std::shared_ptr<Caller>> callers;
         std::vector<uint32_t> pair_before;
         void index_pairs() {
@@ -3840,6 +3854,13 @@ struct CommunitySite::State {
     std::vector<std::shared_ptr<Caller>> callers;
     std::shared_ptr<const Publication> published;
     std::atomic<const Publication*> admission{nullptr};
+
+    const Publication* capture(ebr::ReadGuard& guard, std::shared_ptr<const Publication>& pin) {
+        if (guard.active()) [[likely]] return admission.load(ebr::kGuardedLoad);
+        std::lock_guard lock(writer);
+        pin = published;
+        return pin.get();
+    }
 
     struct CallbackFault {};
     static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
@@ -3903,6 +3924,21 @@ struct CommunitySite::State {
             if (handler.finish(lease.context, &outcome) != 1) throw CallbackFault{};
         }
     }
+    static void KILN_CALL visit(KilnRegisters* sample, uintptr_t, void* user) {
+        const auto& link = *static_cast<const Subscription*>(user);
+        const auto& lease = link.handler.lease;
+        if (!lease.enter(lease.context)) return;
+        struct Exit {
+            const Lease& lease;
+            ~Exit() { lease.exit(lease.context); }
+        } exit{lease};
+        Input input{static_cast<uint32_t>(sample->rcx), static_cast<uint32_t>(sample->rdx)};
+        auto proposed = input.amount;
+        const bool edit = link.handler.rights == edit_amount;
+        if (link.tap(lease.context, input, edit ? &proposed : nullptr) != 1 ||
+            !valid({input.item, proposed})) throw CallbackFault{};
+        if (edit) sample->rdx = proposed;
+    }
     static void KILN_CALL destroy(void* user) {
         std::unique_ptr<Subscription> sub(static_cast<Subscription*>(user));
         if (sub->pair) return;
@@ -3943,6 +3979,10 @@ struct CommunitySite::State {
             auto& unwind = Invocation::top->unwind;
             if (unwind) std::rethrow_exception(std::exchange(unwind, {}));
             return ok;
+        };
+        env.guarded_invoke_tap = [](void*, KilnGameTapFn fn, KilnRegisters* sample, uintptr_t caller, void* user) {
+            try { fn(sample, caller, user); return true; }
+            catch (...) { return false; }
         };
         env.report_fault = [](void* ctx, const GameFunctionFault& detail) {
             auto& s = *static_cast<State*>(ctx);
@@ -4062,6 +4102,28 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
     return ticket;
 }
 
+KilnHandle CommunitySite::stage_tap(KilnOwner owner, int32_t priority, Lease lease, Tap visit, bool edit,
+                                    void (*disabled)(void*)) {
+    if (!owner || !lease.enter || !lease.exit || !visit || !state_->descriptor.tap_count ||
+        (edit && state_->descriptor.taps->mode != KILN_GF_TAP_MODIFY)) return 0;
+    const auto ticket = State::issue();
+    if (!ticket) return 0;
+    Handler handler{lease, disabled, nullptr, nullptr, edit ? edit_amount : observe_amount};
+    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, owner, {}, handler, {}, visit});
+    KilnGameFuncTapDesc spec{};
+    spec.size = sizeof(spec);
+    spec.func_id = state_->descriptor.stable_id;
+    spec.mode = edit ? KILN_GF_TAP_MODIFY : KILN_GF_TAP_OBSERVE;
+    spec.flags = KILN_GF_SUB_ADVANCED_MOD | KILN_GF_SUB_CHECKED;
+    spec.priority = priority;
+    spec.destroy_user = State::destroy;
+    spec.on_disabled = State::disabled;
+    KilnHandle local = 0;
+    if (state_->core.subscribe_tap(owner, &spec, State::visit, copy.get(), &local) != KILN_OK) return 0;
+    copy.release();
+    return ticket;
+}
+
 KilnHandle CommunitySite::stage_call(KilnOwner owner, Lease lease) {
     if (!owner || !lease.enter || !lease.exit || !(state_->descriptor.modes & KILN_GF_MODE_CALL)) return 0;
     const auto ticket = State::issue();
@@ -4100,6 +4162,11 @@ bool CommunitySite::close(KilnOwner owner, KilnHandle ticket) {
             if (!local) local = sub->handle;
             else second = sub->handle;
         }
+        if (!local && state_->descriptor.tap_count) {
+            for (const auto& sub : engine.cold_taps[0].subs)
+                if (sub->owner == owner && static_cast<State::Subscription*>(sub->user)->ticket == ticket)
+                    local = sub->handle;
+        }
     }
     // Core tickets never rebind. The last reference can run the user destructor outside mu.
     const bool removed = local && state_->core.unsubscribe(local) == KILN_OK;
@@ -4117,6 +4184,7 @@ uint64_t CommunitySite::publish() {
         std::lock_guard l(engine.mu);
         if (s.staging.test(std::memory_order_acquire)) return 0;
         next->plan = engine.cold_funcs[0].plan;
+        if (s.descriptor.tap_count) next->tap = engine.cold_taps[0].plan;
         next->index_pairs();
         next->callers = s.callers;
         next->generation = s.published ? s.published->generation + 1 : 1;
@@ -4132,6 +4200,11 @@ bool CommunitySite::ready(KilnOwner owner, KilnHandle ticket) const {
     std::lock_guard lock(state_->writer);
     for (const auto& link : state_->published->callers)
         if (link->owner == owner && link->ticket == ticket) return link->active.load(std::memory_order_acquire);
+    if (state_->published->tap) {
+        for (const auto& sub : state_->published->tap->keep)
+            if (sub->owner == owner && static_cast<State::Subscription*>(sub->user)->ticket == ticket)
+                return sub->active.load(std::memory_order_acquire);
+    }
     for (const auto& sub : state_->published->plan->keep) {
         const auto& link = *static_cast<const State::Subscription*>(sub->user);
         if (sub->owner == owner && link.ticket == ticket)
@@ -4168,19 +4241,29 @@ CommunitySite::Result CommunitySite::original(KilnOwner owner, KilnHandle token)
     }
 }
 
+CommunitySite::Result CommunitySite::sample(Input input, bool no_slot, void* context, Capture after_capture) {
+    auto& s = *state_;
+    if (!s.descriptor.tap_count) return {Status::Unsupported};
+    if (!State::valid(input)) return {Status::Invalid};
+    ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
+    std::shared_ptr<const State::Publication> pin;
+    const auto* captured = s.capture(guard, pin);
+    if (after_capture) after_capture(context);
+    State::Invocation current(s);
+    KilnRegisters sample{};
+    sample.rcx = input.item;
+    sample.rdx = input.amount;
+    auto& engine = *s.core.impl_;
+    engine.dispatch_tap_with_plan(engine.hot_taps[0], 0, captured->tap.get(), &sample, 0);
+    return {Status::Ok, static_cast<uint32_t>(sample.rdx), captured->generation};
+}
+
 CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
                                              void* context, Capture after_capture) {
     auto& s = *state_;
     ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
     std::shared_ptr<const State::Publication> pin;
-    const State::Publication* captured;
-    if (guard.active()) [[likely]] {
-        captured = s.admission.load(ebr::kGuardedLoad);
-    } else {
-        std::lock_guard lock(s.writer);
-        pin = s.published;
-        captured = pin.get();
-    }
+    const auto* captured = s.capture(guard, pin);
     if (after_capture) after_capture(context);
     State::Invocation current(s);
     current.trace.pair_before = captured->pair_before.empty() ? nullptr : captured->pair_before.data();

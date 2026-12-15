@@ -36,12 +36,15 @@ public:
         void (*disabled)(void*);            // only on owner fault, after closing all affected rights
     };
     static constexpr uint32_t edit_arguments = 1u << 16; // Private opt-in in addition to BEFORE.
+    static constexpr uint32_t observe_amount = 1u << 17;
+    static constexpr uint32_t edit_amount = 1u << 18;
     static constexpr uint32_t before_limit = 256;
     struct Edit { Input input; uint32_t cancel, value; };
     struct Outcome { Input input; uint32_t flags, value; };
     using Before = int32_t(*)(void*, Edit*);
     using Final = int32_t(*)(void*, const Outcome*);
     using Override = int32_t(*)(void*, Input, KilnHandle original, uint32_t* value);
+    using Tap = int32_t(*)(void*, Input, uint32_t* proposed_amount); // null on read-only visits
     struct Handler {
         Lease lease;
         void (*disabled)(void*);
@@ -62,6 +65,7 @@ public:
     KilnHandle stage(KilnOwner owner, int32_t priority, Observer observer);
     KilnHandle stage_handler(KilnOwner owner, int32_t priority, Handler handler);
     KilnHandle stage_pair(KilnOwner owner, int32_t priority, Handler before, Handler cleanup);
+    KilnHandle stage_tap(KilnOwner owner, int32_t priority, Lease lease, Tap visit, bool edit, void (*disabled)(void*));
     KilnHandle stage_call(KilnOwner owner, Lease lease);
     bool close(KilnOwner owner, KilnHandle ticket);
     uint64_t publish();
@@ -72,6 +76,7 @@ public:
     Result call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot = false, void* context = nullptr,
                 Capture after_capture = nullptr);
     Result original(KilnOwner owner, KilnHandle token) noexcept;
+    Result sample(Input input, bool no_slot = false, void* context = nullptr, Capture after_capture = nullptr);
 private:
     KilnHandle stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler,
                            const Handler* cleanup = nullptr);
