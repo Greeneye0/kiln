@@ -80,17 +80,26 @@ HAS_ENTITY_BUILDS = {27235125, 27410843}
 def wire_upload_results():
     """Return {sha256: 'HasEntity'|'IsNew'} parsed from native/services/characters/server_wire.h."""
     src = (ROOT / 'native/services/characters/server_wire.h').read_text(encoding='utf-8')
-    m = re.search(r'constexpr UploadResult upload_result\(std::string_view sha\)\s*\{(?P<body>.*?)\n\}', src, re.S)
+    m = re.search(r'constexpr\s+UploadResult\s+upload_result\s*\(\s*std::string_view\s+sha\s*\)\s*\{(?P<body>.*?)\n\}', src, re.S)
     assert m, 'upload_result not found in server_wire.h'
-    body = re.sub(r'//[^\n]*', '', m.group('body'))
-    assert re.search(r'return\s+UploadResult::Unknown\s*;\s*$', body), 'upload_result must default to UploadResult::Unknown'
+    body = re.sub(r'/\*.*?\*/', '', m.group('body'), flags=re.S)
+    body = re.sub(r'//[^\n]*', '', body)
+    tail = re.search(r'return\s+UploadResult::Unknown\s*;\s*$', body)
+    assert tail, 'upload_result must default to UploadResult::Unknown'
+    head = body[:tail.start()]
+    branch_re = re.compile(r'if\s*\((?P<cond>[^)]+)\)\s*return\s+UploadResult::(?P<kind>HasEntity|IsNew)\s*;', re.S)
     classified = {}
-    for branch in re.finditer(r'if\s*\((?P<cond>[^)]+)\)\s*return\s+UploadResult::(?P<kind>HasEntity|IsNew)\s*;', body, re.S):
-        shas = re.findall(r'sha\s*==\s*"([0-9a-f]{64})"', branch.group('cond'))
-        assert shas, branch.group(0)
-        for sha in shas:
+    pos = 0
+    for branch in branch_re.finditer(head):
+        assert not head[pos:branch.start()].strip(), f'unexpected statement in upload_result: {head[pos:branch.start()].strip()!r}'
+        pos = branch.end()
+        parts = [p.strip() for p in branch.group('cond').split('||')]
+        assert parts and all(re.fullmatch(r'sha\s*==\s*"([0-9a-f]{64})"', p) for p in parts), branch.group(0)
+        for part in parts:
+            sha = re.search(r'"([0-9a-f]{64})"', part).group(1)
             assert sha not in classified, f'duplicate sha in upload_result: {sha}'
             classified[sha] = branch.group('kind')
+    assert not head[pos:].strip(), f'unexpected statement in upload_result: {head[pos:].strip()!r}'
     return classified
 
 
