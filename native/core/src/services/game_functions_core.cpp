@@ -1751,15 +1751,6 @@ struct GameFunctionsCore::Impl {
         const HotSub* osubs = plan->observe_subs();
         const SubMeta* ometa = plan->observe_meta();
 
-        bool any_observe = false;
-        for (uint32_t oi = 0; oi < on; ++oi) {
-            if ((!filter_priority || ometa[oi].priority < below_priority) && sub_is_active(hf, plan, ometa[oi])) {
-                any_observe = true;
-                break;
-            }
-        }
-        if (!any_observe) return;
-
         // Fast path for 87.3% of cataloged functions with stack_args == 0: zero stack-array allocation/copy!
         if (hf.stack_args == 0 || !frame->stack) {
             for (uint32_t oi = 0; oi < on; ++oi) {
@@ -1779,6 +1770,16 @@ struct GameFunctionsCore::Impl {
             return;
         }
 
+        // Only the stack-copy path needs a preliminary scan. The register-only
+        // path already tests each subscription before touching its snapshot.
+        bool any_observe = false;
+        for (uint32_t oi = 0; oi < on; ++oi) {
+            if ((!filter_priority || ometa[oi].priority < below_priority) && sub_is_active(hf, plan, ometa[oi])) {
+                any_observe = true;
+                break;
+            }
+        }
+        if (!any_observe) return;
         uint64_t saved_stack[KILN_SIG_MAX_ARGS];  // uninitialized; only [0..nstack) copied
         const uint32_t nstack = std::min<uint32_t>(hf.stack_args, KILN_SIG_MAX_ARGS - 4);
         std::memcpy(saved_stack, frame->stack, static_cast<size_t>(nstack) * sizeof(uint64_t));
@@ -1802,7 +1803,8 @@ struct GameFunctionsCore::Impl {
     }
 
     template<bool community = false>
-    KilnResult dispatch_entry_with_plan(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
+    KILN_GF_ALWAYS_INLINE KilnResult dispatch_entry_with_plan(
+                                        uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
                                         ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller,
                                         OrigMode orig_mode, uintptr_t direct_target, bool filter_priority,
                                         int32_t below_priority, CommunityTrace* trace = nullptr) {
@@ -1830,6 +1832,16 @@ struct GameFunctionsCore::Impl {
             return orig_rc;
         }
 
+        return dispatch_handlers<community>(func_idx, hf, plan, fake, guard, frame, caller, orig_mode,
+                                             direct_target, filter_priority, below_priority, trace);
+    }
+
+    // Keep cancellation tracking, after guards and replacement state out of
+    // empty and observation-only entry frames, including ordinary v1 dispatch.
+    template<bool community>
+    KilnResult dispatch_handlers(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
+                                 ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller, OrigMode orig_mode,
+                                 uintptr_t direct_target, bool filter_priority, int32_t below_priority, CommunityTrace* trace) {
         KilnGameFuncCall call{};
         call.size = sizeof(call);
         call.flags = 0;
@@ -3869,14 +3881,15 @@ struct CommunitySite::State {
 
     struct CallbackFault {};
     static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
+    static void KILN_CALL observe(KilnGameFuncCall* call, void* user) {
+        const auto& observer = static_cast<const Subscription*>(user)->observer;
+        if (observer.notify(observer.context, static_cast<uint32_t>(call->frame->gpr[0])) != 1)
+            throw CallbackFault{};
+    }
     static void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
         const auto& link = *static_cast<const Subscription*>(user);
         auto& frame = *call->frame;
         Input input{static_cast<uint32_t>(frame.gpr[0]), static_cast<uint32_t>(frame.gpr[1])};
-        if (link.observer.notify) {
-            if (link.observer.notify(link.observer.context, input.item) != 1) throw CallbackFault{};
-            return;
-        }
         const auto& handler = link.handler;
         const auto& lease = handler.lease;
         // The latest eligible override has already acquired its lease in the
@@ -4072,7 +4085,8 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
     spec.destroy_user = State::destroy;
     spec.on_disabled = State::disabled;
     KilnHandle local = 0;
-    if (state_->core.subscribe(owner, &spec, State::invoke, copy.get(), &local) != KILN_OK) return 0;
+    const auto callback = observer.notify ? State::observe : State::invoke;
+    if (state_->core.subscribe(owner, &spec, callback, copy.get(), &local) != KILN_OK) return 0;
     copy.release();
     if (cleanup) {
         // No publication can capture the half-built pair. Both contexts remain
@@ -4216,7 +4230,22 @@ bool CommunitySite::ready(KilnOwner owner, KilnHandle ticket) const {
 }
 
 uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Capture after_capture) {
-    return execute(0, 0, {value, 0}, no_slot, context, after_capture).generation;
+    auto& s = *state_;
+    // The single-value descriptor cannot install handlers or direct callers.
+    // A nested notification still needs an Invocation to mask any outer
+    // original token for the duration of its callbacks.
+    if (s.function || State::Invocation::top)
+        return execute(0, 0, {value, 0}, no_slot, context, after_capture).generation;
+    ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
+    std::shared_ptr<const State::Publication> pin;
+    const auto* captured = s.capture(guard, pin);
+    if (after_capture) after_capture(context);
+    KilnCallFrame frame{};
+    frame.gpr[0] = value;
+    auto& engine = *s.core.impl_;
+    engine.dispatch_entry_with_plan(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
+        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0);
+    return captured->generation;
 }
 
 CommunitySite::Result CommunitySite::call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,

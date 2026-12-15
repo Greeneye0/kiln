@@ -263,7 +263,7 @@ struct Replacement {
     bool held{}, disabled{};
     unsigned entered{}, left{};
     KilnHandle previous{};
-    Code from_worker{}, first{}, second{}, foreign{}, stale{};
+    Code from_worker{}, from_notification{}, first{}, second{}, foreign{}, stale{};
     static int32_t run(void* c, Site::Input, KilnHandle token, uint32_t* result) {
         auto& me = *static_cast<Replacement*>(c);
         auto& site = me.host.site;
@@ -272,6 +272,17 @@ struct Replacement {
         me.previous = token;
         if (me.mode == Constant) return 1;
         if (me.mode == FailBefore) throw 1;
+        // A synchronous observer executing on the right thread, even with
+        // the right owner and token, is outside the replacement invocation.
+        Site other(nullptr, [](void*, uint32_t) {}, nullptr);
+        auto attempt = [](void* context, uint32_t) -> int32_t {
+            auto& link = *static_cast<Replacement*>(context);
+            link.from_notification = link.host.site.original(link.owner, link.previous).status;
+            return 1;
+        };
+        expect(other.stage(me.owner, 0, {c, attempt, nullptr, nullptr}) && other.publish(),
+               "nested notification staging");
+        other.dispatch(1);
         std::thread worker([&] { me.from_worker = site.original(me.owner, token).status; });
         worker.join();
         me.foreign = site.original(me.owner + 1, token).status;
@@ -314,6 +325,7 @@ void original_rights(Replacement::Mode mode) {
     expect(winner.disabled == failure && host.faults == unsigned(failure), "exact fault owner");
     expect(site.original(4, winner.previous).status == Code::Closed, "expired token");
     if (mode != Replacement::FailBefore) {
+        expect(winner.from_notification == Code::Closed, "notification masks outer original");
         expect(winner.from_worker == Code::Closed && winner.foreign == Code::Closed && winner.first == Code::Ok &&
                winner.second == Code::Closed, "single-use, thread and owner");
     }

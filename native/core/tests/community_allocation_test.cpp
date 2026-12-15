@@ -151,9 +151,91 @@ void community(unsigned n) {
         });
     }
 }
+
+template<class F>
+void allocation_free(const char* name, bool pinned, F dispatch) {
+    constexpr unsigned iterations = 1024;
+    for (unsigned i = 0; i < 20; ++i) dispatch();
+    allocations = 0;
+    measuring = true;
+    for (unsigned i = 0; i < iterations; ++i) dispatch();
+    measuring = false;
+    std::printf("%s pinned=%d iterations=%u allocations=%u\n", name, pinned, iterations, allocations);
+    require(allocations == 0, "steady-state callback allocation");
+}
+
+void extra_modes() {
+    using Site = CommunitySite;
+    using Status = Site::Status;
+    unsigned seen = 0;
+    Site observation(&seen, [](void* ctx, uint32_t) { ++*static_cast<unsigned*>(ctx); }, nullptr);
+    auto notify = [](void* ctx, uint32_t) -> int32_t { ++*static_cast<unsigned*>(ctx); return 1; };
+    for (unsigned i = 0; i < 32; ++i)
+        require(observation.stage(1 + i % 8, 0, {&seen, notify, nullptr, nullptr}) != 0, "observe alias");
+    observation.publish();
+    Site site(&seen, [](void* ctx, Site::Input input) {
+        ++*static_cast<unsigned*>(ctx);
+        return input.item + input.amount;
+    }, nullptr, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE |
+                Site::edit_arguments | Site::observe_amount | Site::edit_amount);
+    Site::Lease gate{&seen, [](void*) noexcept { return true; }, [](void*) noexcept {}, nullptr};
+    const auto caller = site.stage_call(7, gate);
+    require(caller && site.publish(), "bind direct");
+    for (bool pin : {false, true}) {
+        allocation_free("observations", pin, [&] {
+            seen = 0;
+            observation.dispatch(42, pin);
+            require(seen == 33, "32 observers and one original");
+        });
+        allocation_free("bound", pin, [&] {
+            seen = 0;
+            auto value = site.call(7, caller, {12, 7}, pin);
+            require(value.status == Status::Ok && value.value == 19 && seen == 1, "direct result");
+        });
+    }
+    auto before = [](void* ctx, Site::Edit* edit) -> int32_t {
+        ++*static_cast<unsigned*>(ctx);
+        ++edit->input.amount;
+        return 1;
+    };
+    auto cleanup = [](void* ctx, const Site::Outcome* out) -> int32_t {
+        ++*static_cast<unsigned*>(ctx);
+        return out->value == 25;
+    };
+    require(site.stage_pair(8, 0, {gate, nullptr, before, nullptr, KILN_GF_MODE_BEFORE | Site::edit_arguments},
+                            {gate, nullptr, nullptr, cleanup, KILN_GF_MODE_AFTER}), "paired action");
+    auto replace = [](void* ctx, Site::Input, KilnHandle original, uint32_t* value) -> int32_t {
+        auto target = static_cast<Site*>(ctx)->original(9, original);
+        *value = target.value + 5;
+        return target.status == Status::Ok;
+    };
+    auto replacement = gate;
+    replacement.context = &site;
+    require(site.stage_handler(9, 0, {replacement, nullptr, nullptr, nullptr, KILN_GF_MODE_OVERRIDE, replace}), "override");
+    auto probe = [](void* ctx, Site::Input, uint32_t* amount) -> int32_t {
+        ++*static_cast<unsigned*>(ctx);
+        if (amount) ++*amount;
+        return 1;
+    };
+    require(site.stage_tap(8, 0, gate, probe, false, nullptr) &&
+            site.stage_tap(9, 0, gate, probe, true, nullptr) && site.publish(), "taps");
+    for (bool pin : {false, true}) {
+        allocation_free("edit-pair-override-original", pin, [&] {
+            seen = 0;
+            auto value = site.call(7, caller, {12, 7}, pin);
+            require(value.status == Status::Ok && value.value == 25 && seen == 3, "paired override result");
+        });
+        allocation_free("tap-edit-observe", pin, [&] {
+            seen = 0;
+            auto value = site.sample({12, 7}, pin);
+            require(value.status == Status::Ok && value.value == 8 && seen == 2, "tap result");
+        });
+    }
+}
 }
 
 int main() {
     for (auto n : {63u, 64u, 65u, 256u, 257u}) legacy(n);
     for (auto n : {63u, 64u, 65u, CommunitySite::before_limit}) community(n);
+    extra_modes();
 }
