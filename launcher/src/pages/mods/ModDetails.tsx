@@ -169,6 +169,8 @@ export function ModDetails({
                           t("mods.details.libraryPriority", { value: link.priority }),
                           link.before.length ? t("mods.details.libraryBefore", { owners: link.before.join(", ") }) : null,
                           link.after.length ? t("mods.details.libraryAfter", { owners: link.after.join(", ") }) : null,
+                          link.unmatchedBefore ? t("mods.details.libraryUnmatchedBefore", { count: link.unmatchedBefore }) : null,
+                          link.unmatchedAfter ? t("mods.details.libraryUnmatchedAfter", { count: link.unmatchedAfter }) : null,
                           link.status,
                         ].filter(Boolean).join(" · ")}
                       </li>

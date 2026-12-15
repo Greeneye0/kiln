@@ -270,6 +270,32 @@ fn library_snapshot_is_optional_scoped_and_redacted() {
 }
 
 #[test]
+fn absent_order_targets_are_bounded_and_cannot_supply_arbitrary_summary_text() {
+    use kiln_manage::state::ModsJson;
+    let raw = include_str!("../../../schema/fixtures/libraries/state/unmatched.json");
+    let fixture: Value = serde_json::from_str(raw).unwrap();
+    let parse = |v: &Value| serde_json::from_value::<ModsJson>(v.clone()).unwrap();
+    let state = parse(&fixture);
+    let (index, package) = state.mods.iter().enumerate().find(|(_, entry)| entry.id == "market").unwrap();
+    let report = package.library_report().unwrap();
+    let (which, discount) = report.members.iter().enumerate().find(|(_, m)| m.id == "market:api.discount").unwrap();
+    assert_eq!(discount.order.len(), 1);
+    assert!(discount.order[0].after.is_empty());
+    assert!(discount.summary.contains("no matching listener"));
+    assert!(!raw.contains("loyalty"));
+    for bad in [serde_json::json!(-1), serde_json::json!(0), serde_json::json!(9), serde_json::json!("1")] {
+        let mut invalid = fixture.clone();
+        invalid["mods"][index]["library"]["members"][which]["order"][0]["unmatchedAfter"] = bad;
+        assert!(parse(&invalid).mods[index].library_report().is_none());
+    }
+    let mut over = fixture.clone();
+    let row = &mut over["mods"][index]["library"]["members"][which]["order"][0];
+    row["after"] = serde_json::json!(["shop"]);
+    row["unmatchedAfter"] = 8.into();
+    assert!(parse(&over).mods[index].library_report().is_none());
+}
+
+#[test]
 fn applied_inputs_are_private_and_require_real_evidence() {
     let market = include_str!("../../../schema/fixtures/libraries/data/market.json");
     let vectors: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/data/changes.json")).unwrap();

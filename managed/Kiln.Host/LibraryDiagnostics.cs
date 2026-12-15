@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Kiln.Host;
 
@@ -15,7 +16,9 @@ internal sealed record LibraryReport(int Format, string Api, string Build, strin
 }
 
 internal sealed record LibraryOrderRow(int Position, string Owner, string Version, long Generation, string Member,
-    int Priority, string[] Before, string[] After, long Calls, string Status);
+    int Priority, string[] Before, string[] After, long Calls, string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int UnmatchedBefore = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int UnmatchedAfter = 0);
 
 internal sealed record LibraryFact(string Id, string Kind, string Direction, string Stage, string Role, string Scope,
     string Provider, string? ProviderVersion, string? PackageRange, string? ContractRange, string? ContractVersion,
@@ -114,12 +117,25 @@ internal sealed partial class LibraryRuntime
                         else
                         {
                             var links = live.Chain;
-                            var named = links.Select(l => l.User.Id).ToHashSet(StringComparer.Ordinal);
-                            string[] Edges(IReadOnlyList<string> edges) =>
-                                edges.Where(named.Contains).Distinct(StringComparer.Ordinal).Take(LibraryReport.MaxNames).ToArray();
-                            rows = links.Take(limit).Select((r, i) => new LibraryOrderRow(i + 1, r.User.Id,
-                                ShortVersion(r.User.Mod.Manifest.Version), r.User.Generation, declared.Id, r.Order.Priority,
-                                Edges(r.Order.Before), Edges(r.Order.After), r.Calls, r.Status.ToString())).ToArray();
+                            var counts = links.CountBy(l => l.User.Id, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+                            // A request need not point at an admitted listener. Unknown names
+                            // are arbitrary strings, so keep their direction and count only.
+                            string[] Edges(string owner, IReadOnlyList<string> edges, out int unmatched)
+                            {
+                                // Points excludes the requesting link, even when an author names itself.
+                                bool Matches(string id) => id is not null && counts.GetValueOrDefault(id) > (id == owner ? 1 : 0);
+                                var slice = edges.Take(LibraryReport.MaxNames);
+                                unmatched = slice.Count(id => !Matches(id));
+                                return slice.Where(Matches).Distinct(StringComparer.Ordinal).ToArray();
+                            }
+                            rows = links.Take(limit).Select((r, i) =>
+                            {
+                                var before = Edges(r.User.Id, r.Order.Before, out var unmatchedBefore);
+                                var after = Edges(r.User.Id, r.Order.After, out var unmatchedAfter);
+                                return new LibraryOrderRow(i + 1, r.User.Id, ShortVersion(r.User.Mod.Manifest.Version),
+                                    r.User.Generation, declared.Id, r.Order.Priority, before, after, r.Calls,
+                                    r.Status.ToString(), unmatchedBefore, unmatchedAfter);
+                            }).ToArray();
                             clipped |= links.Length > rows.Length || links.Take(rows.Length).Any(l =>
                                 l.Order.Before.Count > LibraryReport.MaxNames || l.Order.After.Count > LibraryReport.MaxNames);
                         }
@@ -155,6 +171,8 @@ internal sealed partial class LibraryRuntime
                     var wanted = importing ? $" (package {packageRange}, contract {range})" : "";
                     var supply = importing ? $". Found {actualVersion ?? "no provider"}, contract {contractVersion ?? "absent"}" : "";
                     var order = rows.Length == 0 ? "" : $". Order {string.Join(" > ", rows.Select(r => r.Owner))}";
+                    if (rows.Any(r => r.UnmatchedBefore != 0 || r.UnmatchedAfter != 0))
+                        order += ". Some order requests have no matching listener";
                     var expected = field is null ? "" : $". Check {field}";
                     var path = field == "dependency" ? $". The required path is {string.Join(" > ", chain)}" : "";
                     var summary = $"{manifest.Id} {ownerVersion} {direction} {declared.Id}{wanted}{supply}. " +

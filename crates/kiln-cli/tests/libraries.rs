@@ -66,6 +66,18 @@ fn show_the_host_snapshot_without_describing_it_as_live_or_exporting_paths() {
     let output = String::from_utf8(out.stdout).unwrap();
     assert!(out.status.success() && output.contains("snapshot"));
     assert!(output.contains("loyalty > guild") && output.contains("priority 0") && output.contains("after loyalty"), "{output}");
+    let unmatched = "schema/fixtures/libraries/state/unmatched.json";
+    let absent = kiln(&["status", unmatched], 0);
+    let market = absent["libraries"].as_array().unwrap().iter().find(|p| p["owner"] == "market").unwrap();
+    let discount = market["members"].as_array().unwrap().iter().find(|m| m["id"] == "market:api.discount").unwrap();
+    assert_eq!(discount["order"][0]["unmatchedAfter"], 1);
+    assert!(discount["order"][0].get("unmatchedBefore").is_none());
+    let out = Command::new(env!("CARGO_BIN_EXE_kiln"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args(["library", "status", unmatched]).output().unwrap();
+    let output = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && output.contains("Unmatched order requests  before 0  after 1"), "{output}");
+    assert!(!output.contains("loyalty"));
     let failed = kiln(&["status", "schema/fixtures/libraries/state/dependency.json"], 0);
     let shop = failed["libraries"].as_array().unwrap().iter().find(|p| p["owner"] == "shop").unwrap();
     let cause = &shop["members"][0];

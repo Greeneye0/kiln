@@ -61,9 +61,15 @@ pub struct Listener {
     pub priority: i32,
     pub before: Vec<String>,
     pub after: Vec<String>,
+    #[serde(default, skip_serializing_if = "no_requests")]
+    pub unmatched_before: u8,
+    #[serde(default, skip_serializing_if = "no_requests")]
+    pub unmatched_after: u8,
     pub calls: u64,
     pub status: String,
 }
+
+fn no_requests(n: &u8) -> bool { *n == 0 }
 
 // A malformed or future optional block must not hide the enclosing managed state.
 pub(crate) fn optional<'de, D: Deserializer<'de>>(de: D) -> Result<Option<LibraryReport>, D::Error> {
@@ -169,6 +175,9 @@ impl Member {
         if !self.order.is_empty() {
             note.push_str(". Order ");
             note.push_str(&self.order.iter().map(|row| row.owner.as_str()).collect::<Vec<_>>().join(" > "));
+            if self.order.iter().any(|r| r.unmatched_before != 0 || r.unmatched_after != 0) {
+                note.push_str(". Some order requests have no matching listener");
+            }
         }
         note.push('.');
         if !advice.is_empty() { note.push(' '); note.push_str(advice); }
@@ -178,9 +187,9 @@ impl Member {
 
 impl Listener {
     fn valid(&self, i: usize) -> bool {
-        let edges = |v: &[String]| v.len() <= 8 && v.iter().all(|s| valid_owner(s));
+        let edges = |v: &[String], unmatched: u8| v.len() + usize::from(unmatched) <= 8 && v.iter().all(|s| valid_owner(s));
         self.position as usize == i + 1 && valid_owner(&self.owner) && version(&self.version) && qualified(&self.member)
-            && edges(&self.before) && edges(&self.after)
+            && edges(&self.before, self.unmatched_before) && edges(&self.after, self.unmatched_after)
             && (result(&self.status) || matches!(self.status.as_str(), "Ready" | "Closing" | "Disabled" | "Stale" | "AcceptedPending"))
     }
 }

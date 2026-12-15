@@ -62,6 +62,8 @@ Set an optional package dependency only for a feature you can omit. Missing opti
 
 Package dependencies determine readiness. The Points order controls callbacks. Before and after constraints precede numeric priority. Remaining ties use ordinal owner ID and registration order. A cycle produces a diagnostic and the deterministic base order. The [Guild example](../../../mods/samples/Community/Guild/GuildMod.cs) requests priority 0 after Loyalty at priority 10. That yields 100 → 90 → 85. Reversing file discovery produces the same answer.
 
+Remove Loyalty and Guild still runs. The quote becomes 95 gold. The [host snapshot](../../../schema/fixtures/libraries/state/unmatched.json) lists Guild first and records one unmatched “after” request. Only participating listeners appear by name. Check the spelling of the requested ID and whether that owner subscribed to the same member. Declare a required dependency separately if your mod cannot work without it.
+
 The advanced prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
 
 ## Carry work to the next tick

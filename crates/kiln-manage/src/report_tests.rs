@@ -4976,6 +4976,29 @@ fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields()
 }
 
 #[test]
+fn library_support_shows_unmatched_order_requests_without_disclosing_input() {
+    let f = Fx::healthy("library-unmatched");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/unmatched.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input())
+    };
+    let initial = read(&snapshot);
+    assert!(initial.summary.contains("no matching listener"), "{}", initial.summary);
+    assert!(!initial.summary.contains("loyalty"));
+    let market = snapshot["mods"].as_array_mut().unwrap().iter_mut().find(|m| m["id"] == "market").unwrap();
+    let discount = market["library"]["members"].as_array_mut().unwrap().iter_mut()
+        .find(|m| m["id"] == "market:api.discount").unwrap();
+    discount["order"][0]["unmatchedAfter"] = "secret-listener".into();
+    let invalid = read(&snapshot);
+    assert!(!invalid.summary.contains("no matching listener"));
+    assert!(!file(&invalid, "game/kiln/state/mods.json").unwrap().contains("secret-listener"));
+}
+
+#[test]
 fn library_support_preserves_a_verified_transitive_path_and_excludes_modified_ones() {
     let f = Fx::healthy("library-dependency-report");
     let mut snapshot: serde_json::Value = serde_json::from_str(

@@ -74,6 +74,8 @@
         "priority": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
         "before": { "$ref": "#/$defs/ids" },
         "after": { "$ref": "#/$defs/ids" },
+        "unmatchedBefore": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "unmatchedAfter": { "type": "integer", "minimum": 0, "maximum": 8 },
         "calls": { "$ref": "#/$defs/count" },
         "status": { "type": "string", "pattern": "^[a-zA-Z]+$", "maxLength": 32 }
       }

@@ -37,6 +37,30 @@ public sealed partial class LibraryIntegrationTests
     }
 
     [Fact]
+    public void SnapshotShowsAnUnmatchedOrderRequestWithoutGrantingAMissingListener()
+    {
+        foreach (var project in new[] { "Market", "Guild", "Shop" }) Sample(project, true);
+        var host = new FakeHost();
+        var file = Path.Combine(LogsDir, "mods.json");
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, ModsJsonFile = file });
+        manager.LoadAll();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 8, "order-test");
+        manager.Pre(Tick(1), []);
+
+        Assert.True(host.Has("Shop quote = 95 gold"), host.Dump());
+        var discount = Report(file, "market", "market:api.discount");
+        var row = Assert.Single(discount.GetProperty("order").EnumerateArray());
+        Assert.Equal("guild", row.GetProperty("owner").GetString());
+        Assert.Equal(1, row.GetProperty("position").GetInt32());
+        Assert.Empty(row.GetProperty("after").EnumerateArray());
+        Assert.Contains("no matching listener", discount.GetProperty("summary").GetString());
+        Assert.Equal(1, row.GetProperty("unmatchedAfter").GetInt32());
+        Assert.False(row.TryGetProperty("unmatchedBefore", out _));
+        Assert.DoesNotContain("loyalty", discount.GetRawText());
+        ExportReport(file, "unmatched");
+    }
+
+    [Fact]
     public void SnapshotExplainsTheActualOrderAndSeparatesCallerFromExecutionOwner()
     {
         foreach (var project in new[] { "Market", "Guild", "Shop", "Loyalty" }) Sample(project, true);

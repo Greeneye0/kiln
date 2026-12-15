@@ -191,6 +191,10 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                             println!("    {}. {} {}  priority {}  before {}  after {}  {}  calls {}",
                                 row.position, row.owner, row.version, row.priority,
                                 row.before.join(", "), row.after.join(", "), row.status, row.calls);
+                            if row.unmatched_before != 0 || row.unmatched_after != 0 {
+                                println!("       Unmatched order requests  before {}  after {}",
+                                    row.unmatched_before, row.unmatched_after);
+                            }
                         }
                         if !fact.aliases.is_empty() { println!("    Shared with {}", fact.aliases.join(", ")); }
                         if fact.truncated { println!("    Some order details omitted."); }

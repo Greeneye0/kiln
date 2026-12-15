@@ -4,15 +4,17 @@ import shop from "../../schema/fixtures/libraries/shop.json" with { type: "json"
 import market from "../../schema/fixtures/libraries/market.json" with { type: "json" };
 import mismatch from "../../schema/fixtures/libraries/state/mismatch.json" with { type: "json" };
 import ordered from "../../schema/fixtures/libraries/state/ordered.json" with { type: "json" };
+import unmatched from "../../schema/fixtures/libraries/state/unmatched.json" with { type: "json" };
 import dependency from "../../schema/fixtures/libraries/state/dependency.json" with { type: "json" };
 
 for (const { name, manifest, state, stale } of [
   { name: "Market", manifest: market, state: ordered, stale: false },
+  { name: "Market", manifest: market, state: unmatched, stale: false },
   { name: "Shop", manifest: shop, state: mismatch, stale: false },
   { name: "Shop", manifest: shop, state: mismatch, stale: true },
   { name: "Shop", manifest: shop, state: dependency, stale: false },
 ]) {
-  const kind = state === dependency ? " and a failed dependency" : "";
+  const kind = state === dependency ? " and a failed dependency" : state === unmatched ? " and an unmatched request" : "";
   test(`library details for ${name} with ${stale ? "another" : "the matching"} boot${kind}`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 660 });
     await page.addInitScript(({ example, mods, other }) => {
@@ -45,7 +47,11 @@ for (const { name, manifest, state, stale } of [
       return;
     }
     await expect(recorded).toContainText("Last start");
-    if (name === "Market") {
+    if (state === unmatched) {
+      await expect(recorded).toContainText("no matching listener");
+      await expect(recorded).toContainText("priority 0 · 1 unmatched “after” request");
+      await expect(recorded).not.toContainText("loyalty");
+    } else if (name === "Market") {
       await expect(recorded).toContainText("loyalty > guild");
       await expect(recorded).toContainText("priority 0 · after loyalty");
     } else if (state === dependency) {

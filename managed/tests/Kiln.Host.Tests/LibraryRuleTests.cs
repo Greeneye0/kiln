@@ -32,7 +32,7 @@ public sealed class LibraryRuleTests : LibraryHarness
         Step("market", a => Assert.Equal(13, source.Apply(a.World, 1, 10).Value));
         Assert.Equal(["beta 1 10 10", "zeta 1 10 11", "alpha 1 10 12"], calls);
         handles["alpha"].Dispose();
-        Step("alpha", api => Listen("alpha", api, new PointOrder { Before = ["zeta", "/private/name"] }));
+        Step("alpha", api => Listen("alpha", api, new PointOrder { Before = ["zeta", "/private/name", "alpha"] }));
         Assert.True(provider.Members[key.Id].Cycle);
         calls.Clear();
         Step("market", a => Assert.Equal(13, source.Apply(a.World, 2, 10).Value));
@@ -45,6 +45,8 @@ public sealed class LibraryRuleTests : LibraryHarness
         Assert.Contains("cycle", note.Remedy);
         Assert.Equal(["alpha", "beta", "zeta"], note.Order.Select(o => o.Owner));
         Assert.Equal(["zeta"], note.Order[0].Before);
+        Assert.Equal(2, note.Order[0].UnmatchedBefore);
+        Assert.Equal(0, note.Order[0].UnmatchedAfter);
         Assert.DoesNotContain("/private", reports[Root].Json()!.ToJsonString());
         Assert.Empty(Faults);
     }

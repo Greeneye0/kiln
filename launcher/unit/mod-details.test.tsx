@@ -560,8 +560,18 @@ test("neighbourKey: the row after a removed one, else the one before, else none"
 import mismatch from "../../schema/fixtures/libraries/state/mismatch.json";
 import overridden from "../../schema/fixtures/libraries/state/overridden.json";
 import dependency from "../../schema/fixtures/libraries/state/dependency.json";
+import unmatched from "../../schema/fixtures/libraries/state/unmatched.json";
 import shop from "../../schema/fixtures/libraries/shop.json";
 import type { LibraryReport } from "../src/api/commands";
+
+test("order reports count unmatched requests without exporting target names", () => {
+  const row = makeRow({ id: "market", version: "2.3.0" });
+  row.lastLibrary = unmatched.mods.find(m => m.id === "market")!.library as LibraryReport;
+  const actual = renderDetails(row);
+  expect(actual).toContain("no matching listener");
+  expect(actual).toContain("1 unmatched “after” request");
+  expect(actual).not.toContain("loyalty");
+});
 
 test("details keep static declarations separate from a recorded refusal and include the remedy", () => {
   const row = makeRow({ id: "shop", version: "1.0.0", lib: {

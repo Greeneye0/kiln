@@ -1154,6 +1154,7 @@ export interface LibraryReport {
     order: {
       position: number; owner: string; version: string; generation: number; member: string;
       priority: number; before: string[]; after: string[]; calls: number; status: string;
+      unmatchedBefore?: number; unmatchedAfter?: number;
     }[];
     remedy: string; summary: string;
   }[];

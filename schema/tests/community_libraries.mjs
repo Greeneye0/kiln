@@ -40,9 +40,19 @@ console.log("Private observation mapping follows the restricted registry schema.
 
 ajv.addSchema(JSON.parse(read("common.schema.json")));
 const state = ajv.compile(JSON.parse(read("state-mods.schema.json")));
-for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency"]) {
+for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency", "unmatched"]) {
   const sample = JSON.parse(fixture("state/" + name));
   assert(state(sample), name + JSON.stringify(state.errors));
+  if (name === "unmatched") {
+    const discount = sample.mods.find(m => m.id === "market").library.members.find(m => m.id === "market:api.discount");
+    const row = discount.order[0];
+    assert.equal(row.unmatchedAfter, 1);
+    for (const bad of [-1, 9, "1", 0.5]) {
+      discount.order[0] = { ...row, unmatchedAfter: bad };
+      assert.equal(state(sample), false);
+    }
+    discount.order[0] = row;
+  }
   const member = sample.mods[0].library.members[0];
   const report = sample.mods[0].library;
   for (const invalid of [
