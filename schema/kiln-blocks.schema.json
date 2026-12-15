@@ -5405,7 +5405,7 @@
         },
         "additionalKeys": {
           "type": "object",
-          "propertyNames": { "pattern": "^(keyboard|controller)([.][^ ]+)?$" },
+          "propertyNames": { "pattern": "^(keyboard|controller)([.]\\S*[^.\\s])?$" },
           "additionalProperties": { "type": "string", "minLength": 1 },
           "description": "Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt."
         },

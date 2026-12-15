@@ -1177,6 +1177,8 @@ public sealed class UiBlockTests : IDisposable
         Assert.Equal(["RightBracket", "NumpadAdd", "Pad:RS+Up"], binding.Assignments.Select(s => s.Key.ToString()));
         Says(Refused(block with { AdditionalKeys = new Dictionary<string, string> { ["controller"] = "F7" } }), "additionalKeys", "controller");
         Says(Refused(block with { AdditionalKeys = new Dictionary<string, string> { ["keyboard"] = "F8" } }), "additionalKeys", "keyboard");
+        foreach (var slot in new[] { "keyboard.num.", "controller.alt\tbutton", "keyboard." })
+            Says(Refused(block with { AdditionalKeys = new Dictionary<string, string> { [slot] = "None" } }), "additionalKeys", slot);
     }
 
     [Fact]

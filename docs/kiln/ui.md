@@ -1676,7 +1676,8 @@ use `additionalKeys` for the same defaults.
 
 The first default occupies `keyboard` (including mouse inputs and `None`) or `controller` (a `Pad:` chord).
 Supply the other primary by name. For more shortcuts choose permanent IDs starting with `keyboard.` or
-`controller.`. Use `None` for a selectable empty slot. IDs are case-sensitive. Reordering the entries, changing
+`controller.`. IDs are case-sensitive and cannot contain whitespace or end with a period.
+Use `None` for a selectable empty slot. Reordering the entries, changing
 defaults or temporarily removing a slot preserves the player's preference by ID. Read `Assignments` again
 when drawing prompts. Each snapshot lists the keyboard column then the controller column, primary first,
 and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus. A duplicate shortcut fires
@@ -1690,6 +1691,7 @@ labels, can overlap. Call `SetContext(null)` to return to global dispatch. Disab
 For `RegisterClickModifier`, the mod supplies the hit test and the left click. The player taps and releases
 Ctrl, Shift or Alt alone to choose a modifier. The modifier reaches the game by default. Read `IsDown` in
 the click handler after selecting the target, even when the player began holding the key over another target.
+Clearing or changing the assignment stops the old modifier from qualifying for clicks immediately.
 Left and right mouse buttons remain unavailable as bindings.
 
 - **Inspector help (`KeyBinding.Help`)**: optional `UiText?` shown in the Keys page's Binding Inspector while the binding is
@@ -1780,8 +1782,9 @@ Left and right mouse buttons remain unavailable as bindings.
     combination; let go of LB, RB, LT, RT, LS or RS alone to bind that button.
   - A combination is "hold, then press": `Pad:RT+RB` fires when RB is pressed with RT held (or both go down in the same
     poll), not when RT is pressed with RB held (that is `Pad:RB+RT`). The Keys page's side panel says which to hold.
-  - A Kiln older than 0.2.0-dev.30.5 does not know these names (`KeyChord.TryParse` says false; `Register` throws). Next to
-    an older kiln-ui.dll (a hand-mixed install) pad bindings register but never fire.
+  - Use matching managed and native UI components. Versions before 0.2.0-dev.30.5 have no pad bindings.
+    Older pad producers can report LS and RS individually but omit them from combinations. If the Keys page
+    sees a stick held and the next button arrives without its stick modifier, capture cancels and keeps the previous assignment.
 - **Existing calls.** `Register` still accepts one default. `Default` is the original chord. `KeyboardKey` and
   `PadKey` return the first assigned key in each column or `None`. `Key` prefers the keyboard, then the controller.
   `Rebind` sets the primary on the chord's device. `Rebind(id, "None")` unbinds the whole action and `Reset(id)`
