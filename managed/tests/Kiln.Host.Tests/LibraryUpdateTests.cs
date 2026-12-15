@@ -178,6 +178,27 @@ public sealed partial class LibraryIntegrationTests
     }
 
 #if KILN_LIBRARY_ACCEPTANCE
+    [Theory]
+    [InlineData("OnLoad")]
+    [InlineData("OnUnload")]
+    public void RejectAsyncVoidLifecycleBeforeOwnerCreationAndKeepTheActiveProvider(string phase)
+    {
+        var source = Path.Combine(Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES")!, "rejected", phase);
+        string bad = Path.Combine(ModsDir, "async.kiln");
+        ZipFile.CreateFromDirectory(source, bad);
+        Assert.Contains(phase + " must complete synchronously", ModCandidate.Read(source).Error);
+        Assert.Contains(phase + " must complete synchronously", ModCandidate.Read(bad).Error);
+        Sample("Market", true);
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.PreparePackageFiles();
+        manager.LoadAll();
+        Assert.Equal("market", Assert.Single(manager.Mods).Id);
+        Assert.True(host.Has(phase + " must complete synchronously"), host.Dump());
+        Assert.DoesNotContain("mod:clr-optional", host.OwnerIds.Values);
+        manager.UnloadAll("done");
+    }
+
     [Fact]
     public void TheOptionalClrGetterInAMethodBodyIsRefusedEvenWithTheProviderInstalled()
     {

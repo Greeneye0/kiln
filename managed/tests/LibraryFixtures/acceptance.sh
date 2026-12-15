@@ -18,13 +18,13 @@ for name in MarketNext ChangedQuote; do
 done
 mkdir -p "$out/rejected"
 expect_refusal() {
-    local gate=$1
-    shift
+    local gate=$1 expected=$2
+    shift 2
     if build ClrOptional -p:KilnPackageOutputPath="$out/rejected" "$@" > "$out/$gate.log" 2>&1; then
         echo "Expected rejection at $gate" >&2
         exit 1
     fi
-    if ! grep -F 'error KILN042' "$out/$gate.log" | grep -F 'cannot reference CLR assembly SampleLib.Api' | head -1; then
+    if ! grep -F 'error KILN042' "$out/$gate.log" | grep -F "$expected" | head -1; then
         cat "$out/$gate.log"
         exit 1
     fi
@@ -32,11 +32,20 @@ expect_refusal() {
 }
 # A clean negative control rules out incidental SDK failures. Do not ship or load the rejected file.
 build ClrOptional -p:KilnPackageOutputPath="$out/controls"
-expect_refusal build -p:IncludeOptionalClr=true
+optional='cannot reference CLR assembly SampleLib.Api'
+expect_refusal build "$optional" -p:IncludeOptionalClr=true
 cp "$here/ClrOptional/obj/Release/net10.0/ClrOptional.dll" "$out/rejected/"
 cp "$here/ClrOptional/kiln.mod.json" "$out/rejected/"
-expect_refusal pack -p:LateImage="$out/rejected/ClrOptional.dll"
+expect_refusal pack "$optional" -p:LateImage="$out/rejected/ClrOptional.dll"
 grep -q 'library package:' "$out/pack.log"
+for phase in OnLoad OnUnload; do
+    dir="$out/rejected/$phase"
+    mkdir "$dir"
+    expect_refusal "build-$phase" "$phase must complete synchronously" -p:AsyncPhase="$phase"
+    cp "$here/ClrOptional/obj/Release/net10.0/ClrOptional.dll" "$here/ClrOptional/kiln.mod.json" "$dir/"
+    expect_refusal "pack-$phase" "$phase must complete synchronously" -p:LateImage="$dir/ClrOptional.dll"
+    grep -q 'library package:' "$out/pack-$phase.log"
+done
 (
     cd "$out"
     sha256sum -c checksums.sha256

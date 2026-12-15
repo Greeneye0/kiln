@@ -2,6 +2,7 @@
 // Shared package check for the mod SDK and loader. Only metadata from the selected package is read.
 // Revision 1 is portable. A CLR integration belongs in a separate, required adapter, not in a base DLL.
 using System.Buffers;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
@@ -140,6 +141,7 @@ internal sealed class LibraryImage
                     throw Bad(manifest, $"duplicate, unexpected or mismatched contract pin {key}. Rebuild with the selected contract.");
             }
             if (expected.Count != 0) throw Bad(manifest, $"missing contract pin {expected.Keys.First()}. Rebuild with the library SDK.");
+            CheckLifecycle(manifest, metadata);
             // AssemblyRef includes calls and type uses in method bodies, even if no public signature mentions them.
             Version? blocks = null;
             foreach (var handle in metadata.AssemblyReferences)
@@ -163,6 +165,58 @@ internal sealed class LibraryImage
         {
             throw Bad(manifest, $"unreadable assembly metadata in {manifest.EntryAssembly}. Rebuild the package.");
         }
+    }
+
+    // An async void override can return before configuration has succeeded or
+    // before cleanup has finished. Reject it in the SDK and on the same verified
+    // bytes at admission. Do not execute the entry just to inspect its methods.
+    private static void CheckLifecycle(Manifest manifest, MetadataReader metadata)
+    {
+        foreach (var handle in metadata.MethodDefinitions)
+        {
+            var method = metadata.GetMethodDefinition(handle);
+            if ((method.Attributes & (MethodAttributes.Virtual | MethodAttributes.NewSlot | MethodAttributes.Static))
+                != MethodAttributes.Virtual) continue;
+            if (!metadata.StringComparer.Equals(method.Name, "OnLoad") &&
+                !metadata.StringComparer.Equals(method.Name, "OnUnload")) continue;
+            var signature = metadata.GetBlobReader(method.Signature);
+            if (signature.ReadSignatureHeader().IsGeneric || signature.ReadCompressedInteger() != 0 ||
+                signature.ReadSignatureTypeCode() != SignatureTypeCode.Void) continue;
+            foreach (var attribute in method.GetCustomAttributes())
+            {
+                var ctor = metadata.GetCustomAttribute(attribute).Constructor;
+                if (ctor.Kind != HandleKind.MemberReference) continue;
+                var parent = metadata.GetMemberReference((MemberReferenceHandle)ctor).Parent;
+                if (parent.Kind != HandleKind.TypeReference) continue;
+                var type = metadata.GetTypeReference((TypeReferenceHandle)parent);
+                if (metadata.StringComparer.Equals(type.Name, "AsyncStateMachineAttribute") &&
+                    metadata.StringComparer.Equals(type.Namespace, "System.Runtime.CompilerServices") &&
+                    DerivesFromMod(metadata, method.GetDeclaringType()))
+                    throw Bad(manifest, $"{metadata.GetString(method.Name)} must complete synchronously. Remove async void from library setup and teardown.");
+            }
+        }
+    }
+
+    private static bool DerivesFromMod(MetadataReader metadata, TypeDefinitionHandle type)
+    {
+        EntityHandle current = type;
+        // Walk local bases, including a constructed generic base. A broken cycle
+        // must not turn package inspection into an unbounded traversal.
+        for (var left = metadata.TypeDefinitions.Count; left > 0 && current.Kind == HandleKind.TypeDefinition; --left)
+        {
+            current = metadata.GetTypeDefinition((TypeDefinitionHandle)current).BaseType;
+            if (current.IsNil) return false;
+            if (current.Kind == HandleKind.TypeSpecification)
+            {
+                var signature = metadata.GetBlobReader(metadata.GetTypeSpecification((TypeSpecificationHandle)current).Signature);
+                if (signature.ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeInstance ||
+                    signature.ReadSignatureTypeCode() != SignatureTypeCode.TypeHandle) return false;
+                current = signature.ReadTypeHandle();
+            }
+        }
+        if (current.Kind != HandleKind.TypeReference) return false;
+        var root = metadata.GetTypeReference((TypeReferenceHandle)current);
+        return metadata.StringComparer.Equals(root.Namespace, "Kiln") && metadata.StringComparer.Equals(root.Name, "Mod");
     }
 
     private static bool IsProductQuery(LibraryMember member)

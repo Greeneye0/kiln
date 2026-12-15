@@ -5,6 +5,8 @@
     <Version>1.0.0</Version>
     <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <DefineConstants Condition="'$(IncludeOptionalClr)' == 'true'">$(DefineConstants);OPTIONAL_CLR</DefineConstants>
+    <DefineConstants Condition="'$(AsyncPhase)' == 'OnLoad'">$(DefineConstants);ASYNC_LOAD</DefineConstants>
+    <DefineConstants Condition="'$(AsyncPhase)' == 'OnUnload'">$(DefineConstants);ASYNC_UNLOAD</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <KilnLibraryReference Include="../../../../mods/samples/Community/contracts/market.contract.json" />

@@ -22,6 +22,12 @@ Context.Libraries.Provide(Market.Api.Quote, Quote);
 
 A setup failure revokes the staged members together. Keep world work out of setup. Queries must return synchronously. Validate both the request and domain limits before producing a result. A quote in this fixture never debits a player. For an unpredictable or failed effect, inspect the recorded status and avoid automatic retries.
 
+Keep `OnLoad` and `OnUnload` synchronous. Kiln publishes a complete set of
+bindings after setup returns and releases registrations when teardown returns.
+An `async void` override returns control on the first incomplete await. The SDK
+reports `KILN042` for that override, even when inherited from a library base class.
+Bind in `OnLoad`, then start world-dependent work on an eligible tick.
+
 ## Import only what you use
 
 1. Choose a local provider archive. Inspect it with `kiln library list market-2.3.1.kiln` and `kiln library show market-2.3.1.kiln market:api.quote`.
