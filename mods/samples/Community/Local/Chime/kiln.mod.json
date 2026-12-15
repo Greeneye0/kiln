@@ -1,0 +1,15 @@
+{
+  "id": "chime", "version": "1.0.0", "apiVersion": "0.2.63",
+  "side": "client", "gate": 1, "entryAssembly": "Chime.dll",
+  "dependencies": { "clockbook": "^1" },
+  "libraries": {
+    "format": 1, "binding": 1,
+    "uses": [
+      {
+        "id": "clockbook:api.seconds", "range": "^1", "major": 1, "kind": "call",
+        "role": "client", "thread": "clientTick", "scope": "world", "effect": "query",
+        "input": "u32", "output": "u32", "units": "seconds"
+      }
+    ]
+  }
+}
