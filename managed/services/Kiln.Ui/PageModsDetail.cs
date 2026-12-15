@@ -44,6 +44,7 @@ internal sealed partial class PageMods
     private long _copiedAtMs;
     private bool _copyFailed;  // that copy did not reach the clipboard
     private ulong _copyFrame;  // the last frame that drew the action
+    private int _revealCopy;  // frames left in which the action is kept in view (the details just opened)
 
     /// <summary>Puts the mod's whole path on the clipboard (the "Copy path" action); false when it has none or the
     /// clipboard refused. The line then says "Could not copy" for a moment where it would say "Copied".</summary>
@@ -417,6 +418,14 @@ internal sealed partial class PageMods
             if (ui.Selectable("##kiln.mods.copypath", false, width, h)) CopyPath(row, d);
         var it = ui.LastItem;
         if (it.Focused) ctx.Focused(FocusPrimary);
+        // The details open under the description, often below the pane's edge, where the arrows and the pad never find the
+        // line from the button (ImGui skips what a pane hides). A few frames: the new scroll bar wraps the folder once more.
+        if (_revealCopy > 0)
+        {
+            _revealCopy--;
+            var view = ui.Cursor;
+            if (it.MaxY > view.WindowY + view.WindowHeight) ui.ScrollHere(1);
+        }
         Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17,
             failed ? UiToken.Bad : it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
     }
@@ -606,9 +615,9 @@ internal sealed partial class PageMods
             _focusPrimary = false;
         }
         // a mod's own entry names the main action: its words on one line that leaves room for Settings in the pane, and
-        // never ImGui's id syntax (the id is the page's own)
+        // never ImGui's id syntax (the id is the page's own, "###": the focus stays on the button when its words change)
         var room = r.Width - U(2 * ActionsX) - (d.Settings ? U(sw + ActionGap) : 0) - U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
-        if (ui.ActionButton(PrimaryText(ui, d.PrimaryLabel, room) + "##kiln.mods.primary", UiButtonKind.Primary,
+        if (ui.ActionButton(PrimaryText(ui, d.PrimaryLabel, room) + "###kiln.mods.primary", UiButtonKind.Primary,
                 new UiWidgetOptions { Disabled = d.PrimaryDisabled }) && !d.PrimaryDisabled)
             Primary(ctx, row, d);
         if (ui.LastWidget.Focused) ctx.Focused(FocusPrimary);
@@ -662,7 +671,11 @@ internal sealed partial class PageMods
         }
     }
 
-    private void ToggleRaw(ModsRow row) => _rawKey = _rawKey == row.Key ? null : row.Key;
+    private void ToggleRaw(ModsRow row)
+    {
+        _rawKey = _rawKey == row.Key ? null : row.Key;
+        _revealCopy = _rawKey is null ? 0 : 3;
+    }
 
     /// <summary>What a destructive action asks first.</summary>
     internal enum ModAsk
