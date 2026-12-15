@@ -97,6 +97,8 @@ public sealed partial class LibrarySessionTests : IDisposable
         Assert.False(gate.Admitted(peer));
         Assert.True(client.Receive(LibraryProtocol.Grant, Last(peer, LibraryProtocol.Grant), Echo));
         Assert.True(gate.Admitted(peer));
+        Assert.False(client.Active);
+        Assert.True(client.Receive(LibraryProtocol.Start, Last(peer, LibraryProtocol.Start), Echo));
         Assert.True(client.Active);
     }
 

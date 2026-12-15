@@ -8,6 +8,7 @@ internal sealed class LibraryClientProof(LibraryProtocol protocol, LibraryPeerEv
     private Guid _nonce;
     private byte[]? _challenge;
     private byte[]? _grant;
+    private LibraryTraffic? _traffic;
     private bool Available => inventory.Role is LibraryEndpoint.JoinedClient or LibraryEndpoint.HostedClient &&
         inventory.World != 0 && inventory.Selection == protocol.Agreement.ClientDigest && inventory.Current;
 
@@ -21,12 +22,17 @@ internal sealed class LibraryClientProof(LibraryProtocol protocol, LibraryPeerEv
 
     internal void Close()
     {
+        _traffic?.Close();
+        _traffic = null;
         _nonce = default;
         _challenge = null;
         _grant = null;
     }
 
-    internal bool Active => _grant is not null && Available;
+    internal bool Active => _traffic is { Current: true };
+    internal LibraryTraffic.Delivery? Take() => _traffic?.Take();
+    internal bool Send(ReadOnlySpan<byte> bytes, Func<ushort, byte[], bool> send) =>
+        _traffic?.Send(bytes, send) == true;
 
     // Never accept a second challenge/grant for one declaration. A new declaration gets
     // a new nonce even on the same socket, for identical bytes and the same channel ID.
@@ -34,6 +40,15 @@ internal sealed class LibraryClientProof(LibraryProtocol protocol, LibraryPeerEv
     {
         if (!Available) { Close(); return false; }
         if (_nonce == default) return false;
+        if (id == LibraryProtocol.Reply) return _traffic?.Accept(id, frame) == true;
+        if (id is LibraryProtocol.Start or LibraryProtocol.Revoke)
+        {
+            if (_grant is null || !frame.SequenceEqual(_grant)) return false;
+            if (id == LibraryProtocol.Revoke) { Close(); return true; }
+            if (_traffic is not null) return false;
+            _traffic = new(_grant, false, () => Available);
+            return true;
+        }
         if (id == LibraryProtocol.Challenge && _challenge is null && protocol.Matches(frame, _nonce))
         {
             _challenge = frame.ToArray();

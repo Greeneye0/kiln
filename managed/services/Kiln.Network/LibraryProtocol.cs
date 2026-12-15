@@ -9,7 +9,8 @@ namespace Kiln;
 internal sealed class LibraryProtocol
 {
     internal const string Channel = "kiln:libraries", Version = "1", Property = "kiln.libraries";
-    internal const ushort Challenge = 1, Response = 2, Grant = 3, Receipt = 4, Request = 5, Reply = 6;
+    internal const ushort Challenge = 1, Response = 2, Grant = 3, Receipt = 4, Request = 5, Reply = 6,
+        Start = 7, Revoke = 8;
     internal const int ChallengeBytes = 88, GrantBytes = ChallengeBytes + 16;
     internal const int MaxFrameBody = 512;
     internal LibraryPeerAgreement Agreement { get; }

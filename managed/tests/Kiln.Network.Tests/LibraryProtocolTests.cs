@@ -69,6 +69,8 @@ public sealed class LibraryProtocolTests
         Assert.False(client.Receive(LibraryProtocol.Grant, LibraryProtocol.Authorize(old), Send));
         var grant = LibraryProtocol.Authorize(current);
         Assert.True(client.Receive(LibraryProtocol.Grant, grant, Send));
+        Assert.False(client.Active);
+        Assert.True(client.Receive(LibraryProtocol.Start, grant, Send));
         Assert.True(client.Active);
         Assert.False(client.Receive(LibraryProtocol.Grant, grant, Send));
         Assert.Equal([LibraryProtocol.Response, LibraryProtocol.Response, LibraryProtocol.Receipt], replies);

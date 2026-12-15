@@ -15,6 +15,8 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
     private readonly Dictionary<NetPeer, Join> _joins = [];
     private readonly bool _hosting;
     private LibraryProtocol _protocol;
+    private LibraryProtocol? _pending;
+    internal string AppliedOutput => _protocol.Output;
     private LibraryPeerEvidence? _server, _local;
     private bool _lost;
     private string Revision => _protocol.Agreement.Revision;
@@ -71,10 +73,12 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         return false;
     }
 
-    public bool Active(string revision, ulong world) => Protects(revision) &&
+    public bool Active(string revision, ulong world) => _pending is null && Verified(revision, world);
+
+    private bool Verified(string revision, ulong world) => Protects(revision) &&
         _server is { Current: true } proof && proof.World == world && (!_hosting || _local is { Current: true });
 
-    private bool Ready => _server is { } s && Active(Revision, s.World);
+    private bool Ready => _server is { } s && Verified(Revision, s.World);
 
     internal bool Activate(LibraryPeerEvidence server, LibraryPeerEvidence? local = null)
     {
@@ -94,9 +98,12 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         internal AdmissionHold? Hold;
         internal byte[]? Challenge;
         internal byte[]? Grant;
+        internal LibraryTraffic? Traffic;
         internal bool Complete;
         internal void Invalidate()
         {
+            Traffic?.Close();
+            Traffic = null;
             Complete = false;
             Challenge = Grant = null;
         }
@@ -107,7 +114,7 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         var now = DateTime.UtcNow;
         var local = NetAdmission.IsLocalMachine(peer);
         var inWorld = local || NetAdmission.InWorld(peer);
-        if (!_joins.TryGetValue(peer, out var join) || join.Complete && inWorld)
+        if (!_joins.TryGetValue(peer, out var join) || join.Complete && inWorld && _pending is null)
         {
             join?.Invalidate();
             _joins[peer] = join = new((inWorld ? now : peer.HeldSince ?? peer.ConnectedAt) + NetAdmission.MaxDeadline);
@@ -116,12 +123,13 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         // Keep the original hold and expiry across repeated hellos while still joining.
         join.Invalidate();
         hello = null!;
-        if (!Ready || local && !_hosting || join.Expires <= now || !_protocol.Check(frame, out var nonce, out hello))
+        var expected = _pending ?? _protocol;
+        if (!Ready || local && !_hosting || join.Expires <= now || !expected.Check(frame, out var nonce, out hello))
         {
             Refuse(peer, Ready ? Remedy : "The server's library provider is unavailable. Try again after a server restart.");
             return false;
         }
-        join.Challenge = _protocol.Begin(nonce, _server!);
+        join.Challenge = expected.Begin(nonce, _server!);
         return true;
     }
 
@@ -156,7 +164,9 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
             Refuse(peer, Remedy);
             return;
         }
-        if (id == LibraryProtocol.Response && join.Grant is null && join.Challenge is { } challenge &&
+        if (id == LibraryProtocol.Request)
+            join.Traffic?.Accept(id, body);
+        else if (id == LibraryProtocol.Response && join.Grant is null && join.Challenge is { } challenge &&
             body.SequenceEqual(challenge))
         {
             join.Grant = LibraryProtocol.Authorize(challenge);
@@ -166,13 +176,66 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         {
             if (join.Hold is { Ended: true }) { Refuse(peer, Remedy); return; }
             join.Complete = true;
-            join.Hold?.End();
-            join.Hold = null;
+            if (_pending is null) OpenTraffic(peer, join);
         }
     }
 
-    internal bool Admitted(NetPeer peer) => Ready && peer.State == NetPeerState.Ready && peer.KickAt is null &&
-        _joins.TryGetValue(peer, out var join) && join.Complete;
+    private void OpenTraffic(NetPeer peer, Join join)
+    {
+        if (!join.Complete || join.Grant is null || !_channel.SendRaw(peer, LibraryProtocol.Start, join.Grant))
+        {
+            Refuse(peer, Remedy);
+            return;
+        }
+        join.Traffic = new(join.Grant, true, () => Ready && _pending is null &&
+            peer.State == NetPeerState.Ready && peer.KickAt is null && join.Complete);
+        join.Hold?.End();
+        join.Hold = null;
+    }
+
+    internal bool Admitted(NetPeer peer) => _joins.TryGetValue(peer, out var join) && join.Traffic is { Current: true };
+    internal LibraryTraffic.Delivery? Take(NetPeer peer) => _joins.GetValueOrDefault(peer)?.Traffic?.Take();
+    internal bool Reply(NetPeer peer, ReadOnlySpan<byte> message) =>
+        _joins.GetValueOrDefault(peer)?.Traffic?.Send(message, (id, frame) => _channel.SendRaw(peer, id, frame)) == true;
+
+    internal enum OutputUse { Query, ExternalReplication }
+
+    // Only the controlled query owns every delivery and can suppress all work in both
+    // directions. A change which also affects normal replication needs a safe restart.
+    internal bool StageOutput(string digest, OutputUse use)
+    {
+        if (use != OutputUse.Query || _pending is not null || !Ready || digest == _protocol.Output) return false;
+        var peers = NetEngine.ServerPeers();
+        if (peers.Count != _joins.Count || _hosting && !peers.Any(NetAdmission.IsLocalMachine) ||
+            peers.Any(p => !Admitted(p) || !NetAdmission.IsLocalMachine(p) && !NetAdmission.InWorld(p))) return false;
+        var next = new LibraryProtocol(_protocol.Agreement, digest);
+        var deadline = DateTime.UtcNow + NetAdmission.MaxDeadline;
+        _pending = next; // closes all local authority operations before the first outgoing frame
+        foreach (var peer in peers)
+        {
+            var previous = _joins[peer];
+            var grant = previous.Grant!;
+            previous.Invalidate();
+            _joins[peer] = new(deadline);
+            if (!_channel.SendRaw(peer, LibraryProtocol.Revoke, grant)) Refuse(peer, Remedy);
+        }
+        return true;
+    }
+
+    internal bool PublishOutput()
+    {
+        if (_pending is null || !Ready) return false;
+        var peers = NetEngine.ServerPeers();
+        if (peers.Count != _joins.Count || _hosting && !peers.Any(NetAdmission.IsLocalMachine)) return false;
+        var now = DateTime.UtcNow;
+        foreach (var peer in peers)
+            if (!_joins.TryGetValue(peer, out var join) || !join.Complete || join.Expires <= now ||
+                join.Hold is { Ended: true } || peer.State != NetPeerState.Ready || peer.KickAt is not null) return false;
+        _protocol = _pending;
+        _pending = null;
+        foreach (var peer in peers) OpenTraffic(peer, _joins[peer]);
+        return true;
+    }
 
     private void Refuse(NetPeer peer, string reason)
     {
@@ -191,7 +254,7 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         foreach (var (peer, join) in _joins.ToArray())
         {
             if (peer.State is NetPeerState.Closed or NetPeerState.Rejected || peer.KickAt is not null) Forget(peer);
-            else if (!Ready || !join.Complete && now >= join.Expires) Refuse(peer, Remedy);
+            else if (!Ready || join.Traffic is null && now >= join.Expires) Refuse(peer, Remedy);
         }
     }
 
