@@ -134,6 +134,37 @@ void direct(bool reverse, bool fallback) {
     expect(site.call(2, b.token, in, fallback).value == 19 && host.original == 3 && host.notifications == 2, "other alias intact");
 }
 
+void no_handlers(bool pin, bool timed) {
+    Right grant, other;
+    Host::Accounts accounts;
+    Host host(KILN_GF_MODE_CALL, timed ? &accounts : nullptr);
+    auto& site = host.site;
+    grant.stage(site, 1);
+    other.stage(site, 2);
+    const auto published = site.publish();
+    constexpr Site::Input input{111, 7};
+    grant.held = true;
+    expect(site.call(1, grant.token, input, pin).status == Code::Denied && !host.original &&
+           !grant.entered && !grant.left, "empty action still checks the caller lease");
+    grant.held = false;
+    host.recursive = other.token;
+    host.unwind = true;
+    try {
+        (void)site.call(1, grant.token, input, pin);
+        expect(false, "empty action must propagate an unwind");
+    } catch (uint32_t item) {
+        expect(item == input.item, "empty action preserves the original failure");
+    }
+    expect(host.original == 1 && host.nested == Code::Recursive && !other.entered &&
+           grant.entered == 1 && grant.left == 1, "empty action balances its lease and rejects recursion on unwind");
+    host.unwind = false;
+    auto result = site.call(1, grant.token, input, pin);
+    expect(result.status == Code::Ok && result.value == 118 && result.generation == published &&
+           host.original == 2 && grant.entered == 2 && grant.left == 2, "the next action has a fresh invocation");
+    expect(site.close(1, grant.token) && site.call(1, grant.token, input, pin).status == Code::Closed &&
+           host.original == 2, "empty action never reuses a revoked lease");
+}
+
 void retire(bool captured_only, bool fallback) {
     Right old, current;
     Host host;
@@ -688,6 +719,8 @@ void churn() {
 }
 
 void community_actions() {
+    for (bool fallback : {true, false})
+        for (bool timed : {true, false}) no_handlers(fallback, timed);
     for (bool reverse : {true, false})
         for (bool fallback : {true, false}) { direct(reverse, fallback); retire(reverse, fallback); }
     churn();

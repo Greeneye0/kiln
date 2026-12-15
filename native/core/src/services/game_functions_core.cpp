@@ -1817,6 +1817,16 @@ struct GameFunctionsCore::Impl {
         }
     }
 
+    // All empty plans still go through the dispatcher's unwind barrier. A typed
+    // fixture action needs no register frame when there is nobody to observe it.
+    template<typename Original>
+    static KILN_GF_ALWAYS_INLINE auto dispatch_empty(ebr::ReadGuard& guard, Original original) {
+        guard.mark_unwinding();
+        const auto result = original();
+        guard.clear_unwinding();
+        return result;
+    }
+
     template<bool community = false, typename Scalar = void>
     KILN_GF_ALWAYS_INLINE KilnResult dispatch_entry_with_plan(
                                         uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
@@ -1841,10 +1851,9 @@ struct GameFunctionsCore::Impl {
 
         // Specialized Empty fast path (e.g. active fake with 0 subs or invoke_hook_for_test with 0 subs).
         if (plan->kind == PlanKind::Empty) {
-            guard.mark_unwinding();  // as ObserveOnly: an unwind out of the original must not reclaim in ~ReadGuard
-            const KilnResult orig_rc = run_original(func_idx, fake, frame, orig_mode, direct_target, hf.stack_args);
-            guard.clear_unwinding();
-            return orig_rc;
+            return dispatch_empty(guard, [&] {
+                return run_original(func_idx, fake, frame, orig_mode, direct_target, hf.stack_args);
+            });
         }
 
         return dispatch_handlers<community>(func_idx, hf, plan, fake, guard, frame, caller, orig_mode,
@@ -4400,10 +4409,19 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
         exit.caller = link;
         if (!link->active.load(std::memory_order_acquire)) return {Status::Closed};
     }
+    // The empty, uninstrumented fixture has exactly one scalar implementation.
+    // Keep capture, caller admission, recursion masking, unwind and final
+    // revocation checks identical. Timed sites retain their clock pause.
+    auto& engine = *s.core.impl_;
+    if (exit.caller && !s.account && captured->plan->kind == PlanKind::Empty) {
+        const auto value = engine.dispatch_empty(guard, [&] { return s.function(s.context, input); });
+        if (!exit.caller->active.load(std::memory_order_acquire))
+            return {Status::Interrupted, 0, captured->generation};
+        return {Status::Ok, value, captured->generation};
+    }
     KilnCallFrame frame{};
     frame.gpr[0] = input.item;
     frame.gpr[1] = input.amount;
-    auto& engine = *s.core.impl_;
     const auto result = engine.dispatch_entry_with_plan<true>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
         guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, current.prepare(*captured));
     if (result != KILN_OK || (exit.caller && !exit.caller->active.load(std::memory_order_acquire)))
