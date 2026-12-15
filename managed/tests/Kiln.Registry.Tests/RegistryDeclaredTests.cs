@@ -62,6 +62,64 @@ public sealed class RegistryDeclaredTests : IDisposable
 
     private static ModContext Mod() => HostAccess.CreateContext(new ModInfo("faster-saws", "Faster Saws", "1", "."), 77, ".");
 
+    private sealed class Server : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread { get; set; } = true;
+        public bool OnServerWorldThread { get; set; } = true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+#pragma warning disable KILNX036
+    [Fact]
+    public void NamedSetPinsOneContributorAndRequiresAnIndependentAuthorityAction()
+    {
+        var previous = Backend.Current;
+        var mod = Mod();
+        var server = new Server();
+        var priorReadOnly = LibraryExecution.ReadOnly;
+        Backend.Current = server;
+        try
+        {
+            As(mod, () =>
+            {
+                var field = new DeclaredNumberField("busy-hands:workshops", "busy-hands:sawmill", "slots", "0.1.0",
+                    1, 9, 3, false, RegistryApplies.WorldLoad);
+                DeclaredChange Set() => DataRegistry.SetDeclaredNumber("extra", field, 4);
+                LibraryExecution.ReadOnly = true;
+                Assert.Throws<InvalidOperationException>(Set);
+                LibraryExecution.ReadOnly = false;
+                using (new LibraryExecution.Observation()) Assert.Throws<InvalidOperationException>(Set);
+                server.IsTickThread = false;
+                Assert.Throws<InvalidOperationException>(Set);
+                server.IsTickThread = true;
+                server.OnServerWorldThread = false;
+                Assert.Throws<InvalidOperationException>(Set);
+                server.OnServerWorldThread = true;
+                Assert.Throws<ArgumentException>(() => DataRegistry.SetDeclaredNumber("bad:key", field, 4));
+                Assert.Throws<ArgumentOutOfRangeException>(() => DataRegistry.SetDeclaredNumber("extra", field, 0));
+                Assert.Empty(_fake.Calls);
+                Assert.Equal(9ul, Set().Handle);
+                var actual = Assert.Single(_fake.Calls);
+                Assert.Equal(("change", 77ul), (actual.What, actual.Owner));
+                var document = JsonNode.Parse(actual.Text)!;
+                Assert.Null(document["ir"]);
+                Assert.Equal("extra", document["key"]!.GetValue<string>());
+                Assert.Equal("faster-saws", document["batch"]!["mod"]!.GetValue<string>());
+                Assert.Equal(4, document["batch"]!["edits"]![0]!["op"]!.GetValue<int>());
+                var pin = document["requires"]!;
+                Assert.Equal("worldLoad", pin["applies"]!.GetValue<string>());
+                Assert.Equal("set", pin["ops"]!.GetValue<string>());
+                Assert.Equal("0.1.0", pin["version"]!.GetValue<string>());
+                Assert.Equal(3, pin["default"]!.GetValue<int>());
+            });
+        }
+        finally { LibraryExecution.ReadOnly = priorReadOnly; Backend.Current = previous; mod.Retire(); }
+    }
+#pragma warning restore KILNX036
+
     [Fact]
     public void DeclareGoesUnderTheCallingModsOwnerAndNamesEveryRefusal()
     {

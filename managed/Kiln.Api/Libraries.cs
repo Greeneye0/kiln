@@ -234,6 +234,7 @@ internal static class LibraryExecution
 {
     [ThreadStatic] internal static bool Verified;
     [ThreadStatic] internal static bool InObservation;
+    [ThreadStatic] internal static bool ReadOnly;
 
     // A synchronous notification may run in the middle of a world action. Keep this phase
     // independent of the current owner and public event authority, nested until full return.

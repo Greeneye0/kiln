@@ -116,6 +116,12 @@ public sealed class DeclaredRegistryValues
     }
 }
 
+/// <summary>Exact input for a named integer edit. Version is a minimum within the declared breaking line.
+/// AllowRelativeChanges must match the field's number operations policy.</summary>
+[Experimental("KILNX036")]
+public readonly record struct DeclaredNumberField(string Registry, string Entry, string Field, string Version,
+    int Minimum, int Maximum, int Default, bool AllowRelativeChanges, RegistryApplies Applies);
+
 public static partial class Registries
 {
     /// <summary>Declares a registry of this mod from a schema document (the format of <c>registries/&lt;name&gt;.json</c>:
@@ -182,6 +188,37 @@ public static partial class Registries
         ArgumentNullException.ThrowIfNull(edits);
         var mod = CallingMod();
         var ir = new JsonObject { ["ir"] = 1, ["mod"] = mod.Info.Id.ToLowerInvariant(), ["stage"] = "alter", ["source"] = "managed:" + mod.Info.Id, ["edits"] = edits.DeepClone() };
+        return SubmitDeclared(mod, ir);
+    }
+
+    /// <summary>Submit one reversible set under a key local to this mod. Revert the handle before reusing the key.
+    /// A successful submission can still be overridden by another writer. Older registry hosts refuse the envelope.</summary>
+    [Experimental("KILNX036"), TickThreadOnly, RequiresCapability("kiln.registry")]
+    public static DeclaredChange SetDeclaredNumber(string key, DeclaredNumberField target, int value)
+    {
+        var mod = CallingMod();
+        if (LibraryExecution.ReadOnly || LibraryExecution.InObservation || !Game.IsTickThread || !Kiln.Backend.Current.OnServerWorldThread)
+            throw new InvalidOperationException("Submit a named registry edit from an independent server tick.");
+        if (key is null || !Regex.IsMatch(key, @"\A[a-z][a-zA-Z0-9]{0,63}\z"))
+            throw new ArgumentException("Use a lower camel case edit key.", nameof(key));
+        if (value < target.Minimum || value > target.Maximum) throw new ArgumentOutOfRangeException(nameof(value));
+        string applies = target.Applies switch
+        {
+            RegistryApplies.Now => "now", RegistryApplies.WorldLoad => "worldLoad", RegistryApplies.Restart => "restart",
+            _ => throw new ArgumentOutOfRangeException(nameof(target)),
+        };
+        var edit = new JsonObject { ["registry"] = target.Registry, ["select"] = new JsonObject { ["id"] = target.Entry },
+            ["field"] = target.Field, ["op"] = value };
+        var pin = new JsonObject { ["version"] = target.Version, ["type"] = "int", ["min"] = target.Minimum,
+            ["max"] = target.Maximum, ["default"] = target.Default, ["ops"] = target.AllowRelativeChanges ? "number" : "set",
+            ["applies"] = applies };
+        var batch = new JsonObject { ["ir"] = 1, ["mod"] = mod.Info.Id.ToLowerInvariant(), ["stage"] = "alter",
+            ["edits"] = new JsonArray(edit) };
+        return SubmitDeclared(mod, new JsonObject { ["libraryEdit"] = 1, ["key"] = key, ["requires"] = pin, ["batch"] = batch });
+    }
+
+    private static DeclaredChange SubmitDeclared(ModContext mod, JsonObject ir)
+    {
         var (rc, handle, text) = DeclaredNative.Require().Change(mod.Owner, ir.ToJsonString());
         var j = JsonNode.Parse(text) as JsonObject;
         var refused = (j?["refused"] as JsonArray)?.Select(x => x?["reason"]?.GetValue<string>() ?? "").ToArray() ?? [];

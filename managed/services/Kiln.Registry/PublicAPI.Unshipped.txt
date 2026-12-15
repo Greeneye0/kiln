@@ -1,1 +1,30 @@
 #nullable enable
+[KILNX036]Kiln.Registry.DeclaredNumberField
+[KILNX036]Kiln.Registry.DeclaredNumberField.AllowRelativeChanges.get -> bool
+[KILNX036]Kiln.Registry.DeclaredNumberField.AllowRelativeChanges.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Applies.get -> Kiln.RegistryApplies
+[KILNX036]Kiln.Registry.DeclaredNumberField.Applies.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.DeclaredNumberField() -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.DeclaredNumberField(string! Registry, string! Entry, string! Field, string! Version, int Minimum, int Maximum, int Default, bool AllowRelativeChanges, Kiln.RegistryApplies Applies) -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Deconstruct(out string! Registry, out string! Entry, out string! Field, out string! Version, out int Minimum, out int Maximum, out int Default, out bool AllowRelativeChanges, out Kiln.RegistryApplies Applies) -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Default.get -> int
+[KILNX036]Kiln.Registry.DeclaredNumberField.Default.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Entry.get -> string!
+[KILNX036]Kiln.Registry.DeclaredNumberField.Entry.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Equals(Kiln.Registry.DeclaredNumberField other) -> bool
+[KILNX036]Kiln.Registry.DeclaredNumberField.Field.get -> string!
+[KILNX036]Kiln.Registry.DeclaredNumberField.Field.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Maximum.get -> int
+[KILNX036]Kiln.Registry.DeclaredNumberField.Maximum.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Minimum.get -> int
+[KILNX036]Kiln.Registry.DeclaredNumberField.Minimum.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Registry.get -> string!
+[KILNX036]Kiln.Registry.DeclaredNumberField.Registry.init -> void
+[KILNX036]Kiln.Registry.DeclaredNumberField.Version.get -> string!
+[KILNX036]Kiln.Registry.DeclaredNumberField.Version.init -> void
+[KILNX036]override Kiln.Registry.DeclaredNumberField.GetHashCode() -> int
+[KILNX036]static Kiln.Registry.DeclaredNumberField.operator !=(Kiln.Registry.DeclaredNumberField left, Kiln.Registry.DeclaredNumberField right) -> bool
+[KILNX036]static Kiln.Registry.DeclaredNumberField.operator ==(Kiln.Registry.DeclaredNumberField left, Kiln.Registry.DeclaredNumberField right) -> bool
+[KILNX036]static Kiln.Registry.Registries.SetDeclaredNumber(string! key, Kiln.Registry.DeclaredNumberField target, int value) -> Kiln.Registry.DeclaredChange!
+~[KILNX036]override Kiln.Registry.DeclaredNumberField.Equals(object obj) -> bool
+~[KILNX036]override Kiln.Registry.DeclaredNumberField.ToString() -> string

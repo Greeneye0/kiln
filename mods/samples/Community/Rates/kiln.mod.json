@@ -1,0 +1,4 @@
+{
+  "id":"rates","version":"1.0.0","apiVersion":"=0.2.63-libraries.1","gate":1,
+  "side":"server","clients":"none","entryAssembly":"Rates.dll"
+}

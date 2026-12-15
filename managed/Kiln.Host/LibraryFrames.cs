@@ -23,6 +23,7 @@ internal sealed partial class LibraryRuntime
         private readonly ModAttribution.FlowToken? _flow;
         private readonly ulong _decision;
         private readonly bool _verified;
+        private readonly bool _readOnly;
 
         public FrameScope(Frame next)
         {
@@ -32,6 +33,8 @@ internal sealed partial class LibraryRuntime
             t_frame = next;
             _verified = LibraryExecution.Verified;
             LibraryExecution.Verified = true;
+            _readOnly = LibraryExecution.ReadOnly;
+            LibraryExecution.ReadOnly = _readOnly || next.ReadOnly;
             _previous = ModContext.CurrentMod;
             _flow = ModAttribution.Enter(mod);
             _sync = SynchronizationContext.Current;
@@ -47,6 +50,7 @@ internal sealed partial class LibraryRuntime
             SynchronizationContext.SetSynchronizationContext(_sync);
             Events.DecidedBy = _decision;
             LibraryExecution.Verified = _verified;
+            LibraryExecution.ReadOnly = _readOnly;
             t_frame = t_stack![--t_count];
             t_stack[t_count] = default;
         }
