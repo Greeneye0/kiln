@@ -90,7 +90,8 @@ def wire_upload_results(src):
     """server_wire.h's upload_result(): exe SHA-256 -> 'HasEntity' or 'IsNew'. Any other code in it is refused."""
     m = re.search(r'constexpr UploadResult upload_result\(std::string_view sha\) \{(.*?)\n\}', src, re.S)
     assert m, 'upload_result not found in server_wire.h'
-    body = ' '.join(re.sub(r'//[^\n]*', '', m[1]).split())
+    body = re.sub(r'/\*.*?\*/', ' ', m[1], flags=re.S)
+    body = ' '.join(re.sub(r'//[^\n]*', '', body).split())
     results = {}
     while branch := BRANCH.match(body):
         for sha in re.findall(r'"([0-9a-f]{64})"', branch[1]):

@@ -60,6 +60,10 @@ public sealed class OwnedRestoreClaimsTests
         Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27410843-other\0"u8));
         Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27410843"u8));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-client-27410447\0"u8));
+        Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-99999999\0"u8));
     }
 

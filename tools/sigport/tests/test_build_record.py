@@ -783,6 +783,35 @@ class ProductionAllowlists(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire))
+            # Unmatched if-clauses with calls (containing ')') or early returns must not bypass the check.
+            wire.write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    if (sha.size() == 64) return UploadResult::HasEntity;\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire))
+            wire.write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    return UploadResult::HasEntity;\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.server_character_upload_result_problem(self.SHA_A, 100, wire))
+            # Block comments inside the classifier are stripped cleanly.
+            wire.write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    /* verified on build 100 */\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            self.assertIsNone(br.server_character_upload_result_problem(self.SHA_A, 100, wire))
 
     def test_placement_origins_catches_stale_and_non_exact_allowlists(self):
         with tempfile.TemporaryDirectory() as d:
@@ -810,6 +839,33 @@ class ProductionAllowlists(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertTrue(br.placement_origins_profile_problem("server", 100, src))
+            # Early return true, short-circuit bypass, and duplicate entries are refused.
+            src.write_text(
+                'bool profile_has_origins() {\n'
+                '    return true;\n'
+                '    return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.placement_origins_profile_problem("server", 100, src))
+            src.write_text(
+                'bool profile_has_origins() {\n'
+                '    return true || engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.placement_origins_profile_problem("server", 100, src))
+            src.write_text(
+                'bool profile_has_origins() {\n'
+                '    return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0 ||\n'
+                '         std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.placement_origins_profile_problem("server", 100, src))
 
     def test_owned_entity_profiles_catches_stale_and_prefix_allowlists(self):
         with tempfile.TemporaryDirectory() as d:
@@ -828,6 +884,33 @@ class ProductionAllowlists(unittest.TestCase):
             src.write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
                 '        (profile.StartsWith("enshrouded-server-100"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            # Unproven hosted client profiles, unanchored short-circuits, and duplicates are refused.
+            src.write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
+                '         profile.StartsWith("enshrouded-client-200\\0"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            src.write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        true || (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            src.write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
+                '         profile.StartsWith("enshrouded-server-100\\0"u8))\n'
                 '            ? OwnedSpawnQualification.Transient\n'
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
@@ -898,6 +981,183 @@ class ProductionAllowlists(unittest.TestCase):
                 {"feature": "world.entity_incarnation", "reason": "pending"},
             ]}
             self.assertEqual([], br.production_allowlist_problems("server", srv_held, root / "sigdb/symbols", root))
+            # Unresolved world.entity_incarnation cannot qualify lifetime even if a stale qualified entry exists.
+            cli_unresolved = {**cli, "steam_build": 201, "features": {"world.entity_incarnation": False}}
+            (root / "sigdb/engine/client/201.json").write_text("{}", encoding="utf-8")
+            self.assertEqual([], br.production_allowlist_problems("client", cli_unresolved, root / "sigdb/symbols", root))
+            # Structural checks still reject unproven hosted client entries even when the newest build holds lifetime.
+            (root / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs").write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
+                '         profile.StartsWith("enshrouded-client-200\\0"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            held_probs = br.production_allowlist_problems("server", srv_held, root / "sigdb/symbols", root)
+            self.assertEqual(1, len(held_probs), held_probs)
+            self.assertIn("hosted client", held_probs[0])
+
+    def test_check_coordinates_vfx_gate_and_production_allowlists(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for rel in (
+                "sigdb/builds/server", "sigdb/builds/client",
+                "sigdb/symbols/server.d", "sigdb/symbols/client.d",
+                "sigdb/engine/server", "sigdb/engine/client",
+                "managed/services/Kiln.Vfx/Data",
+                "managed/services/Kiln.Saves",
+                "native/services/characters",
+                "native/services/world",
+            ):
+                (root / rel).mkdir(parents=True)
+            empty_defs = json.dumps({"format": 1, "symbols": {}, "constants": {}, "features": {}})
+            (root / "sigdb/symbols/server.json").write_text(empty_defs, encoding="utf-8")
+            (root / "sigdb/symbols/client.json").write_text(empty_defs, encoding="utf-8")
+            (root / "sigdb/symbols/server.d/server-characters.json").write_text(json.dumps({
+                "format": 1, "side": "server", "symbols": {}, "constants": {},
+                "features": {"characters.server": {"symbols": [], "constants": [], "qualification": {"builds": [
+                    {"steam_build": 100, "exe_sha256": self.SHA_A},
+                ]}}},
+            }), encoding="utf-8")
+            (root / "sigdb/symbols/server.d/entity-lifetime.json").write_text(json.dumps({
+                "format": 1, "side": "server", "symbols": {}, "constants": {},
+                "features": {"world.entity_incarnation": {"symbols": [], "constants": [], "qualification": {"builds": [
+                    {"steam_build": 100, "exe_sha256": self.SHA_A},
+                ]}}},
+            }), encoding="utf-8")
+            (root / "sigdb/symbols/client.d/server-characters.json").write_text(json.dumps({
+                "format": 1, "side": "client", "symbols": {}, "constants": {}, "features": {},
+            }), encoding="utf-8")
+            (root / "sigdb/engine/server/100.json").write_text("{}", encoding="utf-8")
+            (root / "sigdb/engine/client/200.json").write_text("{}", encoding="utf-8")
+            (root / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv").write_text(
+                "# client 200, svn=500; generated\n", encoding="utf-8",
+            )
+            (root / "native/services/characters/server_wire.h").write_text(
+                f'constexpr UploadResult upload_result(std::string_view sha) {{\n'
+                f'    if (sha == "{self.SHA_A}") return UploadResult::HasEntity;\n'
+                f'    return UploadResult::Unknown;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            (root / "native/services/world/placement_origins.cpp").write_text(
+                'bool profile_has_origins() {\n'
+                '    return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&\n'
+                '        (std::strncmp(image.profile_id, "enshrouded-server-100", sizeof image.profile_id) == 0 ||\n'
+                '         std::strncmp(image.profile_id, "enshrouded-client-200", sizeof image.profile_id) == 0);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            (root / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs").write_text(
+                '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
+                '            ? OwnedSpawnQualification.Transient\n'
+                '            : OwnedSpawnQualification.None;\n',
+                encoding="utf-8",
+            )
+            must_file = root / "must_port.json"
+            must_file.write_text('{"format": 1, "names": []}\n', encoding="utf-8")
+            caps_dir = root / "caps"
+            caps_dir.mkdir()
+            (caps_dir / "lifetime.cpp").write_text('const char* q = "qualified/world.entity_incarnation";\n', encoding="utf-8")
+
+            def write_records(srv_build=100, srv_sha=self.SHA_A, cli_build=200, cli_sha=self.SHA_B,
+                              svn=500, verified=True, srv_holds=None):
+                for p in (root / "sigdb/builds/server").glob("*.json"):
+                    p.unlink()
+                for p in (root / "sigdb/builds/client").glob("*.json"):
+                    p.unlink()
+                srv_rec = {
+                    "sha256": srv_sha, "side": "server", "record": br.RECORD,
+                    "steam_build": srv_build, "svn": svn, "verified": verified, "note": "test",
+                    "features": {"characters.server": True, "world.entity_incarnation": True},
+                    "symbols": {}, "constants": {},
+                    "services": {
+                        "server-characters": {"level": "static", "date": "2026-12-15", "evidence": "test",
+                                              "symbols": {}, "constants": {}, "features": {"characters.server": "static"}},
+                        "entity-lifetime": {"level": "static", "date": "2026-12-15", "evidence": "test",
+                                            "symbols": {}, "constants": {}, "features": {"world.entity_incarnation": "static"}},
+                    },
+                }
+                if srv_holds:
+                    srv_rec["holds"] = srv_holds
+                cli_rec = {
+                    "sha256": cli_sha, "side": "client", "record": br.RECORD,
+                    "steam_build": cli_build, "svn": svn, "verified": verified, "note": "test",
+                    "qualified": {"world.entity_incarnation": {"level": "static", "date": "2026-12-15", "evidence": "test"}},
+                    "features": {"world.entity_incarnation": True},
+                    "symbols": {}, "constants": {},
+                    "services": {
+                        "entity-lifetime": {"level": "static", "date": "2026-12-15", "evidence": "test",
+                                            "symbols": {}, "constants": {}, "features": {"world.entity_incarnation": "static"}},
+                    },
+                }
+                (root / f"sigdb/builds/server/{srv_sha}.json").write_text(json.dumps(srv_rec), encoding="utf-8")
+                (root / f"sigdb/builds/client/{cli_sha}.json").write_text(json.dumps(cli_rec), encoding="utf-8")
+
+            def run_check():
+                with patch.object(br, "REPO", root), patch.object(br, "BUILDS", root / "sigdb/builds"):
+                    return br.check(
+                        sides=("server", "client"),
+                        symbols_dir=root / "sigdb/symbols",
+                        builds_dir=root / "sigdb/builds",
+                        must_port_list=must_file,
+                        capability_roots=(caps_dir,),
+                    )
+
+            write_records()
+            ok, lines = run_check()
+            self.assertTrue(ok, "\n".join(lines))
+
+            # Stale VFX catalog only: fails cleanly without suggesting --refresh.
+            write_records(svn=501)
+            ok, lines = run_check()
+            text = "\n".join(lines)
+            self.assertFalse(ok, text)
+            self.assertIn("game VFX parameter catalog", text)
+            self.assertNotIn("upload_result allowlist", text)
+            self.assertNotIn("--refresh", text)
+
+            # Both stale VFX catalog and stale production allowlists report together (neither masks the other).
+            (root / "sigdb/engine/server/101.json").write_text("{}", encoding="utf-8")
+            (root / "sigdb/engine/client/201.json").write_text("{}", encoding="utf-8")
+            (root / "sigdb/symbols/server.d/entity-lifetime.json").write_text(json.dumps({
+                "format": 1, "side": "server", "symbols": {}, "constants": {},
+                "features": {"world.entity_incarnation": {"symbols": [], "constants": [], "qualification": {"builds": [
+                    {"steam_build": 101, "exe_sha256": self.SHA_C},
+                ]}}},
+            }), encoding="utf-8")
+            write_records(srv_build=101, srv_sha=self.SHA_C, cli_build=201, cli_sha="d" * 64, svn=501)
+            ok, lines = run_check()
+            text = "\n".join(lines)
+            self.assertFalse(ok, text)
+            self.assertIn("game VFX parameter catalog", text)
+            self.assertIn("upload_result allowlist", text)
+            self.assertIn("placement origins profile allowlist", text)
+            self.assertIn("owned entity transient-spawn profile allowlist", text)
+            self.assertNotIn("--refresh", text)
+
+            # Holds on characters.server + world.entity_incarnation suppress new-build allowlist errors,
+            # while VFX catalog gate still enforces svn=501.
+            write_records(
+                srv_build=101, srv_sha=self.SHA_C, cli_build=200, cli_sha=self.SHA_B, svn=501,
+                srv_holds=[
+                    {"feature": "characters.server", "reason": "pending"},
+                    {"feature": "world.entity_incarnation", "reason": "pending"},
+                ],
+            )
+            ok, lines = run_check()
+            text = "\n".join(lines)
+            self.assertFalse(ok, text)
+            self.assertIn("game VFX parameter catalog", text)
+            self.assertNotIn("upload_result allowlist", text)
+            self.assertNotIn("owned entity transient-spawn profile allowlist", text)
+
+            # Unverified newest record skips both VFX catalog and production allowlist checks.
+            write_records(srv_build=101, srv_sha=self.SHA_C, cli_build=201, cli_sha="d" * 64, svn=501, verified=False)
+            ok, lines = run_check()
+            self.assertTrue(ok, "\n".join(lines))
 
 
 class RepositoryRecords(unittest.TestCase):

@@ -69,17 +69,47 @@ bool matches(const char* name, size_t offset) {
     return field(name, value) && value == offset;
 }
 
+std::string_view bounded(const char* text, size_t max_len) {
+    const auto* end = static_cast<const char*>(std::memchr(text, '\0', max_len));
+    return {text, end ? static_cast<size_t>(end - text) : max_len};
+}
+
+const KilnCapsApi* caps_api() {
+    if (!api || !api->service) return nullptr;
+    return static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+}
+
 void report_capability(uint32_t state, uint32_t reason, const char* text) {
-    if (!api || !api->service) return;
-    const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    const auto* caps = caps_api();
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
     caps->report(owner, str("characters.server"), state, reason, text ? str(text) : KilnStr{});
+}
+
+uint32_t inherited_reason(const char* name, uint32_t fallback) {
+    const auto* caps = caps_api();
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, find) + sizeof(caps->find) || !caps->find) return fallback;
+    KilnCapRow row{};
+    row.size = sizeof row;
+    if (caps->find(str(name), &row) == KILN_OK && row.state == KILN_CAP_UNAVAILABLE &&
+        row.reason != KILN_CAP_REASON_NONE && row.reason != KILN_CAP_REASON_UNKNOWN)
+        return row.reason;
+    return fallback;
+}
+
+void revoke_hooks() {
+    send_hook.revoke();
+    write_hook.revoke();
+    publish_hook.revoke();
+    start_hook.revoke();
+    spawn_hook.revoke();
+    knowledge_hook.revoke();
+    parse_hook.revoke();
 }
 
 const char* qualify(bool identities, bool simulated, uint32_t& reason) {
     KilnBuildInfo build{};
     build.size = sizeof build;
-    if (api->build_info(&build) != KILN_OK) {
+    if (!api || !api->build_info || !api->feature || !api->constant || !api->symbol || api->build_info(&build) != KILN_OK) {
         reason = KILN_CAP_REASON_FAULTED;
         return "Cannot identify the dedicated server build.";
     }
@@ -88,12 +118,17 @@ const char* qualify(bool identities, bool simulated, uint32_t& reason) {
     if (auto why = refusal(build, identities, feature, qualified)) {
         if (build.side != KILN_SIDE_SERVER) reason = KILN_CAP_REASON_WRONG_SIDE;
         else if (!build.verified || !build.hooks_enabled) reason = KILN_CAP_REASON_POLICY;
-        else if (!identities) reason = simulated ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING;
-        else if (!feature) reason = KILN_CAP_REASON_SYMBOL_MISSING;
+        else if (!identities) {
+            if (simulated) reason = KILN_CAP_REASON_POLICY;
+            else {
+                reason = inherited_reason("characters.id", KILN_CAP_REASON_UNKNOWN);
+                if (reason == KILN_CAP_REASON_UNKNOWN) reason = inherited_reason("tick", KILN_CAP_REASON_SYMBOL_MISSING);
+            }
+        } else if (!feature) reason = inherited_reason("characters.server", KILN_CAP_REASON_SYMBOL_MISSING);
         else reason = KILN_CAP_REASON_POLICY;
         return why;
     }
-    result_format = upload_result(build.exe_sha256);
+    result_format = upload_result(bounded(build.exe_sha256, sizeof build.exe_sha256));
     if (result_format == UploadResult::Unknown) {
         reason = KILN_CAP_REASON_POLICY;
         return "Unknown character parser result format on this server build.";
@@ -465,8 +500,19 @@ SpawnResult* spawn(SpawnResult* out, uint8_t* record, uint8_t* server) {
 } // namespace
 
 void initialize(const KilnApi* a, KilnOwner o, bool identities, bool simulated) {
+    std::lock_guard lock(startup);
+    if (active.exchange(nullptr)) {
+        revoke_hooks();
+        for (auto& b : bindings) {
+            b.session.store(nullptr);
+            b.plan.store(nullptr);
+            b.waiting.store(0);
+            b.expected.store(nullptr);
+        }
+    }
     api = a;
     owner = o;
+    players = nullptr;
     uint32_t reason = KILN_CAP_REASON_NONE;
     const char* why = qualify(identities, simulated, reason);
     unavailable.store(why);
@@ -495,6 +541,14 @@ KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
                           players ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SERVICE_MISSING, why);
         return KILN_ERR_UNAVAILABLE;
     }
+    if (!kiln::hooks_v2(api)) {
+        const bool older = api && api->service && api->service(str(KILN_HOOKS_SERVICE), 1) != nullptr;
+        const char* why = "Server characters require the kiln.hooks v2 service.";
+        unavailable.store(why);
+        report_capability(KILN_CAP_UNAVAILABLE,
+                          older ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SERVICE_MISSING, why);
+        return KILN_ERR_UNAVAILABLE;
+    }
     struct Link {
         kiln::RawHook& hook;
         uintptr_t target;
@@ -513,7 +567,7 @@ KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
     for (auto& link : links) {
         if (!link.hook.install(api, owner, link.target, link.handler, link.name)) {
             report(KILN_LOG_ERROR, 0, link.name);
-            for (auto& installed : links) installed.hook.revoke();
+            revoke_hooks();
             const char* why = "Cannot install the complete server character transport. Check kiln.log for the failed hook.";
             unavailable.store(why);
             report_capability(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
@@ -521,6 +575,7 @@ KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
         }
     }
     active.store(dispatch);
+    report_capability(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, nullptr);
     return KILN_OK;
 }
 } // namespace server_characters
