@@ -10,6 +10,70 @@ namespace Kiln.Host.Tests;
 public sealed partial class LibraryIntegrationTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FailedInitialPublicationLeavesNoDependencyOnTheRefusedProvider(bool fail, bool required)
+    {
+        var market = Sample("Market", true);
+        Sample("Shop", true);
+        Sample("Ledger", true);
+        var last = Sample("LateFailure", true);
+        var travel = Sample("Travel", true);
+        Change(travel, m => m["dependencies"] = new JsonObject { ["ledger"] = "^1" });
+        Change(last, m =>
+        {
+            if (fail) m["version"] = "1.0.1";
+            // Staging after Ledger is different from requiring it. A hard
+            // dependency would deliberately join both activation sets.
+            if (!required)
+            {
+                m["dependencies"]!.AsObject().Remove("ledger");
+                m["loadAfter"] = new JsonArray("ledger");
+            }
+        });
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        if (fail && required)
+        {
+            Assert.Empty(manager.Mods);
+            Assert.Equal(5, manager.Records.Count(r => r.State == ModState.Failed));
+            Assert.Equal(5, host.Revoked.Distinct().Count());
+            return;
+        }
+        var ledger = manager.Find("ledger")!;
+        var traveler = manager.Find("travel")!;
+        Assert.True(ledger.Library!.Ready && traveler.Library!.Ready, host.Dump());
+        Assert.Contains("ledger", traveler.ResolvedDependencies);
+        Assert.Equal(!fail, ledger.ResolvedDependencies.Contains("market"));
+        Assert.Equal(!fail, traveler.ResolvedDependencies.Contains("market"));
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+        if (fail)
+        {
+            Assert.Empty(ledger.Library.Rights);
+            Assert.Null(manager.Find("market"));
+            Assert.Empty(manager.Dependents("market"));
+            manager.Pre(Tick(1), []);
+            Assert.True(host.Has("Ledger tick active"), host.Dump());
+            Change(last, m => m["version"] = "1.0.0");
+            Assert.True(manager.TryLoad(market, out var error), error);
+        }
+        manager.Pre(Tick(2), []);
+        Assert.True(host.Has("Shop quote = 100 gold"), host.Dump());
+        Assert.Equal(!fail, host.Has("Ledger saw 100 gold"));
+        Assert.True(manager.Reload("market", out var why), why);
+        Assert.Equal(fail, ReferenceEquals(ledger, manager.Find("ledger")));
+        Assert.Equal(fail, ReferenceEquals(traveler, manager.Find("travel")));
+        manager.Pre(Tick(3), []);
+        Assert.Equal(!fail, host.Has("Ledger saw 100 gold"));
+        Assert.True(manager.Reload("ledger", out why), why);
+        manager.Pre(Tick(4), []);
+        Assert.True(host.Has("Ledger saw 100 gold"), host.Dump());
+        Assert.All(manager.Mods, m => Assert.True(m.Library!.Ready && m.Faults == 0));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void RemovingAnOptionalProviderDropsOnlyTheTransitivePackagesReachedThroughIt(bool independentEdge)

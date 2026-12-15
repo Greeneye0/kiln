@@ -123,6 +123,23 @@ internal sealed partial class ModManager
         return closure;
     }
 
+    // A refused activation leaves the same optional survivors as an explicit
+    // withdrawal. Consumers are in load order, so each dependency has already
+    // dropped the paths it lost before we check for another path through it.
+    private void DropLibraryDependencies(List<LoadedMod> consumers, string[] withdrawn)
+    {
+        if (withdrawn.Length == 0) return;
+        foreach (var consumer in consumers)
+        {
+            if (consumer.Library is not { Closing: false }) continue;
+            var retained = consumer.ResolvedDependencies;
+            int before = retained.Count;
+            retained.ExceptWith(withdrawn);
+            if (retained.Count != before)
+                retained.IntersectWith(LibraryDependencies(consumer.Manifest, retained));
+        }
+    }
+
     private ModOperationResult? UnloadLibraryByRequest(string id)
     {
         if (Find(id) is not { } provider) return null;
@@ -134,14 +151,7 @@ internal sealed partial class ModManager
             return new(false, $"Cannot unload {id}. Required by {string.Join(", ", required)}. Remove the consumers first or install a compatible adapter.", []);
         // No CLR references in portable consumers. Closing the provider detaches their rights and
         // subscriptions. Their base functionality stays active until an explicit reactivation.
-        // Dependents are in load order. Recompute from surviving direct edges
-        // so a shared dependency remains while any selected path reaches it.
-        foreach (var consumer in dependents)
-        {
-            var retained = consumer.ResolvedDependencies;
-            retained.Remove(id);
-            retained.IntersectWith(LibraryDependencies(consumer.Manifest, retained));
-        }
+        DropLibraryDependencies(dependents, [id]);
         UnloadOne(provider, ModState.Unloaded, "unloaded by request");
         UnloadCaches.Clear(_host.Log);
         PublishSnapshot();

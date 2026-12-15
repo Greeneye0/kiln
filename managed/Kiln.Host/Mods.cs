@@ -628,6 +628,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (publications is not null)
         {
             var refused = _libraries!.Publish(publications);
+            DropLibraryDependencies(_mods, refused);
             foreach (var id in loaded.Where(refused.Contains).Reverse().ToArray())
             {
                 var why = publications[id].Refusal ??
