@@ -18,8 +18,8 @@ public sealed class MapControlTests : MapTestBase
     internal readonly List<ulong> Owners = new();
     internal int AskRc = MapNative.Ok;
 
-    // every operation here (close, open, switch-tab, centre)
-    private const uint AllOps = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4);
+    private const uint LegacyOps = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4);
+    private const uint AllOps = LegacyOps | (1u << (int)MapNative.OpOpenMenu);
 
     public MapControlTests()
     {
@@ -253,6 +253,46 @@ public sealed class MapControlTests : MapTestBase
         var t = Map.CenterOn(new WorldPosition(1, 0, 1));
         Dones[1](Result(MapNative.Refused, 8, "the map is closing: not centred"));
         Assert.Equal(MapControlRefusal.Closing, (await t).Refusal);
+    }
+
+    [Fact]
+    public async Task OpenMenuChoosesItsFirstTabInOneRequest()
+    {
+        StateData = State(MapNative.StateInGame);
+        Assert.True(Map.CanControl(MapOperation.OpenMenu));
+        foreach (var tab in new[] { MapMenuTab.Inventory, MapMenuTab.Map, MapMenuTab.Skills, MapMenuTab.Character,
+                     MapMenuTab.Crafting, MapMenuTab.Journal })
+        {
+            var pending = Map.OpenMenu(tab);
+            Assert.False(pending.IsCompleted);
+            var request = Assert.Single(Asked);
+            Assert.Equal(MapNative.OpOpenMenu, request.Op);
+            Assert.Equal(MapNative.ScreenMenuTab, request.Screen);
+            Assert.Equal((uint)tab, request.Tab);
+            Assert.Equal(0ul, request.Generation);
+            Assert.Single(Dones)(Result(MapNative.Done, 0, "selected"));
+            var result = await pending;
+            Assert.True(result.Ok);
+            Assert.Equal(MapOperation.OpenMenu, result.Operation);
+            Asked.Clear();
+            Dones.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task OpenMenuRefusesInvalidTabsAndOlderCoresBeforeQueueing()
+    {
+        foreach (var tab in new[] { MapMenuTab.None, MapMenuTab.Other, (MapMenuTab)(-1), (MapMenuTab)99 })
+            Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Map.OpenMenu(tab); });
+        Assert.Equal(MapControlRefusal.Unavailable, (await Map.OpenMenu(MapMenuTab.Social)).Refusal);
+        MapControl.MainThreadOverride = () => false;
+        Assert.Equal(MapControlRefusal.WrongThread, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
+        MapControl.MainThreadOverride = () => true;
+        StateData = State(MapNative.StateInGame, ops: LegacyOps);
+        Assert.True(Map.CanControl(MapOperation.Open));
+        Assert.False(Map.CanControl(MapOperation.OpenMenu));
+        Assert.Equal(MapControlRefusal.Unavailable, (await Map.OpenMenu(MapMenuTab.Inventory)).Refusal);
+        Assert.Empty(Asked);
     }
 
     [Fact]

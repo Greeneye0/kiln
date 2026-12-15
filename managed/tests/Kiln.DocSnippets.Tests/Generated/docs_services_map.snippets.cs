@@ -138,7 +138,21 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 
 namespace DocSnippets.docs_services_map_7
 {
-    using static DocSnippets.docs_services_map_7.Stubs;
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 373 "docs/kiln/services/map.md"
+var backpack = await Map.OpenMenu(MapMenuTab.Inventory);
+if (!backpack.Ok) Log.Info($"Could not open the backpack. {backpack.Reason}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_8
+{
+    using static DocSnippets.docs_services_map_8.Stubs;
     internal static class Stubs
     {
         public static WorldPosition home => default!;
@@ -147,7 +161,7 @@ namespace DocSnippets.docs_services_map_7
     {
         public async Task Run()
         {
-#line 387 "docs/kiln/services/map.md"
+#line 400 "docs/kiln/services/map.md"
 var opened = await Map.Open();
 if (opened.Ok)
 {
@@ -159,9 +173,9 @@ if (opened.Ok)
     }
 }
 
-namespace DocSnippets.docs_services_map_8
+namespace DocSnippets.docs_services_map_9
 {
-    using static DocSnippets.docs_services_map_8.Stubs;
+    using static DocSnippets.docs_services_map_9.Stubs;
     internal static class Stubs
     {
         public static WorldPosition here => default!;
@@ -171,7 +185,7 @@ namespace DocSnippets.docs_services_map_8
     {
         public async Task Run()
         {
-#line 421 "docs/kiln/services/map.md"
+#line 434 "docs/kiln/services/map.md"
 if (MapFog.CanRead && MapFog.Read(here, 256) is { } near)   // on the game's main thread
     Log.Info($"explored round you: {near.ExploredFraction():P0}");
 
@@ -183,13 +197,13 @@ if (!r.Ok) Hud.Toast($"map fragment: {r.Reason}", ToastKind.Warning);   // a ref
     }
 }
 
-namespace DocSnippets.docs_services_map_9
+namespace DocSnippets.docs_services_map_10
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 463 "docs/kiln/services/map.md"
+#line 476 "docs/kiln/services/map.md"
 if (!Map.CanSetZoomSteps) return;
 var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther out and closer in than the game's
 // keep it while the mod wants them: steps.Dispose() (or the mod's unload) gives the game's own steps back
@@ -198,9 +212,9 @@ var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther 
     }
 }
 
-namespace DocSnippets.docs_services_map_10
+namespace DocSnippets.docs_services_map_11
 {
-    using static DocSnippets.docs_services_map_10.Stubs;
+    using static DocSnippets.docs_services_map_11.Stubs;
     internal static class Stubs
     {
         public static MarkerIcon chestType => default!;
@@ -211,7 +225,7 @@ namespace DocSnippets.docs_services_map_10
     {
         public async Task Run()
         {
-#line 483 "docs/kiln/services/map.md"
+#line 496 "docs/kiln/services/map.md"
 if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
@@ -224,12 +238,12 @@ foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Posit
     }
 }
 
-namespace DocSnippets.docs_services_map_11
+namespace DocSnippets.docs_services_map_12
 {
     public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }
     public sealed partial class Snippet : Mod
     {
-#line 629 "docs/kiln/services/map.md"
+#line 642 "docs/kiln/services/map.md"
 MapLayer? roads;
 public override void OnLoad()
 {

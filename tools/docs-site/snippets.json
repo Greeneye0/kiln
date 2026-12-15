@@ -161,11 +161,12 @@
       "4": { "wrap": "method" },
       "5": { "wrap": "method", "stubs": ["IReadOnlyList<(string Name, ulong SteamId)> Online() => []"] },
       "6": { "wrap": "method" },
-      "7": { "wrap": "method", "stubs": ["WorldPosition home"] },
-      "8": { "wrap": "method", "stubs": ["WorldPosition here", "WorldPosition fragmentCenter"] },
-      "9": { "wrap": "method" },
-      "10": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
-      "11": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] }
+      "7": { "wrap": "method" },
+      "8": { "wrap": "method", "stubs": ["WorldPosition home"] },
+      "9": { "wrap": "method", "stubs": ["WorldPosition here", "WorldPosition fragmentCenter"] },
+      "10": { "wrap": "method" },
+      "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
+      "12": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }

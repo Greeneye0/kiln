@@ -37,6 +37,7 @@ pub const KILN_MAP_LAYER_NAME: u32 = 128;
 pub const KILN_MAP_OP_CENTER: i32 = 4;
 pub const KILN_MAP_OP_CLOSE: i32 = 1;
 pub const KILN_MAP_OP_OPEN: i32 = 2;
+pub const KILN_MAP_OP_OPEN_MENU: i32 = 6;
 pub const KILN_MAP_OP_REVEAL: u32 = 5;
 pub const KILN_MAP_OP_SWITCH_TAB: i32 = 3;
 pub const KILN_MAP_PAN_ACTIVE: i32 = 2;

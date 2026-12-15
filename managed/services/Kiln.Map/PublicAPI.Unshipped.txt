@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.MapOperation.OpenMenu = 6 -> Kiln.MapOperation
+static Kiln.Map.OpenMenu(Kiln.MapMenuTab tab) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!

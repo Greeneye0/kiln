@@ -47,7 +47,7 @@ public enum MapMenuTab
     /// <summary>The skill tree.</summary>
     Skills = 6,
 
-    /// <summary>The players list (read only: <see cref="Map.SwitchTab"/> does not switch to it).</summary>
+    /// <summary>The players list. Read only for <see cref="Map.SwitchTab"/> and <see cref="Map.OpenMenu"/>.</summary>
     Social = 7,
 
     /// <summary>A tab this game build has that Kiln does not name.</summary>
@@ -68,6 +68,9 @@ public enum MapOperation
 
     /// <summary><see cref="Map.CenterOn"/>.</summary>
     CenterOn = 4,
+
+    /// <summary><see cref="Map.OpenMenu"/>. Requires both the menu opener and its tab selector.</summary>
+    OpenMenu = 6, // native result 5 is fog reveal
 }
 
 /// <summary>Why a map control did nothing. Since 0.2.0-dev.32.11.</summary>
@@ -235,6 +238,18 @@ public static partial class Map
             ? MapControl.Run(MapOperation.Open, MapScreen.None, kind)
             : throw new ArgumentOutOfRangeException(nameof(kind), kind, "Standalone or MenuTab");
 
+    /// <summary>Opens the in-game menu directly on <paramref name="tab"/> from the game's HUD. If the menu
+    /// already shows, selects the tab there. The game reads the chosen tab before drawing its contents.
+    /// Call on the game's main thread. Completes after the frame showing that tab. Other game screens
+    /// are left alone (<see cref="MapControlRefusal.Busy"/>). <see cref="MapMenuTab.Social"/> is read only
+    /// (<see cref="MapControlRefusal.Unavailable"/>).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The tab is None, Other or an undefined value.</exception>
+    [ClientOnly]
+    public static Task<MapControlResult> OpenMenu(MapMenuTab tab) =>
+        tab is >= MapMenuTab.Map and <= MapMenuTab.Social
+            ? MapControl.Run(MapOperation.OpenMenu, MapScreen.None, MapScreenKind.MenuTab, tab)
+            : throw new ArgumentOutOfRangeException(nameof(tab), tab, "a tab from Map to Skills");
+
     /// <summary>Switches the in-game menu (also the map key's map) to <paramref name="tab"/>, as the game's own tab keys
     /// do; with <paramref name="screen"/> only while that menu still shows. Not to <see cref="MapMenuTab.Social"/>
     /// (Unavailable: the game offers it only in some sessions). On the game's main thread. Since 0.2.0-dev.32.11.</summary>
@@ -347,7 +362,7 @@ internal static unsafe class MapControl
             return Refuse(op, MapControlRefusal.WrongThread,
                 "call it on the game's main thread (a mod tick, Client.Post or a map callback)");
         if (!Can(op, out var why)) return Refuse(op, MapControlRefusal.Unavailable, why);
-        if (op == MapOperation.SwitchTab && tab == MapMenuTab.Social)
+        if (op is MapOperation.SwitchTab or MapOperation.OpenMenu && tab == MapMenuTab.Social)
             return Refuse(op, MapControlRefusal.Unavailable, "the game offers its Social tab only in some sessions: not switched to");
         if (op == MapOperation.CenterOn && zoomStep is not null && MapNative.ReadState(out _) is { Zoom: false } st)
             return Refuse(op, MapControlRefusal.Unavailable, "this game build's zoom steps are not read here, so nothing "

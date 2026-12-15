@@ -96,7 +96,7 @@ internal static unsafe class MapNative
     // ---- v2 ----
     public const int WrongThread = 4, BufferTooSmall = 5, Revoked = 6;
     public const int ReasonBytes = 160;
-    public const uint OpClose = 1, OpOpen = 2, OpSwitchTab = 3, OpCenter = 4;
+    public const uint OpClose = 1, OpOpen = 2, OpSwitchTab = 3, OpCenter = 4, OpOpenMenu = 6;
     public const uint ScreenNone = 0, ScreenStandalone = 1, ScreenMenuTab = 2;
     public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16, StateZoom = 32, StateHover = 64;
     public const uint Done = 1, Refused = 2;

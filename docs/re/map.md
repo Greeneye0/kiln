@@ -665,6 +665,15 @@ Kiln's use: kiln.map v2 (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/c
   window `movzx, cmp, ja rel32, lea rip` (19 bytes).
 - **Open**: `toggleHudScreen(*UiApp, Map | InGameMenu)` from GameUiFrame's insertion point (ui.confirm's mid site, UiApp
   published), only from the InGame HUD; HudScreenType values by name from kiln.types.
+- **Open on a tab** (kiln#282 follow-up). `Map.OpenMenu` requests InGameMenu once. At the first HudMenuTabRead
+  Kiln selects the requested tab before the game's jump table, replacing the remembered value. The menu can
+  already be open, in which case the same tab read suffices. A non-map tab only needs the menu and matching
+  tab at frame end. The map also needs the map screen's own draw. The separate OPEN_MENU operation needs both
+  `map.open` and `map.tabs` and leaves the original OPEN request's unused tab field alone.
+  On client 27234833 (`598f0973…`), the HUD menu at `0xbf36f0` branches through the table at `0xbf521c`.
+  Case 1 alone calls the map menu at `0xc3b9b0`. The inventory case is 4. Tab keys at `0xbf5290` write
+  the same GameUiData field at `+0x323f0`. The 19-byte HudMenuTabRead window has no incoming branch.
+  The control test above now covers 290 checks across five builds, including 27093864 and 27234833.
 - **The M map or the map tab** (0.2.0-dev.33.3): the menu reads its tab on both (the M map is HUD Map with the menu on
   tab 1), so Kiln tells them apart by the HUD screen this frame draws, Map or another, read live through kiln.ui's HUD
   chain from the frame's UI system (map layers' `screen`, the trace's windows).
