@@ -47,6 +47,26 @@ internal sealed record LibraryNumber(string Registry, string Entry, string Field
         $"{Registry}|{Entry}|{Field}|{Version}|int|{Minimum}|{Maximum}|{Fallback}|{Ops}|{Applies}|{Contributor}|{Key}|{(Effective ? "effective" : "accepted")}");
     internal bool Compatible(SemVersion active) => active.Major == Version.Major
         && (Version.Major != 0 || active.Minor == Version.Minor) && active.CompareTo(Version) >= 0;
+
+    internal bool DeclaredBy(string owner, JsonElement registry)
+    {
+        static JsonElement Get(JsonElement obj, string name) =>
+            obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var found) ? found : default;
+        static string? Text(JsonElement v) => v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        static int? Integer(JsonElement v) => v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
+        var field = Get(Get(registry, "fields"), Field);
+        var applies = Get(field, "applies");
+        var backend = Get(registry, "backend");
+        var version = Text(Get(registry, "version"));
+        return Integer(Get(registry, "registrySchema")) == 1 && Text(Get(registry, "registry")) == Registry
+            && Text(Get(registry, "declaredBy")) == owner && (backend.ValueKind == JsonValueKind.Undefined || Text(backend) == "kiln")
+            && version is not null && SemVersion.TryParse(version, out var active) && active.ToString() == version
+            && Regex.IsMatch(version, @"\A[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z") && Compatible(active)
+            && Text(Get(field, "type")) == "int" && Integer(Get(field, "min")) == Minimum
+            && Integer(Get(field, "max")) == Maximum && Integer(Get(field, "default")) == Fallback
+            && Text(Get(field, "ops")) == Ops && Text(applies.ValueKind == JsonValueKind.Undefined ? Get(registry, "applies") : applies) == Applies
+            && Integer(Get(Get(Get(registry, "entries"), Entry), Field)) is { } n && n >= Minimum && n <= Maximum;
+    }
 }
 
 /// <summary>Revision 1 is a fixture-only binding. Never infer availability from apiVersion alone.</summary>

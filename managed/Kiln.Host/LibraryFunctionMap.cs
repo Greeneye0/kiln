@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
-using System.Buffers;
 using System.Collections.Frozen;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Kiln.Host;
@@ -13,7 +11,6 @@ internal sealed record LibraryFunctionMap(FrozenDictionary<string, LibraryFuncti
 {
     internal sealed record Entry(string Id, string Symbol, string Capability, string Display, string Units);
     private const string Registry = "gameFunctions.json", Fragment = "sigdb/server.json";
-    private const int MaxLength = 256 * 1024;
 
     internal static LibraryFunctionMap Read(Manifest manifest, Func<string, Stream> open)
     {
@@ -87,22 +84,8 @@ internal sealed record LibraryFunctionMap(FrozenDictionary<string, LibraryFuncti
             throw Bad("malformed descriptor");
         }
 
-        JsonDocument Load(string name, out string digest)
-        {
-            using var input = open(name);
-            var buffer = ArrayPool<byte>.Shared.Rent(MaxLength + 1);
-            try
-            {
-                var n = input.ReadAtLeast(buffer.AsSpan(0, MaxLength + 1), MaxLength + 1, throwOnEndOfStream: false);
-                if (n > MaxLength) throw Bad("file exceeds 256 KiB");
-                digest = Convert.ToHexStringLower(SHA256.HashData(buffer.AsSpan(0, n)));
-                var doc = JsonDocument.Parse(buffer.AsMemory(0, n).ToArray(), new JsonDocumentOptions { MaxDepth = 12 });
-                try { LibraryManifest.UniqueKeys(doc.RootElement); }
-                catch (InvalidDataException) { doc.Dispose(); throw Bad("duplicate key"); }
-                return doc;
-            }
-            finally { ArrayPool<byte>.Shared.Return(buffer); }
-        }
+        JsonDocument Load(string name, out string digest) =>
+            LibraryImage.Descriptor(open(name), Bad, out digest);
 
         void Fields(JsonElement obj, params ReadOnlySpan<string> allowed)
         {

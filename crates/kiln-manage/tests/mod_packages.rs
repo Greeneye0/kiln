@@ -528,3 +528,35 @@ fn community_observation_needs_a_private_matching_fragment_in_every_source() {
         format!("{fragment}{}", " ".repeat(256 * 1024)),
     ] { check(registry, &bad, false); }
 }
+
+#[test]
+fn a_declared_number_needs_the_pinned_field_in_the_selected_package() {
+    let dir = scratch("number-inventory");
+    let manifest = include_str!("../../../schema/fixtures/libraries/data/market.json");
+    let original = include_str!("../../../mods/samples/Community/MarketPrices/registries/prices.json");
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../schema/fixtures/libraries/data/files.json")).unwrap();
+    let root = dir.0.join("market");
+    std::fs::create_dir_all(root.join("registries")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), manifest).unwrap();
+    std::fs::write(root.join("MarketPrices.dll"), b"metadata-only").unwrap();
+    let path = dir.0.join("market.kiln");
+    assert!(kiln_manage::library_tools::inspect(&root).is_err(), "missing prices.json");
+    let check = |schema: &str, valid: bool| {
+        std::fs::write(root.join("registries/prices.json"), schema).unwrap();
+        zip(&path, &[("kiln.mod.json", manifest.as_bytes()), ("MarketPrices.dll", b"metadata-only"),
+            ("registries/prices.json", schema.as_bytes())]);
+        for source in [&root, &path] {
+            let result = kiln_manage::library_tools::inspect(source);
+            assert_eq!(result.is_ok(), valid, "{source:?} {result:?} {schema}");
+        }
+        assert_eq!(kiln_manage::mod_package::stage(&path, &dir.0).is_ok(), valid);
+    };
+    check(original, true);
+    for c in cases {
+        let changed = original.replace(c["replace"].as_str().unwrap(), c["with"].as_str().unwrap());
+        assert_ne!(changed, original);
+        check(&changed, c["accept"].as_bool().unwrap());
+    }
+    check(&format!("{original}{}", " ".repeat(256 * 1024)), false);
+}

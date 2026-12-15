@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Shared package check for the mod SDK and loader. Only metadata from the selected package is read.
 // Revision 1 is portable. A CLR integration belongs in a separate, required adapter, not in a base DLL.
+using System.Buffers;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Kiln.Host;
 
@@ -13,6 +15,7 @@ internal sealed class LibraryImage
     private readonly string _name;
     public string Hash { get; }
     internal LibraryFunctionMap? Functions { get; private set; }
+    internal Dictionary<string, string> Registries { get; } = new(StringComparer.Ordinal);
 
     private LibraryImage(string name, byte[] bytes)
     {
@@ -31,6 +34,9 @@ internal sealed class LibraryImage
         var fragments = Path.Combine(root, "sigdb");
         if (Directory.Exists(fragments))
             files = files.Concat(Directory.EnumerateFiles(fragments).Select(f => "sigdb/" + Path.GetFileName(f)));
+        var schema = Path.Combine(root, "registries");
+        if (manifest.Libraries!.Numbers.Count != 0 && Directory.Exists(schema))
+            files = files.Concat(Directory.EnumerateFiles(schema).Select(f => "registries/" + Path.GetFileName(f)));
         return Read(manifest, files, name => File.ReadAllBytes(Path.Combine(root, name)),
             name => File.OpenRead(Path.Combine(root, name)));
     }
@@ -60,7 +66,36 @@ internal sealed class LibraryImage
             ? LibraryFunctionMap.Read(manifest, open) : null;
         var image = VerifyEntry(manifest, read(manifest.EntryAssembly));
         image.Functions = functions;
+        foreach (var group in libraries.Numbers.GroupBy(p => p.Value.Registry, StringComparer.Ordinal))
+        {
+            var file = "registries/" + group.Key[(manifest.Id.Length + 1)..] + ".json";
+            Require(file);
+            using var doc = Descriptor(open(file), why => Bad(manifest, $"{file}: {why}"), out var digest);
+            foreach (var (id, input) in group)
+                if (!input.DeclaredBy(manifest.Id, doc.RootElement))
+                    throw Bad(manifest, $"{id} requires {input.Registry} {input.Entry} {input.Field}. Repair the pinned schema in {file} before starting.");
+            image.Registries.Add(group.Key, digest);
+        }
         return image;
+    }
+
+    internal static JsonDocument Descriptor(Stream input, Func<string, InvalidDataException> bad, out string digest)
+    {
+        using var owned = input;
+        const int maxLength = 256 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent(maxLength + 1);
+        try
+        {
+            var n = input.ReadAtLeast(buffer.AsSpan(0, maxLength + 1), maxLength + 1, throwOnEndOfStream: false);
+            if (n > maxLength) throw bad("file exceeds 256 KiB");
+            digest = Convert.ToHexStringLower(SHA256.HashData(buffer.AsSpan(0, n)));
+            var doc = JsonDocument.Parse(buffer.AsMemory(0, n).ToArray(), new JsonDocumentOptions { MaxDepth = 12 });
+            try { LibraryManifest.UniqueKeys(doc.RootElement); }
+            catch (InvalidDataException) { doc.Dispose(); throw bad("duplicate key"); }
+            return doc;
+        }
+        catch (JsonException) { throw bad("malformed descriptor"); }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes)

@@ -38,6 +38,34 @@ public sealed class LibraryManifestTests
     }
 
     [Fact]
+    public void EveryPriceFileNeedsTheExactEntryRegardlessOfUnusedAdditions()
+    {
+        var manifest = Manifest.Parse(Fixture("data/market"));
+        var input = manifest.Libraries!.Numbers["market:api.quote"];
+        var original = Fixture("../../../mods/samples/Community/MarketPrices/registries/prices");
+        using var vectors = JsonDocument.Parse(Fixture("data/files"));
+        foreach (var c in vectors.RootElement.EnumerateArray())
+        {
+            var changed = original.Replace(c.GetProperty("replace").GetString()!, c.GetProperty("with").GetString());
+            Assert.NotEqual(original, changed);
+            Assert.Equal(c.GetProperty("accept").GetBoolean(), Matches(changed));
+        }
+        Assert.True(Matches(original));
+        Assert.False(Matches(original + new string(' ', 256 * 1024)));
+        bool Matches(string json)
+        {
+            try
+            {
+                using var doc = LibraryImage.Descriptor(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)),
+                    why => new InvalidDataException(why), out var digest);
+                Assert.Equal(64, digest.Length);
+                return input.DeclaredBy(manifest.Id, doc.RootElement);
+            }
+            catch (InvalidDataException) { return false; }
+        }
+    }
+
+    [Fact]
     public void PrivateNumberRequirementsCannotSilentlyBecomeDefaultValues()
     {
         var market = Fixture("data/market");

@@ -471,7 +471,8 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
 
 pub(crate) fn folder_inventory(m: &KilnManifest, dir: &std::path::Path) -> Result<()> {
     let mut files = BTreeSet::new();
-    for prefix in ["", "sigdb/"] {
+    for prefix in ["", "sigdb/", "registries/"] {
+        if prefix == "registries/" && m.libraries.as_ref().is_none_or(|l| l.numbers.is_empty()) { continue; }
         let path = dir.join(prefix);
         if !path.is_dir() { continue; }
         for row in std::fs::read_dir(path)? {
@@ -507,7 +508,36 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
         require("sigdb/server.json")?;
         observations(m, libraries, read("gameFunctions.json")?, read("sigdb/server.json")?)?;
     }
+    let mut registries = BTreeMap::new();
+    for (query, input) in &libraries.numbers {
+        let local = input.registry.strip_prefix(&format!("{}:", m.id)).filter(|name| identifier(name))
+            .ok_or_else(|| bad("invalid local registry"))?;
+        let name = format!("registries/{local}.json");
+        require(&name)?;
+        if !registries.contains_key(&name) { registries.insert(name.clone(), read(&name)?); }
+        if !declares_number(m, input, &registries[&name]) {
+            return Err(bad(format!("{query} requires {} {} {}. Repair the pinned schema in {name} before starting.",
+                input.registry, input.entry, input.field)));
+        }
+    }
     Ok(())
+}
+
+// A private input is an additional restriction on the existing declaration. The native
+// composer still checks the whole schema and owns all edit and merge decisions.
+fn declares_number(m: &KilnManifest, n: &DeclaredNumber, schema: &Value) -> bool {
+    let field = &schema["fields"][&n.field];
+    let value = &schema["entries"][&n.entry][&n.field];
+    let Some(version) = schema["version"].as_str() else { return false };
+    let (Some(v), Some(floor)) = (SemVersion::try_parse(version), SemVersion::try_parse(&n.version)) else { return false };
+    schema["registrySchema"].as_i64() == Some(1) && schema["registry"] == n.registry && schema["declaredBy"] == m.id
+        && schema.get("backend").is_none_or(|v| v == "kiln")
+        && version == v.to_string() && version.split('.').all(|p| p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+        && v.major == floor.major && (v.major != 0 || v.minor == floor.minor) && !v.compare(&floor).is_lt()
+        && field["type"] == "int" && field["min"].as_i64() == Some(n.minimum.into())
+        && field["max"].as_i64() == Some(n.maximum.into()) && field["default"].as_i64() == Some(n.fallback.into())
+        && field["ops"] == n.ops && *field.get("applies").unwrap_or(&schema["applies"]) == n.applies
+        && value.as_i64().is_some_and(|v| (i64::from(n.minimum)..=i64::from(n.maximum)).contains(&v))
 }
 
 pub(crate) fn descriptor(input: impl std::io::Read, name: &str) -> Result<Value> {
