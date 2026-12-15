@@ -141,6 +141,49 @@ public sealed unsafe class IndividualConfigTests : IDisposable
     }
 
     [Fact]
+    public void MissingGearReaderCannotAdvertiseConfigWrites()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        kiln.Run(() => WithTable(() =>
+        {
+            ((ItemsNative.TableV8*)_table)->GearRead = null;
+            Assert.False(Items.GearReadAvailable);
+            Assert.Throws<KilnUnavailableException>(() => Items.GearOf(A));
+            Assert.False(Items.ConfigWriteAvailable);
+            Assert.Equal(GearStatus.Unavailable, Items.SetItemConfig(A, 10, 2).GetAwaiter().GetResult().Status);
+            Assert.Equal(0, _writes);
+        }));
+    }
+
+    private sealed class LazyPatch(Action onRead) : Dictionary<uint, double?>, IReadOnlyDictionary<uint, double?>
+    {
+        IEnumerator<KeyValuePair<uint, double?>> IEnumerable<KeyValuePair<uint, double?>>.GetEnumerator()
+        {
+            onRead();
+            return GetEnumerator();
+        }
+    }
+
+    [Fact]
+    public void ResolvingAModsPatchCannotOverwriteAnEditMadeByItsEnumerator()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        kiln.Run(() => WithTable(() =>
+        {
+            var patch = new LazyPatch(() => Assert.True(Items.SetItemConfig(A, 2, 7).GetAwaiter().GetResult().Ok))
+                { [1] = 42 };
+            var edit = Items.SetItemConfigs(A, patch).GetAwaiter().GetResult();
+            Assert.True(edit.Ok);
+            Assert.Equal(7, edit.Before!.ConfigOverrides![2]);
+            Assert.Equal(7, edit.After!.ConfigOverrides![2]);
+            Assert.Equal(42, _keeper.Of(A)![1]);
+            Assert.Equal(7, _keeper.Of(A)![2]);
+        }));
+    }
+
+    [Fact]
     public void AllGameBonusesFitAndAnOversizedPatchCannotReplaceTheSavedMap()
     {
         var gear = Items.StateOf(A, new ItemsNative.GearState { Item = 77 });

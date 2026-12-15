@@ -182,7 +182,8 @@ public static unsafe partial class Items
         {
             Services.RequireTickThread("Items.ConfigWriteAvailable");
             var table = ConfigNative.Get(T);
-            return table != null && GearReadAvailable && ConfigKeeper is { Available: true } &&
+            return table != null && ((ItemsNative.TableV8*)table)->GearRead != null && Can(Caps.Gear) &&
+                GearReadAvailable && ConfigKeeper is { Available: true } &&
                 table->Write(0, null) == ItemsNative.Ok;
         }
     }
@@ -207,13 +208,18 @@ public static unsafe partial class Items
         var stamp = StampOf(item, nameof(item));
         var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-        if (ConfigKeeper is not { } keeper)
-            return Task.FromResult(GearResult.Fail(GearStatus.Unavailable, item, "Item config storage is unavailable.", false));
+        // A mod's dictionary can run arbitrary code during enumeration, including
+        // another edit. Resolve it before reading the copy or its saved choices.
+        var patch = new Dictionary<uint, double?>(changes);
+        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        var table = ConfigNative.Get(T);
+        if (table == null || ((ItemsNative.TableV8*)table)->GearRead == null || ConfigKeeper is not { } keeper)
+            return Task.FromResult(GearResult.Fail(GearStatus.Unavailable, item, "Item configs require gear reads and item data.", false));
         GearState? gear;
         try { gear = GearOf(item); }
         catch (KilnUnavailableException e) { return Task.FromResult(GearResult.Fail(GearStatus.Unavailable, item, e.Message, false)); }
         if (gear == null) return Task.FromResult(GearResult.Fail(GearStatus.Stale, item, "The item has gone or changed.", false));
-        var result = ConfigNative.Apply(ConfigNative.Get(T), gear, stamp, changes, keeper, Services.CallerOwner);
+        var result = ConfigNative.Apply(table, gear, stamp, patch, keeper, Services.CallerOwner);
         if (result is { Ok: true, Changed: GearChanges.Configs, Before: { } before, After: { } after })
             GearEvents.Changed(gear.Item, before, after, GearChangeSource.Code, mod?.Info.Id ?? "kiln");
         return Task.FromResult(result);
