@@ -25,6 +25,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
 {
     [Required] public string Output { get; set; } = "";
     public string Source { get; set; } = "";
+    public bool TestProvider { get; set; }
     [Required] public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     [Required] public string Version { get; set; } = "";
@@ -140,7 +141,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         }
         if (manifest.Libraries is not null)
         {
-            try { LibraryImage.VerifyEntry(manifest, File.ReadAllBytes(AssemblyPath)); }
+            try { LibraryImage.VerifyEntry(manifest, File.ReadAllBytes(AssemblyPath), TestProvider); }
             catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
             {
                 Log.LogError(null, "KILN042", null, Source, 0, 0, 0, 0, e.Message);

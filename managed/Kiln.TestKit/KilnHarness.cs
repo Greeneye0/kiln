@@ -94,6 +94,7 @@ public sealed partial class KilnHarness : IDisposable
                     ? ManifestSide.Client : ManifestSide.Server,
                 Libraries = _options.CommunityLibraries ? LibraryTarget.Fixture with
                 {
+                    AllowTestProviders = true,
                     BlockService = _options.CommunityBlockQueries ? typeof(IBlock).Assembly : null,
                 } : null,
                 KilnVersion = KitBackend.KilnVersion,

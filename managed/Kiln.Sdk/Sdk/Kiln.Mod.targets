@@ -179,7 +179,7 @@
 
   <!-- kiln.mod.json: generated from the properties above, or validated when the project has its own. -->
   <Target Name="KilnManifest" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(KilnManifest)' != 'false'">
-    <KilnManifest Source="$(KilnManifestSource)" Output="$(IntermediateOutputPath)kiln.mod.json"
+    <KilnManifest Source="$(KilnManifestSource)" Output="$(IntermediateOutputPath)kiln.mod.json" TestProvider="$(_KilnTestProvider)"
                   Id="$(KilnModId)" Name="$(KilnModName)" Version="$(Version)" ApiVersion="$(KilnApiVersion)" Side="$(KilnSide)" Clients="$(KilnClients)" ClientsFallback="$(_KilnClientsFallback)" AssemblyPath="$(TargetPath)" BlocksDirectory="$(MSBuildProjectDirectory)/blocks"
                   Authors="$(_KilnAuthors)" Description="$(Description)" License="$(PackageLicenseExpression)" Url="$(PackageProjectUrl)"
                   Icon="$(KilnIcon)" ProjectDirectory="$(MSBuildProjectDirectory)"

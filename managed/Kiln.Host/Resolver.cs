@@ -18,7 +18,7 @@ internal sealed class ModCandidate
 
     public static ModCandidate Read(string directory) => Read(directory, null);
 
-    internal static ModCandidate Read(string directory, ModPackage? previous)
+    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false)
     {
         try
         {
@@ -26,7 +26,7 @@ internal sealed class ModCandidate
             var json = package is null ? File.ReadAllText(Path.Combine(directory, Manifest.FileName)) : package.ReadText(Manifest.FileName);
             var manifest = Manifest.Parse(json);
             var image = manifest.Libraries is null ? null : package is null
-                ? LibraryImage.FromDirectory(manifest, directory)
+                ? LibraryImage.FromDirectory(manifest, directory, allowTestProvider)
                 : LibraryImage.Read(manifest, package.Names, package.ReadBytes, package.Open);
             var digest = image is null ? null : package?.Hash ?? Convert.ToHexStringLower(
                 System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))) + "/" + image.Hash

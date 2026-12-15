@@ -5,21 +5,33 @@
   <UsingTask TaskName="Kiln.Sdk.KilnLibraryPackage" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnLibraryPackage" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
 
-  <Target Name="KilnLibraryKeys" BeforeTargets="CoreCompile" Condition="Exists('$(KilnManifestSource)') Or '@(KilnLibraryReference)' != ''">
+  <Target Name="KilnLibraryKeys" BeforeTargets="CoreCompile" Condition="Exists('$(KilnManifestSource)') Or '@(KilnLibraryReference)' != '' Or '$(KilnLibraryTestContract)' != ''">
     <KilnLibraryKeys Source="$(KilnManifestSource)" ModId="$(KilnModId)"
+                     TestContract="$(KilnLibraryTestContract)" TestVersion="$(Version)" TestEntry="$(TargetFileName)"
+                     TestManifestFile="$(IntermediateOutputPath)Kiln.TestProvider.json"
                      OutputFile="$(IntermediateOutputPath)Kiln.Libraries.g.cs"
                      ReferenceFile="$(IntermediateOutputPath)$(KilnModId).contract.json"
                      DocumentationFile="$(IntermediateOutputPath)$(KilnModId).api.md"
                      Dependencies="@(KilnDependency)" References="@(KilnLibraryReference)">
       <Output TaskParameter="Generated" PropertyName="_KilnLibraryGenerated" />
+      <Output TaskParameter="TestManifest" PropertyName="_KilnTestManifest" />
       <Output TaskParameter="Contract" PropertyName="KilnLibraryContractFile" />
       <Output TaskParameter="Documentation" PropertyName="KilnLibraryDocumentationFile" />
     </KilnLibraryKeys>
+    <PropertyGroup Condition="'$(_KilnTestManifest)' != ''">
+      <KilnManifestSource>$(_KilnTestManifest)</KilnManifestSource>
+      <_KilnTestProvider>true</_KilnTestProvider>
+    </PropertyGroup>
     <ItemGroup Condition="'$(_KilnLibraryGenerated)' != ''">
       <Compile Include="$(_KilnLibraryGenerated)" />
       <FileWrites Include="$(_KilnLibraryGenerated)" />
+      <FileWrites Include="$(_KilnTestManifest)" Condition="'$(_KilnTestManifest)' != ''" />
       <FileWrites Include="$(KilnLibraryContractFile)" Condition="'$(KilnLibraryContractFile)' != ''" />
       <FileWrites Include="$(KilnLibraryDocumentationFile)" Condition="'$(KilnLibraryDocumentationFile)' != ''" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="_KilnKeepTestProvidersLocal" BeforeTargets="_KilnModFiles;GenerateNuspec;Pack;PrepareForPublish;Publish" Condition="'$(KilnLibraryTestContract)' != ''">
+    <Error Code="KILN043" Text="A generated test provider is only supported in a loose TestKit folder. Use Build and KilnHarness.LoadFolder." />
   </Target>
 </Project>

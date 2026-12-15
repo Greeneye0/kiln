@@ -30,7 +30,7 @@ internal sealed class LibraryImage
         ? new MemoryStream(_bytes, writable: false)
         : throw new InvalidDataException($"No verified portable assembly named {name}.");
 
-    public static LibraryImage FromDirectory(Manifest manifest, string root)
+    public static LibraryImage FromDirectory(Manifest manifest, string root, bool allowTestProvider = false)
     {
         var files = Directory.EnumerateFiles(root).Select(f => Path.GetFileName(f));
         var fragments = Path.Combine(root, "sigdb");
@@ -39,11 +39,15 @@ internal sealed class LibraryImage
         var schema = Path.Combine(root, "registries");
         if (manifest.Libraries!.Numbers.Count != 0 && Directory.Exists(schema))
             files = files.Concat(Directory.EnumerateFiles(schema).Select(f => "registries/" + Path.GetFileName(f)));
-        return Read(manifest, files, name => File.ReadAllBytes(Path.Combine(root, name)),
-            name => File.OpenRead(Path.Combine(root, name)));
+        return ReadCore(manifest, files, name => File.ReadAllBytes(Path.Combine(root, name)),
+            name => File.OpenRead(Path.Combine(root, name)), allowTestProvider);
     }
 
-    public static LibraryImage Read(Manifest manifest, IEnumerable<string> files, Func<string, byte[]> read, Func<string, Stream> open)
+    public static LibraryImage Read(Manifest manifest, IEnumerable<string> files, Func<string, byte[]> read, Func<string, Stream> open) =>
+        ReadCore(manifest, files, read, open, allowTestProvider: false);
+
+    private static LibraryImage ReadCore(Manifest manifest, IEnumerable<string> files, Func<string, byte[]> read,
+        Func<string, Stream> open, bool allowTestProvider)
     {
         var libraries = manifest.Libraries!;
         var names = files.ToHashSet(StringComparer.Ordinal);
@@ -66,7 +70,7 @@ internal sealed class LibraryImage
                 throw Bad(manifest, $"AmbiguousExport: additional DLL {file}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.");
         var functions = libraries.Provides.Values.Any(m => m.Kind == "function")
             ? LibraryFunctionMap.Read(manifest, open) : null;
-        var image = VerifyEntry(manifest, read(manifest.EntryAssembly));
+        var image = VerifyEntry(manifest, read(manifest.EntryAssembly), allowTestProvider);
         image.Functions = functions;
         // An external pack owns its own declaration. Only the resolved, staged archive
         // can establish it, never a copy shipped alongside the consuming DLL.
@@ -102,7 +106,7 @@ internal sealed class LibraryImage
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes)
+    public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes, bool allowTestProvider = false)
     {
         try
         {
@@ -125,6 +129,7 @@ internal sealed class LibraryImage
                 expected.Add("Kiln.Library.Number.v1." + query, number.Pin);
             if (manifest.Libraries.PeerPin(manifest) is { } peer)
                 expected.Add("Kiln.Library.Peers.v1", peer);
+            var testProvider = false;
             foreach (var handle in assembly.GetCustomAttributes())
             {
                 var a = metadata.GetCustomAttribute(handle);
@@ -137,6 +142,13 @@ internal sealed class LibraryImage
                 var blob = metadata.GetBlobReader(a.Value);
                 if (blob.ReadUInt16() != 1 || blob.ReadSerializedString() is not { } key ||
                     !key.StartsWith("Kiln.Library.", StringComparison.Ordinal)) continue;
+                if (key == "Kiln.Library.TestProvider.v1")
+                {
+                    if (!allowTestProvider || testProvider || blob.ReadSerializedString() != manifest.Id)
+                        throw Bad(manifest, "A generated test provider is only supported in a loose TestKit folder.");
+                    testProvider = true;
+                    continue;
+                }
                 if (!expected.Remove(key, out var value) || value != blob.ReadSerializedString())
                     throw Bad(manifest, $"duplicate, unexpected or mismatched contract pin {key}. Rebuild with the selected contract.");
             }

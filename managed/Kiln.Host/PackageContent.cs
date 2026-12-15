@@ -31,7 +31,8 @@ internal sealed partial class ModManager
     private ModCandidate ReadCandidate(string path)
     {
         var c = ModCandidate.Read(path, ModPackage.IsPackage(path)
-            ? _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package : null);
+            ? _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package : null,
+            allowTestProvider: _options.Libraries?.AllowTestProviders == true);
         // A server pack can first load long after the menu preflight. Keep the cold
         // reservation until restart, including when the replacement is a legacy DLL
         // with no library declaration and therefore no LibraryDigest.

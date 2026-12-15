@@ -96,6 +96,7 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     bool AllowTestObservations = false, bool AllowTestNumbers = false, bool AllowTestPeers = false)
 {
     internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
+    internal bool AllowTestProviders { get; init; }
     // A test host may supply its own service instance. A package cannot provide
     // a path, select another assembly or opt its host into product queries.
     internal System.Reflection.Assembly? BlockService { get; init; }
