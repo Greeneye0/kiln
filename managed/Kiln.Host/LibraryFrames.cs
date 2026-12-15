@@ -9,8 +9,8 @@ internal sealed partial class LibraryRuntime
     // A non-flowing stack. Only real setup, host tick and captured work install a root.
     // All popped slots are cleared, including exceptions and nested faults.
     private readonly record struct Frame(Participant Owner, Participant? Caller, string Origin, LibraryRole Role,
-        long Epoch, bool Setup, bool ReadOnly, int Depth, Member? Active = null, Participant[]? Ancestors = null,
-        Observation? FromObservation = null, NumberPass? Inputs = null);
+        long Epoch, bool Setup, bool ReadOnly, int Depth, Member? Active = null, DeferredPath? Path = null,
+        Right? Admission = null, NumberPass? Inputs = null);
 
     [ThreadStatic] private static Frame t_frame;
     [ThreadStatic] private static Frame[]? t_stack;
@@ -127,6 +127,7 @@ internal sealed partial class LibraryRuntime
                 _authority.Thread != Environment.CurrentManagedThreadId && _client.Thread != Environment.CurrentManagedThreadId
                 ? LibraryStatus.WrongThread : LibraryStatus.UnauthorizedOrigin);
         if (t_frame.Setup || !owner.Ready || t_frame.Role == LibraryRole.None) return new(LibraryStatus.Pending);
+        if (t_frame.Path is { Current: false }) return new(LibraryStatus.StaleGeneration);
         if (t_frame.Role == LibraryRole.Authority && owner.Mod.Manifest.Side == ManifestSide.Client ||
             t_frame.Role == LibraryRole.Client && owner.Mod.Manifest.Side == ManifestSide.Server)
             return new(LibraryStatus.WrongRole);
@@ -170,8 +171,38 @@ internal sealed partial class LibraryRuntime
         finally { lock (_gate) owner.Inside--; }
     }
 
+    // Created only for an explicit post. A mod can keep running after one of its
+    // listeners, imported observations or individual operations has been withdrawn.
+    internal sealed record DeferredPath(Participant[] Participants, Right[] Bindings)
+    {
+        internal bool Current => Participants.All(p => p.Ready) &&
+            Bindings.All(r => r is Observation observed ? observed.Effective == LibraryStatus.Success :
+                r is not Link { Handler: null } && r.Availability == LibraryStatus.Success);
+
+        // Acquire each physical proof in the path, including a high-level operation's
+        // observation and any outer observation that posted the current turn.
+        internal bool Enter()
+        {
+            if (!Current) return false;
+            for (int i = 0; i < Bindings.Length; i++)
+            {
+                if (Bindings[i] is not Observation source || source.TryEnter()) continue;
+                Exit(i);
+                return false;
+            }
+            return true;
+        }
+
+        internal void Exit() => Exit(Bindings.Length);
+        private void Exit(int through)
+        {
+            while (through > 0)
+                if (Bindings[--through] is Observation source) source.Exit();
+        }
+    }
+
     internal sealed record Deferred(LibraryWorld World, long Turn, string Origin, bool ReadOnly,
-        Participant[] Participants, Action<LibraryWorld> Run, Observation? FromObservation, NumberPass? Inputs);
+        DeferredPath Path, Action<LibraryWorld> Run, NumberPass? Inputs);
 
     private LibraryStatus Post(Participant owner, LibraryWorld world, Action<LibraryWorld> action)
     {
@@ -182,16 +213,25 @@ internal sealed partial class LibraryRuntime
             if (status != LibraryStatus.Success) return status;
             if (t_frame.Inputs is { Current: false }) return LibraryStatus.Unavailable;
             if (owner.Pending.Count >= QueueLimit) return LibraryStatus.QueueFull;
-            var path = new HashSet<Participant>(t_frame.Ancestors ?? []) { owner };
-            for (var i = 1; i < t_count; i++) path.Add(t_stack![i].Owner);
-            if (t_frame.FromObservation is { } source)
+            var participants = new HashSet<Participant>(t_frame.Path?.Participants ?? []);
+            var bindings = new HashSet<Right>(t_frame.Path?.Bindings ?? []);
+            for (var i = 1; i <= t_count; i++)
             {
-                if (source.Effective != LibraryStatus.Success) return LibraryStatus.Unavailable;
-                path.Add(source.Target.Provider);
+                var via = i == t_count ? t_frame : t_stack![i];
+                participants.Add(via.Owner);
+                if (via.Admission is not { } right) continue;
+                if (!right.AllowsPost) return LibraryStatus.UnauthorizedOrigin;
+                // The scheduler's own member and every subscription in the chain
+                // must survive. Ordinary upstream calls require a live generation
+                // but a later fault in the caller cannot undo a callee's own work.
+                if (i == t_count || right is Link or Observation) bindings.Add(right);
+                if (right.Target.Source is { } source) bindings.Add(source);
             }
-            if (path.Any(p => !p.Ready)) return LibraryStatus.StaleGeneration;
-            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path.ToArray(), action,
-                t_frame.FromObservation, t_frame.Inputs));
+            foreach (var binding in bindings) participants.Add(binding.Target.Provider);
+            if (participants.Count > 3 * DepthLimit || bindings.Count > 3 * DepthLimit) return LibraryStatus.DepthExceeded;
+            var path = new DeferredPath(participants.ToArray(), bindings.ToArray());
+            if (!path.Current) return LibraryStatus.StaleGeneration;
+            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path, action, t_frame.Inputs));
             return LibraryStatus.Success;
         }
     }
@@ -199,7 +239,19 @@ internal sealed partial class LibraryRuntime
     private void CancelCaptures(Participant retired)
     {
         foreach (var owner in _owners.Values)
-            RemoveQueued(owner, work => work.Participants.Contains(retired));
+            RemoveQueued(owner, work => work.Path.Participants.Contains(retired));
+    }
+
+    private void CancelCaptures(Right revoked)
+    {
+        foreach (var owner in _owners.Values)
+            if (owner.Pending.Count != 0) RemoveQueued(owner, work => work.Path.Bindings.Contains(revoked));
+    }
+
+    private void CancelCaptures(Member failed)
+    {
+        foreach (var owner in _owners.Values)
+            if (owner.Pending.Count != 0) RemoveQueued(owner, work => work.Path.Bindings.Any(r => r.Target == failed));
     }
 
     private static void RemoveQueued(Participant owner, Predicate<Deferred> discard)
@@ -227,17 +279,16 @@ internal sealed partial class LibraryRuntime
                     owner.Pending.Enqueue(work);
                     continue;
                 }
-                if (work.World.Epoch != world.Epoch || world.Id is null || work.Participants.Any(p => !p.Ready)
-                    || work.Inputs is { Current: false } || work.FromObservation is { } source && !source.TryEnter()) continue;
+                if (work.World.Epoch != world.Epoch || world.Id is null || work.Inputs is { Current: false }
+                    || !work.Path.Enter()) continue;
             }
             using var scope = new FrameScope(t_frame with
             {
-                Origin = work.Origin, ReadOnly = work.ReadOnly, Ancestors = work.Participants,
-                FromObservation = work.FromObservation, Inputs = work.Inputs,
+                Origin = work.Origin, ReadOnly = work.ReadOnly, Path = work.Path, Inputs = work.Inputs,
             });
             try { work.Run(work.World); }
             catch (Exception) { fault(owner.Mod, "scoped work", LibraryStatus.ProviderFault); }
-            finally { if (work.FromObservation is { } source) lock (_gate) source.Exit(); }
+            finally { lock (_gate) work.Path.Exit(); }
         }
     }
 }

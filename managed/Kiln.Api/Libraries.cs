@@ -182,7 +182,9 @@ public sealed class ModLibraries
         Client?.Subscribe<T, TValue>(descriptor, handler ?? throw new ArgumentNullException(nameof(handler)), order ?? PointOrder.Default)
             ?? new(LibraryStatus.Unavailable);
 
-    /// <summary>Queue a synchronous action for the next tick. A world change or retiring participant discards it.</summary>
+    /// <summary>Queue a synchronous action for the next local tick. A world change, retired participant,
+    /// withdrawn subscription or failed scheduling member discards the work. A connection-scoped query
+    /// or an advanced action callback cannot schedule work through this local queue.</summary>
     public LibraryStatus Post(LibraryWorld world, Action<LibraryWorld> action) =>
         Client?.Post(world, action ?? throw new ArgumentNullException(nameof(action))) ?? LibraryStatus.Unavailable;
 }

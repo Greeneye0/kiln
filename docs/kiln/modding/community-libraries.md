@@ -64,6 +64,19 @@ Package dependencies determine readiness. The Points order controls callbacks. B
 
 The advanced prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
 
+## Carry work to the next tick
+
+Call `Context.Libraries.Post(world, callback)` from an admitted local entry. Check the returned status.
+Acceptance means the owner has queued work. Delivery still needs the same world, role, participant
+generations, live subscriptions and applied inputs. A second post keeps those requirements. Disposing
+the original listener cancels its outstanding work, including work queued by a nested helper. A fault
+closes the failed listener or operation and leaves unrelated work alone.
+
+The queue holds at most 64 entries per owner. A chain of posts can keep at most 96 distinct owners
+and 96 bindings. Breadth beyond either limit returns `DepthExceeded`. A public event, inbound peer query
+or advanced action callback has no local scheduling grant. A checked observation can post a copied
+fact. It keeps its read-only restriction on the next tick.
+
 ## Inspect a change
 
 See the generated pages for [Market 2.3.1](libraries/market.api.md) and [Travel 1.0.0](libraries/travel.api.md). The example pack job compares these pages and the public pins against fresh SDK output.

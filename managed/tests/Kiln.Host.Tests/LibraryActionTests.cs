@@ -108,6 +108,7 @@ public sealed partial class LibraryActionTests : LibraryHarness
         Assert.NotNull(lease);
         Assert.True(lease.AcquireContext());
         bool observed = false, restored = false;
+        LibraryStatus scheduled = default;
         Step("shop", _ =>
         {
             Assert.True(lease.Enter());
@@ -117,6 +118,7 @@ public sealed partial class LibraryActionTests : LibraryHarness
                 {
                     Assert.Equal("auditor", ModContext.CurrentMod?.Info.Id);
                     Assert.Equal("shop", Owner("auditor").Caller);
+                    scheduled = Owner("auditor").Post(Owner("auditor").Capture(), _ => { });
                     Assert.False(Game.IsTickThread);
                     Assert.Null(SynchronizationContext.Current);
                 });
@@ -125,6 +127,7 @@ public sealed partial class LibraryActionTests : LibraryHarness
             finally { lease.Exit(); }
         });
         Assert.True(observed && restored);
+        Assert.Equal(LibraryStatus.UnauthorizedOrigin, scheduled);
         Runtime.WorldChanged(LibraryRole.Authority, 2, "world-b");
         Runtime.WorldChanged(LibraryRole.Authority, 3, "world-a");
         Step("shop", _ => observed = lease.Enter());

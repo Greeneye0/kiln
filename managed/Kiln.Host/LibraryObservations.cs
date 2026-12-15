@@ -239,6 +239,7 @@ internal sealed partial class LibraryRuntime
             if (Removed) return;
             _receive = null;
             Change(LibrarySubscriptionState.Disabled);
+            User.Runtime.CancelCaptures(this);
         }
 
         public void Disabled() { lock (User.Runtime._gate) Disable(); }
@@ -264,7 +265,7 @@ internal sealed partial class LibraryRuntime
             row.Target.LastCaller = row.Target.Provider.Id;
             frame = new(owner, t_frame.Owner ?? row.Target.Provider, t_frame.Origin ?? owner.Id,
                 LibraryRole.Authority, _authority.Epoch, false, true, t_frame.Depth + 1, row.Target,
-                t_frame.Ancestors, row);
+                t_frame.Path, row, t_frame.Inputs);
         }
         var result = LibraryStatus.ProviderFault;
         try

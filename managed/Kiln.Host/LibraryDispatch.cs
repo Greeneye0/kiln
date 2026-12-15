@@ -73,12 +73,14 @@ internal sealed partial class LibraryRuntime
     {
         internal readonly Participant User;
         internal readonly Member Target;
+        internal readonly bool AllowsPost;
         internal bool Removed;
 
-        protected Right(Participant user, Member target)
+        protected Right(Participant user, Member target, bool allowsPost = true)
         {
             User = user;
             Target = target;
+            AllowsPost = allowsPost;
             user.Rights.Add(this);
             target.Rights.Add(this);
         }
@@ -89,6 +91,8 @@ internal sealed partial class LibraryRuntime
             Removed = true;
             User.Rights.Remove(this);
             Target.Rights.Remove(this);
+            // Whole-owner retirement discards the entire participant path in one pass.
+            if (!User.Closing && !Target.Provider.Closing) User.Runtime.CancelCaptures(this);
         }
 
         internal LibraryStatus Availability => Removed || User.Closing || Target.Provider.Closing
@@ -98,7 +102,8 @@ internal sealed partial class LibraryRuntime
         public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
     }
 
-    private sealed class Invocation<T, R>(Participant owner, Member<T, R> member) : Right(owner, member), ILibraryInvocation<T, R>
+    private sealed class Invocation<T, R>(Participant owner, Member<T, R> member, bool allowsPost = true)
+        : Right(owner, member, allowsPost), ILibraryInvocation<T, R>
     {
         public LibraryResult<R> Run(LibraryWorld world, T input, R initial) =>
             User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial);
@@ -193,7 +198,7 @@ internal sealed partial class LibraryRuntime
             using var entry = new FrameScope(t_frame with
             {
                 Owner = provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
-                Depth = t_frame.Depth + 1, Active = member, Inputs = inputs,
+                Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
             });
             if (inputs is { Current: false }) return answer = new(LibraryStatus.Unavailable);
             if (implementation is not null || numberCall is not null)
@@ -238,6 +243,7 @@ internal sealed partial class LibraryRuntime
         lock (_gate)
         {
             member.Faulted = true;
+            CancelCaptures(member);
             member.Release();
         }
         fault(member.Provider.Mod, member.Declaration.Id, status);
@@ -266,7 +272,7 @@ internal sealed partial class LibraryRuntime
             }
             try
             {
-                using var entry = new FrameScope(t_frame with { Owner = link.User, Caller = member.Provider });
+                using var entry = new FrameScope(t_frame with { Owner = link.User, Caller = member.Provider, Admission = link });
                 LibraryStatus failed;
                 try
                 {
@@ -301,6 +307,7 @@ internal sealed partial class LibraryRuntime
                 {
                     link.Handler = null; // a voter remains in place with its declared failure result until removed
                     link.Failure = failed;
+                    CancelCaptures(link);
                     Changed();
                 }
                 fault(link.User.Mod, member.Declaration.Id, failed);

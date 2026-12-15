@@ -76,7 +76,7 @@ internal sealed partial class LibraryRuntime
     }
 
     internal sealed class ActionLease(Participant user, Member anchor, LibrarySiteCatalog.Grant grant,
-        LibraryActionMode mode, long epoch, Action close) : Right(user, anchor), IDisposable
+        LibraryActionMode mode, long epoch, Action close) : Right(user, anchor, allowsPost: false), IDisposable
     {
         private Action? _close = close;
         private int _outstanding, _active, _thread;
@@ -148,7 +148,7 @@ internal sealed partial class LibraryRuntime
             if (_thread != Environment.CurrentManagedThreadId || _active == 0 || mode == LibraryActionMode.Call ||
                 LibraryExecution.InObservation) return false;
             var frame = new Frame(User, t_frame.Owner ?? Target.Provider, t_frame.Origin ?? User.Id,
-                LibraryRole.Authority, epoch, false, true, t_frame.Depth + 1, Target, t_frame.Ancestors);
+                LibraryRole.Authority, epoch, false, true, t_frame.Depth + 1, Target, t_frame.Path, this, t_frame.Inputs);
             try
             {
                 using var phase = new LibraryExecution.Observation();

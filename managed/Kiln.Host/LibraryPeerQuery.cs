@@ -27,7 +27,8 @@ internal sealed partial class LibraryRuntime
         internal PeerPump(LibraryPeerEvidence proof, Member<T, R> member, Action<Func<T, LibraryResult<R>>> pump)
         {
             _proof = proof;
-            _right = new(member.Provider, member);
+            // The adapter owns connection-scoped delivery. Local Post has no transport generation.
+            _right = new(member.Provider, member, allowsPost: false);
             _pump = pump;
             _query = WeakCall(new(this));
         }

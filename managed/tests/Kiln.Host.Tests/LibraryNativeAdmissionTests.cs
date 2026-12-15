@@ -32,6 +32,40 @@ public sealed class LibraryNativeAdmissionTests : LibraryHarness
     }
 
     [Fact]
+    public void DeferredWorkFromAQueryStillRequiresItsOwnObservation()
+    {
+        Providers(Sample("guide"));
+        LibrarySubscription? primary = null;
+        LibraryBinding<bool, uint> request = default;
+        var runs = 0;
+        var posted = new List<LibraryStatus>();
+        Stage("watcher", api =>
+        {
+            primary = api.Observe(Departure, _ => { });
+            api.Provide(Last, _ =>
+            {
+                posted.Add(api.Post(api.World, _ => runs++));
+                return LibraryAnswer<uint>.Accept(41);
+            }, primary);
+        });
+        Stage("pulse", api => api.Observe(Leave, _ => { }));
+        Stage("guide", api => request = api.Bind(Last));
+        Publish();
+        var replies = new List<LibraryStatus>();
+        Step("guide", api => replies.Add(request.TryCall(api.World, true).Status));
+        Step("watcher", _ => { });
+        Assert.Equal(1, runs);
+        Step("guide", api => replies.Add(request.TryCall(api.World, true).Status));
+        primary!.Dispose();
+        Step("watcher", _ => { });
+        Step("guide", api => replies.Add(request.TryCall(api.World, true).Status));
+        Assert.Equal([LibraryStatus.Success, LibraryStatus.Success], posted);
+        Assert.Equal([LibraryStatus.Success, LibraryStatus.Success, LibraryStatus.StaleGeneration], replies);
+        Assert.Equal(1, runs);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
     public void PhysicalEntryAndNestedEventHaveNoTickPrivilegeAndPostReentersForTheObserverOnly()
     {
         Providers(Package("alpha", uses: "beta:ask"), Package("beta", "ask"), Package("delta", "report"));

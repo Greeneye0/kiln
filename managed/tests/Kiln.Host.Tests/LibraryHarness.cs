@@ -117,14 +117,14 @@ public abstract class LibraryHarness : ModsFixture
         foreach (var c in result.Order) _sources[c.Id] = c;
     }
 
-    internal LibraryRuntime.Participant Stage(string id, Action<ModLibraries> setup)
+    internal LibraryRuntime.Participant Stage(string id, Action<ModLibraries> setup, string? packageHash = null)
     {
         var manifest = _sources[id].Manifest!;
         var owner = Host.OwnerCreate(id);
         var context = HostAccess.CreateContext(new ModInfo(id, id, "1", Root), owner, DataDir);
         var mod = new LoadedMod
         {
-            Owner = owner, Directory = Root, Manifest = manifest, ModContext = context, Instance = new TestMod(setup),
+            Owner = owner, Directory = Root, Manifest = manifest, ModContext = context, Instance = new TestMod(setup), PackageHash = packageHash,
             Context = new ModLoadContext(id, Root), ResolvedDependencies = [],
         };
         _created.Add(mod);
