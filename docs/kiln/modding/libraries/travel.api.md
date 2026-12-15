@@ -2,7 +2,7 @@
 
 Package `1.0.0` · contract format 1 · C# binding 1
 
-This experimental API requires a qualified host. C and Lua adapters are unavailable.
+This experimental C# API requires a qualified host. Check each language adapter separately.
 
 Pin `travel.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `travel`
 using a compatible package range such as `=1.0.0`. Declare each member you use

@@ -8,7 +8,7 @@
     <Version>$(KilnSdkVersion)</Version>
     <Title>Kiln templates</Title>
     <Authors>Kiln contributors</Authors>
-    <Description>dotnet new templates for Kiln (Enshrouded) mods: kiln-mod, kiln-datapack, kiln-spell, kiln-quest, kiln-vfx, kiln-items, kiln-creature, kiln-body, kiln-ability, kiln-ui, kiln-native, kiln-model, kiln-sound, kiln-talents, kiln-test, kiln-unit-test, kiln-service, kiln-item-blocks, kiln-world-blocks, kiln-npc, kiln-creature-blocks, kiln-cosmetic, kiln-building-material, kiln-ability-blocks, kiln-events, kiln-saved-data, kiln-rules, kiln-network, kiln-screen-effect, kiln-hooks, kiln-shader, kiln-world-program, kiln-system-wrap, kiln-client-program.</Description>
+    <Description>dotnet new templates for Kiln (Enshrouded) mods: kiln-mod, kiln-library, kiln-datapack, kiln-spell, kiln-quest, kiln-vfx, kiln-items, kiln-creature, kiln-body, kiln-ability, kiln-ui, kiln-native, kiln-model, kiln-sound, kiln-talents, kiln-test, kiln-unit-test, kiln-service, kiln-item-blocks, kiln-world-blocks, kiln-npc, kiln-creature-blocks, kiln-cosmetic, kiln-building-material, kiln-ability-blocks, kiln-events, kiln-saved-data, kiln-rules, kiln-network, kiln-screen-effect, kiln-hooks, kiln-shader, kiln-world-program, kiln-system-wrap, kiln-client-program.</Description>
     <PackageTags>kiln;enshrouded;mod;dotnet-new;templates</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <IncludeContentInPack>true</IncludeContentInPack>

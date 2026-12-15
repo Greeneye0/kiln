@@ -39,7 +39,7 @@
       <_KilnTkModRef Include="@(ReferencePath)" Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference' and Exists('%(RootDir)%(Directory)kiln.mod.json')" />
     </ItemGroup>
     <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="_KilnTestKitOneModFolder" Condition="'@(_KilnTkModRef)' != ''"
-             Properties="_KilnTkModDir=%(_KilnTkModRef.RootDir)%(_KilnTkModRef.Directory);_KilnTkModName=%(_KilnTkModRef.Filename);_KilnTkOutDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))" />
+             Properties="_KilnTkModDir=%(_KilnTkModRef.RootDir)%(_KilnTkModRef.Directory);_KilnTkModName=%(_KilnTkModRef.Filename);_KilnTkOutDir=$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(OutDir)'))))" />
   </Target>
 
   <!-- One mod: its manifest and files beside its assembly in the test output (a fresh copy each build). -->

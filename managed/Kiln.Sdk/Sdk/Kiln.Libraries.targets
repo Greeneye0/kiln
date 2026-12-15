@@ -6,8 +6,11 @@
   <UsingTask TaskName="Kiln.Sdk.KilnLibraryPackage" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
 
   <Target Name="KilnLibraryKeys" BeforeTargets="CoreCompile" Condition="Exists('$(KilnManifestSource)') Or '@(KilnLibraryReference)' != '' Or '$(KilnLibraryTestContract)' != ''">
+    <PropertyGroup Condition="'$(KilnLibraryTestContract)' != ''">
+      <_KilnLibraryTestContract>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(KilnLibraryTestContract)'))</_KilnLibraryTestContract>
+    </PropertyGroup>
     <KilnLibraryKeys Source="$(KilnManifestSource)" ModId="$(KilnModId)"
-                     TestContract="$(KilnLibraryTestContract)" TestVersion="$(Version)" TestEntry="$(TargetFileName)"
+                     TestContract="$(_KilnLibraryTestContract)" TestVersion="$(Version)" TestEntry="$(TargetFileName)"
                      TestManifestFile="$(IntermediateOutputPath)Kiln.TestProvider.json"
                      OutputFile="$(IntermediateOutputPath)Kiln.Libraries.g.cs"
                      ReferenceFile="$(IntermediateOutputPath)$(KilnModId).contract.json"

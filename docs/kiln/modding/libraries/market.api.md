@@ -2,7 +2,7 @@
 
 Package `2.3.1` · contract format 1 · C# binding 1
 
-This experimental API requires a qualified host. C and Lua adapters are unavailable.
+This experimental C# API requires a qualified host. Check each language adapter separately.
 
 Pin `market.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `market`
 using a compatible package range such as `=2.3.1`. Declare each member you use

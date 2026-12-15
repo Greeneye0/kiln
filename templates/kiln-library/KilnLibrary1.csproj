@@ -1,0 +1,27 @@
+<Project Sdk="Kiln.Sdk/KILN_SDK_VERSION">
+  <!-- A Kiln community library mod (portable C# binding 1).
+       Build and pack:
+         dotnet build -c Release -t:KilnPack    writes <id>-<version>.kiln and <id>-<version>.zip
+       Generated contract outputs (under obj/<Configuration>/net10.0/):
+         <id>.contract.json                     public contract pin for independent consumers (<KilnLibraryReference>)
+         <id>.api.md                            generated public API documentation
+       Keep KilnModId matched with "id" in kiln.mod.json. Every property is documented in Kiln.Sdk's Sdk/Kiln.Mod.targets
+       and docs/kiln/modding/community-libraries.md. -->
+  <PropertyGroup>
+    <KilnModId>kiln-mod-id</KilnModId>
+    <KilnModName>KilnLibrary1</KilnModName>
+    <Version>0.1.0</Version>
+    <Description>KilnLibrary1, a Kiln community library.</Description>
+    <!-- <PackageLicenseExpression>MIT</PackageLicenseExpression>   the licence others may use it under (kiln.mod.json "license") -->
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+<!--#if (hasServer)-->
+    <KilnServer>KILN_SERVER</KilnServer>
+<!--#endif-->
+  </PropertyGroup>
+  <!-- To import another library's public contract into this mod, copy its <owner>.contract.json into contracts/
+       and pin it here (also declare a direct dependency and "libraries.uses" entries in kiln.mod.json):
+  <ItemGroup>
+    <KilnLibraryReference Include="contracts/other-library.contract.json" />
+  </ItemGroup>
+  -->
+</Project>

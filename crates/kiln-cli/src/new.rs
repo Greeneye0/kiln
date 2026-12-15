@@ -11,6 +11,7 @@ use std::process::Command;
 /// The templates this kiln knows (the same files Kiln.Templates packs).
 const TEMPLATES: &[&str] = &[
     include_str!("../../../templates/kiln-mod/.template.config/template.json"),
+    include_str!("../../../templates/kiln-library/.template.config/template.json"),
     include_str!("../../../templates/kiln-datapack/.template.config/template.json"),
     include_str!("../../../templates/kiln-items/.template.config/template.json"),
     include_str!("../../../templates/kiln-creature/.template.config/template.json"),

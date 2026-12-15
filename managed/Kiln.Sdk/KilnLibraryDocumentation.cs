@@ -19,7 +19,7 @@ public sealed partial class KilnLibraryKeys
         page.AppendLine();
         page.AppendLine($"Package `{manifest.ParsedVersion}` · contract format 1 · C# binding {api.Binding}");
         page.AppendLine();
-        page.AppendLine("This experimental API requires a qualified host. C and Lua adapters are unavailable.");
+        page.AppendLine("This experimental C# API requires a qualified host. Check each language adapter separately.");
         page.AppendLine();
         page.AppendLine($"Pin `{owner}.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `{owner}`");
         page.AppendLine($"using a compatible package range such as `={manifest.ParsedVersion}`. Declare each member you use");
@@ -62,6 +62,9 @@ public sealed partial class KilnLibraryKeys
                     break;
                 case "notice":
                     page.AppendLine("Observe the final fact once. A notice cannot change a completed result.");
+                    break;
+                case "function" when shape["units"]?.GetValue<string>() == "sampleTimestamp":
+                    page.AppendLine("Dedicated server only. Copies a signed timestamp from the verified weather operation. The listener cannot change the call.");
                     break;
                 case "function":
                     page.AppendLine("Direct observation requires Native access and a supported site. The copied argument confers no right to call the original.");
