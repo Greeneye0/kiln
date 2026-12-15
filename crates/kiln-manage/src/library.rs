@@ -177,6 +177,9 @@ pub struct Detected {
     /// (drop_asi_copies_of_native_mods). The import leaves them out and names each in `skipped`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asi_omit: Vec<AsiOmit>,
+    /// Unified component inventory shared with Kiln Doctor (`crate::mixed_inventory`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory: Option<crate::mixed_inventory::ComponentInventory>,
 }
 
 /// An `.asi` file an `.asi` package leaves out because the package's Kiln native mod `native_id` is the same mod.
@@ -287,14 +290,48 @@ fn io(path: &Path, what: &str) -> impl FnOnce(std::io::Error) -> Error {
 
 /// What a bare DLL is, by its exports (`library::detect`).
 fn detect_dll(path: &Path) -> Detected {
+    detect_dll_with_game(path, None, false)
+}
+
+fn detect_dll_with_game(
+    path: &Path,
+    game: Option<(&Path, Option<&crate::install::InstallReceipt>)>,
+    standalone: bool,
+) -> Detected {
     let p = path.display().to_string();
     let stem_id = id_from_name(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str());
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(e) => return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: e.to_string(), items: vec![], asi_omit: vec![], engine: None },
+        Err(e) => return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: e.to_string(), items: vec![], asi_omit: vec![], engine: None, inventory: None },
     };
+    if let Some(inv) = crate::mixed_inventory::inspect_dll_file(path, game)
+        && inv.blocks_ready
+        && (standalone
+            || inv
+                .issues
+                .iter()
+                .any(|i| i.kind == crate::mixed_inventory::InventoryIssueKind::UnresolvedProxyName))
+    {
+        let reason = inv
+            .issues
+            .first()
+            .map(|i| i.explanation.clone())
+            .unwrap_or_else(|| "unresolved or incomplete DLL component".into());
+        return Detected {
+            kind: DetectKind::Unknown,
+            path: p,
+            id: None,
+            version: None,
+            name: None,
+            reason,
+            items: vec![],
+            asi_omit: vec![],
+            engine: None,
+            inventory: Some(inv),
+        };
+    }
     if !crate::pe::is_pe64_dll(&bytes) {
-        return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: "not a 64-bit Windows DLL".into(), items: vec![], asi_omit: vec![], engine: None };
+        return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: "not a 64-bit Windows DLL".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None };
     }
     let exports = crate::pe::parse(&bytes).map(|i| i.exports).unwrap_or_default();
     let has = |e: &str| exports.iter().any(|x| x == e);
@@ -307,6 +344,7 @@ fn detect_dll(path: &Path) -> Detected {
         reason: reason.into(),
         items: vec![], asi_omit: vec![],
         engine: None,
+        inventory: None,
     };
     // A DLL under a proxy name says nothing about what mod it is (`winmm.dll`, `dinput8.dll`): two of them must not
     // become one library entry, so its id carries a few characters of its content.
@@ -716,7 +754,7 @@ fn is_junk_folder(name: &str) -> bool {
 }
 
 /// Files that identify a mod, executable code, script, archive, or game data: never documentation or helper files.
-fn is_mod_or_code_name(low: &str) -> bool {
+pub(crate) fn is_mod_or_code_name(low: &str) -> bool {
     let ext = low.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e).unwrap_or("");
     MOD_MANIFESTS.contains(&low)
         || matches!(
@@ -943,8 +981,12 @@ fn has_package_data(dir: &Path, dll: &Path) -> bool {
 }
 
 /// A package's native input proxy, as opposed to the EML loader often shipped beside it. Other bare DLLs beside a
-/// single proxy are its dependencies, not independent mods to execute. Keep this rule narrow: two proxies are ambiguous.
+/// single proxy are its dependencies, not independent mods to execute. Keep this rule narrow: two coupled proxies
+/// or an incomplete mixed replacement archive are refused rather than silently split.
 pub(crate) fn native_bundle_proxy(dir: &Path) -> Option<PathBuf> {
+    if crate::mixed_inventory::inspect_package(dir, None).blocks_ready {
+        return None;
+    }
     let mut proxies = crate::engines::dlls_in(dir).into_iter().filter(|p| {
         crate::engines::is_proxy_name(&file_name(p)) && detect_dll(p).kind == DetectKind::BareDll
             && std::fs::read(p).ok().and_then(|b| crate::pe::parse(&b).ok())
@@ -999,7 +1041,7 @@ fn native_companion(path: &Path, proxy: &Path) -> bool {
 /// never written over the player's game-wide chain. Helpers not listed here are resolved by Windows beside the DLL.
 fn package_chain(dir: &Path, primary: &str, report: &mut ImportReport, label: &str) -> Vec<String> {
     let mut dlls = vec![primary.to_string()];
-    let ini = dir.join("dinput8-chain.ini");
+    let Some(ini) = crate::mixed_inventory::file_ignoring_case(dir, crate::paths::game::EMF_CHAIN) else { return dlls };
     let Ok(bytes) = std::fs::read(&ini) else { return dlls };
     if bytes.len() > crate::chain::MAX_BYTES {
         report.skipped.push(Skipped { path: label.into(), reason: "dinput8-chain.ini exceeds the chain size limit".into() });
@@ -1046,10 +1088,15 @@ fn rel_ignoring_case(dir: &Path, rel: &str) -> Option<String> {
 }
 
 /// `top_name`: what the package is called when `dir` is an unpacked archive (its file name without the extension).
-fn detect_folder_at(dir: &Path, depth: usize, top_name: Option<&str>) -> Detected {
+fn detect_folder_at(
+    dir: &Path,
+    depth: usize,
+    top_name: Option<&str>,
+    game: Option<(&Path, Option<&crate::install::InstallReceipt>)>,
+) -> Detected {
     let p = dir.display().to_string();
     let mk = |kind, id: Option<String>, version: Option<String>, name: Option<String>, reason: String| Detected {
-        kind, path: p.clone(), id, version, name, reason, items: vec![], asi_omit: vec![], engine: None,
+        kind, path: p.clone(), id, version, name, reason, items: vec![], asi_omit: vec![], engine: None, inventory: None,
     };
     if dir.is_symlink() || depth > 32 {
         return mk(DetectKind::Unknown, None, None, None, "links or folders deeper than 32 levels are not mod imports".into());
@@ -1059,7 +1106,7 @@ fn detect_folder_at(dir: &Path, depth: usize, top_name: Option<&str>) -> Detecte
     }
     if dir.join(MODPACK_MANIFEST).is_file() {
         let mut d = mk(DetectKind::Modpack, None, None, None, "a server modpack (kiln-modpack.json)".into());
-        d.items = children(dir, depth, top_name);
+        d.items = children(dir, depth, top_name, game);
         return d;
     }
     if dir.join(crate::manifest::KILN_MANIFEST).is_file() {
@@ -1158,16 +1205,22 @@ fn detect_folder_at(dir: &Path, depth: usize, top_name: Option<&str>) -> Detecte
     if let Some(d) = crate::addons::detect(dir) {
         return d;
     }
+    let inv = crate::mixed_inventory::inspect_package(dir, game);
     if !crate::engines::is_container(dir) {
         let dlls = survey_dlls(dir);
         // a tool's package (Aldrich's mod menu, ReShade): left out whole, its helper DLLs are no mods
         if let Some((engine, file)) = dlls.tool {
             let mut d = mk(DetectKind::Proxy, None, None, None, crate::engines::loader_reason(engine, &file));
             d.engine = Some(engine);
+            if !inv.components.is_empty() || !inv.issues.is_empty() {
+                d.inventory = Some(inv);
+            }
             return d;
         }
-        // a plain DLL mod with the files it reads
-        if let Some(dll) = package_dll(dir, &dlls) {
+        // a plain DLL mod with the files it reads (never bypass a blocking mixed/incomplete inventory check)
+        if !inv.blocks_ready
+            && let Some(dll) = package_dll(dir, &dlls)
+        {
             let shown = match (depth, top_name) {
                 (0, Some(n)) => n.to_string(),
                 _ => file_name(dir),
@@ -1180,11 +1233,15 @@ fn detect_folder_at(dir: &Path, depth: usize, top_name: Option<&str>) -> Detecte
             } else {
                 (id_from_name(&shown), shown)
             };
-            return mk(DetectKind::BareDll, Some(id), Some("0.0.0".into()), Some(shown), reason);
+            let mut d = mk(DetectKind::BareDll, Some(id), Some("0.0.0".into()), Some(shown), reason);
+            if !inv.components.is_empty() || !inv.issues.is_empty() {
+                d.inventory = Some(inv);
+            }
+            return d;
         }
     }
     // a folder of mods (an unpacked zip): what is inside
-    let mut items = children(dir, depth, top_name);
+    let mut items = children(dir, depth, top_name, game);
     // EMF's own download (EMF-<version>.zip): EMF installs what is in game/, never the Lua examples and the Lua starter
     // beside it (its scripts/package.ps1), so they are not added either
     if dir.join("game/emf/mods").is_dir() {
@@ -1204,6 +1261,53 @@ fn detect_folder_at(dir: &Path, depth: usize, top_name: Option<&str>) -> Detecte
     // A package that ships one mod twice (native.json and the same DLL as an .asi for Ultimate ASI Loader) keeps the
     // Kiln native mod. The .asi would also be placed in the game folder and loaded again.
     drop_asi_copies_of_native_mods(&mut items);
+    // Non-mod user data folders (e.g. blueprints/) are preserved in `inventory` and noted on import rather than
+    // reported as broken mod folders.
+    let item_rel = |item: &Detected| -> String {
+        Path::new(&item.path)
+            .strip_prefix(dir)
+            .ok()
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|| file_name(Path::new(&item.path)))
+    };
+    items.retain(|item| {
+        if item.kind != DetectKind::Unknown {
+            return true;
+        }
+        let rel = item_rel(item);
+        !inv.components.iter().any(|c| {
+            c.role == crate::mixed_inventory::ComponentRole::UserData && c.path.eq_ignore_ascii_case(&rel)
+        })
+    });
+    if inv.blocks_ready {
+        for item in &mut items {
+            let rel = item_rel(item);
+            if inv.component_blocked(&rel) {
+                item.kind = DetectKind::Unknown;
+                item.id = None;
+                item.version = None;
+                item.engine = None;
+                if let Some(why) = inv.block_reason_for(&rel) {
+                    item.reason = why;
+                }
+            }
+        }
+        let n = items.iter().filter(|i| i.kind.importable()).count();
+        let lead = inv
+            .issues
+            .first()
+            .map(|i| i.explanation.clone())
+            .unwrap_or_else(|| "this archive contains conflicting or incomplete native loader components".into());
+        let reason = if n > 0 {
+            format!("a folder with {n} independent importable item(s); {lead}")
+        } else {
+            lead
+        };
+        let mut d = mk(DetectKind::Unknown, None, None, None, reason);
+        d.items = items;
+        d.inventory = Some(inv);
+        return d;
+    }
     if items.iter().any(|i| i.kind != DetectKind::Unknown) {
         let n = items.iter().filter(|i| i.kind.importable()).count();
         // a loader the package carries that Kiln does not need (it runs that engine's mods itself) is not something
@@ -1226,6 +1330,9 @@ fn detect_folder_at(dir: &Path, depth: usize, top_name: Option<&str>) -> Detecte
         };
         let mut d = mk(DetectKind::Unknown, None, None, None, reason);
         d.items = items;
+        if !inv.components.is_empty() || !inv.issues.is_empty() {
+            d.inventory = Some(inv);
+        }
         return d;
     }
     // nothing usable: an item with its own reason says it better than the package's generic one (an EMF manifest folder
@@ -1363,15 +1470,23 @@ fn asi_files_of(item: &Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
+fn children(
+    dir: &Path,
+    depth: usize,
+    top_name: Option<&str>,
+    game: Option<(&Path, Option<&crate::install::InstallReceipt>)>,
+) -> Vec<Detected> {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     entries.sort();
     let native = native_bundle_proxy(dir);
-    let settings = if native.is_some() { native_settings_dirs(dir) } else { Vec::new() };
+    let chained_primary = if native.is_none() { crate::mixed_inventory::chained_companion_primary(dir) } else { None };
+    let native_entry = native.clone().or_else(|| chained_primary.clone());
+    let settings = if native_entry.is_some() { native_settings_dirs(dir) } else { Vec::new() };
     // `dir` is a package's `mods` folder: its settings-only folders belong to the package's native proxy (read once,
     // not once per entry: each look reads and parses the proxy DLL)
     let parent_settings = match dir.parent() {
-        Some(parent) if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("mods")) && native_bundle_proxy(parent).is_some() =>
+        Some(parent) if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("mods"))
+            && (native_bundle_proxy(parent).is_some() || crate::mixed_inventory::chained_companion_primary(parent).is_some()) =>
             native_settings_dirs(parent),
         _ => Vec::new(),
     };
@@ -1387,19 +1502,19 @@ fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
         }
         if e.is_symlink() {
             out.push(Detected { kind: DetectKind::Unknown, path: e.display().to_string(), id: None, version: None, name: None,
-                reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None });
+                reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
             continue;
         }
-        if native.as_ref().is_some_and(|p| &e != p && (native_companion(&e, p)
+        if native_entry.as_ref().is_some_and(|p| &e != p && (native_companion(&e, p)
             || (name.eq_ignore_ascii_case("mods") && std::fs::read_dir(&e).is_ok_and(|mut entries| entries.all(|entry|
                 entry.is_ok_and(|entry| settings.contains(&entry.path()))))))) {
-            continue; // kept with the native proxy, never imported/executed as another mod
+            continue; // kept with the native proxy or chained companion, never imported/executed as another mod
         }
         if parent_settings.contains(&e) {
             continue;
         }
         if e.is_dir() {
-            let d = detect_folder_at(&e, depth + 1, None);
+            let d = detect_folder_at(&e, depth + 1, None, game);
             if d.kind == DetectKind::Unknown && !d.items.is_empty() {
                 out.extend(d.items);
             } else if d.kind != DetectKind::Unknown
@@ -1411,11 +1526,13 @@ fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
             match detect(&e) {
                 Ok(d) => out.push(d),
                 Err(err) => out.push(Detected { kind: DetectKind::Unknown, path: e.display().to_string(), id: None,
-                    version: None, name: None, reason: err.message, items: vec![], asi_omit: vec![], engine: None }),
+                    version: None, name: None, reason: err.message, items: vec![], asi_omit: vec![], engine: None, inventory: None }),
             }
         } else if name.to_lowercase().ends_with(".dll") {
-            let mut d = detect_dll(&e);
-            if native.as_ref() == Some(&e) {
+            let mut d = detect_dll_with_game(&e, game, false);
+            if native.as_ref() == Some(&e)
+                || (chained_primary.as_ref() == Some(&e) && crate::engines::is_proxy_name(&name))
+            {
                 let (id, name) = package_dll_identity(&e, dir, &package_name);
                 d.id = Some(id);
                 d.name = Some(name);
@@ -1424,6 +1541,17 @@ fn children(dir: &Path, depth: usize, top_name: Option<&str>) -> Vec<Detected> {
         } else if let Some(d) = crate::engines::detect_file(&e) {
             out.push(d);
         }
+    }
+    if let Some(cp) = &chained_primary
+        && cp.parent() != Some(dir)
+    {
+        let mut d = detect_dll_with_game(cp, game, false);
+        if crate::engines::is_proxy_name(&file_name(cp)) {
+            let (id, name) = package_dll_identity(cp, dir, &package_name);
+            d.id = Some(id);
+            d.name = Some(name);
+        }
+        out.push(d);
     }
     out
 }
@@ -1456,27 +1584,38 @@ fn archive_name(path: &Path) -> Option<String> {
 }
 
 pub fn detect(path: &Path) -> Result<Detected> {
+    detect_with_game(path, None)
+}
+
+/// Preview detection enriched with installed-owner context from `game_dir` and its Kiln install receipt.
+/// Never writes to `game_dir`.
+pub fn detect_for_game(path: &Path, game_dir: &Path) -> Result<Detected> {
+    let receipt = crate::install::read_receipt(game_dir).ok().flatten();
+    detect_with_game(path, Some((game_dir, receipt.as_ref())))
+}
+
+fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>) -> Result<Detected> {
     let meta = std::fs::symlink_metadata(path).map_err(io(path, "reading"))?;
     if crate::quick::import_is_link(&meta) {
         return Ok(Detected { kind: DetectKind::Unknown, path: path.display().to_string(), id: None, version: None, name: None,
-            reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None });
+            reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
     crate::quick::validate_import_path(path)?;
     if meta.is_dir() {
-        return Ok(detect_folder_at(path, 0, path.file_name().map(|n| n.to_string_lossy().into_owned()).as_deref()));
+        return Ok(detect_folder_at(path, 0, path.file_name().map(|n| n.to_string_lossy().into_owned()).as_deref(), game));
     }
     let lower = path.to_string_lossy().to_lowercase();
     if lower.ends_with(".dll") {
-        return Ok(detect_dll(path));
+        return Ok(detect_dll_with_game(path, game, true));
     }
     if crate::mod_package::is_package(path) {
         let m = crate::mod_package::manifest(path)?;
         return Ok(Detected { kind: DetectKind::Kiln, path: path.display().to_string(), id: Some(m.id), version: Some(m.version),
-            name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None });
+            name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
     if is_archive(path) {
         let tmp = unpack_to_temp(path, &std::env::temp_dir())?;
-        let mut d = detect_folder_at(tmp.path(), 0, archive_name(path).as_deref());
+        let mut d = detect_folder_at(tmp.path(), 0, archive_name(path).as_deref(), game);
         relabel(&mut d, tmp.path(), path);
         return Ok(d);
     }
@@ -1492,6 +1631,7 @@ pub fn detect(path: &Path) -> Result<Detected> {
         reason: "not a folder, .zip, .7z, .rar or .dll".into(),
         items: vec![], asi_omit: vec![],
         engine: None,
+        inventory: None,
     })
 }
 
@@ -2651,10 +2791,29 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
             let work = tmp.path().join("m");
             std::fs::create_dir_all(&work).map_err(io(&work, "creating"))?;
             let file = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "mod.dll".into());
-            let bundled = d.kind == DetectKind::BareDll && d.name.as_deref() != Some(file.as_str())
-                && src.parent().is_some_and(|p| native_bundle_proxy(p).as_deref() == Some(src));
-            let mut size = if bundled {
-                let parent = src.parent().expect("bundle parent");
+            let bundle_root: Option<PathBuf> = if d.kind == DetectKind::BareDll {
+                if d.name.as_deref() != Some(file.as_str())
+                    && let Some(p) = src.parent()
+                    && native_bundle_proxy(p).as_deref() == Some(src)
+                {
+                    Some(p.to_path_buf())
+                } else {
+                    src.ancestors()
+                        .skip(1)
+                        .take(4)
+                        .find(|p| crate::mixed_inventory::chained_companion_primary(p).as_deref() == Some(src))
+                        .map(Path::to_path_buf)
+                }
+            } else {
+                None
+            };
+            let bundled = bundle_root.is_some();
+            let primary_rel = bundle_root
+                .as_deref()
+                .and_then(|root| src.strip_prefix(root).ok())
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|| file.clone());
+            let mut size = if let Some(parent) = bundle_root.as_deref() {
                 let mut size = 0;
                 for e in std::fs::read_dir(parent).map_err(io(parent, "reading"))? {
                     let path = e?.path();
@@ -2693,8 +2852,9 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
             let id = d.id.clone().unwrap_or_else(|| id_from_name(&file));
             // the file name, or the package's name for a package's own proxy DLL (detect_folder_at)
             let shown = d.name.clone().unwrap_or_else(|| file.clone());
+            let primary_in_work = work.join(primary_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             let version = if d.kind == DetectKind::Emf { "0.0.0".to_string() } else {
-                std::fs::read(work.join(&file)).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into())
+                std::fs::read(&primary_in_work).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into())
             };
             let (kind, manifest_name, text) = if d.kind == DetectKind::Emf {
                 (ModKind::Emf, EMF_MANIFEST, serde_json::json!({
@@ -2703,8 +2863,8 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, from: &ImportSource, r
                 }))
             } else {
                 let proxy = std::fs::read(src).ok().and_then(|b| crate::pe::parse(&b).ok()).is_some_and(|i| i.exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT));
-                let dlls = package_chain(&work, &file, report, &d.path);
-                if bundled && has_package_data(&work, &work.join(&file)) {
+                let dlls = package_chain(&work, &primary_rel, report, &d.path);
+                if bundled && has_package_data(&work, &primary_in_work) {
                     report.note(&d.path, format!("{shown}: native companion files stay beside {file}; DLLs from the package's dinput8-chain.ini are loaded by Kiln, without changing the game's chain file"));
                 }
                 (ModKind::Native, crate::manifest::NATIVE_MANIFEST, serde_json::json!({
@@ -2843,6 +3003,18 @@ pub fn import(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -
     import_scoped(dirs, paths, progress, false)
 }
 
+fn note_user_data(d: &Detected, report: &mut ImportReport) {
+    let Some(inv) = &d.inventory else { return };
+    for c in &inv.components {
+        if c.role == crate::mixed_inventory::ComponentRole::UserData {
+            report.note(
+                &d.path,
+                format!("{}: non-mod user data folder (preserved, never imported as a mod)", c.path),
+            );
+        }
+    }
+}
+
 fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
     let mut report = ImportReport::default();
     for p in paths {
@@ -2861,8 +3033,9 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 }
                 Err(e) => return Err(e),
             };
-            let mut d = detect_folder_at(tmp.path(), 0, archive_name(p).as_deref());
+            let mut d = detect_folder_at(tmp.path(), 0, archive_name(p).as_deref(), None);
             relabel(&mut d, tmp.path(), p);
+            note_user_data(&d, &mut report);
             let from = source_of(p, if d.kind == DetectKind::Modpack { "modpack" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
@@ -2882,6 +3055,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
             // Note: .kiln packages are not unpacked as archives (archive_kind excludes .kiln) and
             // record their package SHA-256 receipt inside mod_package::import.
             let d = detect(p)?;
+            note_user_data(&d, &mut report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });

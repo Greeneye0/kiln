@@ -1416,7 +1416,7 @@ pub fn detect_asi_package(dir: &Path, depth: usize, top_name: Option<&str>) -> O
         let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         return Some(Detected { kind: DetectKind::Proxy, path: dir.display().to_string(), id: None, version: None, name: None,
             reason: crate::engines::loader_reason(crate::engines::Engine::OptiScaler, &file), items: vec![], asi_omit: vec![],
-            engine: Some(crate::engines::Engine::OptiScaler) });
+            engine: Some(crate::engines::Engine::OptiScaler), inventory: None });
     }
     let asi = entries.iter().any(|p| is_asi(p) || (p.is_dir() && std::fs::read_dir(p).into_iter().flatten().flatten().any(|e| is_asi(&e.path()))));
     let dlls = crate::engines::dlls_in(dir);
@@ -1429,7 +1429,7 @@ pub fn detect_asi_package(dir: &Path, depth: usize, top_name: Option<&str>) -> O
     let id = if asi { crate::library::id_from_name(&name) } else { UAL_ID.to_string() };
     Some(Detected { kind: DetectKind::Asi, path: dir.display().to_string(), id: Some(id), version: Some("0.0.0".into()),
         name: Some(if asi { name } else { UAL_NAME.to_string() }), reason: ASI_REASON.into(), items: vec![], asi_omit: vec![],
-        engine: Some(crate::engines::Engine::UltimateAsiLoader) })
+        engine: Some(crate::engines::Engine::UltimateAsiLoader), inventory: None })
 }
 
 /// The Library id of Ultimate ASI Loader on its own: one entry whatever the download is called, so a newer UAL replaces
