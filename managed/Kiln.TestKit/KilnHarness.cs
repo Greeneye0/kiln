@@ -88,15 +88,18 @@ public sealed partial class KilnHarness : IDisposable
             _host = new HarnessHost(this);
             StartFakes();
             _subscriptionsBefore = new HashSet<EventSubscription>(Events.Subscriptions, ReferenceEqualityComparer.Instance);
+            var libraries = !_options.CommunityLibraries ? null :
+                _options.FixtureLibraries ? LibraryTarget.Fixture : LibraryInstallation.Installed
+                    ?? throw new InvalidOperationException("This TestKit needs matching community library components.");
             _mods = new ModManager(_host, ModsDirectory, DataDirectory, new ModManagerOptions
             {
                 Side = _options.CommunityLibraries && _options.Side != HarnessSide.DedicatedServer
                     ? ManifestSide.Client : ManifestSide.Server,
-                Libraries = _options.CommunityLibraries ? LibraryTarget.Fixture with
+                Libraries = libraries is null ? null : libraries with
                 {
                     AllowTestProviders = true,
                     BlockService = _options.CommunityBlockQueries ? typeof(IBlock).Assembly : null,
-                } : null,
+                },
                 KilnVersion = KitBackend.KilnVersion,
                 KilnBuild = KilnBuild.Of(typeof(Mod).Assembly),
                 HasFeature = Game.HasFeature,

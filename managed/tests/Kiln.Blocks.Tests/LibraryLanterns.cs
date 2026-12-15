@@ -27,7 +27,7 @@ public sealed class LibraryLanterns
     [Fact]
     public void HavingBlocksInTheHostDoesNotAdmitAProductConsumer()
     {
-        using var kiln = new KilnHarness(new() { CommunityLibraries = true });
+        using var kiln = new KilnHarness(new() { CommunityLibraries = true, FixtureLibraries = true });
         using var application = new ApplicationWorld(kiln);
         var world = application.World;
         Load(kiln);
@@ -45,7 +45,7 @@ public sealed class LibraryLanterns
     [InlineData(HarnessSide.HostingClient)]
     public void QueryAndContinuationRequireTheSameAppliedLantern(HarnessSide side)
     {
-        using var kiln = new KilnHarness(new() { CommunityLibraries = true, CommunityBlockQueries = true, Side = side });
+        using var kiln = new KilnHarness(new() { CommunityLibraries = true, FixtureLibraries = true, CommunityBlockQueries = true, Side = side });
         using var application = new ApplicationWorld(kiln);
         var world = application.World;
         Load(kiln);

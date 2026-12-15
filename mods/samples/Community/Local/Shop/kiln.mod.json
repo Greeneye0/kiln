@@ -1,0 +1,15 @@
+{
+  "id": "shop", "version": "1.0.0", "apiVersion": "0.2.63",
+  "gate": 1, "entryAssembly":"Shop.dll", "dependencies":{"market":"^2.3"},
+  "libraries": {
+    "format":1, "binding":1,
+    "uses":[
+      {
+        "id":"market:api.quote", "range":"^1.0", "major":1, "kind":"call",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":{"fields":[{"name":"currency","type":"contentId"},{"name":"amount","type":"i64","min":"0"}]},
+        "output":{"type":"i64","min":"0"}, "units":"goldMinor"
+      }
+    ]
+  }
+}

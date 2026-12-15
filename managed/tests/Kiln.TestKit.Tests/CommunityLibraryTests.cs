@@ -17,7 +17,7 @@ public sealed class CommunityLibraryTests
     [InlineData(HarnessSide.HostingClient, "update")]
     public void AFailedArchiveHandleFollowsTheSelectedRecovery(HarnessSide side, string scenario)
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true, Side = side });
         var shopPath = MakePackage(kiln, "Shop");
         var marketPath = MakePackage(kiln, "Market");
         var source = File.ReadAllBytes(marketPath);
@@ -83,7 +83,7 @@ public sealed class CommunityLibraryTests
     [InlineData(HarnessSide.HostingClient)]
     public void OneQuoteConsumerCanUnsubscribeFromAnOrdinarySharedEvent(HarnessSide side)
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true, Side = side });
         foreach (var project in new[] { "FirstQuote", "Ledger", "Shop", "Market" })
             kiln.LoadFolder(TestMods.Folder(project));
         kiln.Step(5);
@@ -99,7 +99,7 @@ public sealed class CommunityLibraryTests
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions
         {
-            CommunityLibraries = true, Side = side, WaitForWorldRunning = true,
+            CommunityLibraries = true, FixtureLibraries = true, Side = side, WaitForWorldRunning = true,
         });
         foreach (var name in new[] { "Shop", "Loyalty", "Market", "Guild", "Ledger" })
             kiln.LoadFolder(TestMods.Folder(name));
@@ -122,7 +122,7 @@ public sealed class CommunityLibraryTests
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions
         {
-            CommunityLibraries = true, Side = HarnessSide.JoinedClient,
+            CommunityLibraries = true, FixtureLibraries = true, Side = HarnessSide.JoinedClient,
         });
         kiln.LoadFolder(TestMods.Folder("Compass"));
         kiln.Step(3);
@@ -143,7 +143,7 @@ public sealed class CommunityLibraryTests
     [Fact]
     public void ARefusedPreflightStillExplainsTheFailedHandle()
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true });
         var shop = kiln.LoadFolder(TestMods.Folder("Shop"));
         var failure = Assert.Throws<ModLoadException>(() => kiln.Step());
         Assert.Equal(ModState.Failed, shop.State);
@@ -183,7 +183,7 @@ public sealed class CommunityLibraryTests
     [InlineData(HarnessSide.HostingClient, "unload")]
     public void AQueuedReminderNeedsTheOriginalShopMarketAndListener(HarnessSide side, string change)
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true, Side = side });
         var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
         var shop = kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
         kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
@@ -219,7 +219,7 @@ public sealed class CommunityLibraryTests
     [InlineData(HarnessSide.HostingClient)]
     public void FirstQuoteListensOncePerInstanceWhileLedgerTracksEveryPriceChange(HarnessSide side)
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true, Side = side });
         IEnumerable<string> Messages(string id, string text) => kiln.FindLogs(text, id).Select(line => line.Text);
         var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
         kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
@@ -261,7 +261,7 @@ public sealed class CommunityLibraryTests
     [InlineData(HarnessSide.HostingClient)]
     public void AnOptionalListenerSelectsItsProviderOnExplicitReloadAndSurvivesWithdrawal(HarnessSide side)
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true, Side = side });
         var ledger = kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
         kiln.Step(3);
         Assert.True(ledger.IsLoaded, ledger.Error);
@@ -299,7 +299,7 @@ public sealed class CommunityLibraryTests
     [Fact]
     public void TheSamePackageCopyCanReloadWithoutChangingTheSource()
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true });
         var source = MakePackage(kiln, "Market");
         var before = File.ReadAllBytes(source);
         var market = kiln.LoadLibraryPackage(source);
@@ -330,14 +330,14 @@ public sealed class CommunityLibraryTests
     public void AHandleFromADisposedHarnessCannotSelectItsNamesake(string operation)
     {
         ModHandle previous;
-        using (var earlier = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true }))
+        using (var earlier = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true }))
         {
             previous = earlier.LoadLibraryPackage(MakePackage(earlier, "Market"));
             earlier.Step(2);
             Assert.True(previous.IsLoaded);
         }
 
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true });
         var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
         var ledger = kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
         kiln.Step(2);

@@ -25,7 +25,7 @@ fi
 grep -F 'error KILN043' "$out/refused.log" | head -1 || { cat "$out/refused.log"; exit 1; }
 [[ -z "$(ls -A "$out/refused")" ]]
 for name in Shop Guild; do
-    build "mods/samples/Community/$name/$name.csproj" -t:KilnPack -p:KilnPackageOutputPath="$out"
+    build "mods/samples/Community/Local/$name/$name.csproj" -t:KilnPack -p:KilnPackageOutputPath="$out"
 done
 (cd "$out" && sha256sum ./*.kiln > checksums.sha256)
 build "$here/DoubleHarness/DoubleHarness.csproj"

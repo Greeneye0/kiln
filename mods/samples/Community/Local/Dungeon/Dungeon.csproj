@@ -1,0 +1,13 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>dungeon</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Dungeon/*.cs" Link="%(Filename)%(Extension)" />
+    <KilnLibraryReference Include="../../contracts/travel.contract.json" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>
