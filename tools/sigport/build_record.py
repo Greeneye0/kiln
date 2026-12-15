@@ -893,6 +893,190 @@ def vfx_catalog_problem(svn, catalog):
             "Keep earlier builds only if all rows match.")
 
 
+def _strip_cpp_comments(text):
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def _held_names(record):
+    holds = record.get("holds")
+    if not isinstance(holds, list):
+        return set()
+    return {
+        h[k]
+        for h in holds
+        if isinstance(h, dict)
+        for k in HOLD_KINDS
+        if isinstance(h.get(k), str)
+    }
+
+
+def _lifetime_qualified(side, record, symbols_dir):
+    """True when world.entity_incarnation is qualified for `record` and not held."""
+    if record.get("verified") is not True or "world.entity_incarnation" in _held_names(record):
+        return False
+    if "world.entity_incarnation" in (record.get("qualified") or {}):
+        return True
+    if side != "server":
+        return False
+    frag = Path(symbols_dir) / "server.d" / "entity-lifetime.json"
+    if not frag.is_file():
+        return False
+    try:
+        doc = json.loads(frag.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    builds = doc.get("features", {}).get("world.entity_incarnation", {}).get("qualification", {}).get("builds", [])
+    return any(b.get("exe_sha256") == record.get("sha256") for b in builds)
+
+
+def server_character_upload_result_problem(sha, steam_build, wire_path, defs_path=None, require_sha=True):
+    """native/services/characters/server_wire.h upload_result must classify verified server builds and keep Unknown refusal."""
+    wire_path = Path(wire_path)
+    try:
+        src = wire_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as e:
+        return f"cannot read server character wire classifier {wire_path.name}: {e}"
+    m = re.search(
+        r"constexpr\s+UploadResult\s+upload_result\s*\(\s*std::string_view\s+sha\s*\)\s*\{(?P<body>.*?)\n\}",
+        src,
+        re.S,
+    )
+    if not m:
+        return f"server character wire classifier {wire_path.name} is missing upload_result(std::string_view sha)."
+    body = _strip_cpp_comments(m.group("body"))
+    if not re.search(r"return\s+UploadResult::Unknown\s*;\s*$", body):
+        return f"server character wire classifier {wire_path.name} upload_result must end with return UploadResult::Unknown."
+    classified = {}
+    for branch in re.finditer(
+        r"if\s*\((?P<cond>[^)]+)\)\s*return\s+UploadResult::(?P<kind>HasEntity|IsNew)\s*;",
+        body,
+        re.S,
+    ):
+        parts = [p.strip() for p in branch.group("cond").split("||")]
+        if not parts or not all(re.fullmatch(r'sha\s*==\s*"([0-9a-f]{64})"', p) for p in parts):
+            return (f"server character wire classifier {wire_path.name} upload_result {branch.group('kind')} "
+                    "branch must list exact 64-hex SHA-256 matches only.")
+        for part in parts:
+            entry = re.search(r'"([0-9a-f]{64})"', part).group(1)
+            if entry in classified:
+                return f"server character wire classifier {wire_path.name} upload_result lists {entry[:12]}... twice."
+            classified[entry] = branch.group("kind")
+    if require_sha and (not isinstance(sha, str) or len(sha) != 64 or sha not in classified):
+        tag = f"{steam_build} ({sha[:12]}...)" if isinstance(sha, str) and len(sha) >= 12 else str(steam_build)
+        return (f"server character upload_result allowlist (native/services/characters/server_wire.h) does not classify "
+                f"server build {tag}. Verify ParseUpload/Reassemble HasEntity vs IsNew semantics on the archived exe "
+                "and update upload_result and native/services/characters/tests/server_characters_sigdb_test.py.")
+    if defs_path is not None and Path(defs_path).is_file():
+        try:
+            doc = json.loads(Path(defs_path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as e:
+            return f"cannot read {Path(defs_path).name}: {e}"
+        builds = doc.get("features", {}).get("characters.server", {}).get("qualification", {}).get("builds", [])
+        missing = [
+            f"{b.get('steam_build', '?')} ({str(b.get('exe_sha256', ''))[:12]}...)"
+            for b in builds
+            if b.get("exe_sha256") not in classified
+        ]
+        if missing:
+            return (f"server character upload_result allowlist (native/services/characters/server_wire.h) is missing "
+                    f"qualified server build(s) {', '.join(missing)}. Verify ParseUpload/Reassemble semantics and "
+                    "update upload_result and native/services/characters/tests/server_characters_sigdb_test.py.")
+    return None
+
+
+def placement_origins_profile_problem(side, steam_build, source_path):
+    """native/services/world/placement_origins.cpp profile_has_origins must list the verified build's exact profile."""
+    if side not in ("server", "client") or type(steam_build) is not int or steam_build <= 0:
+        return f"invalid placement origins check target: {side} {steam_build!r}"
+    source_path = Path(source_path)
+    try:
+        src = source_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as e:
+        return f"cannot read placement origin gate {source_path.name}: {e}"
+    m = re.search(r"bool\s+profile_has_origins\s*\(\s*\)\s*\{(?P<body>.*?)\n\}", src, re.S)
+    if not m:
+        return f"placement origin gate {source_path.name} is missing profile_has_origins()."
+    body = _strip_cpp_comments(m.group("body"))
+    gate = re.search(r"image\.status\s*==\s*KILN_ENGINE_EXACT\s*&&\s*\((?P<cond>.*?)\)\s*;", body, re.S)
+    if not gate:
+        return f"placement origin gate {source_path.name} profile_has_origins() must require KILN_ENGINE_EXACT."
+    parts = [p.strip() for p in gate.group("cond").split("||")]
+    exact = re.compile(
+        r'std::strncmp\s*\(\s*image\.profile_id\s*,\s*"(enshrouded-(?:server|client)-\d+)"\s*,\s*sizeof\s+image\.profile_id\s*\)\s*==\s*0'
+    )
+    if not parts or not all(exact.fullmatch(p) for p in parts):
+        return f"placement origin gate {source_path.name} profile_has_origins() must match exact profile IDs only."
+    profiles = {exact.fullmatch(p).group(1) for p in parts}
+    want = f"enshrouded-{side}-{steam_build}"
+    if want not in profiles:
+        return (f"placement origins profile allowlist (native/services/world/placement_origins.cpp) does not list "
+                f"{want}. Verify ECS read layout, world constants and CurrentTransform on the archived exe and "
+                "update profile_has_origins() and placement_origins_boundary_test.cpp.")
+    return None
+
+
+def owned_entity_profile_problem(steam_build, source_path):
+    """managed/services/Kiln.Saves/OwnedEntityRuntime.cs QualificationForProfile must list the verified server profile."""
+    if type(steam_build) is not int or steam_build <= 0:
+        return f"invalid owned entity profile check target: {steam_build!r}"
+    source_path = Path(source_path)
+    try:
+        src = source_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as e:
+        return f"cannot read owned entity qualification {source_path.name}: {e}"
+    m = re.search(r"QualificationForProfile\s*\([^)]*\)\s*=>(?P<body>.*?);", src, re.S)
+    if not m:
+        return f"owned entity qualification {source_path.name} is missing QualificationForProfile."
+    body = _strip_cpp_comments(m.group("body"))
+    if not re.search(r":\s*OwnedSpawnQualification\.None\s*$", body):
+        return f"owned entity qualification {source_path.name} QualificationForProfile must fail closed to OwnedSpawnQualification.None."
+    cond = re.search(r"\((?P<cond>[^?]+)\)\s*\?", body, re.S)
+    if not cond:
+        return f"owned entity qualification {source_path.name} QualificationForProfile must guard exact profiles before '?'."
+    parts = [p.strip() for p in cond.group("cond").split("||")]
+    exact = re.compile(r'profile\.StartsWith\s*\(\s*"(enshrouded-(?:server|client)-\d+)\\0"u8\s*\)')
+    if not parts or not all(exact.fullmatch(p) for p in parts):
+        return f"owned entity qualification {source_path.name} QualificationForProfile must match NUL-terminated exact profile IDs only."
+    profiles = {exact.fullmatch(p).group(1) for p in parts}
+    want = f"enshrouded-server-{steam_build}"
+    if want not in profiles:
+        return (f"owned entity transient-spawn profile allowlist (managed/services/Kiln.Saves/OwnedEntityRuntime.cs) "
+                f"does not list {want}. Verify CreateEntity, DestroyEntity and DoNotSave on the archived server exe "
+                "and update QualificationForProfile() and OwnedRestoreClaimsTests.cs.")
+    return None
+
+
+def production_allowlist_problems(side, record, symbols_dir=SYMBOLS, repo=REPO):
+    """Check hardcoded per-build production allowlists against the newest verified build record."""
+    problems = []
+    repo = Path(repo)
+    held = _held_names(record)
+    steam_build = record.get("steam_build")
+    sha = record.get("sha256")
+    if side == "server":
+        require_sha = record.get("features", {}).get("characters.server") is True and "characters.server" not in held
+        p = server_character_upload_result_problem(
+            sha,
+            steam_build,
+            repo / "native/services/characters/server_wire.h",
+            Path(symbols_dir) / "server.d/server-characters.json",
+            require_sha=require_sha,
+        )
+        if p:
+            problems.append(p)
+    if type(steam_build) is int and steam_build > 0:
+        profile_file = repo / "sigdb" / "engine" / side / f"{steam_build}.json"
+        if profile_file.is_file() and _lifetime_qualified(side, record, symbols_dir):
+            p = placement_origins_profile_problem(side, steam_build, repo / "native/services/world/placement_origins.cpp")
+            if p:
+                problems.append(p)
+            if side == "server":
+                p = owned_entity_profile_problem(steam_build, repo / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs")
+                if p:
+                    problems.append(p)
+    return problems
+
+
 def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, must_port_list=must_port.LIST,
           capability_roots=None):
     """-> (ok, lines). The newest record of each side must list every declared name once, each with a valid level, and
@@ -930,6 +1114,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             problem = vfx_catalog_problem(top.get("svn"), REPO / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv")
             if problem:
                 bad.append(problem)
+            bad.extend(production_allowlist_problems(side, top, symbols_dir, REPO))
         if top.get("record") != RECORD:
             bad.append(f"record format {top.get('record', 1)}, not {RECORD}: run build_record.py {side} <exe> --refresh")
         declarer, captured = declared_split(side, symbols_dir)
