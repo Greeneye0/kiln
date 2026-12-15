@@ -256,6 +256,94 @@ void explicit_permissions() {
     catch (const std::invalid_argument&) {}
 }
 
+struct Replacement {
+    enum Mode { Constant, Use, FailBefore, FailAfter, Swallow } mode;
+    Host& host;
+    KilnOwner owner;
+    bool held{}, disabled{};
+    unsigned entered{}, left{};
+    KilnHandle previous{};
+    Code from_worker{}, first{}, second{}, foreign{}, stale{};
+    static int32_t run(void* c, Site::Input, KilnHandle token, uint32_t* result) {
+        auto& me = *static_cast<Replacement*>(c);
+        auto& site = me.host.site;
+        *result = 700;
+        if (me.previous) me.stale = site.original(me.owner, me.previous).status;
+        me.previous = token;
+        if (me.mode == Constant) return 1;
+        if (me.mode == FailBefore) throw 1;
+        std::thread worker([&] { me.from_worker = site.original(me.owner, token).status; });
+        worker.join();
+        me.foreign = site.original(me.owner + 1, token).status;
+        auto original = site.original(me.owner, token);
+        me.first = original.status;
+        me.second = site.original(me.owner, token).status;
+        *result = original.value + 5;
+        if (me.mode == FailAfter) throw 2;
+        return 1;
+    }
+    KilnHandle stage(int priority) {
+        Site::Lease lease{this, [](void* c) noexcept {
+            auto& me = *static_cast<Replacement*>(c);
+            if (me.held) return false;
+            ++me.entered;
+            return true;
+        }, [](void* c) noexcept { ++static_cast<Replacement*>(c)->left; }, nullptr};
+        auto disable = [](void* c) { static_cast<Replacement*>(c)->disabled = true; };
+        return host.site.stage_handler(owner, priority, {lease, disable, nullptr, nullptr, KILN_GF_MODE_OVERRIDE, run});
+    }
+};
+
+void original_rights(Replacement::Mode mode) {
+    unsigned serial = 0;
+    Right caller;
+    Phase after{Phase::After, 0, &serial}, final{Phase::Observe, 0, &serial};
+    Host host(editing | KILN_GF_MODE_OVERRIDE);
+    auto& site = host.site;
+    Replacement prior{Replacement::Constant, host, 3}, winner{mode, host, 4};
+    auto late = [&] { return site.call(1, caller.token, {12, 7}); };
+    caller.stage(site, 1);
+    expect(after.attach(site, 6, 0) && final.attach(site, 6, 0) && prior.stage(500) && winner.stage(-500),
+           "override ownership");
+    site.publish();
+    auto result = late();
+    const bool failure = mode == Replacement::FailBefore || mode == Replacement::FailAfter;
+    expect(!prior.entered && winner.entered == 1 && winner.left == 1, "latest eligible registration wins");
+    expect(result.value == (failure ? 19u : 24u) && host.original == 1 && after.entries == 1 && final.entries == 1 &&
+           final.final.value == result.value, "one original and one result even if replacement failed");
+    expect(winner.disabled == failure && host.faults == unsigned(failure), "exact fault owner");
+    expect(site.original(4, winner.previous).status == Code::Closed, "expired token");
+    if (mode != Replacement::FailBefore) {
+        expect(winner.from_worker == Code::Closed && winner.foreign == Code::Closed && winner.first == Code::Ok &&
+               winner.second == Code::Closed, "single-use, thread and owner");
+    }
+    if (!failure) {
+        expect(late().value == 24 && winner.stale == Code::Closed, "same owner cannot reuse a prior invocation");
+        winner.held = true;
+    }
+    auto originals = host.original;
+    expect(late().value == 700 && host.original == originals && prior.entered == 1 && prior.entered == prior.left,
+           "held or failed latest does not shadow earlier winner");
+}
+
+void original_unwind(bool fail) {
+    unsigned serial = 0;
+    Right caller;
+    Phase after{Phase::After, 0, &serial}, final{Phase::Observe, 0, &serial};
+    Host host(editing | KILN_GF_MODE_OVERRIDE);
+    Replacement winner{fail ? Replacement::FailAfter : Replacement::Swallow, host, 4};
+    caller.stage(host.site, 1);
+    expect(after.attach(host.site, 2, 0) && final.attach(host.site, 2, 0) && winner.stage(0), "unwind staging");
+    host.site.publish();
+    host.unwind = true;
+    try { host.site.call(1, caller.token, {12, 7}); expect(false, "lost original unwind"); }
+    catch (uint32_t item) { expect(item == 12, "original exception outranks replacement result or exception"); }
+    expect(winner.first == Code::Interrupted && winner.second == Code::Closed && host.original == 1 && !host.faults,
+           "never retry original");
+    expect(winner.entered == 1 && winner.left == 1 && !final.entries && after.entries == 1 &&
+           (after.final.flags & KILN_GF_CALL_UNWINDING) && after.final.value == 0, "unwind after only");
+}
+
 void churn() {
     Host host;
     for (unsigned i = 0; i < 1000; ++i) {
@@ -276,5 +364,7 @@ void community_actions() {
     churn();
     for (bool flag : {true, false}) { transactional_edits(flag); cancellation(flag); }
     explicit_permissions();
+    for (auto mode : {Replacement::Use, Replacement::FailBefore, Replacement::FailAfter}) original_rights(mode);
+    for (bool fail : {true, false}) original_unwind(fail);
     std::printf("community actions: %u checks passed\n", checks);
 }

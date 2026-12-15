@@ -315,6 +315,7 @@ enum class PlanKind : uint8_t {
 struct CommunityTrace {
     uint64_t reached[(CommunitySite::before_limit + 63) / 64]{};
     bool skipped = false;
+    bool (*admit_override)(void*) = nullptr;
 };
 
 struct EntryPlan {
@@ -2148,6 +2149,9 @@ struct GameFunctionsCore::Impl {
                     for (uint32_t i = plan->override_n; i-- > 0;) {
                         if ((!filter_priority || ometa[i].priority < below_priority) &&
                             sub_is_active(hf, plan, ometa[i])) {
+                            if constexpr (community) {
+                                if (!trace->admit_override(osubs[i].user)) continue;
+                            }
                             winner_i = i;
                             break;
                         }
@@ -3708,6 +3712,7 @@ struct CommunitySite::State {
     }
     struct Subscription {
         KilnHandle ticket;
+        KilnOwner owner;
         Observer observer;
         Handler handler;
     };
@@ -3719,7 +3724,7 @@ struct CommunitySite::State {
     };
     static functions_schema::FuncDesc direct(Function original, uint32_t modes) {
         constexpr uint32_t supported = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE |
-            KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | edit_arguments;
+            KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE | edit_arguments;
         if (!original || !modes || (modes & ~supported) ||
             ((modes & (edit_arguments | KILN_GF_MODE_CANCEL)) && !(modes & KILN_GF_MODE_BEFORE)))
             throw std::invalid_argument("unsupported community modes");
@@ -3746,7 +3751,17 @@ struct CommunitySite::State {
         Invocation* parent;
         bool cancelled = false;
         CommunityTrace trace;
-        explicit Invocation(State& state) : site(&state), parent(top) { top = this; }
+        KilnOwner winner = 0;
+        KilnHandle original = 0;
+        KilnGameFuncCall* call = nullptr;
+        std::exception_ptr unwind;
+        explicit Invocation(State& state) : site(&state), parent(top) {
+            trace.admit_override = [](void* ctx) {
+                const auto& lease = static_cast<Subscription*>(ctx)->handler.lease;
+                return lease.enter(lease.context);
+            };
+            top = this;
+        }
         ~Invocation() { top = parent; }
         static bool contains(State& state) {
             for (auto* p = top; p; p = p->parent) if (p->site == &state) return true;
@@ -3779,7 +3794,9 @@ struct CommunitySite::State {
         }
         const auto& handler = link.handler;
         const auto& lease = handler.lease;
-        if (!lease.enter(lease.context)) {
+        // The latest eligible override has already acquired its lease in the
+        // winner walk. A held replacement must not shadow an earlier live one.
+        if (!handler.replace && !lease.enter(lease.context)) {
             Invocation::top->trace.skipped = true;
             return;
         }
@@ -3787,7 +3804,20 @@ struct CommunitySite::State {
             const Lease& lease;
             ~Exit() { lease.exit(lease.context); }
         } exit{lease};
-        if (handler.before) {
+        if (handler.replace) {
+            auto& current = *Invocation::top;
+            current.original = issue();
+            if (!current.original) throw CallbackFault{};
+            current.winner = link.owner;
+            current.call = call;
+            struct Expire {
+                Invocation& current;
+                ~Expire() { current.original = 0; current.call = nullptr; current.winner = 0; }
+            } expire{current};
+            uint32_t value{};
+            if (handler.replace(lease.context, input, current.original, &value) != 1) throw CallbackFault{};
+            frame.rax = value;
+        } else if (handler.before) {
             Edit proposed{input, 0, 0};
             if (handler.before(lease.context, &proposed) != 1 || !valid(proposed.input) ||
                 (!(handler.rights & edit_arguments) && (proposed.input.item != input.item || proposed.input.amount != input.amount)) ||
@@ -3831,10 +3861,14 @@ struct CommunitySite::State {
             return KILN_OK;
         };
         env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
-            try {
-                fn(call, user);
-                return true;
-            } catch (...) { return false; }
+            bool ok = true;
+            try { fn(call, user); }
+            catch (...) { ok = false; }
+            // Do not throw an original exception across a foreign callback. Once the
+            // handler returns, preserve the original unwind, even if it also failed.
+            auto& unwind = Invocation::top->unwind;
+            if (unwind) std::rethrow_exception(std::exchange(unwind, {}));
+            return ok;
         };
         env.report_fault = [](void* ctx, const GameFunctionFault& detail) {
             auto& s = *static_cast<State*>(ctx);
@@ -3872,7 +3906,10 @@ KilnHandle CommunitySite::stage(KilnOwner owner, int32_t priority, Observer obse
 KilnHandle CommunitySite::stage_handler(KilnOwner owner, int32_t priority, Handler handler) {
     if (!owner || !state_->function || !handler.lease.enter || !handler.lease.exit) return 0;
     uint32_t phase;
-    if (handler.before && !handler.finish && (handler.rights & KILN_GF_MODE_BEFORE)) {
+    if (handler.replace) {
+        if (handler.before || handler.finish || handler.rights != KILN_GF_MODE_OVERRIDE) return 0;
+        phase = KILN_GF_PHASE_OVERRIDE;
+    } else if (handler.before && !handler.finish && (handler.rights & KILN_GF_MODE_BEFORE)) {
         if (handler.rights & ~(KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | edit_arguments)) return 0;
         phase = KILN_GF_PHASE_BEFORE;
     } else if (handler.finish && !handler.before &&
@@ -3897,7 +3934,7 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
     }
     const auto ticket = State::issue();
     if (!ticket) return 0;
-    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, observer, handler});
+    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, owner, observer, handler});
     KilnGameFuncSubDesc spec{};
     spec.size = sizeof(spec);
     spec.func_id = state_->descriptor.stable_id;
@@ -3994,6 +4031,20 @@ CommunitySite::Result CommunitySite::call(KilnOwner owner, KilnHandle ticket, In
     if (state_->tick != std::this_thread::get_id()) return {Status::WrongThread};
     if (State::Invocation::contains(*state_)) return {Status::Recursive};
     return execute(owner, ticket, input, no_slot, context, after_capture);
+}
+
+CommunitySite::Result CommunitySite::original(KilnOwner owner, KilnHandle token) noexcept {
+    auto* current = State::Invocation::top;
+    if (!current || !token || current->site != state_.get() || current->winner != owner ||
+        current->original != token || !current->call) return {Status::Closed};
+    current->original = 0; // Consume before transferring control, even when the action throws.
+    try {
+        if (state_->core.call_original(current->call) != KILN_OK) return {Status::Interrupted};
+        return {Status::Ok, static_cast<uint32_t>(current->call->frame->rax)};
+    } catch (...) {
+        current->unwind = std::current_exception();
+        return {Status::Interrupted};
+    }
 }
 
 CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,

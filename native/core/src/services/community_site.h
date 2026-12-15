@@ -41,12 +41,14 @@ public:
     struct Outcome { Input input; uint32_t flags, value; };
     using Before = int32_t(*)(void*, Edit*);
     using Final = int32_t(*)(void*, const Outcome*);
+    using Override = int32_t(*)(void*, Input, KilnHandle original, uint32_t* value);
     struct Handler {
         Lease lease;
         void (*disabled)(void*);
         Before before;
         Final finish;
         uint32_t rights;
+        Override replace = nullptr;
     };
 
     CommunitySite(void* context, Action original, Fault fault);
@@ -68,6 +70,7 @@ public:
     uint64_t dispatch(uint32_t value, bool no_slot = false, void* context = nullptr, Capture after_capture = nullptr);
     Result call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot = false, void* context = nullptr,
                 Capture after_capture = nullptr);
+    Result original(KilnOwner owner, KilnHandle token) noexcept;
 private:
     KilnHandle stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler);
     Result execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot, void* context, Capture after_capture);
