@@ -169,6 +169,8 @@ internal static partial class KindCompiler
     {
         // Captures the host's declaration instance, never the provider's code or the public identity strings.
         internal Func<BlockApplyState>? Application { get; init; }
+        // Only applied kind products have a replay generation. Built-in references have no such proof.
+        internal KindApplication? Source { get; init; }
     }
 
     [GeneratedRegex("^[A-Za-z0-9._-]{1,32}$", RegexOptions.CultureInvariant)]

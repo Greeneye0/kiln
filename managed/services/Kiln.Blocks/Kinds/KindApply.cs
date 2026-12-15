@@ -37,7 +37,7 @@ internal sealed class KindApplication
 /// <summary>A plan lowered and not committed: the ledger, the blocks in commit order and the primary's handle.</summary>
 internal sealed record KindStage(ModBlocks Ledger, IReadOnlyList<KindTransaction.StagedBlock> Blocks, BlockHandle Primary, ulong? ContentGeneration, long Bytes);
 
-internal static class KindApply
+internal static partial class KindApply
 {
     internal const long MaxPlanBytes = 16L << 20, MaxConsumerBytes = 64L << 20;
 
@@ -148,7 +148,7 @@ internal static class KindApply
         lock (Gate)
             return [.. Apps.Where(a => a.Value.Plan.Consumer.Alive() && a.Value.State is BlockApplyState.PendingContent or BlockApplyState.Applied)
                 .Select(a => (a.Value.Plan.ConsumerModId, a.Key.Name, new KindCompiler.Identity(a.Value.Handle.Guid, a.Value.Handle.GameName, a.Value.Handle.BlockType, a.Value.Plan.KindId)
-                { Application = () => a.Value.Plan.Consumer.Alive() ? a.Value.State : BlockApplyState.Removed }))];
+                { Source = a.Value, Application = () => a.Value.Plan.Consumer.Alive() ? a.Value.State : BlockApplyState.Removed }))];
     }
 
     private static void CheckCaller(BlockPlan plan, KindOwner caller, string api)

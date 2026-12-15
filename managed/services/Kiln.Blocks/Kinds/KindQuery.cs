@@ -70,3 +70,102 @@ public sealed partial class BlockCompileContext
         return MakePlan(primaryKey, products, KindQuery.Freeze(Label, query, request));
     }
 }
+
+public static partial class Blocks
+{
+    /// <summary>Ask the applied block's authority query with its frozen input. Use a binding
+    /// made by the block's own consumer in OnLoad. While content waits or replays, wait
+    /// for application before trying again. This does not submit, edit or remove blocks.</summary>
+    [Experimental("KILNX036"), TickThreadOnly, RequiresCapability("blocks.compile")]
+    public static LibraryResult<int> Query(BlockHandle block, LibraryBinding<int, int> binding, LibraryWorld world)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (!KindApply.OnTickThread()) return new(LibraryStatus.WrongThread);
+        if (!LibraryExecution.Verified || ModContext.CurrentMod is not { } caller) return new(LibraryStatus.UnauthorizedOrigin);
+        try { KindCapabilities.Require(KindCapabilities.Compile); }
+        catch (KilnUnavailableException) { return new(LibraryStatus.Unavailable); }
+        var status = KindApply.AppliedQuery(block, caller, out var query, out var proof);
+        // No plan, registry or compilation locks across a provider call.
+        return status == LibraryStatus.Success ? binding.QueryProduct(world, query!.Request, proof!) : new(status);
+    }
+}
+
+internal static partial class KindApply
+{
+    private const int MaxQueryApplications = 32;
+
+    // A posted continuation may keep this evidence until a later tick. Never make it
+    // a root for the block's mod, compiler, serializer, products or service instance.
+    private readonly record struct Stamp(WeakReference<KindApplication> Source, ulong Generation);
+
+    private sealed class ProductProof(KindQuery query, ulong content, Stamp[] inputs) : ILibraryProduct
+    {
+        public bool Matches(ModContext consumer, string id, string contract) =>
+            query.Id == id && query.Contract == contract && inputs[0].Source.TryGetTarget(out var app) &&
+            ReferenceEquals(app.Plan.Consumer.Token, consumer);
+
+        public bool Current
+        {
+            get
+            {
+                if (!OnTickThread() || ReadContent() != content) return false;
+                lock (Gate)
+                    foreach (var stamp in inputs)
+                        if (!stamp.Source.TryGetTarget(out var app) || app.Generation != stamp.Generation ||
+                            Readiness(app, content) != LibraryStatus.Success) return false;
+                return true;
+            }
+        }
+    }
+
+    private static ulong? ReadContent()
+    {
+        try { return ContentGeneration(); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return null; }
+    }
+
+    // Called under Gate. Check identity as well as the published snapshot. An old
+    // handle may still exist after a reload, even for an identical name and hash.
+    private static LibraryStatus Readiness(KindApplication app, ulong? content)
+    {
+        var plan = app.Plan;
+        if (!Apps.TryGetValue((plan.Consumer.Token, plan.Name), out var live) || !ReferenceEquals(app, live)
+            || !plan.Consumer.Alive() || plan.Consumer.Token is ModContext { Unloading: true }
+            || plan.Kind.Retired || !plan.Kind.Provider.Alive() || plan.Kind.Provider.Token is ModContext { Unloading: true }
+            || app.State is BlockApplyState.Refused or BlockApplyState.Removed) return LibraryStatus.StaleGeneration;
+        if (app.State != BlockApplyState.Applied || app.Generation == 0 || app.Settling || app.Replay != null ||
+            app.ContentGeneration != content) return LibraryStatus.Pending;
+        return app.Target.Handles.TryGetValue(plan.Name, out var handle) && ReferenceEquals(handle, app.Handle)
+            ? LibraryStatus.Success : LibraryStatus.StaleGeneration;
+    }
+
+    internal static LibraryStatus AppliedQuery(BlockHandle block, object consumer, out KindQuery? query, out ILibraryProduct? proof)
+    {
+        query = null;
+        proof = null;
+        if (!ByHandle.TryGetValue(block, out var root)) return LibraryStatus.Unavailable;
+        if (!ReferenceEquals(consumer, root.Plan.Consumer.Token)) return LibraryStatus.UnauthorizedOrigin;
+        if (root.Plan.Query is not { } operation) return LibraryStatus.Unavailable;
+        var content = ReadContent();
+        lock (Gate)
+        {
+            List<KindApplication> inputs = [root];
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                var app = inputs[i];
+                var state = Readiness(app, content);
+                if (state != LibraryStatus.Success) return state;
+                foreach (var dependency in app.Plan.Dependencies)
+                {
+                    if (dependency.Source is not { } source) return LibraryStatus.Unavailable;
+                    if (inputs.Contains(source)) continue;
+                    if (inputs.Count == MaxQueryApplications) return LibraryStatus.DepthExceeded;
+                    inputs.Add(source);
+                }
+            }
+            query = operation;
+            proof = new ProductProof(operation, content!.Value, inputs.ConvertAll(a => new Stamp(new(a), a.Generation)).ToArray());
+            return LibraryStatus.Success;
+        }
+    }
+}
