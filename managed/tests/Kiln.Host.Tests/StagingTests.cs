@@ -310,11 +310,11 @@ public sealed class StagingTests : IDisposable
     }
 
     // ---- .kiln packages (0.2.0-dev.32.25) ----
-    private static string Pack(string file, string id, string version)
+    private static string Pack(string file, string id, string version, Dictionary<string, string>? content = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
-            foreach (var (name, text) in ModFiles(id, version))
+            foreach (var (name, text) in content ?? ModFiles(id, version))
             {
                 using var w = new StreamWriter(zip.CreateEntry(name).Open());
                 w.Write(text);
@@ -323,6 +323,33 @@ public sealed class StagingTests : IDisposable
     }
 
     private static string FileSha(string file) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndependentStagingRefusesLibraryPackagesAndDependentRuntimeSwitches(bool packed)
+    {
+        static void Refused(string reason, Action stage) => Assert.Contains(reason, Assert.Throws<StagingError>(stage).Message);
+        Installed(Old());
+        var before = DataBefore();
+        var original = FileSha(Path.Combine(Kiln, ".install.json"));
+        var files = ModFiles("market", "2");
+        files["kiln.mod.json"] = """{"id":"market","version":"2","apiVersion":"=0.2.63-libraries.1","libraries":{"format":1,"binding":1}}""";
+        var source = packed ? Pack(Path.Combine(Incoming, "market.kiln"), "market", "2", files) : Source("market", files);
+        Refused("LibraryUpdateUnsupported", () => Staging.StageMod(Kiln, source, "market", null, null, null, "t"));
+        Assert.False(Directory.Exists(Path.Combine(Staged, "mods", packed ? "market.kiln" : "market")));
+        Directory.CreateDirectory(Path.Combine(Kiln, "mods"));
+        if (packed) File.Copy(source, Path.Combine(Kiln, "mods", "market.kiln"));
+        else Directory.Move(source, Path.Combine(Kiln, "mods", "market"));
+        Bundle("runtime", New());
+        Refused("LibraryUpdateUnsupported", () => Staging.StageKiln(Kiln, "runtime", null, null, null, "t"));
+        Assert.False(File.Exists(Path.Combine(Staged, "kiln", "staged.json")));
+        Assert.Equal(original, FileSha(Path.Combine(Kiln, ".install.json")));
+        Source("independent", ModFiles("independent", "1"));
+        Staging.StageMod(Kiln, "independent", null, null, null, null, "t");
+        Assert.True(File.Exists(Path.Combine(Staged, "mods", "independent", "staged.json")));
+        DataSame(before);
+    }
     private static JsonNode Unit(JsonObject list, string unit) => ((JsonArray)list["units"]!).Single(u => u!["unit"]!.GetValue<string>() == unit)!;
 
     [Fact]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Globalization;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -437,6 +438,61 @@ internal static class Staging
 
     private static string? Text(JsonNode? o, string key) => o is JsonObject j && j[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
+    // Independent probation cannot confirm a runtime and its consumers as a unit. Inspect the
+    // copied input as well as installed and already staged manifests, including disabled copies
+    // that a replacement or a rollback may move. The native startup gates repeat this with no host.
+    private static StagingError LibraryRefusal(string? id) =>
+        new($"LibraryUpdateUnsupported: {id ?? "this package"} uses a community library. Independent staged updates cannot recover its complete set. Keep the current version and verify the whole profile offline.");
+
+    private static JsonObject? LibraryManifestAt(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            var file = Path.Combine(path, "kiln.mod.json");
+            if (IsLink(new DirectoryInfo(path)) || !File.Exists(file) || IsLink(new FileInfo(file))) return null;
+            return ReadObject(file, lenient: true);
+        }
+        if (!IsPackageName(path) || !File.Exists(path) || IsLink(new FileInfo(path))) return null;
+        try
+        {
+            using var zip = ZipFile.OpenRead(path);
+            if (zip.GetEntry("kiln.mod.json") is not { } entry) return null;
+            if (entry.Length > 16 << 20) throw LibraryRefusal(Path.GetFileName(path));
+            using var manifest = entry.Open();
+            using var reader = new StreamReader(manifest, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return JsonNode.Parse(reader.ReadToEnd(), documentOptions: Lenient) as JsonObject;
+        }
+        catch (Exception e) when (e is InvalidDataException or JsonException)
+        {
+            // Malformed archives still receive the package reader's normal validation error.
+            return null;
+        }
+    }
+
+    private static void RefuseLibraryUpdate(Layout p, string? id, string? incoming = null, bool runtime = false)
+    {
+        static IEnumerable<string> Entries(string dir) =>
+            Directory.Exists(dir) && !IsLink(new DirectoryInfo(dir)) ? Directory.EnumerateFileSystemEntries(dir) : [];
+        static IEnumerable<string> Stage(string files) =>
+            Entries(files).Where(IsPackageName).Prepend(files);
+        var entries = Entries(p.Mods).Concat(Entries(p.Disabled))
+            .Concat(Entries(Path.Combine(p.Staged, "mods")).Where(d => Directory.Exists(d) && !IsLink(new DirectoryInfo(d)))
+                .SelectMany(d => Stage(Path.Combine(d, "files"))));
+        if (incoming is not null)
+        {
+            if (runtime) entries = entries.Concat(Entries(Path.Combine(incoming, "kiln", "mods")));
+            else if (LibraryManifestAt(incoming) is { } direct && direct.ContainsKey("libraries"))
+                throw LibraryRefusal(Text(direct, "id"));
+        }
+        foreach (var entry in entries)
+        {
+            if (LibraryManifestAt(entry) is not { } m || !m.ContainsKey("libraries")) continue;
+            if (runtime || id is not null && (Text(m, "id") == id || m["dependencies"] is JsonObject deps && deps.ContainsKey(id)
+                || m["dependencies"] is JsonArray array && array.Any(d => Text(d, "id") == id)))
+                throw LibraryRefusal(Text(m, "id"));
+        }
+    }
+
     private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
 
     private static JsonArray FilesJson(IEnumerable<FileEntry> files) =>
@@ -513,6 +569,7 @@ internal static class Staging
                            ?? throw new StagingError("the source has no readable kiln.mod.json at its root");
             var mid = Text(manifest, "id");
             var version = Text(manifest, "version");
+            if (manifest.ContainsKey("libraries")) throw LibraryRefusal(mid);
             if (string.IsNullOrEmpty(mid) || string.IsNullOrEmpty(version)) throw new StagingError("kiln.mod.json has no id or no version");
             if (id is not null && id != mid) throw new StagingError($"kiln.mod.json says id {mid}, not {id}");
             folder ??= FolderOf(p, mid) ?? mid;
@@ -537,6 +594,7 @@ internal static class Staging
             {
                 var files = sources.Select(f => Copy(f.Full, Path.Combine(stage, "files", f.Rel), f.Rel, ct)).ToList();
                 Expect(expect, files);
+                RefuseLibraryUpdate(p, mid, Path.Combine(stage, "files"));
                 var from = Text(ReadObject(Path.Combine(p.Mods, folder, "kiln.mod.json"), lenient: true), "version") ?? Effective(replaced);
                 var doc = new JsonObject
                 {
@@ -708,7 +766,9 @@ internal static class Staging
                 var copied = Path.Combine(stage, "files", "package.kiln");
                 var entry = Copy(src, copied, shown, ct);
                 Expect(expect, [entry]);
+                if (LibraryManifestAt(copied) is { } direct && direct.ContainsKey("libraries")) throw LibraryRefusal(Text(direct, "id"));
                 var (mid, version) = ReadPackage(copied, shown);
+                RefuseLibraryUpdate(p, mid);
                 if (id is not null && id != mid) throw new StagingError($"{shown}'s kiln.mod.json says id {mid}, not {id}");
                 var name = mid + ".kiln";
                 if (!ModFolderOk(name)) throw new StagingError($"mod id {mid} cannot name a package file in kiln/mods");
@@ -778,6 +838,7 @@ internal static class Staging
             var unit = "mod." + folder;
             PlainStaged(p);
             var doc = IsPackageName(folder) ? PackageRemoval(p, unit, folder, id, by, label) : null;
+            if (doc is not null) RefuseLibraryUpdate(p, Text(doc, "id"));
             if (doc is not null) return CommitRemoval(p, unit, doc);
             var dir = new DirectoryInfo(Path.Combine(p.Mods, folder));
             if (File.Exists(dir.FullName)) throw new StagingError($"kiln/mods/{folder} is a file, not a mod folder");
@@ -789,6 +850,7 @@ internal static class Staging
                 throw new StagingError($"kiln/mods/{folder} is part of Kiln (its install receipt lists it); it goes with Kiln");
             var manifest = ReadObject(Path.Combine(dir.FullName, "kiln.mod.json"), lenient: true);
             var mid = Text(manifest, "id");
+            RefuseLibraryUpdate(p, mid, dir.FullName);
             if (id is not null && id != mid)
                 throw new StagingError(mid is null ? $"kiln/mods/{folder} has no readable kiln.mod.json, so it is not mod {id}" : $"kiln/mods/{folder} holds mod {mid}, not {id}");
             RefuseBusy(p, unit, $"mod folder {folder}");
@@ -899,6 +961,7 @@ internal static class Staging
             var src = Source(p, source);
             PlainStaged(p);
             RefuseBusy(p, "kiln", "Kiln");
+            RefuseLibraryUpdate(p, null, runtime: true);
             // read once: the bytes the list is checked on are the bytes the plan is made from
             var (manifest, manifestSha) = ReadManifest(Path.Combine(src, "kiln-runtime.json"));
             TestStep?.Invoke("manifest");
@@ -1038,6 +1101,7 @@ internal static class Staging
                     ["files"] = FilesJson(writes), ["remove"] = removes,
                 };
                 WriteFlushed(Path.Combine(stage, "staged.json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                RefuseLibraryUpdate(p, null, Path.Combine(stage, "files"), runtime: true);
                 Commit(p, "kiln", stage);
                 return new JsonObject
                 {
@@ -1137,6 +1201,7 @@ internal static class Staging
                        ?? throw new StagingError($"no earlier version of {unit} is kept (only a change made by a staged update can be rolled back)");
             RefuseBusy(p, unit, unit);
             RefuseReplaced(p, unit);
+            RefuseLibraryUpdate(p, Text(kept, "id"), Path.Combine(p.PreviousDir(unit), "files"), runtime: unit == "kiln");
             // the kept version holds only the files its change changed: over a Kiln that kilnctl or the launcher installed
             // since (another receipt), it would make a mix of two versions (the start refuses it too: staged.cpp plan_rollback)
             if (unit == "kiln" && Text(kept, "receipt") is { } keptReceipt &&
