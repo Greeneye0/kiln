@@ -47,6 +47,80 @@ public sealed class StationMenuTests : IDisposable
         return (handle, low.Json);
     }
 
+    [Theory]
+    [InlineData("Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier")]
+    [InlineData("Prop_Decoration_Comfort1_T0_Table_Medium")]
+    [InlineData("Flower_Pot_Long_Wall_White")] // Its inventory icon and placed model are different.
+    public void Station_like_copies_only_the_placed_model_before_registration(string like)
+    {
+        var forge = new StationBlock
+        {
+            Name = "Cold Forge", Kind = StationKind.Forge, Processing = new ProcessingBlock { Slots = 16 },
+            Menu = new MenuBlock { Like = StationKind.Workbench }
+        };
+        var plain = LowerTyped(Ledger("placed"), "forge", forge).Json;
+        var result = LowerTyped(Ledger("placed"), "forge", forge with { Visual = new VisualBlock { Like = like } }).Json;
+        var template = result["templates"]![0]!.AsObject();
+        Assert.Equal("T1_Forge_Factory", template["base"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(plain["templates"]![0]!["fields"], template["fields"]));
+        Assert.True(JsonNode.DeepEquals(new JsonObject { ["ModelResource"] = "item:" + like }, template["copyComponents"]));
+        Assert.Null(result["templateRules"]?["ModelResource.model"]);
+        var refs = result["items"]![0]!["refs"]!;
+        Assert.Equal(template["guid"]!.GetValue<string>(), refs["equipment.placedEntity"]!.GetValue<string>());
+        Assert.Equal($"item:{like}.iconModel", refs["iconModel"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("Material_T1_Wood_Logs")] // No placed template.
+    [InlineData("T2_Seedling_Fruit_Strawberry")] // Template without a ModelResource.
+    [InlineData("Consumable_Toy_Fireworks_01_Red_Mortar_T4")] // Empty model.
+    public void Station_like_refuses_a_missing_placed_model_before_any_registration(string like)
+    {
+        var ledger = Ledger("bad-look");
+        var error = Assert.Throws<BlockError>(() => Station(ledger, "forge", new StationBlock
+        {
+            Name = "Cold Forge", Kind = StationKind.Forge, Visual = new VisualBlock { Like = like }
+        }));
+        Assert.Equal("visual.like", error.Field);
+        Assert.Contains(like, error.Problem);
+        Assert.Contains("placed model", error.Problem);
+        Assert.Empty(ledger.Handles);
+    }
+
+    [Fact]
+    public void Station_like_does_not_override_an_explicit_model_or_gate_a_different_build()
+    {
+        const string wood = "Material_T1_Wood_Logs";
+        Assert.Null(StationModels.Shipped(wood, null));
+        Assert.Null(StationModels.Shipped(wood, int.MaxValue));
+        var guid = Guid.NewGuid().ToString();
+        var (_, result) = LowerTyped(Ledger("explicit"), "table", new StationBlock
+        {
+            Name = "Table", Kind = StationKind.Workbench,
+            Visual = new VisualBlock { Like = wood, Model = guid }
+        });
+        Assert.Null(result["templates"]![0]!["copyComponents"]);
+        Assert.Null(result["templateRules"]);
+        Assert.Equal(guid, result["templates"]![0]!["fields"]!["ModelResource.model"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Station_like_can_use_an_earlier_prop_before_the_game_registers_its_item()
+    {
+        var ledger = Ledger("borrow");
+        var (prop, propJson) = LowerTyped(ledger, "table", new PropBlock
+        {
+            Name = "Table", Visual = new VisualBlock { Like = "Prop_Decoration_Comfort1_T0_Table_Medium" }
+        });
+        ledger.Handles["table"] = prop;
+        var (_, station) = LowerTyped(ledger, "bench", new StationBlock
+        {
+            Name = "Bench", Visual = new VisualBlock { Like = "table" }
+        });
+        Assert.Equal("item:Prop_Decoration_Comfort1_T0_Table_Medium", propJson["templates"]![0]!["base"]!.GetValue<string>());
+        Assert.Equal("borrow.table.prop", station["templates"]![0]!["copyComponents"]!["ModelResource"]!.GetValue<string>());
+    }
+
     private static JsonObject GoldenLowered(string name)
     {
         var mod = new ModBlocks(GoldenMod, 1) { ManifestClients = "mod" };

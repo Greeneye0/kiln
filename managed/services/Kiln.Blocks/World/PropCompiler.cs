@@ -59,7 +59,7 @@ internal static partial class Compiler
             throw new BlockError(p.Item.Ctx.Block, "visual.animated", $"{b.Name}: an animated model is for what is held (a weapon, a wand, a tool); a placed thing shows its model as it stands");
         if ((b.Collider != null || b.Colliders != null) && b.GetType() != typeof(PropBlock))
             throw new BlockError(p.Item.Ctx.Block, b.Collider != null ? "collider" : "colliders", "a station or a piece of furniture keeps the collision of the game's it starts from: a box of yours is for a prop with a model of yours");
-        PlacedVisual(p, b.Visual, starterIsLook);
+        PlacedVisual(p, b.Visual, starterIsLook, b is StationBlock);
         if (b.Provides) ProvideProp(p, b);
         ApplyLoot(p.Item, b.Loot);
         if (b.Placement != null) ApplyPlacement(p.Item, p.Item.Ctx.Part(b.Placement, "placement"));
@@ -101,7 +101,7 @@ internal static partial class Compiler
     }
 
     // The model of a placed thing is on three things: what stands there, the ghost under the cursor, and the picture of the item.
-    private static void PlacedVisual(Placed p, PartRef<VisualBlock>? part, bool starterIsLook)
+    private static void PlacedVisual(Placed p, PartRef<VisualBlock>? part, bool starterIsLook, bool station)
     {
         if (part == null) return;
         var d = p.Item;
@@ -112,7 +112,17 @@ internal static partial class Compiler
         {
             var n = ctx.ItemName(like, "visual.like");
             d.Icon = "item:" + n;
-            if (!starterIsLook) from = n;
+            if (station && v.Model == null)
+            {
+                // Keep the workshop and its collision. The inventory picture is not the placed model.
+                // Copy the latter as part of the clone, before any station can use it.
+                var source = PlacedSource(ctx, like, n);
+                if (source.StartsWith("item:", StringComparison.Ordinal)) StationModels.Check(ctx, n);
+                p.Copy["ModelResource"] = source;
+                d.Refs["iconModel"] = $"item:{n}.iconModel";
+                d.Refs["equipment.cursorModel"] = $"item:{n}.iconModel";
+            }
+            else if (!starterIsLook && !station) from = n;
         }
         if (v.Model is { } model)
         {
@@ -345,6 +355,18 @@ internal static partial class Compiler
             ? (s.HasFlag(Surface.Wall) ? "Prop_Decoration_T4_Banner_Wall" : "Prop_Decoration_T4_Ceiling_Chain")
             : "Prop_Decoration_T2_Vase_Clay_01";
 
+    private static string PlacedSource(BlockContext ctx, ItemRef like, string item)
+    {
+        // A block's item may not be registered yet. Refer directly to the template it defines.
+        var placed = ctx.Find(like.Value, "visual.like") ?? Blocks.AllMods.SelectMany(m => m.Handles.Values).FirstOrDefault(h => h.GameName == item);
+        return placed switch
+        {
+            StationHandle => $"{placed.Mod}.{placed.Name}.station",
+            BlockHandle<PropBlock> => $"{placed.Mod}.{placed.Name}.prop",
+            _ => "item:" + item,
+        };
+    }
+
     private static BlockHandle DefineProp(BlockContext ctx, Lowered low, string name, PropBlock b)
     {
         RequireName(ctx, b.Name, "a prop");
@@ -357,14 +379,8 @@ internal static partial class Compiler
         var mod = ctx.Mod.Id;
         var starter = look.Like is { } like ? ctx.ItemName(like, "visual.like") : PropStarter(placement?.On);
         var d = new Draft(ctx, low, key, name, starter);
-        var placed = look.Like is { } self ? ctx.Find(self.Value, "visual.like") ?? Blocks.AllMods.SelectMany(m => m.Handles.Values).FirstOrDefault(h => h.GameName == starter) : null;
-        var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), placed switch
-        {
-            // another block's template by name, as its item may not be in the registry yet; a game item's is found when the items are there
-            StationHandle => $"{placed.Mod}.{placed.Name}.station",
-            BlockHandle<PropBlock> => $"{placed.Mod}.{placed.Name}.prop",
-            _ => "item:" + starter,
-        });
+        var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"),
+            look.Like is { } self ? PlacedSource(ctx, self, starter) : "item:" + starter);
         PlacedParts(p, b, starterIsLook: look.Like != null);
         if (look.Like != null && (b.Collider != null || b.Colliders != null))
             throw new BlockError(ctx.Block, b.Collider != null ? "collider" : "colliders", "a game item's look brings its own collision: a box of yours goes with a model of yours (visual.model)");

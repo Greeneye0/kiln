@@ -18,6 +18,7 @@
     "cold-forge-json": {
       "name": "Cold Forge", "description": "Burns charcoal without a flicker of warmth for the metal.",
       "kind": "forge",
+      "visual": { "like": "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier" },
       "processing": { "slots": 16, "goesOutInRain": false },
       "comfort": "warm-hearth-json",
       "recipe": { "station": "0x4da88f73", "needs": { "Build_TerrainMaterial_T1_Stone": 20 } },
