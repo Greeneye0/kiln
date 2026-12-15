@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Exact stock fall-infliction sites exercised by the scoped mortal rider guard and later ordinary fall control.",
+  "comment": "The dedicated 27054986 lab exercised the scoped rider guard and later ordinary fall control. The 27410843 qualification is static against 27235125. See rider_sigdb_test.py for the two fall taps and reflected layouts. Mortal admission remains separate.",
   "features": {
     "world.rider_fall_guard": {
       "symbols": [
@@ -30,6 +30,15 @@
           {
             "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
             "steam_build": 27235125,
+            "constants": {
+              "combat/fall.frame": 176,
+              "combat/fall.pct": 12,
+              "combat/fall.pct2": 12
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
             "constants": {
               "combat/fall.frame": 176,
               "combat/fall.pct": 12,
