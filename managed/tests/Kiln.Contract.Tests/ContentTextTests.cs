@@ -307,6 +307,32 @@ public sealed unsafe class ContentTextTests : FakeTableTest
     }
 
     [Fact]
+    public void RegisterReaders_rebases_early_cached_private_buff_tags_back_to_original_shipped_tags()
+    {
+        _t->GameItemText = &StockEntryLabel;
+        _t->Header.Size = 344;
+        Swap(typeof(DisplayNames), "StockPerkLabel", null);
+        Swap(typeof(DisplayNames), "StockBuffLabel", null);
+        Swap(typeof(DisplayNames), "StockOriginalTag", null);
+        try
+        {
+            // Simulate a buff name-tag cache populated after native Pre wrote private tag 777
+            // and before ContentSync.Start registered the managed stock-text readers.
+            GameNameTags.Buffs.UseForTests(new() { [1234u] = 777u, [5678u] = 888u });
+            Assert.Equal(777u, GameNameTags.Buffs.Tag(1234u));
+
+            GameItemTextSync.RegisterReaders();
+
+            Assert.Equal(31337u, GameNameTags.Buffs.Tag(1234u));
+            Assert.Equal(888u, GameNameTags.Buffs.Tag(5678u));
+        }
+        finally
+        {
+            GameNameTags.Buffs.ResetForTests();
+        }
+    }
+
+    [Fact]
     public void Joining_client_syncs_perk_and_buff_gameEntryTexts_with_backward_compatible_item_wire_format()
     {
         var document = """{"format":1,"@definitions":[{"offerTexts":{}}]}""";

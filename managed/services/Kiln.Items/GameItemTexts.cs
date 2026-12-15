@@ -80,6 +80,17 @@ internal static class GameItemTexts
         return tags;
     }
 
+    internal static void RebaseCachedTags(Func<uint, uint> original)
+    {
+        lock (Gate)
+        {
+            if (Cache.Count == 0) return;
+            foreach (var key in Cache.Keys.ToArray())
+                if (Cache[key] is { } current)
+                    Cache[key] = current with { Name = original(current.Name), Description = original(current.Description) };
+        }
+    }
+
     internal static void ResetForTests()
     {
         lock (Gate)

@@ -17,9 +17,8 @@ internal static unsafe class GameItemTextSync
     internal static void RegisterReaders()
     {
         if (!ContentNative.HasGameItemText(Content.T)) return;
-        DisplayNames.StockPerkLabel = PerkLabel;
-        DisplayNames.StockBuffLabel = BuffLabel;
-        DisplayNames.StockOriginalTag = OriginalTag;
+        DisplayNames.InstallStockTextReaders(PerkLabel, BuffLabel, OriginalTag);
+        GameItemTexts.RebaseCachedTags(OriginalTag);
     }
 
     // A resource first read after client Pre may already contain a private tag. Cache the shipped
