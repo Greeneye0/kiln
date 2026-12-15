@@ -292,16 +292,20 @@ internal static unsafe class AbilitiesDispatch
             t->NativeComplete(ev.CallId, 0, 0);
             return;
         }
+        using var admission = ModAttribution.Admit(m.Mod);
+        if (admission.Refused)
+        {
+            t->NativeComplete(ev.CallId, 0, 0);
+            return;
+        }
         var args = new uint[Math.Min(ev.Argc, 31)];
         for (var k = 0; k < args.Length; k++) args[k] = ev.Args[k];
         var call = new NativeInvocation(m.Name, impact, ev.Site, args);
         byte value = 0, error = 0;
         var outerMod = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
         try
         {
-            outerMod.SwitchTo(m.Mod);
-            if (m.Mod is not null) SynchronizationContext.SetSynchronizationContext(m.Mod.Scheduler.SynchronizationContext);
+            outerMod.SwitchToScheduled(m.Mod);
             value = m.Handler(call);
         }
         catch (Exception e)
@@ -312,7 +316,6 @@ internal static unsafe class AbilitiesDispatch
         finally
         {
             outerMod.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         t->NativeComplete(ev.CallId, error, value);
     }
@@ -561,6 +564,8 @@ internal static unsafe class AbilitiesDispatch
         try
         {
             if (!Attaches.TryGetValue((long)user, out var e) || !e.Active || e.Mod is { Alive: false }) return;  // as if absent
+            using var admission = ModAttribution.Admit(e.Mod);
+            if (admission.Refused) return;
             if (!Enter(e.ModGate)) return;  // its mod is retiring
             _inside++;
             outer.SwitchTo(e.Mod);
@@ -609,6 +614,8 @@ internal static unsafe class AbilitiesDispatch
             foreach (var h in handlers)
             {
                 if (!h.Active || h.Mod is { Alive: false }) continue;
+                using var admission = ModAttribution.Admit(h.Mod);
+                if (admission.Refused) continue;
                 outer.SwitchTo(h.Mod);
                 try
                 {
@@ -726,6 +733,12 @@ internal static unsafe class AbilitiesDispatch
             if (!Syncs.TryGetValue((long)user, out var e) || !e.Active || e.Mod is { Alive: false })
             {
                 c->OutError = 0x1F;  // taken off: the instance stops with Error, as for an unknown native
+                return;
+            }
+            using var admission = ModAttribution.Admit(e.Mod);
+            if (admission.Refused)
+            {
+                c->OutError = 0x1F;
                 return;
             }
             if (!Enter(e.ModGate))

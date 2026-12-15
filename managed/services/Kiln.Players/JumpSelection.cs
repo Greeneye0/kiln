@@ -279,6 +279,8 @@ internal static unsafe class JumpDispatch
             {
                 if (Volatile.Read(ref entry.Active) == 0 || Volatile.Read(ref entry.State.Closed) != 0 || entry.Mod is { Alive: false }) return;
                 if (!entry.Types.TryPublic(native->Original, out var original) || !entry.Types.TryPublic(native->Chosen, out var chosen)) return;
+                using var admission = ModAttribution.Admit(entry.Mod);
+                if (admission.Refused) return;
                 outer.SwitchTo(entry.Mod);
                 _inside++;
                 try

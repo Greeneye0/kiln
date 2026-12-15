@@ -6,7 +6,8 @@
 #include <cstdint>
 
 namespace kq {
-// Structured-exception guard around raw reads of game memory. False: it faulted.
+// Structured-exception guard around raw reads and writes of game memory. False: it faulted.
 bool seh_copy(uintptr_t address, void* out, size_t n);
+bool seh_write(uintptr_t address, const void* in, size_t n);
 }  // namespace kq
 #endif

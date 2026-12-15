@@ -351,6 +351,52 @@ public sealed class PetBlockTests : IDisposable
         Assert.Equal("movement.mode", game.Field);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_brain_factory_runs_as_its_definer_and_restores_the_spawner_on_failure(bool owned)
+    {
+        var spawner = HostAccess.CreateContext(new ModInfo("spawner", "Spawner", "1", "."), 401, ".");
+        var definer = owned ? HostAccess.CreateContext(new ModInfo("brain", "Brain", "1", "."), 402, ".") : null;
+        var body = new EntityId(41001);
+        ModContext? seenMod = spawner, seenFlow = spawner;
+        SynchronizationContext? seenSync = spawner.Scheduler.SynchronizationContext;
+        var creature = new NpcCreature
+        {
+            Mod = "brain", Name = "test", Variant = "brain:test", Template = "test", Owner = default, Context = definer,
+            Brain = () =>
+            {
+                seenMod = HostAccess.Current;
+                seenFlow = ModAttribution.FlowedMod;
+                seenSync = SynchronizationContext.Current;
+                throw new InvalidOperationException("factory failed");
+            },
+        };
+        NpcRuntime.Register(creature);
+        var previous = HostAccess.Current;
+        var sync = SynchronizationContext.Current;
+        HostAccess.Current = spawner;
+        SynchronizationContext.SetSynchronizationContext(spawner.Scheduler.SynchronizationContext);
+        try
+        {
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                PetsRuntime.Brains!.Start(body, creature.Variant, new ControlLeaseId(78)));
+            Assert.Equal("factory failed", error.Message);
+            Assert.Same(definer, seenMod);
+            Assert.Same(definer, seenFlow);
+            Assert.Same(definer?.Scheduler.SynchronizationContext, seenSync);
+            Assert.Same(spawner, HostAccess.Current);
+            Assert.Same(spawner, ModAttribution.FlowedMod);
+            Assert.Same(spawner.Scheduler.SynchronizationContext, SynchronizationContext.Current);
+            Assert.False(NpcInput.Leases.ContainsKey(body.Value));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(sync);
+            HostAccess.Current = previous;
+        }
+    }
+
     [Fact]
     public void A_pets_body_runs_its_brain_only_as_a_brain_pet_under_the_pets_lease()
     {

@@ -214,6 +214,8 @@ internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = f
         foreach (var (h, owner) in items)
         {
             if (owner is not null && !owner.Alive) continue;
+            using var admission = ModAttribution.Admit(owner);
+            if (admission.Refused) continue;
             if (Invoke(owner, () => call(h))) continue;
             lock (_lock)
             {
@@ -226,10 +228,8 @@ internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = f
     // As kiln.network's NetModCalls.Invoke: the mod's synchronization context and current mod around the call.
     private bool Invoke(ModContext? mod, Action action)
     {
-        var previousContext = SynchronizationContext.Current;
         var previousMod = ModAttribution.Capture();
-        previousMod.SwitchTo(mod);
-        if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+        previousMod.SwitchToScheduled(mod);
         try
         {
             action();
@@ -254,7 +254,6 @@ internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = f
         finally
         {
             previousMod.Restore();
-            if (mod is not null) SynchronizationContext.SetSynchronizationContext(previousContext);
         }
     }
 }

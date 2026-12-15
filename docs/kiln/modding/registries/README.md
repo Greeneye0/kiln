@@ -566,16 +566,18 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   made them. The last writer of a language wins. A copy of another added entry (`like` naming it) starts from that entry's
   texts and writers at its add, not from later edits of it. registry.json's `added` rows list the result (`texts`) and every
   mod that wrote each slot, in that order (`textsBy`); the conflicts list shows no text rows.
-- **One stock item.** Use the exact ID overload in Alter or Final, for example
+- **One stock item, perk or buff.** Use the exact ID overload in Alter or Final, for example
   `stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" })`.
-  In pack JSON give the exact `"select": "game:ammo_t1_spell_ice_bolt_lvl5"` and `"gameTexts": true`. The item receives
-  a private name or description tag. Other items that shared its original text keep their own names. A pattern edit
-  still refuses stock entries. Stock perks and buffs also refuse text edits. Change a block's texts on its definition.
-- **Sharing and withdrawal.** On servers, use a server-side mod with `"clients": "kiln"` to send its item translations
+  For perks and buffs use the entry's own `RegistryId` with `stage.Perks.SetTexts(perkId, texts)` or
+  `stage.Buffs.SetTexts(buffId, texts)`. In pack JSON choose the matching registry, give the exact selector
+  (for this item, `"select": "game:ammo_t1_spell_ice_bolt_lvl5"`) and set `"gameTexts": true`. Each changed
+  slot receives a private tag. Other entries that shared the original text and clones that inherit it keep their
+  names and descriptions. Pattern edits still refuse stock entries. Change a block's texts on its definition.
+- **Sharing and withdrawal.** On servers, use a server-side mod with `"clients": "kiln"` to send its translations
   on the content channel. A joining client with content sync enabled resolves the stable ID against its own verified
   map. Locally installed edits take priority for the same slot and language. Shared mods still declare their edits
   on both peers. A code owner's unload withdraws its edits on the next client step. Leaving restores local texts.
-  See [localized item texts](../registry-and-world-identities.md) for fallback, availability and restart rules.
+  See [localized entry texts](../registry-and-world-identities.md) for fallback, availability and restart rules.
 - **When.** GameStart, with the add: the definition carries the texts, so a later entry point's edit of them (WorldLoad, a
   `Registries.Change`) is `RestartRequired`.
 - **Vanilla clients** never see an added entry, so none of these texts. An added item never reaches one: Kiln's item remap sends

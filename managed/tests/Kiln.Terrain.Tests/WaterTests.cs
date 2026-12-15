@@ -6,7 +6,7 @@ using Xunit;
 namespace TerrainTests;
 
 [Collection(nameof(BuildGuardTests))]
-public sealed class WaterTests
+public sealed partial class WaterTests
 {
     private static readonly CellBox Box = new(64, 104, 64, 1, 2, 1);
 

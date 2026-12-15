@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "kiln_api.h"
@@ -782,6 +783,46 @@ KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* b
 const KilnAssetsApi* assets_api();
 uintptr_t active_world();  // content.cpp: the world whose registries kiln.content serves (0 = none / not ready)
 uint32_t active_kind();
+// Stock game entry texts (items, perks, buffs): world-scoped gamedata bridge between newcontent.cpp and gamedata_clones.cpp.
+// Keeps host tests standalone while letting kiln-content.dll (KC_GAMEDATA) resolve live PerkRegistry and BuffRegistry
+// records, handle BuffMirror table relocation and preserve unmodified stock tags when cloning perks or buffs.
+enum : uint8_t {
+    kGameTextItems = 0,
+    kGameTextPerks = 1,
+    kGameTextBuffs = 2,
+};
+
+struct GameTextSlotLayout {
+    bool ok = false;
+    uint32_t size = 0;
+    uint32_t id_off = UINT32_MAX;    // buffs: buffTypeId offset (4B); perks: UINT32_MAX (resource GUID identity)
+    uint32_t name_off = UINT32_MAX;  // NameLocaTag offset (16B)
+    uint32_t desc_off = UINT32_MAX;  // DescriptionLocaTag offset (16B)
+    std::string why;
+};
+
+struct GameTextEntryLoc {
+    uintptr_t table = 0;   // perks: current PerkRegistry map header. Buffs: live array (BM.orig or BM.array)
+    uintptr_t record = 0;  // live record address (keen::Perk* or keen::BuffType*)
+    uintptr_t orig = 0;    // buffs: stock BM.orig[i] address; 0 for perks
+    bool mirrored = false; // buffs: true when live collection is Kiln's BM.header (record lives in BM.array)
+};
+
+struct GameTextGdOps {
+    bool (*layout)(uint8_t reg_kind, GameTextSlotLayout* out) = nullptr;
+    bool (*resolve)(uint8_t reg_kind, uintptr_t client_world, uint32_t num, const uint8_t guid[16],
+                    GameTextEntryLoc* out, bool* transient, std::string* why) = nullptr;
+    bool (*collect_tags)(uint8_t reg_kind, uintptr_t client_world, std::unordered_set<uint32_t>* tags) = nullptr;
+    bool (*buff_coll_guid)(uint8_t out[16]) = nullptr;
+};
+
+// Wired by gamedata_clones.cpp (clones_boot) in kiln-content.dll or replaced by host tests.
+inline const GameTextGdOps* g_game_text_gd_ops = nullptr;
+// Wired by newcontent.cpp so gamedata_clones.cpp strips active client stock text tags when cloning or mirroring,
+// and preserves owned client stock buff tags across buffs_sync(). store_mutex held by callers.
+inline void (*game_text_strip_originals)(uint8_t reg_kind, uint32_t id, uintptr_t record_addr, uint8_t* copy, size_t copy_size) = nullptr;
+inline bool (*game_text_overlay_buff)(uint32_t id, uintptr_t orig_addr, uintptr_t mirror_addr, uint8_t* rec, size_t rec_size) = nullptr;
+
 // kiln#198: a drops registry id ("game:<table>", or "<mod>:<name>" a mod added) as the table's GUID, from the start's registry
 // (registry_live.cpp sets it; a template clone's drop-table reference in kiln.gamedata asks it). Unset, or false + *why: not known.
 inline bool (*registry_drop_table_guid)(const std::string& id, uint8_t out[16], std::string* why) = nullptr;

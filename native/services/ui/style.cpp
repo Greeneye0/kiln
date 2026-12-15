@@ -288,6 +288,8 @@ void make_game(ImGuiStyle& st, const look::Palette& p, float scale, uint32_t cus
     apply_roles(st, p, kAllRoles);
     // Preblend stock fills against the window colour so a bright scene behind a translucent
     // window cannot wash out the label. Keep the gold hue on press and honour explicit roles.
+    if (!(custom_roles & (1u << KILN_UI_ROLE_BUTTON)))
+        st.Colors[ImGuiCol_Button] = v4a(look::mix(p[KILN_UI_ROLE_WINDOW_BG], p[KILN_UI_ROLE_BUTTON], 0.85f), 1.0f);
     if (!(custom_roles & (1u << KILN_UI_ROLE_HEADER)))
         st.Colors[ImGuiCol_ButtonHovered] = v4a(look::mix(p[KILN_UI_ROLE_WINDOW_BG], p[KILN_UI_ROLE_HEADER], 0.90f), 1.0f);
     if (!(custom_roles & (1u << KILN_UI_ROLE_ACCENT)))

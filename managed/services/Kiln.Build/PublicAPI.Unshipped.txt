@@ -5,3 +5,25 @@ Kiln.PropGeometry.Collider.init -> void
 Kiln.PropGeometry.ColliderKnown.get -> bool
 Kiln.PropGeometry.ColliderKnown.init -> void
 static Kiln.Build.PropColliderBounds(Kiln.EntityId entity) -> Kiln.PropGeometry?
+Kiln.WaterLake
+Kiln.WaterLake.AverageSurfaceY.get -> double
+Kiln.WaterLake.ColumnCount.get -> uint
+Kiln.WaterLake.DisplayName.get -> string!
+Kiln.WaterLake.Id.get -> uint
+Kiln.WaterLake.KeepHeightY.get -> double?
+Kiln.WaterLake.Max.get -> Kiln.WorldPosition
+Kiln.WaterLake.Min.get -> Kiln.WorldPosition
+Kiln.WaterLakeChange
+Kiln.WaterLakeChange.DisplayName.get -> string!
+Kiln.WaterLakeChange.Lake.get -> Kiln.WaterLake?
+Kiln.WaterLakeChange.Ok.get -> bool
+Kiln.WaterLakeChange.Reason.get -> string?
+Kiln.WaterLakeList
+Kiln.WaterLakeList.DisplayName.get -> string!
+Kiln.WaterLakeList.Lakes.get -> System.Collections.Generic.IReadOnlyList<Kiln.WaterLake!>!
+Kiln.WaterLakeList.Ok.get -> bool
+Kiln.WaterLakeList.Reason.get -> string?
+static Kiln.Water.Lakes() -> Kiln.WaterLakeList!
+static Kiln.Water.LakesAvailable.get -> bool
+static Kiln.Water.ReleaseLakeLevel(Kiln.WaterLake! lake, Kiln.BuildFlags flags = Kiln.BuildFlags.None, Kiln.EntityId actor = default(Kiln.EntityId)) -> Kiln.WaterLakeChange!
+static Kiln.Water.SetLakeLevel(Kiln.WaterLake! lake, double surfaceY, Kiln.BuildFlags flags = Kiln.BuildFlags.None, Kiln.EntityId actor = default(Kiln.EntityId)) -> Kiln.WaterLakeChange!

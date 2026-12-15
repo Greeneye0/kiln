@@ -434,6 +434,8 @@ internal static unsafe class UiTooltipNative
         var view = UiValueBridge.ViewOf(v);
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipLines? d;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return UiValuesNative.Ok;
         var prevMod = ModAttribution.Capture();
         var previousCapacity = _lineCapacity;
         prevMod.SwitchTo(reg.Mod);
@@ -514,6 +516,8 @@ internal static unsafe class UiTooltipNative
         var view = UiValueBridge.ViewOf(v);
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipScale? d;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return UiValuesNative.Ok;
         var prevMod = ModAttribution.Capture();
         prevMod.SwitchTo(reg.Mod);
         try
@@ -573,6 +577,8 @@ internal static unsafe class UiTooltipNative
         var view = UiValueBridge.ViewOf(v);
         var mask = s->Mask;
         bool ok;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return UiValuesNative.Ok;
         var prevMod = ModAttribution.Capture();
         prevMod.SwitchTo(reg.Mod);
         try

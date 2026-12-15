@@ -980,11 +980,10 @@ internal static class QuestsInternals
     /// <summary>Calls a mod's code as that mod: its log, and <c>await</c> in it comes back to the tick thread through its scheduler.</summary>
     public static Task CallAs(ModContext? mod, Func<Task> run)
     {
-        if (mod is null) return RunAs(null, run);
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return Task.FromException(new InvalidOperationException("Quest action owner is unavailable."));
         var outerMod = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
-        outerMod.SwitchTo(mod);
-        SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+        outerMod.SwitchToScheduled(mod);
         try
         {
             return run();
@@ -992,7 +991,6 @@ internal static class QuestsInternals
         finally
         {
             outerMod.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }
 

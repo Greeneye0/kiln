@@ -1135,7 +1135,8 @@ public static unsafe partial class GameFunctions
             Interlocked.Increment(ref box.Value);
             try
             {
-                if (!EntrySubs.TryGetValue(key, out var again) || !ReferenceEquals(again, reg) ||
+                using var admission = ModAttribution.Admit(reg.Mod);
+                if (admission.Refused || !EntrySubs.TryGetValue(key, out var again) || !ReferenceEquals(again, reg) ||
                     !reg.Mod.Alive || reg.Mod.Unloading)
                 {
                     failOpen = true;
@@ -1219,6 +1220,8 @@ public static unsafe partial class GameFunctions
                 if (!TapSubs.TryGetValue(key, out var again) || !ReferenceEquals(again, reg) ||
                     !reg.Mod.Alive || reg.Mod.Unloading)
                     return;
+                using var admission = ModAttribution.Admit(reg.Mod);
+                if (admission.Refused) return;
                 var outer = ModAttribution.Capture();
                 outer.SwitchTo(reg.Mod);
                 try { reg.Handler(ref Unsafe.AsRef<Registers>(regs), caller); }
@@ -1264,6 +1267,8 @@ public static unsafe partial class GameFunctions
             try
             {
                 if (!reg.Mod.Alive || reg.Mod.Unloading) return;
+                using var admission = ModAttribution.Admit(reg.Mod);
+                if (admission.Refused) return;
                 var outer = ModAttribution.Capture();
                 outer.SwitchTo(reg.Mod);
                 try { cb(); }

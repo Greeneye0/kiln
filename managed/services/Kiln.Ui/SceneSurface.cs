@@ -433,6 +433,8 @@ internal static class SceneSurfaces
         foreach (var e in edits)
         {
             if (e.Removed || e.Owner is { Alive: false }) continue;
+            using var admission = ModAttribution.Admit(e.Owner);
+            if (admission.Refused) continue;
             SurfacePass? next;
             var prevMod = ModAttribution.Capture();
             var prevEditing = _editing;

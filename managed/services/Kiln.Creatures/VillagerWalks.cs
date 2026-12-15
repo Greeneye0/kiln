@@ -156,16 +156,13 @@ public sealed class VillagerWalk : IDisposable
         // ExecuteSynchronously continuations run inline, even when the pump or another mod ended us.
         // Keep a retired caller identifiable too, so its continuation cannot acquire a service-owned walk.
         var outer = ModAttribution.Capture();
-        var sync = SynchronizationContext.Current;
         try
         {
-            outer.SwitchTo(Mod);
-            SynchronizationContext.SetSynchronizationContext(Mod is { Alive: true, Unloading: false } ? Mod.Scheduler.SynchronizationContext : null);
+            outer.SwitchTo(Mod, Mod is { Alive: true, Unloading: false } ? Mod.Scheduler.SynchronizationContext : null);
             _done.TrySetResult(r);
         }
         finally
         {
-            SynchronizationContext.SetSynchronizationContext(sync);
             outer.Restore();
         }
         return r;

@@ -349,6 +349,8 @@ internal static class AbilityRegistry
         if (!All.TryGetValue(id, out var e)) return CastResult.Refused($"unknown ability '{id}'");
         var d = e.Def;
         if (e.Mod is { Alive: false }) return CastResult.Refused("unavailable");
+        using var admission = ModAttribution.Admit(e.Mod);
+        if (admission.Refused) return CastResult.Refused("unavailable");
         if (caster.IsNone) return CastResult.Refused("no caster");
         if (d.PlayersOnly && origin != CastOrigin.Server && !caster.IsPlayer) return CastResult.Refused("players only");
         var now = Environment.TickCount64;
@@ -478,9 +480,7 @@ internal static class AbilityRegistry
     private static T RunAs<T>(ModContext? mod, Func<T> f)
     {
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
-        outer.SwitchTo(mod);
-        if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+        outer.SwitchToScheduled(mod);
         try
         {
             return f();
@@ -488,7 +488,6 @@ internal static class AbilityRegistry
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }
 

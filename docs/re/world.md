@@ -898,8 +898,59 @@ scale. `WaterPatches.ChargeAmount` accepts only exact positive divisors.
 `keen::water::LakeInfo.surfaceHeightToKeep` is a 32-bit member at +20 in a 40-byte record. The only reflected
 container of those records is `keen::water::LakeInfoMessage.lakes`. Neither the record nor the message has an
 archive resource on either side. The 1,600 `WaterChunkResource` parts contain a content reference, a wet flag
-and tile masks. There is no member path from a boot resource to the target height. The producer of the server's
-lake message and the authoritative owner of its level must be identified before exposing a setter.
+and tile masks. There is no member path from a boot resource to the target height.
+
+The Hotfix 9 archives (server 27410843, client 27410447) have the same 276-byte shared part
+(SHA-256 `52fe530f290e5a24ba90660e2c6ce39a73296b6797d6b4cf694bd644de59901f`), distribution,
+23 dispensers and 47 drains. The balance getter reads +252 at 0x9586a0 and 0xec0ab0 respectively.
+The conversion routines at 0x933840 and 0xe9bd10 divide 256 by the configured amount. The two
+lake types still have no rows. The two KeepLakeLevel templates both start with zero source volume.
+
+### Runtime lakes and surfaceHeightToKeep
+
+The server's simulation maintains its own vector of lake pointers. The game uses the target
+directly during refill, so no message interception is required. These are Hotfix 9 RVAs.
+The client column covers its hosting server. The same nine routines, including the worker
+batch and server update, matched on 27235125 and 27234833 after normalizing RIP-relative
+references and external branch destinations. Their measured field offsets and cell size also match.
+
+| Role | Dedicated | Host |
+|---|---|---|
+| Allocate 96 bytes and assign a 16-bit id | 0x899110 | 0x11315d0 |
+| Test bounds, then membership | 0x8b3fd0 | 0x114c190 |
+| Iterate occupied dispenser slots | 0x9167f0 | 0x11ad840 |
+| Dispatch dispenser type 2 | 0x918e70 | 0x11afec0 |
+| Establish the target | 0x8cb760 | 0x1163720 |
+| Remove dead lakes and select a lake | 0x878db0 | 0x1111a90 |
+| Compare a sampled column to the target | 0x875390 | 0x110e070 |
+
+From the simulation, +0x40 leads to the state. Its vector is at +0x1460/+0x1468
+(data/count), previously +0x1420/+0x1428 on 26430253 and 26430625. The lake's XZ
+pairs at +0 and +8 have an exclusive high end. Y at +0x3a and +0x38 is inclusive.
+The id is at +0x3c. Deleted records (+0x3f), zero extents (+0x20) and empty column
+counts (+0x1c) are skipped. Average surface (+0x34) and target (+0x44) use 256 units per
+cell. Convert back to world Y with `(units / 256.0 - originY) * cellSize`.
+
+The type-2 path skips a disabled device (+0x30) and reuses its linked lake (+0x28).
+An unkept lake takes the sampled or average height via +0x14, then the routine writes
+the target and sets +0x40. The step clears the volume delta (+0x28) before calling the
+kept-lake calculation. The calculation samples at maxY + 1, checks base intersections
+and compares the sampled surface with the target. On the dedicated image a difference
+over 16 units takes the correction path through 0x874890. A readback of a target cannot
+prove that a column has settled or that another player has seen a change.
+
+`native/services/queries/tests/water_lakes_sigdb_test.py` checks the composed definition
+against eleven build records and each pattern independently against an in-memory mutation.
+Runtime access checks the exact build qualification, the server tick thread and the early
+batch busy flag. Writes also wait out a suspended lake calculation. A release clears the
+keep flag and pauses only occupied type-2 entries linked to the selected pointer.
+Kiln edits no lake message, chunk file or save record.
+
+On a fresh Windows dedicated server 27235125, the disposable water-patches-test probe
+saw an empty list at first. When a kept lake appeared it set its target from 760.498046875
+to 760.623046875 metres, read the change through a separate list, released it, read the
+cleared flag and restored the old value in the same tick. This checks target readback
+only. The test did not wait for refill.
 
 ### Water simulation and lateral transfer [dis]
 

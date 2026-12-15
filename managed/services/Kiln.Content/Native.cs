@@ -143,7 +143,7 @@ internal static unsafe class ContentNative
         // ---- appended to v4 since dev.33 (check Header.Size): custom offer text snapshot ----
         public delegate* unmanaged[Cdecl]<NativeStr, int> ReplaceOfferTexts;
 
-        // Stock item presentation and the server-only layer of a content sync.
+        // Stock names/descriptions (0/1 item, 2/3 perk, 4/5 buff), original tag (6) and server text sync.
         public delegate* unmanaged[Cdecl]<uint, uint, NativeStr, byte*, nuint, nuint*, int> GameItemText;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> ExportGameTexts;
         public delegate* unmanaged[Cdecl]<uint, NativeStr, int> ReplaceGameTexts;

@@ -99,6 +99,8 @@ public sealed class SequenceCostEvent : CancelableEvent, IEntityEvent
         if (list is null || result != SequencePlayResult.Started) return;
         foreach (var (mod, paid) in list)
         {
+            using var admission = ModAttribution.Admit(mod);
+            if (admission.Refused) continue;
             var outer = ModAttribution.Capture();
             outer.SwitchTo(mod);
             try

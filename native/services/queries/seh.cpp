@@ -19,4 +19,14 @@ bool seh_copy(uintptr_t address, void* out, size_t n) {
     }
 }
 
+bool seh_write(uintptr_t address, const void* in, size_t n) {
+    if (address < 0x10000) return false;
+    __try {
+        std::memcpy(reinterpret_cast<void*>(address), in, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 }  // namespace kq

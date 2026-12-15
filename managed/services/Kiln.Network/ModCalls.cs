@@ -50,10 +50,10 @@ internal static class NetModCalls
     public static bool Invoke(ModContext? mod, Action action, string what)
     {
         if (mod is not null && !mod.Alive) return false;
-        var previousContext = SynchronizationContext.Current;
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return false;
         var previousMod = ModAttribution.Capture();
-        previousMod.SwitchTo(mod);
-        if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+        previousMod.SwitchToScheduled(mod);
         try
         {
             action();
@@ -68,7 +68,6 @@ internal static class NetModCalls
         finally
         {
             previousMod.Restore();
-            if (mod is not null) SynchronizationContext.SetSynchronizationContext(previousContext);
         }
     }
 }

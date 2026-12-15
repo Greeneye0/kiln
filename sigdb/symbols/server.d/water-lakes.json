@@ -1,0 +1,214 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.queries water lakes (since 0.2.0-dev.33.7; for Water.Lakes / SetLakeLevel / ReleaseLakeLevel): runtime Lake records tracked by WaterSimulationServer (docs/re/world.md, Runtime lakes and surfaceHeightToKeep). Uses queries/WaterServerUpdate and queries/water.server_sim (queries-water.json) plus queries/WaterCellSize and queries/water.origin/size (water-write.json) for the between-updates thread gate and cell-to-world conversion. No new game function is hooked or called: every symbol below is resolved read-only to capture the live WaterSimulationServer lake-array, Lake-struct and KeepLakeLevel-dispenser offsets. The regression suite checks these 11 builds (server 26430253, 27054986, 27094742, 27235125, 27410843 and client 26430625, 27054636, 27063612, 27093864, 27234833, 27410447); the client uses this file unchanged.",
+  "symbols": {
+    "@queries/WaterLakeBusy": {
+      "comment": "The early water batch sets this flag before scheduling workers. Reject access while the batch runs.",
+      "find": [
+        { "pattern": "40 32 F6 48 8B 59 08 33 FF C6 81 {queries/water.lake_busy:d32} 01 44 8B F0 49 C1 E6 20" }
+      ]
+    },
+    "queries/WaterLakeStep": {
+      "comment": "WaterSimulationServer round-robin lake step: deletes flagged/empty lakes, runs WaterLakeCalc for lakes with keepLakeLevel set, and handles added/removed volume otherwise.",
+      "find": [
+        { "pattern": "40 53 55 57 48 81 EC 80 00 00 00 80 B9 {queries/water.lake_resume:d32} 00 48 8B D9 0F 84 ?? ?? ?? ?? 0F 10 91 C8 06 00 00" }
+      ]
+    },
+    "@queries/WaterLakeStep.fields": {
+      "comment": "Captures sim->state, the lake vector (data and count), Lake.deleted/extent/keep/delta/columns/minY/maxY, and the call to WaterLakeCalc.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterLakeStep", "size": 800 },
+          "pattern": "48 8B 49 {queries/water.lake_sim_state:d8} 33 ED 48 89 B4 24 A0 00 00 00 8B FD 4C 89 B4 24 A8 00 00 00 4C 89 BC 24 B0 00 00 00 48 39 B9 {queries/water.lakes_count:d32} 0F 86 ?? ?? ?? ?? 90 48 8B 81 {queries/water.lakes_data:d32} 44 8B F7 4A 8B 34 F0 40 38 6E {queries/water.lake_deleted:d8} 75 ?? 48 8B 56 {queries/water.lake_extent:d8}"
+        },
+        {
+          "scope": { "symbol": "queries/WaterLakeStep", "size": 800 },
+          "pattern": "40 38 6F {queries/water.lake_keep:d8} 74 ?? 48 8B D7 48 89 6F {queries/water.lake_delta:d8} 48 8B CB E8 {queries/WaterLakeCalc:rel32} EB ?? 44 8B 47 {queries/water.lake_columns:d8}"
+        },
+        {
+          "scope": { "symbol": "queries/WaterLakeStep", "size": 800 },
+          "pattern": "0F B7 47 {queries/water.lake_min_y:d8} 66 39 47 {queries/water.lake_max_y:d8} 76 ?? 83 7F 30 36"
+        }
+      ]
+    },
+    "@queries/WaterLakeCalc.fields": {
+      "comment": "WaterLakeCalc prologue: loads Lake.surfaceHeightToKeep (in 1/256-cell units) into r12d.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterLakeCalc", "size": 64 },
+          "pattern": "44 8B 62 {queries/water.lake_keep_height:d8} 33 DB 4C 8B F2 48 8B F9"
+        }
+      ]
+    },
+    "queries/WaterRegisterLake": {
+      "comment": "Allocates a 96-byte Lake record, assigns the monotonic u16 lakeId, and appends it to sim_state's lake vector.",
+      "find": [
+        { "pattern": "48 89 54 24 10 53 56 57 48 83 EC 30 48 8B F1 C6 44 24 20 00 48 8B 49 10 48 8B DA 41 B1 08 BA 60 00 00 00" }
+      ]
+    },
+    "@queries/WaterRegisterLake.fields": {
+      "comment": "Captures Lake.id and votes on sim->state and sim_state->lakes_data.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterRegisterLake", "size": 256 },
+          "pattern": "48 8B 46 {queries/water.lake_sim_state:d8} 66 FF 80 ?? ?? ?? ?? 0F B7 80 ?? ?? ?? ?? 66 89 47 {queries/water.lake_id:d8}"
+        },
+        {
+          "scope": { "symbol": "queries/WaterRegisterLake", "size": 256 },
+          "pattern": "48 8B 5E {queries/water.lake_sim_state:d8} 48 81 C3 {queries/water.lakes_data:d32} 48 8B 53 08"
+        }
+      ]
+    },
+    "queries/WaterFindLake": {
+      "comment": "Finds a live lake covering a cell position; confirms minCell at +0 and captures maxCell, deleted, sim->state and lakes_count.",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 55 41 56 41 57 48 83 EC 20 4C 8B 71 {queries/water.lake_sim_state:d8} 33 FF 4C 8B FA 4C 8B E9 49 39 BE {queries/water.lakes_count:d32}" }
+      ]
+    },
+    "@queries/WaterFindLake.fields": {
+      "comment": "Loop body: skips deleted lakes, loads minCell (x,z) from +0 and maxCell (x,z) from +lake_max_cell.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterFindLake", "size": 176 },
+          "pattern": "48 8B 1E 80 7B {queries/water.lake_deleted:d8} 00 0F 85 ?? ?? ?? ?? 4C 8B 1B 41 8B 57 08 4D 8B D3 45 8B 07 4C 8B 4B {queries/water.lake_max_cell:d8}"
+        }
+      ]
+    },
+    "queries/WaterDispensersLoop": {
+      "comment": "Iterates active water drains and water dispensers during the water step.",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F9 48 81 C1 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B D8 48 3B 87 ?? ?? ?? ?? 74 37" }
+      ]
+    },
+    "@queries/WaterDispensersLoop.fields": {
+      "comment": "Dispenser map walk: occupancy bitset, capacity, entry stride, values pointer, and per-dispenser tick call.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterDispensersLoop", "size": 192 },
+          "pattern": "48 8D 8F {queries/water.disp_bits:d32} E8 ?? ?? ?? ?? 48 8B D8 48 3B 87 {queries/water.disp_cap:d32} 74 ?? 0F 1F 80 00 00 00 00 48 6B D3 {queries/water.disp_stride:d8} 48 8B CF 48 03 97 {queries/water.disp_values:d32} E8 {queries/WaterDispenserTick:rel32}"
+        }
+      ]
+    },
+    "@queries/WaterDispenserTick.fields": {
+      "comment": "Dispenser tick dispatch: reads dispenserType (2 = KeepLakeLevel) and tail-jumps to WaterKeepLakeDisp.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterDispenserTick", "size": 48 },
+          "pattern": "0F B6 42 {queries/water.disp_type:d8} 48 8B DA 48 8B F1 3C 02 75 ?? 48 83 C4 70 5E 5B 5D E9 {queries/WaterKeepLakeDisp:rel32}"
+        }
+      ]
+    },
+    "@queries/WaterKeepLakeDisp.fields": {
+      "comment": "KeepLakeLevel dispenser update: captures disabled flag, linked Lake pointer, cached sourceVolume, Lake.averageSurface, and votes on Lake.surfaceHeightToKeep and Lake.keepLakeLevel.",
+      "find": [
+        {
+          "scope": { "symbol": "queries/WaterKeepLakeDisp", "size": 528 },
+          "pattern": "80 7F {queries/water.disp_disabled:d8} 00 0F 85 ?? ?? ?? ?? 48 89 9C 24 A0 00 00 00 48 8B 5F {queries/water.disp_lake:d8}"
+        },
+        {
+          "scope": { "symbol": "queries/WaterKeepLakeDisp", "size": 528 },
+          "pattern": "8B 73 {queries/water.lake_avg_surface:d8} 89 77 {queries/water.disp_volume:d8} 89 73 {queries/water.lake_keep_height:d8} 48 8B B4 24 B0 00 00 00 C6 43 {queries/water.lake_keep:d8} 01 48 89 5F {queries/water.disp_lake:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "queries/water.lake_busy": { "min_votes": 1 },
+    "queries/water.lake_resume": { "min_votes": 1 },
+    "queries/water.lake_sim_state": { "min_votes": 3 },
+    "queries/water.lakes_data": { "min_votes": 2 },
+    "queries/water.lakes_count": { "min_votes": 2 },
+    "queries/water.lake_max_cell": { "min_votes": 1 },
+    "queries/water.lake_columns": { "min_votes": 1 },
+    "queries/water.lake_extent": { "min_votes": 1 },
+    "queries/water.lake_delta": { "min_votes": 1 },
+    "queries/water.lake_avg_surface": { "min_votes": 1 },
+    "queries/water.lake_max_y": { "min_votes": 1 },
+    "queries/water.lake_min_y": { "min_votes": 1 },
+    "queries/water.lake_id": { "min_votes": 1 },
+    "queries/water.lake_deleted": { "min_votes": 2 },
+    "queries/water.lake_keep": { "min_votes": 2 },
+    "queries/water.lake_keep_height": { "min_votes": 2 },
+    "queries/water.disp_bits": { "min_votes": 1 },
+    "queries/water.disp_cap": { "min_votes": 1 },
+    "queries/water.disp_values": { "min_votes": 1 },
+    "queries/water.disp_stride": { "min_votes": 1 },
+    "queries/water.disp_type": { "min_votes": 1 },
+    "queries/water.disp_volume": { "min_votes": 1 },
+    "queries/water.disp_lake": { "min_votes": 2 },
+    "queries/water.disp_disabled": { "min_votes": 1 }
+  },
+  "features": {
+    "queries.water_lakes": {
+      "qualification": {
+        "level": "static",
+        "builds": [
+          { "steam_build": 27410843, "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
+          { "steam_build": 27410447, "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
+          { "steam_build": 27235125, "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } },
+          { "steam_build": 27234833, "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "constants": { "queries/water.lake_busy": 255448, "queries/water.lake_resume": 1824, "queries/water.lake_keep": 64, "queries/water.lake_keep_height": 68, "queries/water.lakes_data": 5216, "queries/water.lakes_count": 5224, "queries/water.lake_delta": 40, "queries/water.lake_max_y": 56, "queries/water.disp_volume": 20, "queries/water.disp_disabled": 48 } }
+        ]
+      },
+      "symbols": [
+        "queries/WaterServerUpdate",
+        "queries/WaterClearBox",
+        "queries/WaterInArea",
+        "@queries/WaterInArea.fields",
+        "queries/WaterAreaTest",
+        "@queries/WaterAreaTest.fields",
+        "queries/WaterCellSize",
+        "@queries/WaterLakeBusy",
+        "queries/WaterLakeStep",
+        "@queries/WaterLakeStep.fields",
+        "queries/WaterLakeCalc",
+        "@queries/WaterLakeCalc.fields",
+        "queries/WaterRegisterLake",
+        "@queries/WaterRegisterLake.fields",
+        "queries/WaterFindLake",
+        "@queries/WaterFindLake.fields",
+        "queries/WaterDispensersLoop",
+        "@queries/WaterDispensersLoop.fields",
+        "queries/WaterDispenserTick",
+        "@queries/WaterDispenserTick.fields",
+        "queries/WaterKeepLakeDisp",
+        "@queries/WaterKeepLakeDisp.fields"
+      ],
+      "constants": [
+        "queries/water.server_sim",
+        "queries/water.origin",
+        "queries/water.origin_z",
+        "queries/water.size",
+        "queries/water.size_z",
+        "queries/water.lake_busy",
+        "queries/water.lake_resume",
+        "queries/water.lake_sim_state",
+        "queries/water.lakes_data",
+        "queries/water.lakes_count",
+        "queries/water.lake_max_cell",
+        "queries/water.lake_columns",
+        "queries/water.lake_extent",
+        "queries/water.lake_delta",
+        "queries/water.lake_avg_surface",
+        "queries/water.lake_max_y",
+        "queries/water.lake_min_y",
+        "queries/water.lake_id",
+        "queries/water.lake_deleted",
+        "queries/water.lake_keep",
+        "queries/water.lake_keep_height",
+        "queries/water.disp_bits",
+        "queries/water.disp_cap",
+        "queries/water.disp_values",
+        "queries/water.disp_stride",
+        "queries/water.disp_type",
+        "queries/water.disp_volume",
+        "queries/water.disp_lake",
+        "queries/water.disp_disabled"
+      ]
+    }
+  }
+}

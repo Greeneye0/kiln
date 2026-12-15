@@ -279,6 +279,35 @@ one-column clears and restarts. **Not observed:** what players see (the bot has 
 clients is unknown), and the wait for an inactive water chunk: the dedicated server kept every chunk the lab reached
 (up to 8 km from the player) active, so `NotLoaded` retries and their timeout are covered by host tests only.
 
+### Lake levels
+
+On the server tick, check `Water.LakesAvailable` and call `Water.Lakes()`. This requires
+[`queries.water_lakes`](queries.md#runtime-lakes), independently of pour and draw.
+Check `Ok` and `Reason` before using the returned `Lakes`. An empty successful list means the
+server is tracking no lakes right now. Loading chunks, merging lakes and restarting the world can
+all change the list.
+
+Each `WaterLake` has a runtime `Id`, `ColumnCount`, `AverageSurfaceY`, nullable `KeepHeightY`
+and world-metre bounds from `Min` inclusive to `Max` exclusive. The box can include dry columns or
+overlap another lake. Select a lake explicitly and pass that snapshot back in the same tick.
+An id can be reused. Fetch a fresh snapshot after any wait. If another edit changed the target
+or bounds in the same tick, read it again before retrying a `StaleLake` refusal.
+
+- `Water.SetLakeLevel(lake, surfaceY)` sets an absolute target in world metres, rounded to 1/256 of
+  a simulation cell. The target must be above the lake floor with room for the game's probe above
+  the surface. The simulation decides when to refill.
+- `Water.ReleaseLakeLevel(lake)` clears the keep flag and pauses linked keep-level dispensers.
+  Setting a target again re-arms those links. A newly registered source can establish another target.
+- Both return a `WaterLakeChange`. On success, `Lake` contains the updated target. On refusal,
+  inspect `Reason`. Retry `WaterBusy`, `WorldNotReady` or `FrameBudget` with a fresh list on a later tick.
+  A changed target alone does not establish a physical change in the water.
+
+Both edits check the lake box including a rise, post the normal water editing event, and refuse
+touching a base unless `flags` includes `BuildFlags.InBases`. For a player action, pass
+`BuildFlags.RespectZones` and the player's `actor` id. Only these two flags apply. Lake edits
+create no journal entry or save region. The simulation may save moved water inside an existing
+region. Re-evaluate the target when a lake is recreated.
+
 ## Block facts, wall searches and controlled breaking
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed

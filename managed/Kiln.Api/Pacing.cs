@@ -389,6 +389,8 @@ public static class Pacing
     {
         var mod = h.Owner;
         if (mod is { Alive: false }) return false;
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return false;
         var previous = ModAttribution.Capture();
         previous.SwitchTo(mod);
         try

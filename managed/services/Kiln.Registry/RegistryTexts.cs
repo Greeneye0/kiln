@@ -87,8 +87,8 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 /// <summary>Name and description for a registry addition or an exact stock entry that supports text edits.
 /// An omitted slot keeps the existing text. Since 0.2.0-dev.32.37.</summary>
 /// <remarks>Declare stock edits in a GameStart Alter or Final pass. Each client needs the corresponding
-/// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Only stock
-/// items currently support this. Clients without Kiln see the original stock text.</remarks>
+/// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Stock
+/// items, perks and buffs support per-entry text edits. Clients without Kiln see the original stock text.</remarks>
 [Experimental("KILNX031")]
 public sealed record RegistryTexts
 {

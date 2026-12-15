@@ -283,6 +283,8 @@ internal static unsafe class DamageDispatch
                 foreach (var e in handlers)
                 {
                     if (!e.Active || e.Mod is { Alive: false }) continue;
+                    using var admission = ModAttribution.Admit(e.Mod);
+                    if (admission.Refused) continue;
                     outer.SwitchTo(e.Mod);
                     var amount = h->Amount;
                     var crit = h->Crit;

@@ -678,7 +678,8 @@ internal sealed unsafe class ManagedStage
             previous.SwitchTo(mod);
             string? off = null;
             var changed = false;
-            if (_disabled != 0 || Removing || mod is { Alive: false } || !Wrap.Accepts(s, out off, out changed))
+            using var admission = ModAttribution.Admit(mod);
+            if (admission.Refused || _disabled != 0 || Removing || mod is { Alive: false } || !Wrap.Accepts(s, out off, out changed))
             {
                 if (off is not null) Off(off);       // the filter cannot decide here: the stage goes off and says why
                 if (changed) ArchetypeSkipped();     // a change under the read: only this slice, counted

@@ -248,14 +248,14 @@ public static unsafe partial class Client
     private static void OnClientPre(NativeTick* t, void* user)
     {
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
         try
         {
-            SynchronizationContext.SetSynchronizationContext(Sync);
             for (var n = Queue.Count; n > 0 && Queue.TryDequeue(out var item); n--)  // work queued now waits a step
             {
                 if (item.Mod is { Alive: false }) continue;
-                outer.SwitchTo(item.Mod);
+                using var admission = ModAttribution.Admit(item.Mod);
+                if (admission.Refused) continue;
+                outer.SwitchTo(item.Mod, Sync);
                 try
                 {
                     item.Work();
@@ -271,7 +271,9 @@ public static unsafe partial class Client
             foreach (var h in handlers)
             {
                 if (h.Mod is { Alive: false }) continue;
-                outer.SwitchTo(h.Mod);
+                using var admission = ModAttribution.Admit(h.Mod);
+                if (admission.Refused) continue;
+                outer.SwitchTo(h.Mod, Sync);
                 try
                 {
                     h.Fn(in tick);
@@ -295,7 +297,6 @@ public static unsafe partial class Client
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }
 

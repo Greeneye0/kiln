@@ -37,6 +37,18 @@ public sealed class BuildPatchTests : IDisposable
         return kiln;
     }
 
+    [Fact]
+    public void A_paced_patch_fixture_does_not_slow_the_next_unpaced_fixture()
+    {
+        using (var paced = Start(cellsPerTick: Per))
+        {
+            Assert.Equal(Per, Build.JobSettings.CellsPerTick);
+            Assert.Equal(0, Build.JobSettings.MinimumTicksPerSecond);
+        }
+        using var ordinary = Start();
+        Assert.Equal(new BuildJobSettings(), Build.JobSettings);
+    }
+
     private static void ResetJobs(KilnHarness kiln) => kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
 
     private static BuildOptions As(uint actor) => new() { Actor = new EntityId(actor) };

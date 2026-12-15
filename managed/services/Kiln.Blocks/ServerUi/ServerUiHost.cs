@@ -567,6 +567,8 @@ internal sealed class ServerUiHost
             return;
         }
         if (q.Revision != open.Revision) { Refuse(p, q.Id, "The page changed: look at it again, then try again."); return; }
+        using var admission = ModAttribution.Admit(e.Mod);
+        if (admission.Refused) { Refuse(p, q.Id, "This window is no longer available."); return; }
         var secrets = new Dictionary<string, ServerUiSecret?>(StringComparer.Ordinal);
         if (q.Sealed.Count > 0 && viewer.SteamId == 0)
         {
@@ -856,6 +858,8 @@ internal sealed class ServerUiHost
 
     private static T CallMod<T>(Entry e, Func<T> f)
     {
+        using var admission = ModAttribution.Admit(e.Mod);
+        if (admission.Refused) throw new InvalidOperationException("The window owner is unavailable.");
         var outer = ModAttribution.Capture();
         outer.SwitchTo(e.Mod);
         try { return f(); }

@@ -40,6 +40,16 @@ static bool fake_read(uintptr_t a, void* out, size_t n) {
         }
     return false;
 }
+static uintptr_t g_write_fault_at = 0;
+static bool fake_write(uintptr_t a, const void* in, size_t n) {
+    if (a == g_write_fault_at) return false;
+    for (auto& [base, bytes] : g_mem)
+        if (a >= base && a + n <= base + bytes.size()) {
+            std::memcpy(bytes.data() + (a - base), in, n);
+            return true;
+        }
+    return false;
+}
 template <class T> static void poke(uintptr_t base, size_t off, T v) { std::memcpy(g_mem[base].data() + off, &v, sizeof v); }
 
 static const GridLayout kLayout{0x1bf8, 0x1c00, 0x3870, 0x70, 0x10, 0x14, 0x18};
@@ -355,6 +365,7 @@ VolumeResult check_collider_volume(const KilnQueryEntityRequest&, const KilnEnti
     return collider_result;
 }
 bool seh_copy(uintptr_t address, void* out, size_t n) { return fake_read(address, out, n); }
+bool seh_write(uintptr_t address, const void* in, size_t n) { return fake_write(address, in, n); }
 }
 
 static void fake_update(void*, void*);
@@ -509,8 +520,13 @@ static void service_start(uint32_t minimum) {
             CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_SERVICE_MISSING);
             return KILN_OK; // this fixture intentionally has no reflected door fields
         }
+        if (row == "queries.water_lakes" && reason == KILN_CAP_REASON_POLICY) {
+            CHECK(state == KILN_CAP_UNAVAILABLE && text.len > 0);
+            reported_rows[row] = state;
+            return KILN_OK;
+        }
         CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
-              row == "queries.water" || row == "queries.water_write");
+              row == "queries.water" || row == "queries.water_write" || row == "queries.water_lakes");
         CHECK(reason == KILN_CAP_REASON_FAULTED);
         reported_rows[row] = state;
         if (row == "queries.voxel_ray") {
@@ -531,6 +547,7 @@ static void service_start(uint32_t minimum) {
     service_api.log = [](KilnOwner, int32_t, KilnStr) {};
     service_api.feature = [](KilnStr name) {
         const std::string key(name.ptr, name.len);
+        if (key == "queries.water_lakes" && !write_constants.contains("queries/water.lake_sim_state")) return false;
         return key != service_feature_off && (key != "queries.path" || path_feature_enabled) &&
                key != "queries.playable_bounds" && key != "queries.shroud";
     };
@@ -1169,9 +1186,11 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 200 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
-          offsetof(KilnQueriesApi, coverage) == 192);
-    CHECK(kTable.coverage == &t_coverage);
+          sizeof(KilnQueriesApi) == 216 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
+          offsetof(KilnQueriesApi, coverage) == 192 && offsetof(KilnQueriesApi, water_lakes) == 200 && offsetof(KilnQueriesApi, water_lake_set) == 208);
+    CHECK(kTable.coverage == &t_coverage && kTable.water_lakes == &kq::t_water_lakes && kTable.water_lake_set == &kq::t_water_lake_set);
+    CHECK(sizeof(KilnQueryWaterLake) == 88 && sizeof(KilnQueryWaterLakesResult) == 40 &&
+          sizeof(KilnQueryWaterLakeSetRequest) == 24 && sizeof(KilnQueryWaterLakeSetResult) == 120);
     // appended in 0.2.47: extended paths followed by directional doors
     CHECK(kTable.header.size == sizeof(KilnQueriesApi) && kTable.header.version == KILN_QUERIES_VERSION);
     CHECK(kTable.path_submit_ex == &kq::t_path_submit_ex && kTable.path_poll_ex == &kq::t_path_poll_ex);
@@ -1836,6 +1855,307 @@ static void test_water_writes() {
     water_sim = -1;
 }
 
+// ---- water lakes (since 0.2.0-dev.33.7; queries.water_lakes) ----------------------------------------------------------
+
+static const uintptr_t kSimState = 0xc00000, kLakeVec = 0xc10000, kLake0 = 0xc20000, kLake1 = 0xc21000,
+                       kLakeDeleted = 0xc22000, kLakeZero = 0xc23000, kDispBits = 0xc30000, kDispVals = 0xc31000;
+
+static void add_lake_constants() {
+    const std::pair<const char*, int64_t> rows[] = {
+        {"queries/water.lake_sim_state", 0x40}, {"queries/water.lakes_data", 0x1460}, {"queries/water.lakes_count", 0x1468},
+        {"queries/water.lake_max_cell", 0x08},  {"queries/water.lake_columns", 0x10}, {"queries/water.lake_extent", 0x18},
+        {"queries/water.lake_delta", 0x20},     {"queries/water.lake_avg_surface", 0x34}, {"queries/water.lake_max_y", 0x38},
+        {"queries/water.lake_min_y", 0x3a},     {"queries/water.lake_id", 0x3c},      {"queries/water.lake_deleted", 0x3f},
+        {"queries/water.lake_keep", 0x40},      {"queries/water.lake_keep_height", 0x44}, {"queries/water.disp_bits", 0x618},
+        {"queries/water.disp_cap", 0x620},      {"queries/water.disp_values", 0x640}, {"queries/water.disp_stride", 0x38},
+        {"queries/water.disp_type", 0x10},      {"queries/water.disp_volume", 0x14},  {"queries/water.disp_lake", 0x28},
+        {"queries/water.disp_disabled", 0x30}, {"queries/water.lake_busy", 0x650}, {"queries/water.lake_resume", 0x651},
+    };
+    for (const auto& [k, v] : rows) write_constants[k] = v;
+}
+
+static void populate_lake(uintptr_t addr, uint16_t id, uint32_t min_x, uint32_t min_z, uint32_t max_x, uint32_t max_z,
+                          uint32_t columns, uint16_t min_y, uint16_t max_y, uint32_t avg_surface, uint8_t keep,
+                          uint32_t keep_height, uint8_t deleted = 0, uint64_t delta = 12345) {
+    g_mem[addr].assign(0x60, 0);
+    poke<uint32_t>(addr, 0x00, min_x);
+    poke<uint32_t>(addr, 0x04, min_z);
+    poke<uint32_t>(addr, 0x08, max_x);
+    poke<uint32_t>(addr, 0x0c, max_z);
+    poke<uint32_t>(addr, 0x10, columns);
+    poke<uint32_t>(addr, 0x18, max_x > min_x ? max_x - min_x : 0);
+    poke<uint32_t>(addr, 0x1c, max_z > min_z ? max_z - min_z : 0);
+    poke<uint64_t>(addr, 0x20, delta);
+    poke<uint32_t>(addr, 0x34, avg_surface);
+    poke<uint16_t>(addr, 0x38, max_y);
+    poke<uint16_t>(addr, 0x3a, min_y);
+    poke<uint16_t>(addr, 0x3c, id);
+    poke<uint8_t>(addr, 0x3f, deleted);
+    poke<uint8_t>(addr, 0x40, keep);
+    poke<uint32_t>(addr, 0x44, keep_height);
+}
+
+static bool g_lakes_add_names = false;
+static void (*g_lakes_extra_tweak)() = nullptr;
+static void lakes_tweak() {
+    if (g_lakes_add_names) add_lake_constants();
+    if (g_lakes_extra_tweak) g_lakes_extra_tweak();
+}
+
+static void lakes_start(bool names, const char* off = "", void (*tweak)() = nullptr) {
+    g_lakes_add_names = names;
+    g_lakes_extra_tweak = tweak;
+    write_start(names, off, &lakes_tweak);
+    g_lakes_extra_tweak = nullptr;
+    g_mem[kSim].assign(0x700, 0);
+    poke<int32_t>(kSim, 0x84, 40), poke<int32_t>(kSim, 0x88, -20), poke<int32_t>(kSim, 0x8c, 60);
+    poke<uint32_t>(kSim, 0x60, 200), poke<uint32_t>(kSim, 0x64, 100), poke<uint32_t>(kSim, 0x68, 300);
+    poke<uintptr_t>(kSim, 0x40, kSimState);
+    poke<uintptr_t>(kSim, 0x618, kDispBits);
+    poke<uint64_t>(kSim, 0x620, 3);
+    poke<uintptr_t>(kSim, 0x640, kDispVals);
+
+    g_mem[kSimState].assign(0x1500, 0);
+    poke<uintptr_t>(kSimState, 0x1460, kLakeVec);
+    poke<uint64_t>(kSimState, 0x1468, 5);
+
+    g_mem[kLakeVec].assign(5 * sizeof(uintptr_t), 0);
+    poke<uintptr_t>(kLakeVec, 0 * sizeof(uintptr_t), kLake0);
+    poke<uintptr_t>(kLakeVec, 1 * sizeof(uintptr_t), 0);             // null slot skipped
+    poke<uintptr_t>(kLakeVec, 2 * sizeof(uintptr_t), kLakeDeleted);  // deleted skipped
+    poke<uintptr_t>(kLakeVec, 3 * sizeof(uintptr_t), kLakeZero);     // zero columns skipped
+    poke<uintptr_t>(kLakeVec, 4 * sizeof(uintptr_t), kLake1);
+
+    // Area: origin (40,-20,60) cells, size (200,100,300), cell 0.5 m -> X [-20,80), Y [10,60), Z [-30,120).
+    // Lake 7: cells X [50,60), Z [70,80), Y [10..15] -> world X [5,10), Y [15,18), Z [5,10), avg 15*256=3840 (Y=17.5), keep 16*256=4096 (Y=18.0)
+    populate_lake(kLake0, 7, 50, 70, 60, 80, 80, 10, 15, 15 * 256, 1, 16 * 256);
+    populate_lake(kLakeDeleted, 8, 50, 70, 60, 80, 80, 10, 15, 15 * 256, 1, 16 * 256, 1);
+    populate_lake(kLakeZero, 9, 50, 70, 60, 80, 0, 10, 15, 15 * 256, 0, 0);
+    // Lake 12: unkept lake (no dispenser)
+    populate_lake(kLake1, 12, 80, 100, 96, 116, 120, 4, 8, 8 * 256, 0, 0);
+
+    // 3 dispenser slots: [0] KeepLakeLevel linked to kLake0, [1] non-KeepLakeLevel (type 1) pointing at kLake0, [2] KeepLakeLevel linked to other lake
+    g_mem[kDispBits].assign(8, 0);
+    poke<uint64_t>(kDispBits, 0, 0b111ull);
+    g_mem[kDispVals].assign(3 * 0x38, 0);
+    poke<uint8_t>(kDispVals, 0 * 0x38 + 0x10, 2);
+    poke<uint32_t>(kDispVals, 0 * 0x38 + 0x14, 16 * 256);
+    poke<uintptr_t>(kDispVals, 0 * 0x38 + 0x28, kLake0);
+    poke<uint8_t>(kDispVals, 0 * 0x38 + 0x30, 0);
+
+    poke<uint8_t>(kDispVals, 1 * 0x38 + 0x10, 1);
+    poke<uint32_t>(kDispVals, 1 * 0x38 + 0x14, 999);
+    poke<uintptr_t>(kDispVals, 1 * 0x38 + 0x28, kLake0);
+    poke<uint8_t>(kDispVals, 1 * 0x38 + 0x30, 0);
+
+    poke<uint8_t>(kDispVals, 2 * 0x38 + 0x10, 2);
+    poke<uint32_t>(kDispVals, 2 * 0x38 + 0x14, 777);
+    poke<uintptr_t>(kDispVals, 2 * 0x38 + 0x28, kLake1);
+    poke<uint8_t>(kDispVals, 2 * 0x38 + 0x30, 0);
+}
+
+static KilnQueryWaterLakesResult list_lakes(KilnQueryWaterLake* buf, uint32_t cap, KilnResult want, KilnOwner owner = 7) {
+    KilnQueryWaterLakesResult res{};
+    res.size = sizeof res;
+    CHECK(t_water_lakes(owner, buf, cap, &res) == want);
+    return res;
+}
+
+static KilnQueryWaterLakeSetResult set_lake(uint32_t id, uint32_t flags, double surface_y, KilnResult want, KilnOwner owner = 7) {
+    KilnQueryWaterLakeSetRequest req{};
+    req.size = sizeof req;
+    req.id = id;
+    req.flags = flags;
+    req.surface_y = surface_y;
+    KilnQueryWaterLakeSetResult res{};
+    res.size = sizeof res;
+    CHECK(t_water_lake_set(owner, &req, &res) == want);
+    return res;
+}
+
+static std::string why(const KilnQueryWaterLakesResult& r) { return std::string(r.reason.ptr, r.reason.len); }
+static std::string why(const KilnQueryWaterLakeSetResult& r) { return std::string(r.reason.ptr, r.reason.len); }
+
+static void test_water_lakes() {
+    // ---- off: missing captures, feature off, or bad cell size; water & water_write stay untouched ----
+    lakes_start(false);
+    update_once();
+    list_lakes(nullptr, 0, KILN_ERR_UNAVAILABLE);
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_UNAVAILABLE);
+    CHECK(water(10, 0, KILN_OK).ok);
+
+    lakes_start(true, "queries.water_lakes");
+    update_once();
+    list_lakes(nullptr, 0, KILN_ERR_UNAVAILABLE);
+    CHECK(water(10, 0, KILN_OK).ok && add(10, 20, 30, 1, 256, KILN_OK).ok);
+
+    lakes_start(true, "", [] { write_constants.erase("queries/water.lake_keep_height"); });
+    update_once();
+    list_lakes(nullptr, 0, KILN_ERR_UNAVAILABLE);
+    CHECK(add(10, 20, 30, 1, 256, KILN_OK).ok);
+
+    // ---- lakes on while water_write is off: area still resolves, update hook goes in ----
+    lakes_start(true, "queries.water_write");
+    CHECK(water_hook_installed);
+    update_once();
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    auto lr = list_lakes(nullptr, 0, KILN_OK);
+    CHECK(lr.ok && lr.total == 2 && lr.written == 0);
+
+    // ---- argument, thread, world-ready and budget checks ----
+    lakes_start(true);
+    {
+        KilnQueryWaterLakesResult small{};
+        small.size = sizeof small - 8;
+        CHECK(t_water_lakes(5, nullptr, 0, &small) == KILN_ERR_INVALID_ARGUMENT &&
+              t_water_lakes(5, nullptr, 0, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+        KilnQueryWaterLakesResult ok_res{};
+        ok_res.size = sizeof ok_res;
+        CHECK(t_water_lakes(5, nullptr, 2, &ok_res) == KILN_ERR_INVALID_ARGUMENT);
+        KilnQueryWaterLakeSetResult small_set{};
+        small_set.size = sizeof small_set - 8;
+        KilnQueryWaterLakeSetRequest req{sizeof req, 7, KILN_QUERY_WATER_LAKE_F_KEEP, 0, 20.0};
+        CHECK(t_water_lake_set(5, &req, &small_set) == KILN_ERR_INVALID_ARGUMENT &&
+              t_water_lake_set(5, &req, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    set_lake(0, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_INVALID_ARGUMENT);
+    set_lake(65536, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_INVALID_ARGUMENT);
+    set_lake(7, 2, 20.0, KILN_ERR_INVALID_ARGUMENT);
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, NAN, KILN_ERR_INVALID_ARGUMENT);
+
+    service_tick = false;
+    list_lakes(nullptr, 0, KILN_ERR_WRONG_THREAD);
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_WRONG_THREAD);
+    service_tick = true;
+
+    lr = list_lakes(nullptr, 0, KILN_OK);
+    CHECK(!lr.ok && lr.status == KILN_QUERY_WATER_LAKE_NOT_READY && why(lr) == "WorldNotReady");
+    auto sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_OK);
+    CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_NOT_READY && why(sr) == "WorldNotReady");
+
+    update_once();
+    service_world.in_program = [] { return world_in_program; };
+    world_in_program = 1;
+    CHECK(why(list_lakes(nullptr, 0, KILN_ERR_WRONG_THREAD)) == "InsideProgram");
+    CHECK(why(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_WRONG_THREAD)) == "InsideProgram");
+    world_in_program = 0;
+
+    g_stub_thread_id = 2;
+    CHECK(why(list_lakes(nullptr, 0, KILN_ERR_WRONG_THREAD)) == "OtherThread");
+    CHECK(why(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_WRONG_THREAD)) == "OtherThread");
+    g_stub_thread_id = 1;
+
+    gate_answer = KILN_ERR_UNAVAILABLE;
+    lr = list_lakes(nullptr, 0, KILN_OK);
+    CHECK(!lr.ok && lr.status == KILN_QUERY_WATER_LAKE_BUDGET && why(lr) == "FrameBudget");
+    CHECK(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 19.0, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUDGET);
+    gate_answer = KILN_OK;
+
+    for (auto off : {0x650, 0x651}) {
+        poke<uint8_t>(kSim, off, 1);
+        CHECK(set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 18.5, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+        if (off == 0x650) CHECK(list_lakes(nullptr, 0, KILN_OK).status == KILN_QUERY_WATER_LAKE_BUSY);
+        poke<uint8_t>(kSim, off, 0);
+    }
+    // ---- listing: count query, truncation, and full readback ----
+    KilnQueryWaterLake buf[4]{};
+    lr = list_lakes(buf, 1, KILN_OK);
+    CHECK(lr.ok && lr.total == 2 && lr.written == 1 && buf[0].id == 7);
+    lr = list_lakes(buf, 4, KILN_OK);
+    CHECK(lr.ok && lr.total == 2 && lr.written == 2);
+    CHECK(buf[0].id == 7 && buf[0].column_count == 80 && buf[0].keep_level == 1 &&
+          buf[0].average_surface_units == 15 * 256 && buf[0].keep_height_units == 16 * 256 &&
+          buf[0].average_surface_y == 17.5 && buf[0].keep_height_y == 18.0 &&
+          buf[0].min.x == 5.0 && buf[0].min.y == 15.0 && buf[0].min.z == 5.0 &&
+          buf[0].max.x == 10.0 && buf[0].max.y == 18.0 && buf[0].max.z == 10.0);
+    CHECK(buf[1].id == 12 && buf[1].column_count == 120 && buf[1].keep_level == 0);
+
+    // ---- set: out-of-grid surface_y, missing id, raise, lower, and release ----
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 9.5, KILN_ERR_INVALID_ARGUMENT);   // below area Y min (10.0)
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 60.5, KILN_ERR_INVALID_ARGUMENT);  // above area Y max (60.0)
+    sr = set_lake(999, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_OK);
+    CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_NOT_FOUND && why(sr) == "NotFound");
+
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 15.0, KILN_ERR_INVALID_ARGUMENT); // lake floor
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 60.0, KILN_ERR_INVALID_ARGUMENT); // maxY + 1 would be outside
+    // Raise lake 7 to 22.5 m -> cell 25 (25*256 = 6400 units), max_y rises from 15 to 24, delta cleared, dispenser 0 synced
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 22.5, KILN_OK);
+    CHECK(sr.ok && sr.status == KILN_QUERY_WATER_LAKE_DONE && sr.lake.id == 7 && sr.lake.keep_level == 1 &&
+          sr.lake.keep_height_units == 25 * 256 && sr.lake.keep_height_y == 22.5 && sr.lake.max.y == 22.5);
+    {
+        uint64_t delta = 1;
+        uint16_t max_y = 0;
+        uint32_t d0_vol = 0, d1_vol = 0, d2_vol = 0;
+        uint8_t d0_dis = 1;
+        CHECK(fake_read(kLake0 + 0x20, &delta, sizeof delta) && delta == 0);
+        CHECK(fake_read(kLake0 + 0x38, &max_y, sizeof max_y) && max_y == 24);
+        CHECK(fake_read(kDispVals + 0 * 0x38 + 0x14, &d0_vol, sizeof d0_vol) && d0_vol == 25 * 256);
+        CHECK(fake_read(kDispVals + 0 * 0x38 + 0x30, &d0_dis, sizeof d0_dis) && d0_dis == 0);
+        CHECK(fake_read(kDispVals + 1 * 0x38 + 0x14, &d1_vol, sizeof d1_vol) && d1_vol == 999);  // non-KeepLakeLevel untouched
+        CHECK(fake_read(kDispVals + 2 * 0x38 + 0x14, &d2_vol, sizeof d2_vol) && d2_vol == 777);  // other lake untouched
+    }
+
+    // Lower lake 7 to 16.0 m -> cell 12 (12*256 = 3072 units), max_y stays 24
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 16.0, KILN_OK);
+    CHECK(sr.ok && sr.lake.keep_height_units == 12 * 256 && sr.lake.keep_height_y == 16.0 && sr.lake.max.y == 22.5);
+
+    // Release lake 7 (flags = 0, surface_y ignored): keep=0, linked KeepLakeLevel dispenser disabled=1, others untouched
+    sr = set_lake(7, 0, NAN, KILN_OK);
+    CHECK(sr.ok && sr.lake.id == 7 && sr.lake.keep_level == 0);
+    {
+        uint8_t d0_dis = 0, d1_dis = 1, d2_dis = 1;
+        CHECK(fake_read(kDispVals + 0 * 0x38 + 0x30, &d0_dis, sizeof d0_dis) && d0_dis == 1);
+        CHECK(fake_read(kDispVals + 1 * 0x38 + 0x30, &d1_dis, sizeof d1_dis) && d1_dis == 0);
+        CHECK(fake_read(kDispVals + 2 * 0x38 + 0x30, &d2_dis, sizeof d2_dis) && d2_dis == 0);
+    }
+    // Re-arming lake 7 clears dispenser disabled flag again
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 19.0, KILN_OK);
+    {
+        uint8_t d0_dis = 1;
+        CHECK(sr.ok && sr.lake.keep_level == 1 && fake_read(kDispVals + 0 * 0x38 + 0x30, &d0_dis, sizeof d0_dis) && d0_dis == 0);
+    }
+
+    // ---- SEH faults latch ONLY queries.water_lakes off; water & water_write keep running ----
+    const auto before = g_mem[kLake0], devices = g_mem[kDispVals];
+    // A fault examining the last dispenser must never leave a changed target or an earlier device.
+    g_fault_at = kDispVals + 2 * 0x38 + 0x28;
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 23.0, KILN_OK);
+    g_fault_at = 0;
+    CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_FAULT && g_mem[kLake0] == before && g_mem[kDispVals] == devices);
+    lakes_start(true);
+    update_once();
+    const auto old_lake = g_mem[kLake0], old_devices = g_mem[kDispVals];
+    g_write_fault_at = kDispVals + 0x14;
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 23.0, KILN_OK);
+    g_write_fault_at = 0;
+    CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_FAULT && g_mem[kLake0] == old_lake && g_mem[kDispVals] == old_devices);
+    lakes_start(true);
+    update_once();
+    poke<uint16_t>(kLake1, 0x3c, 7);  // 16-bit id wrapped
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 23.0, KILN_OK);
+    CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_AMBIGUOUS && g_mem[kLake0] == old_lake && g_mem[kDispVals] == old_devices);
+    lakes_start(true, "qualified/queries.water_lakes");
+    update_once();
+    set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_ERR_UNAVAILABLE);
+    CHECK(g_mem[kLake0] == old_lake && g_mem[kDispVals] == old_devices);
+    lakes_start(true);
+    update_once();
+    g_write_fault_at = kLake0 + 0x44;  // fault on write to surfaceHeightToKeep
+    sr = set_lake(7, KILN_QUERY_WATER_LAKE_F_KEEP, 20.0, KILN_OK);
+    g_write_fault_at = 0;
+    CHECK(!sr.ok && sr.status == KILN_QUERY_WATER_LAKE_FAULT && why(sr) == "Faulted");
+    CHECK(reported_rows.at("queries.water_lakes") == KILN_CAP_UNAVAILABLE &&
+          !reported_rows.contains("queries.water") && !reported_rows.contains("queries.water_write"));
+    list_lakes(nullptr, 0, KILN_ERR_UNAVAILABLE);
+    set_lake(7, 0, 0, KILN_ERR_UNAVAILABLE);
+    CHECK(water(10, 0, KILN_OK).ok && add(10, 20, 30, 1, 256, KILN_OK).ok);
+
+    write_symbols.clear();
+    write_constants.clear();
+    service_feature_off.clear();
+    water_sim = -1;
+}
+
 static void private_volume_contacts() {
     uint8_t rows[3][104]{};
     uint32_t excluded[]{16, 42};
@@ -1875,6 +2195,7 @@ int main() {
     test_legacy_poll_point_contract();
     test_water();
     test_water_writes();
+    test_water_lakes();
     g_fakes.clear();
     kiln::gate::functions::bind(nullptr);
     g_gf.reset();

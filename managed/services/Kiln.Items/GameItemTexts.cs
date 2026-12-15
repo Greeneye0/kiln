@@ -74,6 +74,8 @@ internal static class GameItemTexts
         if (GameNames.ItemGuid(item) is not { } guid || Layout() is not { } l) return null;
         var bytes = ResourceStore.Read(new ResourceId(guid, ItemInfoType, 0));
         ItemTextTags? tags = bytes is null ? null : Parse(bytes, l);
+        if (tags is { } current && DisplayNames.StockOriginalTag is { } original)
+            tags = current with { Name = original(current.Name), Description = original(current.Description) };
         lock (Gate) Cache[item.Value] = tags;
         return tags;
     }

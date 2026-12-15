@@ -125,12 +125,14 @@ public sealed unsafe class ReplWatch : IDisposable
         var outer = ModAttribution.Capture();
         try
         {
+            using var admission = ModAttribution.Admit(_mod);
             outer.SwitchTo(_mod);
             if (e->Kind == ReplNative.KindEnded)
             {
                 HasEnded = true;
                 Live.TryRemove(_id, out _);
                 Release();  // the slot goes back now: a mod need not dispose an ended watch
+                if (admission.Refused) return;
                 Ended?.Invoke(new ReplWatchEnded(Entity, e->Reason switch
                 {
                     1 => "destroyed",
@@ -141,6 +143,7 @@ public sealed unsafe class ReplWatch : IDisposable
                 }));
                 return;
             }
+            if (admission.Refused) return;
             var kind = (ReplKind)e->Kind;
             var components = new Dictionary<string, ReadOnlyMemory<byte>>(e->Count, StringComparer.Ordinal);
             HashSet<string>? packed = null;

@@ -139,7 +139,6 @@ internal static class RenderDispatch
     internal static void Dispatch(RenderFrameEvent ev, EventSubscription[] subs)
     {
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
         var frameStart = Stopwatch.GetTimestamp();
         try
         {
@@ -149,8 +148,9 @@ internal static class RenderDispatch
                 if (sub.Filter is { } filter && !filter.Passes(ev)) continue;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
-                outer.SwitchTo(mod);
-                SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext ?? outerSync);
+                using var admission = ModAttribution.Admit(mod);
+                if (admission.Refused || !sub.Active) continue;
+                outer.SwitchToScheduled(mod);
                 var start = Stopwatch.GetTimestamp();
                 Exception? error = null;
                 ev.Draw.Begin();
@@ -181,7 +181,6 @@ internal static class RenderDispatch
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         var ms = (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency;
         Volatile.Write(ref _lastMs, ms);

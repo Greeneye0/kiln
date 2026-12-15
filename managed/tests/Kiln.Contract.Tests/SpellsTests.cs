@@ -605,6 +605,30 @@ public sealed unsafe class SpellsTests : FakeTableTest
     }
 
     [Fact]
+    public void A_spell_listener_runs_only_while_its_library_is_available_and_releases_admission_on_throw()
+    {
+        var client = new ServiceAttributionTests.FakeLibraryClient(allow: false);
+#pragma warning disable KILNX036
+        Mod.Libraries = new ModLibraries(client);
+#pragma warning restore KILNX036
+        var inside = new List<int>();
+        using var sub = SpellEvents.OnCast((ref SpellCastEvent e) =>
+        {
+            inside.Add(client.Enters - client.Leaves);
+            throw new InvalidOperationException("listener failed");
+        });
+        var r = Impact();
+        SpellEvents.RunCast(new SpellCastEvent(&r));
+        Assert.Empty(inside);
+        client.Allow = true;
+        SpellEvents.RunCast(new SpellCastEvent(&r));
+        client.Allow = false;
+        SpellEvents.RunCast(new SpellCastEvent(&r));
+        Assert.Equal([1], inside);
+        Assert.Equal(1, client.Leaves);
+    }
+
+    [Fact]
     public void Raising_an_event_allocates_nothing()
     {
         // a blizzard's 90 impacts in 8 s, a channel's releases, every start and ready: stack records, no garbage

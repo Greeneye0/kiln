@@ -546,6 +546,14 @@ internal static class NpcRuntime
         lock (Gate) return ByVariant.TryGetValue(variant, out var c) ? c : null;
     }
 
+    private static NpcBrain CreateBrain(NpcCreature c)
+    {
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(c.Context);
+        try { return c.Brain!(); }
+        finally { previous.Restore(); }
+    }
+
     /// <summary>A creature of a block appeared (spawned by the block, or found by the poll).</summary>
     internal static void Spawned(NpcCreature c, EntityId e)
     {
@@ -556,8 +564,10 @@ internal static class NpcRuntime
         lock (Gate)
             if (Driven.ContainsKey(e.Value))
                 return;
+        using var admission = ModAttribution.Admit(c.Context);
+        if (admission.Refused || c.Context is { Alive: false }) return;
         NpcBrain brain;
-        try { brain = c.Brain(); }
+        try { brain = CreateBrain(c); }
         catch (Exception x)
         {
             BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain could not be made: {x.Message}");
@@ -634,7 +644,7 @@ internal static class NpcRuntime
         lock (Gate) Driven[e.Value] = (ctl, brain);
         EnsureTick();
         var previous = ModAttribution.Capture();
-        if (c.Context is { Alive: true } owner) previous.SwitchTo(owner);
+        previous.SwitchTo(c.Context);
         try { brain.Start(ctl); }
         catch (Exception x) { BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain's Start threw: {x}"); }
         finally { previous.Restore(); }
@@ -669,9 +679,11 @@ internal static class NpcRuntime
                 Release(ctl, brain);
                 continue;
             }
+            using var admission = ModAttribution.Admit(ctl.Block.Context);
+            if (admission.Refused || ctl.Block.Context is { Alive: false }) continue;
             // the look and the brain run as the mod that defined the creature (what they ask of Kiln is that mod's)
             var previous = ModAttribution.Capture();
-            if (ctl.Block.Context is { Alive: true } owner) previous.SwitchTo(owner);
+            previous.SwitchTo(ctl.Block.Context);
             try
             {
                 if (now >= ctl.NextLook)
@@ -713,7 +725,7 @@ internal static class NpcRuntime
         NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
         if (!ctl.AsPet && NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease)) CreatureControl.ReleaseNow(lease);
         var previous = ModAttribution.Capture();
-        if (ctl.Block.Context is { Alive: true } owner) previous.SwitchTo(owner);
+        previous.SwitchTo(ctl.Block.Context);
         try { brain.Stop(ctl); } catch (Exception) { }
         finally
         {
@@ -740,14 +752,17 @@ internal static class NpcRuntime
             lock (Gate)
                 if (Driven.ContainsKey(body.Value))
                     return;
-            var brain = c.Brain();
+            using var admission = ModAttribution.Admit(c.Context);
+            if (admission.Refused || c.Context is { Alive: false })
+                throw new InvalidOperationException($"creature {c.Name}'s brain owner is unavailable");
+            var brain = CreateBrain(c);
             var ctl = new NpcControl(body, c) { AsPet = true };
             NpcInput.Leased.TryRemove(body.Value, out _);
             NpcInput.Leases[body.Value] = lease;   // its writes only while the pet's lease drives the body
             lock (Gate) Driven[body.Value] = (ctl, brain);
             EnsureTick();
             var previous = ModAttribution.Capture();
-            if (c.Context is { Alive: true } owner) previous.SwitchTo(owner);
+            previous.SwitchTo(c.Context);
             try { brain.Start(ctl); }
             catch (Exception x) { BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain's Start threw: {x}"); }
             finally { previous.Restore(); }

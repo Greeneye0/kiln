@@ -31,8 +31,8 @@ public enum DisplayNameSource
     Game = 1,
     /// <summary>The English names Kiln ships with itself (its item and creature catalogs).</summary>
     Catalog = 2,
-    /// <summary>A mod's name for its own entry or an active per-item registry translation. Kiln uses the
-    /// player's language when the mod supplies it.</summary>
+    /// <summary>A mod's name for its own entry or an active per-entry registry translation (item, perk or buff). Kiln uses
+    /// the player's language when the mod supplies it.</summary>
     Mod = 3,
 }
 
@@ -447,11 +447,28 @@ public static class DisplayNames
 
     // ---- buffs and skill nodes -------------------------------------------------------------------------------------
 
-    /// <summary>A buff's name (BuffTypeId <paramref name="id"/>): the game's text of its name tag
+    // Installed by Kiln.Content when active stock buff/perk translations are available.
+    // Stock tags remain shared across entries; clones deliberately inherit the unmodified stock tag.
+    internal static volatile Func<uint, uint>? StockOriginalTag;
+    internal static volatile Func<uint, bool, string, string?>? StockBuffLabel;
+    internal static volatile Func<uint, bool, string, string?>? StockPerkLabel;
+
+    internal static string? EditedBuff(uint id, bool description, string? language) =>
+        StockBuffLabel?.Invoke(id, description, GameTextStore.Resolve(language)) is { } raw &&
+        GameTextData.Plain(raw) is { Length: > 0 } plain ? plain : null;
+
+    internal static string? EditedPerk(uint id, bool description, string? language) =>
+        StockPerkLabel?.Invoke(id, description, GameTextStore.Resolve(language)) is { } raw &&
+        GameTextData.Plain(raw) is { Length: > 0 } plain ? plain : null;
+
+    /// <summary>A buff's name (BuffTypeId <paramref name="id"/>): an active stock-buff registry translation first
+    /// (<see cref="DisplayNameSource.Mod"/>), else the game's text of its name tag
     /// (<c>BuffTypeCollectionResource.buffs[].name</c>), else the English name Kiln ships for it (<see cref="GameBuffNames"/>: a
     /// dedicated server's, which has no texts; since 0.2.0-dev.32.37), else "Buff 1a2b3c4d" (the catalog's <c>buff_&lt;id&gt;</c>).</summary>
     internal static (string Name, DisplayNameSource Source) Buff(uint id, string? language = null) =>
-        Pick(GameText(GameNameTags.Buffs.Tag(id), language), GameBuffNames.English(id), null, $"buff_{id:x8}");
+        EditedBuff(id, false, language) is { } edited
+            ? (edited, DisplayNameSource.Mod)
+            : Pick(GameText(GameNameTags.Buffs.Tag(id), language), GameBuffNames.English(id), null, $"buff_{id:x8}");
 
     /// <summary>A skill node's name (SkillNodeId <paramref name="id"/>): the game's text of its name tag
     /// (<c>SkillTreeResource.nodes[].name</c>), else <paramref name="debugName"/> derived, else "Skill 81d8b64f" (the
@@ -483,6 +500,7 @@ public static class DisplayNames
             var tag = f.Offset + f.Type.Size > bytes.Length ? 0
                 : f.Type.Size == 16 ? GameTextData.Fnv16(bytes.AsSpan(f.Offset, 16))
                 : System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(f.Offset));
+            if (type == "keen::Perk") tag = StockOriginalTag?.Invoke(tag) ?? tag;
             lock (ResourceTags)
             {
                 if (ResourceTags.Count > 50_000) ResourceTags.Clear();
@@ -562,20 +580,31 @@ public static class DisplayNames
         }
     }
 
+    // Receipt only queues a plan. Client Pre may publish or retire it later without a managed callback.
+    // Keep the indexed data behind each resolver, but always consult the active snapshot for these names.
+    private static bool LiveEntryName(string registry) => registry switch
+    {
+        "buffs" => StockBuffLabel != null,
+        "perks" or "perk" => StockPerkLabel != null,
+        "items" or "loot" or "itemInfo" or "stations" or "recipes" => StockOriginalTag != null,
+        _ => false,
+    };
+
     /// <summary>The name of an entry of a registry or a view (Kiln.Registry's entries' and views' <c>DisplayName</c>, since
     /// 0.2.0-dev.32): what the registry's resolver knows (<see cref="EntryResolver"/>: the service of the thing, or the skill
     /// tree's names), else a name made from the id (<see cref="FromId"/>). Never null or empty, never throws, never waits;
-    /// one dictionary read for an id answered before (the game's text for good; another answer for <see cref="EntryRetryMs"/>,
+    /// except for live stock names, one dictionary read for an id answered before (the game's text for good; another answer for <see cref="EntryRetryMs"/>,
     /// then the resolver is asked again).</summary>
     internal static (string Name, DisplayNameSource Source) Entry(string? registry, string? id)
     {
         if (string.IsNullOrEmpty(id)) return (Unnamed, DisplayNameSource.Derived);
         registry ??= "";
+        var live = LiveEntryName(registry);
         var now = EntryClock();
         EntryRegistration? registration;
         lock (EntryCache)
         {
-            if (EntryCache.TryGetValue((registry, id), out var known) &&
+            if (!live && EntryCache.TryGetValue((registry, id), out var known) &&
                 (known.Source == DisplayNameSource.Game || now - known.At < EntryRetryMs))
                 return (known.Name, known.Source);
             EntryResolvers.TryGetValue(registry, out registration);
@@ -597,6 +626,7 @@ public static class DisplayNames
             }
         }
         var answer = found is { } f && Clean(f.Name) is { } name ? (name, f.Source) : (FromId(id), DisplayNameSource.Derived);
+        if (live) return answer;
         lock (EntryCache)
         {
             EntryResolvers.TryGetValue(registry, out var current);
@@ -722,6 +752,9 @@ public static class DisplayNames
         ItemOverride = null;
         ItemAsShownOverride = null;
         ResourceTagOverride = null;
+        StockOriginalTag = null;
+        StockBuffLabel = null;
+        StockPerkLabel = null;
         lock (ResourceTags) ResourceTags.Clear();
         GameNameTags.Buffs.ResetForTests();
         GameNameTags.Skills.ResetForTests();
@@ -846,6 +879,8 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
                     if (id.Part == 0 && ResourceStore.Read(id) is { } bytes)
                     {
                         tags = Read(bytes, layout);
+                        if (tags != null && ReferenceEquals(this, Buffs) && DisplayNames.StockOriginalTag is { } original)
+                            foreach (var key in tags.Keys) tags[key] = original(tags[key]);
                         break;
                     }
         }

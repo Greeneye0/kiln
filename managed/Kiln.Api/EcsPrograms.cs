@@ -519,6 +519,8 @@ public static unsafe class EcsPrograms
         {
             var binding = (Binding)GCHandle.FromIntPtr((nint)user).Target!;
             if (!binding.Mod.Alive || binding.Failed || binding.DisposeRequested) return;
+            using var admission = ModAttribution.Admit(binding.Mod);
+            if (admission.Refused) return;
             var previous = ModAttribution.Capture();
             try
             {

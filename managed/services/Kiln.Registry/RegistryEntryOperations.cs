@@ -184,9 +184,10 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
     }
-    /// <summary>Sets the name or description of a registry-added perk by exact ID during GameStart Alter
-    /// or Final. Stock perks currently lack a text backend. Kiln reports <c>registry.perks.game_texts</c>
-    /// as unavailable and names refused stock edits in the registry report. Since 0.2.0-dev.33.3.</summary>
+    /// <summary>Sets the name or description of one perk by exact ID during GameStart Alter or Final.
+    /// Other perks sharing the original text keep it, and perk clones inherit the unmodified stock tag.
+    /// Check <c>registry.perks.game_texts</c> for client presentation support. Server-side mods with
+    /// <c>"clients": "kiln"</c> sync stock perk translations to compatible joining clients. Since 0.2.0-dev.33.3.</summary>
     /// <param name="entries">The perk entries in this Alter or Final pass.</param>
     /// <param name="id">One exact game or registry-added perk ID.</param>
     /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
@@ -197,9 +198,10 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
     }
-    /// <summary>Sets the name or description of a registry-added buff by exact ID during GameStart Alter
-    /// or Final. Stock buffs currently lack a text backend. Kiln reports <c>registry.buffs.game_texts</c>
-    /// as unavailable and names refused stock edits in the registry report. Since 0.2.0-dev.33.3.</summary>
+    /// <summary>Sets the name or description of one buff by exact ID during GameStart Alter or Final.
+    /// Other buffs sharing the original text keep it, and buff clones inherit the unmodified stock tag.
+    /// Check <c>registry.buffs.game_texts</c> for client presentation support. Server-side mods with
+    /// <c>"clients": "kiln"</c> sync stock buff translations to compatible joining clients. Since 0.2.0-dev.33.3.</summary>
     /// <param name="entries">The buff entries in this Alter or Final pass.</param>
     /// <param name="id">One exact game or registry-added buff ID.</param>
     /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>

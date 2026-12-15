@@ -418,6 +418,57 @@
       "confidence": "checked",
       "note": "The update hook only notes the GameServer and its thread before calling the game's update unchanged. The answer is the game's in-water test (queries/WaterInside, a read) called on the tick thread only when it is the update's thread, between updates; otherwise OtherThread. This row only reads; the game's water writes are queries.water_write (since 0.2.0-dev.32.17), under the same gate. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed both sites."
     },
+    "queries.water_lakes": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.queries",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.queries"],
+        "features": ["world.lifecycle"]
+      },
+      "hooks": [
+        {
+          "symbol": "queries/WaterServerUpdate",
+          "mode": "observe",
+          "at": "native/services/queries/water.cpp:94-100"
+        }
+      ],
+      "writes": [
+        {
+          "what": "A unique live lake's keep flag, target, pending volume delta and upper bound, and cached height and pause flag on occupied keep-level dispensers linked to that lake",
+          "via": ["queries/WaterServerUpdate"],
+          "constants": [
+            "queries/water.server_sim", "queries/water.origin", "queries/water.origin_z",
+            "queries/water.size", "queries/water.size_z",
+            "queries/water.lake_busy", "queries/water.lake_resume", "queries/water.lake_sim_state",
+            "queries/water.lakes_data", "queries/water.lakes_count", "queries/water.lake_max_cell",
+            "queries/water.lake_columns", "queries/water.lake_extent", "queries/water.lake_delta",
+            "queries/water.lake_avg_surface", "queries/water.lake_max_y", "queries/water.lake_min_y",
+            "queries/water.lake_id", "queries/water.lake_deleted", "queries/water.lake_keep",
+            "queries/water.lake_keep_height", "queries/water.disp_bits", "queries/water.disp_cap",
+            "queries/water.disp_values", "queries/water.disp_stride", "queries/water.disp_type",
+            "queries/water.disp_volume", "queries/water.disp_lake", "queries/water.disp_disabled"
+          ],
+          "literals": [
+            "native/services/queries/water.cpp:41 KeepLakeLevel type 2, pinned by the dispenser dispatch comparison",
+            "native/services/queries/water.cpp:266 minimum XZ at offset zero in the 96-byte allocation, 256 height units per cell"
+          ],
+          "at": "native/services/queries/water.cpp:751-760"
+        }
+      ],
+      "api": [
+        "KilnQueriesApi.water_lakes", "KilnQueriesApi.water_lake_set",
+        "Water.LakesAvailable", "Water.Lakes", "Water.SetLakeLevel", "Water.ReleaseLakeLevel"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/water-lakes.json:143-157",
+        "native/services/queries/water.cpp:336-365",
+        "native/services/queries/water.cpp:719-765"
+      ],
+      "confidence": "checked",
+      "note": "Qualified by exact build and field captures. The server tick thread checks for busy work and a suspended calculation before staging bounded scalar stores. Managed callers check the conservative box against base and zone rules. No save region is added."
+    },
     "queries.water_write": {
       "kind": "sigdb-feature",
       "sides": [
@@ -442,7 +493,7 @@
         ],
         "literals": [
           "native/services/queries/water_core.h:106 the simulation's area: 0 <= world + origin * cell < size * cell per axis (InArea's test and ClearBox's clamp, decompiled); origin and size each read as the game's movsd reads them, x then y",
-          "native/services/queries/water.cpp:192 the server's water pointer is a handle whose first 8 bytes are the simulation (every pattern's mov reg,[rcx])"
+          "native/services/queries/water.cpp:226 the server's water pointer is a handle whose first 8 bytes are the simulation (every pattern's mov reg,[rcx])"
         ]
       },
       "hooks": [

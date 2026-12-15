@@ -262,6 +262,8 @@ internal static unsafe class CostDispatch
             foreach (var e in handlers)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
+                using var admission = ModAttribution.Admit(e.Mod);
+                if (admission.Refused) continue;
                 outer.SwitchTo(e.Mod);
                 var amount = r->Amount;
                 try
@@ -320,6 +322,8 @@ internal static unsafe class RegenDispatch
             foreach (var e in handlers)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
+                using var admission = ModAttribution.Admit(e.Mod);
+                if (admission.Refused) continue;
                 outer.SwitchTo(e.Mod);
                 var rate = s->Rate;
                 try

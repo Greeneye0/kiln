@@ -581,7 +581,7 @@ public static unsafe partial class Chat
         lock (Lock) handlers = Handlers.ToArray();
         foreach (var h in handlers)
         {
-            if (ModCalls.Invoke(h.Owner, () => h.Handler(message), "Chat.Received handler")) continue;
+            if (ModCalls.Invoke(h.Owner, () => h.Handler(message), "Chat.Received handler", skipUnavailable: true)) continue;
             lock (Lock)
             {
                 var i = Handlers.FindIndex(x => x.Handler == h.Handler && ReferenceEquals(x.Owner, h.Owner));

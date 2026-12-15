@@ -723,6 +723,8 @@ internal static class GemRegistry
         lock (Lock) ByItem.TryGetValue(worn.Socket.Gem.Value, out e);
         if (e?.Def.Trigger is not { } trigger || trigger.Kind != p.Kind || e.Def.OnTrigger is not { } handler) return 0;
         if (trigger.EnemiesOnly && p.Kind != GemTriggerKind.Passive && !hit.Enemy) return 0;
+        using var admission = ModAttribution.Admit(e.Mod);
+        if (admission.Refused) return 0;
         if (p.Kind == GemTriggerKind.Passive && !PassiveDue((player.Value, worn.Socket.Gem.Value, worn.Socket.Carrier.Entity.Id.Value), trigger.Interval))
             return 0;
         var ctx = new GemTriggerContext
@@ -756,14 +758,12 @@ internal static class GemRegistry
         // as the mod, as an event handler runs (Events.Post): its CurrentMod, and its SynchronizationContext, so an async
         // handler's await comes back to the tick thread through the mod's scheduler, which drops it when the mod unloads (review)
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
-        outer.SwitchTo(e.Mod);
-        SynchronizationContext.SetSynchronizationContext(e.Mod.Scheduler.SynchronizationContext);
-        using var attribScope = GemDamageTracker.EnterTriggerScope(
-            worn,
-            !string.IsNullOrWhiteSpace(e.Def.DisplayName) ? e.Def.DisplayName : (!string.IsNullOrWhiteSpace(e.Def.Name) ? e.Def.Name : e.Def.Id));
         try
         {
+            outer.SwitchToScheduled(e.Mod);
+            using var attribScope = GemDamageTracker.EnterTriggerScope(
+                worn,
+                !string.IsNullOrWhiteSpace(e.Def.DisplayName) ? e.Def.DisplayName : (!string.IsNullOrWhiteSpace(e.Def.Name) ? e.Def.Name : e.Def.Id));
             handler(ctx);
         }
         catch (Exception x)
@@ -774,7 +774,6 @@ internal static class GemRegistry
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         return 1;
     }

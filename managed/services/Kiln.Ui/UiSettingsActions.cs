@@ -225,7 +225,7 @@ internal static class SettingsActions
         {
             try { invoke(d); }
             catch (Exception e) { failed = e; }
-        }, callback, what);
+        }, callback, what, requireRun: true);
         var ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (failed is not null)
         {

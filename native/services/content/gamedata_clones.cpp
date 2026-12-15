@@ -367,6 +367,8 @@ bool build_bytes(const Def& d, const GEntry& base, const TType* type, const char
         return false;
     }
     store_originals(src, static_cast<size_t>(size), out->data());  // what rules changed on the base is not the clone's (see apply_fields)
+    if (d.section == KILN_GD_PERKS && !base.clone && kc::game_text_strip_originals)
+        kc::game_text_strip_originals(kGameTextPerks, fnv1a(base.guid, 16), src, out->data(), static_cast<size_t>(size));
     std::memcpy(out->data() + name_at, d.name.data(), d.name.size());
     if (const TField* nf = type->field(name_field)) {
         const int32_t rel = static_cast<int32_t>(name_at - nf->offset);
@@ -2245,8 +2247,11 @@ bool mirror_init(std::string* err) {
     for (uint32_t i = 0; i < BM.n; ++i) {
         const uintptr_t src = BM.orig + static_cast<uintptr_t>(i) * BM.stride, dst = BM.array + static_cast<uintptr_t>(i) * BM.stride;
         if (!rd(src, rec.data(), BM.stride) || !rebase(rec.data(), src, dst)) return fail("a buff record is out of reach");
+        uint32_t bid = 0;
+        std::memcpy(&bid, rec.data() + fid->offset, 4);
+        if (kc::game_text_strip_originals) kc::game_text_strip_originals(kGameTextBuffs, bid, src, rec.data(), BM.stride);
         std::memcpy(reinterpret_cast<void*>(dst), rec.data(), BM.stride);
-        std::memcpy(&BM.ids[i], rec.data() + fid->offset, 4);
+        BM.ids[i] = bid;
         BM.by_id.emplace(BM.ids[i], i);
     }
     BM.ok = true;
@@ -2271,6 +2276,7 @@ void sync_game_records() {
             BM.reach_warned = true;
             continue;
         }
+        if (kc::game_text_overlay_buff && !kc::game_text_overlay_buff(BM.ids[i], src, dst, rec.data(), BM.stride)) continue;
         words += put_words(dst, rec.data(), BM.stride);
     }
     ++BM.syncs;
@@ -2498,6 +2504,8 @@ void register_buff(Def& d, uintptr_t world) {
             return;
         }
         store_originals(base->addr, BM.stride, rec.data());  // what rules changed on the base is not the clone's (see apply_fields)
+        if (!base->clone && kc::game_text_strip_originals)
+            kc::game_text_strip_originals(kGameTextBuffs, base->id, base->addr, rec.data(), BM.stride);
         if (!rebase(rec.data(), base->addr, dst) || !fid) {
             buff_refuse(d, KILN_DEFINE_REGISTRATION_FAILED_RETAINED, "the base buff's record is out of reach of Kiln's copy");
             return;
@@ -2918,6 +2926,417 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         }
     }
 }
+
+// ---- stock perk & buff entry texts: world-scoped lookup over live PerkRegistry / BuffRegistry ----------
+// The stage asks for layout proof before build_sections initializes the world resource reader.
+// Only the client world step uses res_data and res_list. Do not enumerate game assets at startup.
+bool gd_text_loca_field(const TType* t, const char* name, uint32_t* out_off) {
+    const TField* f = t ? t->field(name) : nullptr;
+    if (!f || f->offset > t->size || t->size - f->offset < sizeof(KilnAssetKey::guid)) return false;
+    const TType* ft = f->type();
+    const TType* r = ft ? ft->resolved() : nullptr;
+    if (!r || r->size != sizeof(KilnAssetKey::guid) || r->kind != K_REF || r->name != "keen::ObjectReference<keen::LocaTag>") return false;
+    *out_off = f->offset;
+    return true;
+}
+
+struct BuffCollSpec {
+    const TType* ct = nullptr;
+    const TType* bt = nullptr;
+    uint32_t f_entries = 0, f_keys = 0, f_values = 0, f_buffs = 0;
+    uint32_t stride = 0, id_off = UINT32_MAX, name_off = UINT32_MAX, desc_off = UINT32_MAX;
+};
+
+bool gd_buff_coll_spec(BuffCollSpec* out, std::string* why) {
+    *out = {};
+    if (!g_can_get_buff || g_buff_slot_sig < 0)
+        return *why = "the game buff collection lookup is not verified", false;
+    const TType* bt = type_named("keen::BuffType");
+    const TType* ct = type_named("keen::BuffTypeCollectionResource");
+    if (!bt || bt->kind != K_STRUCT || bt->size < 32 || bt->size % 8 != 0)
+        return *why = "keen::BuffType layout is not verified on this build", false;
+    const TField* fid = bt->field("buffTypeId");
+    const TType* ft_id = fid && fid->type() ? fid->type()->resolved() : nullptr;
+    if (!fid || !ft_id || ft_id->size != sizeof(uint32_t) || ft_id->kind != K_STRUCT || ft_id->name != "keen::HashKey32" ||
+        fid->offset > bt->size - sizeof(uint32_t))
+        return *why = "unverified buffTypeId identity field", false;
+    uint32_t name_off = UINT32_MAX, desc_off = UINT32_MAX;
+    const bool has_name = gd_text_loca_field(bt, "name", &name_off);
+    const bool has_desc = gd_text_loca_field(bt, "description", &desc_off);
+    auto overlaps = [](uint32_t a, uint32_t aw, uint32_t b, uint32_t bw) { return a < b + bw && b < a + aw; };
+    if (has_name && overlaps(name_off, 16, fid->offset, 4)) name_off = UINT32_MAX;
+    if (has_desc && overlaps(desc_off, 16, fid->offset, 4)) desc_off = UINT32_MAX;
+    if (name_off != UINT32_MAX && desc_off != UINT32_MAX && overlaps(name_off, 16, desc_off, 16))
+        return *why = "buff text tag fields overlap", false;
+    if (name_off == UINT32_MAX && desc_off == UINT32_MAX)
+        return *why = "neither buff text field is verified", false;
+    if (!ct || ct->kind != K_STRUCT)
+        return *why = "keen::BuffTypeCollectionResource is not in the reflection", false;
+    const TField* fm = ct->field("buffMap");
+    const TField* fb = ct->field("buffs");
+    const TType* mt = fm && fm->type() ? fm->type()->resolved() : nullptr;
+    const TField* me = mt ? mt->field("entries") : nullptr;
+    const TField* mk = mt ? mt->field("keys") : nullptr;
+    const TField* mv = mt ? mt->field("values") : nullptr;
+    if (!fm || !fb || !mt || mt->kind != K_STRUCT || mt->name != "keen::BuffTypeMap" || !me || !mk || !mv)
+        return *why = "the buff collection map layout is not in the reflection", false;
+    auto is_array = [](const TField* f, const char* type) {
+        const TType* r = f->type() ? f->type()->resolved() : nullptr;
+        return r && r->kind == K_BLOBARRAY && r->size == 8 && r->name == type;
+    };
+    if (!is_array(fb, "keen::BlobArray<keen::BuffType>") || !is_array(me, "keen::BlobArray<keen::StaticHashMapEntry>") ||
+        !is_array(mk, "keen::BlobArray<keen::BuffTypeId>") || !is_array(mv, "keen::BlobArray<keen::uint32>"))
+        return *why = "the buff collection arrays are unverified", false;
+    if (fm->offset > ct->size || mt->size > ct->size - fm->offset || fb->offset > ct->size || ct->size - fb->offset < 8 ||
+        overlaps(fm->offset, mt->size, fb->offset, 8) || mt->size < 24 ||
+        me->offset > mt->size - 8 || mk->offset > mt->size - 8 || mv->offset > mt->size - 8 ||
+        overlaps(me->offset, 8, mk->offset, 8) || overlaps(me->offset, 8, mv->offset, 8) || overlaps(mk->offset, 8, mv->offset, 8))
+        return *why = "the buff collection fields overlap or exceed the reflected layout", false;
+    const uint32_t f_entries = fm->offset + me->offset;
+    const uint32_t f_keys = fm->offset + mk->offset;
+    const uint32_t f_values = fm->offset + mv->offset;
+    const uint32_t f_buffs = fb->offset;
+    out->ct = ct;
+    out->bt = bt;
+    out->f_entries = f_entries;
+    out->f_keys = f_keys;
+    out->f_values = f_values;
+    out->f_buffs = f_buffs;
+    out->stride = bt->size;
+    out->id_off = fid->offset;
+    out->name_off = name_off;
+    out->desc_off = desc_off;
+    return true;
+}
+
+bool gd_text_layout(uint8_t reg_kind, GameTextSlotLayout* out) {
+    *out = {};
+    const KilnAssetsApi* A = assets_api();
+    if (!res_ready() && (!assets_ok(A) || !A->resource_list)) {
+        out->why = "kiln.assets resource lookup is unavailable";
+        return false;
+    }
+    if (reg_kind == kGameTextPerks) {
+        if (g_perk_grow != 1 || g_perkreg_map <= 0) {
+            out->why = "the perk map layout is not verified";
+            return false;
+        }
+        const TType* pt = type_named("keen::Perk");
+        if (!pt || pt->kind != K_STRUCT || pt->size < 32) {
+            out->why = "keen::Perk layout is not verified on this build";
+            return false;
+        }
+        uint32_t name_off = UINT32_MAX, desc_off = UINT32_MAX;
+        const bool has_name = gd_text_loca_field(pt, "name", &name_off);
+        const bool has_desc = gd_text_loca_field(pt, "description", &desc_off);
+        auto overlaps = [](uint32_t a, uint32_t aw, uint32_t b, uint32_t bw) { return a < b + bw && b < a + aw; };
+        if (const TField* dbg = pt->field("debugName")) {
+            if (has_name && overlaps(name_off, 16, dbg->offset, 8)) name_off = UINT32_MAX;
+            if (has_desc && overlaps(desc_off, 16, dbg->offset, 8)) desc_off = UINT32_MAX;
+        }
+        if (name_off != UINT32_MAX && desc_off != UINT32_MAX && overlaps(name_off, 16, desc_off, 16)) {
+            out->why = "perk text tag fields overlap";
+            return false;
+        }
+        if (name_off == UINT32_MAX && desc_off == UINT32_MAX) {
+            out->why = "neither perk text field is verified";
+            return false;
+        }
+        out->ok = true;
+        out->size = pt->size;
+        out->id_off = UINT32_MAX;
+        out->name_off = name_off;
+        out->desc_off = desc_off;
+        return true;
+    }
+    if (reg_kind == kGameTextBuffs) {
+        BuffCollSpec spec;
+        if (!gd_buff_coll_spec(&spec, &out->why)) return false;
+        out->ok = true;
+        out->size = spec.stride;
+        out->id_off = spec.id_off;
+        out->name_off = spec.name_off;
+        out->desc_off = spec.desc_off;
+        return true;
+    }
+    out->why = "unsupported gamedata text registry";
+    return false;
+}
+
+bool gd_map_lookup(uintptr_t map, uint32_t key, uint64_t* value, uint32_t* count_out = nullptr) {
+    MapView m;
+    if (!map_view(map, &m)) return false;
+    if (count_out) *count_out = m.count;
+    if (!m.count) {
+        *value = 0;
+        return true;
+    }
+    uint64_t i = key & (m.cap - 1);
+    for (uint64_t n = 0; n < m.cap; ++n) {
+        uint64_t word = 0;
+        if (!rd(reinterpret_cast<uintptr_t>(m.bits) + (i >> 6) * 8, &word, 8)) return false;
+        if (!((word >> (i & 63)) & 1)) {
+            *value = 0;
+            return true;
+        }
+        uint32_t k = 0;
+        if (!rd(reinterpret_cast<uintptr_t>(m.keys) + i * 4, &k, 4)) return false;
+        if (k == key) {
+            uint64_t v = 0;
+            if (!rd(reinterpret_cast<uintptr_t>(m.values) + i * 8, &v, 8)) return false;
+            *value = v;
+            return true;
+        }
+        i = i + 1 < m.cap ? i + 1 : 0;
+    }
+    *value = 0;
+    return true;
+}
+
+// The verified perk-map header stays in the singleton when its arrays grow. Resolve it afresh
+// on each access. Never infer an offset from a partial match or retain a map across worlds.
+uintptr_t gd_text_perk_map(uintptr_t world) {
+    if (!g_api || !g_api->singleton || g_perk_grow != 1 || g_perkreg_map <= 0) return 0;
+    const uintptr_t reg = g_api->singleton(world, KilnStr{"PerkRegistry", 12});
+    return reg && uintptr_t(g_perkreg_map) <= UINTPTR_MAX - reg ? reg + uintptr_t(g_perkreg_map) : 0;
+}
+
+bool gd_buff_static_find(uintptr_t coll, const BuffCollSpec& spec, uint32_t id, uint32_t* idx_out,
+                         uintptr_t* buffs_ptr_out, uint32_t* buffs_count_out) {
+    uintptr_t ed = 0, kd = 0, vd = 0, bd = 0;
+    uint32_t buckets = 0, kn = 0, vn = 0, bn = 0;
+    if (!blob_array(coll + spec.f_entries, &ed, &buckets) || !buckets || (buckets & (buckets - 1)) ||
+        !blob_array(coll + spec.f_keys, &kd, &kn) || !blob_array(coll + spec.f_values, &vd, &vn) ||
+        !blob_array(coll + spec.f_buffs, &bd, &bn) || !ed || !kd || !vd || !bd || !bn || kn != vn || kn > bn)
+        return false;
+    if (buffs_ptr_out) *buffs_ptr_out = bd;
+    if (buffs_count_out) *buffs_count_out = bn;
+    const uint32_t b = id & (buckets - 1);
+    uint32_t start = 0, count = 0;
+    if (!rdv(ed + static_cast<uintptr_t>(b) * 8, start) || !rdv(ed + static_cast<uintptr_t>(b) * 8 + 4, count) ||
+        uint64_t{start} + count > kn)
+        return false;
+    bool found = false;
+    for (uint32_t k = start; k < start + count; ++k) {
+        uint32_t key = 0;
+        if (!rdv(kd + static_cast<uintptr_t>(k) * 4, key)) return false;
+        if (key != id) continue;
+        uint32_t idx = 0;
+        if (found || !rdv(vd + static_cast<uintptr_t>(k) * 4, idx) || idx >= bn) return false;
+        *idx_out = idx;
+        found = true;
+    }
+    return found;
+}
+
+bool gd_buff_live_colls_locked(uintptr_t client_world, const BuffCollSpec& spec, const uint8_t guid[16], uintptr_t* stock_coll_out,
+                               uintptr_t* orig_ptr_out, uint32_t* stock_n_out, uintptr_t* live_coll_out,
+                               bool* mirrored_out, bool* transient, std::string* why) {
+    *transient = false;
+    uint64_t bytes = 0;
+    const uintptr_t stock_coll = guid ? res_data(guid, spec.ct->hash, &bytes) : 0;
+    uintptr_t orig_ptr = 0;
+    uint32_t stock_n = 0;
+    if (!stock_coll || bytes < spec.ct->size || !blob_array(stock_coll + spec.f_buffs, &orig_ptr, &stock_n) ||
+        !stock_n || orig_ptr < stock_coll || orig_ptr - stock_coll > bytes ||
+        uint64_t{stock_n} * spec.stride > bytes - (orig_ptr - stock_coll)) {
+        *why = "the game's buff collection is not readable";
+        return false;
+    }
+    const uintptr_t reg = g_api && g_api->singleton ? g_api->singleton(client_world, KilnStr{"BuffRegistry", 12}) : 0;
+    if (!reg) {
+        *transient = true;
+        *why = "no BuffRegistry in this world yet";
+        return false;
+    }
+    uintptr_t coll = 0;
+    if (g_buff_slot_sig < 0 || uintptr_t(g_buff_slot_sig) > UINTPTR_MAX - reg ||
+        !rdv(reg + uintptr_t(g_buff_slot_sig), coll) || !coll) {
+        *transient = true;
+        *why = "the BuffRegistry has not loaded its buff collection yet";
+        return false;
+    }
+    if (coll != stock_coll && !(BM.ok && BM.headers.count(coll))) {
+        *why = "the BuffRegistry does not point at a verified buff collection";
+        return false;
+    }
+    const bool mirrored = coll != stock_coll;
+    if (mirrored) {
+        uintptr_t live_ptr = 0;
+        uint32_t live_n = 0;
+        if (!BM.ok || BM.coll != stock_coll || BM.orig != orig_ptr || BM.n != stock_n || BM.stride != spec.stride ||
+            !blob_array(coll + spec.f_buffs, &live_ptr, &live_n) || live_ptr != BM.array || live_n < BM.n || live_n > BM.cap) {
+            *why = "Kiln's buff collection mirror does not match the game's collection";
+            return false;
+        }
+    }
+    *stock_coll_out = stock_coll;
+    *orig_ptr_out = orig_ptr;
+    *stock_n_out = stock_n;
+    *live_coll_out = coll;
+    *mirrored_out = mirrored;
+    return true;
+}
+
+bool gd_text_resolve(uint8_t reg_kind, uintptr_t client_world, uint32_t num, const uint8_t guid[16],
+                     GameTextEntryLoc* out, bool* transient, std::string* why) {
+    *out = {};
+    *transient = false;
+    why->clear();
+    if (!client_world || !num) {
+        *why = "missing client world or numeric identity";
+        return false;
+    }
+    std::lock_guard lock(g_mu);
+    if (reg_kind == kGameTextPerks) {
+        const TType* pt = type_named("keen::Perk");
+        if (!pt || pt->kind != K_STRUCT || pt->size < 32) {
+            *why = "keen::Perk layout is not verified";
+            return false;
+        }
+        if (!guid || fnv1a(guid, 16) != num) {
+            *why = "the perk's GUID does not match its numeric id";
+            return false;
+        }
+        if (find_def(guid) != g_defs.end()) {
+            *why = "the perk id belongs to a mod clone, not a game perk";
+            return false;
+        }
+        uint64_t res_sz = 0;
+        const uintptr_t res_addr = res_data(guid, pt->hash, &res_sz);
+        if (!res_addr || res_sz < pt->size) {
+            *why = "the game perk's resource is not readable";
+            return false;
+        }
+        const uintptr_t map = gd_text_perk_map(client_world);
+        uint64_t live_ptr = 0;
+        uint32_t count = 0;
+        if (!map || !gd_map_lookup(map, num, &live_ptr, &count)) {
+            *transient = true;
+            *why = "the perk registry's map is not readable";
+            return false;
+        }
+        if (!count) {
+            *transient = true;
+            *why = "the perk registry has not loaded yet";
+            return false;
+        }
+        if (!live_ptr) {
+            *why = "the game perk is not in this world's perk registry";
+            return false;
+        }
+        if (static_cast<uintptr_t>(live_ptr) != res_addr) {
+            *why = "the perk id now belongs to a different record";
+            return false;
+        }
+        out->table = map;
+        out->record = res_addr;
+        out->orig = 0;
+        out->mirrored = false;
+        return true;
+    }
+    if (reg_kind == kGameTextBuffs) {
+        BuffCollSpec spec;
+        if (!gd_buff_coll_spec(&spec, why)) return false;
+        uintptr_t stock_coll = 0, orig_ptr = 0, live_coll = 0;
+        uint32_t stock_n = 0;
+        bool mirrored = false;
+        if (!gd_buff_live_colls_locked(client_world, spec, guid, &stock_coll, &orig_ptr, &stock_n, &live_coll, &mirrored, transient, why))
+            return false;
+        uint32_t live_idx = 0, live_bn = 0;
+        uintptr_t live_ptr = 0;
+        if (!gd_buff_static_find(live_coll, spec, num, &live_idx, &live_ptr, &live_bn)) {
+            *why = "the game buff is not in this world's buff registry";
+            return false;
+        }
+        if (live_idx >= stock_n) {
+            *why = "the buff id belongs to a mod clone, not a game buff";
+            return false;
+        }
+        uint32_t stock_idx = 0;
+        if (!gd_buff_static_find(stock_coll, spec, num, &stock_idx, nullptr, nullptr) || stock_idx != live_idx) {
+            *why = "the buff id's index no longer matches the game's buff collection";
+            return false;
+        }
+        const uintptr_t live_rec = live_ptr + static_cast<uintptr_t>(live_idx) * spec.stride;
+        const uintptr_t orig_rec = orig_ptr + static_cast<uintptr_t>(stock_idx) * spec.stride;
+        uint32_t live_id = 0, orig_id = 0;
+        if (!rdv(live_rec + spec.id_off, live_id) || live_id != num || !rdv(orig_rec + spec.id_off, orig_id) || orig_id != num) {
+            *why = "the buff record is unreadable or its buffTypeId changed";
+            return false;
+        }
+        out->table = live_ptr;
+        out->record = live_rec;
+        out->orig = orig_rec;
+        out->mirrored = mirrored;
+        return true;
+    }
+    *why = "unsupported gamedata text registry";
+    return false;
+}
+
+bool gd_text_buff_coll_guid(uint8_t out[16]) {
+    const TType* ct = type_named("keen::BuffTypeCollectionResource");
+    std::vector<std::array<uint8_t, 16>> guids;
+    if (!ct || !res_list(ct->hash, &guids) || guids.size() != 1 || guids.front() == std::array<uint8_t, 16>{}) return false;
+    std::memcpy(out, guids.front().data(), 16);
+    return true;
+}
+
+bool gd_text_collect_tags(uint8_t reg_kind, uintptr_t client_world, std::unordered_set<uint32_t>* tags) {
+    if (!client_world || !tags) return false;
+    std::lock_guard lock(g_mu);
+    if (reg_kind == kGameTextPerks) {
+        GameTextSlotLayout lay;
+        if (!gd_text_layout(kGameTextPerks, &lay)) return false;
+        const uintptr_t map = gd_text_perk_map(client_world);
+        std::vector<uint32_t> keys;
+        std::vector<uint64_t> vals;
+        if (!map || !map_read(map, &keys, &vals) || vals.empty()) return false;
+        for (const uint64_t addr : vals) {
+            if (!addr) return false;
+            for (const uint32_t off : {lay.name_off, lay.desc_off}) {
+                if (off == UINT32_MAX) continue;
+                uint8_t g[16];
+                if (!rd(static_cast<uintptr_t>(addr) + off, g, sizeof g)) return false;
+                tags->insert(fnv1a(g, sizeof g));
+            }
+        }
+        return true;
+    }
+    if (reg_kind == kGameTextBuffs) {
+        BuffCollSpec spec;
+        std::string why;
+        uint8_t guid[16];
+        if (!gd_buff_coll_spec(&spec, &why) || !gd_text_buff_coll_guid(guid)) return false;
+        uintptr_t stock_coll = 0, orig_ptr = 0, live_coll = 0;
+        uint32_t stock_n = 0;
+        bool mirrored = false;
+        bool transient = false;
+        if (!gd_buff_live_colls_locked(client_world, spec, guid, &stock_coll, &orig_ptr, &stock_n, &live_coll, &mirrored, &transient, &why))
+            return false;
+        uintptr_t live_ptr = 0;
+        uint32_t live_n = 0;
+        if (!blob_array(live_coll + spec.f_buffs, &live_ptr, &live_n) || !live_ptr || !live_n) return false;
+        auto scan_array = [&](uintptr_t base, uint32_t count) -> bool {
+            for (uint32_t i = 0; i < count; ++i) {
+                const uintptr_t rec = base + static_cast<uintptr_t>(i) * spec.stride;
+                for (const uint32_t off : {spec.name_off, spec.desc_off}) {
+                    if (off == UINT32_MAX) continue;
+                    uint8_t g[16];
+                    if (!rd(rec + off, g, sizeof g)) return false;
+                    tags->insert(fnv1a(g, sizeof g));
+                }
+            }
+            return true;
+        };
+        if (!scan_array(live_ptr, live_n)) return false;
+        if (live_ptr != orig_ptr && !scan_array(orig_ptr, stock_n)) return false;
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 // Kiln's Pre of `world` on this thread: the perk map of that world may grow inside it ("perk room" above).
@@ -2954,6 +3373,10 @@ void clones_boot() {
     report_buff_room();
     perk_grow_ready();  // decides once (sigdb is resolved by now) and reports gamedata.perk_room
     perk_free_ready();
+    // Link only when the clone service boots. Standalone map users do not need the resource reader.
+    static GameTextGdOps text_ops;
+    text_ops = {&gd_text_layout, &gd_text_resolve, &gd_text_collect_tags, &gd_text_buff_coll_guid};
+    kc::g_game_text_gd_ops = &text_ops;
     // the owners whose clones' records become reserved when they go (see g_retired)
     if (const auto* hooks = static_cast<const KilnHooksApi*>(g_api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
         hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) && hooks->subscribe_owner_retiring) {

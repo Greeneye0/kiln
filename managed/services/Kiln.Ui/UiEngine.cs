@@ -43,21 +43,20 @@ internal static class UiModCalls
 
     /// <summary>Runs <paramref name="fn"/>(<paramref name="arg"/>) as <paramref name="mod"/>; false when it threw. In
     /// kiln.ui's frame the call is the mod's draw scope (UiNativeDrawScope, 0.2.0-dev.32.17): a Dear ImGui error in its
-    /// drawing names the mod in kiln.log, and what it left open is ended when it returns or throws.</summary>
-    public static bool Invoke<T>(ModContext? mod, Action<T> fn, T arg, string what)
+    /// drawing names the mod in kiln.log, and what it left open is ended when it returns or throws.
+    /// Skipping a library during loading is not a draw fault. Pass <paramref name="requireRun"/> when
+    /// the result must say whether the callback actually ran.</summary>
+    public static bool Invoke<T>(ModContext? mod, Action<T> fn, T arg, string what, bool requireRun = false)
     {
         if (mod is not null && !mod.Alive) return false;
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return !requireRun;
         var prevMod = ModAttribution.Capture();
-        var prevSync = SynchronizationContext.Current;
         var scope = 0UL;
-        prevMod.SwitchTo(mod);
-        if (mod is not null)
-        {
-            SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
-            scope = UiNativeDrawScope.Begin(mod.Owner);
-        }
         try
         {
+            prevMod.SwitchToScheduled(mod);
+            if (mod is not null) scope = UiNativeDrawScope.Begin(mod.Owner);
             fn(arg);
             return true;
         }
@@ -69,9 +68,8 @@ internal static class UiModCalls
         }
         finally
         {
-            UiNativeDrawScope.End(scope);
-            prevMod.Restore();
-            if (mod is not null) SynchronizationContext.SetSynchronizationContext(prevSync);
+            try { UiNativeDrawScope.End(scope); }
+            finally { prevMod.Restore(); }
         }
     }
 }

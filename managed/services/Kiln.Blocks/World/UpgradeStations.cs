@@ -240,7 +240,7 @@ internal static class UpgradeStations
     {
         Task<UpgradeResult> task;
         var outer = ModAttribution.Capture();
-        if (s.Context is { Alive: true } owner) outer.SwitchTo(owner);
+        outer.SwitchTo(s.Context is { Alive: true } owner ? owner : null);
         try { task = Items.UpgradeRarity(player, item, s.Rule, options); }
         catch (KilnUnavailableException e)
         {

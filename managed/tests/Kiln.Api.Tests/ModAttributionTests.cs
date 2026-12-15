@@ -10,7 +10,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Xunit;
 
-#pragma warning disable xUnit1031, xUnit1051
+#pragma warning disable xUnit1031, xUnit1051, KILNX036
 
 namespace Kiln.Api.Tests;
 
@@ -265,6 +265,74 @@ public sealed class ModAttributionTests : IDisposable
         finally { ModAttribution.Restore(previous); }
     }
 
+    [Fact]
+    public void Warm_dispatch_stays_allocation_free_with_many_owners()
+    {
+        var entry = NewMod("entry", 80);
+        var listeners = Enumerable.Range(1, 70).Select(i => NewMod($"listener-{i}", (ulong)i)).ToArray();
+        var previous = ModAttribution.Enter(entry);
+        try
+        {
+            var dispatch = ModAttribution.Capture();
+            long before = 0;
+            for (var pass = 0; pass < 5; ++pass)
+            {
+                if (pass == 4) before = GC.GetAllocatedBytesForCurrentThread();
+                try { foreach (var mod in listeners) dispatch.SwitchTo(mod); }
+                finally { dispatch.Restore(); }
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Same(entry, ModAttribution.FlowedMod);
+            GC.KeepAlive(listeners);
+        }
+        finally { ModAttribution.Restore(previous); }
+    }
+
+    [Fact]
+    public void A_finished_entry_releases_cached_variant_contexts_even_while_mods_stay_loaded()
+    {
+        var outer = NewMod("stay-loaded-entry", 26);
+        var handler = NewMod("stay-loaded-handler", 27);
+        var payload = new AsyncLocal<object?>();
+        var (weakModEntry, weakKilnEntry) = DispatchFinishedEntries(outer, handler, payload);
+        for (var i = 0; i < 10 && (weakModEntry.IsAlive || weakKilnEntry.IsAlive); i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        Assert.False(weakModEntry.IsAlive);
+        Assert.False(weakKilnEntry.IsAlive);
+        GC.KeepAlive(outer);
+        GC.KeepAlive(handler);
+        GC.KeepAlive(payload);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference ModEntry, WeakReference KilnEntry) DispatchFinishedEntries(
+        ModContext outer, ModContext handler, AsyncLocal<object?> payload)
+    {
+        WeakReference Run(ModContext? target)
+        {
+            var box = new object();
+            payload.Value = box;
+            var previous = ModAttribution.Enter(outer);
+            try
+            {
+                var scope = ModAttribution.Capture();
+                try { scope.SwitchTo(target); }
+                finally { scope.Restore(); }
+            }
+            finally
+            {
+                ModAttribution.Restore(previous);
+                payload.Value = null;
+            }
+            return new WeakReference(box);
+        }
+        return (Run(handler), Run(null));
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference DispatchRetiredHandler()
     {
@@ -445,6 +513,184 @@ public sealed class ModAttributionDispatchTests : KilnTest
             Assert.Same(origin, ModAttribution.FlowedMod);
             unrelated.Value = null;
         });
+    }
+
+    [Fact]
+    public void Service_dispatch_suspends_verified_library_authority_and_restores_it()
+    {
+        var outer = NewMod("lib-outer");
+        var other = NewMod("lib-other");
+        var prevVerified = LibraryExecution.Verified;
+        bool directVerified = true, otherVerified = true, deputyVerified = true, afterDeputyVerified = true;
+        bool inheritedVerified = true, kilnLangVerified = true;
+        ModContext? kilnLangMod = outer, kilnLangFlow = outer;
+        As(outer, () =>
+        {
+            LibraryExecution.Verified = true;
+            try
+            {
+                // Same-mod service callback must not borrow the outer verified library frame.
+                var scope = ModAttribution.Capture();
+                try
+                {
+                    scope.SwitchTo(outer);
+                    directVerified = LibraryExecution.Verified;
+                }
+                finally { scope.Restore(); }
+                Assert.True(LibraryExecution.Verified);
+
+                // Confused deputy: outer -> other -> outer must stay unverified throughout and restore on exit.
+                var outerScope = ModAttribution.Capture();
+                try
+                {
+                    outerScope.SwitchTo(other);
+                    otherVerified = LibraryExecution.Verified;
+                    var innerScope = ModAttribution.Capture();
+                    try
+                    {
+                        innerScope.SwitchTo(outer);
+                        deputyVerified = LibraryExecution.Verified;
+                    }
+                    finally { innerScope.Restore(); }
+                    afterDeputyVerified = LibraryExecution.Verified;
+                }
+                finally { outerScope.Restore(); }
+                Assert.True(LibraryExecution.Verified);
+
+                // Inherited chat callback (null mod, asKiln: false) must still strip library authority.
+                Assert.True(ModCalls.Try(null, () => inheritedVerified = LibraryExecution.Verified, out _));
+                Assert.True(LibraryExecution.Verified);
+
+                // A Kiln-owned KilnLanguage.Changed handler must not inherit the outer mod or its library authority.
+                KilnLanguage.ResetForTests();
+                try
+                {
+                    var saved = HostAccess.Current;
+                    HostAccess.Current = null;
+                    try
+                    {
+                        KilnLanguage.Changed += () =>
+                        {
+                            kilnLangMod = ModContext.CurrentMod;
+                            kilnLangFlow = ModAttribution.FlowedMod;
+                            kilnLangVerified = LibraryExecution.Verified;
+                        };
+                    }
+                    finally { HostAccess.Current = saved; }
+                    KilnLanguage.Raise();
+                }
+                finally { KilnLanguage.ResetForTests(); }
+                Assert.True(LibraryExecution.Verified);
+                Assert.Same(outer, ModContext.CurrentMod);
+                Assert.Same(outer, ModAttribution.FlowedMod);
+            }
+            finally { LibraryExecution.Verified = prevVerified; }
+        });
+        Assert.False(directVerified);
+        Assert.False(otherVerified);
+        Assert.False(deputyVerified);
+        Assert.False(afterDeputyVerified);
+        Assert.False(inheritedVerified);
+        Assert.False(kilnLangVerified);
+        Assert.Null(kilnLangMod);
+        Assert.Null(kilnLangFlow);
+    }
+
+    private sealed class FakeLibraryClient(bool allow) : ILibraryClient
+    {
+        public int Enters, Leaves;
+        public bool Allow = allow;
+        public bool MayReceiveEvent => Allow;
+        public bool TryEnterEvent()
+        {
+            if (!Allow) return false;
+            Enters++;
+            return true;
+        }
+        public void LeaveEvent() => Leaves++;
+        public LibraryWorld Capture() => default;
+        public string? Origin => null;
+        public string? Caller => null;
+        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null) => default;
+        public LibraryToken<T, R> Bind<T, R>(LibraryDescriptor key) => default;
+        public LibrarySubscription Subscribe<T, R>(LibraryDescriptor key, Delegate handler, PointOrder order) => new(LibraryStatus.Unavailable);
+        public LibraryStatus Post(LibraryWorld world, Action<LibraryWorld> action) => LibraryStatus.Unavailable;
+    }
+
+    [Fact]
+    public void Loading_a_library_does_not_spend_its_chat_handler_fault_budget()
+    {
+        var client = new FakeLibraryClient(allow: false);
+        var owner = NewMod("loading-chat");
+        owner.Libraries = new ModLibraries(client);
+        int hits = 0;
+        ChatMessageHandler handler = _ => hits++;
+        As(owner, () => Chat.Received += handler);
+        try
+        {
+            var message = new ChatMessage(1, null, 0x41, "hello", false);
+            for (int i = 0; i < 6; i++) Chat.Dispatch(message);
+            Assert.Equal(0, hits);
+            client.Allow = true;
+            Chat.Dispatch(message);
+            Assert.Equal(1, hits);
+            Assert.Equal(1, client.Enters);
+            Assert.Equal(1, client.Leaves);
+        }
+        finally { Chat.Received -= handler; }
+    }
+
+    [Fact]
+    public void Chat_and_language_callbacks_enforce_library_admission_and_observation_sync_context()
+    {
+        var stagedClient = new FakeLibraryClient(allow: false);
+        var liveClient = new FakeLibraryClient(allow: true);
+        var staged = NewMod("chat-lib-staged");
+        staged.Libraries = new ModLibraries(stagedClient);
+        var live = NewMod("chat-lib-live");
+        live.Libraries = new ModLibraries(liveClient);
+
+        int stagedHits = 0, liveHits = 0, insideChat = 0, insideLang = 0;
+        SynchronizationContext? obsSync = live.Scheduler.SynchronizationContext;
+        var savedSync = SynchronizationContext.Current;
+        try
+        {
+            Assert.False(ModCalls.Try(staged, () => stagedHits++, out _));
+            Assert.True(ModCalls.Try(live, () =>
+            {
+                liveHits++;
+                insideChat = liveClient.Enters - liveClient.Leaves;
+            }, out _));
+
+            using (new LibraryExecution.Observation())
+            {
+                Assert.True(ModCalls.Try(live, () => obsSync = SynchronizationContext.Current, out _));
+                Assert.Null(SynchronizationContext.Current);
+            }
+
+            KilnLanguage.ResetForTests();
+            try
+            {
+                As(staged, () => KilnLanguage.Changed += () => stagedHits++);
+                As(live, () => KilnLanguage.Changed += () =>
+                {
+                    liveHits++;
+                    insideLang = liveClient.Enters - liveClient.Leaves;
+                });
+                KilnLanguage.Raise();
+            }
+            finally { KilnLanguage.ResetForTests(); }
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(savedSync); }
+
+        Assert.Equal(0, stagedHits);
+        Assert.Equal(0, stagedClient.Enters);
+        Assert.Equal(2, liveHits);
+        Assert.Equal(3, liveClient.Enters);
+        Assert.Equal(3, liveClient.Leaves);
+        Assert.Equal(1, insideChat);
+        Assert.Equal(1, insideLang);
+        Assert.Null(obsSync);
     }
 
     [Fact]

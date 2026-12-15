@@ -130,4 +130,92 @@ public sealed class LibraryRestrictedPhaseTests : LibraryHarness
             "reader/True/True"], notes);
         Assert.Empty(Faults);
     }
+
+    [Fact]
+    public void ServiceDispatchWaitsForPublicationStripsTickAuthorityAndRestoresIt()
+    {
+        KilnLanguage.ResetForTests();
+        try
+        {
+            Plan(Package("market", "quote"), Package("shop", uses: "market:quote"));
+            var price = Key("market:api.quote");
+            LibraryBinding<int, int> bound = default;
+            LibraryWorld smuggled = default;
+            var visits = 0;
+            var trace = new List<(string?, string?, bool, LibraryStatus, LibraryStatus, bool)>();
+            var kilnSeen = new List<(ModContext?, ModContext?, SynchronizationContext?)>();
+            Stage("market", api => api.Provide(price, n => { ++visits; return LibraryAnswer<int>.Accept(n); }));
+            var shop = Stage("shop", api =>
+            {
+                bound = api.Bind(price);
+                KilnLanguage.Changed += () =>
+                {
+                    var owner = Owner("shop");
+                    trace.Add((ModContext.CurrentMod?.Info.Id, ModAttribution.FlowedMod?.Info.Id,
+                        ReferenceEquals(SynchronizationContext.Current, owner.Mod.ModContext.Scheduler.SynchronizationContext),
+                        api.World.Status, bound.TryCall(smuggled, 3).Status, owner.Inside > 0));
+                };
+            });
+            KilnLanguage.Changed += () => kilnSeen.Add((ModContext.CurrentMod, ModAttribution.FlowedMod, SynchronizationContext.Current));
+
+            KilnLanguage.Raise();
+            Assert.Empty(trace);
+            Assert.Single(kilnSeen);
+            kilnSeen.Clear();
+
+            Publish();
+            Step("shop", api =>
+            {
+                var outerSync = SynchronizationContext.Current;
+                var world = api.World;
+                smuggled = world;
+                Assert.Equal(LibraryStatus.Success, world.Status);
+                Assert.Equal(3, bound.TryCall(world, 3).Value);
+
+                var scope = ModAttribution.Capture();
+                scope.SwitchTo(shop.Mod.ModContext);
+                try
+                {
+                    Assert.Equal(LibraryStatus.UnauthorizedOrigin, api.World.Status);
+                    Assert.Equal(LibraryStatus.UnauthorizedOrigin, bound.TryCall(world, 4).Status);
+                }
+                finally { scope.Restore(); }
+
+                Assert.Equal(LibraryStatus.Success, api.World.Status);
+                Assert.Equal(4, bound.TryCall(world, 4).Value);
+
+                KilnLanguage.Raise();
+                Assert.Same(shop.Mod.ModContext, ModContext.CurrentMod);
+                Assert.Same(shop.Mod.ModContext, ModAttribution.FlowedMod);
+                Assert.Same(outerSync, SynchronizationContext.Current);
+                Assert.Equal(LibraryStatus.Success, api.World.Status);
+                Assert.Equal(5, bound.TryCall(world, 5).Value);
+
+                using (new LibraryExecution.Observation())
+                {
+                    KilnLanguage.Raise();
+                    Assert.Null(SynchronizationContext.Current);
+                }
+                Assert.Same(outerSync, SynchronizationContext.Current);
+            });
+
+            Assert.Equal(2, trace.Count);
+            Assert.Equal(("shop", "shop", true, LibraryStatus.UnauthorizedOrigin, LibraryStatus.UnauthorizedOrigin, true), trace[0]);
+            Assert.Equal(("shop", "shop", false, LibraryStatus.UnauthorizedOrigin, LibraryStatus.WrongThread, true), trace[1]);
+            Assert.Equal(2, kilnSeen.Count);
+            Assert.All(kilnSeen, seen => Assert.Equal((null, null, null), seen));
+            Assert.Equal(0, shop.Inside);
+            Assert.Equal(3, visits);
+
+            shop.Close();
+            Assert.True(shop.Mod.ModContext.Alive);
+            KilnLanguage.Raise();
+            Assert.Equal(2, trace.Count);
+            Assert.Empty(Faults);
+        }
+        finally
+        {
+            KilnLanguage.ResetForTests();
+        }
+    }
 }

@@ -1,7 +1,7 @@
-# Localized item texts and unread registry fields
+# Localized entry texts and unread registry fields
 
-Since 0.2.0-dev.33.3 you can give one game item its own name and description and identify fields that a particular
-game build ignores. See the [service design and evidence](../services/registry-and-world-identities.md).
+Give one game item, perk or buff its own name and description, or identify fields that a particular game build
+ignores. See the [service design and evidence](../services/registry-and-world-identities.md).
 
 ## One game entry's own name and description
 
@@ -27,7 +27,9 @@ public sealed class TkGameTextMod : Mod
 }
 ```
 
-- **Selection.** The string overload still accepts patterns for registry additions and refuses stock entries.
+- **Selection.** To edit a stock perk or buff, pass its exact game ID to `stage.Perks.SetTexts(perkId, texts)`
+  or `stage.Buffs.SetTexts(buffId, texts)`. Use a `RegistryTexts` with `Name`, `Description` or both. The string
+  overload accepts patterns for registry additions and refuses stock entries.
   A data pack can opt in with `{"registry":"items","select":"game:ammo_t1_spell_ice_bolt_lvl5","gameTexts":true,"name":{"en":"Frost Lance","de":"Frostlanze"}}`.
 - **Languages.** The client tries the current language, its primary language, English and finally `*`. If none
   match, the original game translation remains. Omit a slot to keep the original name or description.
@@ -38,27 +40,30 @@ public sealed class TkGameTextMod : Mod
   fingerprint describe the original declarations.
 - **World changes.** The client applies the plan on its own step. When the world stops, Kiln restores only
   tags it still owns. If it cannot safely restore a tag, that tag falls back to the original game text.
-  Editing an item that still carries such a tag requires a restart.
+  Editing an entry that still carries such a tag requires a restart.
 - **Kiln's item names.** `Items.DisplayName`, `Items.DisplayNameIn`, `Items.Description` and `Items.DescriptionIn`
   consult the applied per-item texts first. On a dedicated server they read the accepted local plan. A changed
   name has source `Mod`. When a translation is missing, the normal naming rules apply. `Items.TextTags` and
   lookups by the original shared tag still describe the shipped data. Clones keep the original tag.
+- **Perks and buffs.** A stock perk or buff's `GameDataEntry.DisplayName`, its registry name and buff names
+  in other APIs use the replacement for the requested language when available. The source is `Mod`.
+  A perk and a buff can have the same number and still have independent translations.
 - **Multiplayer.** Declare shared edits on both peers. When the same shared mods participate in registry boot
   comparison, their values are compared. A refused shared edit skips this comparison and the mod lists decide
   the join. A server-only mod can instead declare `"side": "server"` and `"clients": "kiln"`. Content sync
   carries that mod's translations to compatible clients when sending and accepting content are enabled. A
   client's installed edits win for the same slot and language. Leaving clears all translations received from
   the server. An older client or a vanilla player keeps its own texts.
-- **Limits.** A received state can include 2,048 item slots and 1 MiB of item text JSON within the usual
+- **Limits.** A received state can include 2,048 slots and 1 MiB of text JSON across the three registries within the usual
   content limit. Kiln refuses an invalid snapshot as a unit. Repeated joins reuse stable text views. The
   client keeps up to 8,192 distinct tag translations and 8 MiB of language keys and text over its lifetime.
   A further edit that needs a new view waits for a restart.
-- **Availability.** Check `registry.items.game_texts` for client presentation. Kiln needs a verified build,
-  matching item layout, working text hooks and the client world lifecycle. It checks the name and description
+- **Availability.** Check `registry.items.game_texts`, `registry.perks.game_texts` or `registry.buffs.game_texts`
+  for client presentation. Kiln needs a verified build, matching record layouts, working text hooks and the
+  client world lifecycle. It checks the name and description
   separately. If you request both and either fails, Kiln keeps the original texts. A single English or wildcard value works
-  when the game language selector is unavailable. Stock perks and buffs currently return `service-older` for
-  `registry.perks.game_texts` and `registry.buffs.game_texts`. The registry report names edits refused at startup.
-  For a later refusal, such as an item number now belonging to a different object, see the client log.
+  when the game language selector is unavailable. The registry report names edits refused at startup.
+  For a later refusal, such as a number now belonging to a different object, see the client log.
 
 ## Fields no game code reads: `not-applicable`
 

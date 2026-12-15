@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -50,9 +51,33 @@ internal static class ModAttribution
 
     // Changing an AsyncLocal allocates a new execution context. Spell and combat handlers can run thousands of
     // times under the same entry. Share only contexts that differ by this one token, keyed by the exact immutable
-    // context, never by thread or by mod alone. Any other AsyncLocal write starts a different group. Neither
-    // execution contexts nor tokens are kept alive by the keys.
-    private static readonly ConditionalWeakTable<ExecutionContext, ConditionalWeakTable<FlowToken, ExecutionContext>> Variants = new();
+    // context, never by thread or by mod alone. Any other AsyncLocal write starts a different group.
+    // The group must die with the last context. A nested weak table keyed by a live mod's token (or the
+    // permanent Kiln token) would keep the group's contexts and all their other AsyncLocal values alive.
+    private static readonly ConditionalWeakTable<ExecutionContext, VariantGroup> Variants = new();
+
+    private sealed class VariantGroup
+    {
+        // Shared by workers that inherited the same context. Tokens hold only weak references to mods.
+        private readonly Dictionary<FlowToken, ExecutionContext> _contexts = new();
+
+        internal bool TryGet(FlowToken token, [NotNullWhen(true)] out ExecutionContext? context)
+        {
+            lock (_contexts) return _contexts.TryGetValue(token, out context);
+        }
+
+        internal void Cache(FlowToken previous, ExecutionContext current, FlowToken next, ExecutionContext updated)
+        {
+            lock (_contexts)
+            {
+                // A long-running worker may see many reloads. Prune on a miss, never on the hot path.
+                foreach (var token in _contexts.Keys)
+                    if (!ReferenceEquals(token, KilnHandler) && token.Mod is null) _contexts.Remove(token);
+                _contexts.TryAdd(previous, current);
+                _contexts.TryAdd(next, updated);
+            }
+        }
+    }
 
     /// <summary>Makes <paramref name="mod"/> the mod this logical thread descends from (null: none: Kiln's own code), for work it
     /// starts (<c>Task.Run</c>, threads, timers, await continuations). Returns what was there; pass it to <see cref="Restore"/>
@@ -70,7 +95,7 @@ internal static class ModAttribution
     {
         if (ReferenceEquals(Flowed.Value, previous)) return;
         if (previous is not null && ExecutionContext.Capture() is { } current &&
-            Variants.TryGetValue(current, out var group) && group.TryGetValue(previous, out var original))
+            Variants.TryGetValue(current, out var group) && group.TryGet(previous, out var original))
             ExecutionContext.Restore(original);
         else
             Flowed.Value = previous;
@@ -98,34 +123,50 @@ internal static class ModAttribution
             return;
         }
         var group = Variants.GetOrCreateValue(current);
-        if (group.TryGetValue(next, out var cached))
+        if (group.TryGet(next, out var cached))
         {
             ExecutionContext.Restore(cached);
             return;
         }
         Flowed.Value = next;
         var updated = ExecutionContext.Capture()!;
-        group.AddOrUpdate(previous, current);
         Variants.AddOrUpdate(updated, group);
-        group.AddOrUpdate(next, updated);
+        group.Cache(previous, current, next, updated);
     }
 
-    /// <summary>Save once per dispatch. The thread may have no current mod while a worker still carries a flow.
-    /// Switch before each callback and restore both in a finally, on the same thread.</summary>
-    internal static Dispatch Capture() => new(ModContext.CurrentMod, Outer);
+    /// <summary>Hold a published library owner until its synchronous callback returns. For an ordinary
+    /// mod or Kiln itself this is an empty scope. A refused listener stays registered for later dispatch.</summary>
+    internal static ModLibraries.EventAdmission Admit(ModContext? mod) => new(mod?.Libraries);
 
-    internal readonly struct Dispatch(ModContext? caller, FlowToken? flow)
+    /// <summary>Save once per dispatch. The thread may have no current mod while a worker still carries a flow.
+    /// A public callback never inherits a library action. Switch before each callback and restore in a finally
+    /// on the same thread, including after a handler changes the synchronization context or throws.</summary>
+    internal static Dispatch Capture() => new(ModContext.CurrentMod, Outer, SynchronizationContext.Current, LibraryExecution.Verified);
+
+    internal readonly struct Dispatch(ModContext? caller, FlowToken? flow, SynchronizationContext? sync, bool verified)
     {
-        internal void SwitchTo(ModContext? mod)
+        // If the caller was on its own scheduler, move awaits to the handler's scheduler too. Keep unrelated
+        // contexts (for example a tool's), and do not install a tick scheduler on an ordinary worker thread.
+        internal void SwitchTo(ModContext? mod) =>
+            SwitchTo(mod, caller is not null && ReferenceEquals(sync, caller.Scheduler.SynchronizationContext)
+                ? mod?.Scheduler.SynchronizationContext : sync);
+
+        internal void SwitchToScheduled(ModContext? mod) => SwitchTo(mod, mod?.Scheduler.SynchronizationContext);
+
+        internal void SwitchTo(ModContext? mod, SynchronizationContext? context)
         {
+            if (verified) LibraryExecution.Verified = false;
             Within(flow, mod);
             ModContext.CurrentMod = mod;
+            SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : context);
         }
 
         internal void Restore()
         {
             ModContext.CurrentMod = caller;
             if (flow is not null) ModAttribution.Restore(flow);
+            SynchronizationContext.SetSynchronizationContext(sync);
+            if (verified) LibraryExecution.Verified = true;
         }
     }
 

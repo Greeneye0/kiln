@@ -1020,9 +1020,7 @@ internal static partial class PlayerStorageMirror
         // back to the tick thread through the mod's scheduler. Kiln's own passes, where picks arrive, have no
         // synchronization context, and kiln.items completes its tasks off the step.
         var outer = ModAttribution.Capture();
-        var outerSync = SynchronizationContext.Current;
-        outer.SwitchTo(acceptor.Mod);
-        if (acceptor.Mod is { } mod) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+        outer.SwitchToScheduled(acceptor.Mod);
         try
         {
             Task<EquipResult> task;
@@ -1045,7 +1043,6 @@ internal static partial class PlayerStorageMirror
         finally
         {
             outer.Restore();
-            SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }
 
