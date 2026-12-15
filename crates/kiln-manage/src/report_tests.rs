@@ -4974,3 +4974,24 @@ fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields()
     let raw = file(&invalid, "game/kiln/state/mods.json").unwrap();
     assert!(raw.contains("shop") && !raw.contains("unverified-private-payload"));
 }
+
+#[test]
+fn library_diagnostic_chain_can_end_at_the_required_contributor() {
+    let f = Fx::healthy("library-data-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/overridden.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "shop").unwrap();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input()).summary
+    };
+    let valid = read(&snapshot);
+    assert!(valid.contains("shop > market > rates") && valid.contains("Restore the named edit from rates"), "{valid}");
+    assert!(!valid.contains("market:torch") && !valid.contains("starter"));
+    for id in ["../rates", "other", "bad\nid"] {
+        snapshot["mods"][shop]["library"]["members"][0]["chain"][2] = id.into();
+        assert!(!read(&snapshot).contains("shop > market >"));
+    }
+}

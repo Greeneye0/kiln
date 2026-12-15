@@ -5,6 +5,7 @@
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants Condition="'$(KilnObservationTests)' == 'true'">$(DefineConstants);KILN_OBSERVATION_FIXTURE</DefineConstants>
+    <DefineConstants Condition="'$(KilnNumberTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

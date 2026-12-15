@@ -40,7 +40,7 @@ console.log("Private observation mapping follows the restricted registry schema.
 
 ajv.addSchema(JSON.parse(read("common.schema.json")));
 const state = ajv.compile(JSON.parse(read("state-mods.schema.json")));
-for (const name of ["ordered", "mismatch", "optional"]) {
+for (const name of ["ordered", "mismatch", "optional", "overridden"]) {
   const sample = JSON.parse(fixture("state/" + name));
   assert(state(sample), name + JSON.stringify(state.errors));
   const member = sample.mods[0].library.members[0];

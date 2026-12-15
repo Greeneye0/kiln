@@ -126,7 +126,10 @@ internal sealed partial class LibraryRuntime
                         linksLeft -= rows.Length;
                     }
                     var cycle = live?.Cycle == true;
-                    var advice = Remedy(problem, cycle);
+                    string[] chain = importing ? [manifest.Id, declared.Owner] : [manifest.Id];
+                    if (field == "requiredEdit" && provider?.Declarations.Numbers.GetValueOrDefault(declared.Id)?.Contributor is { } required)
+                        chain = [.. chain, required];
+                    var advice = Remedy(problem, cycle, field, chain[^1]);
                     var direction = importing ? "uses" : "provides";
                     var ownerVersion = ShortVersion(manifest.Version);
                     var wanted = importing ? $" (package {packageRange}, contract {range})" : "";
@@ -140,7 +143,7 @@ internal sealed partial class LibraryRuntime
                     var executor = actor is Link or Observation ? manifest.Id : declared.Owner;
                     facts.Add(new(declared.Id, declared.Kind, direction, stage, declared.Role, "world", declared.Owner,
                         actualVersion, packageRange, range, contractVersion, declared.Optional,
-                        importing ? [manifest.Id, declared.Owner] : [manifest.Id], provider?.Generation ?? 0, problem, field,
+                        chain, provider?.Generation ?? 0, problem, field,
                         live?.LastCaller, executor, live is { Calls: > 0 } or { Refusals: > 0 } ? live.LastStatus.ToString() : null,
                         live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary));
                 }
@@ -187,8 +190,13 @@ internal sealed partial class LibraryRuntime
         return "Ready";
     }
 
-    private static string Remedy(string status, bool cycle) => status switch
+    private static string Remedy(string status, bool cycle, string? field, string last) => status switch
     {
+        "Unavailable" when field == "requiredEdit" => $"Restore the named edit from {last} and check for later overrides.",
+        "Unavailable" when field is "field" or "version" => "Check the installed registry schema and the staged package. Restart with compatible data.",
+        "Pending" when field == "restart" => "Restart with a verified registry and a compatible provider.",
+        "Pending" when field == "worldLoad" => "Load the world again to apply the staged registry revision.",
+        "Pending" when field == "now" => "Wait for the next authority tick to apply the registry revision.",
         "Unsupported" => "Use a verified runtime that supports this binding.",
         "MissingDependency" => "Install a compatible provider and reload the integration.",
         "Ambiguous" => "Remove duplicate providers and select one compatible package.",

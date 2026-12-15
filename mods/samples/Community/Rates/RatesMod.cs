@@ -14,7 +14,13 @@ public sealed class RatesMod : Mod
         Context.Tick.Pre -= Apply;
         var price = new DeclaredNumberField("market:prices", "market:torch", "price",
             "0.3.2", 1, 1000, 100, AllowRelativeChanges: true, RegistryApplies.Now);
-        var change = Registries.SetDeclaredNumber("starter", price, 120);
+        DeclaredChange change;
+        try { change = Registries.SetDeclaredNumber("starter", price, 120); }
+        catch (KilnUnavailableException)
+        {
+            Log.Warn("Rates needs the declared registry service. Prices remain unavailable.");
+            return;
+        }
         if (change is { Handle: > 0, Accepted: 1 }) Log.Info("Rates submitted a 120% torch price");
         else Log.Warn("Rates could not apply its torch price. " + string.Join(" ", change.Refused));
     }

@@ -98,6 +98,7 @@ internal sealed partial class ModManager
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
         var resolved = ResolveProcess(candidates);
+        if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order);
         if (preflight && _packages.Preflight is null)
         {
             var pins = new Dictionary<string, SourcePin>(SourceComparer);

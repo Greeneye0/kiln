@@ -98,14 +98,17 @@ impl LibraryReport {
 impl Member {
     fn valid(&self, package: &LibraryReport) -> bool {
         let importing = self.direction == "uses";
+        let field = self.conflict_field.as_deref();
+        let edit = field == Some("requiredEdit") && self.status == "Unavailable";
+        let last = if importing { 1 } else { 0 };
         let Some((provider, _)) = self.id.split_once(':') else { return false };
         if !qualified(&self.id) || self.provider != provider || !matches!(self.role.as_str(), "authority" | "client")
             || self.scope != "world" || !(importing || self.direction == "provides")
             || self.execution_owner != self.provider && self.execution_owner != package.owner
             || self.caller.as_deref().is_some_and(|s| !valid_owner(s))
             || self.last_result.as_deref().is_some_and(|s| !result(s))
-            || self.chain.len() != if importing { 2 } else { 1 } || self.chain.first() != Some(&package.owner)
-            || self.chain.last() != Some(&self.provider)
+            || self.chain.len() != last + 1 + usize::from(edit) || self.chain.first() != Some(&package.owner)
+            || self.chain.get(last) != Some(&self.provider) || edit && !valid_owner(&self.chain[last + 1])
             || self.package_range.is_some() != importing || self.contract_range.is_some() != importing
             || [&self.package_range, &self.contract_range, &self.provider_version, &self.contract_version]
                 .into_iter().flatten().any(|v| !version(v))
@@ -119,7 +122,16 @@ impl Member {
         }
         // Neither a local state file nor a package may supply prose to a support attachment.
         // Check the exact v1 templates. Unknown templates stay local until the reader supports them.
+        let named;
         let advice = match self.status.as_str() {
+            "Unavailable" if edit => {
+                named = format!("Restore the named edit from {} and check for later overrides.", self.chain[last + 1]);
+                &named
+            }
+            "Unavailable" if matches!(field, Some("field" | "version")) => "Check the installed registry schema and the staged package. Restart with compatible data.",
+            "Pending" if field == Some("restart") => "Restart with a verified registry and a compatible provider.",
+            "Pending" if field == Some("worldLoad") => "Load the world again to apply the staged registry revision.",
+            "Pending" if field == Some("now") => "Wait for the next authority tick to apply the registry revision.",
             "Unsupported" => "Use a verified runtime that supports this binding.",
             "MissingDependency" => "Install a compatible provider and reload the integration.",
             "Ambiguous" => "Remove duplicate providers and select one compatible package.",

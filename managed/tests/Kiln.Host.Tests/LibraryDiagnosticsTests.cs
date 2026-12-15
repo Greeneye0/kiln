@@ -19,11 +19,12 @@ public sealed partial class LibraryIntegrationTests
 
     // The cross-reader fixture keeps the actual structured report. Strip the harness's paths
     // and variable process details before an optional export to the runner's result directory.
-    private static void ExportReport(string file, string name)
+    internal static void ExportReport(string file, string name, string? destination = null)
     {
-        if (Environment.GetEnvironmentVariable("KILN_LIBRARY_REPORT_SAMPLES") is not { Length: > 0 } dir) return;
+        if ((destination ?? Environment.GetEnvironmentVariable("KILN_LIBRARY_REPORT_SAMPLES")) is not { Length: > 0 } dir) return;
         using var state = JsonDocument.Parse(File.ReadAllText(file));
-        var mods = state.RootElement.GetProperty("mods").EnumerateArray().Select(m => new
+        var mods = state.RootElement.GetProperty("mods").EnumerateArray()
+            .Where(m => m.TryGetProperty("library", out var report) && report.ValueKind == JsonValueKind.Object).Select(m => new
         {
             id = m.GetProperty("id"), version = m.GetProperty("version"), state = m.GetProperty("state"),
             side = m.GetProperty("side"), library = m.GetProperty("library"),

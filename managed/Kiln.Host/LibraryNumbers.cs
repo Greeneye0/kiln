@@ -25,30 +25,39 @@ internal sealed partial class LibraryRuntime
     private readonly Dictionary<string, FrozenNumber> _numbers = new(StringComparer.Ordinal);
     private bool _frozen;
 
-    private void PrepareNumbers(IReadOnlyList<ModCandidate> order, Dictionary<string, Publication> sets)
+    // A hosting client stages server registry files in the menu. Its first runtime resolution
+    // intentionally omits those packages, so freeze the process selection, not the menu subset.
+    internal void FreezeNumbers(IReadOnlyList<ModCandidate> order)
     {
         if (_numberSource is null) return;
         lock (_gate)
         {
+            if (_frozen) return;
             foreach (var c in order)
             {
                 if (c.Manifest?.Libraries is not { Numbers.Count: > 0 } library ||
-                    c.LibraryDigest is not { } identity || !sets.TryGetValue(c.Id, out var set) || set.Refusal is not null)
-                    continue;
+                    c.LibraryDigest is not { } identity) continue;
                 foreach (var (id, spec) in library.Numbers)
                 {
-                    if (!_frozen && c.LibraryImage?.Registries.GetValueOrDefault(spec.Registry) is { } digest)
-                    {
-                        var field = new FrozenNumber(identity, spec, _numberSource.Attach(spec, digest));
-                        _numbers.Add(id, field);
-                        if (spec.Applies == "restart") field.Apply();
-                    }
-                    if (_numbers.TryGetValue(id, out var frozen) && frozen.Identity == identity && frozen.Spec == spec)
-                        set.Numbers.Add(id, frozen);
+                    if (c.LibraryImage?.Registries.GetValueOrDefault(spec.Registry) is not { } digest) continue;
+                    var field = new FrozenNumber(identity, spec, _numberSource.Attach(spec, digest));
+                    _numbers.Add(id, field);
+                    if (spec.Applies == "restart") field.Apply();
                 }
             }
             _frozen = true;
         }
+    }
+
+    private void PrepareNumbers(IReadOnlyList<ModCandidate> order, Dictionary<string, Publication> sets)
+    {
+        if (_numberSource is null) return;
+        FreezeNumbers(order);
+        foreach (var c in order)
+            if (c.Manifest?.Libraries is { Numbers.Count: > 0 } library && sets.TryGetValue(c.Id, out var set) && set.Refusal is null)
+                foreach (var (id, spec) in library.Numbers)
+                    if (_numbers.TryGetValue(id, out var frozen) && frozen.Identity == c.LibraryDigest && frozen.Spec == spec)
+                        set.Numbers.Add(id, frozen);
     }
 
     private void ApplyNumbers(string phase)
