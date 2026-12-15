@@ -45,7 +45,7 @@ pub fn feed_package(feed: &Path, id: &str) -> Option<(PathBuf, String)> {
 /// with `KILN_RELEASE_BUILD` set while compiling, knows no checkout).
 pub fn repo() -> Option<PathBuf> {
     if let Some(r) = std::env::var_os("KILN_REPO").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(r));
+        return Some(kiln_manage::winpath::plain(PathBuf::from(r)));
     }
     const TREE: &str = match option_env!("KILN_RELEASE_BUILD") {
         Some(_) => "",
@@ -55,7 +55,9 @@ pub fn repo() -> Option<PathBuf> {
         return None;
     }
     let built = Path::new(TREE).join("../..");
-    built.join("managed/Kiln.Sdk/Sdk/Sdk.props").is_file().then(|| built.canonicalize().unwrap_or(built))
+    built.join("managed/Kiln.Sdk/Sdk/Sdk.props").is_file().then(|| {
+        kiln_manage::winpath::plain(built.canonicalize().unwrap_or(built))
+    })
 }
 
 pub fn need_repo(what: &str) -> Result<PathBuf> {
@@ -147,9 +149,150 @@ fn unzip_native(nupkg: &Path, dest: &Path) -> Result<()> {
 /// ([`repo`]: `$KILN_REPO`, or the tree a development build came from), else the copy this kiln carries, unpacked
 /// once under the data folder (`<data>/cooktools/`). `$KILN_PYTHON` names a Python by hand.
 pub fn cook_tools() -> Result<kiln_manage::cooktools::CookTools> {
-    use kiln_manage::cooktools::{locate, Locate};
     let cache = kiln_manage::paths::DataDirs::locate().ok().map(|d| d.root.join("cooktools"));
-    locate(&Locate::from_process(repo(), cache, None)).map_err(|e| CliError::new("tool_missing", e.message).into())
+    locate_cook_tools(&kiln_manage::cooktools::Locate::from_process(repo(), cache, None), true)
+}
+
+/// [`cook_tools`] for steps that never read the game's zstd-compressed KFC archives (`kiln cook --check`,
+/// sound blocks, and `--no-game` sound/animation cooks). Prefers a zstd-capable Python when available,
+/// otherwise accepts any Python [`kiln_manage::cooktools::MIN_PYTHON`] (3.10) or newer.
+pub fn cook_tools_without_zstd() -> Result<kiln_manage::cooktools::CookTools> {
+    let cache = kiln_manage::paths::DataDirs::locate().ok().map(|d| d.root.join("cooktools"));
+    locate_cook_tools(&kiln_manage::cooktools::Locate::from_process(repo(), cache, None), false)
+}
+
+fn locate_cook_tools(l: &kiln_manage::cooktools::Locate, require_zstd: bool) -> Result<kiln_manage::cooktools::CookTools> {
+    use kiln_manage::cooktools::{locate, unpack, CookTools, Source, TOOLS};
+    match locate(l) {
+        Ok(t) => Ok(t),
+        Err(e) if require_zstd => Err(CliError::new("tool_missing", e.message).into()),
+        Err(first_err) => {
+            let has_tools = |root: &Path| {
+                TOOLS.iter().all(|(_, script, _)| root.join(script).is_file())
+                    && root.join("tools/kfc/kfc/archive.py").is_file()
+            };
+            let (root, source) = match l.repo.as_ref().filter(|r| has_tools(r)) {
+                Some(r) => (r.clone(), Source::Checkout),
+                None => {
+                    let Some(cache) = l.cache.as_ref() else {
+                        return Err(CliError::new("tool_missing", first_err.message).into());
+                    };
+                    let unpacked = unpack(cache).map_err(|e| CliError::new("tool_missing", e.message))?;
+                    (unpacked, Source::Shipped)
+                }
+            };
+            let python = find_python_without_zstd(l).map_err(|msg| CliError::new("tool_missing", msg))?;
+            let helper_name = if cfg!(windows) { "kiln-soundcook.exe" } else { "kiln-soundcook" };
+            let helper = root.join("bin").join(helper_name);
+            let sound_helper = (source == Source::Shipped && helper.is_file()).then_some(helper);
+            Ok(CookTools { root, source, python, sound_helper })
+        }
+    }
+}
+
+fn parse_version_probe(stdout: &str) -> Option<(u32, u32)> {
+    let line = stdout.lines().rev().find(|l| l.starts_with("kiln-python "))?;
+    let mut it = line.split_whitespace().skip(1);
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
+fn probe_python_version_within(program: &Path, limit: std::time::Duration) -> Option<(u32, u32)> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut cmd = kiln_manage::hostenv::command(program);
+    cmd.arg("-I")
+        .arg("-c")
+        .arg("import sys; print('kiln-python', sys.version_info[0], sys.version_info[1])")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.take(4096).read_to_end(&mut buf);
+        let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    let out = rx.recv_timeout(limit.saturating_sub(start.elapsed()).max(std::time::Duration::from_millis(50))).ok()?;
+    parse_version_probe(&out)
+}
+
+fn find_python_without_zstd(l: &kiln_manage::cooktools::Locate) -> std::result::Result<kiln_manage::cooktools::Python, String> {
+    use kiln_manage::cooktools::{Python, MIN_PYTHON};
+    let mut given: Vec<PathBuf> = Vec::new();
+    given.extend(l.python.clone());
+    given.extend(l.env_python.as_ref().map(PathBuf::from));
+    if cfg!(windows) {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+            given.push(dir.join("python").join("python.exe"));
+        }
+    }
+    let names: &[&str] = if cfg!(windows) { &["python3.exe", "python.exe"] } else { &["python3", "python"] };
+    let mut found = Vec::new();
+    if let Some(path) = l.path.as_ref() {
+        for dir in std::env::split_paths(path) {
+            for n in names {
+                let p = dir.join(n);
+                if kiln_manage::util::is_executable(&p) && !found.contains(&p) {
+                    found.push(p);
+                }
+            }
+        }
+    }
+    let mut why: Option<String> = None;
+    for (program, is_given) in given.iter().map(|p| (p, true)).chain(found.iter().map(|p| (p, false))) {
+        if !program.is_file() {
+            if is_given && (l.python.as_deref() == Some(program) || l.env_python.as_ref().map(PathBuf::from).as_deref() == Some(program)) {
+                why.get_or_insert(format!("the Python at {} is not there", program.display()));
+            }
+            continue;
+        }
+        let Some(version) = probe_python_version_within(program, std::time::Duration::from_secs(15)) else {
+            why.get_or_insert(format!("{} did not answer as a Python does", program.display()));
+            continue;
+        };
+        if version < MIN_PYTHON {
+            why.get_or_insert(format!(
+                "{} is Python {}.{}: the cook tools need Python {}.{} or newer",
+                program.display(), version.0, version.1, MIN_PYTHON.0, MIN_PYTHON.1
+            ));
+            continue;
+        }
+        return Ok(Python { program: program.clone(), version, zstd: String::new(), given: is_given });
+    }
+    let none = if cfg!(windows) {
+        format!(
+            "the cook tools need Python {}.{} or newer and none was found: Kiln's launcher brings its own, or set KILN_PYTHON to a python.exe",
+            MIN_PYTHON.0, MIN_PYTHON.1
+        )
+    } else {
+        format!(
+            "the cook tools need Python {}.{} or newer and no python3 was found: install it with your system's package manager",
+            MIN_PYTHON.0, MIN_PYTHON.1
+        )
+    };
+    Err(why.unwrap_or(none))
 }
 
 pub fn require(tool: &str, hint: &str) -> Result<()> {
@@ -178,4 +321,72 @@ pub fn client_dir() -> Option<PathBuf> {
         .into_iter()
         .find(|g| matches!(g.kind, kiln_manage::game::GameKind::Client))
         .map(|g| g.path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_version_probe_reads_versions_and_ignores_stubs() {
+        assert_eq!(parse_version_probe("kiln-python 3 13\n"), Some((3, 13)));
+        assert_eq!(parse_version_probe("noise\r\nkiln-python 3 14\r\n"), Some((3, 14)));
+        assert_eq!(parse_version_probe("kiln-python 3 13 -\n"), Some((3, 13)));
+        assert_eq!(parse_version_probe("Python was not found; run without arguments to install from the Microsoft Store"), None);
+        assert_eq!(parse_version_probe("kiln-python 3"), None);
+        assert_eq!(parse_version_probe(""), None);
+    }
+
+    #[test]
+    fn repo_checkout_path_has_plain_win32_spelling_and_has_tools() {
+        let r = repo().expect("running inside the Kiln checkout");
+        assert!(!r.to_string_lossy().starts_with(r"\\?\"), "{}", r.display());
+        assert!(r.join("tools/soundcook/soundcook.py").is_file(), "{}", r.display());
+    }
+
+    #[test]
+    fn missing_python_is_still_refused_without_zstd() {
+        let missing = std::env::temp_dir().join(format!("kiln-cli-no-python-{}", std::process::id()));
+        let loc = kiln_manage::cooktools::Locate {
+            repo: repo(),
+            env_python: Some(missing.clone().into_os_string()),
+            ..Default::default()
+        };
+        let err = locate_cook_tools(&loc, false).unwrap_err();
+        assert!(err.to_string().contains("is not there"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn locate_cook_tools_allows_no_zstd_only_when_requested() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = std::env::temp_dir().join(format!("kiln-cli-tools-py-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
+        std::fs::create_dir_all(&bin).unwrap();
+        let fake = |name: &str, answer: &str| {
+            let p = bin.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let py313 = fake("python3", "kiln-python 3 13 -");
+        let loc = kiln_manage::cooktools::Locate {
+            repo: repo(),
+            path: Some(bin.clone().into_os_string()),
+            ..Default::default()
+        };
+        let strict_err = locate_cook_tools(&loc, true).unwrap_err();
+        assert!(strict_err.to_string().contains("zstd"), "{strict_err}");
+        let relaxed = locate_cook_tools(&loc, false).unwrap();
+        assert_eq!(relaxed.python.program, py313);
+        assert_eq!(relaxed.python.version, (3, 13));
+        assert!(relaxed.python.zstd.is_empty());
+
+        // Python older than MIN_PYTHON is still refused without zstd.
+        fake("python3", "kiln-python 3 9 -");
+        let old_err = locate_cook_tools(&loc, false).unwrap_err();
+        assert!(old_err.to_string().contains("Python 3.9") && old_err.to_string().contains("3.10"), "{old_err}");
+
+        let _ = std::fs::remove_dir_all(&bin);
+    }
 }

@@ -376,8 +376,11 @@ fn cook_project(p: &Project, check: bool, force: bool, game: Option<&Path>, json
         }
         return Ok(json!({"ok": true, "recipes": []}));
     }
+    let game = game.map(Path::to_path_buf).or_else(tools::client_dir);
+    // `--check` and game-less runs (sound blocks, `--no-game` sound/animation steps) never read the game's zstd KFC archives.
+    let need_zstd = !check && game.is_some();
     // a checkout's tools when there is one, else the copy this kiln carries; and a Python that can run them
-    let tools = match tools::cook_tools() {
+    let tools = match if need_zstd { tools::cook_tools() } else { tools::cook_tools_without_zstd() } {
         Ok(t) => t,
         Err(e) if auto => {
             out::say(json, format!("kiln: recipes found but the cook tools cannot run ({e}); skipping the cook"));
@@ -385,7 +388,7 @@ fn cook_project(p: &Project, check: bool, force: bool, game: Option<&Path>, json
         }
         Err(e) => return Err(e),
     };
-    let opts = cook::CookOptions { game: game.map(Path::to_path_buf).or_else(tools::client_dir), check, mod_id: cook_mod_id(p)?, strict: !auto, force, ..Default::default() };
+    let opts = cook::CookOptions { game, check, mod_id: cook_mod_id(p)?, strict: !auto, force, ..Default::default() };
     // each line where the tool printed it, as when the tools' output went straight to the terminal: stderr to stderr,
     // stdout to stdout (to stderr with --json, which keeps stdout for the result)
     let r = cook::cook_folder_watched(&tools, &p.dir, &opts, &mut |err, line| if err { eprintln!("{line}") } else { out::say(json, line) }, &|| false)
@@ -397,7 +400,7 @@ fn cook_project(p: &Project, check: bool, force: bool, game: Option<&Path>, json
 #[cfg(test)]
 fn write_sound_blocks(p: &Project, json: bool, check: bool, auto: bool) -> Result<bool> {
     use kiln_manage::cook;
-    let tools = tools::cook_tools()?;
+    let tools = tools::cook_tools_without_zstd()?;
     let opts = cook::CookOptions { game: None, check, mod_id: cook_mod_id(p)?, strict: !auto, ..Default::default() };
     cook::sound_blocks(&tools, &p.dir, &opts, &mut |line| out::say(json, line)).map_err(|stop| CliError::new(stop.code, stop.message).into())
 }
@@ -424,7 +427,7 @@ mod tests {
     fn nuget_case(name: &str, csproj: &str) -> (PathBuf, Project) {
         let root = std::env::temp_dir().join(format!("kiln-nuget-warning-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dir = root.join("repo/mods/MyMod");
+        let dir = root.join("repo").join("mods").join("MyMod");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("MyMod.csproj");
         std::fs::write(&path, csproj).unwrap();
@@ -447,7 +450,8 @@ mod tests {
         let (root, p) = nuget_case("noclear", KILN_SDK_PROJECT);
         std::fs::write(p.dir.join("nuget.config"), MAPPED.replace("    <clear />\n", "")).unwrap();
         let w = nuget_warning_in(&p, Some(&root)).expect("a warning");
-        assert!(w.contains("has no `<clear />`") && w.contains("MyMod/nuget.config"), "{w}");
+        let expected_path = Path::new("MyMod").join("nuget.config").display().to_string();
+        assert!(w.contains("has no `<clear />`") && w.contains(&expected_path), "{w}");
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -528,6 +532,28 @@ mod tests {
         // An invalid block must fail an explicit cook instead of silently cooking the old recipe.
         std::fs::write(dir.join("blocks/sounds.json"), r#"{"sounds":{"ping":{"clips":[]}}}"#).unwrap();
         assert!(write_sound_blocks(&p, false, false, false).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cook_check_handles_sound_blocks_without_a_game() {
+        let dir = std::env::temp_dir().join(format!("kiln-sound-cook-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("blocks")).unwrap();
+        std::fs::create_dir_all(dir.join("audio")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"test-sounds-check"}"#).unwrap();
+        std::fs::write(dir.join("audio/a.wav"), "RIFF").unwrap();
+        std::fs::write(dir.join("blocks/sounds.json"), r#"{"sounds":{"ping":{"clips":["audio/a.wav"]}}}"#).unwrap();
+        let p = Project { kind: Kind::Native, path: dir.clone(), dir: dir.clone() };
+        let no_game = dir.join("no-game");
+        let before = cook_project(&p, true, false, Some(&no_game), false, false).unwrap();
+        assert_eq!(before["ok"], json!(false), "{before}");
+        assert!(write_sound_blocks(&p, false, false, false).unwrap());
+        let after = cook_project(&p, true, false, Some(&no_game), false, false).unwrap();
+        assert_eq!(after["ok"], json!(false), "recipe itself is not cooked yet: {after}");
+        assert_eq!(after["recipes"].as_array().map(Vec::len), Some(1), "{after}");
+        assert_eq!(after["recipes"][0]["tool"], json!("soundcook"), "{after}");
+        assert_eq!(after["recipes"][0]["needed"], json!(true), "{after}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

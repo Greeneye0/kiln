@@ -209,7 +209,7 @@ fn scrub(c: &mut Command) {
 }
 
 fn canon(p: &Path) -> PathBuf {
-    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+    kiln_manage::winpath::plain(p.canonicalize().unwrap_or_else(|_| p.to_path_buf()))
 }
 
 /// $KILN_NETCOREDBG, else <data>/tools/netcoredbg/netcoredbg.exe. Not bundled (docs/kiln/modding/debugging.md).
@@ -1736,9 +1736,18 @@ mod tests {
             }
             World { root }
         }
+        /// The image path the game's process reports for install `d`: through Wine's Z: drive on Unix,
+        /// the native path on Windows (where `host_path_of` takes it as it is).
+        fn image(&self, d: &str) -> String {
+            let exe = self.root.join(d).join(SERVER_EXE);
+            if cfg!(windows) {
+                kiln_manage::winpath::plain(exe).to_str().unwrap().to_string()
+            } else {
+                kiln_manage::winpath::unix_to_z(&exe).unwrap()
+            }
+        }
         fn kiln(&self, d: &str, pid: u32, creation: u64, nonce: &str, kind: TargetKind) -> (FakeProc, Descriptor) {
-            let image = kiln_manage::winpath::unix_to_z(&self.root.join(d).join(SERVER_EXE)).unwrap();
-            FakeProc::kiln(pid, &image, creation, SHA, nonce, kind)
+            FakeProc::kiln(pid, &self.image(d), creation, SHA, nonce, kind)
         }
         fn put(&self, d: &str, desc: &Descriptor) {
             let f = self.root.join(d).join("kiln/state/debug").join(format!("{}.json", desc.windows_pid));
@@ -1895,6 +1904,13 @@ mod tests {
         let e = plan(&steam).err().expect("a Steam server is refused");
         assert_eq!(code_of(&e).0, "refused");
         assert_eq!(code_of(&e).1.as_deref(), Some("steam_library"));
+        #[cfg(windows)]
+        {
+            let win_steam = DebugArgs { server: Some(r"C:\nowhere\SteamLibrary\steamapps\common\EnshroudedServer".into()), ..Default::default() };
+            let e = plan(&win_steam).err().expect("a Windows Steam server is refused");
+            assert_eq!(code_of(&e).0, "refused");
+            assert_eq!(code_of(&e).1.as_deref(), Some("steam_library"));
+        }
         // the control: the same path does start an adapter when everything agrees (the counter can count)
         let (p, d) = w.kiln("a", 32, 100, N1, server);
         w.put("a", &d);
