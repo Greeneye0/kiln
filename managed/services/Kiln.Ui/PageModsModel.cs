@@ -629,7 +629,8 @@ internal sealed record ModDetail
 
 /// <summary>The authors and descriptions of the mods, read from their manifests on a worker (kiln.mod.json for Kiln mods,
 /// mod.json for ShroudForge, EML, XHL, EMF and Shroudtopia mods). The render thread asks <see cref="Get"/> (never a file
-/// read) and <see cref="Want"/> (starts one read of the mods not known yet).</summary>
+/// read), <see cref="Want"/> (starts one read of the mods not known yet) and <see cref="Refresh"/> (starts one look at the
+/// known mods' manifests, and reads again those whose size or time changed).</summary>
 internal sealed class ModAboutCache
 {
     /// <summary>The largest manifest read, in bytes.</summary>
@@ -638,6 +639,8 @@ internal sealed class ModAboutCache
     internal const int MaxAuthors = 160, MaxDescription = 1200;
 
     private readonly ConcurrentDictionary<(string Engine, string Folder), ModAbout> _known = new();
+    // each known manifest's size and time when it was read (-1, 0: no file then)
+    private readonly ConcurrentDictionary<(string Engine, string Folder), (long Length, long Ticks)> _readAt = new();
     private readonly Func<string, string, ModAbout> _read;
     private Task? _running;
     private long _stamp;
@@ -673,21 +676,71 @@ internal sealed class ModAboutCache
         if (missing is null) return;
         _running = Task.Run(() =>
         {
-            foreach (var key in missing.Distinct())
-            {
-                ModAbout about;
-                try { about = _read(key.Item1, key.Item2); }
-                catch (Exception e)
-                {
-                    about = ModAbout.None;  // nothing to show for it this session; the page goes on
-                    if (Interlocked.Exchange(ref _failSaid, 1) == 0)
-                        UiEngine.Log(LogLevel.Warn, $"Mods page: a mod's authors and description could not be read ({e.GetType().Name}: {e.Message}; said once)");
-                }
-                _known[key] = about;
-            }
+            foreach (var key in missing.Distinct()) ReadOne(key, StampOf(key.Item1, key.Item2));
             Interlocked.Increment(ref _stamp);
         });
     }
+
+    /// <summary>Starts a look at the manifests of the mods of <paramref name="mods"/> already known, and reads again
+    /// those whose size or time is not what it was at their read: a manifest written again, one that came later, one that
+    /// is gone (one look at a time, and none while a read runs; render thread). <see cref="Stamp"/> moves when what a mod
+    /// says changed.</summary>
+    public void Refresh(IReadOnlyList<CatalogMod> mods)
+    {
+        if (_running is { IsCompleted: false }) return;
+        List<(string, string)>? known = null;
+        foreach (var m in mods)
+            if (m.Folder is { Length: > 0 } f && HasManifest(m.Engine))
+            {
+                if (m.Engine == "kiln") f = ModFiles.ContentDirectory(f);
+                if (_known.ContainsKey((m.Engine, f))) (known ??= []).Add((m.Engine, f));
+            }
+        if (known is null) return;
+        _running = Task.Run(() =>
+        {
+            var changed = false;
+            foreach (var key in known.Distinct())
+            {
+                var now = StampOf(key.Item1, key.Item2);
+                if (_readAt.TryGetValue(key, out var then) && then == now) continue;
+                var before = _known.GetValueOrDefault(key);
+                changed |= ReadOne(key, now) != before;
+            }
+            if (changed) Interlocked.Increment(ref _stamp);
+        });
+    }
+
+    // One mod's manifest into the cache (a worker), with the size and time it had just before the read: a write that
+    // lands during the read leaves a newer time, and the next refresh reads it again.
+    private ModAbout ReadOne((string Engine, string Folder) key, (long, long) at)
+    {
+        ModAbout about;
+        try { about = _read(key.Engine, key.Folder); }
+        catch (Exception e)
+        {
+            about = ModAbout.None;  // nothing to show for it until its file changes; the page goes on
+            if (Interlocked.Exchange(ref _failSaid, 1) == 0)
+                UiEngine.Log(LogLevel.Warn, $"Mods page: a mod's authors and description could not be read ({e.GetType().Name}: {e.Message}; said once)");
+        }
+        _readAt[key] = at;
+        return _known[key] = about;
+    }
+
+    // A manifest's size and time; (-1, 0) when there is no file or it cannot be asked.
+    private static (long Length, long Ticks) StampOf(string engine, string folder)
+    {
+        try
+        {
+            var info = new FileInfo(Path.Combine(folder, ManifestName(engine)));
+            return info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (-1, 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return (-1, 0);
+        }
+    }
+
+    private static string ManifestName(string engine) => engine == "kiln" ? "kiln.mod.json" : "mod.json";
 
     private int _failSaid;
 
@@ -698,7 +751,7 @@ internal sealed class ModAboutCache
     public static ModAbout Read(string engine, string folder)
     {
         if (engine == "kiln") folder = ModFiles.ContentDirectory(folder);
-        var file = engine == "kiln" ? "kiln.mod.json" : "mod.json";
+        var file = ManifestName(engine);
         try
         {
             var path = Path.Combine(folder, file);
