@@ -167,7 +167,9 @@ fn installed(dirs: &DataDirs, row: &ProfileMod) -> Result<KilnManifest> {
         if rec.content_hash.as_deref() != Some(&actual) { return Err(library::changed_error(&r, &folder)); }
         mod_package::manifest(&package)?
     } else {
-        if rec.file.is_some() || folder.join(mod_package::filename(&row.id)).try_exists()? {
+        // An ordinary folder can carry an opaque <id>.kiln file. Only the record
+        // distinguishes it from the immutable wrapper used for a selected archive.
+        if rec.file.is_some() || rec.content_hash.is_some() {
             return Err(conflict(format!("{} has inconsistent package metadata. Restore its original record.", row.id)));
         }
         manifest::read_kiln(&folder)?
@@ -334,6 +336,10 @@ fn publish_file(dirs: &DataDirs, index: usize, item: &Selection, copy: &Path, po
         }
         durable::flush_contents(&folder)?;
         durable::json(&record_path, &rec, std::slice::from_ref(&folder))?;
+    }
+    let rec = library::record(dirs, &r)?;
+    if mod_package::payload(&rec).is_none() || rec.content_hash.as_deref() != Some(&item.content_hash) {
+        return Err(conflict(format!("{} is already recorded with a different package identity. Review its Library entry.", row.id)));
     }
     installed(dirs, &row)?;
     point(Point::Recorded(index));

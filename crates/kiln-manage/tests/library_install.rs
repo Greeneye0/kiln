@@ -202,3 +202,22 @@ fn links_cannot_redirect_a_source_or_a_profile_write() {
     assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
     case.untouched();
 }
+
+#[test]
+fn an_existing_folder_can_have_an_opaque_same_named_package_file() {
+    let case = Case::new();
+    let src = case.lock.with_file_name("example");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("kiln.mod.json"),
+        r#"{"id":"example","version":"1.0.0","apiVersion":"*","entryAssembly":"Example.dll"}"#).unwrap();
+    fs::write(src.join("Example.dll"), b"example").unwrap();
+    fs::write(src.join("example.kiln"), b"opaque, not an archive").unwrap();
+    let r = library::import(&case.dirs, &[src], &mut kiln_manage::task::NoProgress).unwrap().imported.remove(0);
+    let mut profile = case.before.clone();
+    profile.mods.kiln.push(ProfileMod { id:r.id, version:r.version, hash:r.hash, enabled:true });
+    profile::save(&case.dirs, &profile).unwrap();
+    let plan = case.preview().unwrap();
+    assert!(plan.order.iter().any(|id| id == "example"));
+    let receipt = case.apply(&plan.confirmation).unwrap();
+    assert_eq!(receipt.order, plan.order);
+}
