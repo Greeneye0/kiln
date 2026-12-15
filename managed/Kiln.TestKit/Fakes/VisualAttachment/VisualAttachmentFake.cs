@@ -21,8 +21,10 @@ public sealed partial class KilnHarness
                     throw new ArgumentException("expected a different child with a stamped id and slot", nameof(attachments));
                 var row = new VisualsNative.AttachmentData
                 {
+                    Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<VisualsNative.AttachmentData>(),
                     Child = child.Id.Value, Incarnation = (uint)child.Serial, Session = session,
-                    Parent = creature.Id.Value, Flags = VisualsNative.AttachRigid,
+                    Parent = creature.Id.Value, ParentIncarnation = creature.HasSerial ? (uint)creature.Serial : 1u,
+                    Flags = VisualsNative.AttachRigid,
                 };
                 rows.Add(row.Child, new CreatureAttachment(creature, row, point, name ?? ""));
             }
@@ -64,9 +66,15 @@ internal sealed class VisualAttachmentFake : IKitFake
     {
         internal ulong Session;
         internal readonly Dictionary<EntityId, (EntityRef Parent, CreatureAttachment[] Children)> Rows = [];
-        internal bool Current(CreatureAttachment attachment) =>
-            !FakeTables.Off(VisualsNative.Service) && !FakeTables.Off(CreatureAttachments.VisibilityCapability) &&
-            Rows.TryGetValue(attachment.Parent.Id, out var item) && item.Children.Contains(attachment);
+        internal int Current(CreatureAttachment attachment)
+        {
+            if (FakeTables.Off(VisualsNative.Service) || FakeTables.Off(CreatureAttachments.VisibilityCapability))
+                return VisualsNative.ErrUnavailable;
+            if (!Rows.TryGetValue(attachment.Parent.Id, out var item) || item.Parent != attachment.Parent)
+                return VisualsNative.ErrNotFound;
+            return item.Children.Any(c => VisualsRuntime.SameOfflineAttachment(c, attachment))
+                ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+        }
 
         internal IReadOnlyList<CreatureAttachment> List(EntityRef creature, bool drawables)
         {

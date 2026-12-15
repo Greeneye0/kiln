@@ -92,5 +92,38 @@ int main() {
     assert(set(1) == KILN_OK && draw());
     plan.clear();
     assert(!draw() && !input[0] && !input[1]);
+
+    // Multiple owners on the same child: early expiry of one owner leaves the other active,
+    // and world-change or final expiry restores prior visibility (both visible and game-hidden).
+    uint64_t active_world = 11;
+    auto draw_world = [&](Clock::duration elapsed) {
+        KilnRegisters r{};
+        r.r14 = reinterpret_cast<uintptr_t>(&child);
+        r.rbx = 1;
+        r.rdi = 2;
+        r.rcx = reinterpret_cast<uintptr_t>(input);
+        Tap::ModifyEvent e(&r, 0);
+        plan.apply(e, [&](void*, uint32_t* out) { *out = child; return true; },
+                   [&](uint32_t c, uint64_t w, const KilnVisualsAttachment& cur) {
+                       return c == 3 && w == active_world && cur.incarnation == 42;
+                   }, now + elapsed);
+        e.flush_(&r);
+        return reinterpret_cast<const uint8_t*>(r.rcx) != input;
+    };
+    row.remaining_ms = 100;
+    assert(plan.replace(10, 3, 11, &row, 1, now) == KILN_OK);
+    row.remaining_ms = 300;
+    assert(plan.replace(11, 3, 11, &row, 1, now) == KILN_OK);
+    assert(draw_world(50ms));
+    assert(draw_world(150ms)); // owner 10 expired, owner 11 still active
+    active_world = 12;          // world changed -> restores prior visibility without mutating input
+    input[0] = 0;
+    input[1] = 1;
+    assert(!draw_world(150ms) && input[0] == 0 && input[1] == 1);
+    active_world = 11;
+    assert(draw_world(299ms));
+    assert(!draw_world(300ms) && input[0] == 0 && input[1] == 1); // expiry restores original input
+    // Retiring owner 11 while owner 10 already expired leaves plan empty.
+    assert(plan.replace(11, 0, 0, nullptr, 0, now + 150ms) == KILN_OK && plan.empty());
     std::puts("attachment visibility: PASS");
 }

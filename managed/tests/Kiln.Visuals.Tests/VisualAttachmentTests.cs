@@ -32,13 +32,17 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     private static uint _ok = 1, _reason, _calls;
     private static bool _shortReply;
     private static bool _current;
+    private static int _currentResult = VisualsNative.Ok;
     private static uint _displayClient;
     private static VisualsNative.AttachmentHide[] _display = [];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Current(VisualsNative.AttachmentData* row) =>
-        _current && row->Child == 6001 && row->Parent == 5000 && row->Incarnation == 1
+    private static int Current(VisualsNative.AttachmentData* row)
+    {
+        if (_currentResult != VisualsNative.Ok) return _currentResult;
+        return _current && row->Child == 6001 && row->Parent == 5000 && row->Incarnation == 1
             ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Hide(ulong owner, uint client, VisualsNative.AttachmentHide* rows, uint count)
@@ -78,6 +82,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         Backend.Current = new VisualsBackend(_previous, (nint)_table);
         VisualsNative.Reset();
         _shortReply = false;
+        _currentResult = VisualsNative.Ok;
         (_rows, _ok, _reason, _calls) = ([], 1, 0, 0);
     }
 
@@ -400,5 +405,97 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         var off = Assert.Throws<KilnUnavailableException>(() => CreatureAttachments.ListForHiding(Wolf));
         Assert.Equal(CreatureAttachments.VisibilityCapability, off.Capability);
         Assert.Equal(1u, _calls);
+    }
+
+    [Fact]
+    public void VisualAttachment_owner_retirement_immediate_clear_world_change_and_unavailability()
+    {
+        var t = (VisualsNative.TableVisibility*)_table;
+        t->Attach.V2.V1.Header.Size = (uint)sizeof(VisualsNative.TableVisibility);
+        t->CreatureDrawables = &FakeList;
+        t->AttachmentCurrent = &Current;
+        t->HideAttachments = &Hide;
+        var host = new VisualsRuntimeTests.MockVisualsHost { IsHosting = true, IsClient = true, ClientWorldSession = 7, ServerWorldSession = 1 };
+        VisualsRuntime.Reset(host);
+        long now = -2000; // negative clock: now + 2000 == 0 must not defeat clearing
+        ulong owner = 21;
+        VisualsRuntime.AttachmentClock = () => now;
+        VisualsRuntime.CallerOwnerOverride = () => owner;
+        _current = true;
+        var row = Row(6001, 1, "HandR", "Sword", VisualsNative.AttachDynamic);
+        row.TemplateGuid[0] = 4;
+        row.ModelGuid[0] = 9;
+        _rows = [row];
+        var hand = Assert.Single(CreatureAttachments.ListForHiding(Wolf));
+
+        // Zero-deadline sentinel regression: now (-2000) + LifetimeMs (2000) == 0 still clears on unload/dispose.
+        using (var zeroDeadline = hand.Hide(TimeSpan.FromSeconds(5)))
+        {
+            VisualsRuntime.ServerPump();
+            Assert.Single(_display);
+            zeroDeadline.Dispose();
+            Assert.Empty(_display); // single active request clears host display immediately
+        }
+
+        // Retired owner cannot re-hide, and unloading the last owner clears host display immediately.
+        using var owned = hand.Hide(TimeSpan.FromSeconds(5));
+        VisualsRuntime.ServerPump();
+        Assert.Single(_display);
+        VisualsRuntime.OnOwnerUnloaded(21);
+        Assert.Empty(_display);
+        Assert.Throws<InvalidOperationException>(() => hand.Hide(TimeSpan.FromSeconds(2)));
+
+        // Unavailability vs wrong-thread classification from native AttachmentCurrent.
+        owner = 22;
+        _currentResult = VisualsNative.ErrUnavailable;
+        var unavail = Assert.Throws<KilnUnavailableException>(() => hand.Hide(TimeSpan.FromSeconds(2)));
+        Assert.Equal(CreatureAttachments.VisibilityCapability, unavail.Capability);
+        _currentResult = VisualsNative.ErrWrongThread;
+        Assert.Contains("tick thread", Assert.Throws<InvalidOperationException>(() => hand.Hide(TimeSpan.FromSeconds(2))).Message);
+        _currentResult = VisualsNative.Ok;
+
+        // Large clock + TimeSpan.MaxValue must saturate instead of wrapping negative and expiring immediately.
+        now = long.MaxValue - 10;
+        using (var saturated = hand.Hide(TimeSpan.MaxValue))
+        {
+            VisualsRuntime.ServerPump();
+            Assert.Single(_display);
+        }
+        Assert.Empty(_display);
+
+        // ClientWorldSession dropping to 0 clears existing host display instead of leaving it armed.
+        now = 1000;
+        using var active = hand.Hide(TimeSpan.FromSeconds(5));
+        VisualsRuntime.ServerPump();
+        Assert.Single(_display);
+        host.ClientWorldSession = 0;
+        VisualsRuntime.ServerPump();
+        Assert.Empty(_display);
+
+        // Server world session change purges prior world requests even if Current stays stubbed true.
+        host.ClientWorldSession = 8;
+        now += AttachmentWire.LifetimeMs;
+        VisualsRuntime.ServerPump();
+        Assert.Single(_display);
+        host.ServerWorldSession = 2;
+        VisualsRuntime.ServerPump();
+        Assert.Empty(_display);
+
+        // Host stopping hosting while ClientWorldSession has not yet moved clears host display on ClientPump.
+        using var hostingEnd = hand.Hide(TimeSpan.FromSeconds(5));
+        VisualsRuntime.ServerPump();
+        Assert.Single(_display);
+        host.IsHosting = false;
+        VisualsRuntime.ClientPump();
+        Assert.Empty(_display);
+    }
+
+    [Fact]
+    public void VisualAttachment_sigdb_qualifies_hotfix9_client_build()
+    {
+        var repo = typeof(VisualAttachmentTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
+        var json = File.ReadAllText(Path.Combine(repo, "sigdb", "symbols", "client.d", "visual-attachments.json"));
+        Assert.Contains("189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478", json);
+        Assert.Contains("27410447", json);
     }
 }
