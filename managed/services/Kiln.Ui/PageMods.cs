@@ -422,18 +422,20 @@ internal sealed partial class PageMods : IKilnPage
 
     private readonly UiHint[] _legend = new UiHint[1];
     private int _labelsGeneration = int.MinValue;
-    private string[] _engines = [], _tabs = [];
+    private string[] _engines = [], _tabs = [], _sorts = [];
 
     private void Labels()
     {
         if (_labelsGeneration == KilnText.Generation) return;
         _labelsGeneration = KilnText.Generation;
         _engines = [KilnText.T("modspage.engines.all"), "Kiln", "ShroudForge", "EML", "XHL", KilnText.T("modspage.engines.other")];
+        _sorts = [KilnText.T("modspage.sort.load_order"), KilnText.T("modspage.sort.name_az"), KilnText.T("modspage.sort.name_za"),
+            KilnText.T("modspage.sort.author_az"), KilnText.T("modspage.sort.author_za")];  // ModsSort's order
         _tabs = [KilnText.T("modspage.state.all"), KilnText.T("modspage.state.on"), KilnText.T("modspage.state.off"),
             KilnText.T("modspage.state.error"), KilnText.T("modspage.state.restart")];
     }
 
-    // The search with its clear X, the engine selector and the state tabs: they stay put while the list scrolls.
+    // The search with its clear X, the sort and engine selectors and the state tabs: they stay put while the list scrolls.
     private void Filters(UiDraw ui, ShellPageContext ctx, PageRect r, CatalogSnapshot snap)
     {
         Labels();
@@ -441,9 +443,12 @@ internal sealed partial class PageMods : IKilnPage
         var selectW = U(SelectMinW);
         foreach (var e in _engines) selectW = Math.Max(selectW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(40));  // .select: 13 + 16 + chevron
         var x1 = r.Right - U(LineX);
+        var sortW = U(SelectMinW);
+        foreach (var e in _sorts) sortW = Math.Max(sortW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(40));
+        var x0 = x1 - selectW - U(SelectGap);  // the sort selector's right edge
 
         var search = _lib.Search;
-        ui.PlaceNextWidget(r.X + U(LineX), y, x1 - selectW - U(SelectGap), y + U(ControlH));
+        ui.PlaceNextWidget(r.X + U(LineX), y, x0 - sortW - U(SelectGap), y + U(ControlH));
         ui.SearchField("##kiln.mods.search", ref search, KilnText.T("modspage.search"));
         var st = ui.LastWidget;
         // (typed in, the box has Esc / B and the shell waits by itself: UiWidgets.HeldBack; only focused with a term, Back
@@ -456,6 +461,16 @@ internal sealed partial class PageMods : IKilnPage
         if (st.Clicked || st.Active || st.Changed) ClearClick();
         _searchTyping = st.Active;
 
+        // the order of the list (the filters and the selected mod stay; the mod is brought into view)
+        var sort = (int)_lib.Sort;
+        ui.PlaceNextWidget(x0 - sortW, y, x0, y + U(ControlH));
+        ui.Dropdown("##kiln.mods.sort", ref sort, _sorts);
+        st = ui.LastWidget;
+        var sortOpen = st.Active;
+        if (st.Clicked || st.Active || st.Changed || st.Cancelled) ClearClick();
+        if (st.Focused) ctx.Focused(FocusEngine);  // remembered with the engine selector beside it
+        _lib.SetSort((ModsSort)sort);
+
         var engine = (int)_lib.Engine;
         ui.PlaceNextWidget(x1 - selectW, y, x1, y + U(ControlH));
         if (_focusEngine)
@@ -465,7 +480,7 @@ internal sealed partial class PageMods : IKilnPage
         }
         ui.Dropdown("##kiln.mods.engine", ref engine, _engines);
         st = ui.LastWidget;
-        _engineOpen = st.Active;  // its list is open: Esc / B close it (the shell waits by itself), X / S wait (Shortcuts)
+        _engineOpen = st.Active || sortOpen;  // a selector's list is open: Esc / B close it (the shell waits by itself), X / S wait (Shortcuts)
         if (st.Clicked || st.Active || st.Changed || st.Cancelled) ClearClick();
         if (st.Focused) ctx.Focused(FocusEngine);
 
