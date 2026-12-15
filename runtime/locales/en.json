@@ -392,6 +392,13 @@
       "other": "{count} mods"
     },
     "search": "Search mods or authors",
+    "sort": {
+      "load_order": "Load order",
+      "name_az": "Name A to Z",
+      "name_za": "Name Z to A",
+      "author_az": "Author A to Z",
+      "author_za": "Author Z to A"
+    },
     "engines": {
       "all": "All engines",
       "other": "Other"

@@ -61,6 +61,19 @@ internal enum ModPackageState
     NotLoaded = 4,
 }
 
+/// <summary>The order the library shows its rows in. It changes the list only: the load order, and the position a mod's
+/// detail names, are the catalog's.</summary>
+internal enum ModsSort
+{
+    /// <summary>The catalog's order: grouped by engine, then the load order.</summary>
+    LoadOrder = 0,
+    NameAz = 1,
+    NameZa = 2,
+    /// <summary>By the authors line, then the name A to Z; mods without a known author last (also Z to A).</summary>
+    AuthorAz = 3,
+    AuthorZa = 4,
+}
+
 /// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line) and its description.</summary>
 internal sealed record ModAbout(string Authors, string Description, string Url = "")
 {
@@ -127,6 +140,24 @@ internal sealed record ModsRow(CatalogMod Mod, string Key, ModPackageState State
 /// <summary>The Mods page's rules as plain functions.</summary>
 internal static class ModsRules
 {
+    /// <summary>The rows in <paramref name="sort"/>'s order, by the names the list shows, as the player's language orders
+    /// them and without regard to case; rows that compare equal keep the catalog's order. By author: the authors line
+    /// (<paramref name="authors"/>), then the name A to Z, and the mods without a known author last in both directions.</summary>
+    public static List<ModsRow> Sorted(List<ModsRow> rows, ModsSort sort, IReadOnlyDictionary<ModsRow, string>? authors)
+    {
+        var text = StringComparer.Create(System.Globalization.CultureInfo.CurrentUICulture, System.Globalization.CompareOptions.IgnoreCase);
+        string AuthorOf(ModsRow r) => authors is not null && authors.TryGetValue(r, out var a) ? a : "";
+        IEnumerable<ModsRow> ordered = sort switch  // (OrderBy is a stable sort)
+        {
+            ModsSort.NameAz => rows.OrderBy(r => r.Title, text),
+            ModsSort.NameZa => rows.OrderByDescending(r => r.Title, text),
+            ModsSort.AuthorAz => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenBy(AuthorOf, text).ThenBy(r => r.Title, text),
+            ModsSort.AuthorZa => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenByDescending(AuthorOf, text).ThenBy(r => r.Title, text),
+            _ => rows,
+        };
+        return [.. ordered];
+    }
+
     /// <summary>The engine selector's choice a catalog engine kind is listed under: its mod-icon emblem family.</summary>
     public static ModsEngine GroupOf(string engine) => ModIcons.EmblemOf(engine) switch
     {
@@ -309,7 +340,7 @@ internal sealed class ModsLibrary
     private List<ModsRow> _rows = [];
     private long _snapVersion = long.MinValue, _factsStamp = long.MinValue;
     private int _generation = int.MinValue;
-    private bool _filtersChanged = true, _wantChanged;
+    private bool _filtersChanged = true, _wantChanged, _sortChanged;
     private (string? Engine, string Mod)? _pending;
 
     /// <summary>The search term.</summary>
@@ -319,7 +350,10 @@ internal sealed class ModsLibrary
     /// <summary>The state tab.</summary>
     public ModsStateTab Tab { get; private set; }
 
-    /// <summary>The filtered rows, in the catalog's order.</summary>
+    /// <summary>The order of the rows (the Sort selector).</summary>
+    public ModsSort Sort { get; private set; }
+
+    /// <summary>The filtered rows, in <see cref="Sort"/>'s order.</summary>
     public IReadOnlyList<ModsRow> Rows => _rows;
 
     /// <summary>Every installed mod (the counter "46 mods": the catalog, not the filters).</summary>
@@ -373,6 +407,16 @@ internal sealed class ModsLibrary
         return true;
     }
 
+    /// <summary>Sets the order; true when it changed. The filters and the selected mod stay: the list brings the mod
+    /// into view where it moved to.</summary>
+    public bool SetSort(ModsSort sort)
+    {
+        if (sort == Sort || !Enum.IsDefined(sort)) return false;
+        Sort = sort;
+        _sortChanged = true;
+        return true;
+    }
+
     /// <summary>Back to every mod (the empty list's "Clear filters").</summary>
     public bool ClearFilters() => SetFilters("", ModsEngine.All, ModsStateTab.All);
 
@@ -404,10 +448,11 @@ internal sealed class ModsLibrary
     {
         var generation = KilnText.Generation;
         var stamp = facts.Stamp;
-        if (!_filtersChanged && !_wantChanged && snap.Version == _snapVersion && stamp == _factsStamp && generation == _generation)
+        if (!_filtersChanged && !_wantChanged && !_sortChanged && snap.Version == _snapVersion && stamp == _factsStamp &&
+            generation == _generation)
             return false;
         var filtersChanged = _filtersChanged;
-        _filtersChanged = _wantChanged = false;
+        _filtersChanged = _wantChanged = _sortChanged = false;
         _snapVersion = snap.Version;
         _factsStamp = stamp;
         _generation = generation;
@@ -418,6 +463,7 @@ internal sealed class ModsLibrary
         KilnNames = kiln;
 
         var rows = new List<ModsRow>();
+        Dictionary<ModsRow, string>? authors = Sort is ModsSort.AuthorAz or ModsSort.AuthorZa ? new(ReferenceEqualityComparer.Instance) : null;
         foreach (var m in snap.Mods)
         {
             if (Engine != ModsEngine.All && ModsRules.GroupOf(m.Engine) != Engine) continue;
@@ -429,7 +475,9 @@ internal sealed class ModsLibrary
             var (badge, tone) = ModsRules.Badge(state, dns);
             rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), ModsRules.Subtitle(m, about), badge, tone, dns,
                 ModsRules.VersionText(m)));
+            authors?.Add(rows[^1], about?.Authors ?? "");
         }
+        if (Sort != ModsSort.LoadOrder) rows = ModsRules.Sorted(rows, Sort, authors);
         _rows = rows;
 
         // an open's mod, once a real list has its engine's rows (before the first list nothing is known to be gone)
