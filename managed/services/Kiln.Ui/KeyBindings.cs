@@ -309,14 +309,16 @@ internal static class MouseKeys
 internal static class PadKeys
 {
     public const string Prefix = "Pad:";
-    public const uint First = 0x200, LS = 0x206, RS = 0x207, LB = 0x208, RB = 0x209, A = 0x20C, B = 0x20D, LT = 0x210, RT = 0x211, Last = 0x211;
+    // kiln-game-value: not a game value: Kiln stick-click key codes match KILN_UI_VK_PAD_LS and KILN_UI_VK_PAD_RS in kiln_ui.h.
+    public const uint LS = 0x206, RS = 0x207;
+    public const uint First = 0x200, LB = 0x208, RB = 0x209, A = 0x20C, B = 0x20D, LT = 0x210, RT = 0x211, Last = 0x211;
     public const KeyMods Mods = KeyMods.PadLB | KeyMods.PadRB | KeyMods.PadLT | KeyMods.PadRT | KeyMods.PadLS | KeyMods.PadRS;
 
     /// <summary>pad_keys.h / kiln_ui.h: the code and its name (after "Pad:").</summary>
     internal static readonly (uint Vk, string Name)[] Table =
     [
-        (0x200, "Up"), (0x201, "Down"), (0x202, "Left"), (0x203, "Right"), (0x204, "Start"), (0x205, "Back"), (0x206, "LS"),
-        (0x207, "RS"), (0x208, "LB"), (0x209, "RB"), (0x20C, "A"), (0x20D, "B"), (0x20E, "X"), (0x20F, "Y"), (0x210, "LT"),
+        (0x200, "Up"), (0x201, "Down"), (0x202, "Left"), (0x203, "Right"), (0x204, "Start"), (0x205, "Back"), (LS, "LS"),
+        (RS, "RS"), (0x208, "LB"), (0x209, "RB"), (0x20C, "A"), (0x20D, "B"), (0x20E, "X"), (0x20F, "Y"), (0x210, "LT"),
         (0x211, "RT"),
     ];
 

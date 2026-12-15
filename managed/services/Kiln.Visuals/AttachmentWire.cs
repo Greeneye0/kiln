@@ -12,7 +12,9 @@ internal static unsafe class AttachmentWire
     internal const string Channel = "kiln:attachments";
     internal const ushort Snapshot = 1;
     internal const uint LifetimeMs = 2000;
-    private const int Header = 20, Stride = 68;
+    private const int Header = 20;
+    // kiln-game-value: not a game value: kiln:attachments v1 packs six identity fields, the session, two GUIDs and remaining lifetime.
+    private const int Stride = 6 * sizeof(uint) + sizeof(ulong) + 2 * 16 + sizeof(uint);
     // At most one row for each entity. The exact client engine profiles
     // bound entityManagerTable populations to 1,048,576.
     private const int MaximumEntities = 1 << 20;

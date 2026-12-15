@@ -47,6 +47,7 @@ struct Table {
     int(KILN_CALL* ready)(void*, KilnOwner, KilnHandle);
     void(KILN_CALL* close)(void*, KilnOwner, KilnHandle);
 };
+// kiln-game-value: not a game value: Kiln's private service ABI shared with NativeLibraryObservations.Table.
 static_assert(sizeof(Table) == 56 && offsetof(Table, context) == 16 && offsetof(Table, close) == 48);
 
 class Bridge {

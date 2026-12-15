@@ -21,6 +21,7 @@ constexpr uint32_t kModLB = 8, kModRB = 16, kModLT = 32, kModRT = 64, kModLS = 1
 constexpr uint32_t kModsAll = kModLB | kModRB | kModLT | kModRT | kModLS | kModRS;
 constexpr uint8_t kTrigger = 30;
 constexpr uint32_t kBitLT = 1u << 16, kBitRT = 1u << 17;
+// kiln-game-value: not a game value: XInput wButtons masks XINPUT_GAMEPAD_LEFT_THUMB and XINPUT_GAMEPAD_RIGHT_THUMB.
 constexpr uint32_t kBitLS = 0x0040, kBitRS = 0x0080;
 constexpr uint32_t kBitLB = 0x0100, kBitRB = 0x0200;
 constexpr uint32_t kButtons = 0xF3FFu | kBitLT | kBitRT;  // XInput's 14 buttons (bits 10, 11 are unused) and the triggers

@@ -496,7 +496,7 @@ internal static class EmfCanvases
 internal sealed class EmfCanvasBudget
 {
     /// <summary>Items drawn between two looks at the clock.</summary>
-    internal const int Stride = 32;
+    internal const int ItemsPerClockCheck = 32;
 
     private const int OverrunsToCap = 10;   // an overrun counts two, a frame in time takes one off: a hiccup is forgotten
     private const int RetryFrames = 3;      // that a whole drawing gets to be in time when it is tried again
@@ -563,7 +563,7 @@ internal sealed class EmfCanvasBudget
         h.Reached = Math.Max(h.Reached, drawn);  // the best of them: one far slower frame says nothing of the drawing
         h.Overruns += 2;
         if (h.Overruns < OverrunsToCap) return;
-        h.Most = Math.Max(Stride, h.Reached * 3 / 4);
+        h.Most = Math.Max(ItemsPerClockCheck, h.Reached * 3 / 4);
         h.Until = Now + (long)(h.Hold * Stopwatch.Frequency);
         var held = h.Hold;
         h.Hold = Math.Min(h.Hold * 2, MostHoldSeconds);
@@ -627,7 +627,7 @@ internal static class EmfCanvasPainter
             var over = false;
             for (; i < end; i++)
             {
-                if (budget is not null && i > first && (i - first) % EmfCanvasBudget.Stride == 0 && budget.Over(deadline))
+                if (budget is not null && i > first && (i - first) % EmfCanvasBudget.ItemsPerClockCheck == 0 && budget.Over(deadline))
                 {
                     over = true;
                     break;

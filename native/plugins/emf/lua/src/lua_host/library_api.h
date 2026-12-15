@@ -28,5 +28,6 @@ struct LibraryApi {
     int32_t (*reply)(void*, uint64_t endpoint, uint64_t ticket, LibraryText json, int32_t failed);
     int32_t (*publish)(void*, uint64_t endpoint, LibraryText json);
 };
+// kiln-game-value: not a game value: the kiln.emf.libraries v1 ABI shared with EmfLua.Table and EmfLua.Request.
 static_assert(sizeof(LibraryApi) == 72 && sizeof(LibraryRequest) == 16);
 }  // namespace emf::lua

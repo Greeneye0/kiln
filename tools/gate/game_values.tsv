@@ -1237,7 +1237,6 @@ native/services/ui/mouse_press.h	layout	kVkX1=0x05	1	not a game value: Windows i
 native/services/ui/mouse_press.h	layout	kVkX2=0x06	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0526)
 native/services/ui/pad_keys.h	layout	kBitLB=0x0100	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
 native/services/ui/pad_keys.h	layout	kBitRB=0x0200	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
-native/services/ui/pad_keys.h	layout	kModsAll=0x78	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
 native/services/ui/pad_keys.h	layout	kVkFirst=0x200	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
 native/services/ui/pad_keys.h	layout	kVkLT=0x210	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
 native/services/ui/pad_keys.h	layout	kVkLast=0x211	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
