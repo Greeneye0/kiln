@@ -2301,32 +2301,7 @@ struct Ctx<'a> {
 // Only a verified mods[i].library can be copied to the support attachment. JSON
 // keys may be escaped, and an unrecognized parent may itself contain a library.
 fn filter_library_state(state: &mut serde_json::Value) {
-    use serde_json::Value;
-    fn strip(v: &mut Value) {
-        match v {
-            Value::Object(o) => {
-                o.remove("library");
-                o.values_mut().for_each(strip);
-            }
-            Value::Array(rows) => rows.iter_mut().for_each(strip),
-            _ => {}
-        }
-    }
-    let Some(root) = state.as_object_mut() else { return strip(state) };
-    root.remove("library");
-    for (key, value) in root {
-        if key == "mods" && let Some(rows) = value.as_array_mut() {
-            for row in rows {
-                let valid = row.get("library").is_some() && serde_json::from_value::<crate::state::ManagedMod>(row.clone())
-                    .is_ok_and(|m| m.library_report().is_some());
-                let report = row.as_object_mut().and_then(|o| o.remove("library"));
-                strip(row);
-                if valid && let Some(report) = report { row["library"] = report; }
-            }
-        } else {
-            strip(value);
-        }
-    }
+    crate::library_state::filter_mods_state(state);
 }
 
 impl Ctx<'_> {
@@ -3020,20 +2995,60 @@ pub fn build(input: &ReportInput) -> Report {
     let engines = engine_mods::status(&game);
     // a client's server mods: skipped in the menu, they start with the player's own world (docs/kiln/client.md)
     let (mut hosted, mut hosted_off): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    let boot_current = facts.running
+        && install.as_ref().zip(boot.as_ref()).is_some_and(|(i, b)| crate::launch::boot_is_current(i, b));
+    let mut saw_library_report = false;
+    let mut lib_unsupported: Vec<String> = Vec::new();
+    let mut lib_issues: Vec<String> = Vec::new();
+    let mut lib_optional: Vec<String> = Vec::new();
     if let Some(m) = &mods {
         if let Some(why) = &mods_stale {
             let _ = writeln!(ls, "Kiln mods (mods.json, {}): stale from an earlier run ({why}); skipped.", m.written);
         } else {
+            let freshness = if boot_current { "live session" } else { "last start, not running" };
             let _ = writeln!(ls, "Kiln mods (mods.json, {}):", m.written);
             for x in &m.mods {
                 let st = format!("{:?}", x.state).to_lowercase();
                 let _ = writeln!(ls, "  {:<32} {:<16} {:<9}{}", x.id, x.version.as_deref().unwrap_or("-"), st, x.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
-                if let Some(report) = x.library_report() {
+                if let Some(report) = x.library_report().filter(|r| r.matches_header(m.side, m.api.as_deref())) {
+                    saw_library_report = true;
+                    let _ = writeln!(ls, "    library ({freshness}, side {}, Kiln {}, API {}, gen {}):",
+                        report.side, report.build, report.api, report.generation);
                     for fact in &report.members {
                         let _ = writeln!(ls, "    {} [{} {}]  {}", fact.chain.join(" > "), report.side,
                             if fact.optional { "optional" } else { fact.direction.as_str() }, fact.summary);
+                        let _ = writeln!(ls, "      {} {} · provider {} {} · caller {} · executes as {} · gen {} · calls {} · refusals {} · last {}",
+                            fact.kind, fact.stage, fact.provider, fact.provider_version.as_deref().unwrap_or("-"),
+                            fact.caller.as_deref().unwrap_or("-"), fact.execution_owner, fact.generation,
+                            fact.calls, fact.refusals, fact.last_result.as_deref().unwrap_or("-"));
                         if let Some(denied) = &fact.last_call_refusal {
                             let _ = writeln!(ls, "      {}", denied.explanation());
+                        }
+                        if !fact.aliases.is_empty() {
+                            let _ = writeln!(ls, "      shared site: {}", fact.aliases.join(", "));
+                        }
+                        for row in &fact.order {
+                            let mut line = format!("      order {}. {} {} · priority {} · calls {} · {}",
+                                row.position, row.owner, row.version, row.priority, row.calls, row.status);
+                            if row.member != fact.id { let _ = write!(line, " · via {}", row.member); }
+                            if !row.before.is_empty() { let _ = write!(line, " · before {}", row.before.join(", ")); }
+                            if !row.after.is_empty() { let _ = write!(line, " · after {}", row.after.join(", ")); }
+                            if row.unmatched_before != 0 { let _ = write!(line, " · {} unmatched before", row.unmatched_before); }
+                            if row.unmatched_after != 0 { let _ = write!(line, " · {} unmatched after", row.unmatched_after); }
+                            let _ = writeln!(ls, "{line}");
+                        }
+                        if fact.truncated { let _ = writeln!(ls, "      Some listener or alias details omitted."); }
+                        if fact.is_issue() {
+                            if fact.status == "Unsupported" {
+                                if !lib_unsupported.contains(&report.owner) { lib_unsupported.push(report.owner.clone()); }
+                            } else {
+                                let mut item = format!("{} ({}, {}): {}", fact.chain.join(" > "), fact.status, report.side, fact.summary);
+                                if let Some(denied) = &fact.last_call_refusal {
+                                    let _ = write!(item, " {}", denied.explanation());
+                                }
+                                let bucket = if fact.optional { &mut lib_optional } else { &mut lib_issues };
+                                bucket.push(item);
+                            }
                         }
                     }
                     if report.truncated { let _ = writeln!(ls, "    Additional library members omitted."); }
@@ -3047,6 +3062,45 @@ pub fn build(input: &ReportInput) -> Report {
                 }
             }
         }
+    }
+    let cl_enabled = std::fs::read_to_string(rel(&game, "kiln/kiln.json")).ok()
+        .and_then(|t| crate::jsonc::parse_tree(&t).ok())
+        .and_then(|root| root.get("mods")?.get("community_libraries")?.as_bool());
+    if cl_enabled == Some(true) || saw_library_report {
+        let run_side = install.as_ref().map(|i| if i.kind == GameKind::Client { crate::manifest::RunSide::Client } else { crate::manifest::RunSide::Server })
+            .or_else(|| receipt.as_ref().map(|r| r.side))
+            .or_else(|| boot.as_ref().map(|b| b.side));
+        let verified = dirs.as_ref().zip(run_side)
+            .and_then(|(d, s)| crate::community_libraries::Target::installed(d, &game, s));
+        let line = match (cl_enabled, verified) {
+            (_, Some(t)) => format!("enabled (mods.community_libraries = true; verified local binding API {})", t.api),
+            (Some(true), None) => "enabled in kiln/kiln.json (mods.community_libraries = true), but local binding files are unverified".into(),
+            _ => "off (mods.community_libraries is not enabled in kiln/kiln.json)".into(),
+        };
+        let _ = writeln!(ls, "Community libraries: {line}");
+    }
+    if !lib_unsupported.is_empty() {
+        let shown: Vec<&str> = lib_unsupported.iter().take(12).map(String::as_str).collect();
+        let more = if lib_unsupported.len() > 12 { ", ..." } else { "" };
+        cx.find("library-unsupported", Level::Warning, format!(
+            "Community library runtime was unavailable at the last start for {}{more}. Use a verified runtime with matching components, enable mods.community_libraries in kiln/kiln.json and restart.",
+            shown.join(", ")));
+    }
+    if !lib_issues.is_empty() {
+        let shown: Vec<&str> = lib_issues.iter().take(12).map(String::as_str).collect();
+        let more = if lib_issues.len() > 12 { "; ..." } else { "" };
+        cx.find("library-issue", Level::Warning, format!(
+            "{} reported at the last start: {}{more}",
+            plural(lib_issues.len(), "community library issue", "community library issues"),
+            shown.join("; ")));
+    }
+    if !lib_optional.is_empty() {
+        let shown: Vec<&str> = lib_optional.iter().take(12).map(String::as_str).collect();
+        let more = if lib_optional.len() > 12 { "; ..." } else { "" };
+        cx.find("library-optional-issue", Level::Info, format!(
+            "{} at the last start: {}{more}",
+            plural(lib_optional.len(), "optional community library integration unavailable", "optional community library integrations unavailable"),
+            shown.join("; ")));
     }
     if !hosted.is_empty() {
         let one = hosted.len() == 1;

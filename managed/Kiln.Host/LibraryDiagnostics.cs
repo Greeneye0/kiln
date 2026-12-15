@@ -224,11 +224,12 @@ internal sealed partial class LibraryRuntime
                     var removal = owner?.LastRemoval?.GetValueOrDefault(declared.Id);
                     var removed = problem == "Unbound" && provider != null && removal?.Generation == provider.Generation;
                     var withdrawn = removed && removal is { Failed: false };
+                    var localBinding = declarations.BindingPin == LibraryManifest.LocalPin;
                     var advice = withdrawn ? "The consumer removed its listener. No action is needed." :
                         removed ? "The removed listener failed. Correct the handler and reload its owner." :
                         problem == "Unavailable" && live?.Failure is { } failure ?
                             $"{failure} stopped this member. Check the provider before reloading. {LibraryReasons.UncertainRemedy}" :
-                        Remedy(problem, cycle, field, chain[^1]);
+                        Remedy(problem, cycle, field, chain[^1], localBinding);
                     var partialFailure = mixed && problem is ("Ready" or "Pending");
                     if (partialFailure)
                         advice = ("One listener is disabled. " + (problem == "Ready" ? "Another is still active. " : "Another is still registered. ") +
@@ -282,7 +283,7 @@ internal sealed partial class LibraryRuntime
         if (owner is null || !owner.Ready) return "Inactive";
         if (live is null || live.Faulted || !live.Provider.Ready) return "Unavailable";
         if (importing && actor is null) return "Unbound";
-        if (actor is Link { Handler: null }) return "Disabled";
+        if (actor is Link { Handler: null } or Observation { DiagnosticState: nameof(LibrarySubscriptionState.Disabled) }) return "Disabled";
         if (live.Grant is { Ready: false }) return "Unavailable";
         if (live.Number is { } input)
         {
@@ -297,7 +298,7 @@ internal sealed partial class LibraryRuntime
         return "Ready";
     }
 
-    private static string Remedy(string status, bool cycle, string? field, string last) => status switch
+    private static string Remedy(string status, bool cycle, string? field, string last, bool localBinding) => status switch
     {
         "Failed" or "Unavailable" when field == "dependency" => $"Check {last} and its version, then reload the dependent mods.",
         "Unavailable" when field == "requiredEdit" => $"Restore the named edit from {last} and check for later overrides.",
@@ -306,6 +307,7 @@ internal sealed partial class LibraryRuntime
         "Pending" when field == "restart" => "Restart with a verified registry and a compatible provider.",
         "Pending" when field == "worldLoad" => "Load the world again to apply the staged registry revision.",
         "Pending" when field == "now" => "Wait for the next authority tick to apply the registry revision.",
+        "Unsupported" when localBinding => "Use a verified runtime with matching components, enable mods.community_libraries in kiln.json and restart.",
         "Unsupported" => "Use a verified runtime that supports this binding.",
         "MissingDependency" => "Install a compatible provider and reload the integration.",
         "Ambiguous" => "Remove duplicate providers and select one compatible package.",
