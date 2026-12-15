@@ -581,6 +581,43 @@ public sealed class DetailTests
         Assert.True(d.Settings);
     }
 
+    /// <summary>A manifest's "url" is the mod's own page in its detail: an https link only, named "View on Nexus Mods"
+    /// for Nexus and by its host for any other site; the byline stays, and a mod without one has no line.</summary>
+    [Fact]
+    public void AManifestsUrlIsTheModsPageInItsDetail()
+    {
+        var nexus = ModAboutCache.Parse(Encoding.UTF8.GetBytes(
+            """{"authors": ["GreeneyeDS"], "url": "https://www.nexusmods.com/enshrouded/mods/220"}"""));
+        Assert.Equal("https://www.nexusmods.com/enshrouded/mods/220", nexus.Url);
+        var m = Fixture.Mod("kiln", "worst-map", "The Worst Map Mod", version: "1.3.73");
+        var d = For(m, nexus);
+        Assert.Equal("By GreeneyeDS   ·   Version 1.3.73", d.Byline);
+        Assert.Equal(("https://www.nexusmods.com/enshrouded/mods/220", "View on Nexus Mods"), (d.Homepage, d.HomepageLabel));
+        Assert.Equal("Open github.com", For(m, new ModAbout("", "", "https://github.com/someone/a-mod")).HomepageLabel);
+        Assert.Equal("Open notnexusmods.com", ModDetail.HomepageWords("https://notnexusmods.com/enshrouded/mods/220"));
+
+        // a link alone is something to show; nothing else of the manifest is needed
+        Assert.Equal(new ModAbout("", "", "https://example.org/mod"), ModAboutCache.Parse(Encoding.UTF8.GetBytes("""{"url": " https://example.org/mod "}""")));
+        // not https, not absolute, a user name, a space, a control character, too long, not a string: no link
+        foreach (var bad in new[]
+        {
+            "\"http://example.org/mod\"", "\"file:///C:/Windows/notepad.exe\"", "\"javascript:alert(1)\"", "\"www.nexusmods.com/enshrouded/mods/220\"",
+            "\"https://user:pw@example.org/\"", "\"https://example.org/a b\"", "\"https://example.org/a\u0007\"", "\"https://example.org/a\u202Eb\"",
+            "\"https://example.org\\a\"", "\"https://example.org/" + new string('a', ModAboutCache.MaxUrl) + "\"", "42", "\"\"",
+        })
+            Assert.Equal("", ModAboutCache.Parse(Encoding.UTF8.GetBytes("{\"author\": \"A\", \"url\": " + bad + "}")).Url);
+
+        var none = For(m, new ModAbout("GreeneyeDS", ""));
+        Assert.Null(none.Homepage);
+        Assert.Equal("", none.HomepageLabel);
+
+        var opened = new List<string>();
+        var page = new PageMods { OpenUrl = url => { opened.Add(url); return true; } };
+        Assert.True(page.OpenHomepage(d));
+        Assert.False(page.OpenHomepage(none));
+        Assert.Equal(["https://www.nexusmods.com/enshrouded/mods/220"], opened);
+    }
+
     [Fact]
     public void AnEngineWithoutAManifestDescribesItself()
     {

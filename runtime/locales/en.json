@@ -428,6 +428,8 @@
       "kind": "{engine} mod",
       "by_version": "By {author}   ·   Version {version}",
       "by": "By {author}",
+      "homepage_nexus": "View on Nexus Mods",
+      "homepage": "Open {host}",
       "version": "Version {version}",
       "whatsnew": "What's new",
       "whatsnew_all": "Show every version ({count})",
