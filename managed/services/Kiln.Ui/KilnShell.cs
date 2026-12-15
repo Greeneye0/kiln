@@ -437,6 +437,8 @@ internal static partial class KilnShell
     {
         Nav.ForgetRoutesForTests();
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        // Until a frame actually draws the widget page, F9 belongs to the legacy page.
+        if (Provided(ShellSection.Mods) is PageMods mods) mods.DrewForTests(false);
         _disabled = _leaving = _gameDialog = _backMuted = false;
         _mouseBackHandledFrame = null;
         _shown = null;

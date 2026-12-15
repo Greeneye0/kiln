@@ -18,12 +18,16 @@ public sealed class ShroudForgeMenuTests : IDisposable
         FakeUiTable.Install();
         Backend.Current = new FakeUiTable.Backend();
         UiNative.ResetForTests();
+        KilnShell.ResetForTests();
+        Page.CancelRequest();
         Page.Section = ModManagerSection.Mods;
         Page.Filter = EngineFilter.All;
     }
 
     public void Dispose()
     {
+        Page.CancelRequest();
+        KilnShell.ResetForTests();
         Page.Section = ModManagerSection.Mods;
         Page.Filter = EngineFilter.All;
         Page.Update(CatalogSnapshot.Empty with { Version = -2 }, false);
