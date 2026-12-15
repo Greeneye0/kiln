@@ -157,7 +157,12 @@ fi
 # records
 t=$SECONDS
 if python3 "$repo/tools/sigport/build_record.py" check >"$work/records.log" 2>&1; then
-  result records OK $((SECONDS - t)) "$(grep -c '^ok ' "$work/records.log") build records list every declared name with a level"
+  if grep -q '^  warning: qualification ' "$work/records.log"; then
+    result records WARN $((SECONDS - t)) "previously qualified features need review on the newest verified build"
+    grep '^  warning: qualification ' "$work/records.log"
+  else
+    result records OK $((SECONDS - t)) "$(grep -c '^ok ' "$work/records.log") build records list every declared name with a level"
+  fi
 else
   result records FAILED $((SECONDS - t)) "a build record does not list what sigdb declares:"
   grep -vE '^ +(server|client) [0-9a-f]+… .*superseded' "$work/records.log" | head -40

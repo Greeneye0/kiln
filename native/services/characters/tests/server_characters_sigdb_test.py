@@ -11,6 +11,7 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'tools/sigport'))
+from build_record import SERVER_CHARACTER_RESULTS as PARSER_RESULT
 from defs import Tree
 from peimg import Image
 from sigdb_check import Resolver
@@ -74,10 +75,6 @@ def verify_knowledge(build, img, syms, call):
     assert bytes.fromhex('44 88 6F 12 44 89 7F 08 44 89 77 0C') in img[builder:builder + 448], build
 
 
-# The upload parser's result at +8 on each qualified build: isNewCharacter, or hasEntity where ParseUpload inverts it
-# itself. Name a new build here only after reading both functions in its executable.
-PARSER_RESULT = {26404334: 'IsNew', 26430253: 'IsNew', 27054986: 'IsNew', 27094742: 'IsNew',
-                 27235125: 'HasEntity', 27410843: 'HasEntity'}
 # ParseUpload's store of the result, then how Reassemble turns it into R+0x14c.
 PARSER_CODE = {'IsNew': ('0F B6 85 D8 00 01 00 41 88 47 08', '0F 94 45 9F'),
                'HasEntity': ('44 39 A5 D8 00 01 00 45 88 27 0F 94 C0 41 88 47 08', '88 45 9F')}

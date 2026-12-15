@@ -259,6 +259,13 @@ and checked by the feature's own `*_sigdb_test.py` against that exe; nothing is 
 (`"exe_sha256"` without values) still qualifies its exe.
 
 ## Qualified on this build
+
+During a game update, run `python3 -I tools/sigport/build_record.py check`. For each side it compares the
+newest verified build with **all** earlier verified builds. It reports the last build to qualify each missing
+name, even if several updates have passed. A newer unverified port cannot hide a gap on the build players use.
+The combined check prints these warnings too. Some services deliberately stay off until their behavior has been
+measured again. Check the evidence for each omission before using `qualify`. A symbol match alone cannot supply it.
+
 Since 0.2.0-dev.32.15 a build record may say what Kiln **qualified** on that exe beyond its names resolving: a layout
 read off it, frame descriptions checked in a lab, a pairing with a peer build. It is the other half of the holds: a hold
 keeps something off where it resolves; a qualification is the per-build "yes" a service needs before it turns something

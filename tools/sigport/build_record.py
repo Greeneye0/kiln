@@ -878,6 +878,25 @@ def newest(records):
     return max(records, key=lambda r: (r[1].get("steam_build", 0), r[0].name))
 
 
+def lost_qualifications(verified):
+    """Find even long-standing omissions, without claiming old evidence applies to a new executable."""
+    if len(verified) < 2:
+        return {}
+    _, current = newest(verified)
+    names = current.get("qualified", {})
+    if not isinstance(names, dict):
+        return {}  # qualified_problems reports the malformed record.
+    last = {}
+    for _, record in verified:
+        build = record.get("steam_build")
+        prior = record.get("qualified", {})
+        if type(build) is not int or build >= current.get("steam_build", 0) or not isinstance(prior, dict):
+            continue
+        for name in prior.keys() - names.keys():
+            last[name] = max(last.get(name, 0), build)
+    return last
+
+
 def vfx_catalog_problem(svn, catalog):
     """The managed VFX reader requires the running data build in the TSV header."""
     try:
@@ -932,6 +951,12 @@ def _lifetime_qualified(side, record, symbols_dir):
         return False
     builds = doc.get("features", {}).get("world.entity_incarnation", {}).get("qualification", {}).get("builds", [])
     return any(b.get("exe_sha256") == record.get("sha256") for b in builds)
+
+
+# The upload parser's result at +8 on each qualified build: isNewCharacter, or hasEntity where ParseUpload inverts it
+# itself. Name a new build here only after reading both functions in its executable.
+SERVER_CHARACTER_RESULTS = {26404334: 'IsNew', 26430253: 'IsNew', 27054986: 'IsNew', 27094742: 'IsNew',
+                 27235125: 'HasEntity', 27410843: 'HasEntity'}
 
 
 def server_character_upload_result_problem(sha, steam_build, wire_path, defs_path=None, require_sha=True):
@@ -996,6 +1021,16 @@ def server_character_upload_result_problem(sha, steam_build, wire_path, defs_pat
             return (f"server character upload_result allowlist (native/services/characters/server_wire.h) is missing "
                     f"qualified server build(s) {', '.join(missing)}. Verify ParseUpload/Reassemble semantics and "
                     "update upload_result and native/services/characters/tests/server_characters_sigdb_test.py.")
+        for b in builds:
+            build = b.get("steam_build")
+            measured = SERVER_CHARACTER_RESULTS.get(build)
+            actual = classified[b["exe_sha256"]]
+            if measured is None:
+                return (f"server {build}: no measured parser result. Check ParseUpload and Reassemble and add "
+                        "the result to SERVER_CHARACTER_RESULTS before qualifying this build.")
+            if actual != measured:
+                return (f"server {build}: upload_result in {wire_path.name} returns {actual}, "
+                        f"but ParseUpload and Reassemble require {measured}.")
     return None
 
 
@@ -1228,6 +1263,13 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
                          + (f"; {ht}" if ht else "") + (f"; {qt}" if qt else ""))
         # a warn-level must-port name that is dropped or unresolved: said, never a failure
         lines += [f"  warning: {w}" for w in must_warn]
+        # A missing qualification may be intentional. A static symbol match alone cannot restore it.
+        losses = lost_qualifications(verified)
+        if losses:
+            _, current = newest(verified)
+            for name, last in sorted(losses.items()):
+                lines.append(f"  warning: qualification {name} absent on {side} {current['steam_build']}, "
+                             f"last qualified on {last}. Verify this build before enabling it.")
     return ok, lines
 
 

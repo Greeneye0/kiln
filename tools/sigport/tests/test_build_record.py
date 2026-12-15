@@ -506,6 +506,30 @@ class Qualified(Fixture):
         self.sha = rec["sha256"]
         return rec
 
+    def test_check_surfaces_qualifications_lost_across_verified_builds(self):
+        current = self.new("--verified")
+        good = {"level": "static", "date": "2026-12-15", "evidence": "measured"}
+        def older(n, names, verified=True):
+            p = self.path.with_name(f"{n:064x}.json")
+            p.write_text(json.dumps(dict(current, steam_build=n, verified=verified,
+                                         sha256=p.stem, qualified=dict.fromkeys(names, good))))
+        older(50, ["tools.carve"])
+        older(67, ["tools.carve"])
+        older(90, [])  # Losing the entry in an earlier patch must not make the warning disappear.
+        older(98, ["markers.map_pair"], verified=False)
+        older(110, [], verified=False)  # Do not let a new unverified port hide the player build.
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        warnings = [line for line in out.splitlines() if "warning: qualification" in line]
+        self.assertEqual(len(warnings), 1, out)
+        self.assertIn("server 100", warnings[0])
+        self.assertIn("tools.carve", warnings[0])
+        self.assertIn("67", warnings[0])
+        self.assertNotIn("markers.map_pair", warnings[0])
+        self.assertNotIn("qualified", json.loads(self.path.read_text()))
+        self.edit(lambda r: r.update(qualified={"tools.carve": good}))
+        self.assertNotIn("warning: qualification", self.check()[1])
+
     def test_qualify_adds_replaces_and_drops_entries(self):
         self.new("--verified", "--note", "ran things", "--hold", "feature:thing=why")
         pair = "c" * 64 + "/" + "d" * 64
@@ -733,6 +757,24 @@ class ProductionAllowlists(unittest.TestCase):
     SHA_B = "b" * 64
     SHA_C = "c" * 64
 
+    def setUp(self):
+        formats = patch.dict(br.SERVER_CHARACTER_RESULTS, {100: "HasEntity", 99: "IsNew"})
+        formats.start()
+        self.addCleanup(formats.stop)
+
+    def test_verified_server_requires_the_measured_result_not_just_a_known_hash(self):
+        wire = br.REPO / "native/services/characters/server_wire.h"
+        defs = br.SYMBOLS / "server.d/server-characters.json"
+        builds = json.loads(defs.read_text())["features"]["characters.server"]["qualification"]["builds"]
+        current = max(builds, key=lambda row: row["steam_build"])
+        with tempfile.TemporaryDirectory() as d:
+            draft = Path(d) / "server_wire.h"
+            draft.write_text(wire.read_text().replace("return UploadResult::HasEntity;", "return UploadResult::IsNew;"))
+            issue = br.server_character_upload_result_problem(current["exe_sha256"], current["steam_build"], draft, defs)
+            self.assertIsNotNone(issue)
+            self.assertIn("HasEntity", issue)
+            self.assertIn("IsNew", issue)
+
     def test_server_character_upload_result_catches_stale_and_unclosed_allowlists(self):
         with tempfile.TemporaryDirectory() as d:
             wire = Path(d) / "server_wire.h"
@@ -756,6 +798,9 @@ class ProductionAllowlists(unittest.TestCase):
             }), encoding="utf-8")
             self.assertIsNone(br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs))
             self.assertTrue(br.server_character_upload_result_problem(self.SHA_C, 101, wire, defs))
+            with patch.dict(br.SERVER_CHARACTER_RESULTS, {100: "HasEntity"}, clear=True):
+                self.assertIn("no measured parser result",
+                              br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs))
             # Qualified in sigdb but missing from server_wire.h (the 27410843 dev.33.6 failure mode).
             defs.write_text(json.dumps({
                 "features": {"characters.server": {"qualification": {"builds": [
