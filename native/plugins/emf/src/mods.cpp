@@ -825,6 +825,7 @@ void prepare_mods() {
 }
 
 void load_mods(const EmfApi* table) {
+    lua_libraries.store(nullptr, std::memory_order_release);
     std::vector<Mod*> order;
     Mod* bundled = nullptr;
     {
@@ -895,8 +896,10 @@ void load_mods(const EmfApi* table) {
                 using Get = const emf::lua::LibraryApi* (*)();
                 if (auto get = reinterpret_cast<Get>(GetProcAddress(h, "kiln_emf_libraries_v1"))) {
                     const auto* bridge = get();
-                    if (bridge && bridge->size >= sizeof(*bridge) && bridge->version == 1 && bridge->reset)
-                        lua_libraries = bridge;
+                    if (bridge && bridge->size >= sizeof(*bridge) && bridge->version == 1 && bridge->self &&
+                        bridge->reset && bridge->epoch && bridge->offer && bridge->retire &&
+                        bridge->take && bridge->reply && bridge->publish)
+                        lua_libraries.store(bridge, std::memory_order_release);
                 }
             }
         }

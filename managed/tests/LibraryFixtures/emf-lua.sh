@@ -11,5 +11,6 @@ export LD_LIBRARY_PATH="$KILN_OUT:${LD_LIBRARY_PATH:-}"
 dotnet build mods/samples/Community/EmfQuotes/PriceBoard/PriceBoard.csproj -c Release -m:4 -v quiet --nologo \
     -t:KilnPack -p:KilnPackageOutputPath="$KILN_OUT/priceboard"
 test -s "$KILN_OUT/priceboard/priceboard-1.0.0.kiln"
+export KILN_EMF_PRICEBOARD_PACKAGE="$KILN_OUT/priceboard/priceboard-1.0.0.kiln"
 dotnet test managed/tests/Kiln.Host.Tests -c Release -m:4 -p:KilnEmfLuaTests=true --nologo -v quiet \
     --logger "console;verbosity=normal" --filter 'FullyQualifiedName~EmfLua'

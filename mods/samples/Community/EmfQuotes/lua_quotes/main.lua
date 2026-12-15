@@ -12,7 +12,7 @@ if not token then emf.log(problem) end
 
 local sent = false
 emf.on_tick(function(world)
-    if sent then return end
+    if sent or not world:is_server() then return end
     local queued, why = api.call(world, "priceboard:api.quote", 1, {quantity = 3},
         function(w, quote, err)
             if err then emf.log(err)

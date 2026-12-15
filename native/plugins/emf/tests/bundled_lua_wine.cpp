@@ -10,6 +10,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_profile.h"
+#include "../lua/src/lua_host/library_api.h"
 
 namespace {
 std::string game, kiln, logs, config, state, script;
@@ -68,6 +69,8 @@ int main(int argc, char** argv) {
     script = game + "\\emf\\mods\\lua-smoke";
 
     static const KilnServiceHeader* libraries = nullptr;
+    static KilnWorldEventFn world_cb = nullptr;
+    static void* world_user = nullptr;
     KilnApi api{};
     api.register_service = [](KilnOwner, KilnStr name, const void* table) -> KilnResult {
         if (std::string_view(name.ptr, name.len) == "kiln.emf.libraries")
@@ -107,8 +110,13 @@ int main(int argc, char** argv) {
     api.symbol = [](KilnStr, uintptr_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     api.constant = [](KilnStr, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     api.subscribe_tick = [](KilnOwner, int32_t, KilnTickFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
-    api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
+    api.subscribe_world = [](KilnOwner, KilnWorldEventFn fn, void* user, KilnHandle*) -> KilnResult {
+        world_cb = fn;
+        world_user = user;
+        return KILN_OK;
+    };
     api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
+    api.session = [](KilnSessionInfo*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     api.server_world = []() -> uintptr_t { return 0; };
     api.world = [](uint32_t) -> uintptr_t { return 0; };
 
@@ -119,10 +127,37 @@ int main(int argc, char** argv) {
     if (!start || start(&api, 1, &info) != KILN_OK || !info.on_ready) return fail("kiln-emf did not register");
     info.on_ready(info.user);
     const auto bundled = GetModuleHandleW(L"lua.dll");
+    const emf::lua::LibraryApi* lib = nullptr;
+    uint64_t pre_unload_srv = 0, pre_unload_cli = 0;
     if (bundled && GetProcAddress(bundled, "kiln_emf_libraries_v1")) {
-        if (!libraries || libraries->size != 72 || libraries->version != 1) return fail("Lua libraries table missing");
+        if (!libraries || libraries->size != sizeof(emf::lua::LibraryApi) || libraries->version != 1)
+            return fail("Lua libraries table missing");
+        lib = reinterpret_cast<const emf::lua::LibraryApi*>(libraries);
+        if (!lib->self || !lib->reset || !lib->epoch || !lib->offer || !lib->retire || !lib->take || !lib->reply || !lib->publish)
+            return fail("Lua libraries table has null function pointer");
+        if (!world_cb) return fail("kiln-emf did not subscribe world events");
+        const uint64_t e0 = lib->epoch(lib->self, KILN_WORLD_SERVER);
+        const uint64_t c0 = lib->epoch(lib->self, KILN_WORLD_CLIENT);
+        if (e0 != 1 || c0 != 1) return fail("unexpected initial library epochs");
+        KilnWorldEvent ev{.size = sizeof(KilnWorldEvent), .event = KILN_WORLD_STARTED, .kind = KILN_WORLD_SERVER, .session = 1, .world = 0};
+        world_cb(&ev, world_user);
+        const uint64_t e1 = lib->epoch(lib->self, KILN_WORLD_SERVER);
+        if (e1 != e0 + 1) return fail("KILN_WORLD_STARTED did not reset server library epoch");
+        const char probe_name[] = "smoke:api.ping";
+        const uint64_t ep = lib->offer(lib->self, KILN_WORLD_SERVER, e1, {probe_name, sizeof(probe_name) - 1}, 1, 0);
+        if (ep == 0) return fail("offer on registered kiln.emf.libraries failed");
+        ev.event = KILN_WORLD_STOPPING;
+        world_cb(&ev, world_user);
+        pre_unload_srv = lib->epoch(lib->self, KILN_WORLD_SERVER);
+        pre_unload_cli = lib->epoch(lib->self, KILN_WORLD_CLIENT);
+        if (pre_unload_srv != e1 + 1 || pre_unload_cli != c0) return fail("KILN_WORLD_STOPPING did not reset only server epoch");
     } else if (libraries) return fail("Lua libraries published without the bundled runtime");
     if (info.on_unload) info.on_unload(info.user);
+    if (lib) {
+        if (lib->epoch(lib->self, KILN_WORLD_SERVER) <= pre_unload_srv ||
+            lib->epoch(lib->self, KILN_WORLD_CLIENT) <= pre_unload_cli)
+            return fail("on_unload did not reset both server and client library epochs");
+    }
     std::lock_guard lock(log_lock);
     const auto lua = GetModuleHandleW(L"lua.dll");
     if (expect == "ignored" && lua) return fail("unexpectedly mapped lua.dll");

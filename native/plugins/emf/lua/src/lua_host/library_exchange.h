@@ -67,9 +67,13 @@ private:
     static bool valid(LibraryText s) { return s.ptr && s.size && s.size <= max_bytes; }
 
     void retire_locked(uint64_t endpoint) {
-        if (!endpoints_.erase(endpoint)) return;
+        const auto it = endpoints_.find(endpoint);
+        if (it == endpoints_.end()) return;
+        const uint32_t world = it->second.world;
+        endpoints_.erase(it);
+        std::erase_if(notices_[world], [endpoint](const Notice& n) { return n.endpoint == endpoint; });
         for (auto& [ticket, call] : calls_) {
-            if (call.endpoint == endpoint) {
+            if (call.endpoint == endpoint && !call.result) {
                 call.taken = true;
                 call.result = Delivery{ticket, endpoint, {}, "provider_unloaded"};
             }
@@ -99,10 +103,11 @@ private:
 
     int32_t take(uint64_t endpoint, LibraryRequest* out, char* buffer, uint32_t capacity) {
         std::lock_guard guard(lock_);
+        const uint64_t now = now_ms();
         for (auto& [ticket, call] : calls_) {
             if (call.endpoint != endpoint || call.taken) continue;
             // A paused provider may resume before Lua has a chance to cancel its expired calls.
-            if (now_ms() >= call.deadline) {
+            if (now >= call.deadline) {
                 call.taken = true;
                 call.result = Delivery{ticket, endpoint, {}, "timeout"};
                 continue;
@@ -204,26 +209,36 @@ public:
 
     LibraryApi api() {
         return {sizeof(LibraryApi), 1, this,
-            [](void* p, uint32_t w) { static_cast<LibraryExchange*>(p)->reset(w); },
-            [](void* p, uint32_t w) { return static_cast<LibraryExchange*>(p)->epoch(w); },
+            [](void* p, uint32_t w) {
+                try { if (p) static_cast<LibraryExchange*>(p)->reset(w); }
+                catch (...) {}
+            },
+            [](void* p, uint32_t w) {
+                try { return p ? static_cast<LibraryExchange*>(p)->epoch(w) : uint64_t{0}; }
+                catch (...) { return uint64_t{0}; }
+            },
             [](void* p, uint32_t w, uint64_t e, LibraryText n, uint32_t v, uint32_t h) {
-                try { return static_cast<LibraryExchange*>(p)->offer(w, e, n, v, h); }
+                try { return p ? static_cast<LibraryExchange*>(p)->offer(w, e, n, v, h) : uint64_t{0}; }
                 catch (...) { return uint64_t{0}; }
             },
             [](void* p, uint64_t id) {
-                auto& ex = *static_cast<LibraryExchange*>(p);
-                std::lock_guard guard(ex.lock_);
-                ex.retire_locked(id);
+                try {
+                    if (!p) return;
+                    auto& ex = *static_cast<LibraryExchange*>(p);
+                    std::lock_guard guard(ex.lock_);
+                    ex.retire_locked(id);
+                } catch (...) {}
             },
             [](void* p, uint64_t id, LibraryRequest* out, char* b, uint32_t cap) {
-                return static_cast<LibraryExchange*>(p)->take(id, out, b, cap);
+                try { return p ? static_cast<LibraryExchange*>(p)->take(id, out, b, cap) : int32_t{0}; }
+                catch (...) { return int32_t{0}; }
             },
             [](void* p, uint64_t id, uint64_t ticket, LibraryText json, int32_t failed) {
-                try { return static_cast<LibraryExchange*>(p)->reply(id, ticket, json, failed != 0); }
+                try { return p ? static_cast<LibraryExchange*>(p)->reply(id, ticket, json, failed != 0) : int32_t{0}; }
                 catch (...) { return int32_t{0}; }
             },
             [](void* p, uint64_t id, LibraryText json) {
-                try { return static_cast<LibraryExchange*>(p)->publish(id, json); }
+                try { return p ? static_cast<LibraryExchange*>(p)->publish(id, json) : int32_t{0}; }
                 catch (...) { return int32_t{0}; }
             }};
     }
