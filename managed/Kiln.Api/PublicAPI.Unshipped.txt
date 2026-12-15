@@ -149,6 +149,7 @@
 [KILNX036]Kiln.ModLibraries.Post(Kiln.LibraryWorld world, System.Action<Kiln.LibraryWorld>! action) -> Kiln.LibraryStatus
 [KILNX036]Kiln.ModLibraries.Provide<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! handler) -> void
 [KILNX036]Kiln.ModLibraries.Provide<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! handler, Kiln.LibrarySubscription! source) -> void
+[KILNX036]Kiln.ModLibraries.ProvideFromNumber<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, int, Kiln.LibraryAnswer<TReply>>! handler) -> void
 [KILNX036]Kiln.ModLibraries.Subscribe<T, TValue>(Kiln.LibraryModifier<T, TValue> key, System.Func<T, TValue, TValue, Kiln.LibraryChange<TValue>>! modifier, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
 [KILNX036]Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryDecision<T> key, System.Func<T, Kiln.LibraryVote>! vote, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
 [KILNX036]Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryNotice<T> key, System.Action<T>! observer, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!

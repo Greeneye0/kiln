@@ -174,6 +174,12 @@ internal sealed partial class LibraryRuntime
         if (importing && actor is null) return "Unbound";
         if (actor is Link { Handler: null }) return "Disabled";
         if (live.Grant is { Ready: false }) return "Unavailable";
+        if (live.Number is { } input)
+        {
+            field = input.Problem;
+            if (field is "worldLoad" or "restart" or "now") return "Pending";
+            if (field is not null) return "Unavailable";
+        }
         var status = actor is Observation observed ? observed.Effective : live.Source?.Effective;
         if (status is LibraryStatus.Pending) return "Pending";
         if (status is not null and not LibraryStatus.Success) return "Unavailable";

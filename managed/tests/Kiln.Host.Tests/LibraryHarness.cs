@@ -29,14 +29,17 @@ public abstract class LibraryHarness : ModsFixture
     private readonly Dictionary<string, ModCandidate> _sources = new();
     private Dictionary<string, LibraryRuntime.Publication> _sets = new();
     private readonly bool _observations;
+    private readonly bool _numbers;
     private ulong _step;
 
     protected LibraryHarness() : this(null) { }
 
-    private protected LibraryHarness(LibraryObservationHost? observations)
+    private protected LibraryHarness(LibraryObservationHost? observations, ILibraryNumberSource? numbers = null)
     {
         _observations = observations is not null;
-        Runtime = new((owner, id, status) => Faults.Add((owner.Id, id, status)), observations);
+        _numbers = numbers is not null;
+        Runtime = new((owner, id, status) => Faults.Add((owner.Id, id, status)), observations, numbers,
+            id => _active.GetValueOrDefault(id)?.Mod);
         Runtime.WorldChanged(LibraryRole.Authority, 1, "world-a");
     }
 
@@ -103,7 +106,7 @@ public abstract class LibraryHarness : ModsFixture
     {
         var env = LibraryManifestTests.Environment with
         {
-            Libraries = LibraryTarget.Fixture with { AllowTestMutations = true, AllowTestObservations = _observations },
+            Libraries = LibraryTarget.Fixture with { AllowTestMutations = true, AllowTestObservations = _observations, AllowTestNumbers = _numbers },
             Side = packages[0].Manifest!.Side,
             Loaded = _active.Where(p => !p.Value.Closing).ToDictionary(p => p.Key, p => p.Value.Mod.Manifest),
         };

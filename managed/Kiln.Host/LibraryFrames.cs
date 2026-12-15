@@ -10,7 +10,7 @@ internal sealed partial class LibraryRuntime
     // All popped slots are cleared, including exceptions and nested faults.
     private readonly record struct Frame(Participant Owner, Participant? Caller, string Origin, LibraryRole Role,
         long Epoch, bool Setup, bool ReadOnly, int Depth, Member? Active = null, Participant[]? Ancestors = null,
-        Observation? FromObservation = null);
+        Observation? FromObservation = null, NumberPass? Inputs = null);
 
     [ThreadStatic] private static Frame t_frame;
     [ThreadStatic] private static Frame[]? t_stack;
@@ -89,6 +89,7 @@ internal sealed partial class LibraryRuntime
             world.Id = id;
             world.Thread = 0;
             world.Epoch++;
+            if (role == LibraryRole.Authority && id is not null) ApplyNumbers("worldLoad");
             Changed();
             foreach (var owner in _owners.Values)
                 RemoveQueued(owner, work => work.World.Role == role);
@@ -101,6 +102,7 @@ internal sealed partial class LibraryRuntime
         {
             var world = WorldFor(role);
             if (world.Thread == 0 && world.Id is not null) world.Thread = Environment.CurrentManagedThreadId;
+            if (role == LibraryRole.Authority && world.Thread == Environment.CurrentManagedThreadId) ApplyNumbers("now");
             world.Turn++;
         }
     }
@@ -161,7 +163,7 @@ internal sealed partial class LibraryRuntime
     }
 
     internal sealed record Deferred(LibraryWorld World, long Turn, string Origin, bool ReadOnly,
-        Participant[] Participants, Action<LibraryWorld> Run, Observation? FromObservation);
+        Participant[] Participants, Action<LibraryWorld> Run, Observation? FromObservation, NumberPass? Inputs);
 
     private LibraryStatus Post(Participant owner, LibraryWorld world, Action<LibraryWorld> action)
     {
@@ -170,6 +172,7 @@ internal sealed partial class LibraryRuntime
         {
             var status = CheckWorld(owner, world);
             if (status != LibraryStatus.Success) return status;
+            if (t_frame.Inputs is { Current: false }) return LibraryStatus.Unavailable;
             if (owner.Pending.Count >= QueueLimit) return LibraryStatus.QueueFull;
             var path = new HashSet<Participant>(t_frame.Ancestors ?? []) { owner };
             for (var i = 1; i < t_count; i++) path.Add(t_stack![i].Owner);
@@ -179,7 +182,8 @@ internal sealed partial class LibraryRuntime
                 path.Add(source.Target.Provider);
             }
             if (path.Any(p => !p.Ready)) return LibraryStatus.StaleGeneration;
-            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path.ToArray(), action, t_frame.FromObservation));
+            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path.ToArray(), action,
+                t_frame.FromObservation, t_frame.Inputs));
             return LibraryStatus.Success;
         }
     }
@@ -216,12 +220,12 @@ internal sealed partial class LibraryRuntime
                     continue;
                 }
                 if (work.World.Epoch != world.Epoch || world.Id is null || work.Participants.Any(p => !p.Ready)
-                    || work.FromObservation is { } source && !source.TryEnter()) continue;
+                    || work.Inputs is { Current: false } || work.FromObservation is { } source && !source.TryEnter()) continue;
             }
             using var scope = new FrameScope(t_frame with
             {
                 Origin = work.Origin, ReadOnly = work.ReadOnly, Ancestors = work.Participants,
-                FromObservation = work.FromObservation,
+                FromObservation = work.FromObservation, Inputs = work.Inputs,
             });
             try { work.Run(work.World); }
             catch (Exception) { fault(owner.Mod, "scoped work", LibraryStatus.ProviderFault); }

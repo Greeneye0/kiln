@@ -6,10 +6,12 @@ namespace Kiln.Host;
 /// <summary>One broker for the resolved mod set. The gate protects membership, admission counts and world
 /// epochs. No delegate supplied by a mod runs under it. Resolution, activation and dispatch have separate lifetimes.</summary>
 internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibraryStatus> fault,
-    LibraryObservationHost? observations = null)
+    LibraryObservationHost? observations = null, ILibraryNumberSource? numbers = null, Func<string, LoadedMod?>? find = null)
 {
     private readonly object _gate = new();
     private readonly LibraryObservationHost? _observations = observations;
+    private readonly ILibraryNumberSource? _numberSource = numbers;
+    private readonly Func<string, LoadedMod?>? _find = find;
     private readonly Dictionary<string, Participant> _owners = new(StringComparer.Ordinal);
     private long _generation;
     private long _serial;
@@ -18,6 +20,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
     {
         internal readonly List<string> Ids = [];
         internal readonly Dictionary<string, List<LibrarySiteCatalog.Grant>> Functions = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, FrozenNumber> Numbers = new(StringComparer.Ordinal);
         internal string? Refusal;
         internal bool Open;
     }
@@ -43,6 +46,13 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
             set.Ids.Add(c.Id);
             sets.Add(c.Id, set);
         }
+        return sets;
+    }
+
+    internal Dictionary<string, Publication> Prepare(IReadOnlyList<ModCandidate> order, bool joint)
+    {
+        var sets = PrepareObservations(order, joint);
+        PrepareNumbers(order, sets);
         return sets;
     }
 
@@ -204,6 +214,14 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 }
                 else if (source is not null)
                     throw new InvalidOperationException($"Declare the required observation for {key.Id} before binding it.");
+                if (Declarations.Numbers.TryGetValue(key.Id, out var number))
+                {
+                    WeakReference<LoadedMod>? contributor = null;
+                    if (number.Contributor is { } id && runtime._find?.Invoke(id) is { } loaded &&
+                        Mod.Manifest.Dependencies.Any(d => d.Id == id && d.Range.Satisfies(loaded.Manifest.ParsedVersion)))
+                        contributor = new(loaded);
+                    member.Number = new(Set.Numbers.GetValueOrDefault(key.Id), contributor);
+                }
                 if (!Setup || !Members.TryAdd(key.Id, member))
                     throw new InvalidOperationException($"Duplicate or late binding for {declaration.Id}.");
                 return new(new Invocation<T, R>(this, member));

@@ -41,7 +41,7 @@ internal sealed partial class LibraryRuntime
     // Reserve the whole inventory, including disjoint components, before running any constructor.
     // Remove failed claims and their required dependents before computing the activation barriers.
     // Otherwise one bad input can accidentally connect two independent healthy providers.
-    internal Dictionary<string, Publication> Prepare(IReadOnlyList<ModCandidate> order, bool joint)
+    private Dictionary<string, Publication> PrepareObservations(IReadOnlyList<ModCandidate> order, bool joint)
     {
         if (_observations is null || !order.Any(c => c.LibraryImage?.Functions is not null)) return Plan(order, joint);
         var requests = new List<LibrarySiteCatalog.Request>();

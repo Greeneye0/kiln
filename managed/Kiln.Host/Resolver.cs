@@ -28,7 +28,9 @@ internal sealed class ModCandidate
                 : LibraryImage.Read(manifest, package.Names, package.ReadBytes, package.Open);
             var digest = image is null ? null : package?.Hash ?? Convert.ToHexStringLower(
                 System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))) + "/" + image.Hash
-                + (image.Functions is { } map ? "/" + map.Digest : "");
+                + (image.Functions is { } map ? "/" + map.Digest : "")
+                + (image.Registries.Count == 0 ? "" : "/" + string.Join("/", image.Registries
+                    .OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Value)));
             return new ModCandidate { Directory = directory, Package = package, Manifest = manifest, LibraryImage = image,
                 LibraryDigest = digest };
         }

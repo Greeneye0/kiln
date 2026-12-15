@@ -150,6 +150,10 @@ public sealed class ModLibraries
 
     public void Provide<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>> handler) =>
         Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)));
+    /// <summary>Provide an authority query using the applied integer declared for this member.
+    /// Kiln checks its schema and required edits before delivery and again before returning the answer.</summary>
+    public void ProvideFromNumber<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, int, LibraryAnswer<TReply>> handler) =>
+        Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)));
     /// <summary>Register a query whose availability follows the exact observation declared in the package.</summary>
     public void Provide<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>> handler, LibrarySubscription source) =>
         Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)),

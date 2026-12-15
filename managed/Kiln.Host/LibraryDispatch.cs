@@ -16,6 +16,7 @@ internal sealed partial class LibraryRuntime
         internal readonly bool Notice = declaration.Kind == "notice";
         internal LibrarySiteCatalog.Grant? Grant;
         internal Observation? Source;
+        internal NumberBinding? Number;
         internal readonly HashSet<Right> Rights = [];
         internal readonly List<Link> Links = [];
         internal Link[] Chain = [];
@@ -36,6 +37,7 @@ internal sealed partial class LibraryRuntime
     internal sealed class Member<T, R> : Member
     {
         internal Func<T, LibraryAnswer<R>>? Call;
+        internal Func<T, int, LibraryAnswer<R>>? NumberCall;
         internal readonly Func<T, bool> ValidInput;
         internal readonly Func<R, bool>? ValidValue;
         internal readonly bool DefaultAllow, FaultAllow;
@@ -56,12 +58,15 @@ internal sealed partial class LibraryRuntime
             else
             {
                 ValidValue = LibraryProjection.Compile<R>(shape.GetProperty("output"));
-                if (!Modifier) Call = implementation as Func<T, LibraryAnswer<R>> ??
+                if (owner.Declarations.Numbers.ContainsKey(declaration.Id))
+                    NumberCall = implementation as Func<T, int, LibraryAnswer<R>> ??
+                        throw new InvalidDataException("ContractMismatch: use ProvideFromNumber with this declared field.");
+                else if (!Modifier) Call = implementation as Func<T, LibraryAnswer<R>> ??
                     throw new InvalidDataException("ContractMismatch: invalid call handler type.");
             }
         }
 
-        internal override void Release() { Call = null; Source = null; Chain = []; Links.Clear(); }
+        internal override void Release() { Call = null; NumberCall = null; Number = null; Source = null; Chain = []; Links.Clear(); }
     }
 
     internal abstract class Right
@@ -89,7 +94,7 @@ internal sealed partial class LibraryRuntime
         internal LibraryStatus Availability => Removed || User.Closing || Target.Provider.Closing
             ? LibraryStatus.StaleGeneration : Target.Faulted ? LibraryStatus.Unavailable
             : !User.Ready || !Target.Provider.Ready ? LibraryStatus.Pending
-            : Target.Source?.Effective ?? LibraryStatus.Success;
+            : Target.Source?.Effective ?? Target.Number?.Effective ?? LibraryStatus.Success;
         public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
     }
 
@@ -130,6 +135,8 @@ internal sealed partial class LibraryRuntime
         var target = right.Target;
         var available = right.Availability;
         if (available != LibraryStatus.Success) return available;
+        if (t_frame.Inputs is { Current: false }) return LibraryStatus.Unavailable;
+        if (target.Number is not null && t_frame.Inputs is { Depth: >= DepthLimit }) return LibraryStatus.DepthExceeded;
         // Preserve the stronger effect restriction even in a public callback nested inside a query.
         if (!target.Query && t_frame.ReadOnly) return LibraryStatus.EffectViolation;
         if (LibraryExecution.InObservation) return LibraryStatus.WrongThread;
@@ -146,6 +153,8 @@ internal sealed partial class LibraryRuntime
     private LibraryResult<R> Invoke<T, R>(Invocation<T, R> right, Member<T, R> member, LibraryWorld world, T input, R initial)
     {
         Func<T, LibraryAnswer<R>>? implementation;
+        Func<T, int, LibraryAnswer<R>>? numberCall;
+        var inputs = t_frame.Inputs;
         Link[] snapshot;
         Observation? source;
         var provider = member.Provider;
@@ -154,6 +163,8 @@ internal sealed partial class LibraryRuntime
             var status = Admit(right, world);
             if (status == LibraryStatus.Success && (!member.ValidInput(input) || (member.Modifier && !member.ValidValue!(initial))))
                 status = LibraryStatus.InvalidRequest;
+            if (status == LibraryStatus.Success && member.Number is { } field && (inputs = field.Acquire(inputs)) is null)
+                status = LibraryStatus.Unavailable;
             source = member.Source;
             if (status == LibraryStatus.Success && source is not null && !source.TryEnter())
                 status = LibraryStatus.Unavailable;
@@ -166,6 +177,7 @@ internal sealed partial class LibraryRuntime
                 return new(status);
             }
             implementation = member.Call;
+            numberCall = member.NumberCall;
             snapshot = member.Chain;
             member.Calls++;
             member.LastCaller = right.User.Id;
@@ -181,12 +193,13 @@ internal sealed partial class LibraryRuntime
             using var entry = new FrameScope(t_frame with
             {
                 Owner = provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
-                Depth = t_frame.Depth + 1, Active = member,
+                Depth = t_frame.Depth + 1, Active = member, Inputs = inputs,
             });
-            if (implementation is not null)
+            if (inputs is { Current: false }) return answer = new(LibraryStatus.Unavailable);
+            if (implementation is not null || numberCall is not null)
             {
                 LibraryAnswer<R> reply;
-                try { reply = implementation(input); }
+                try { reply = numberCall is not null ? numberCall(input, inputs!.Stamp.Value) : implementation!(input); }
                 catch (Exception)
                 {
                     Fail(member, LibraryStatus.ProviderFault);
@@ -202,6 +215,7 @@ internal sealed partial class LibraryRuntime
                 }
             }
             else answer = RunLinks(member, snapshot, input, initial);
+            if (answer.Succeeded && inputs is { Current: false }) answer = new(LibraryStatus.Unavailable);
             return answer;
         }
         finally
@@ -237,6 +251,7 @@ internal sealed partial class LibraryRuntime
             Delegate? handler;
             lock (_gate)
             {
+                if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable);
                 if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch)
                     return new(LibraryStatus.Rejected);
                 if (link.Removed || !link.User.Ready) continue;

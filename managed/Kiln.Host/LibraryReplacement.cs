@@ -83,7 +83,7 @@ internal sealed partial class ModManager
     private bool Stageable(ModCandidate candidate) =>
         candidate is { Manifest: { Libraries: { } libraries, Boot: ManifestBoot.None, Clients: ManifestClients.None } m,
             LibraryImage: not null, Package: { } package } &&
-        m.Exports.Count == 0 && !m.SteamMessages &&
+        m.Exports.Count == 0 && !m.SteamMessages && libraries.Numbers.Count == 0 &&
         libraries.Members.All(member => member.Effect == "query" && (member.Kind != "function" ||
             _options.Side == ManifestSide.Server && _options.Observations is not null)) &&
         package.Names.All(file => file == Manifest.FileName || file == m.EntryAssembly
