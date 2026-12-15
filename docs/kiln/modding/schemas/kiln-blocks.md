@@ -1043,6 +1043,7 @@ A key that runs an action. The player can rebind it in the Kiln menu's Keys tab;
 | `comment` | string |  |  |
 | `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. |
 | `does` | [uiAction](#uiaction) | yes |  |
+| `help` | [uiText](#uitext) |  | Optional help text shown in the Keys page's Binding Inspector while this binding is selected. |
 | `key` | string | yes | The default key: F8, Ctrl+K, Shift+Alt+F2, Numpad5, or None to bind it only once the player chooses. min length 1 |
 | `onGameScreens` | boolean |  | A key that types something (a letter, a digit) fires in play only; true fires on every game screen too, chat included. |
 | `was` | [name](#name) |  |  |
