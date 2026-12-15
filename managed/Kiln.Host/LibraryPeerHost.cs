@@ -78,7 +78,7 @@ internal sealed partial class LibraryRuntime
                 if (selection != agreement.ClientDigest) return null;
             }
             var scope = new PeerScope(new(this), role, world.Epoch, stamps.ToArray());
-            return scope.Matches() ? new(endpoint, selection, world.Token, scope.Matches) : null;
+            return scope.Matches() ? new(endpoint, selection, world.Token, scope.Matches) { LocalScope = scope } : null;
         }
     }
 

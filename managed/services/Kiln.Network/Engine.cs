@@ -225,6 +225,7 @@ internal static class NetEngine
         foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
         foreach (var (k, v) in NetHandshakeChecks.Properties()) d[k] = v;  // other services' (kiln#236: the skill tree's layout)
         foreach (var (k, v) in BootGate.Properties(hello)) d[k] = v;  // nothing without a boot generation
+        if (hello) NetLibrarySession.Reserved?.DeclareClient(d);
         return d;
     }
 
@@ -293,6 +294,7 @@ internal static class NetEngine
     {
         if (peer == NetNative.PeerServer)
         {
+            NetLibrarySession.Reserved?.CloseClient();
             if (up)
             {
                 _link = new NetPeer(peer)
@@ -1063,6 +1065,7 @@ internal static class NetEngine
     /// world's step only: every join of a Kiln-run world timed out). Only once the mods are loaded: a HELLO lists them.</summary>
     internal static void ClientUiFrame()
     {
+        NetLibrarySession.Reserved?.CheckClient();
         if (_link is not { State: NetPeerState.Connecting } || !Lifecycle.ModsLoaded) return;
         var prev = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own work, not a mod's
@@ -1257,6 +1260,7 @@ internal static class NetEngine
                 try { j = Wire.DecodeReject(frame); }
                 catch (Exception) { j = new Wire.Reject("refused", []); }
                 link.State = NetPeerState.Rejected;
+                NetLibrarySession.Reserved?.CloseClient();
                 link.Properties = j.Properties;
                 _serverAdvert = NetAdvertise.Parse(j.Properties, null);
                 Log(LogLevel.Warn, $"the server refused this client: {j.Reason}");
@@ -1310,6 +1314,7 @@ internal static class NetEngine
             }
             link.ChannelNames = names;
             link.Channels = routes;
+            NetLibrarySession.Reserved?.MappedClient(link);
             return added;
         }
     }

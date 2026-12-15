@@ -11,4 +11,7 @@ cargo test -j 4 -p kiln-manage --features zip --lib community_offers:: -- --incl
 dotnet test managed/tests/Kiln.Host.Tests -c Release --no-build --nologo -v quiet -m:4 -p:KilnPeerTests=true \
     --blame-hang-timeout 4m --blame-hang-dump-type none --logger "console;verbosity=normal" \
     --filter 'FullyQualifiedName~LibraryInstalledCompanions'
+dotnet test managed/tests/Kiln.Network.Tests -c Release --nologo -v quiet -m:4 -p:KilnPeerTests=true \
+    --blame-hang-timeout 4m --blame-hang-dump-type none --logger "console;verbosity=normal" \
+    --filter 'FullyQualifiedName~InstalledClientRoundTrip'
 (cd "$KILN_PEER_PACKAGES" && sha256sum -c checksums.sha256)

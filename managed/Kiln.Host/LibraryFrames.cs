@@ -96,7 +96,10 @@ internal sealed partial class LibraryRuntime
             if (role == LibraryRole.Authority && id is not null) ApplyNumbers("worldLoad");
             Changed();
             foreach (var owner in _owners.Values)
+            {
+                if (owner.PeerPump is { } pump && pump.Role == role) pump.Retire();
                 RemoveQueued(owner, work => work.World.Role == role);
+            }
         }
     }
 
@@ -161,6 +164,7 @@ internal sealed partial class LibraryRuntime
         {
             using var frame = new FrameScope(new Frame(owner, null, owner.Id, role, epoch, false, false, 0));
             Drain(owner, world);
+            if (owner.Ready && owner.PeerPump is { } pump && pump.Role == role) pump.Tick();
             if (owner.Ready) owner.Mod.ModContext.Tick.RaisePre(in tick);
         }
         finally { lock (_gate) owner.Inside--; }

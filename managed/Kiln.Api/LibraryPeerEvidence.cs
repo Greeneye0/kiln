@@ -20,6 +20,7 @@ internal sealed class LibraryPeerEvidence(LibraryEndpoint role, string selection
     internal string Selection { get; } = selection;
     internal ulong World { get; } = world;
     internal Guid Instance { get; } = Guid.NewGuid();
+    internal object? LocalScope { get; init; } // host-only scalar generation pins, never serialized
     private int _lost;
     internal bool Current
     {

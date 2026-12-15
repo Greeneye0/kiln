@@ -11,6 +11,7 @@ internal sealed class LibraryClientProof(LibraryProtocol protocol, LibraryPeerEv
     private LibraryTraffic? _traffic;
     private bool Available => inventory.Role is LibraryEndpoint.JoinedClient or LibraryEndpoint.HostedClient &&
         inventory.World != 0 && inventory.Selection == protocol.Agreement.ClientDigest && inventory.Current;
+    internal bool Lost => _nonce != Guid.Empty && !Available;
 
     internal string? Declare()
     {

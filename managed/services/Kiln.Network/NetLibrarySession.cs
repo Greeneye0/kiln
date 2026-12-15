@@ -156,6 +156,7 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
 
     private void Receive(NetContext context, ushort id, ReadOnlySpan<byte> body)
     {
+        if (context.Direction == NetDirection.ToClient) { ReceiveClient(context.Sender, id, body); return; }
         if (context.Direction != NetDirection.ToServer) return;
         var peer = context.Sender;
         if (!_joins.TryGetValue(peer, out var join) || peer.State != NetPeerState.Ready || peer.KickAt is not null) return;
@@ -261,6 +262,7 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
     // Controlled teardown only. A lost provider is never a teardown signal.
     internal void ResetForTests()
     {
+        CloseClient();
         _lost = true;
         foreach (var join in _joins.Values) join.Invalidate();
         _joins.Clear();

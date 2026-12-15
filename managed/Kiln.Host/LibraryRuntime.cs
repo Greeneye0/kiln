@@ -133,6 +133,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal readonly Dictionary<string, Member> Members = new(StringComparer.Ordinal);
         internal readonly HashSet<Right> Rights = [];
         internal readonly Queue<Deferred> Pending = new();
+        internal IPeerPump? PeerPump;
         internal LibraryRuntime Runtime => runtime;
         internal string Id => Mod.Id;
         internal LibraryManifest Declarations => Mod.Manifest.Libraries!;
@@ -176,6 +177,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
             if (Closing) return;
             Closing = true;
             if (runtime._owners.GetValueOrDefault(Id) == this) runtime._owners.Remove(Id);
+            PeerPump?.Retire();
             foreach (var right in Rights.ToArray()) right.Detach();
             foreach (var member in Members.Values)
             {
