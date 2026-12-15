@@ -4,6 +4,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 
@@ -15,6 +16,9 @@ from peimg import Image
 from sigdb_check import Resolver
 
 PREFIX = 'characters/'
+WIRE = Path(__file__).resolve().parents[1] / 'server_wire.h'
+# The builds whose ParseUpload itself inverts isNewCharacter (UploadResult::HasEntity in server_wire.h).
+PARSER_INVERTS = {27235125, 27410843}
 FEATURE = 'characters.server'
 NAMES = ['StartUpload', 'Reassemble', 'ParseUpload', 'WriteReply', 'SendReply', 'DecodeEntity',
          'SelectSpawn', 'SpawnScene', 'SpawnTransform']
@@ -73,6 +77,20 @@ def verify_knowledge(build, img, syms, call):
     assert bytes.fromhex('44 88 6F 12 44 89 7F 08 44 89 77 0C') in img[builder:builder + 448], build
 
 
+def wire_formats():
+    """server_wire.h's upload_result(): exe SHA-256 -> 'HasEntity' or 'IsNew'."""
+    text = WIRE.read_text(encoding='utf-8')
+    body = text[text.index('constexpr UploadResult upload_result('):]
+    body = body[:body.index('\n}\n')]
+    formats = {}
+    for cond, result in re.findall(r'if \(((?:\s*sha == "[0-9a-f]{64}"\s*(?:\|\|)?)+)\)\s*return UploadResult::(\w+);',
+                                   body):
+        for sha in re.findall(r'"([0-9a-f]{64})"', cond):
+            assert sha not in formats, ('server_wire.h names a build twice', sha)
+            formats[sha] = result
+    return formats
+
+
 def verify(build, path, qualification, doc):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == qualification['exe_sha256'], path
     image = Image(path)
@@ -110,7 +128,9 @@ def verify(build, path, qualification, doc):
     parse = syms[PREFIX + 'ParseUpload']['rva']
     # The inversion moved into the parser on 27235125. Verify both sides of the return.
     receive = syms[PREFIX + 'Reassemble']['rva']
-    if build in (27235125, 27410843):
+    want = 'HasEntity' if build in PARSER_INVERTS else 'IsNew'
+    assert wire_formats().get(qualification['exe_sha256']) == want, (build, 'server_wire.h upload_result', want)
+    if build in PARSER_INVERTS:
         result = '44 39 A5 D8 00 01 00 45 88 27 0F 94 C0 41 88 47 08'
         use = '88 45 9F'
     else:
@@ -138,6 +158,12 @@ def main():
         assert '@characters/' + name in gate['symbols']
     builds = gate['qualification']['builds']
     assert {b['steam_build'] for b in builds} == set(EXPECTED)
+    # Every qualified build needs its parser result format in the transport, or every join is refused
+    # ("Unknown character parser result format on this server build.").
+    formats = wire_formats()
+    unknown = [b['steam_build'] for b in builds if b['exe_sha256'] not in formats]
+    assert not unknown, ('server_wire.h upload_result() has no parser result format for', unknown)
+    assert set(formats) <= {b['exe_sha256'] for b in builds}, 'server_wire.h names a build sigdb does not qualify'
     cache = Path(os.environ.get('KILN_GAME_EXES_CACHE', Path.home() / '.local/state/kiln/exe-cache'))
     for entry in builds:
         build = entry['steam_build']
