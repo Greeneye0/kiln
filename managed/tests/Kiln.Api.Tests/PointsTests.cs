@@ -166,6 +166,57 @@ public sealed class PointsTests : KilnTest
     }
 
     [Fact]
+    public void AReentrantCycleNoticeCannotRepublishRetiredLinksOverTheReplacement()
+    {
+        var registry = new PointRegistry();
+        var old = registry.Define<int, int>("o", "p", PointMode.Override);
+        Point<string, string>? replacement = null;
+        registry.Log = _ =>
+        {
+            registry.Log = null;
+            registry.RemoveOwner("o");
+            replacement = registry.Define<string, string>("o", "p", PointMode.Override);
+            registry.Extend<string, string>("x", replacement.Name, (_, v) => (PointVerdict.Set, v + "!"));
+        };
+        registry.Extend<int, int>("a", old.Name, (_, v) => Set(v + 1), new PointOrder { Before = ["b"] });
+        registry.Extend<int, int>("b", old.Name, (_, v) => Set(v + 2), new PointOrder { Before = ["a"] });
+        Assert.NotNull(replacement);
+        Assert.Empty(old.Links);
+        Assert.Equal(7, old.Decide(0, 7).Value);
+        Assert.Single(replacement.Links);
+        Assert.Equal("yes!", replacement.Decide("", "yes").Value);
+    }
+
+    [Fact]
+    public async Task AnAdmittedReaderCannotEnterAnotherLinkAfterItsDefinitionWasRetired()
+    {
+        var registry = new PointRegistry();
+        var old = registry.Define<int, int>("o", "p", PointMode.Override);
+        using var entered = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        registry.Extend<int, int>("a", old.Name, (_, v) =>
+        {
+            entered.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            return Set(v + 1);
+        });
+        registry.Extend<int, int>("b", old.Name, (_, v) => Set(v + 100));
+        var read = Task.Run(() => old.Decide(0, 0).Value);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            registry.RemoveOwner("o");
+            var next = registry.Define<int, int>("o", "p", PointMode.Override);
+            registry.Extend<int, int>("b", next.Name, (_, v) => Set(v + 1000));
+            Assert.Empty(old.Links);
+            Assert.Equal(0, old.Decide(0, 0).Value);
+            Assert.Equal(1000, next.Decide(0, 0).Value);
+        }
+        finally { resume.Set(); }
+        Assert.Equal(1, await read);
+    }
+
+    [Fact]
     public void RetiredPointHandlesCannotDisableReplacementLinks()
     {
         var r = new PointRegistry();
