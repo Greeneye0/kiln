@@ -7401,7 +7401,22 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.6",
+      "status": "next",
+      "title": "Support for Enshrouded Hotfix 9",
+      "summary": "Kiln recognises the December 15 game update on both players’ computers and dedicated servers. Update both sides for Enshrouded 1.0.2.5.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Updated game builds",
+          "text": "Kiln includes the build data for client 27410447 and dedicated server 27410843. Leave the signed game executable unchanged. The mod API stays at 0.2.62.",
+          "area": "core"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
