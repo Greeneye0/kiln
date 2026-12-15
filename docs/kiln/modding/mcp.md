@@ -54,10 +54,17 @@ Knowledge and checks (hosted and local; they read only the server's data bundle,
 | `kiln_request_api` | a drafted GitHub issue for a missing API (title, body, a prefilled link) and the #mod-dev alternative; it never posts anything |
 
 Project tools (local only; thin wrappers over the `kiln` command of the same name, with `--json`):
-`kiln_new`, `kiln_build`, `kiln_lint`, `kiln_test`, `kiln_deploy` (with reload), `kiln_reload`, `kiln_logs`,
+`kiln_new`, `kiln_build`, `kiln_lint`, `kiln_test`, `kiln_deploy` (with reload), `kiln_reload`, `kiln_refresh_metadata`, `kiln_logs`,
 `kiln_blocks`, `kiln_catalog_query`, and `kiln_status` (the installed Kiln and SDK, the game folder, the servers and labs
 found). They never start the game client and touch saves only through the CLI's own safe commands (none of these
 tools does).
+
+With a local world running, call `kiln_refresh_metadata` with `{"mod":"my-mod"}` or `{"all":true}`.
+The optional `server` selects a game folder, lab or server instance. The result lists changed, unchanged,
+failed and missing IDs. A first successful read counts as a change. When several engines list the same ID,
+a single-ID request reports `AmbiguousId`. An all-mods request refreshes each copy and labels it with its
+engine, such as `emf:sample`. A failed read keeps the last usable details. The [command](cli.md) leaves mod
+code, settings and load order in place. The hosted server offers only the knowledge tools.
 
 Also: the prompt `new_kiln_mod` (plan a new mod: side, clients, blocks first) and the resource `kiln://skill/SKILL.md`.
 

@@ -1674,6 +1674,8 @@ internal static class UiStartup
     static UiStartup()
     {
         UiCaps.Rows.Ensure();
+        // A dedicated host can refresh the catalog without opening the overlay.
+        MetadataRefresh.Read = PageMods.RefreshMetadata;
         // kiln:ui.entityscreens (0.2.0-dev.32.3): both sides, before any hello lists the channels (the server answers a
         // client's chest, factory and altar opens; a client links kiln-core's questions to it)
         UiEntityScreensNet.Start();

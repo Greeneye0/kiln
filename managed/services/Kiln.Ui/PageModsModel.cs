@@ -685,7 +685,7 @@ internal sealed record ModDetail
 /// <see cref="Refresh"/> looks whether a known mod's manifest changed (the open page, every two seconds: its place, size
 /// and time; only a changed one is read), and <see cref="InvalidateAll"/> / <see cref="InvalidateModIds"/> (the page opens,
 /// a mod reloads) read again and compare the content, also where size and time stayed the same.</summary>
-internal sealed class ModAboutCache
+internal sealed partial class ModAboutCache
 {
     /// <summary>The largest manifest read, in bytes.</summary>
     internal const int MaxBytes = 1 << 20;
@@ -813,12 +813,14 @@ internal sealed class ModAboutCache
     /// <summary>The mods there are now: drops what is known of the others at once, and starts a read of those not known yet
     /// (render thread: no file I/O). A known mod's manifest is not read again for this, so the page can ask at every new
     /// catalog snapshot.</summary>
-    public void Want(IReadOnlyList<CatalogMod> mods)
+    public void Want(IReadOnlyList<CatalogMod> mods) => SetWanted(mods, readNew: true);
+
+    private void SetWanted(IReadOnlyList<CatalogMod> mods, bool readNew)
     {
         var wanted = new List<Wanted>();
         var active = new HashSet<(string Engine, string Folder)>();
         foreach (var m in mods)
-            if (m.Folder is { Length: > 0 } folder && HasManifest(m.Engine) && active.Add((m.Engine, folder)))
+            if (!m.Missing && m.Folder is { Length: > 0 } folder && HasManifest(m.Engine) && active.Add((m.Engine, folder)))
                 wanted.Add(new Wanted(m.Engine, folder, m.Id));
 
         var dropped = false;
@@ -827,7 +829,7 @@ internal sealed class ModAboutCache
             (_wanted, _active) = (wanted, active);
             foreach (var key in _entries.Keys)
                 if (!active.Contains(key) && _entries.TryRemove(key, out _)) dropped = true;
-            if (wanted.Any(StaleLocked)) StartLocked(look: false);
+            if (readNew && wanted.Any(StaleLocked)) StartLocked(look: false);
         }
         if (dropped) Interlocked.Increment(ref _stamp);
     }
@@ -889,6 +891,7 @@ internal sealed class ModAboutCache
         lock (_gate)
         {
             (_wanted, _active) = ([], []);
+            _commandReads = [];
             _entries.Clear();
             _modGen.Clear();
             _allGen = 0;
@@ -918,7 +921,8 @@ internal sealed class ModAboutCache
                 bool look;
                 lock (_gate)
                 {
-                    (mods, look) = (_passWanted ? _wanted : [], _lookWanted);
+                    (mods, look) = (_passWanted ? _wanted : _commandReads, _lookWanted);
+                    _commandReads = [];
                     _passWanted = _lookWanted = false;
                     if (mods.Count == 0)
                     {

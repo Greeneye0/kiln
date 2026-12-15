@@ -2373,6 +2373,22 @@ internal static class ModCatalog
     /// <summary>A refresh is running or none has landed yet.</summary>
     public static bool Loading => _cache is null;
 
+    /// <summary>Force a fresh catalog for a local control request. Never describe an old list as a successful read.</summary>
+    internal static async Task<CatalogSnapshot> ForMetadataRefresh()
+    {
+        Invalidate();
+        Snapshot(TimeSpan.Zero);
+        Task? read;
+        lock (RefreshLock) read = _refresh;
+        if (read is not null) await read.ConfigureAwait(false);
+        lock (RefreshLock)
+        {
+            if (_cache is not { } snapshot || Volatile.Read(ref _cacheGeneration) < Volatile.Read(ref _invalidatedGeneration))
+                throw new IOException("The Installed Mods catalog could not be refreshed.");
+            return snapshot;
+        }
+    }
+
     /// <summary>Waits for the running refresh (tests, the preview); starts one only when no snapshot has landed (setting
     /// <see cref="Sources"/> drops it). A second read after one that already landed would be a read nobody asked for.</summary>
     internal static CatalogSnapshot WaitForSnapshot()

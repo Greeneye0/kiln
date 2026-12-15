@@ -57,6 +57,7 @@ server only, never one players use; none starts the game client.
 | `kiln_test` | `kiln test [mod] [filter]` |
 | `kiln_deploy` | `kiln deploy [project] --reload` (`reload: false` to skip it) |
 | `kiln_reload` | `kiln reload [mod]` |
+| `kiln_refresh_metadata` | `kiln refresh-metadata <mod>` or `kiln refresh-metadata --all`. Pass `mod` or `all: true`, with optional `server`. Reads Installed Mods details without reloading code. |
 | `kiln_logs` | `kiln logs` (`mod`, `level`, `lines`, `grep`, `file`; never follows) |
 | `kiln_blocks` | `kiln blocks list` / `show <name>` |
 | `kiln_catalog_query` | `kiln catalog search <query>` |

@@ -22,6 +22,8 @@ public sealed class ControlDebuggerTests
 
     [Theory]
     [InlineData("mods")]
+    [InlineData("refresh-metadata my-mod")]
+    [InlineData("refresh-metadata --all")]
     [InlineData("gc")]
     [InlineData("load my-mod")]
     [InlineData("test my-mod")]

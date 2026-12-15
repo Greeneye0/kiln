@@ -1276,6 +1276,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             ? $"refused (debugger_attached): a debugger is attached to this process; detach it before '{args[0]}' (a reload under a debugger keeps breakpoints on the old copy)"
             : null;
 
+    private readonly MetadataCommand _metadataCommand = new();
+
     private void Execute(string command, string resultFile)
     {
         var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -1304,6 +1306,10 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 WriteResult(resultFile, command, r.Ok, r.Message, new { affected = r.Affected });
                 break;
             }
+            case "refresh-metadata":
+                _metadataCommand.Start(args, MetadataRefresh.Read,
+                    (ok, message, data) => WriteResult(resultFile, command, ok, message, data));
+                break;
             case "reload" when args.Length == 2:
             {
                 var r = _mods.Execute(ModOperation.Reload, args[1]);
@@ -1348,7 +1354,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             }
             default:
                 throw new ArgumentException($"unknown command '{command}' (mods | load <folder> | unload <id> | reload <id> | " +
-                                            "reload-test <id> <n> | test <id> [filter] | gc | gate show <ref> | gate report)");
+                                            "refresh-metadata <id> or --all | reload-test <id> <n> | test <id> [filter] | gc | gate show <ref> | gate report)");
         }
     }
 

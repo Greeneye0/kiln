@@ -157,6 +157,7 @@ consumers run under a structured-exception guard: a faulting subscriber is remov
 - GC: workstation + concurrent, 512 MB hard limit; a pacer runs gen0 collections at the end of a step after 8 MB of
   allocation, where the frame has slack.
 - Control folder `kiln/control/<name>.cmd` → `<name>.result.json`: `mods`, `load <folder>`, `unload <id>`,
+  `refresh-metadata <id>` or `refresh-metadata --all` (re-read Installed Mods details on a worker),
   `reload <id>`, `reload-test <id> <n>` (one reload per step, then a leak check), `gc`, and since 0.2.0-dev.32 `gate show <ref>`
   (one field's Gate journal for one key, as JSON in `data`; `kilnctl gate show`) and `gate report` (the Gate's report). A `reload` (or an `unload` and a
   `load`) takes the mod's data layers off and applies its current files again: data packs, Kiln.Quests' `quests/*.json` and
