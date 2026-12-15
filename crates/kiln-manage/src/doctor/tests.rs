@@ -2586,3 +2586,87 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         assert!(f.args.get("staleBackupLoaders").is_some_and(|l| l.contains("winmm.dll (ShroudForge)")), "{:?}", f.args);
     }
 }
+
+#[test]
+fn review_stale_backup_chain_precision_proton_case_dinput8_hint_and_mod_sanitization() {
+    let clean_kfc = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
+    let stale_kfc = kfc4_header(128, b"1321983|release_1.0|2026-12-08");
+    let clean_res = b"clean-steam-resources";
+
+    // 1. A loader mentioned ONLY in kiln/chain.ini [late] (switched off in [chain]) is NOT loaded by Kiln's proxy
+    //    and must NOT trigger staleBackupAfterVerify.
+    {
+        let fx = Fx::new("review-stale-bak-late-only", Platform::Windows);
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write("kiln/chain/sf-late.dll", &shroudforge_loader());
+        fx.write("kiln/chain.ini", b"[chain]\n; chain\\sf-late.dll\n[late]\nchain\\sf-late.dll\n");
+        assert!(fx.finding(MIXED_ID).is_none(), "[late]-only entry must not count as an active chained loader");
+    }
+
+    // 2. dinput8-chain.ini honors sections ([Chain]/[EMF] only, ignores [Disabled]), key="value" ; comment,
+    //    and UTF-16LE encoding, and names dinput8-chain.ini specifically (not "kiln/chain.ini or dinput8-chain.ini").
+    {
+        let fx = Fx::new("review-stale-bak-emf-chain-sections", Platform::Windows);
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write("extra/sf-off.dll", &shroudforge_loader());
+        fx.write("dinput8-chain.ini", b"[Disabled]\nextra\\sf-off.dll\n");
+        assert!(fx.finding(MIXED_ID).is_none(), "unrelated section in dinput8-chain.ini must be ignored");
+
+        fx.write("extra/sf-on.dll", &shroudforge_loader());
+        let utf16_text = "[Chain]\r\nloader = \"extra\\sf-on.dll\" ; comment\r\n";
+        let mut utf16 = vec![0xFFu8, 0xFEu8];
+        for u in utf16_text.encode_utf16() {
+            utf16.extend_from_slice(&u.to_le_bytes());
+        }
+        fx.write("dinput8-chain.ini", &utf16);
+        let f = fx.finding(MIXED_ID).expect("UTF-16LE [Chain] key=\"val\" ; comment entry must be detected");
+        assert!(f.text.contains("extra/sf-on.dll (ShroudForge)"), "{}", f.text);
+        assert!(f.text.contains("dinput8-chain.ini") && !f.text.contains("kiln/chain.ini"), "must name exact chain file: {}", f.text);
+        assert!(f.text.contains("a stale backup file remains"), "singular grammar for one stale backup: {}", f.text);
+        assert!(f.args.contains_key("staleBackupDetails"), "{:?}", f.args);
+    }
+
+    // 3. Proton mixed-case WinMM.Dll matches user.reg "winmm"="native,builtin".
+    {
+        let mut fx = Fx::new("review-stale-bak-proton-mixed-case", Platform::Proton);
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &clean_kfc);
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write("WinMM.Dll", &shroudforge_loader());
+        let pfx = fx.root.join("pfx");
+        std::fs::create_dir_all(&pfx).unwrap();
+        std::fs::write(pfx.join("user.reg"), "[Software\\\\Wine\\\\DllOverrides]\n\"winmm\"=\"native,builtin\"\n").unwrap();
+        fx.install.prefix = Some(pfx);
+        let f = fx.finding(MIXED_ID).expect("mixed-case WinMM.Dll with user.reg override must be detected");
+        assert!(f.args["staleBackupLoaders"].to_ascii_lowercase().contains("winmm.dll (shroudforge)"), "{:?}", f.args);
+    }
+
+    // 4. Standalone ShroudForge occupying dinput8.dll directs the player to Runtime (not just moving dinput8.dll out),
+    //    and control characters in untrusted mod.json id are rejected; State A fix.lines includes stale-backup warning.
+    {
+        let fx = Fx::new("review-stale-bak-dinput8-and-mods", Platform::Windows);
+        list_pair(&fx, &clean_kfc, clean_res);
+        fx.write(DATA_FILES[0], &kfc4_header(192, b"1321983|release_1.0|2026-12-08"));
+        fx.write(DATA_FILES[1], clean_res);
+        fx.write(BACKUP_FILES[0], &stale_kfc);
+        fx.write("dinput8.dll", &shroudforge_loader());
+        fx.write("dbghelp.dll", &modified_eml_loader_dll());
+        fx.write("mods/bad-id/mod.json", b"{\"id\":\"evil\\nnewline\",\"name\":\"Bad\",\"version\":\"1.0.0\"}");
+        fx.write("mods/good-id/mod.json", br#"{"id":"good-sf-mod","name":"Good","version":"1.0.0"}"#);
+        let f = fx.finding(MIXED_ID).expect("State A with dinput8.dll ShroudForge");
+        assert!(f.text.contains("Runtime"), "dinput8.dll loader hint must point to Runtime: {}", f.text);
+        assert!(f.text.contains("good-sf-mod"), "{}", f.text);
+        assert!(!f.text.contains("evil\nnewline"), "control chars in mod id must not appear: {}", f.text);
+        assert!(f.args.contains_key("modifiedEml"), "{:?}", f.args);
+        assert!(f.args.contains_key("staleBackupDetails"), "{:?}", f.args);
+        let fix = f.fix.as_ref().unwrap();
+        assert!(fix.lines.iter().any(|l| l.contains("enshrouded.kfc.bak")), "fix.lines must warn about stale backup: {:?}", fix.lines);
+    }
+}

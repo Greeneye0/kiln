@@ -598,6 +598,7 @@ pub fn proxy_state(text: &str) -> ProxyState {
         && let Some(rest) = first.strip_prefix("Kiln proxy ")
         && let Some((ver, after_ver)) = rest.split_once(" (")
         && !ver.is_empty()
+        && !ver.chars().any(|c| c.is_whitespace() || c.is_control())
         && let Some((paren, stamp)) = after_ver.split_once(") ")
         && valid_proxy_stamp(stamp)
         && let Some((_, pid_str)) = paren.rsplit_once(", pid ")
@@ -609,15 +610,22 @@ pub fn proxy_state(text: &str) -> ProxyState {
         s.pid = Some(pid);
         s.started_local = Some(stamp.to_string());
     }
+    if !s.started {
+        return s;
+    }
     for line in text.lines() {
         let l = line.trim();
-        if l.starts_with("play-once vanilla:") {
+        if l.starts_with("play-once vanilla:") || l.starts_with("play-once: mode vanilla,") {
             s.play_once_vanilla = true;
         } else if l == "entry gate installed" {
             s.entry_gate_installed = true;
         } else if l == "entry gate not installed; Kiln is off" {
             s.entry_gate_failed = true;
-        } else if l.starts_with("chain: ") && l.contains(" chained DLL(s) handled") {
+        } else if l
+            .strip_prefix("chain: ")
+            .and_then(|r| r.strip_suffix(" chained DLL(s) handled"))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
             s.chain_handled = true;
         } else if l.starts_with("entry gate:") {
             s.entry_gate_after_boot = true;
@@ -1296,7 +1304,23 @@ mod tests {
         assert!(failed.started && failed.entry_gate_failed && !failed.entry_gate_installed);
 
         // Synthetic non-proxy header must not be treated as a real Kiln proxy log.
-        let fake = proxy_state("proxy: Kiln dinput8 0.2.0-dev.22\n");
+        let fake = proxy_state("proxy: Kiln dinput8 0.2.0-dev.22\nentry gate installed\nchain: 1 chained DLL(s) handled\n");
         assert!(!fake.started && fake.pid.is_none());
+        assert!(!fake.entry_gate_installed && !fake.chain_handled);
+
+        // Early play-once mode vanilla line (dinput8.cpp:1263) counts as play-once vanilla even if process stopped before the summary line.
+        let early_vanilla = proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 5556) 2026-12-15 10:26:00\r\n\
+             play-once: mode vanilla, nonce 'abc'\r\n",
+        );
+        assert!(early_vanilla.started && early_vanilla.play_once_vanilla);
+
+        // A filename mentioning "chained DLL(s) handled" inside a chain skip line must not set chain_handled.
+        let spoof = proxy_state(
+            "Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid 5557) 2026-12-15 10:27:00\r\n\
+             entry gate installed\r\n\
+             chain: chain.ini: fake 1 chained DLL(s) handled.txt skipped: does not name a .dll\r\n",
+        );
+        assert!(spoof.started && spoof.entry_gate_installed && !spoof.chain_handled);
     }
 }

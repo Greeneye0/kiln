@@ -38,7 +38,7 @@ local manifest as a comparison and does not verify a Steam signature.
 
 Doctor normally compares the size and SHA-1 of `enshrouded.kfc` and the size of `enshrouded.kfc_resources`.
 A matching live pair **or** a matching pair of `.bak` files accommodates mods that change the live files.
-If the live header matches Steam but the backup header is stale, the full check also verifies the live
+If the live header matches Steam but either backup file is stale, the full check also verifies the live
 resources against their Steam SHA-1 when available. Same-size changes outside that check can go undetected.
 Without the file list, Doctor can still suggest Steam verification after EML reports a failed Steam check
 while making its backup (from the latest boot) or a relevant ShroudForge startup failure leaves an incomplete
@@ -56,17 +56,18 @@ or moves third-party loaders automatically.
 
 In full Doctor scans (`doctor_scan`), when a stale `.bak` backup file (`enshrouded.kfc.bak` or
 `enshrouded.kfc_resources.bak` differing from Steam's current build) coexists with a PE-confirmed separate
-data-writing loader (standalone ShroudForge or EML in the game folder or active chain files, active on the current
-platform; never filename-only lookalikes or unrelated loaders like SET's `powrprof.dll`), Doctor explains why
-repeated Steam Verify runs can loop: Steam Verify replaces the live files while leaving the stale `.bak` files and
-separate loader behind, so starting again can reapply the old backup pair. While live files differ, Doctor keeps the
-`steam-verify` action (`Problem`), names the confirmed loaders, stale backup files, and affected profile/standalone
-mods, and tells the player to move the stale `.bak` files (and optionally the separate loader) aside manually before
-verifying once. Right after Steam Verify restores clean live files, any waiting `steam-verify` history record still
-marks **Done**, and Doctor emits a non-blocking `Warning` (`Advice`, `staleBackupAfterVerify`) warning that the
-remaining stale `.bak` files and separate loader can re-break the files on the next start. Doctor never deletes or
-modifies `.bak` files or third-party loaders automatically, and the pre-Play quick check skips this full-scan sweep
-to stay light.
+data-writing loader (standalone ShroudForge or EML in the game folder or active `[chain]`/`[profile]`/`dinput8-chain.ini`
+entries, active on the current platform; never `[late]`-only entries, filename-only lookalikes, or unrelated loaders like
+SET's `powrprof.dll`), Doctor explains why repeated Steam Verify runs can loop: Steam Verify replaces the live files
+while leaving the stale `.bak` files and separate loader behind, so starting again can reapply the old backup pair.
+While live files differ, Doctor keeps the `steam-verify` action (`Problem`), names the confirmed loaders, stale backup
+files, and affected profile/standalone mods, and tells the player to move the stale `.bak` files aside manually (and
+move/switch off the separate loader, or reinstall/repair Kiln's `dinput8.dll` on Runtime if a separate loader occupies
+`dinput8.dll`) before verifying once. Right after Steam Verify restores clean live files, any waiting `steam-verify`
+history record still marks **Done**, and Doctor emits a non-blocking `Warning` (`Advice`, `staleBackupAfterVerify`)
+warning that the remaining stale `.bak` files and separate loader can re-break the files on the next start. Doctor never
+deletes or modifies `.bak` files or third-party loaders automatically, and the pre-Play quick check skips this full-scan
+sweep to stay light.
 
 ### One EML file left after an update
 
