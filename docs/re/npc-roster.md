@@ -188,7 +188,7 @@ across all 13/13 images (`survivors.staff = true`, `survivors/StaffBed` site con
 disassembly of `survivors/AssignNpcProgram` (661 B, 143 insns), `spawn/ActorSpawnEntity` (12,219 B, 2,444 insns)
 and `items/ActorSpawnUpdate` (4,834 B, 958 insns) is instruction-for-instruction identical to `27235125`/`27234833`:
 server `ActorSpawnEntity 0x43210`, `AssignNpcProgram 0xc5c70`, `StaffBed 0xc5d82`; client `ActorSpawnEntity 0x2275c0`,
-`AssignNpcProgram 0x2db2d0`, `StaffBed 0x2db3e2`; constants `8 / 24 / 152 / 0xe196c0 / 8`.
+`AssignNpcProgram 0x2db2d0`, `StaffBed 0x2db3e2`; constants `8 / 24 / 152 / 0xe195c0 / 8`.
 
 ## How to repeat it
 
