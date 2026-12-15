@@ -661,6 +661,20 @@ class Collect(unittest.TestCase):
         self.assertFalse(r["services"]["gone"]["tests"]["y-test"]["finished"])
 
 
+class VfxCatalog(unittest.TestCase):
+    def test_only_explicit_builds_in_the_header_qualify(self):
+        with tempfile.TemporaryDirectory() as d:
+            catalog = Path(d) / "game-vfx-params.tsv"
+            self.assertTrue(br.vfx_catalog_problem(100, catalog))
+            catalog.write_text("# client 1200, svn=100,200; generated\nrow svn=300\n", encoding="utf-8")
+            for build in (100, 200):
+                self.assertIsNone(br.vfx_catalog_problem(build, catalog))
+            for build in (10, 1200, 300, None, 0, "100"):
+                self.assertTrue(br.vfx_catalog_problem(build, catalog))
+            catalog.write_text("# no data build\n", encoding="utf-8")
+            self.assertTrue(br.vfx_catalog_problem(100, catalog))
+
+
 class RepositoryRecords(unittest.TestCase):
     def test_newest_records_list_every_declared_name(self):
         """sigdb gained a name and the record did not: run build_record.py <side> <exe> --refresh."""

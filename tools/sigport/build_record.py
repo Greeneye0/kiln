@@ -878,6 +878,21 @@ def newest(records):
     return max(records, key=lambda r: (r[1].get("steam_build", 0), r[0].name))
 
 
+def vfx_catalog_problem(svn, catalog):
+    """The managed VFX reader requires the running data build in the TSV header."""
+    try:
+        with catalog.open(encoding="utf-8") as stream:
+            header = stream.readline()
+    except (OSError, UnicodeError) as e:
+        return f"cannot read game VFX parameter catalog {catalog.name}: {e}"
+    marker = re.search(r"\bsvn=([0-9]+(?:,[0-9]+)*)", header)
+    if type(svn) is int and svn > 0 and marker and str(svn) in marker[1].split(","):
+        return None
+    return (f"game VFX parameter catalog {catalog.name} does not cover data build {svn}. "
+            "Regenerate with tools/kfc/kfc.py vfx-params using the matching client. "
+            "Keep earlier builds only if all rows match.")
+
+
 def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, must_port_list=must_port.LIST,
           capability_roots=None):
     """-> (ok, lines). The newest record of each side must list every declared name once, each with a valid level, and
@@ -910,6 +925,11 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
         tag = f"{side} {top_path.stem[:8]}… (steam build {top.get('steam_build', '?')})"
         bad = hold_problems(top["holds"], features, caps) if "holds" in top else []
         bad += qualified_problems(top["qualified"], caps) + qualified_twice(texts[top_path]) if "qualified" in top else []
+        # Synthetic and external build directories have no associated managed data.
+        if Path(builds_dir).resolve() == BUILDS.resolve() and top.get("verified") is True:
+            problem = vfx_catalog_problem(top.get("svn"), REPO / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv")
+            if problem:
+                bad.append(problem)
         if top.get("record") != RECORD:
             bad.append(f"record format {top.get('record', 1)}, not {RECORD}: run build_record.py {side} <exe> --refresh")
         declarer, captured = declared_split(side, symbols_dir)

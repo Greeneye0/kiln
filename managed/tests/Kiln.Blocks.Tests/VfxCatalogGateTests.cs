@@ -35,16 +35,18 @@ public sealed class VfxCatalogGateTests
     [Fact]
     public void The_catalog_names_its_data_build()
     {
-        Assert.Equal([1321983], VfxLayouts.DataBuilds);
+        Assert.Equal([1321983, 1326332], VfxLayouts.DataBuilds);
         Assert.Equal([1321983, 1330000], VfxLayouts.DataBuildsOf("# ... (client 1, svn=1321983,1330000; x)"));
         Assert.Empty(VfxLayouts.DataBuildsOf("# ... game data 27234833"));
         Assert.Null(VfxLayouts.Unusable);   // out of a game
     }
 
-    [Fact]
-    public void In_a_game_of_the_catalogs_build_every_layout_is_there()
+    [Theory]
+    [InlineData(1321983)]
+    [InlineData(1326332)]
+    public void In_a_game_of_the_catalogs_build_every_layout_is_there(int build)
     {
-        using var _ = new InGame(1321983);
+        using var _ = new InGame(build);
         Assert.Null(VfxLayouts.Unusable);
         Assert.NotNull(Vfx.Layout(VfxId.Of(Lantern)));
         Assert.True(Vfx.GameLayouts.Count > 1000);
@@ -89,10 +91,12 @@ public sealed class VfxCatalogGateTests
         return (Of(spell, ".delivery"), Of(summon, ".summon"), mod);
     }
 
-    [Fact]
-    public void A_tinted_game_beam_runs_to_its_range_and_a_styled_summon_carries_its_vfx_in_a_game_of_the_catalogs_build()
+    [Theory]
+    [InlineData(1321983)]
+    [InlineData(1326332)]
+    public void A_tinted_game_beam_runs_to_its_range_and_a_styled_summon_carries_its_vfx_in_a_game_of_the_catalogs_build(int build)
     {
-        using var _ = new InGame(1321983);
+        using var _ = new InGame(build);
         var (beam, summon, _) = HeldBeamAndStyle();
         var length = BitConverter.SingleToUInt32Bits(25);
         Assert.Equal(length, (uint)beam["fields"]![$"{Vfx.TemplateParametersComponent}.parameters.data[{Compiler.ChannelBeamLengthWord}]"]!);

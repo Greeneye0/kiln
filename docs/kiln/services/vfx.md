@@ -83,8 +83,8 @@ hashing (about 75 of the 415 distinct ones; the rest are `"#1a2b3c4d"`, which ev
 `color` (RGBA8, red low), `int`, `uint`, `bool` (4 bytes), `quaternion`, and the references `model`, `mesh`, `joint-collection`, which Kiln keeps
 as the VFX has them (a GUID a client lacks ends its game).
 
-**One game data build.** The catalog's header says the game data build it was read from (`svn=1321983`: dedicated server 27235125 and client
-27234833). A game update can move a VFX's parameters, and a block laid out from an old layout could put a number where a client reads a model. So in
+**Checked game builds.** The header lists `svn=1321983,1326332`. Clients 27234833 and 27410447 yielded identical rows.
+The corresponding dedicated servers are 27235125 and 27410843. A game update can move a VFX's parameters, and a block laid out from an old layout could put a number where a client reads a model. So in
 a game whose data build (from Kiln's build record of the running exe) is not one the header names, or is not known, **no game VFX has a layout**:
 `Vfx.Layout` answers null for them, `Vfx.GameLayouts` is empty, `Vfx.GameLayoutsSource` says why, `WithVfxParameters` and `VfxCarried` refuse
 with that reason, and a block's game VFX loses its `parameters`, `tint` and `size` with a warning (`Blocks.Warnings`) and plays as the game made it.

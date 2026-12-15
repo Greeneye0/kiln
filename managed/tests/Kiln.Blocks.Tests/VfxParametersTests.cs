@@ -18,7 +18,8 @@ public sealed class VfxParametersTests
     {
         Assert.True(Vfx.GameLayouts.Count > 1000, $"{Vfx.GameLayouts.Count} game VFX in the catalog");
         Assert.Contains("27234833", Vfx.GameLayoutsSource);
-        Assert.Contains("svn=1321983", Vfx.GameLayoutsSource);
+        Assert.Contains("27410447", Vfx.GameLayoutsSource);
+        Assert.Contains("svn=1321983,1326332;", Vfx.GameLayoutsSource);
         var l = Vfx.Layout(VfxId.Of(Lantern))!;
         Assert.False(l.IsKiln);
         Assert.False(string.IsNullOrWhiteSpace(l.DisplayName));
