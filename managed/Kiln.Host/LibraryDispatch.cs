@@ -106,8 +106,8 @@ internal sealed partial class LibraryRuntime
     private sealed class Invocation<T, R>(Participant owner, Member<T, R> member, bool allowsPost = true)
         : Right(owner, member, allowsPost), ILibraryInvocation<T, R>
     {
-        public LibraryResult<R> Run(LibraryWorld world, T input, R initial) =>
-            User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial);
+        public LibraryResult<R> Run(LibraryWorld world, T input, R initial, ILibraryProduct? product = null) =>
+            User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial, product);
     }
 
     internal sealed class Link(Participant user, Member target, Delegate handler, PointOrder order, long serial)
@@ -156,7 +156,8 @@ internal sealed partial class LibraryRuntime
         return LibraryStatus.Success;
     }
 
-    private LibraryResult<R> Invoke<T, R>(Invocation<T, R> right, Member<T, R> member, LibraryWorld world, T input, R initial)
+    private LibraryResult<R> Invoke<T, R>(Invocation<T, R> right, Member<T, R> member, LibraryWorld world, T input, R initial,
+        ILibraryProduct? product)
     {
         Func<T, LibraryAnswer<R>>? implementation;
         Func<T, int, LibraryAnswer<R>>? numberCall;
@@ -167,6 +168,16 @@ internal sealed partial class LibraryRuntime
         lock (_gate)
         {
             var status = Admit(right, world);
+            if (status == LibraryStatus.Success && product is not null)
+            {
+                if (!member.Query || member.Declaration.Kind != "call" || member.Role != LibraryRole.Authority ||
+                    !product.Matches(right.User.Mod.ModContext, member.Declaration.Id, member.Declaration.Canonical))
+                    status = LibraryStatus.ContractMismatch;
+                else if ((inputs?.Depth ?? 0) + (member.Number is null ? 1 : 2) > DepthLimit)
+                    status = LibraryStatus.DepthExceeded;
+                else if (!product.Current) status = LibraryStatus.Unavailable;
+                else inputs = new ProductPass(product, inputs);
+            }
             if (status == LibraryStatus.Success && (!member.ValidInput(input) || (member.Modifier && !member.ValidValue!(initial))))
                 status = LibraryStatus.InvalidRequest;
             if (status == LibraryStatus.Success && member.Number is { } field && (inputs = field.Acquire(inputs)) is null)
@@ -212,7 +223,7 @@ internal sealed partial class LibraryRuntime
             {
                 entered = true;
                 LibraryAnswer<R> reply;
-                try { reply = numberCall is not null ? numberCall(input, inputs!.Stamp.Value) : implementation!(input); }
+                try { reply = numberCall is not null ? numberCall(input, ((NumberPass)inputs!).Stamp.Value) : implementation!(input); }
                 catch (Exception)
                 {
                     Fail(member, LibraryStatus.ProviderFault);

@@ -10,7 +10,7 @@ internal sealed partial class LibraryRuntime
     // All popped slots are cleared, including exceptions and nested faults.
     private readonly record struct Frame(Participant Owner, Participant? Caller, string Origin, LibraryRole Role,
         long Epoch, bool Setup, bool ReadOnly, int Depth, Member? Active = null, DeferredPath? Path = null,
-        Right? Admission = null, NumberPass? Inputs = null);
+        Right? Admission = null, InputPass? Inputs = null);
 
     [ThreadStatic] private static Frame t_frame;
     [ThreadStatic] private static Frame[]? t_stack;
@@ -202,7 +202,7 @@ internal sealed partial class LibraryRuntime
     }
 
     internal sealed record Deferred(LibraryWorld World, long Turn, string Origin, bool ReadOnly,
-        DeferredPath Path, Action<LibraryWorld> Run, NumberPass? Inputs);
+        DeferredPath Path, Action<LibraryWorld> Run, InputPass? Inputs);
 
     private LibraryStatus Post(Participant owner, LibraryWorld world, Action<LibraryWorld> action)
     {

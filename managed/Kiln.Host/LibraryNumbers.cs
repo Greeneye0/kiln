@@ -121,7 +121,7 @@ internal sealed partial class LibraryRuntime
             _ => LibraryStatus.Unavailable,
         };
 
-        internal NumberPass? Acquire(NumberPass? parent)
+        internal NumberPass? Acquire(InputPass? parent)
         {
             if (input?.Applied is not { } stamp || input.Problem is not null || !Current(stamp)) return null;
             if (parent is not null) return new(this, stamp, parent);
@@ -132,10 +132,21 @@ internal sealed partial class LibraryRuntime
 
     // A nested notice, modifier or next-turn callback inherits the whole evidence chain.
     // The normal single-input path reuses one immutable ticket until the revision changes.
-    internal sealed class NumberPass(NumberBinding binding, AppliedNumber stamp, NumberPass? parent)
+    internal abstract class InputPass(InputPass? parent)
+    {
+        internal readonly int Depth = (parent?.Depth ?? 0) + 1;
+        internal bool Current => Valid && (parent?.Current ?? true);
+        protected abstract bool Valid { get; }
+    }
+
+    internal sealed class NumberPass(NumberBinding binding, AppliedNumber stamp, InputPass? parent) : InputPass(parent)
     {
         internal readonly AppliedNumber Stamp = stamp;
-        internal readonly int Depth = (parent?.Depth ?? 0) + 1;
-        internal bool Current => binding.Current(Stamp) && (parent?.Current ?? true);
+        protected override bool Valid => binding.Current(Stamp);
+    }
+
+    private sealed class ProductPass(ILibraryProduct product, InputPass? parent) : InputPass(parent)
+    {
+        protected override bool Valid => product.Current;
     }
 }

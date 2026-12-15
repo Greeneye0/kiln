@@ -82,6 +82,8 @@ public readonly struct LibraryBinding<TRequest, TReply>
     public LibraryStatus Status => _token.Status;
     public string Reason => _token.Reason;
     public LibraryResult<TReply> TryCall(LibraryWorld world, TRequest request) => _token.Run(world, request, default!);
+    internal LibraryResult<TReply> QueryProduct(LibraryWorld world, TRequest request, ILibraryProduct product) =>
+        _token.Run(world, request, default!, product);
 }
 
 [Experimental("KILNX036")]
@@ -208,10 +210,18 @@ internal interface ILibraryRegistration : IDisposable
     LibraryReadiness Readiness => LibraryReadiness.From(Status);
 }
 
+// A frozen product never holds a live call. Kiln.Blocks supplies evidence only after
+// application and only to the existing binding of the block's consumer.
+internal interface ILibraryProduct
+{
+    bool Matches(ModContext consumer, string id, string contract);
+    bool Current { get; }
+}
+
 internal interface ILibraryInvocation<T, R>
 {
     LibraryStatus Status { get; }
-    LibraryResult<R> Run(LibraryWorld world, T input, R initial);
+    LibraryResult<R> Run(LibraryWorld world, T input, R initial, ILibraryProduct? product = null);
 }
 
 // The broker owns live rights. An escaped key, token or disposal handle cannot retain an assembly load context.
@@ -226,8 +236,8 @@ internal readonly struct LibraryToken<T, R>
     internal LibraryStatus Status => _right is null ? _status :
         _right.TryGetTarget(out var right) ? right.Status : LibraryStatus.StaleGeneration;
     internal string Reason => _reason ?? LibraryReasons.Text(Status);
-    internal LibraryResult<R> Run(LibraryWorld world, T input, R initial) =>
-        _right is not null && _right.TryGetTarget(out var right) ? right.Run(world, input, initial) : new(Status);
+    internal LibraryResult<R> Run(LibraryWorld world, T input, R initial, ILibraryProduct? product = null) =>
+        _right is not null && _right.TryGetTarget(out var right) ? right.Run(world, input, initial, product) : new(Status);
 }
 
 // A public callback can run synchronously in a genuine tick, even in the very same mod. Strip its
