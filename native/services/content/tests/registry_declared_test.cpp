@@ -909,7 +909,85 @@ static void review_overlay_after_recompose() {
 }
 // ==== end R8
 
+// An unchanged price cannot prove who still supplies it. These are the ordinary composition,
+// live handle, subscriber and owner paths. No listener result or report string is an input.
+static void library_inputs() {
+    Host h;
+    std::vector<std::string> errors;
+    const FieldRef price{"market:prices", "market:torch", "price"};
+    constexpr auto schema = R"({
+        "registrySchema":1,"registry":"market:prices","declaredBy":"market","version":"0.3.2","applies":"now",
+        "doc":"Prices in whole units of gold.",
+        "fields":{"price":{"type":"int","min":1,"max":1000,"ops":"number","default":100},
+                  "quantity":{"type":"int","min":1,"max":100,"ops":"set","default":1}},
+        "entries":{"market:torch":{"price":100}}})";
+    CHECK(h.declare_text(schema, "market", "registries/prices.json", 0, false, builtin(), &errors),
+          errors.empty() ? "declare prices" : errors.front().c_str());
+    CHECK(!h.watch_number(price, "rates", "starter"), "an unstaged declaration has no application evidence");
+    Schema s = builtin();
+    h.merge_into(&s);
+    BaseModel base;
+    h.base_into(&base);
+    h.take(compose(s, base, {}, {}), {});
+    auto use = h.watch_number(price, "rates", "starter");
+    auto unrelated = h.watch_number({"market:prices", "market:torch", "quantity"});
+    CHECK(use && unrelated && !h.watch_number({"market:prices", "market:torch", "cost"}), "staged schema and exact field required");
+    if (!use || !unrelated) return;
+    const auto first = use->read();
+    CHECK(first.revision && first.value == 100 && !first.accepted && !first.effective, "the base is no contributor");
+    CHECK(first.version == "0.3.2" && first.minimum == 1 && first.maximum == 1000 && first.fallback == 100 &&
+              first.ops == FieldOps::Number && first.applies == Applies::Now, "snapshot includes the field contract");
+    const auto other = unrelated->read();
+    const auto values = h.revision();
+    int wakes = 0;
+    h.subscribe(99, price.registry, [&](const auto&, const auto&, uint64_t) { ++wakes; });
+    auto batch = [](std::string mod, json op, std::string key, std::string field = "price") {
+        json edit = {{"registry", "market:prices"}, {"select", {{"id", "market:torch"}}}, {"field", field}, {"op", op}};
+        json j = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"edits", json::array({edit})}};
+        if (!key.empty()) j["libraryEdit"] = key;
+        return j.dump();
+    };
+    uint64_t a = 0, b = 0, extra = 0;
+    std::string why;
+    const auto identical = batch("rates", 100, "starter");
+    CHECK(h.change(42, "rates", identical, &a, &why) == KILN_OK && a, "a named set is an ordinary live change");
+    const auto accepted = use->read();
+    CHECK(!use->current(first.revision) && accepted.accepted && accepted.effective && accepted.value == 100,
+          "a surviving 100 over 100 has fresh proof");
+    CHECK(h.revision() == values && wakes == 1, "value revision and legacy notification behavior did not change");
+    CHECK(h.change(42, "rates", identical, &extra, &why) == KILN_ERR_INVALID_ARGUMENT && !extra, "no duplicate live key");
+    CHECK(h.change(43, "rates", batch("rates", 102, "../bad"), &extra, &why) == KILN_ERR_INVALID_ARGUMENT, "no path as a key");
+    CHECK(h.change(43, "rates", batch("rates", json{{"add", 1}}, "adjust"), &extra, &why) == KILN_ERR_INVALID_ARGUMENT,
+          "unsupported named relative operations stay unavailable");
+    CHECK(use->current(accepted.revision), "rejections never create new proof");
+    CHECK(h.revert(43, a) == KILN_ERR_NOT_FOUND && use->current(accepted.revision), "a stranger cannot remove a grant");
+    CHECK(h.change(43, "other", batch("other", 100, "starter"), &b, &why) == KILN_OK && b, "names are local to the contributor");
+    const auto overridden = use->read();
+    CHECK(overridden.accepted && !overridden.effective && !use->current(accepted.revision) && h.revision() == values,
+          "same-value replacement separates accepted from effective");
+    CHECK(h.revert(43, b) == KILN_OK && use->read().effective && !use->current(accepted.revision), "unwind renews proof");
+    const auto quoted = use->read();
+    CHECK(h.revert(42, a) == KILN_OK && !use->current(quoted.revision) && !use->read().accepted, "check again before commit");
+    CHECK(wakes == 1 && h.revision() == values, "no watcher had to run to revoke the old proof");
+    CHECK(h.change(42, "rates", identical, &a, &why) == KILN_OK && a && !use->current(quoted.revision), "no ABA on reinstall");
+    auto before = use->read();
+    bool observed = false;
+    h.subscribe(98, price.registry, [&](const auto&, const auto&, uint64_t) {
+        const auto now = use->read();
+        if (now.value == 107) observed = !use->current(before.revision) && now.effective;
+    });
+    CHECK(h.change(43, "other", batch("other", json{{"add", 7}}, ""), &b, &why) == KILN_OK && b && observed,
+          "a composing relative edit preserves the set and publishes before callbacks");
+    CHECK(h.revert(43, b) == KILN_OK && use->read().value == 100, "relative edit unwinds");
+    h.owner_gone(42);
+    CHECK(!use->read().accepted && !use->current(before.revision), "owner withdrawal retires evidence");
+    CHECK(unrelated->current(other.revision), "an untouched field stays current");
+    h.reset();
+    CHECK(!unrelated->current(other.revision) && !use->read().revision, "retained records do not authorize the next stage");
+}
+
 int main(int argc, char** argv) {
+    library_inputs();
     loader();
     declared_list_lengths();
     refusals();
