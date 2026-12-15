@@ -50,7 +50,7 @@ EntityId e = await Spawn.Entity("Enemy_Vukah_Melee", new WorldPosition(3805.8, 8
 EntityId drop = await Spawn.Item(722268629 /* Material_T1_Wood_Logs */, 5, playerPos with { Y = playerPos.Y + 1 });
 IReadOnlyList<EntityId> pack = await Spawn.Group("Vukah", playerPos, count: 5, spread: 4, new SpawnOptions { Tag = "admin" });
 
-EntityInfo? info = Spawn.Inspect(e);          // template, position, yaw, tracked?, parent; null = gone
+EntityInfo? info = Spawn.Inspect(e);          // template, position, yaw, tracked?, parent, the placing item's id; null = gone
 bool removed = Spawn.Destroy(e);              // any non-player entity
 IReadOnlyList<EntityId> near = Spawn.FindByName("Enemy_", playerPos, radius: 80);
 
@@ -84,7 +84,12 @@ CleanupResult r = Spawn.CleanupTracked(tag: "admin");         // destroy them (a
   build's sigdb, `spawn/template.family`) and named by kiln.types (the game's family enum), so no value or name is
   built into Kiln. Compare it as text and expect a game update to add names. It is `""` (never null) when it cannot be
   read: the build's sigdb does not place it, kiln.types is not running or does not name the value, or two names share
-  the value. `Spawn.Templates.Where(t => t.Family == "Container")` lists every container template the game has.
+   the value. `Spawn.Templates.Where(t => t.Family == "Container")` lists every container template the game has.
+- `EntityInfo.ItemId` (since 0.2.0-dev.33.6): the item the entity's `UsedItem` component names — for a building prop
+  the item that placed it (dismantling gives that item back); other carriers keep theirs as information (the bow an
+  arrow was fired from). `EntityInfo.DisplayName` uses it only where the template's record says the entity is a placed
+  prop (the game files it under a placing family, it saves, it has no LifeTime): a projectile, a wild or tamed animal,
+  an effect and any record Kiln cannot read keep the template chain's name (fail-closed, kiln#303).
 - `Spawn.EntityCount`: entities in the server world now.
 
 ## The contract (dev.27)

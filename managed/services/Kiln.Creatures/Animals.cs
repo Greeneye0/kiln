@@ -279,6 +279,7 @@ internal static class AnimalComponents
 {
     internal const string Dynamic = "DynamicAnimal", Saved = "AnimalSaved", Common = "NpcCommon", Target = "DynamicAnimalTarget";
     internal const string AnimalTemplate = "Animal", TargetTemplate = "AnimalTarget", Tame = "IsTame", Baby = "BabyAnimal", Shelter = "DynamicShelter";
+    internal const string UsedItem = "UsedItem";
     internal static readonly string[] Written = [Dynamic, Common, Target, Saved];
 }
 
@@ -322,6 +323,9 @@ internal static class AnimalReads
         if (e.IsNone || g.Read(e, AnimalComponents.Target) is not { } dyn || dyn.Length < l.TargetSize) return null;
         if (g.ReadTemplate(e, AnimalComponents.TargetTemplate) is not { } tpl || tpl.Length < l.TargetTplSize) return null;
         var (template, name, display, source) = g.Names(e);
+        // a bed or a feeder is a placed prop by definition: the item that placed it names it, ungated (kiln#303);
+        // with none, or nothing naming its item, the template chain above answers
+        if (GameAnimals.PlacedItemName(g, e) is { } placed) (display, source) = (placed.Name, placed.Source);
         return l.ReadTarget(e, dyn, tpl, g.Read(e, AnimalComponents.Shelter) ?? [], g.Position(e), display, source, template, name);
     }
 
@@ -493,11 +497,27 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         {
             // kiln.spawn is off: named from the entity id below
         }
+        // A placed prop's placing item names it through the gated EntityInfo.DisplayName (kiln#303: only where the
+        // template's record says a placed prop); a tamed animal is never named by one, and a bed or feeder's item
+        // step runs ungated in AnimalReads.Target (it is a placed prop by definition).
         if (info is not null && info.DisplayNameSource != DisplayNameSource.Derived)
             return (info.Template, info.TemplateName, info.DisplayName, info.DisplayNameSource);
         // the creature catalog names the animals the game data does not (it falls back to a name made from the template's)
         var (name, source) = Creatures.NameOf(info?.Template ?? Guid.Empty, info?.TemplateName, entity);
         return (info?.Template, info?.TemplateName, name, source);
+    }
+
+    /// <summary>The name of a placed prop's placing item: the game's text of the item on a game client, its English
+    /// catalog name on a server; null when the entity has no UsedItem or nothing names its item (the caller's next
+    /// source answers). AnimalReads.Target runs it ungated — a bed or a feeder is a placed prop by definition
+    /// (kiln#303); a tamed animal is never named by one. Any thread the caller is on (g.Read).</summary>
+    internal static (string Name, DisplayNameSource Source)? PlacedItemName(IAnimalGame g, EntityId entity)
+    {
+        if (g.Read(entity, AnimalComponents.UsedItem) is not { Length: >= 4 } used) return null;
+        var item = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(used);
+        if (item is 0 or uint.MaxValue) return null;
+        var (name, source) = DisplayNames.Item(item, null);
+        return source == DisplayNameSource.Derived ? null : (name, source);
     }
 
     public Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit)

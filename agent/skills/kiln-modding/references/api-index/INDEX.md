@@ -47,7 +47,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Settings | `Settings` | The server's game settings, live | [api-world.md](../api-world.md) | `services/settings.md` | 7 | 72 | [Settings.md](Settings.md) (8 KB) |
 | Kiln.Sigs | `Sigs` | The generated typed-hook classes; needs Hooks | [api-hooks.md](../api-hooks.md) | `services/hooks.md`, `hooks.md` | 57 | 213 | [Sigs.md](Sigs.md) (32 KB) |
 | Kiln.Skills | `Skills` | The game's skill tree for mods, talent trees, attributes | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/skills.md`, `services/progression.md` | 46 | 418 | [Skills.md](Skills.md) (50 KB) |
-| Kiln.Spawn | `Spawn` | Create and destroy entities from templates: creatures, item drops, props | [api-world.md](../api-world.md) | `services/spawn.md` | 15 | 124 | [Spawn.md](Spawn.md) (16 KB) |
+| Kiln.Spawn | `Spawn` | Create and destroy entities from templates: creatures, item drops, props | [api-world.md](../api-world.md) | `services/spawn.md` | 15 | 125 | [Spawn.md](Spawn.md) (16 KB) |
 | Kiln.Systems | `Systems` | Wrapping the game's own ECS programs: typed system hooks | [world-programs.md](../world-programs.md), [api-world.md](../api-world.md) | `services/systems.md`, `modding/ecs-programs.md` | 26 | 155 | [Systems.md](Systems.md) (19 KB) |
 | Kiln.Taming | `Taming` | Taming: attempts, exact-cost steps with receipts, timeouts and refunds, a tame bound to a pet, the game's own wildlife taming | [api-taming.md](../api-taming.md) | `services/taming.md`, `modding/taming.md` | 58 | 331 | [Taming.md](Taming.md) (38 KB) |
 | Kiln.Terrain | `Terrain` | Terrain reads and edits | [api-world.md](../api-world.md) | `services/terrain.md` | 20 | 114 | [Terrain.md](Terrain.md) (12 KB) |

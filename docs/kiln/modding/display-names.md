@@ -157,6 +157,18 @@ other `DisplayName`:
   catalog's names and the debug names only, never a derived one.
 - `ToString()` of `CreatureTemplate` and `TemplateInfo` still shows the catalog's name only.
 
+**Behaviour change in 0.2.0-dev.33.6.** `EntityInfo.DisplayName` of a placed prop now names the item that placed it —
+the game's word for it, as `PlacedProp` does — not its template's: `Spawn.Inspect` captures the entity's `UsedItem`
+component into the new `EntityInfo.ItemId`. Only a placed prop's name changes: the template's own record decides (the game files it under a placing family, it
+saves, it has no LifeTime), fail-closed. Everything
+else keeps the template chain's name: a projectile (DoNotSave, LifeTime — naming an arrow after the bow that fired it
+would be wrong), a wild or tamed animal (the game files them under their creature family), an effect, and any record
+Kiln cannot read. `ItemId` is still reported for every carrier that has one (the bow an arrow was fired from). A mod
+that read a placed prop's name through `Spawn.Inspect` and expected the template's name now gets the item's name.
+`TrackedEntity` and `CreatureInfo` still name through the template: their records come from the native snapshot, which
+carries no item. Beds and feeders name the same way through `AnimalTargetInfo.DisplayName` (ungated: a bed or feeder is
+a placed prop by definition); a tamed animal is never named by a placing item.
+
 | Type | Sources, in order |
 |---|---|
 | `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
@@ -164,7 +176,9 @@ other `DisplayName`:
 | `StationStack` | as `ItemInfo.DisplayName` ("Nothing" for no item: never empty) |
 | `CreatureHandle` (dev.33) | the block's `Name` (Mod), the game creature's name if using a game body and the catalog is ready, then the block key in words (`war-horse` gives "War Horse"). Kiln resolves the name on each read. |
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
-| `CreatureInfo`, `EntityInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
+| `CreatureInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
+| `EntityInfo` (since 0.2.0-dev.33.6) | the name of the item that placed it (`ItemId`) — but only where the template's record says a placed prop (a projectile, a wild or tamed animal, an effect and an unreadable record keep the chain below) — then the template's `DisplayName`, derived from the template name, the entity id |
+| `AnimalTargetInfo`, `AnimalInfo` (since 0.2.0-dev.32.37) | for a placed bed or feeder (since 0.2.0-dev.33.6): the name of the item that placed it (ungated — a bed or feeder is a placed prop by definition); then the template's `DisplayName`, derived from the template name (a tamed animal is never named by a placing item, so `AnimalInfo` starts at the template) |
 | `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, Kiln's shipped English name (since 0.2.0-dev.32.37), "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |
 | `SkillNode` (and `DisplayNameIn`), `UnlockedSkillNode`, `ClientSkillNode`, `GameNodeInfo` | the game's text of the node's name tag, derived from `GameNodeInfo.Name`, "Skill 81d8b64f" |
 | `KnowledgeNpc`, `JournalQuest`, `Spire`, `FlameShrine`, `Boss`, `Survivor` (and `DisplayNameIn`) | the game's text of `NameTag`, derived from the debug name or id |
@@ -239,6 +253,9 @@ A dedicated server's game data has no texts: the game ships them with its client
 - **Items**: Kiln's shipped English names (4,390 items, Patch #2's included), the mods' names, and derived names for the rest
   (items of a newer game build).
 - **Creatures and templates**: Kiln's shipped English names, else derived.
+- **Placed props, beds and feeders** (since 0.2.0-dev.33.6): the name of the item that placed them — Kiln's shipped
+  English item name on a server (`PlacedProp`, `EntityInfo.ItemId`, `AnimalTargetInfo.DisplayName`), the game's text on a
+  client.
 - **Buffs** (since 0.2.0-dev.32.37): Kiln's shipped English names of the game's buffs (`BuffId.DisplayName`, `GameBuffs`,
   `EntityBuff`; source `Catalog`: 217 of the game's 278, the ones with a name; "Burning", not "Buff 25e2886a"), read from the
   client's data by `tools/kfc/kfc.py buff-names` (`managed/Kiln.Api/Data/game-buff-names.tsv`, its header names the build).

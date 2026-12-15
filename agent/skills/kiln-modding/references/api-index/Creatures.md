@@ -96,7 +96,7 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 
 ## AnimalTargetInfo `0.2.56` — One bed or feeder for tamed animals (`Animals.Target`, `Animals.Targets`): what it serves and who uses it.
 - `Available { get; init; } -> bool` — The game counts it usable (false while it stands in water).
-- `DisplayName { get; init; } -> string` — The name players see for it, never null or empty.
+- `DisplayName { get; init; } -> string` — The name players see for it, never null or empty: the name of the item that placed it (a placed bed or feeder - the...
 - `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `AnimalTargetInfo.DisplayName` comes from.
 - `Entity { get; init; } -> EntityId` — The bed's or feeder's entity.
 - `Fits(AnimalInfo animal) -> bool` — Whether it serves `animal`'s kind: the test the game's own searches make (its kinds, FarmAnimal for every farm...

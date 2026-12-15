@@ -9,6 +9,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
+    <!-- Spawn.PlacedItemOf reads the UsedItem component through kiln.world (the pattern kiln.creatures uses;
+         kiln.world references kiln.api only, so there is no cycle). -->
+    <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <!-- dev.32 displayname-reg: the template registries' names (TemplateRegistryNames) -->
@@ -16,6 +19,8 @@
     <InternalsVisibleTo Include="Kiln.Saves" />
     <!-- 0.2.0-dev.32.18: TemplateInfo.Family's names in place of kiln.types' (Spawn.FamilyValuesOverride) -->
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
+    <!-- 0.2.0-dev.33.6: the placed-item-name gate's tests (Spawn.IsPlacedProp, Spawn.TemplateOverride) -->
+    <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Abilities" />

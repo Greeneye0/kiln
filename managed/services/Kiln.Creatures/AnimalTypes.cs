@@ -122,7 +122,9 @@ public sealed record AnimalInfo
     public string? TemplateName { get; init; }
 
     /// <summary>The name players see for it, never null or empty: its template's display name, else one made from the
-    /// template's name, else from its entity id.</summary>
+    /// template's name, else from its entity id. A tamed animal is no placed prop and is never named by a placing item
+    /// (even where its template carries one — the game files farm and pet animals under their creature family, kiln#303),
+    /// so the item-name step of <see cref="AnimalTargetInfo.DisplayName"/> never applies here.</summary>
     public required string DisplayName { get; init; }
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
@@ -206,7 +208,9 @@ public sealed record AnimalTargetInfo
     /// <summary>Its template's name (<c>Animal_Pet_Housing_Sleeping_Bed_Cat</c>); null when Kiln could not read it.</summary>
     public string? TemplateName { get; init; }
 
-    /// <summary>The name players see for it, never null or empty.</summary>
+    /// <summary>The name players see for it, never null or empty: the name of the item that placed it (a placed bed or
+    /// feeder — the game's text of the item on a client, its English catalog name on a server; since 0.2.0-dev.33.6),
+    /// else its template's display name, else one made from the template's name.</summary>
     public required string DisplayName { get; init; }
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>

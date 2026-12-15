@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.EntityInfo.ItemId.get -> uint
+Kiln.EntityInfo.ItemId.init -> void
