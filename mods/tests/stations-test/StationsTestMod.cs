@@ -339,7 +339,11 @@ public sealed class StationsTestMod : Mod
                         $"{mod}:{block}: it places its own template, which the game has: {reg?.GetRef("equipment.placedEntity")}");
                     var baseName = (string)tmpl["base"]!;
                     var baseTemplate = baseName.StartsWith("item:", StringComparison.Ordinal) ? Content.Templates.Get(Content.Items.Get(baseName[5..])!.GetRef("equipment.placedEntity"))?.Name ?? baseName : baseName;
-                    var tOwn = Keys(tmpl["fields"]).Concat(tmpl["addComponents"]?.AsArray().Select(c => (string)c! + ".") ?? []).Concat(Keys(low["templateRules"])).ToList();
+                    var tOwn = Keys(tmpl["fields"])
+                        .Concat(tmpl["addComponents"]?.AsArray().Select(c => (string)c! + ".") ?? [])
+                        .Concat(tmpl["removeComponents"]?.AsArray().Select(c => (string)c! + ".") ?? [])
+                        .Concat(Keys(tmpl["copyComponents"]).Select(c => c + "."))
+                        .Concat(Keys(low["templateRules"])).ToList();
                     var tDiff = Diff(Dump(Content.Templates, (string)tmpl["name"]!, dir), Dump(Content.Templates, baseTemplate, dir), tOwn);
                     Check(tDiff.Count == 0, $"{mod}:{block}: its template is {baseTemplate}'s, colliders and all, apart from what the block sets{(tDiff.Count > 0 ? ": differs in " + string.Join(", ", tDiff.Take(8)) : "")}");
                     checkedItems++;

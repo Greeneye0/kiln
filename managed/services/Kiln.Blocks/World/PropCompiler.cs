@@ -100,6 +100,30 @@ internal static partial class Compiler
         if (b.Recipe != null) DefineRecipe(ctx, low, key, p.Item.Game, b.Recipe);
     }
 
+    // Animated station starters (Forge, Grinder, Tannery, TableSaw, Loom) carry an animation graph bound to their own
+    // skeleton. When a station replaces its model with a rigid or differently-rigged model, pose_model_2 still binds the
+    // instance to that pose while the pose updater skips it (hierarchy mismatch or jointCount == 0), leaving its skin
+    // matrix offset 0 so the render-scene flush skips drawing it altogether. Removing these lets the replacement render.
+    private static readonly string[] StationAnimationComponents =
+    [
+        "AnimationGraphComponent2",
+        "AnimationGraphResourceComponent2",
+        "AnimationGraphSlotComponent",
+        "ClientAnimationGraphInput",
+        "ClientAnimationGraphInputLerp",
+        "NetworkAnimationGraphInput",
+        "ServerAnimationGraphComponent2",
+        "ServerAnimationGraphInput",
+        "ServerAnimationGraphSlotComponent",
+        "ToggleAnimation",
+    ];
+
+    private static void RemoveStationAnimation(Placed p)
+    {
+        foreach (var c in StationAnimationComponents)
+            if (!p.Remove.Contains(c)) p.Remove.Add(c);
+    }
+
     // The model of a placed thing is on three things: what stands there, the ghost under the cursor, and the picture of the item.
     private static void PlacedVisual(Placed p, PartRef<VisualBlock>? part, bool starterIsLook, bool station)
     {
@@ -116,11 +140,21 @@ internal static partial class Compiler
             {
                 // Keep the workshop and its collision. The inventory picture is not the placed model.
                 // Copy the latter as part of the clone, before any station can use it.
-                var source = PlacedSource(ctx, like, n);
-                if (source.StartsWith("item:", StringComparison.Ordinal)) StationModels.Check(ctx, n);
+                var handle = FindBlockHandle(ctx, like, n);
+                if (handle != null && PropOf(handle) == null)
+                    throw StationModels.Invalid(ctx, like.Value);
+                var source = handle switch
+                {
+                    StationHandle => $"{handle.Mod}.{handle.Name}.station",
+                    { } => $"{handle.Mod}.{handle.Name}.prop",
+                    _ => "item:" + n,
+                };
+                if (handle == null) StationModels.Check(ctx, n);
                 p.Copy["ModelResource"] = source;
+                if (!string.Equals(n, d.Starter, StringComparison.OrdinalIgnoreCase)) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = $"item:{n}.iconModel";
-                d.Refs["equipment.cursorModel"] = $"item:{n}.iconModel";
+                d.Refs["equipment.cursorModel"] = $"item:{n}";
+                d.Refs["equipment.cursorSkinnedModel"] = $"item:{n}";
             }
             else if (!starterIsLook && !station) from = n;
         }
@@ -140,8 +174,10 @@ internal static partial class Compiler
                 }
                 var guid = WornModelGuid(ctx.Mod.Id, model).ToString();
                 p.Fields["ModelResource.model"] = guid;
+                if (station) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = guid;
                 d.Refs["equipment.cursorModel"] = guid;
+                if (station) d.Refs["equipment.cursorSkinnedModel"] = "none";
                 d.Low.Json["model"] = new JsonObject { ["file"] = model, ["guid"] = guid };
             }
             else if (model.StartsWith("item:", StringComparison.Ordinal)) from = model[5..];
@@ -149,8 +185,10 @@ internal static partial class Compiler
             {
                 ctx.Need(ClientsLevel.Mod, "visual.model", "a model of the mod's own has to be on every player's game: nothing can send it (an item's look, \"item:<name>\", asks no more than kiln)");
                 p.Fields["ModelResource.model"] = model;
+                if (station) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = model;
                 d.Refs["equipment.cursorModel"] = model;
+                if (station) d.Refs["equipment.cursorSkinnedModel"] = "none";
             }
             else throw new BlockError(ctx.Block, "visual.model", $"\"{model}\" is neither \"item:<name>\" nor the GUID of a model your assets/assets.json serves");
         }
@@ -160,6 +198,11 @@ internal static partial class Compiler
             var shows = $"item:{from}.iconModel";
             d.Refs["iconModel"] = shows;
             d.Refs["equipment.cursorModel"] = shows;
+            if (station)
+            {
+                RemoveStationAnimation(p);
+                d.Refs["equipment.cursorSkinnedModel"] = "none";
+            }
             ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
         }
         if (v.Icon is { } icon)
@@ -355,17 +398,19 @@ internal static partial class Compiler
             ? (s.HasFlag(Surface.Wall) ? "Prop_Decoration_T4_Banner_Wall" : "Prop_Decoration_T4_Ceiling_Chain")
             : "Prop_Decoration_T2_Vase_Clay_01";
 
-    private static string PlacedSource(BlockContext ctx, ItemRef like, string item)
-    {
+    private static BlockHandle? FindBlockHandle(BlockContext ctx, ItemRef like, string item) =>
+        ctx.Find(like.Value, "visual.like")
+        ?? ctx.Mod.Handles.Values.FirstOrDefault(h => h.GameName == item)
+        ?? Blocks.AllMods.SelectMany(m => m.Handles.Values).FirstOrDefault(h => h.GameName == item);
+
+    private static string PlacedSource(BlockContext ctx, ItemRef like, string item) =>
         // A block's item may not be registered yet. Refer directly to the template it defines.
-        var placed = ctx.Find(like.Value, "visual.like") ?? Blocks.AllMods.SelectMany(m => m.Handles.Values).FirstOrDefault(h => h.GameName == item);
-        return placed switch
+        FindBlockHandle(ctx, like, item) switch
         {
-            StationHandle => $"{placed.Mod}.{placed.Name}.station",
-            BlockHandle<PropBlock> => $"{placed.Mod}.{placed.Name}.prop",
+            StationHandle s => $"{s.Mod}.{s.Name}.station",
+            { } h when PropOf(h) != null => $"{h.Mod}.{h.Name}.prop",
             _ => "item:" + item,
         };
-    }
 
     private static BlockHandle DefineProp(BlockContext ctx, Lowered low, string name, PropBlock b)
     {

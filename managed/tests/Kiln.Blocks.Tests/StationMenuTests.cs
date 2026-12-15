@@ -50,7 +50,8 @@ public sealed class StationMenuTests : IDisposable
     [Theory]
     [InlineData("Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier")]
     [InlineData("Prop_Decoration_Comfort1_T0_Table_Medium")]
-    [InlineData("Flower_Pot_Long_Wall_White")] // Its inventory icon and placed model are different.
+    [InlineData("Flower_Pot_Long_Wall_White")] // Its inventory icon is empty while its placed and cursor models exist.
+    [InlineData("Prop_Decoration_T0_Door_Wooden_Double")] // Its cursor uses cursorSkinnedModel rather than cursorModel.
     public void Station_like_copies_only_the_placed_model_before_registration(string like)
     {
         var forge = new StationBlock
@@ -64,10 +65,18 @@ public sealed class StationMenuTests : IDisposable
         Assert.Equal("T1_Forge_Factory", template["base"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(plain["templates"]![0]!["fields"], template["fields"]));
         Assert.True(JsonNode.DeepEquals(new JsonObject { ["ModelResource"] = "item:" + like }, template["copyComponents"]));
+        Assert.Null(plain["templates"]![0]!["removeComponents"]);
+        var removed = template["removeComponents"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Contains("AnimationGraphComponent2", removed);
+        Assert.Contains("AnimationGraphResourceComponent2", removed);
+        Assert.Contains("ClientAnimationGraphInput", removed);
+        Assert.Contains("ToggleAnimation", removed);
         Assert.Null(result["templateRules"]?["ModelResource.model"]);
         var refs = result["items"]![0]!["refs"]!;
         Assert.Equal(template["guid"]!.GetValue<string>(), refs["equipment.placedEntity"]!.GetValue<string>());
         Assert.Equal($"item:{like}.iconModel", refs["iconModel"]!.GetValue<string>());
+        Assert.Equal($"item:{like}", refs["equipment.cursorModel"]!.GetValue<string>());
+        Assert.Equal($"item:{like}", refs["equipment.cursorSkinnedModel"]!.GetValue<string>());
     }
 
     [Theory]
