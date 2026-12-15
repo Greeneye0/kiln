@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <iterator>
 
+#include "../abilities/engine.h"
 #include "services/kiln_items.h"
 
 namespace kitems::cfg {
@@ -28,14 +29,9 @@ inline constexpr uint32_t kTypeHashBool   = 0xc894953du;  // 1 byte
 // Game BuffDuration config ID read directly by applyBuffCore (0x161024 / 0x3b851d).
 inline constexpr uint32_t kConfigBuffDuration = 0xbee6d4a9u;
 
-// Impact program variable descriptor layout (stride 0x18 bytes; applySimpleConfig 0x99eb02..0x99ec58).
-inline constexpr size_t kImpactVarStride = 0x18;
-inline constexpr size_t kImpactVarConfigId = 0x04;
-inline constexpr size_t kImpactVarTypeHash = 0x08;
-inline constexpr size_t kImpactVarOffset = 0x0e;
-
 // Scaled config array in ImpactInstance (applyScaledConfig 0x99e0b3..0x99e1e2): max 4 entries of 0x20 bytes.
 inline constexpr uint32_t kScaledMax = 4;
+// kiln-game-value: sigdb items/CfgInst.scaledCount - items/CfgInst.scaledBase must equal kScaledMax times this stride.
 inline constexpr size_t kScaledStride = 0x20;
 
 inline constexpr size_t kMaxItems = 16384;
@@ -241,17 +237,13 @@ inline uint32_t apply_to_instance(uint8_t* instance_bytes, uint8_t* data, size_t
     for (uint32_t e = 0; e < count; ++e) {
         const auto& ov = entries[e];
         for (uint32_t v = 0; v < var_count; ++v) {
-            const uint8_t* desc = vars + static_cast<size_t>(v) * kImpactVarStride;
-            uint32_t cid = 0, th = 0;
-            uint16_t off = 0;
-            std::memcpy(&cid, desc + kImpactVarConfigId, 4);
-            if (cid != ov.config_id) continue;
-            std::memcpy(&th, desc + kImpactVarTypeHash, 4);
-            std::memcpy(&off, desc + kImpactVarOffset, 2);
-            if (write_var_value(data, data_size, off, th, ov)) {
+            kab::ImpactVariable desc{};
+            std::memcpy(&desc, vars + static_cast<size_t>(v) * sizeof desc, sizeof desc);
+            if (desc.config_id != ov.config_id) continue;
+            if (desc.size == type_hash_width(desc.type) && write_var_value(data, data_size, desc.offset, desc.type, ov)) {
                 ++applied;
                 if (instance_bytes)
-                    remove_scaled_entry(instance_bytes, scaled_base_off, scaled_id_off, scaled_count_off, cid);
+                    remove_scaled_entry(instance_bytes, scaled_base_off, scaled_id_off, scaled_count_off, desc.config_id);
             }
             break;
         }
@@ -284,6 +276,8 @@ struct Row {
     KilnItemsConfigState state{};
     uint32_t last_restarted_rev = 0;
     uint32_t last_restarted_entity = 0;
+    uint32_t equipped_rev = 0;
+    uint32_t equipped_entity = 0;
 };
 
 struct ImpactMark {
@@ -309,7 +303,12 @@ public:
 
     bool empty() const {
         std::shared_lock lock(mu_);
-        return entries_.empty();
+        return entries_.empty() && buffs_.empty();
+    }
+
+    bool has_pending_buffs() const {
+        std::shared_lock lock(mu_);
+        return !buffs_.empty();
     }
 
     size_t entry_count() const {
@@ -364,6 +363,8 @@ public:
             row.last_restarted_rev = 0;
             row.last_restarted_entity = 0;
         }
+        row.equipped_rev = 0;
+        row.equipped_entity = 0;
         if (out_rev) *out_rev = row.state.revision;
         return KILN_OK;
     }
@@ -397,7 +398,12 @@ public:
         if (!impact_entity || !item_entity || !rev) return;
         std::unique_lock lock(mu_);
         if (epoch_ != epoch) return;
-        if (impacts_.size() >= kMaxActiveImpacts && impacts_.find(impact_entity) == impacts_.end()) impacts_.clear();
+        const auto it = entries_.find(item_entity);
+        if (it == entries_.end() || it->second.state.stamp != stamp) return;
+        // Transient uses can fill this cache. Keep confirmed equipment on its own row
+        // so a busy world cannot force unrelated equipped items to restart.
+        if (impacts_.size() >= kMaxActiveImpacts && impacts_.find(impact_entity) == impacts_.end())
+            impacts_.erase(impacts_.begin());
         impacts_[impact_entity] = ImpactMark{item_entity, rev, stamp};
     }
 
@@ -417,8 +423,7 @@ public:
                 return false;
             const uint32_t want = it->second.state.revision;
             if (want == 0) return false;
-            const auto mi = impacts_.find(active_impact_entity);
-            if (mi != impacts_.end() && mi->second.item_entity == pide && mi->second.stamp == it->second.state.stamp && mi->second.revision == want) return false;
+            if (it->second.equipped_rev == want && it->second.equipped_entity == active_impact_entity) return false;
         }
         std::unique_lock lock(mu_);
         if (epoch_ != cur_epoch) return false;
@@ -427,10 +432,14 @@ public:
             return false;
         Row& row = it->second;
         const uint32_t want = row.state.revision;
-        if (want == 0) return false;
+        if (!want || (row.equipped_rev == want && row.equipped_entity == active_impact_entity)) return false;
         const auto mi = impacts_.find(active_impact_entity);
         if (mi != impacts_.end()) {
-            if (mi->second.item_entity == pide && mi->second.stamp == it->second.state.stamp && mi->second.revision == want) return false;
+            if (mi->second.item_entity == pide && mi->second.stamp == row.state.stamp && mi->second.revision == want) {
+                row.equipped_rev = want;
+                row.equipped_entity = active_impact_entity;
+                return false;
+            }
             row.last_restarted_rev = want;
             row.last_restarted_entity = active_impact_entity;
             return true;
@@ -438,8 +447,8 @@ public:
         // Impact entity not yet seen by ApplyItemConfigs: if we already triggered a restart for this revision on a
         // DIFFERENT (previous) impact entity, this entity is the freshly spawned replacement waiting for impact_initialize.
         if (row.last_restarted_rev == want && row.last_restarted_entity != active_impact_entity) {
-            if (impacts_.size() >= kMaxActiveImpacts) impacts_.clear();
-            impacts_[active_impact_entity] = ImpactMark{pide, want, row.state.stamp};
+            row.equipped_rev = want;
+            row.equipped_entity = active_impact_entity;
             return false;
         }
         // Otherwise either this impact was already live before our write (rev 0), or retireImpact was busy last tick
@@ -463,17 +472,18 @@ public:
         buffs_.emplace(buff_entity, it->second.state);
     }
 
-    // UsedItem has lost the stamp. Consume this spawn's snapshot once, even if the item was
-    // rerolled between spawning and initializing its buff. Never follow a reused entity.
+    // Some initializers retain the source PIDE. Require it to agree when present, and
+    // consume the spawn snapshot once even when another item has reused this owner.
     template <typename PeekFn>
-    bool lookup_buff_overrides(uint32_t buff_entity, uint32_t item, uint64_t cur_epoch, PeekFn&& peek,
+    bool lookup_buff_overrides(uint32_t buff_entity, uint32_t item, uint32_t pide, uint64_t cur_epoch, PeekFn&& peek,
                                KilnItemsConfigState& out) {
-        if (!buff_entity || !item) return false;
+        if (!buff_entity) return false;
         std::unique_lock lock(mu_);
         if (epoch_ != cur_epoch) return false;
         const auto bi = buffs_.find(buff_entity);
         if (bi == buffs_.end()) return false;
-        const bool match = bi->second.item == item && peek(bi->second.entity) == bi->second.stamp;
+        const bool match = bi->second.item == item && (!pide || pide == bi->second.entity) &&
+                           peek(bi->second.entity) == bi->second.stamp;
         if (match) out = bi->second;
         buffs_.erase(bi);
         return match;

@@ -122,6 +122,17 @@ public sealed unsafe class UiTooltipTests : IDisposable
     }
 
     [Fact]
+    public void TooltipStatsRemainingLineSpaceIsScopedToTheCurrentWriter()
+    {
+        using var reg = Ui.Tooltip.AddInstanceLines((in UiValueContext c, in UiItemView v) =>
+            UiTooltipLines.With(new TooltipLine($"space {UiTooltipNative.LineCapacity}")));
+        Assert.Equal("space 2", Assert.Single(CallLines(capacity: 2).Lines).Text);
+        Assert.Equal(16, UiTooltipNative.LineCapacity);
+        Assert.Equal("space 7", Assert.Single(CallLines(styled: false, capacity: 7).Lines).Text);
+        Assert.Equal(16, UiTooltipNative.LineCapacity);
+    }
+
+    [Fact]
     public void A_refusal_or_too_many_lines_adds_none_and_a_bad_colour_is_a_fault()
     {
         var answer = UiTooltipLines.Refuse("no data yet");

@@ -1566,14 +1566,18 @@ contracts. That covers six server and seven client images. It does not establish
 - The simple config worker at `0x99ea40` walks 24-byte descriptors. ID, type hash and data offset are at
   +4, +8 and +14. The instance owns a pointer and byte count at +24 and +32. The numeric kinds here are
   Sint32, Uint32, Float, Bool and signed 64-bit nanosecond Time. The managed API sends seconds for Time.
-  The worker validates the bound type and extent before writing. A flat value unlinks only matching scaled
+  The worker checks the shared ImpactVariable descriptor's size at +12 against the bound type and
+  verifies the extent in the data buffer before writing. A flat value unlinks only matching scaled
   entries from the four 32-byte records at +0x168 (ID +12, count at +0x1e8, see `0x99e0b3`).
   Overriding an absent ID does not add a variable to a program or start another program.
 - The equipped slot check at `0x1483bf` (`0x38b12f` hosted) compares the current and desired PIDE after
   the preceding identity checks. A changed revision steers that comparison into the normal mismatch
   branch at `0x1483ea`. The game retires the slot's active impact (+20) and owns the replacement.
   Initialization records the revision by impact entity and stamped source. A replacement pending its
-  first initialization must not keep restarting. Clearing the last choice also changes the revision.
+  first initialization must not keep restarting. A confirmed slot keeps its revision on the copy even
+  when transient uses fill the impact cache. Clearing the last choice also changes the revision.
+  A replaced server ImpactSystem, PerkRegistry or ItemRegistry invalidates the cached map before a
+  restore read can mistake old choices for live effects.
   Perk IDs and their independent consumers in sections 28 and 29 remain intact.
 
 ### What identifies a buff
@@ -1583,9 +1587,11 @@ buff calls at `0x7713c` and `0x77284`. Check R12+0xc8 against the server ItemReg
 R12+16/+20. After the game chooses its base duration from template, explicit input and config, the value at
 `0x16106f` is RDI. The hosted counterpart at `0x3b856d` uses [RSP+0x58]. Config `0xbee6d4a9` can replace
 that value for this application only. At `0x162441` (`0x3b98f1` hosted), EBX identifies the new buff
-entity. Save a snapshot for that entity. An initializer with the same owner, matching item ID, no PIDE and
-a still-live source stamp can consume it once. Even a spawn without overrides discards a previous association
-for the same entity. This cannot edit an already running timer or infer which unit of a stack was used.
+entity. Save a snapshot for that entity. The first initializer for the owner consumes the snapshot.
+Applying it requires the same item ID and a still-live source stamp. If the initializer retained a PIDE,
+it must identify the same copy. A reroll between spawn and initialization leaves that snapshot intact.
+Even a spawn without overrides discards a previous association for the same entity. This cannot edit
+an already running timer or infer which unit of a stack was used.
 
 The server data includes 2,044 Float, 1,535 Sint32, 855 Uint32, 91 Bool and 55 Time configs on HasPIDE
 items. Three HasPIDE records also have an applied buff. The refillable water pouch supplies stamina
@@ -1605,14 +1611,19 @@ also checks the synced entity's current immutable snapshot and item type before 
 
 The item and buff builders (`0xd72d40`, `0xd42510`) and push/evaluate pair (`0xd85fe0`, `0xd5cd50`)
 use 40-byte ImpactUiValue rows. The two arrays at +40/+720 have inline storage at +80/+760 and capacity
-16 each. The game deduplicates by label. Update only a unique unscaled row of the expected format or add
+16 each. The game deduplicates by label. Reject ambiguous source tags even if only one config changed.
+The buff builder calls the evaluator at `0xd425df` before storing the value. The two world-adjusted
+labels at `0xd5cdcd` and `0xd5ce2d` keep those evaluated values. Ordinary rows evaluate later at draw.
+Update only a unique unscaled row of the expected format or add
 a known equipment row to free inline space. Both draw paths test the has-stats byte at +8
 (`0xc1d8d4`, `0xc1dc10`). Adding the first row sets it only after the count is committed.
 Never follow a relocated array. Duration is special, as at
 `0xd730e5` the game converts milliseconds to nanoseconds at +0x7e0. A shield's block and parry use
-level-dependent calculations at `0xd72f02` and `0xd72fa2`. The comparison operands are computed totals,
-so an absolute config alone cannot replace them. Leave them intact and show the copy's override as a
-separate line. The fallback is suppressed only for the exact label and value written in this occurrence.
+level-dependent calculations at `0xd72f02` and `0xd72fa2`. The comparison operands are computed totals.
+Leave primary and secondary comparison labels alone even if a flat row shares the label. An ordinary
+block or parry row outside that calculation can still be updated in place. The fallback is suppressed
+only for the exact label and value written in this occurrence. It groups any remaining values within
+the line writer's remaining capacity.
 
 The fixtures exercise registration, identity, stale copies, restoration, generic values, buff reuse and
 row selection. Live effect changes while worn, the actual buff spawn-to-initializer sequence, visible

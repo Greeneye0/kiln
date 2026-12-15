@@ -1716,15 +1716,18 @@ whether the copy still has saved config overrides after a successful write. Kiln
 reapplies them after a load and syncs them to nearby Kiln clients. A storage failure triggers rollback.
 If rollback cannot be confirmed, `After` is null.
 
-A successful write confirms storage and readback. Only programs that bind the config use it. Whole bonus keys
-require whole numbers. The lower-level config calls convert to the bound numeric type, rounding integers and
-clamping to their range. A matching flat override replaces the program's scaling for that variable. A changed
+A successful write confirms storage and readback. Only programs that bind the config use it. Whole bonuses
+require a signed 32-bit integer except for `FrostResist`, `MagicalArmor` and `PhysicalArmor`, which take
+unsigned 32-bit integers. The lower-level config calls keep the requested number and convert it to the bound
+numeric type on use. Integer bindings round halves away from zero and clamp to their range. A matching
+flat override replaces the program's scaling for that variable. A changed
 equipped copy asks the game to rebuild its effect on its next slot check. The game still controls activation,
 later modifiers and the item's perk slots. The calls cannot distinguish portions of an ordinary food stack.
 
 On a qualified Kiln client the detail view uses the identified copy's own stat and buff rows. A missing
-equipment row can be added where the game has inline room. A scaled or ambiguous row, a calculated shield
-total or an unsupported layout keeps the game's value and can show a separate “This item” line. A comparison
+equipment row can be added where the game has inline room. Scaled or ambiguous rows, calculated comparison
+totals and unsupported layouts keep the game's values. Separate “This item” lines group the remaining
+choices when space is limited. A comparison
 view needs independent proof of each copy. Recipes, other players' unconfirmed items and vanilla clients keep
 the type's values. Visible comparison totals and the timing of live effect changes still need game verification.
 

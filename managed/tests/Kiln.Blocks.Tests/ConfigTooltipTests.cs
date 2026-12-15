@@ -74,7 +74,7 @@ public sealed class ConfigTooltipTests
     public void ProofAndExactReportedValuesControlTheRowsAndTheirFallbacks()
     {
         var shown = new Dictionary<uint, int>();
-        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, TooltipValue?>(),
+        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, ConfigTooltip.Binding?>(),
             (label, raw) => shown.TryGetValue(label, out var actual) && actual == raw);
         var disposed = 0;
         void Tick() => client.Tick(_sync.All, (_, _) => new(true, null, 1, _ => ++disposed),
@@ -116,7 +116,7 @@ public sealed class ConfigTooltipTests
         var bonus = EquipBonus.Stamina;
         var tag = Guid.NewGuid();
         var label = BlockIds.Fnv(tag);
-        JsonArray simple = [new JsonObject { ["configId"] = bonus.ConfigId, ["locaTag"] = tag.ToString(), ["valueFormat"] = "Normal" }];
+        JsonArray simple = [new JsonObject { ["$type"] = "Sint32ImpactConfig", ["configId"] = bonus.ConfigId, ["locaTag"] = tag.ToString(), ["valueFormat"] = "Normal" }];
         var row = new TooltipValue(label, "Stamina", 5, 5, "+5", TooltipValueFormat.Normal, true, false);
         var local = ConfigTooltip.Match(simple, [row]);
         var client = new ConfigTooltip(_key, _sync.Find, _ => local, (_, _) => false);
@@ -137,9 +137,137 @@ public sealed class ConfigTooltipTests
     }
 
     [Fact]
+    public void UnsignedBonusesRespectTheEquipmentVariableRange()
+    {
+        foreach (var bonus in new[] { EquipBonus.FrostResist, EquipBonus.MagicalArmor, EquipBonus.PhysicalArmor })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => ItemConfigs.ToConfig(bonus, -1));
+            Assert.Equal((double)uint.MaxValue, ItemConfigs.ToConfig(bonus, uint.MaxValue));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ItemConfigs.ToConfig(bonus, 4294967296d));
+        }
+        Assert.Equal(-5, ItemConfigs.ToConfig(EquipBonus.Health, -5));
+    }
+
+    [Fact]
+    public void IntegerRowsAndFallbacksUseTheBoundAmounts()
+    {
+        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, ConfigTooltip.Binding?>(), (_, _) => false);
+        Receive(client, 101, new()
+        {
+            [EquipBonus.MagicalArmor.ConfigId] = -10,
+            [EquipBonus.ShroudTime.ConfigId] = 2.5,
+            [EquipBonus.Health.ConfigId] = 123456789,
+        });
+        client.Tick(_sync.All, (_, _) => new(true, null, 1, _ => { }), _ => new(true, null, 2, _ => { }));
+        var rows = new UiValuesNative.StatRow[128];
+        Assert.Equal(3, client.ProvideStats(View(101), rows));
+        Assert.Equal(0, rows[0].Value);
+        Assert.Equal(3000, rows[1].Value);
+        var lines = client.Provide(default, View(101)).Lines;
+        Assert.Contains("Armor Points 0", lines[0].Text.For("en"));
+        Assert.Contains("3s", lines[1].Text.For("en"));
+        Assert.Contains("123456789", lines[2].Text.For("en"));
+    }
+
+    [Fact]
+    public void AmbiguousSourceTagsCannotClaimAnotherConfigsRow()
+    {
+        var tag = Guid.NewGuid();
+        var label = BlockIds.Fnv(tag);
+        JsonArray simple = [new JsonObject { ["$type"] = "Sint32ImpactConfig", ["configId"] = 1u, ["locaTag"] = tag.ToString(), ["valueFormat"] = "Normal" },
+            new JsonObject { ["$type"] = "Sint32ImpactConfig", ["configId"] = 2u, ["locaTag"] = tag.ToString(), ["valueFormat"] = "Normal" }];
+        var map = ConfigTooltip.Match(simple, [new TooltipValue(label, "Life", 5, 5, "+5", TooltipValueFormat.Normal, true, false)]);
+        Assert.Null(map[1]);
+        Assert.Null(map[2]);
+    }
+
+    [Fact]
+    public void AFullPatchFitsTheSharedWriterAndDisconnectDisposesBothProviders()
+    {
+        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, ConfigTooltip.Binding?>(), (_, _) => false);
+        Receive(client, 101, Enumerable.Range(1, 128).ToDictionary(i => (uint)i, i => (double)i));
+        var disposed = 0;
+        void Tick() => client.Tick(_sync.All, (_, _) => new(true, null, 1, _ => ++disposed),
+            _ => new(true, null, 2, _ => ++disposed));
+        Tick();
+        var lines = client.Provide(default, View(101)).Lines;
+        Assert.InRange(lines.Count, 1, 16);
+        Assert.All(lines, l => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(l.Text.For("en")), 1, 4096));
+        var text = string.Join(" ", lines.Select(l => l.Text.For("en")));
+        for (int i = 1; i <= 128; ++i) Assert.Contains($"0x{i:x8} {i}", text);
+        foreach (var e in _sync.Clear()) client.Changed(e);
+        Assert.Empty(client.Provide(default, View(101)).Lines);
+        Tick();
+        Assert.Equal(2, disposed);
+    }
+
+    [Fact]
+    public void EarlySyncRetriesOnlyTheUnavailableProviderAndDisconnectCancelsRetries()
+    {
+        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, ConfigTooltip.Binding?>(), (_, _) => false);
+        Receive(client, 101, new() { [EquipBonus.Health.ConfigId] = 7 });
+        int lines = 0, stats = 0, reads = 0, removed = 0;
+        void Tick() => client.Tick(() => { ++reads; return _sync.All(); },
+            (_, _) => ++lines == 1 ? throw new InvalidOperationException("UI starting") : new(true, null, 1, _ => ++removed),
+            _ => ++stats == 1 ? new(true, null, 2, _ => ++removed) : throw new InvalidOperationException("duplicate"));
+        Tick();
+        Assert.Equal((1, 1, 1), (lines, stats, reads));
+        for (var i = 0; i < 25; ++i) Tick();
+        Assert.Equal((2, 1, 1), (lines, stats, reads));
+        foreach (var e in _sync.Clear()) client.Changed(e);
+        for (var i = 0; i < 100; ++i) Tick();
+        Assert.Equal((2, 1, 2, 2), (lines, stats, reads, removed));
+    }
+
+    [Fact]
+    public void GroupedLinesFitEvenWithOneSlotAndLongMultibyteLabels()
+    {
+        var text = Enumerable.Repeat(new string('日', 256), 128).ToArray();
+        var line = Assert.Single(ConfigTooltip.Fit(text, 1).Lines).Text.For("en");
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(line), 1, 4096);
+        Assert.EndsWith("+123 more", line);
+        Assert.Empty(ConfigTooltip.Fit(text, 0).Lines);
+        var grouped = ConfigTooltip.Fit(["A 100", "B 2", "C 9"], 2).Lines;
+        Assert.Equal(2, grouped.Count);
+        Assert.Contains("A 100 · B 2", grouped[0].Text.For("en"));
+        Assert.Contains("C 9", grouped[1].Text.For("en"));
+    }
+
+    [Fact]
+    public void OnlyNumericLocalConfigsCanReplaceRowsAndOnlyBuffDurationCanSetTheTimer()
+    {
+        var tag = Guid.NewGuid();
+        var label = BlockIds.Fnv(tag);
+        var config = new JsonObject { ["$type"] = "Uint32ImpactConfig", ["configId"] = 7u,
+            ["locaTag"] = tag.ToString(), ["valueFormat"] = "Normal" };
+        JsonArray simple = [config];
+        var row = new TooltipValue(label, "Health", 5, 5, "+5", TooltipValueFormat.Normal, true, false);
+        var local = ConfigTooltip.Match(simple, [row]);
+        var client = new ConfigTooltip(_key, _sync.Find, _ => local, (_, _) => false);
+        var rows = new UiValuesNative.StatRow[128];
+        int Render(double number)
+        {
+            Receive(client, 101, new() { [7] = number });
+            client.Tick(_sync.All, (_, _) => new(true, null, 1, _ => { }), _ => new(true, null, 2, _ => { }));
+            return client.ProvideStats(View(101), rows);
+        }
+        Assert.Equal(1, Render(-1));
+        Assert.Equal(0, rows[0].Value);
+        config["$type"] = "BuffImpactConfig";
+        local = ConfigTooltip.Match(simple, [row]);
+        Assert.Equal(0, Render(1));
+        foreach (var reserved in new[] { 0x86a75e07u, 0x88fbd16du, 0xac2ed761u })
+        {
+            local = new Dictionary<uint, ConfigTooltip.Binding?> { [7] = new(row with
+                { LocaId = reserved, Format = TooltipValueFormat.Duration }, "TimeImpactConfig") };
+            Assert.Equal(0, Render(3));
+        }
+    }
+
+    [Fact]
     public void RestedHasNoGameRowAndItsFallbackUsesSeconds()
     {
-        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, TooltipValue?>(), (_, _) => false);
+        var client = new ConfigTooltip(_key, _sync.Find, _ => new Dictionary<uint, ConfigTooltip.Binding?>(), (_, _) => false);
         Receive(client, 101, new() { [EquipBonus.RestedMinDuration.ConfigId] = 15.5 });
         client.Tick(_sync.All, (_, _) => new(true, null, 1, _ => { }), _ => new(true, null, 2, _ => { }));
         Assert.Equal(0, client.ProvideStats(View(101), new UiValuesNative.StatRow[128]));

@@ -40,6 +40,7 @@ int cap_reports = 0;
 uint32_t cap_state = KILN_CAP_AVAILABLE, cap_reason = KILN_CAP_REASON_NONE;
 bool on_tick = true, verified = true, qualified = true, enabled = true, hosted = false;
 bool missing_sym = false, hooks_enabled = true, instances_live = true;
+bool wrong_layout = false, gear_reader = true;
 bool have_impact_sys = true, have_perk_reg = true, have_item_reg = true, have_attr_reg = true;
 uint64_t g_epoch = 1;
 uintptr_t g_world = 100;
@@ -113,6 +114,8 @@ struct FakeVarsBlob {
         std::memset(p, 0, 0x18);
         std::memcpy(p + 0x04, &config_id, 4);
         std::memcpy(p + 0x08, &type_hash, 4);
+        const auto width = static_cast<uint16_t>(cfg::type_hash_width(type_hash));
+        std::memcpy(p + 0x0c, &width, 2);
         std::memcpy(p + 0x0e, &off, 2);
         ++count;
     }
@@ -172,6 +175,7 @@ void setup_host() {
         auto it = offsets.find(s);
         if (it == offsets.end()) return KILN_ERR_NOT_FOUND;
         *dst = it->second;
+        if (wrong_layout && s == "items/CfgInst.owner") *dst += 4;
         return KILN_OK;
     };
     host.symbol = [](KilnStr n, uintptr_t* out) -> KilnResult {
@@ -318,6 +322,7 @@ namespace kitems {
 void items_log(int, const char*, ...) {}
 uintptr_t items_server_world() { return g_world; }
 bool instances_on() { return instances_live; }
+bool gear_read_ready() { return gear_reader; }
 uint64_t instances_epoch() { return g_epoch; }
 uint32_t instances_peek(uint32_t entity) {
     auto it = g_stamps.find(entity);
@@ -341,7 +346,7 @@ int main(int argc, char** argv) {
     g_stamps[kAmmoA] = {104, kAmmoType};
 
     // 1. Resolve gating (unverified, unqualified, missing symbol -> unavailable & reported to caps)
-    for (bool* flag : {&verified, &hooks_enabled, &qualified, &missing_sym}) {
+    for (bool* flag : {&verified, &hooks_enabled, &qualified, &missing_sym, &wrong_layout}) {
         const bool was = *flag;
         *flag = !was;
         item_configs_resolve(&host, 7);
@@ -353,6 +358,11 @@ int main(int argc, char** argv) {
     // 2. Clean resolve + probe (side-effect free, zero hooks installed)
     item_configs_resolve(&host, 7);
     CHECK(item_configs_write(7, nullptr) == KILN_OK && g_installs == 0);
+    for (bool* flag : {&instances_live, &gear_reader, &have_impact_sys, &have_item_reg, &have_perk_reg, &have_attr_reg}) {
+        *flag = false;
+        CHECK(item_configs_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
+        *flag = true;
+    }
     on_tick = false;
     CHECK(item_configs_write(7, nullptr) == KILN_ERR_WRONG_THREAD);
     on_tick = true;
@@ -478,6 +488,15 @@ int main(int argc, char** argv) {
     // Sibling SwordB untouched!
     CHECK(hpB == 10 && clB == 99);
 
+    // The backing allocation may fit four bytes even though this particular
+    // descriptor owns only two. Leave both it and the neighboring bytes intact.
+    auto narrow = vars;
+    const uint16_t short_field = 2;
+    std::memcpy(narrow.raw + 0x0c, &short_field, sizeof short_field);
+    run_apply(kSwordType, kSwordA, 0, 0, 12, narrow);
+    std::memcpy(&hpB, instB.data, 4);
+    CHECK(hpB == 10);
+
     // Wrong ImpactSystem (e.g. client world on hosted client) does nothing!
     FakeImpactInstance instWrong{};
     instWrong.init(13, 5003);
@@ -490,6 +509,12 @@ int main(int argc, char** argv) {
 
     // 6. Live equipped-slot restart state machine (zero infinite loops!)
     // instA (5001) was just initialized at rev 1 -> no restart needed!
+    CHECK(!run_equip_slot(kSwordA, 5001, kSwordType, kSwordA));
+    // Transient uses must not evict confirmation of a live equipped slot.
+    for (uint32_t i = 0; i < cfg::kMaxActiveImpacts; ++i) {
+        instA.init(11, 10000 + i);
+        run_apply(kSwordType, kSwordA, 0, 0, 11, vars);
+    }
     CHECK(!run_equip_slot(kSwordA, 5001, kSwordType, kSwordA));
     // SwordB (untouched) -> never restarts!
     CHECK(!run_equip_slot(kSwordB, 5002, kSwordType, kSwordB));
@@ -549,6 +574,24 @@ int main(int argc, char** argv) {
     std::memcpy(&buffHp, instBuff.data + 0x00, 4);
     CHECK(buffHp == 88);
 
+    // A spawn captures one roll. Even when the initializer retained the PIDE it must
+    // consume that snapshot, never the reroll or a second copy of the snapshot.
+    for (uint32_t source : {0u, kPouchA}) {
+        run_buff_spawn(6001, kPouchType, kPouchA);
+        auto reroll = pouch_ov;
+        reroll.entries[1].raw = 33;
+        CHECK(item_configs_write(7, &reroll) == KILN_OK);
+        instBuff.init(15, 6001);
+        run_apply(kPouchType, source, 0, 0, 15, vars);
+        std::memcpy(&buffHp, instBuff.data, 4);
+        CHECK(buffHp == 88);
+        instBuff.init(15, 6001);
+        run_apply(kPouchType, 0, 0, 0, 15, vars);
+        std::memcpy(&buffHp, instBuff.data, 4);
+        CHECK(buffHp == 0);
+        CHECK(item_configs_write(7, &pouch_ov) == KILN_OK);
+    }
+
     // Unrelated buff entity 6002 of same kPouchType (from another copy) stays untouched!
     FakeImpactInstance instBuffOther{};
     instBuffOther.init(16, 6002);
@@ -560,11 +603,32 @@ int main(int argc, char** argv) {
     CHECK(buffHpOther == 10);
 
     // A new spawn can reuse the id even while the earlier stamped item is still live.
+    run_buff_spawn(6001, kPouchType, kPouchA);
     run_buff_spawn(6001, kPouchType, kSwordB);
     instBuff.init(15, 6001);
     run_apply(kPouchType, 0, 0, 0, 15, vars);
     std::memcpy(&buffHp, instBuff.data, 4);
     CHECK(buffHp == 0);
+    // A different stamped source consuming this same owner invalidates its pending association.
+    g_stamps[2006] = {105, kPouchType};
+    run_buff_spawn(6001, kPouchType, kPouchA);
+    run_apply(kPouchType, 2006, 0, 0, 15, vars);
+    run_apply(kPouchType, 0, 0, 0, 15, vars);
+    std::memcpy(&buffHp, instBuff.data, 4);
+    CHECK(buffHp == 0);
+    run_buff_spawn(6001, kPouchType, kPouchA);
+    run_apply(kSwordType, kSwordB, 0, 0, 15, vars);
+    run_apply(kPouchType, 0, 0, 0, 15, vars);
+    std::memcpy(&buffHp, instBuff.data, 4);
+    CHECK(buffHp == 0);
+
+    // Do not resurrect the source's roll after a stamp changes between spawn and init.
+    run_buff_spawn(6001, kPouchType, kPouchA);
+    ++g_stamps[kPouchA].first;
+    run_apply(kPouchType, 0, 0, 0, 15, vars);
+    std::memcpy(&buffHp, instBuff.data, 4);
+    CHECK(buffHp == 0);
+    --g_stamps[kPouchA].first;
     // The managed numeric path uses seconds. A rounded double at +2^63 must never be cast to int64.
     pouch_ov.entries[0] = {cfg::kConfigBuffDuration, KILN_ITEMS_CFG_NUMBER, 0, 0, f64_raw(2.5)};
     CHECK(item_configs_write(7, &pouch_ov) == KILN_OK);
@@ -579,6 +643,13 @@ int main(int argc, char** argv) {
     CHECK(!cfg::write_var_value(instA.data, 0x20, 0, 0x737c8f86u, sword_a.entries[0]));
 
     // 9. Epoch change clears all overrides cleanly
+    // A replacement singleton can appear before the next world reset callback. A stale
+    // read must not tell the keeper that its old effects are still active on the new system.
+    ++g_sys;
+    CHECK(item_configs_read(kPouchA, 103, &rbA) == KILN_OK && rbA.count == 0);
+    pouch_ov.entries[0].raw = f64_raw(2.5);
+    CHECK(item_configs_write(7, &pouch_ov) == KILN_OK);
+    CHECK(run_buff_duration(kPouchType, kPouchA, 42) == 2500000000LL);
     ++g_epoch;
     item_configs_pre();
     CHECK(item_configs_read(kPouchA, 103, &rbA) == KILN_OK && rbA.count == 0 && rbA.revision == 0);

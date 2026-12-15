@@ -35,7 +35,7 @@ public static unsafe partial class Items
     }
 
     /// <summary>True when <see cref="GearOf"/> can read (capability <c>items.gear.read</c>).</summary>
-    public static bool GearReadAvailable => Can(Caps.GearRead);
+    public static bool GearReadAvailable => Can(Caps.GearRead) && V8 != null && V8->GearRead != null;
 
     /// <summary>True when <see cref="SetRarity"/>, <see cref="SetEnhancements"/> and <see cref="SetLevel"/> can write
     /// (capability <c>items.gear.write</c>).</summary>
@@ -367,6 +367,7 @@ public static unsafe partial class Items
         var t = V8;
         if (t == null)
             throw new KilnUnavailableException(Caps.GearRead, T == null ? "kiln.items is not loaded" : $"kiln.items v{T->Header.Version} has no gear (update Kiln)");
+        if (t->GearRead == null) throw new KilnUnavailableException(Caps.GearRead, "kiln.items has no gear reader");
         // the sigdb row is read live (kiln-items.dll lowers it after a fault); the managed row follows every 25 steps
         if (!Can(Caps.Gear)) throw new KilnUnavailableException(Caps.GearRead, $"needs {Caps.Gear}: {Capabilities.Get(Caps.Gear).ReasonText}");
         if (!Can(Caps.GearRead)) throw new KilnUnavailableException(Caps.GearRead, Capabilities.Get(Caps.GearRead).ReasonText);

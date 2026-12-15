@@ -209,6 +209,11 @@ public static partial class Ui
 
 internal static unsafe class UiTooltipNative
 {
+    // The internal copy-stat provider can group fallback text to fit the remaining writer space.
+    // Public providers retain the all-or-nothing writer contract.
+    [ThreadStatic] private static int? _lineCapacity;
+    internal static int LineCapacity => _lineCapacity ?? 16;
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, UiValueBridge.Reg> Regs = new();
     private static long _next;
 
@@ -430,9 +435,11 @@ internal static unsafe class UiTooltipNative
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipLines? d;
         var prevMod = ModAttribution.Capture();
+        var previousCapacity = _lineCapacity;
         prevMod.SwitchTo(reg.Mod);
         try
         {
+            _lineCapacity = (int)Math.Min(w->Capacity, 16u);
             d = reg.NativeLines(in ctx, in view);
         }
         catch (Exception e)
@@ -442,6 +449,7 @@ internal static unsafe class UiTooltipNative
         }
         finally
         {
+            _lineCapacity = previousCapacity;
             prevMod.Restore();
         }
         if (d is null || d.Lines is null)

@@ -12,11 +12,16 @@ public static class ItemConfigs
         return known;
     }
 
+    // The three Uint32 bindings in tools/typegen/equip-bonus.json. Signed controls the UI plus sign only.
+    internal static bool Unsigned(EquipBonus bonus) =>
+        bonus == EquipBonus.FrostResist || bonus == EquipBonus.MagicalArmor || bonus == EquipBonus.PhysicalArmor;
+
     internal static double? ToConfig(EquipBonus bonus, double? value)
     {
         if (value is not double amount) return null;
         if (!double.IsFinite(amount) || Math.Abs(amount * bonus.Scale) > float.MaxValue ||
-            bonus.Whole && (amount != Math.Truncate(amount) || amount < int.MinValue || amount > int.MaxValue))
+            bonus.Whole && (amount != Math.Truncate(amount) || (Unsigned(bonus)
+                ? amount is < 0 or > uint.MaxValue : amount is < int.MinValue or > int.MaxValue)))
             throw new ArgumentOutOfRangeException(nameof(value), $"Invalid amount for {bonus.DisplayName}.");
         return amount * bonus.Scale;
     }
