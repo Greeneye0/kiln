@@ -755,16 +755,16 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
         Assert.Null(page.HighlightedChoice);
         Assert.Equal(1, page.Target.Revision);
         Assert.True(page.Editor.History.CanUndo("worst-map"));
-        // Simulate live config reflecting the committed value and verify preview stays Dotted
+        // Simulate external live config update reflecting the committed value after refresh interval
         borderField = borderField with { Value = "Dotted" };
-        DrawPageFrame(page, ctx, 210);
+        DrawPageFrame(page, ctx, 200 + PageSettings.FormRefreshMs);
         Assert.Equal("Dotted", page.Editor.Shown("worst-map", borderField));
         Assert.Single(DrawnImages);
         Assert.Equal(dottedHandle, DrawnImages[0].Handle);
 
         // Field with fallback preview: untagged choice None inherits field's border-default.png
         _focusFieldId = "##" + fallbackField.Key;
-        WaitUntil(() => { DrawPageFrame(page, ctx, 220); return DrawnImages.Count == 1 && DrawnImages[0].Handle != solidHandle && DrawnImages[0].Handle != dottedHandle; });
+        WaitUntil(() => { DrawPageFrame(page, ctx, 500); return DrawnImages.Count == 1 && DrawnImages[0].Handle != solidHandle && DrawnImages[0].Handle != dottedHandle; });
         Assert.Equal(fallbackField.Key, page.Inspected);
         Assert.Empty(warnings);
 
@@ -1280,6 +1280,7 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
         var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
         var page = new PageSettings { SourceOf = id => id == "hist-mod" ? src : null };
         Assert.True(page.Open("owner:hist-mod", ctx));
+        DrawPageFrame(page, ctx, 80);  // enter route before typing into the form search box
 
         // Filter (#315) to "border", open dropdown and highlight Dotted
         page.FormTerm = "border";
@@ -1287,6 +1288,7 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
         _activeDropdownHighlight = 1;
         WaitUntil(() => { DrawPageFrame(page, ctx, 100); return DrawnImages.Count == 1; });
         var firstPreviewHandle = DrawnImages[0].Handle;
+        Assert.Equal("border", page.FormTerm);
         Assert.Equal(f1.Key, page.Inspected);
         Assert.Equal("Dotted", page.HighlightedChoice);
 
@@ -1386,5 +1388,344 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
             ModContext.CurrentMod = savedMod;
             Config.Reset();
         }
+    }
+
+    private sealed class ThrowingStream(Func<Exception> makeError) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw makeError();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void Corrupt_deflated_or_disposed_package_streams_never_leak_in_flight_slots_and_allow_later_loads()
+    {
+        var goodPng = PngSynth.Create(64, 64, 0x42);
+        var warnings = new List<string>();
+        var files = new ModFiles("", "bad-pkg",
+            open: p => p switch
+            {
+                "previews/bad-deflate.png" => new ThrowingStream(() => new InvalidDataException("corrupt deflate block")),
+                "previews/disposed.png" => new ThrowingStream(() => new ObjectDisposedException("package")),
+                "previews/good.png" => new NonSeekableMemoryStream(goodPng),
+                _ => throw new FileNotFoundException(p),
+            },
+            exists: p => p is "previews/bad-deflate.png" or "previews/disposed.png" or "previews/good.png",
+            names: () => ["previews/bad-deflate.png", "previews/disposed.png", "previews/good.png"]);
+        var owner = new SettingPreviewOwner(null, "bad-pkg", files, msg => warnings.Add(msg));
+        var cache = new SettingPreviewCache(schedule: work => work(), register: false);
+
+        // Two failing package streams (= MaxInFlight): neither may throw unhandled nor leak _inFlight
+        Assert.False(cache.TryGet(owner, "f1", new ConfigPreview("previews/bad-deflate.png"), out _));
+        Assert.Equal(0, cache.InFlightCount);
+        Assert.False(cache.TryGet(owner, "f2", new ConfigPreview("previews/disposed.png"), out _));
+        Assert.Equal(0, cache.InFlightCount);
+        Assert.Equal(2, warnings.Count);
+
+        // Subsequent valid preview from the same package must still load cleanly (in-flight slots not exhausted)
+        Assert.False(cache.TryGet(owner, "f3", new ConfigPreview("previews/good.png"), out _));
+        Assert.True(cache.TryGet(owner, "f3", new ConfigPreview("previews/good.png"), out var ready));
+        Assert.Equal((64, 64), (ready.Image.Width, ready.Image.Height));
+        cache.ReleaseAll();
+        Assert.Empty(LiveImages);
+    }
+
+    [Fact]
+    public void Partial_or_invalid_sprite_sheet_ConfigPreview_is_rejected_never_drawn_as_static_image()
+    {
+        var (_, owner, dir, warnings) = MakeFolderMod("partial-sheet", "mod-partial-sheet");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "sheet.png"), PngSynth.Create(480, 270, 0x55));
+
+        var badPreviews = new[]
+        {
+            new ConfigPreview("previews/sheet.png") { FrameWidth = 480, FrameHeight = 270, FrameCount = 0, FramesPerSecond = 12 },
+            new ConfigPreview("previews/sheet.png") { FrameWidth = -16, FrameHeight = 270, FrameCount = 4, FramesPerSecond = 12 },
+            new ConfigPreview("previews/sheet.png") { FrameWidth = 480, FrameHeight = 270, FrameCount = 1, FramesPerSecond = double.NaN },
+            new ConfigPreview("previews/sheet.png") { FrameWidth = 480 },
+        };
+
+        var cache = new SettingPreviewCache(schedule: work => work(), register: false);
+        for (var i = 0; i < badPreviews.Length; i++)
+        {
+            Assert.False(SettingPreviewSheet.TryCreate(badPreviews[i], 480, 270, out _, out var err));
+            Assert.NotNull(err);
+            for (var frame = 0; frame < 3; frame++)
+                Assert.False(cache.TryGet(owner, "bad" + i, badPreviews[i], out _));
+        }
+        Assert.Equal(badPreviews.Length, warnings.Count);
+        Assert.Equal(0, cache.ActiveHandleCount);
+        Assert.Empty(LiveImages);
+    }
+
+    public enum CommitBorderChoice
+    {
+        [PreviewImage("previews/solid.png")]
+        Solid,
+        [PreviewImage("previews/dotted.png")]
+        Dotted,
+    }
+
+    public sealed class CommitDropdownConfig
+    {
+        public CommitBorderChoice Border { get; set; } = CommitBorderChoice.Solid;
+    }
+
+    [Fact]
+    public void Confirming_dropdown_choice_updates_inspector_preview_on_same_frame_without_flashing_previous_choice()
+    {
+        var (mod, _, dir, _) = MakeFolderMod("commit-flash", "mod-commit-flash");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "solid.png"), PngSynth.Create(160, 90, 0x11));
+        File.WriteAllBytes(Path.Combine(dir, "previews", "dotted.png"), PngSynth.Create(160, 90, 0x22));
+
+        var savedMod = ModContext.CurrentMod;
+        Config.Reset();
+        try
+        {
+            ModContext.CurrentMod = mod;
+            _ = Config.Register<CommitDropdownConfig>();
+            var nav = new ShellNav();
+            nav.Open(ShellSection.Settings);
+            var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+            var page = new PageSettings();
+            Assert.True(page.Open("owner:mod:commit-flash", ctx));
+
+            // Initial closed state shows Solid
+            WaitUntil(() => { DrawPageFrame(page, ctx, 100); return DrawnImages.Count == 1; });
+            var solidHandle = DrawnImages[0].Handle;
+
+            // Open dropdown, hover Dotted until Dotted is loaded
+            _activeDropdownId = "##commit-flash/border";
+            _activeDropdownHighlight = 1;
+            WaitUntil(() => { DrawPageFrame(page, ctx, 120); return DrawnImages.Count == 1 && DrawnImages[0].Handle != solidHandle; });
+            var dottedHandle = DrawnImages[0].Handle;
+
+            // Confirm Dotted: on the VERY SAME commit frame, inspector MUST keep dottedHandle (never flash back to solidHandle!)
+            _commitDropdownIndex = 1;
+            DrawPageFrame(page, ctx, 140);
+            Assert.Null(page.HighlightedChoice);
+            Assert.Single(DrawnImages);
+            Assert.Equal(dottedHandle, DrawnImages[0].Handle);
+            page.Hidden();
+        }
+        finally
+        {
+            ModContext.CurrentMod = savedMod;
+            Config.Reset();
+        }
+    }
+
+    [Fact]
+    public void Moving_keyboard_focus_between_tiles_of_swatch_or_item_row_reclaims_inspected_after_hovering_other_row()
+    {
+        var (_, owner, dir, _) = MakeFolderMod("tile-reclaim", "mod-tile-reclaim");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "gold.png"), PngSynth.Create(64, 64, 0x11));
+        File.WriteAllBytes(Path.Combine(dir, "previews", "frost.png"), PngSynth.Create(64, 64, 0x22));
+        File.WriteAllBytes(Path.Combine(dir, "previews", "other.png"), PngSynth.Create(64, 64, 0x33));
+
+        var swatchField = new SettingField
+        {
+            Key = "tile-reclaim/colour",
+            Label = "Compass colour",
+            Kind = SettingControl.Choice,
+            Visual = SettingVisual.Swatches,
+            Value = "Gold",
+            Default = "Gold",
+            PreviewOwner = owner,
+            Choices =
+            [
+                new("Gold", "Gold") { Swatch = new Color(0xF5, 0xC5, 0x58), Preview = new("previews/gold.png") },
+                new("Frost", "Frost") { Swatch = new Color(0x93, 0xCD, 0xDB), Preview = new("previews/frost.png") },
+            ],
+        };
+        var otherField = new SettingField
+        {
+            Key = "tile-reclaim/other",
+            Label = "Other toggle",
+            Kind = SettingControl.Toggle,
+            Value = true,
+            Default = true,
+            Preview = new("previews/other.png"),
+            PreviewOwner = owner,
+        };
+        var src = new FakeSource("tile-reclaim", "Tile Reclaim", () => [swatchField, otherField]);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == "tile-reclaim" ? src : null };
+        Assert.True(page.Open("owner:tile-reclaim", ctx));
+
+        // Focus tile 0 of swatch row
+        _tileRowKey = swatchField.Key;
+        _focusTileIndex = 0;
+        WaitUntil(() => { DrawPageFrame(page, ctx, 100); return DrawnImages.Count == 1; });
+        var goldHandle = DrawnImages[0].Handle;
+        Assert.Equal(swatchField.Key, page.Inspected);
+        Assert.Equal("Gold", page.HighlightedChoice);
+
+        // Hover other row while tile 0 stays focused -> inspector moves to other row
+        _hoverFieldId = "##" + otherField.Key;
+        WaitUntil(() => { DrawPageFrame(page, ctx, 120); return DrawnImages.Count == 1 && DrawnImages[0].Handle != goldHandle; });
+        var otherHandle = DrawnImages[0].Handle;
+        Assert.Equal(otherField.Key, page.Inspected);
+
+        // Move keyboard/controller focus from tile 0 to tile 1 inside swatch row -> must reclaim inspected and preview Frost!
+        _focusTileIndex = 1;
+        WaitUntil(() => { DrawPageFrame(page, ctx, 140); return DrawnImages.Count == 1 && DrawnImages[0].Handle != otherHandle && DrawnImages[0].Handle != goldHandle; });
+        Assert.Equal(swatchField.Key, page.Inspected);
+        Assert.Equal("Frost", page.HighlightedChoice);
+        page.Hidden();
+    }
+
+    [Fact]
+    public void Extreme_high_scale_small_panel_bounds_preview_within_panel_height_and_owner_unload_releases_handles()
+    {
+        var (_, ph) = SettingPreviewLayout.Fit(200, 800, maxWidthPx: 400f, panelHeightPx: 240f, scale: 2f);
+        Assert.True(ph > 0f && ph <= 240f, $"expected preview height <= panel height 240, got {ph}");
+
+        // Owner unloading mid-session releases preview handles immediately
+        var (_, owner, dir, _) = MakeFolderMod("unload-mid", "mod-unload-mid");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "pic.png"), PngSynth.Create(120, 60, 0x33));
+        var field = new SettingField { Key = "unload-mid/flag", Label = "Flag", Kind = SettingControl.Toggle, Value = true, Preview = new("previews/pic.png"), PreviewOwner = owner };
+        var available = true;
+        var src = new FakeSource("unload-mid", "Unload Mid", () => [field]);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => available && id == "unload-mid" ? src : null };
+        Assert.True(page.Open("owner:unload-mid", ctx));
+        WaitUntil(() => { DrawPageFrame(page, ctx, 100); return DrawnImages.Count == 1; });
+        var previewHandle = DrawnImages[0].Handle;
+        Assert.Equal(1, page.Inspector.Previews.ActiveHandleCount);
+
+        // Owner goes away (SourceOf returns null on next frame without prior route change)
+        available = false;
+        DrawPageFrame(page, ctx, 120);
+        Assert.Equal(0, page.Inspector.Previews.ActiveHandleCount);
+        Assert.Contains(previewHandle, FreedHandles);
+        Assert.False(LiveImages.ContainsKey(previewHandle));
+    }
+
+    [Fact]
+    public void Item_slot_tile_picker_previews_focused_choice_without_committing_and_FormFailed_releases_handles()
+    {
+        var (_, owner, dir, _) = MakeFolderMod("item-tiles", "mod-item-tiles");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "spark.png"), PngSynth.Create(64, 64, 0x61));
+        File.WriteAllBytes(Path.Combine(dir, "previews", "resin.png"), PngSynth.Create(64, 64, 0x62));
+
+        var itemField = new SettingField
+        {
+            Key = "item-tiles/offering",
+            Label = "Tracked offering",
+            Kind = SettingControl.Choice,
+            Visual = SettingVisual.Items,
+            Value = "Spark",
+            Default = "Spark",
+            PreviewOwner = owner,
+            Choices =
+            [
+                new("Spark", "Spark") { Item = new ItemId(0x1111u), Preview = new("previews/spark.png") },
+                new("Resin", "Resin") { Item = new ItemId(0x2222u), Preview = new("previews/resin.png") },
+            ],
+        };
+        var shouldThrow = false;
+        var src = new FakeSource("item-tiles", "Item Tiles", () => shouldThrow ? throw new InvalidOperationException("boom") : [itemField]);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == "item-tiles" ? src : null };
+        Assert.True(page.Open("owner:item-tiles", ctx));
+
+        // Initial closed/unfocused state shows Spark
+        WaitUntil(() => { DrawPageFrame(page, ctx, 100); return DrawnImages.Count == 1; });
+        var sparkHandle = DrawnImages[0].Handle;
+        Assert.Equal(2, DrawnItemSlots.Count);
+
+        // Focus Resin tile (1) without clicking -> previews Resin, does not commit
+        _tileRowKey = itemField.Key;
+        _focusTileIndex = 1;
+        WaitUntil(() => { DrawPageFrame(page, ctx, 120); return DrawnImages.Count == 1 && DrawnImages[0].Handle != sparkHandle; });
+        Assert.Equal("Resin", page.HighlightedChoice);
+        Assert.Equal("Spark", page.Editor.Shown("item-tiles", itemField));
+        Assert.Equal(0, page.Target.Revision);
+
+        // Form throws on next refresh (> FormRefreshMs): FormFailed must clear transient state and release handles
+        shouldThrow = true;
+        DrawPageFrame(page, ctx, 500);
+        Assert.NotNull(page.Failed);
+        Assert.Null(page.HighlightedChoice);
+        Assert.Equal(0, page.Inspector.Previews.ActiveHandleCount);
+        Assert.Empty(LiveImages);
+    }
+
+    [Fact]
+    public void Decode_exception_logs_once_and_filtered_form_survives_close_reopen_without_stale_highlight_or_leaks()
+    {
+        var (_, owner, dir, warnings) = MakeFolderMod("decode-err", "mod-decode-err");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "valid.png"), PngSynth.Create(64, 64, 0x31));
+        var cache = new SettingPreviewCache(
+            decode: _ => throw new InvalidOperationException("decoder boom"),
+            schedule: work => work(),
+            register: false);
+        var preview = new ConfigPreview("previews/valid.png");
+        for (var i = 0; i < 4; i++)
+            Assert.False(cache.TryGet(owner, "f", preview, out _));
+        Assert.Single(warnings);
+
+        // Filtered form closed and reopened via menu close/open keeps filter, clears highlight, reloads cleanly without leaks
+        var f0 = new SettingField { Key = "decode-err/alpha", Label = "Alpha", Kind = SettingControl.Toggle, Value = true };
+        var f1 = new SettingField
+        {
+            Key = "decode-err/border",
+            Label = "Border",
+            Kind = SettingControl.Choice,
+            Value = "Solid",
+            PreviewOwner = owner,
+            Choices =
+            [
+                new("Solid", "Solid") { Preview = new("previews/valid.png") },
+                new("None", "None"),
+            ],
+        };
+        var src = new FakeSource("decode-err", "Decode Err", () => [f0, f1]);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == "decode-err" ? src : null };
+        Assert.True(page.Open("owner:decode-err", ctx));
+        DrawPageFrame(page, ctx, 80);  // enter route before typing into the form search box
+        page.FormTerm = "border";
+        _activeDropdownId = "##" + f1.Key;
+        _activeDropdownHighlight = 1; // None -> no preview
+        DrawPageFrame(page, ctx, 100);
+        Assert.Equal("border", page.FormTerm);
+        Assert.Equal("None", page.HighlightedChoice);
+        Assert.Empty(DrawnImages);
+
+        // Close menu while filtered with popup open, then reopen: filter stays, transient highlight cleared, Solid preview loads
+        _activeDropdownId = null;
+        nav.Close(fromBack: false);
+        page.Hidden();
+        Assert.Null(page.HighlightedChoice);
+        Assert.Equal(0, page.Inspector.Previews.ActiveHandleCount);
+
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        WaitUntil(() => { DrawPageFrame(page, ctx, 200); return DrawnImages.Count == 1; });
+        var reopenedHandle = DrawnImages[0].Handle;
+        Assert.Equal("border", page.FormTerm);
+        Assert.Equal(f1.Key, page.Inspected);
+        Assert.Null(page.HighlightedChoice);
+        Assert.Equal(1, page.Inspector.Previews.ActiveHandleCount);
+
+        page.Hidden();
+        Assert.Equal(0, page.Inspector.Previews.ActiveHandleCount);
+        Assert.Contains(reopenedHandle, FreedHandles);
+        Assert.False(LiveImages.ContainsKey(reopenedHandle));
     }
 }

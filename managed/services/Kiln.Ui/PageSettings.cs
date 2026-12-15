@@ -87,7 +87,7 @@ internal sealed partial class PageSettings : IKilnPage
     // transient highlighted choice while browsing an open drop-down or swatch/item tile row (read-only preview state)
     private string? _popupField, _popupChoice;
     private string? _tileField, _tileChoice;
-    private (string? Field, int Index) _frameTileFocus, _frameTileHover;
+    private (string? Field, int Index) _frameTileFocus, _frameTileHover, _lastTileFocus;
     private string? _frameTileClicked;
     private readonly SettingPreviewTileBrowse _tileBrowse = new();
     private Vector2? _lastTilePointer;
@@ -177,7 +177,7 @@ internal sealed partial class PageSettings : IKilnPage
     {
         _popupField = _popupChoice = null;
         _tileField = _tileChoice = null;
-        _frameTileFocus = _frameTileHover = default;
+        _frameTileFocus = _frameTileHover = _lastTileFocus = default;
         _frameTileClicked = null;
         _tileBrowse.Reset();
         _lastTilePointer = null;
@@ -416,6 +416,8 @@ internal sealed partial class PageSettings : IKilnPage
                 _pendingScroll = null;
                 _inspected = null;
                 _inspectedExplicit = false;
+                ClearTransientChoice();
+                _inspector.ReleasePreviews();
             }
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // the owner went away (its mod unloaded)
             DrawDirectory(ui, ctx, t);
@@ -792,6 +794,8 @@ internal sealed partial class PageSettings : IKilnPage
         var formW = MathF.Round((c.Width - gutter) * FormShare);
         if (_inspected is null || owner.Fields.All(f => f.Key != _inspected)) _inspected = owner.Fields.Count > 0 ? owner.Fields[0].Key : null;
 
+        _popupField = _popupChoice = null;
+        _tileField = _tileChoice = null;
         SettingsDraw.MoveTo(ui, c.X, c.Y);
         if (ui.BeginGamePanel("kiln.settings.form", UiPanelStyle.Book, formW / s, c.Height / s))
         {
@@ -808,6 +812,9 @@ internal sealed partial class PageSettings : IKilnPage
                 ui.EndGamePanel();
             }
         }
+        // If a control committed a change this frame (e.g. confirming a dropdown or tile choice), refresh the owner snapshot
+        // before drawing the inspector so the preview and Current value reflect the new choice on the same frame without flashing.
+        if ((_target.Revision, ConfigScreens.Revision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
         var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
         var highlighted = field is not null ? HighlightedChoiceFor(field.Key) : null;
         SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
@@ -905,6 +912,8 @@ internal sealed partial class PageSettings : IKilnPage
     {
         _failed = route;
         _form = null;
+        ClearTransientChoice();
+        _inspector.ReleasePreviews();
         if (_failedSaid.Add(id))
             UiEngine.Log(LogLevel.Error, $"the Kiln menu's Settings form of '{id}' threw and shows a note in its place until it is opened again (said once): {e}");
     }
@@ -1046,10 +1055,13 @@ internal sealed partial class PageSettings : IKilnPage
             }
             else
             {
-                if (!_enteringForm && focusedNow is not null && focusedNow != _lastFocus)
+                var tileFocusMoved = _frameTileFocus.Field is not null && _frameTileFocus != _lastTileFocus;
+                if (!_enteringForm && (focusedNow is not null && focusedNow != _lastFocus || tileFocusMoved))
                 {
-                    _inspected = focusedNow;
-                    if (searching && focusedNow != _askedFocus) _picked = focusedNow;
+                    var nextFocus = tileFocusMoved ? _frameTileFocus.Field! : focusedNow!;
+                    _inspected = nextFocus;
+                    if (searching && (nextFocus != _askedFocus || tileFocusMoved && string.Equals(_lastTileFocus.Field, nextFocus, StringComparison.Ordinal)))
+                        _picked = nextFocus;
                 }
                 else if (!_enteringForm && pending is null && hoveredNow is not null && hoveredNow != _lastHover)
                     _inspected = hoveredNow;
@@ -1084,6 +1096,7 @@ internal sealed partial class PageSettings : IKilnPage
             }
             _lastFocus = focusedNow;
             _lastHover = hoveredNow;
+            _lastTileFocus = _frameTileFocus;
             _enteringForm = false;
         }
 

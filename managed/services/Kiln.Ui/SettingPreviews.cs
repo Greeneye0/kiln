@@ -89,15 +89,18 @@ internal readonly record struct SettingPreviewSheet(
             error = $"image dimensions {imageWidth}x{imageHeight} are outside 1..{SettingPreviewCache.MaxDimension}";
             return false;
         }
-        if (!preview.IsSpriteSheet)
+        var isStatic = preview.FrameWidth == 0 && preview.FrameHeight == 0 && preview.FrameCount == 0 && preview.FramesPerSecond == 0;
+        if (isStatic)
         {
             sheet = new SettingPreviewSheet(imageWidth, imageHeight, imageWidth, imageHeight, 1, 1, 1, 0);
             return true;
         }
-        if (preview.FrameWidth <= 0 || preview.FrameHeight <= 0 || preview.FrameCount <= 0 ||
+        if (preview.FrameWidth is <= 0 or > SettingPreviewCache.MaxDimension ||
+            preview.FrameHeight is <= 0 or > SettingPreviewCache.MaxDimension ||
+            preview.FrameCount <= 0 ||
             !double.IsFinite(preview.FramesPerSecond) || preview.FramesPerSecond <= 0)
         {
-            error = "invalid sprite-sheet frame size, count or fps";
+            error = $"invalid sprite-sheet frame size (1..{SettingPreviewCache.MaxDimension}), count or fps";
             return false;
         }
         var cols = imageWidth / preview.FrameWidth;
@@ -172,7 +175,7 @@ internal sealed class SettingPreviewPlayback
             if (dt > 0 && double.IsFinite(dt) && sheet.LoopMs > 0)
                 _elapsedMs = (_elapsedMs + dt) % sheet.LoopMs;
         }
-        _lastMs = nowMs;
+        if (double.IsFinite(nowMs)) _lastMs = nowMs;
         return FrameAt(_elapsedMs, sheet);
     }
 
@@ -189,7 +192,9 @@ internal sealed class SettingPreviewPlayback
 
     private static int FrameAt(double elapsedMs, SettingPreviewSheet sheet)
     {
-        var idx = (int)Math.Floor((elapsedMs * sheet.FramesPerSecond + 1e-6) / 1000.0) % sheet.FrameCount;
+        var frames = (elapsedMs * sheet.FramesPerSecond + 1e-6) / 1000.0;
+        if (!double.IsFinite(frames) || frames < 0) return 0;
+        var idx = (int)((long)Math.Floor(frames) % sheet.FrameCount);
         return idx < 0 ? 0 : idx;
     }
 }
@@ -211,7 +216,7 @@ internal static class SettingPreviewLayout
         if (frameWidth <= 0 || frameHeight <= 0 || !(maxWidthPx > 0) || !float.IsFinite(maxWidthPx)) return (0f, 0f);
         var s = float.IsFinite(scale) && scale > 0f ? scale : 1f;
         var maxHPx = panelHeightPx > 0 && float.IsFinite(panelHeightPx)
-            ? MathF.Min(MaxHeightUnits * s, MathF.Max(MinHeightBudgetUnits * s, panelHeightPx * MaxPanelHeightShare))
+            ? MathF.Min(panelHeightPx * 0.6f, MathF.Min(MaxHeightUnits * s, MathF.Max(MinHeightBudgetUnits * s, panelHeightPx * MaxPanelHeightShare)))
             : MaxHeightUnits * s;
         var k = MathF.Min(maxWidthPx / frameWidth, maxHPx / frameHeight);
         k = MathF.Min(k, MaxUpscale * MathF.Max(s, 0.5f));
@@ -302,6 +307,7 @@ internal sealed class SettingPreviewCache
 
     private readonly record struct AssetKey(SettingPreviewOwner Owner, string Path);
     private readonly record struct SheetKey(SettingPreviewOwner Owner, string FieldKey, ConfigPreview Preview);
+    private readonly record struct WarnKey(SettingPreviewOwner Owner, string Suffix);
 
     private struct ReadyEntry
     {
@@ -316,8 +322,9 @@ internal sealed class SettingPreviewCache
     private readonly HashSet<AssetKey> _inFlight = new();
     private readonly HashSet<AssetKey> _failed = new();
     private readonly HashSet<SheetKey> _badSheets = new();
-    private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
+    private readonly HashSet<WarnKey> _warned = new();
     private readonly Func<byte[], UiImage?> _decode;
+    private readonly bool _usesDefaultDecode;
     private readonly Action<UiImage> _release;
     private readonly Action<Action> _schedule;
 
@@ -329,6 +336,7 @@ internal sealed class SettingPreviewCache
     public SettingPreviewCache(Func<byte[], UiImage?>? decode = null, Action<UiImage>? release = null, Action<Action>? schedule = null,
         bool register = true)
     {
+        _usesDefaultDecode = decode is null;
         _decode = decode ?? DecodeImage;
         _release = release ?? ReleaseImage;
         _schedule = schedule ?? ScheduleBackground;
@@ -346,7 +354,7 @@ internal sealed class SettingPreviewCache
     public bool TryGet(SettingPreviewOwner? owner, string fieldKey, ConfigPreview? preview, out SettingPreviewReady ready)
     {
         ready = default;
-        if (owner is null || owner.Files is null || preview is null)
+        if (owner is null || owner.Files is null || preview is null || (_usesDefaultDecode && !UiNative.HasGameUi))
         {
             lock (_gate)
             {
@@ -431,11 +439,12 @@ internal sealed class SettingPreviewCache
                 return false;
             }
             UiImage? img;
+            string? decodeError = null;
             try { img = _decode(upload.Bytes); }
-            catch (Exception e) when (e is not OutOfMemoryException) { img = null; WarnOnce(owner, $"decode:{path}", $"setting preview '{fieldKey}' ({path}): failed to load image ({e.Message})"); }
+            catch (Exception e) when (e is not OutOfMemoryException) { img = null; decodeError = $"failed to load image ({e.Message})"; }
             if (img is null || img.Handle == 0)
             {
-                MarkFailed(key, owner, fieldKey, path, "overlay could not decode PNG");
+                MarkFailed(key, owner, fieldKey, path, decodeError ?? "overlay could not decode PNG");
                 return false;
             }
             if (!SettingPreviewSheet.TryCreate(preview, img.Width, img.Height, out var finalSheet, out var finalErr))
@@ -503,17 +512,21 @@ internal sealed class SettingPreviewCache
         List<UiImage>? toFree = null;
         lock (_gate)
         {
+            var bumpEpoch = false;
             if (_wantedKey is { } wk && ReferenceEquals(wk.Owner.Mod, mod))
             {
-                _epoch++;
+                bumpEpoch = true;
                 _wantedKey = null;
                 _pendingUpload = null;
             }
             else if (_pendingUpload is { } pu && ReferenceEquals(pu.Key.Owner.Mod, mod))
             {
-                _epoch++;
+                bumpEpoch = true;
                 _pendingUpload = null;
             }
+            if (!bumpEpoch && _inFlight.Any(k => ReferenceEquals(k.Owner.Mod, mod)))
+                bumpEpoch = true;
+            if (bumpEpoch) _epoch++;
             foreach (var kv in _ready.Where(kv => ReferenceEquals(kv.Key.Owner.Mod, mod)).ToArray())
             {
                 (toFree ??= []).Add(kv.Value.Image);
@@ -521,8 +534,7 @@ internal sealed class SettingPreviewCache
             }
             _failed.RemoveWhere(k => ReferenceEquals(k.Owner.Mod, mod));
             _badSheets.RemoveWhere(k => ReferenceEquals(k.Owner.Mod, mod));
-            var prefix = RuntimeHelpers.GetHashCode(mod).ToString(System.Globalization.CultureInfo.InvariantCulture) + "|";
-            _warned.RemoveWhere(k => k.StartsWith(prefix, StringComparison.Ordinal));
+            _warned.RemoveWhere(k => ReferenceEquals(k.Owner.Mod, mod));
         }
         if (toFree is not null)
             foreach (var img in toFree)
@@ -531,21 +543,38 @@ internal sealed class SettingPreviewCache
 
     private void LoadWorker(AssetKey key, string fieldKey, long epoch, ModFiles files)
     {
-        var ok = ReadAndValidatePng(files, key.Path, out var bytes, out var width, out var height, out var error);
+        var ok = false;
+        byte[]? bytes = null;
+        int width = 0, height = 0;
+        string? error = null;
         var shouldWarn = false;
-        lock (_gate)
+        try
         {
-            _inFlight.Remove(key);
-            if (epoch != _epoch || !Equals(_wantedKey, key)) return;  // stale completion: discard without uploading or warning
-            if (ok)
+            ok = ReadAndValidatePng(files, key.Path, out bytes, out width, out height, out error);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            ok = false;
+            error = e.Message;
+        }
+        finally
+        {
+            lock (_gate)
             {
-                _pendingUpload = new PendingUpload(key, epoch, bytes!, width, height);
-            }
-            else
-            {
-                if (_failed.Count >= MaxDiagnostics) _failed.Clear();
-                _failed.Add(key);
-                shouldWarn = true;
+                _inFlight.Remove(key);
+                if (epoch == _epoch && Equals(_wantedKey, key))
+                {
+                    if (ok)
+                    {
+                        _pendingUpload = new PendingUpload(key, epoch, bytes!, width, height);
+                    }
+                    else
+                    {
+                        if (_failed.Count >= MaxDiagnostics) _failed.Clear();
+                        _failed.Add(key);
+                        shouldWarn = true;
+                    }
+                }
             }
         }
         if (shouldWarn)
@@ -565,7 +594,8 @@ internal sealed class SettingPreviewCache
                 error = $"file exceeds {MaxFileBytes / (1024 * 1024)} MiB preview limit";
                 return false;
             }
-            using var ms = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, MaxFileBytes) : 0);
+            var initialCapacity = stream.CanSeek && stream.Length > 0 ? (int)Math.Min(stream.Length, 1024 * 1024) : 0;
+            using var ms = new MemoryStream(initialCapacity);
             var buf = new byte[64 * 1024];
             long total = 0;
             int n;
@@ -605,7 +635,7 @@ internal sealed class SettingPreviewCache
             error = "file not found in mod files";
             return false;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             error = e.Message;
             return false;
@@ -653,10 +683,7 @@ internal sealed class SettingPreviewCache
 
     private void WarnOnce(SettingPreviewOwner owner, string suffix, string message)
     {
-        var ownerTag = owner.Mod is not null ? RuntimeHelpers.GetHashCode(owner.Mod).ToString(System.Globalization.CultureInfo.InvariantCulture)
-            : owner.Files is not null ? "f" + RuntimeHelpers.GetHashCode(owner.Files).ToString(System.Globalization.CultureInfo.InvariantCulture)
-            : owner.ModId;
-        var fullKey = ownerTag + "|" + suffix;
+        var fullKey = new WarnKey(owner, suffix);
         lock (_gate)
         {
             if (_warned.Count >= MaxDiagnostics) _warned.Clear();

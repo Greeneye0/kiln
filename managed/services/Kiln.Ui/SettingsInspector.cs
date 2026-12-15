@@ -151,7 +151,7 @@ internal sealed class SettingsInspector
         {
             // no setting to explain: the owner has none, or the form's search hides them all (kiln#301)
             _previews.TryGet(null, "", null, out _);
-            _playback.Pause();
+            _playback.Reset();
             y = SettingsDraw.Paragraph(ui, t, KilnText.T(owner.Fields.Count > 0 ? "settingspage.inspector.no_match" : "settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, top + 150 * s, w, s);
             End(ui, x0, y, s);
             return;
@@ -208,8 +208,12 @@ internal sealed class SettingsInspector
         }
         else
         {
-            if (preview is null || f.PreviewOwner is null) _previews.TryGet(null, f.Key, null, out _);
-            _playback.Pause();
+            if (preview is null || f.PreviewOwner is null)
+            {
+                _previews.TryGet(null, f.Key, null, out _);
+                _playback.Reset();
+            }
+            else _playback.Pause();
         }
 
         SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.value"), s);
