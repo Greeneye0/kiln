@@ -656,6 +656,9 @@ void every_build() {
         initialize(&host, 1, true);
         KilnStr message{};
         uint32_t enabled = 0;
+        // Each new build starts a new transport. Its predecessor's hooks have been revoked.
+        CHECK(availability(&message, &enabled) == KILN_OK && !enabled);
+        CHECK(enable(dispatch) == KILN_OK);
         CHECK(availability(&message, &enabled) == KILN_OK && enabled);
         swaps = 0;
         join(true);
