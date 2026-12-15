@@ -16,6 +16,9 @@ internal static class HudLayouts
         internal readonly string FilePath = Path.Combine(directory, FileName);
         internal Dictionary<HudPanelKey, HudPanelLayout> Entries = [];
         internal readonly Dictionary<HudPanelKey, HudPanelLayout?> Pending = [];
+        // the player's bars: the "bars" section (HudBars.cs), saved with the panels in the same file
+        internal BarsLayout Bars = BarsLayout.None;
+        internal bool BarsPending;
         internal bool ReadOnly, SaveFailed;
         internal Timer? Worker;
     }
@@ -73,7 +76,7 @@ internal static class HudLayouts
             }
             lock (Gate)
             {
-                if (_profile is { Pending.Count: > 0 } previous) Suspended[previous.Directory] = previous;
+                if (_profile is { } previous && (previous.Pending.Count > 0 || previous.BarsPending)) Suspended[previous.Directory] = previous;
                 _profile = next;
                 Interlocked.Increment(ref _revision);
             }
@@ -109,14 +112,42 @@ internal static class HudLayouts
                 changed = true;
             }
             if (p.ReadOnly || !changed || p.Worker is not null) return;
-            // Don't keep a mod's execution context alive for the delayed write.
-            using (ExecutionContext.SuppressFlow())
-                p.Worker = new Timer(static state =>
-                {
-                    string? warning;
-                    lock (Disk) warning = ReferenceEquals(state, _profile) ? FlushLocked() : null;
-                    Warn(warning);
-                }, p, Debounce, Timeout.InfiniteTimeSpan);
+            Schedule(p);
+        }
+    }
+
+    // Called under Gate. Don't keep a mod's execution context alive for the delayed write.
+    private static void Schedule(Profile p)
+    {
+        using (ExecutionContext.SuppressFlow())
+            p.Worker = new Timer(static state =>
+            {
+                string? warning;
+                lock (Disk) warning = ReferenceEquals(state, _profile) ? FlushLocked() : null;
+                Warn(warning);
+            }, p, Debounce, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>The player's bars of the active profile (<see cref="BarsLayout.None"/> when it has none).</summary>
+    public static BarsLayout ReadBars()
+    {
+        lock (Gate)
+            return _profile is { } p && p.Directory == KilnPaths.Config ? p.Bars : BarsLayout.None;
+    }
+
+    /// <summary>Saves the player's bars in the active profile (the file's "bars" section; none when empty), the way the panels are saved:
+    /// at once in memory, on disk after the debounce or at the next flush.</summary>
+    public static void WriteBars(BarsLayout bars)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        lock (Gate)
+        {
+            if (_profile is not { } p || p.Directory != KilnPaths.Config || p.Bars == bars) return;
+            p.Bars = bars;
+            p.BarsPending = true;
+            Interlocked.Increment(ref _revision);
+            if (p.ReadOnly || p.Worker is not null) return;
+            Schedule(p);
         }
     }
 
@@ -154,12 +185,14 @@ internal static class HudLayouts
     {
         if (_profile is not { } p) return null;
         Dictionary<HudPanelKey, HudPanelLayout?> snapshot;
+        BarsLayout? bars;
         lock (Gate)
         {
             p.Worker?.Dispose();
             p.Worker = null;
-            if (p.Pending.Count == 0 || p.ReadOnly) return null;
+            if (p.ReadOnly || (p.Pending.Count == 0 && !p.BarsPending)) return null;
             snapshot = new(p.Pending);
+            bars = p.BarsPending ? p.Bars : null;
         }
         try
         {
@@ -168,6 +201,7 @@ internal static class HudLayouts
             var current = new Profile(p.Directory);
             bool exists = ReadFile(current);
             foreach (var (key, value) in snapshot) Update(current.Entries, key, value);
+            if (bars is not null) current.Bars = bars;
             Replace(current, exists);
             lock (Gate)
             {
@@ -176,6 +210,8 @@ internal static class HudLayouts
                     if (p.Pending[key] == value) p.Pending.Remove(key);
                 foreach (var (key, value) in p.Pending) Update(current.Entries, key, value);
                 p.Entries = current.Entries;
+                if (bars is not null && p.Bars == bars) p.BarsPending = false;
+                if (!p.BarsPending) p.Bars = current.Bars;
             }
             p.SaveFailed = false;
             return null;
@@ -234,6 +270,8 @@ internal static class HudLayouts
                     catch (InvalidOperationException) { } // An invalid Unicode escape in a panel field.
                 }
             }
+            // "bars" is Kiln's own section; one that is missing or unreadable is no bars (a bad value never costs the file)
+            if (root.TryGetProperty(BarsJson.Section, out var bars)) p.Bars = BarsJson.Read(bars);
             return true;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
@@ -291,6 +329,7 @@ internal static class HudLayouts
                     json.WriteEndObject();
                 }
                 json.WriteEndObject();
+                BarsJson.Write(json, profile.Bars);
                 json.WriteEndObject();
             }
             File.Move(temp, profile.FilePath, overwrite);
