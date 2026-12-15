@@ -154,6 +154,9 @@ public sealed class ModLibraries
     private ILibraryClient? Client => _client is not null && _client.TryGetTarget(out var client) ? client : null;
     private ILibraryClient Setup => Client ?? throw new InvalidOperationException("No authorized library setup is active.");
 
+    // Selection may run code on the event itself before a listener is admitted.
+    internal bool MayReceiveEvent => _client is null || Client?.MayReceiveEvent == true;
+
     // Ordinary events must keep an author alive for the handler, but do not
     // create a library call frame. A missing target of a weak reference is
     // retired, distinct from a legacy mod that never opted in.
@@ -223,6 +226,7 @@ internal readonly record struct LibraryDescriptor(string Id, string Contract, st
 
 internal interface ILibraryClient
 {
+    bool MayReceiveEvent { get; }
     bool TryEnterEvent();
     void LeaveEvent();
     LibraryWorld Capture();

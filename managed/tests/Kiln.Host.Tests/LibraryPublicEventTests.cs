@@ -139,6 +139,93 @@ public sealed class LibraryPublicEventTests : LibraryHarness
 {
     private sealed class StatusChanged : KilnEvent;
 
+    private LibraryRuntime.Participant StageBoard(Action listen)
+    {
+        Plan(Package("board", "changed/notice"));
+        var changed = Notice("board:api.changed");
+        return Stage("board", api =>
+        {
+            api.Define(changed);
+            listen();
+        });
+    }
+
+    private sealed class SearchNotice(Action inspect) : KilnEvent, IEntityEvent
+    {
+        public bool Involves(EntityId entity)
+        {
+            inspect();
+            return true;
+        }
+    }
+
+    [Theory]
+    [InlineData("pending", false)]
+    [InlineData("live", false)]
+    [InlineData("closed", false)]
+    [InlineData("filter", false)]
+    [InlineData("disposed", false)]
+    [InlineData("pending", true)]
+    [InlineData("live", true)]
+    [InlineData("closed", true)]
+    [InlineData("filter", true)]
+    [InlineData("disposed", true)]
+    public void PublicFiltersSkipUnavailableParticipantsAndRecheckAfterSelection(string phase, bool queued)
+    {
+        int inspected = 0, handled = 0, independent = 0;
+        EventSubscription? sub = null;
+        var board = StageBoard(() =>
+            sub = Events.On<SearchNotice>(_ => handled++, EventFilter.ForEntity(new EntityId(17))));
+        using var observer = Events.On<SearchNotice>(_ => independent++);
+        var notice = new SearchNotice(() =>
+        {
+            inspected++;
+            if (phase == "filter") board.Close();
+        });
+        if (queued) Events.Enqueue(notice);
+        if (phase != "pending") Publish();
+        if (phase == "closed") Assert.Null(board.Close());
+        if (phase == "disposed") sub!.Dispose();
+        if (queued) Events.DrainQueued();
+        else Events.Post(notice);
+        Assert.Equal(1, independent);
+        Assert.Equal(phase == "live" ? 1 : 0, handled);
+        Assert.Equal(phase is "live" or "filter" ? 1 : 0, inspected);
+        Assert.Equal(0, board.Inside);
+        Assert.Empty(Faults);
+    }
+
+    private sealed class ChoiceNotice : KilnEvent, IResultEvent
+    {
+        internal int Reads;
+        private EventResult _value;
+        public EventResult Result
+        {
+            get { Reads++; return _value; }
+            set => _value = value;
+        }
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("live")]
+    [InlineData("closed")]
+    public void UnavailableListenersDoNotAskTheEventToReadTheCurrentDecision(string phase)
+    {
+        int handled = 0;
+        var board = StageBoard(() => Events.On<ChoiceNotice>(ev =>
+        {
+            handled++;
+            ev.Result = EventResult.Allow;
+        }));
+        if (phase != "pending") Publish();
+        if (phase == "closed") Assert.Null(board.Close());
+        var notice = Events.Post(new ChoiceNotice());
+        Assert.Equal(phase == "live" ? 1 : 0, handled);
+        Assert.Equal(phase == "live" ? 2 : 0, notice.Reads);
+        Assert.Equal(0, board.Inside);
+    }
+
     [Fact]
     public void PublicEventsReachOnlyThePublishedInstanceAndDoNotGiveItCallRights()
     {
@@ -162,6 +249,46 @@ public sealed class LibraryPublicEventTests : LibraryHarness
         Assert.Equal(4, ordinary);
         Assert.Equal([LibraryStatus.UnauthorizedOrigin], seen);
         Assert.Equal(0, calls);
+        Assert.Empty(Faults);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PublicEventInspectionDoesNotRestoreThePostersLibraryPermission(bool queued)
+    {
+        Plan(Package("meter", "read"), Package("board", uses: "meter:read"));
+        var read = Key("meter:api.read");
+        int calls = 0;
+        var seen = new List<LibraryStatus>();
+        LibraryBinding<int, int> get = default;
+        Stage("meter", api =>
+        {
+            api.Provide(read, n => { calls++; return LibraryAnswer<int>.Accept(n); });
+            Events.On<SearchNotice>(_ => { });
+        });
+        Stage("board", api =>
+        {
+            get = api.Bind(read);
+            Events.On<SearchNotice>(_ => seen.Add(get.TryCall(api.World, 2).Status),
+                EventFilter.ForEntity(new EntityId(17)));
+        });
+        Publish();
+        Step("board", api =>
+        {
+            var world = api.World;
+            var notice = new SearchNotice(() => seen.Add(get.TryCall(world, 1).Status));
+            if (queued)
+            {
+                Events.Enqueue(notice);
+                Assert.Empty(seen);
+                Events.DrainQueued();
+            }
+            else Events.Post(notice);
+            seen.Add(get.TryCall(world, 3).Status);
+        });
+        Assert.Equal([LibraryStatus.UnauthorizedOrigin, LibraryStatus.UnauthorizedOrigin, LibraryStatus.Success], seen);
+        Assert.Equal(1, calls);
         Assert.Empty(Faults);
     }
 }

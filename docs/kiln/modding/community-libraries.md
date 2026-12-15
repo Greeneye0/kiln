@@ -214,9 +214,17 @@ can finish and later handlers for that owner are skipped. Other packages
 continue receiving the event.
 
 For an ordinary event, keep the `EventSubscription` returned by `Events.On`.
-Disposing it during filtering or while reading a decision skips that
-handler. Disposing it inside the handler lets the current call finish and
-keeps it out of a nested post. A replacement joins the next post.
+Kiln checks whether the listener is available before each entity check,
+before reading the current decision and before calling the handler.
+Disposing it in a filter skips the remaining checks for that listener.
+Disposing it in the handler lets the current call finish and keeps it out of
+a nested post. A replacement joins the next post.
+
+During `Events.Post`, the event's `Involves` method and `Result` getter run
+as the poster. Keep them free of side effects. `Events.Enqueue` puts a public
+event on the bus for the next step. Kiln chooses listeners when it delivers
+that event. For work that must end with a particular subscription, use
+[`Context.Libraries.Post`](#carry-work-to-the-next-tick).
 
 The [FirstQuote example](../../../mods/samples/Community/FirstQuote/FirstQuoteMod.cs)
 logs one quote per subscription by keeping its handle in a field. Do any work

@@ -187,6 +187,10 @@ public sealed class EventSubscription : IDisposable
     /// <summary>False once the subscription was removed: disposed, its mod unloaded, or too many faults.</summary>
     public bool Active { get => Volatile.Read(ref _active); internal set => Volatile.Write(ref _active, value); }
 
+    // Selection can check several entities and read a decision. Any of
+    // those callbacks can retire the owner or dispose this subscription.
+    internal bool MaySelect => Active && (Mod is null || Mod.Alive && Mod.Libraries.MayReceiveEvent);
+
     // Also written by service dispatchers (e.g. the render thread).
     internal long Calls, TotalTicks, MaxTicks;
     internal int Faults;
@@ -429,10 +433,11 @@ public static class Events
                 if (sub.Filter is { } filter)
                 {
                     RestorePoster();
-                    if (!filter.Passes(ev)) continue;
+                    if (!filter.Passes(ev, sub)) continue;
                 }
                 var wasCanceled = cancelable is { Canceled: true };
                 if (wasCanceled && !sub.ReceiveCanceled) continue;
+                if (decision is not null && !sub.MaySelect) continue;
                 var wasResult = decision?.Result ?? EventResult.Default;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;

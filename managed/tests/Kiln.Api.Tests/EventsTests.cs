@@ -58,6 +58,40 @@ public sealed class EventsTests : KilnTest
         }
     }
 
+    private sealed class MultiProbe(Action check, bool match) : KilnEvent, IEntityEvent, IResultEvent
+    {
+        internal int Checks, Reads;
+        private EventResult _result;
+        public bool Involves(EntityId entity)
+        {
+            Checks++;
+            check();
+            return match;
+        }
+        public EventResult Result
+        {
+            get { Reads++; return _result; }
+            set => _result = value;
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void A_withdrawn_filter_stops_asking_about_other_entities_and_results(bool dispose, bool match)
+    {
+        int handled = 0;
+        using var first = Events.On<MultiProbe>(_ => handled++,
+            EventFilter.ForEntities([new EntityId(3), new EntityId(7)]));
+        var probe = new MultiProbe(() => { if (dispose) first.Dispose(); }, match);
+        Events.Post(probe);
+        Assert.Equal(dispose || match ? 1 : 2, probe.Checks);
+        Assert.Equal(!dispose && match ? 2 : 0, probe.Reads);
+        Assert.Equal(!dispose && match ? 1 : 0, handled);
+    }
+
     [Theory]
     [InlineData("keep")]
     [InlineData("filter")]

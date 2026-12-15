@@ -157,6 +157,11 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal bool Published => !Closing && Set.Open && Configured && !Mod.Disabled && Mod.ModContext.Alive && !Mod.ModContext.Unloading;
         internal bool Ready => Published && (!_needsPeer || runtime.PeerActive);
 
+        bool ILibraryClient.MayReceiveEvent
+        {
+            get { lock (runtime._gate) return Ready; }
+        }
+
         public bool TryEnterEvent()
         {
             lock (runtime._gate)
