@@ -7512,6 +7512,74 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Greeneye support",
+          "text": "The launcher offers to install or repair Greeneye support when a mod needs it. You can retry from the Mods list if the file goes missing again.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Settings and gameplay mods",
+          "text": "A mod can name its gameplay partner by engine and ID. If you have both installed, the launcher adds them together the first time and keeps their switches independent.",
+          "area": "launcher",
+          "kind": "new"
+        },
+        {
+          "title": "Find a setting",
+          "text": "Filter the settings inside a mod, or search across mods by setting name. Reset tells you how many hidden values it will change.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Multiple shortcuts",
+          "text": "Bind several shortcuts to the same action, use a stick click as a modifier or reset one binding at a time.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Per-item equipment changes",
+          "text": "Mods can apply bonuses, numeric effects and buff durations to an individual copy of an item. The values follow it through saves and transfers.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Names and descriptions",
+          "text": "Mods can give stock items, perks and buffs their own names and descriptions in each language, even when several entries share a translation.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Villagers and equipment previews",
+          "text": "Authors can place multiple copies of a villager and show an equipped NPC in a client window.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Preparing a building site",
+          "text": "A mod can preview which cells a schematic will clear and how far its supports will reach. The server rechecks the site before placing it and records one undo entry.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Camera picking",
+          "text": "Find the world ray under the cursor using the view that drew the frame. This also works when a mod moves the camera overhead.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Water and lakes",
+          "text": "Set water behaviour by material and change dispenser and drain volumes at startup. Server mods can list active lakes and change or release a refill target.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
         }
       ]
     }
