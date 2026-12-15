@@ -61,8 +61,11 @@ function Body({ p, round }: { p: Preflight; round: number }) {
 /** What Kiln Doctor's quick check found before this start, in the Doctor page's words. */
 export function DoctorQuickBody({ quick, deck }: { quick: DoctorQuick; deck?: boolean }) {
   const t = useT();
+  const games = useGames();
+  const game = games.data?.find((g) => g.id === quick.gameId);
   return (
     <div className="k-col" style={{ gap: 10 }} data-testid="doctor-quick" data-game={quick.gameId}>
+      {game?.path && <div className="k-hint" data-testid="doctor-quick-game" style={{ overflowWrap: "anywhere" }}>{t("doctor.confirm.lead", { path: game.path })}</div>}
       <p style={{ margin: 0 }}>{t("doctor.quick.lead", { count: quick.findings.length })}</p>
       <ul data-testid="doctor-quick-list" tabIndex={0} aria-label={t("doctor.quick.listAria")}
         style={{ maxHeight: 300, overflowY: "auto", margin: 0, padding: "0 4px 0 0", listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>

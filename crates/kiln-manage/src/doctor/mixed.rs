@@ -17,7 +17,15 @@ fn changed() -> Error {
 
 fn regular(game: &Path, name: &str) -> Result<PathBuf> {
     let p = game_file(game, name)?.ok_or_else(changed)?;
-    if p != game.join(name) || !fs::symlink_metadata(&p)?.is_file() {
+    if !fs::symlink_metadata(&p)?.is_file() {
+        return Err(changed());
+    }
+    Ok(p)
+}
+
+fn regular_dir(game: &Path, name: &str) -> Result<PathBuf> {
+    let p = game_file(game, name)?.ok_or_else(changed)?;
+    if !fs::symlink_metadata(&p)?.is_dir() {
         return Err(changed());
     }
     Ok(p)
@@ -34,22 +42,59 @@ fn version(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes[at as usize..(at + len) as usize].to_vec())
 }
 
+fn baseline_header_differs(game: &Path, steam_sha1: [u8; 20]) -> bool {
+    let Some(doc) = quick::small_json::<serde_json::Value>(game, "enshrouded.kfc.baseline.json") else {
+        return false;
+    };
+    if doc["scheme"] != "kiln-sf-baseline 1" || doc["target"] != "enshrouded" {
+        return false;
+    }
+    let Some(recorded) = doc["files"]["header"]["sha1"].as_str().filter(|s| s.len() == 40) else {
+        return false;
+    };
+    let expected: String = steam_sha1.iter().map(|b| format!("{b:02x}")).collect();
+    !recorded.eq_ignore_ascii_case(&expected)
+}
+
 // A version is a pre-Play hint only. The full page always checks Steam's hashes.
-// A normal EML publication preserves the build tag. An update can leave the older
-// tag on a same-sized backup while the resources are still the wrong length.
-pub(super) fn stale_version(game: &Path) -> Option<bool> {
+// Normal EML and ShroudForge passes preserve the KFC4 build tag verbatim. Any version difference
+// (update, rollback, branch switch) means the backup is stale. When tags match, ShroudForge's
+// baseline record can still flag a same-tag hotfix so the caller verifies the backup header hash.
+pub(super) fn stale_version(game: &Path, steam_header_sha1: Option<[u8; 20]>) -> Option<bool> {
     let read = |name| regular(game, name).and_then(|p| version(&p)).ok();
     let live = read(DATA_FILES[0])?;
     let saved = read(BACKUP_FILES[0])?;
-    if live == saved { return Some(false); }
-    let revision = |v: &[u8]| std::str::from_utf8(v.split(|&c| c == b'|').next()?).ok()?.parse::<u64>().ok();
-    (revision(&live)? > revision(&saved)?).then_some(true)
+    if live != saved {
+        return Some(true);
+    }
+    if steam_header_sha1.is_some_and(|sha1| baseline_header_differs(game, sha1)) {
+        return None;
+    }
+    Some(false)
 }
 
 fn mods(game: &Path) -> String {
     let Some(profile) = quick::small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE)
         .filter(|p| p.format == 1) else { return String::new() };
-    profile.mods.eml.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ")
+    let mut seen = std::collections::BTreeSet::new();
+    let mut names = Vec::new();
+    let mut push = |id: &str| {
+        if !id.is_empty() && seen.insert(id.to_owned()) {
+            names.push(id.to_owned());
+        }
+    };
+    for m in profile.mods.eml.iter().filter(|m| m.enabled) {
+        push(&m.id);
+    }
+    for m in profile.mods.shroudforge.iter().filter(|m| m.enabled) {
+        push(&m.id);
+    }
+    for id in &profile.eml_runtime {
+        if !profile.eml_runtime_blocked.contains_key(id) {
+            push(id);
+        }
+    }
+    names.join(", ")
 }
 
 pub(super) fn add_mods(game: &Path, f: &mut DoctorFinding) {
@@ -58,16 +103,23 @@ pub(super) fn add_mods(game: &Path, f: &mut DoctorFinding) {
 
 fn include_names(names: String, f: &mut DoctorFinding) {
     if !names.is_empty() {
-        f.text.push_str(&format!(" Affected EML mods include {names}."));
+        f.text.push_str(&format!(" Affected mods include {names}."));
         f.args.insert("mods".into(), names);
     }
 }
 
 pub(super) fn failed_backup(game: &Path) -> bool {
-    quick::small_json::<serde_json::Value>(game, crate::prestart::EML_JSON).is_some_and(|state| {
-        state["phase"] == "failed" && state["error"].as_str()
-            .is_some_and(|e| e.contains("create_backup:") && e.contains("Verify the game files in Steam"))
-    })
+    let Some(state) = quick::small_json::<serde_json::Value>(game, crate::prestart::EML_JSON) else {
+        return false;
+    };
+    if let Some(boot) = quick::small_json::<serde_json::Value>(game, crate::paths::game::BOOT_JSON)
+        && let (Some(a), Some(b)) = (boot["pid"].as_u64(), state["pid"].as_u64())
+        && a != b
+    {
+        return false;
+    }
+    state["phase"] == "failed" && state["error"].as_str()
+        .is_some_and(|e| e.contains("create_backup:") && e.contains("Verify the game files in Steam"))
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -151,6 +203,7 @@ impl Steam {
 // Bind only that exact key and its index to the preview. Other builds are left alone.
 fn snapshot(game: &Path) -> Result<Option<(String, String)>> {
     if game_file(game, BOOT)?.is_none() { return Ok(None); }
+    regular_dir(game, BOOT)?;
     let version = version(&regular(game, DATA_FILES[0])?)?;
     let exe = regular(game, "enshrouded.exe")?;
     if fs::metadata(&exe)?.len() > 256 << 20 { return Err(changed()); }
@@ -158,6 +211,7 @@ fn snapshot(game: &Path) -> Result<Option<(String, String)>> {
     let key = sha256_hex(&[hash.as_bytes(), b"\n", &version].concat())[..32].to_owned();
     let dir = format!("{BOOT}/{key}");
     if game_file(game, &dir)?.is_none() { return Ok(None); }
+    regular_dir(game, &dir)?;
     let index = read_bounded(&regular(game, &format!("{dir}/index.json"))?, 16 << 20)?.ok_or_else(changed)?;
     let json: serde_json::Value = serde_json::from_slice(&index)?;
     if json["format"] != 1 || json["key"] != key || json["exeSha256"] != hash {
@@ -215,15 +269,17 @@ impl Plan {
         let backup = BACKUP_FILES[self.member];
         let mut changes = vec![Change { op: ChangeOp::RestoreEml, path: name.into(), to: Some(backup.into()), size: Some(self.owned.size), line: None }];
         let mut lines = vec![format!("Keep {name} in Kiln Doctor's backups and copy {backup} to {name}. Check both game files against Steam again.")];
+        let mut args = BTreeMap::from([("reason".into(), "mixed".into()), ("file".into(), name.into()), ("backupFile".into(), backup.into())]);
         if let Some((dir, _)) = &self.snapshot {
             changes.push(Change { op: ChangeOp::Move, path: dir.clone(), to: None, size: None, line: None });
             lines.push(format!("Move {dir} to Kiln Doctor's backups so OnBoot can rebuild it."));
+            args.insert("snapshot".into(), dir.clone());
         }
         let mut f = DoctorFinding {
             id: "game-data-not-steam".into(), check: Check::GameData, level: Level::Problem,
             title: "One EML file remains after a game update.".into(),
             text: lines.join(" "),
-            args: BTreeMap::from([("reason".into(), "mixed".into()), ("file".into(), name.into()), ("backupFile".into(), backup.into())]),
+            args,
             fix: Some(Fix { kind: FixKind::Doctor, action: Some("repair-eml".into()), changes, lines,
                 undo: false, game_closed: true, version: None, page: None, steps: vec![], token: self.token(), blocked: None }),
         };
@@ -232,20 +288,25 @@ impl Plan {
     }
 }
 
-fn writer_lock(game: &Path, name: &str) -> Result<File> {
-    let path = game.join(name);
-    refuse_symlink_path(game, &path)?;
-    let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
-    file.try_lock().map_err(|_| refused("Another program is preparing the game's data. Wait for it to finish."))?;
+fn writer_lock_at(game: &Path, path: &Path, busy: &str) -> Result<File> {
+    refuse_symlink_path(game, path)?;
+    let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    file.try_lock().map_err(|_| refused(busy))?;
     Ok(file)
 }
 
 fn guards(game: &Path) -> Result<Vec<File>> {
     let mut locks = vec![crate::restore_data::guard(game)?];
     if game_file(game, "shroudforge/config")?.is_some() {
-        locks.push(writer_lock(game, "shroudforge/config/.shroudforge-write.lock")?);
+        let cfg = regular_dir(game, "shroudforge/config")?;
+        locks.push(writer_lock_at(
+            game,
+            &cfg.join(".shroudforge-write.lock"),
+            "Another program is preparing the game's data. Wait for it to finish.",
+        )?);
     }
-    if let Some(dir) = game_file(game, BOOT)? {
+    if game_file(game, BOOT)?.is_some() {
+        let dir = regular_dir(game, BOOT)?;
         // Use the producer's own lock (_output_root in bootsnap).
         #[cfg(unix)]
         {
@@ -255,11 +316,17 @@ fn guards(game: &Path) -> Result<Vec<File>> {
         }
         #[cfg(windows)]
         {
-            let _ = dir;
-            locks.push(writer_lock(game, &format!("{BOOT}/.producer.lock"))?);
+            locks.push(writer_lock_at(game, &dir.join(".producer.lock"), "The OnBoot game data is being prepared.")?);
         }
     }
     Ok(locks)
+}
+
+fn cleanup_unused_backup(backup_dir: &Path, staged: &Path) {
+    let _ = fs::remove_file(staged);
+    let _ = fs::remove_dir(backup_dir.join("files"));
+    let _ = fs::remove_file(backup_dir.join("record.json"));
+    let _ = fs::remove_dir(backup_dir);
 }
 
 pub(super) fn repair(input: &ScanInput<'_>, rec: &mut RepairRecord, token: &str) -> Result<()> {
@@ -291,48 +358,74 @@ impl Plan {
         if Steam::read(input)? != self.steam || receipt(game)?.1 != self.receipt || mods(game) != self.mods
             || game_file(game, ".enshrouded.shroudforge-stage/pending.json")?.is_some()
             || game_file(game, "enshrouded.kfc.prepared.json")?.is_some()
+            || crate::restore_data::shroudforge_writes(game)?.is_some()
         {
             return Err(changed());
         }
         Ok(())
     }
 
-    fn apply(&self, input: &ScanInput<'_>, rec: &RepairRecord) -> Result<()> {
+    fn apply(&self, input: &ScanInput<'_>, rec: &mut RepairRecord) -> Result<()> {
         use transaction::move_new;
         let game = &input.install.path;
         let i = self.member;
         let root = format!("{BACKUPS}/{}", rec.id);
+        let backup_dir = game.join(&root);
         let stage = format!("{root}/staged");
         let staged = game.join(&stage);
-        let live = game.join(DATA_FILES[i]);
-        let saved = &rec.files[0].backup;
-        let kept = game.join(saved);
+        let saved = rec.files[0].backup.clone();
+        let kept = game.join(&saved);
         let cached = game.join(format!("{root}/boot-gamedata"));
-        let source = regular(game, BACKUP_FILES[i])?;
-        refuse_symlink_path(game, &staged)?;
-        let mut output = File::create_new(&staged)?;
-        std::io::copy(&mut File::open(source)?.take(self.steam.pair[i].0.saturating_add(1)), &mut output)?;
-        output.sync_all()?;
-        drop(output);
-        self.steam.verify(game, &stage, i)?;
-        self.steam.verify(game, DATA_FILES[1 - i], 1 - i)?;
-        if snapshot(game)? != self.snapshot { return Err(changed()); }
-        self.still_current(input)?;
+
+        let preflight = (|| -> Result<(PathBuf, Option<PathBuf>)> {
+            let live = regular(game, DATA_FILES[i])?;
+            let source = regular(game, BACKUP_FILES[i])?;
+            let snap_path = match &self.snapshot {
+                Some((name, _)) => Some(regular_dir(game, name)?),
+                None => None,
+            };
+            refuse_symlink_path(game, &staged)?;
+            let mut output = File::create_new(&staged)?;
+            std::io::copy(&mut File::open(source)?.take(self.steam.pair[i].0.saturating_add(1)), &mut output)?;
+            output.sync_all()?;
+            drop(output);
+            self.steam.verify(game, &stage, i)?;
+            self.steam.verify(game, DATA_FILES[1 - i], 1 - i)?;
+            if snapshot(game)? != self.snapshot { return Err(changed()); }
+            self.still_current(input)?;
+            Ok((live, snap_path))
+        })();
+        let (live, snap_path) = match preflight {
+            Ok(paths) => paths,
+            Err(e) => {
+                cleanup_unused_backup(&backup_dir, &staged);
+                rec.files.clear();
+                return Err(e);
+            }
+        };
 
         let mut archived = false;
         let mut displaced = false;
         let mut published = false;
         let result = (|| {
-            if let Some((name, _)) = &self.snapshot {
-                move_new(&game.join(name), &cached)?;
+            if let Some(ref snap) = snap_path {
+                refuse_symlink_path(game, &cached)?;
+                move_new(snap, &cached)?;
                 archived = true;
             }
             // Never replace a new arrival. Check the actual bytes moved before publishing.
-            move_new(&regular(game, DATA_FILES[i])?, &kept)?;
+            move_new(&live, &kept)?;
             displaced = true;
-            if sha256_file(&regular(game, saved)?)? != (self.owned.sha256.clone(), self.owned.size) { return Err(changed()); }
+            if sha256_file(&regular(game, &saved)?)? != (self.owned.sha256.clone(), self.owned.size) { return Err(changed()); }
             move_new(&regular(game, &stage)?, &live)?;
             published = true;
+            #[cfg(unix)]
+            {
+                let _ = crate::durable::flush_dir(game);
+                if let Some(parent) = kept.parent() {
+                    let _ = crate::durable::flush_dir(parent);
+                }
+            }
             #[cfg(test)]
             AFTER_PUBLISH.with(|f| { if let Some(hook) = f.take() { hook(game); } });
             for (n, name) in DATA_FILES.iter().enumerate() { self.steam.verify(game, name, n)?; }
@@ -341,15 +434,18 @@ impl Plan {
         })();
         if let Err(e) = result {
             // Only take our own verified copy back out. Never overwrite a new file or snapshot.
-            let mut failed = published && (regular(game, saved).and_then(|p| sha256_file(&p)).ok()
+            let mut failed = published && (regular(game, &saved).and_then(|p| sha256_file(&p)).ok()
                 != Some((self.owned.sha256.clone(), self.owned.size))
                 || self.steam.verify(game, DATA_FILES[i], i).and_then(|_| move_new(&live, &staged)).is_err());
             if displaced && !failed && move_new(&kept, &live).is_err() { failed = true; }
-            if archived && let Some((name, _)) = &self.snapshot
-                && move_new(&cached, &game.join(name)).is_err() { failed = true; }
+            if archived && let Some(ref snap) = snap_path
+                && move_new(&cached, snap).is_err() { failed = true; }
             if failed {
+                rec.files.retain(|m| game.join(&m.backup).is_file());
                 return Err(refused(format!("Could not put every file back. Check {root} and verify in Steam before playing. {}", e.message)));
             }
+            cleanup_unused_backup(&backup_dir, &staged);
+            rec.files.clear();
             return Err(e);
         }
         Ok(())

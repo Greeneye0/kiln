@@ -8368,13 +8368,17 @@
     "finding": {
       "game-data": {
         "title": "게임에 데이터의 깨끗한 사본이 필요할 수 있습니다",
-        "text": "ShroudForge와 EML 모드에는 깨끗한 사본이 필요합니다. Steam에 게임 파일을 확인하고 다른 파일을 교체하도록 요청하세요.",
+        "text": "ShroudForge와 EML 모드에는 깨끗한 원본 파일이 필요합니다. Steam에서 게임 파일 무결성 검사를 실행한 다음 Kiln으로 시작하세요.",
+        "mixedTitle": "게임 업데이트 후 EML 파일 하나가 남아 있습니다",
+        "snapshot": "OnBoot가 다시 만들 수 있도록 {snapshot}을(를) Kiln Doctor 백업으로 옮깁니다.",
         "startup": "지난 실행에서 ShroudForge가 깨끗한 사본을 사용할 수 없었습니다. 백업이 불완전합니다.",
+        "emlBackup": "마지막 실행에서 EML이 깨끗한 백업을 만들지 못했습니다.",
+        "sfStale": "백업이 다른 게임 빌드의 파일이라 마지막 실행에서 ShroudForge가 깨끗한 사본을 사용할 수 없었습니다.",
         "missing": "{file} 파일이 없습니다.",
         "size": "{file} 크기는 {size}바이트입니다. Steam에 기록된 크기는 {steamSize}바이트입니다.",
         "different": "게임 데이터가 Steam 사본과 다릅니다.",
         "missingBackup": "{backupFile} 파일이 없어 백업이 불완전합니다.",
-        "emlMods": "영향을 받는 EML 모드에는 {mods} 등이 있습니다.",
+        "affectedMods": "영향을 받는 모드에는 {mods} 등이 있습니다.",
         "changedBackup": "백업도 Steam 사본과 다릅니다."
       },
       "outside-loader": {
@@ -8434,6 +8438,7 @@
       "listLabel": "바뀌는 내용",
       "undo": "이 페이지의 복구 기록 목록에서 되돌릴 수 있습니다.",
       "noFiles": "Kiln에서 되돌릴 것은 없습니다. Steam이 변경된 게임 파일을 교체할 수 있습니다.",
+      "repairEml": "혼합된 파일을 되돌리면 모드가 다시 작동하지 않으므로 이 복구에는 되돌리기가 없습니다. 교체된 파일은 Kiln Doctor 백업에 보관됩니다.",
       "gameClosed": "끝날 때까지 게임을 닫아 두세요.",
       "cancel": "취소",
       "yes": "복구하기",

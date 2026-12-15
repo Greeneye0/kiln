@@ -8294,13 +8294,17 @@
     "finding": {
       "game-data": {
         "title": "O jogo pode precisar de uma cópia limpa dos dados",
-        "text": "O ShroudForge e os mods do EML precisam de uma cópia limpa. Peça ao Steam para verificar os arquivos do jogo e substituir os que estiverem diferentes.",
+        "text": "Os mods do ShroudForge e do EML precisam de uma cópia limpa. Verifique a integridade dos arquivos do jogo no Steam e depois inicie pelo Kiln.",
+        "mixedTitle": "Um arquivo do EML permaneceu após uma atualização do jogo",
+        "snapshot": "Move {snapshot} para os backups do Kiln Doctor para que o OnBoot possa reconstruí-lo.",
         "startup": "Na última inicialização, o ShroudForge não pôde usar uma cópia limpa. O backup está incompleto.",
+        "emlBackup": "O EML não conseguiu criar um backup limpo na última inicialização.",
+        "sfStale": "O ShroudForge não pôde usar uma cópia limpa na última inicialização porque o backup é de outra versão do jogo.",
         "missing": "O arquivo {file} está ausente.",
         "size": "O arquivo {file} tem {size} bytes. O Steam indica {steamSize} bytes.",
         "different": "Os dados do jogo diferem da cópia do Steam.",
         "missingBackup": "O backup está incompleto porque falta o arquivo {backupFile}.",
-        "emlMods": "Os mods EML afetados incluem {mods}.",
+        "affectedMods": "Os mods afetados incluem {mods}.",
         "changedBackup": "O backup também difere da cópia do Steam."
       },
       "outside-loader": {
@@ -8361,6 +8365,7 @@
       "listLabel": "O que muda",
       "undo": "Você pode desfazer na lista Reparos desta página.",
       "noFiles": "Não há nada para desfazer no Kiln. O Steam pode substituir arquivos do jogo alterados.",
+      "repairEml": "Não há opção de desfazer para este reparo, porque recolocar um arquivo misturado volta a quebrar os mods. O Kiln guarda o arquivo substituído nos backups do Kiln Doctor.",
       "gameClosed": "Mantenha o jogo fechado até terminar.",
       "cancel": "Cancelar",
       "yes": "Reparar",

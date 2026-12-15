@@ -8107,13 +8107,17 @@
     "finding": {
       "game-data": {
         "title": "ゲームのデータをクリーンなコピーに戻す必要があるかもしれません",
-        "text": "ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam にゲームのファイルを確認させ、違うものを置き換えてもらってください。",
+        "text": "ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam でゲームファイルの整合性を確認してから、Kiln 経由で起動してください。",
+        "mixedTitle": "ゲーム更新後に EML ファイルが 1 つ残っています",
+        "snapshot": "OnBoot が再生成できるよう、{snapshot} を Kiln Doctor のバックアップに移します。",
         "startup": "前回の起動時に ShroudForge はクリーンなコピーを使用できませんでした。バックアップが不完全です。",
+        "emlBackup": "前回の起動時に EML がクリーンなバックアップを作成できませんでした。",
+        "sfStale": "バックアップが別のゲームビルドのものだったため、前回の起動時に ShroudForge がクリーンなコピーを使えませんでした。",
         "missing": "{file} がありません。",
         "size": "{file} は {size} バイトです。Steam の記録では {steamSize} バイトです。",
         "different": "ゲームデータが Steam のコピーと異なります。",
         "missingBackup": "{backupFile} がないため、バックアップが不完全です。",
-        "emlMods": "影響を受ける EML Mod には {mods} があります。",
+        "affectedMods": "影響を受ける Mod には {mods} があります。",
         "changedBackup": "バックアップも Steam のコピーと異なります。"
       },
       "outside-loader": {
@@ -8173,6 +8177,7 @@
       "listLabel": "変更される内容",
       "undo": "このページの「修復履歴」から元に戻せます。",
       "noFiles": "Kiln には元に戻すものがありません。Steam が変更されたゲームファイルを置き換える場合があります。",
+      "repairEml": "混在したファイルを戻すと Mod が再び動作しなくなるため、この修復には「元に戻す」はありません。置き換えたファイルは Kiln Doctor のバックアップに保存されます。",
       "gameClosed": "完了するまでゲームを閉じたままにしてください。",
       "cancel": "キャンセル",
       "yes": "修復する",

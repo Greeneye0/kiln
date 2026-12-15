@@ -193,7 +193,9 @@ function DoctorFor({ game }: { game: GameInstall }) {
               {asked.changes.map((c, i) => <li key={i}>{changeLine(t, c)}</li>)}
               {asking.args.onlyThere && <li>{t("doctor.change.onlyThere", { names: asking.args.onlyThere })}</li>}
             </ul>
-            {asked.action !== "repair-eml" && <p className="k-muted" style={{ margin: 0 }}>{asked.undo ? t("doctor.confirm.undo") : t("doctor.confirm.noFiles")}</p>}
+            <p className="k-muted" style={{ margin: 0 }}>
+              {asked.action === "repair-eml" ? t("doctor.confirm.repairEml") : asked.undo ? t("doctor.confirm.undo") : t("doctor.confirm.noFiles")}
+            </p>
             {asked.gameClosed && <p className="k-muted" style={{ margin: 0 }}>{t("doctor.confirm.gameClosed")}</p>}
           </div>
         )}
@@ -228,7 +230,7 @@ function History({ t, history, blocked, busy, onUndo }: { t: TFunction; blocked:
             <span style={{ flex: 1 }}>
               {hasKey(`doctor.action.${r.action}`) ? t(`doctor.action.${r.action}`) : r.action}
               <span className="k-muted"> · {fmtAgo(r.at)}{r.by === "mcp" ? ` · ${t("doctor.history.byAssistant")}` : ""}</span>
-              {r.action === "repair-eml" && r.files?.[0] && r.state === "done" && <span style={{ overflowWrap: "anywhere" }}> · {r.files[0].backup}</span>}
+              {r.action === "repair-eml" && r.files?.[0] && <span style={{ overflowWrap: "anywhere" }}> · {r.files[0].backup}</span>}
               {r.error && <span className="k-muted"> · {r.error}</span>}
             </span>
             {api.doctorCanUndo(r) && (

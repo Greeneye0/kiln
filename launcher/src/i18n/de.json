@@ -8294,13 +8294,17 @@
     "finding": {
       "game-data": {
         "title": "Das Spiel braucht vielleicht eine saubere Kopie seiner Daten",
-        "text": "ShroudForge und EML-Mods brauchen eine saubere Kopie. Lass Steam die Spieldateien prüfen und abweichende ersetzen.",
+        "text": "ShroudForge- und EML-Mods brauchen eine saubere Kopie. Lass Steam die Dateien auf Fehler überprüfen und starte das Spiel dann über Kiln.",
+        "mixedTitle": "Eine EML-Datei ist nach einem Spiel-Update übrig geblieben",
+        "snapshot": "Verschiebt {snapshot} in die Sicherungen von Kiln Doctor, damit OnBoot es neu erstellen kann.",
         "startup": "Beim letzten Start konnte ShroudForge keine saubere Kopie verwenden. Die Sicherung ist unvollständig.",
+        "emlBackup": "EML konnte beim letzten Start keine saubere Sicherung anlegen.",
+        "sfStale": "ShroudForge konnte beim letzten Start keine saubere Kopie verwenden, weil die Sicherung von einem anderen Spiel-Build stammt.",
         "missing": "{file} fehlt.",
         "size": "{file} ist {size} Byte groß. Steam gibt {steamSize} Byte an.",
         "different": "Die Spieldaten weichen von der Steam-Kopie ab.",
         "missingBackup": "Die Sicherung ist unvollständig, weil {backupFile} fehlt.",
-        "emlMods": "Betroffene EML-Mods sind unter anderem {mods}.",
+        "affectedMods": "Betroffene Mods sind unter anderem {mods}.",
         "changedBackup": "Auch die Sicherung weicht von der Steam-Kopie ab."
       },
       "outside-loader": {
@@ -8361,6 +8365,7 @@
       "listLabel": "Was sich ändert",
       "undo": "Du kannst es in der Liste Reparaturen auf dieser Seite rückgängig machen.",
       "noFiles": "In Kiln gibt es nichts rückgängig zu machen. Steam ersetzt geänderte Spieldateien möglicherweise.",
+      "repairEml": "Für diese Reparatur gibt es kein Rückgängig, weil das Zurücklegen einer gemischten Datei Mods wieder stört. Kiln bewahrt die ersetzte Datei in den Sicherungen von Kiln Doctor auf.",
       "gameClosed": "Lass das Spiel geschlossen, bis es fertig ist.",
       "cancel": "Abbrechen",
       "yes": "Jetzt reparieren",

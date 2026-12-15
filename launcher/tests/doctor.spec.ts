@@ -127,3 +127,26 @@ test("a runtime repair opens the selected game's existing controls", async ({ pa
   await expect(page).toHaveURL(/#\/runtime(?:\?|$)/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("a verified EML repair previews file + OnBoot snapshot, keeps backup path and offers no Undo", async ({ page }) => {
+  await page.goto("/?mock=doctor-eml-repair#/doctor");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const list = page.getByTestId("doctor-findings");
+  const data = list.locator('[data-finding="game-data-not-steam"]');
+  await expect(data).toContainText("One EML file remains after a game update");
+  await expect(data).toContainText("More Gliders, Big Bags");
+  await expect(data).toContainText("kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef");
+  await data.getByRole("button", { name: /^Fix: / }).click();
+  const ask = page.getByRole("dialog", { name: "One EML file remains after a game update" });
+  await expect(ask).toContainText("Kiln keeps enshrouded.kfc_resources in Doctor's backups, restores it from enshrouded.kfc_resources.bak");
+  await expect(ask).toContainText("Moves kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef into Kiln Doctor's backups.");
+  await expect(ask).toContainText("There's no Undo for this repair");
+  await ask.getByRole("button", { name: "Fix it" }).click();
+  await expect(ask).toBeHidden();
+  await expect(data).toHaveCount(0);
+  const rec = page.locator("[data-record]").first();
+  await expect(rec).toContainText("EML game data repair");
+  await expect(rec).toContainText("Done");
+  await expect(rec).toContainText("/files/enshrouded.kfc_resources");
+  await expect(rec.getByRole("button")).toHaveCount(0);
+});

@@ -20,12 +20,16 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   const text = t(`${base}.text`, args);
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
-  const mods = f.args.mods ? t(`${base}.emlMods`, args) : "";
+  const mods = f.args.mods ? t(`${base}.affectedMods`, args) : "";
   if (reason === "mixed") {
-    return { title, text: [t("mcpConfirm.line.doctorRestoreEml", args), mods].filter(Boolean).join(" ") };
+    const mixedTitle = hasKey(`${base}.mixedTitle`) ? t(`${base}.mixedTitle`, args) : title;
+    const snap = f.args.snapshot && hasKey(`${base}.snapshot`) ? t(`${base}.snapshot`, args) : "";
+    return { title: mixedTitle, text: [t("mcpConfirm.line.doctorRestoreEml", args), snap, mods].filter(Boolean).join(" ") };
   }
   if (!reason || !hasKey(`${base}.${reason}`)) return { title, text: [text, mods].filter(Boolean).join(" ") };
   const detail = t(`${base}.${reason}`, args);
-  const backup = reason === "startup" ? "" : t(`${base}.${backupFile ? "missingBackup" : "changedBackup"}`, args);
+  const backup = reason === "startup" || reason === "emlBackup" || reason === "sfStale"
+    ? ""
+    : t(`${base}.${backupFile ? "missingBackup" : "changedBackup"}`, args);
   return { title, text: [detail, backup, text, mods].filter(Boolean).join(" ") };
 }

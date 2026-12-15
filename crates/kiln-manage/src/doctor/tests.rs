@@ -1137,3 +1137,257 @@ fn hotfix9_quick_check_at_the_reported_client_sizes() {
     eprintln!("Hotfix 9 same build took {} ms", normal.ms);
     assert!(!normal.timed_out && !normal.findings.iter().any(|f| f.id == MIXED_ID));
 }
+
+fn kfc4_header(size: usize, tag: &[u8]) -> Vec<u8> {
+    let mut header = vec![0_u8; size];
+    header[..4].copy_from_slice(b"KFC4");
+    header[16..20].copy_from_slice(&8u32.to_le_bytes());
+    header[20..24].copy_from_slice(&(tag.len() as u32).to_le_bytes());
+    header[24..24 + tag.len()].copy_from_slice(tag);
+    header
+}
+
+fn hex_sha1(bytes: &[u8]) -> String {
+    sha1_of(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn hotfix9_hosted_shroudforge_mixed_pair_warns_names_all_mods_and_uses_steam_verify() {
+    let mut fx = Fx::new("hotfix9-hosted-sf", Platform::Windows);
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(acf, text.replace("777", "27410447")).unwrap();
+    fx.install.build_id = Some("27410447".into());
+    // Hosted ShroudForge profile shape: 3 enabled EML + 1 EML routed to hosted ShroudForge (emlRuntime) + 2 ShroudForge mods.
+    fx.write(
+        crate::paths::game::PROFILE,
+        br#"{
+            "format": 1, "id": "my-mods", "generation": 69, "dropins": true,
+            "emlRuntime": ["eml-routed-d"],
+            "mods": {
+                "eml": [
+                    {"id": "eml-pack-a", "path": "lib/a", "enabled": true},
+                    {"id": "eml-pack-b", "path": "lib/b", "enabled": true},
+                    {"id": "eml-routed-d", "path": "mods/eml-routed-d", "enabled": false},
+                    {"id": "eml-pack-c", "path": "lib/c", "enabled": true}
+                ],
+                "shroudforge": [
+                    {"id": "sf-mod-a", "path": "mods/sf-mod-a", "enabled": true},
+                    {"id": "sf-mod-b", "path": "mods/sf-mod-b", "enabled": true},
+                    {"id": "eml-routed-d", "path": "mods/eml-routed-d", "enabled": true},
+                    {"id": "disabled-sf-mod", "path": "mods/disabled-sf-mod", "enabled": false}
+                ]
+            }
+        }"#,
+    );
+    fx.write("kiln/plugins/kiln-shroudforge.dll", b"plugin");
+    fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"runtime");
+    fx.write("kiln/state/eml.json", br#"{"format":1,"phase":"aside","pid":20180}"#);
+    fx.write("kiln/state/boot.json", br#"{"pid":20180,"started":"2026-12-15T16:56:42Z"}"#);
+    fx.write("kiln/state/shroudforge.json", br#"{"mode":"failed","startupPrepared":false,"pid":20180,"updated":1797353803}"#);
+    fx.write("shroudforge/state.json", br#"{"schemaVersion":1,"assets":{"schemaVersion":1,"phase":"startup","status":"failed","target":"enshrouded","completedAt":1797353803,"error":"pregame phase failed: ShroudForge: the clean copy of the game data (enshrouded.kfc.bak, enshrouded.kfc_resources.bak) cannot be used: it is of game version 1321983, the game's files are of 1326332; and the game's current files are not the files Steam installed for build 27410447. Verify the game files in Steam, then start again"}}"#);
+
+    let new_tag = b"1326332|^/game38/branches/release_1.0|2026-12-15T11:32:45.315061Z";
+    let old_tag = b"1321983|^/game38/branches/release_1.0|2026-12-08T14:44:10.957942Z";
+    let new_kfc = kfc4_header(9_469_952, new_tag);
+    let old_kfc = kfc4_header(9_469_952, old_tag);
+    fx.write(DATA_FILES[0], &new_kfc);
+    fx.write(BACKUP_FILES[0], &old_kfc);
+    fx.write(DATA_FILES[1], b"");
+    fx.write(BACKUP_FILES[1], b"");
+    for (rel, bytes) in [(DATA_FILES[1], 218_185_728u64), (BACKUP_FILES[1], 217_018_368u64)] {
+        std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
+    }
+    fx.write("enshrouded_056.dat", b"shroudforge-container");
+    fx.write("enshrouded.kfc.prepared.json", &serde_json::to_vec(&serde_json::json!({
+        "scheme": "kiln-sf-prepared 3", "target": "enshrouded", "build": "27234833",
+        "files": {
+            "kfc": {"size": 9_469_952, "modified": "1", "sha256": crate::hash::sha256_hex(b"old-sf-kfc")},
+            "kfcResources": {"size": 218_185_728, "modified": "1", "sha256": crate::hash::sha256_hex(b"edge-only")},
+            "kfcBackup": {"size": 9_469_952, "modified": "1"},
+            "kfcResourcesBackup": {"size": 217_018_368, "modified": "1"}
+        }
+    })).unwrap());
+    fx.write("enshrouded.kfc.baseline.json", &serde_json::to_vec(&serde_json::json!({
+        "scheme": "kiln-sf-baseline 1", "target": "enshrouded", "madeAt": 1796814544,
+        "files": {
+            "header": {"size": 9_469_952, "modified": "1", "sha256": crate::hash::sha256_hex(&old_kfc), "sha1": hex_sha1(&old_kfc)},
+            "resources": {"size": 217_018_368, "modified": "1", "sha256": crate::hash::sha256_hex(b"clean"), "sha1": "0".repeat(40)}
+        }
+    })).unwrap());
+    fx.write("enshrouded.kfc.change-journal.json", br#"{"format":2,"dialect":"shroudforge"}"#);
+    fx.write("enshrouded.exe", b"exe");
+    let exe_sha = crate::hash::sha256_hex(b"exe");
+    let key = &crate::hash::sha256_hex(&[exe_sha.as_bytes(), b"\n", new_tag].concat())[..32];
+    let cook_dir = format!("kiln/data/boot-gamedata/{key}");
+    fx.write(&format!("{cook_dir}/index.json"), &serde_json::to_vec(&serde_json::json!({"format":1,"exeSha256":exe_sha,"key":key})).unwrap());
+    fx.steam_lists(&new_kfc, 217_018_368);
+
+    let expected_mods = ["eml-pack-a", "eml-pack-b", "eml-pack-c", "sf-mod-a", "sf-mod-b", "eml-routed-d"];
+
+    // 1. Pre-Play quick check catches the same-size changed header within budget and names all 6 mods.
+    let q = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q.timed_out, "{} ms", q.ms);
+    let qf = q.findings.iter().find(|f| f.id == MIXED_ID).expect("quick check must catch ShroudForge mixed pair");
+    assert_eq!(qf.args["file"], DATA_FILES[1]);
+    assert_eq!(qf.args["size"], "218185728");
+    assert_eq!(qf.args["steamSize"], "217018368");
+    assert!(qf.text.contains("Verify integrity of game files"), "{}", qf.text);
+    assert!(!qf.text.contains("Affected EML mods"), "must cover ShroudForge mods too: {}", qf.text);
+    for m in expected_mods {
+        assert!(qf.args["mods"].contains(m), "missing {m} in {}", qf.args["mods"]);
+        assert!(qf.text.contains(m), "missing {m} in {}", qf.text);
+    }
+    assert!(!qf.args["mods"].contains("disabled-sf-mod"));
+
+    // 2. Full Doctor scan refuses repair-eml (no exact whole-file ownership proof for ShroudForge resources),
+    // offers steam-verify, names all 6 mods, and modifies nothing.
+    let sf = fx.finding(MIXED_ID).expect("full scan must catch ShroudForge mixed pair");
+    assert_eq!(sf.fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
+    for m in expected_mods {
+        assert!(sf.args["mods"].contains(m), "missing {m} in {}", sf.args["mods"]);
+    }
+    assert_eq!(fx.read("enshrouded_056.dat"), "shroudforge-container");
+    assert!(fx.game.join(&cook_dir).is_dir());
+    assert!(!fx.game.join(BACKUPS).exists());
+
+    // 3. Even if Steam's depotcache manifest is unavailable after the failure, stale header + SF failure still warns.
+    std::fs::remove_file(fx.root.join(format!("steam/depotcache/{DEPOT}_{MANIFEST}.manifest"))).unwrap();
+    let fallback = fx.finding(MIXED_ID).expect("no-manifest fallback must warn on stale ShroudForge mixed pair");
+    assert_eq!(fallback.fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
+    for m in expected_mods {
+        assert!(fallback.args["mods"].contains(m), "missing {m} in {}", fallback.args["mods"]);
+    }
+}
+
+#[test]
+fn hotfix9_proton_mixed_pair_and_case_variants_work_end_to_end() {
+    let mut fx = Fx::new("hotfix9-proton", Platform::Proton);
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(acf, text.replace("777", "27410447")).unwrap();
+    fx.install.build_id = Some("27410447".into());
+    fx.profile_with_eml();
+
+    let new_kfc = kfc4_header(64, b"1326332|release_1.0|2026-12-15");
+    let old_kfc = kfc4_header(64, b"1321983|release_1.0|2026-12-08");
+    fx.write("ENSHROUDED.KFC", &new_kfc);
+    fx.write("ENSHROUDED.KFC_RESOURCES", PATCHED);
+    fx.write("ENSHROUDED.KFC.BAK", &old_kfc);
+    fx.write("Enshrouded.KFC_RESOURCES.Bak", CLEAN);
+    fx.write("Enshrouded.exe", b"proton client exe");
+    let exe_sha = crate::hash::sha256_hex(b"proton client exe");
+    let key = &crate::hash::sha256_hex(format!("{exe_sha}\n1326332|release_1.0|2026-12-15").as_bytes())[..32];
+    let cook_dir = format!("kiln/data/boot-gamedata/{key}");
+    fx.write(&format!("{cook_dir}/index.json"), &serde_json::to_vec(&serde_json::json!({"format":1,"exeSha256":exe_sha,"key":key})).unwrap());
+    fx.write(&format!("{cook_dir}/items.data"), b"stale-proton-cook");
+    fx.write("kiln/data/boot-gamedata/other-build/items.data", b"keep-me");
+    fx.write(RECEIPT, &serde_json::to_vec(&serde_json::json!({
+        "format": 1, "stem": "enshrouded", "files": {
+            (DATA_FILES[0]): {"size": 64, "sha256": crate::hash::sha256_hex(b"modified-proton-header")},
+            (DATA_FILES[1]): {"size": PATCHED.len(), "sha256": crate::hash::sha256_hex(PATCHED)}
+        }, "backups": {
+            (BACKUP_FILES[0]): {"size": 64, "sha256": crate::hash::sha256_hex(&old_kfc)},
+            (BACKUP_FILES[1]): {"size": CLEAN.len(), "sha256": crate::hash::sha256_hex(CLEAN)}
+        }
+    })).unwrap());
+    list_pair(&fx, &new_kfc, CLEAN);
+
+    let q = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q.timed_out);
+    assert!(q.findings.iter().any(|f| f.id == MIXED_ID), "quick check must handle Proton case variants");
+
+    let f = fx.finding(MIXED_ID).expect("full scan must offer repair-eml on Proton");
+    assert_eq!(f.fix.as_ref().unwrap().action.as_deref(), Some("repair-eml"));
+    assert_eq!(f.args.get("snapshot").map(String::as_str), Some(cook_dir.as_str()));
+
+    let rec = repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(rec.state, RecordState::Done);
+    assert_eq!(fx.read("ENSHROUDED.KFC_RESOURCES").as_bytes(), CLEAN);
+    assert_eq!(fx.read(&rec.files[0].backup).as_bytes(), PATCHED);
+    assert!(!fx.game.join(&cook_dir).exists());
+    assert_eq!(fx.read(&format!("{BACKUPS}/{}/boot-gamedata/items.data", rec.id)), "stale-proton-cook");
+    assert_eq!(fx.read("kiln/data/boot-gamedata/other-build/items.data"), "keep-me");
+    assert!(fx.finding(MIXED_ID).is_none());
+}
+
+#[test]
+fn hotfix9_quick_catches_rollback_and_same_version_baseline_mismatch() {
+    let fx = mixed("hotfix9-rollback-and-samever");
+    let older_kfc = kfc4_header(9_469_952, b"1321983|release_1.0|2026-12-08");
+    let newer_kfc = kfc4_header(9_469_952, b"1326332|release_1.0|2026-12-15");
+    fx.write(DATA_FILES[0], &older_kfc);
+    fx.write(BACKUP_FILES[0], &newer_kfc);
+    fx.steam_lists(&older_kfc, 217_018_368);
+    for (rel, bytes) in [(DATA_FILES[1], 217_948_160u64), (BACKUP_FILES[1], 217_018_368u64)] {
+        std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
+    }
+    // Rollback (live revision < saved revision): caught quickly without hashing 9.47 MiB.
+    let q = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q.timed_out, "{} ms", q.ms);
+    assert!(q.findings.iter().any(|f| f.id == MIXED_ID), "rollback must be flagged");
+
+    // Same-version-tag, same-size update (dev.30.6 shape) with baseline.json recording the older SHA-1.
+    let mut same_ver_new = older_kfc.clone();
+    *same_ver_new.last_mut().unwrap() = 0x7f;
+    fx.write(DATA_FILES[0], &same_ver_new);
+    fx.write(BACKUP_FILES[0], &older_kfc);
+    fx.steam_lists(&same_ver_new, 217_018_368);
+    fx.write("enshrouded.kfc.baseline.json", &serde_json::to_vec(&serde_json::json!({
+        "scheme": "kiln-sf-baseline 1", "target": "enshrouded", "madeAt": 1796814544,
+        "files": {
+            "header": {"size": 9_469_952, "modified": "1", "sha256": "a".repeat(64), "sha1": hex_sha1(&older_kfc)},
+            "resources": {"size": 217_018_368, "modified": "1", "sha256": "b".repeat(64), "sha1": "0".repeat(40)}
+        }
+    })).unwrap());
+    let q2 = quick::check(&fx.input(), std::time::Duration::from_secs(5));
+    assert!(q2.findings.iter().any(|f| f.id == MIXED_ID), "same-version baseline mismatch must be flagged");
+
+    // Matching backup and baseline stay clean and fast.
+    fx.write(BACKUP_FILES[0], &same_ver_new);
+    fx.write("enshrouded.kfc.baseline.json", &serde_json::to_vec(&serde_json::json!({
+        "scheme": "kiln-sf-baseline 1", "target": "enshrouded", "madeAt": 1796814544,
+        "files": {
+            "header": {"size": 9_469_952, "modified": "1", "sha256": "a".repeat(64), "sha1": hex_sha1(&same_ver_new)},
+            "resources": {"size": 217_018_368, "modified": "1", "sha256": "b".repeat(64), "sha1": "0".repeat(40)}
+        }
+    })).unwrap());
+    let q3 = quick::check(&fx.input(), quick::BUDGET);
+    assert!(!q3.timed_out && !q3.findings.iter().any(|f| f.id == MIXED_ID));
+}
+
+#[test]
+fn hotfix9_clean_rollback_cleans_staging_and_no_manifest_eml_sets_reason_and_respects_boot_pid() {
+    let fx = mixed("hotfix9-clean-unwind");
+    let f = fx.finding(MIXED_ID).unwrap();
+    mixed::AFTER_PUBLISH.with(|hook| hook.set(Some(|g| {
+        std::fs::write(g.join(RECEIPT), b"{}").unwrap();
+    })));
+    assert!(repair(&fx.input(), MIXED_ID, &token(&f), By::Launcher, &no_open).is_err());
+    let failed = history(&fx.game).remove(0);
+    assert_eq!(failed.state, RecordState::Failed);
+    assert!(failed.files.is_empty(), "clean rollback must not point at a moved backup: {:?}", failed.files);
+    assert!(!fx.game.join(format!("{BACKUPS}/{}", failed.id)).exists(), "clean rollback must remove staged copy and empty dir");
+
+    // ShroudForge becoming active after publish must also abort and roll back cleanly.
+    let fx2 = mixed("hotfix9-sf-race");
+    let f2 = fx2.finding(MIXED_ID).unwrap();
+    mixed::AFTER_PUBLISH.with(|hook| hook.set(Some(|g| {
+        std::fs::create_dir_all(g.join("kiln/plugins/shroudforge")).unwrap();
+        std::fs::write(g.join("kiln/plugins/kiln-shroudforge.dll"), b"p").unwrap();
+        std::fs::write(g.join("kiln/plugins/shroudforge/shroudforge-runtime.dll"), b"r").unwrap();
+        std::fs::write(g.join(crate::paths::game::PROFILE), br#"{"format":1,"id":"p","generation":2,"dropins":false,"mods":{"shroudforge":[{"id":"sf-a","path":"mods/sf-a","enabled":true}]}}"#).unwrap();
+    })));
+    assert!(repair(&fx2.input(), MIXED_ID, &token(&f2), By::Launcher, &no_open).is_err());
+    assert_eq!(fx2.read(DATA_FILES[1]).as_bytes(), PATCHED);
+
+    // No-manifest EML fallback uses a localized reason and ignores stale eml.json from an older boot pid.
+    let fx3 = mixed("hotfix9-eml-fallback");
+    std::fs::remove_file(fx3.root.join(format!("steam/depotcache/{DEPOT}_{MANIFEST}.manifest"))).unwrap();
+    fx3.write("kiln/state/boot.json", br#"{"pid": 200}"#);
+    fx3.write(crate::prestart::EML_JSON, br#"{"pid": 100, "phase":"failed","error":"create_backup: the game's files are different. Verify the game files in Steam"}"#);
+    assert!(fx3.finding(MIXED_ID).is_none(), "stale eml.json from an earlier pid must not fire");
+    fx3.write(crate::prestart::EML_JSON, br#"{"pid": 200, "phase":"failed","error":"create_backup: the game's files are different. Verify the game files in Steam"}"#);
+    let fb = fx3.finding(MIXED_ID).expect("current boot pid eml backup failure must fire");
+    assert_eq!(fb.args.get("reason").map(String::as_str), Some("emlBackup"));
+}

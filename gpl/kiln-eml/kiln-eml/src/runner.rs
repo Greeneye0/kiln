@@ -730,7 +730,7 @@ pub fn run(cfg: &RunConfig, mut mods: Vec<Utf8PathBuf>, entries: Vec<Entry>) -> 
                         let affected: Vec<_> = out.mods.iter().filter(|m| m.state == "pending")
                             .filter_map(|m| m.name.as_deref().filter(|n| !n.is_empty()).or(m.id.as_deref())).collect();
                         out.error = Some(if text.contains("could not prepare the game data") && !affected.is_empty() {
-                            format!("{text}. EML could not load {}.", affected.join(", "))
+                            format!("{}. EML could not load {}.", text.trim_end_matches('.'), affected.join(", "))
                         } else { text });
                         break;
                     }

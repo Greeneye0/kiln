@@ -39,20 +39,24 @@ describe("Kiln Doctor", () => {
       }
       const mixed = doctorWords((key, ...values) => fill(table[key], values, tag),
         { id: "game-data-not-steam", check: "game-data", level: "problem", title: "", text: "", args: {
-          reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak", mods: "More Gliders",
+          reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak",
+          snapshot: "kiln/data/boot-gamedata/abc123", mods: "More Gliders, Warriors Poise",
         } });
+      expect(mixed.title).toBe(table["doctor.finding.game-data.mixedTitle"]);
       expect(mixed.text).toContain("enshrouded.kfc_resources.bak");
-      expect(mixed.text).toContain("More Gliders");
+      expect(mixed.text).toContain("kiln/data/boot-gamedata/abc123");
+      expect(mixed.text).toContain("More Gliders, Warriors Poise");
       expect(mixed.text).not.toContain("{");
       expect(mixed.text).not.toContain(table["doctor.finding.game-data.text"]);
-      for (const reason of ["startup", "size", "missing", "different"]) {
-        const args = { reason, file: "file.kfc", backupFile: reason === "different" ? "" : "file.bak", size: "7", steamSize: "9" };
+      for (const reason of ["startup", "emlBackup", "sfStale", "size", "missing", "different"]) {
+        const args = { reason, file: "file.kfc", backupFile: reason === "different" ? "" : "file.bak", size: "7", steamSize: "9", mods: "mod-a, mod-b" };
         const { text } = doctorWords((key, ...values) => fill(table[key], values, tag),
           { id: "game-data-not-steam", check: "game-data", level: "problem", title: "", text: "Backend English", args });
         expect(text).toContain(fill(table[`doctor.finding.game-data.${reason}`], [args], tag));
+        expect(text).toContain("mod-a, mod-b");
         expect(text).not.toContain("Backend English");
         expect(text).not.toContain("{");
-        if (reason !== "startup" && args.backupFile) expect(text).toContain("file.bak");
+        if (reason !== "startup" && reason !== "emlBackup" && reason !== "sfStale" && args.backupFile) expect(text).toContain("file.bak");
       }
     }
   });
@@ -61,6 +65,7 @@ describe("Kiln Doctor", () => {
     const base: DoctorRecord = { id: "r", action: "chain-off", finding: "chain-missing", at: "2026-12-12T00:00:00Z", by: "launcher", state: "done", summary: "", changes: [] };
     expect(doctorCanUndo({ ...base, changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(true);
     expect(doctorCanUndo({ ...base, files: [{ from: "dbghelp.dll", backup: "kiln/doctor/backups/r/files/dbghelp.dll", size: 1, sha256: "a" }] })).toBe(true);
+    expect(doctorCanUndo({ ...base, action: "repair-eml", files: [{ from: "enshrouded.kfc_resources", backup: "kiln/doctor/backups/r/files/enshrouded.kfc_resources", size: 1, sha256: "a" }] })).toBe(false);
     expect(doctorCanUndo({ ...base, action: "steamcmd-validate", files: [{ from: "dinput8.dll", backup: "copy", size: 1, sha256: "a" }] })).toBe(false);
     expect(doctorCanUndo(base)).toBe(false);
     expect(doctorCanUndo({ ...base, state: "undone", changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(false);

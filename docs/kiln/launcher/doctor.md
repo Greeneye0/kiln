@@ -34,7 +34,8 @@ A matching live pair **or** a matching pair of `.bak` files accommodates mods th
 If the live header matches Steam but the backup header is stale, the full check also verifies the live
 resources against their Steam SHA-1 when available. Same-size changes outside that check can go undetected.
 Without the file list, Doctor can still suggest Steam verification after EML reports a failed Steam check
-while making its backup or a relevant ShroudForge startup failure leaves an incomplete backup. Otherwise
+while making its backup (from the latest boot) or a relevant ShroudForge startup failure leaves an incomplete
+or outdated backup. Otherwise
 it lists the check as skipped. Doctor skips data checks while the game or a Steam update is active and
 excludes dedicated servers.
 
@@ -42,12 +43,15 @@ excludes dedicated servers.
 
 Steam can install a new `enshrouded.kfc` and leave the modded `enshrouded.kfc_resources` beside it.
 Open **Doctor** and select **Fix**. Review the file names before confirming. Doctor lists the active
-profile's enabled EML mods. A failed EML preparation also names the mods that could not load.
+profile's enabled EML and ShroudForge mods. A failed EML preparation also names the mods that could not load.
 
 Doctor offers `repair-eml` only if the installed Steam manifests verify the size and SHA-1 of the live file
 that will stay **and** the other file's `.bak` copy. Kiln's completed EML receipt must match the size and
-SHA-256 of the file being replaced. A legacy cache cannot establish ownership. If proof is missing, use
-**Verify integrity of game files** in Steam, then start through Kiln.
+SHA-256 of the file being replaced. A legacy cache cannot establish ownership, and hosted ShroudForge's
+`enshrouded.kfc.prepared.json` hashes only the first and last 1 MiB of `enshrouded.kfc_resources`, which
+cannot establish whole-file ownership of a 200+ MiB archive. When ShroudForge wrote the resource file or proof
+is missing, Doctor warns before Play and on the Doctor page, names all affected EML and ShroudForge mods, and
+offers **Verify integrity of game files** in Steam, then start through Kiln.
 
 On confirmation, Doctor rechecks the plan under the game and archive writer locks, copies the verified
 backup to a staging file, keeps the displaced file in `kiln/doctor/backups/<record id>/files/` and checks
@@ -113,8 +117,9 @@ Profile and Play once starts show all applicable problems and warnings. Vanilla 
 game-data problems. This also covers Deck Home and a modpack's Launch.
 
 - Compare sizes with the current Steam list. When the live resources differ and a same-size backup looks
-  usable, compare the two header versions. An older backup is a warning. If the version comparison is
-  inconclusive, check the backup header's SHA-1 (up to 16 MiB). The quick check never hashes the resources file.
+  usable, compare the two header versions. Any version mismatch is a warning. If the tags match and
+  `enshrouded.kfc.baseline.json` lists a different header SHA-1, or if the version comparison is inconclusive,
+  check the backup header's SHA-1 (up to 16 MiB). The quick check never hashes the resources file.
   Missing Steam evidence or a failure on an earlier start cannot trigger the data warning. An active Steam update
   or inability to confirm the game is closed skips the check.
 - On Windows, inspect local proxy DLLs and relative chain entries against enabled profile kinds. The check skips

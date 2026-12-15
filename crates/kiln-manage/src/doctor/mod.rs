@@ -448,13 +448,23 @@ fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<Do
         if hash && mixed::failed_backup(game) {
             let mut f = game_data_finding(input, "EML could not make a clean backup at the last start", None, &serde_json::to_string(&facts).unwrap());
             f.title = "EML could not make a clean backup at the last start.".into();
-            f.args.remove("reason");
+            f.args.insert("reason".into(), "emlBackup".into());
             mixed::add_mods(game, &mut f);
             return Ok(Some(f));
         }
-        if hash && (backup.is_none() || backup_resources.is_none()) && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
-            let what = "ShroudForge could not use a clean copy at the last start and the backup is incomplete";
-            return Ok(Some(game_data_finding(input, what, None, &serde_json::to_string(&facts).unwrap())));
+        let sf_stale = backup.is_none() || backup_resources.is_none() || mixed::stale_version(game, None) == Some(true);
+        if hash && sf_stale && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
+            let what = if backup.is_none() || backup_resources.is_none() {
+                "ShroudForge could not use a clean copy at the last start and the backup is incomplete"
+            } else {
+                "ShroudForge could not use a clean copy at the last start because the backup is of another game build"
+            };
+            let mut f = game_data_finding(input, what, None, &serde_json::to_string(&facts).unwrap());
+            if backup.is_some() && backup_resources.is_some() {
+                f.args.insert("reason".into(), "sfStale".into());
+            }
+            mixed::add_mods(game, &mut f);
+            return Ok(Some(f));
         }
         return Err("Steam's file list is unavailable. Kiln could not check the game data.".into());
     };
@@ -463,7 +473,7 @@ fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<Do
         // A patched pair normally has a perfectly good backup. Only when the live resources differ and
         // both headers could be Steam's by size, look for a build change (two tiny version reads).
         if hash || header != wanted.0 || resources == wanted.1 { return Ok(None); }
-        let stale = match mixed::stale_version(game) {
+        let stale = match mixed::stale_version(game, kfc.sha1) {
             Some(older) => older,
             None => kfc.size <= 16 << 20 && read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
         };
@@ -540,7 +550,7 @@ fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>,
             "ShroudForge could not find a usable backup at the last start."
         }.into(),
         text: format!(
-            "{what}. ShroudForge and EML mods need a clean copy of the game's data. Ask Steam to verify the files, then start through Kiln to make a fresh backup."
+            "{what}. ShroudForge and EML mods need a clean copy of the game's data. Verify integrity of game files in Steam, then start through Kiln to make a fresh backup."
         ),
         args,
         fix: Some(Fix {

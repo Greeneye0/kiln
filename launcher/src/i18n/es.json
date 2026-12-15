@@ -8294,13 +8294,17 @@
     "finding": {
       "game-data": {
         "title": "Puede que el juego necesite una copia limpia de sus datos",
-        "text": "ShroudForge y los mods de EML necesitan una copia limpia. Pide a Steam que compruebe los archivos del juego y reemplace los que no coinciden.",
+        "text": "Los mods de ShroudForge y EML necesitan una copia limpia. Verifica la integridad de los archivos del juego en Steam y luego inicia desde Kiln.",
+        "mixedTitle": "Queda un archivo de EML tras una actualización del juego",
+        "snapshot": "Mueve {snapshot} a las copias de seguridad de Kiln Doctor para que OnBoot pueda reconstruirlo.",
         "startup": "En el último inicio, ShroudForge no pudo usar una copia limpia. La copia de seguridad está incompleta.",
+        "emlBackup": "EML no pudo crear una copia de seguridad limpia en el último inicio.",
+        "sfStale": "ShroudForge no pudo usar una copia limpia en el último inicio porque la copia de seguridad pertenece a otra versión del juego.",
         "missing": "Falta {file}.",
         "size": "{file} ocupa {size} bytes. Steam indica {steamSize} bytes.",
         "different": "Los datos del juego difieren de la copia de Steam.",
         "missingBackup": "La copia de seguridad está incompleta porque falta {backupFile}.",
-        "emlMods": "Entre los mods de EML afectados están {mods}.",
+        "affectedMods": "Entre los mods afectados están {mods}.",
         "changedBackup": "La copia de seguridad también difiere de la copia de Steam."
       },
       "outside-loader": {
@@ -8361,6 +8365,7 @@
       "listLabel": "Qué cambia",
       "undo": "Puedes deshacerlo desde la lista Reparaciones de esta página.",
       "noFiles": "No hay nada que deshacer en Kiln. Puede que Steam reemplace los archivos del juego modificados.",
+      "repairEml": "Esta reparación no se puede deshacer, porque volver a colocar un archivo mezclado vuelve a romper los mods. Kiln guarda el archivo reemplazado en las copias de seguridad de Kiln Doctor.",
       "gameClosed": "Mantén el juego cerrado hasta que termine.",
       "cancel": "Cancelar",
       "yes": "Repararlo",

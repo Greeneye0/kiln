@@ -10112,13 +10112,17 @@
     "finding": {
       "game-data": {
         "title": "Gra może potrzebować czystej kopii swoich danych",
-        "text": "ShroudForge i mody EML potrzebują czystej kopii. Poproś Steam o sprawdzenie plików gry i zastąpienie tych, które się różnią.",
+        "text": "Mody ShroudForge i EML potrzebują czystej kopii. Sprawdź spójność plików gry w Steam, a potem uruchom grę przez Kiln.",
+        "mixedTitle": "Po aktualizacji gry pozostał jeden plik EML",
+        "snapshot": "Przenosi {snapshot} do kopii zapasowych Kiln Doctor, aby OnBoot mógł go odbudować.",
         "startup": "Przy ostatnim uruchomieniu ShroudForge nie mógł użyć czystej kopii. Kopia zapasowa jest niepełna.",
+        "emlBackup": "Podczas ostatniego uruchomienia EML nie mógł utworzyć czystej kopii zapasowej.",
+        "sfStale": "Podczas ostatniego uruchomienia ShroudForge nie mógł użyć czystej kopii, ponieważ kopia zapasowa pochodzi z innej wersji gry.",
         "missing": "Brakuje pliku {file}.",
         "size": "Rozmiar pliku {file} w bajtach to {size}. Według Steam powinien wynosić {steamSize}.",
         "different": "Dane gry różnią się od kopii ze Steam.",
         "missingBackup": "Kopia zapasowa jest niepełna, bo brakuje pliku {backupFile}.",
-        "emlMods": "Problem dotyczy m.in. tych modów EML – {mods}.",
+        "affectedMods": "Problem dotyczy m.in. tych modów – {mods}.",
         "changedBackup": "Kopia zapasowa też różni się od kopii ze Steam."
       },
       "outside-loader": {
@@ -10181,6 +10185,7 @@
       "listLabel": "Co się zmieni",
       "undo": "Możesz to cofnąć z listy Naprawy na tej stronie.",
       "noFiles": "W Kiln nie ma czego cofać. Steam może zastąpić zmienione pliki gry.",
+      "repairEml": "Tej naprawy nie można cofnąć, ponieważ przywrócenie wymieszanego pliku ponownie psuje mody. Kiln zachowuje zastąpiony plik w kopiach zapasowych Kiln Doctor.",
       "gameClosed": "Nie uruchamiaj gry, dopóki nie skończy.",
       "cancel": "Anuluj",
       "yes": "Napraw",

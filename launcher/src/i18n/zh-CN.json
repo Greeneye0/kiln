@@ -8653,13 +8653,17 @@
     "finding": {
       "game-data": {
         "title": "游戏可能需要一份干净的数据副本",
-        "text": "ShroudForge 和 EML 模组需要干净的副本。请让 Steam 检查游戏文件，并替换不一致的文件。",
+        "text": "ShroudForge 和 EML 模组需要干净的副本。请在 Steam 中验证游戏文件的完整性，然后通过 Kiln 启动游戏。",
+        "mixedTitle": "游戏更新后残留了一个 EML 文件",
+        "snapshot": "将 {snapshot} 移至 Kiln Doctor 的备份中，以便 OnBoot 重新生成。",
         "startup": "上次启动时，ShroudForge 无法使用干净的副本。备份不完整。",
+        "emlBackup": "上次启动时，EML 无法创建干净的备份。",
+        "sfStale": "上次启动时，由于备份来自另一个游戏版本，ShroudForge 无法使用干净的副本。",
         "missing": "缺少文件 {file}。",
         "size": "{file} 的大小为 {size} 字节，Steam 记录的大小为 {steamSize} 字节。",
         "different": "游戏数据与 Steam 的副本不一致。",
         "missingBackup": "由于缺少 {backupFile}，备份不完整。",
-        "emlMods": "受影响的 EML 模组包括 {mods}。",
+        "affectedMods": "受影响的模组包括 {mods}。",
         "changedBackup": "备份也与 Steam 的副本不一致。"
       },
       "outside-loader": {
@@ -8719,6 +8723,7 @@
       "listLabel": "将发生的更改",
       "undo": "你可以在本页的「修复记录」列表中撤销。",
       "noFiles": "Kiln 中没有可撤销的内容。Steam 可能会替换已改动的游戏文件。",
+      "repairEml": "此修复不提供撤销，因为恢复混合文件会再次导致模组无法加载。Kiln 会将被替换的文件保留在 Kiln Doctor 的备份中。",
       "gameClosed": "请在完成前保持游戏关闭。",
       "cancel": "取消",
       "yes": "修复",
