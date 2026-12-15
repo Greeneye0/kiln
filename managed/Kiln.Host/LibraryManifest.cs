@@ -47,6 +47,10 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
+        if (libraries.Members.Any(m => m.Kind == "function"))
+            return $"Unavailable: {manifest.Id} requires a shared function binding. Use a target with a qualified mapping.";
+        if (manifest.Boot != ManifestBoot.None)
+            return $"Unavailable: {manifest.Id} requires a boot author. Keep boot work separate from portable runtime bindings.";
         return null;
     }
 }

@@ -91,3 +91,22 @@ fn independent_packages_and_the_optional_integration_survive() {
         assert!(parse_kiln(fixture).unwrap().warnings.is_empty());
     }
 }
+
+#[test]
+fn ambiguous_transitive_exports_never_change_legacy_order() {
+    let mut inputs = [
+        candidate(r#"{"id":"left","version":"1","apiVersion":"0.2","exports":["Wallet.dll"]}"#),
+        candidate(r#"{"id":"right","version":"1","apiVersion":"0.2","exports":["wallet.dll"]}"#),
+        candidate(r#"{"id":"bridge","version":"1","apiVersion":"0.2","dependencies":{"left":"*","right":"*"}}"#),
+        candidate(&SHOP.replace(r#""market":"^2.3""#, r#""market":"^2.3","bridge":"*""#)),
+        candidate(MARKET),
+    ];
+    for _ in 0..2 {
+        let result = resolve(&inputs, &environment()).unwrap();
+        assert_eq!(result.rejected.len(), 1);
+        let error = &result.rejected[0].reason;
+        assert!(error.contains("AmbiguousExport") && error.contains("left 1") && error.contains("right 1"), "{error}");
+        assert!(result.order.iter().any(|id| id == "bridge"));
+        inputs.reverse();
+    }
+}

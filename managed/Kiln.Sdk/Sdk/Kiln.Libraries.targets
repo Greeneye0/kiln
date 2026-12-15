@@ -2,6 +2,8 @@
   <!-- A contract reference is a local JSON file. It contributes neither assembly references nor grants. -->
   <UsingTask TaskName="Kiln.Sdk.KilnLibraryKeys" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnLibraryKeys" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnLibraryPackage" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnLibraryPackage" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
 
   <Target Name="KilnLibraryKeys" BeforeTargets="CoreCompile" Condition="Exists('$(KilnManifestSource)') Or '@(KilnLibraryReference)' != ''">
     <KilnLibraryKeys Source="$(KilnManifestSource)" ModId="$(KilnModId)"

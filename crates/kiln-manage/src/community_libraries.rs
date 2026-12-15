@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The portable part of Kiln.Host/LibraryManifest.cs. This validates declarations only.
+//! The portable part of Kiln.Host/LibraryManifest.cs and LibraryImage.cs. Managed pins need the SDK or host.
 //! Discovery does not load the provider, install anything or attest the target's runtime.
 use crate::jsonc::Node;
 use crate::manifest::{Dependency, KilnManifest, Side, is_mod_id};
@@ -54,6 +54,12 @@ impl Target {
         }
         if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.effect != "query") {
             return Some(format!("Unavailable: {} requires an unqualified mutation. Use a query-only integration.", m.id));
+        }
+        if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.kind == "function") {
+            return Some(format!("Unavailable: {} requires a shared function binding. Use a target with a qualified mapping.", m.id));
+        }
+        if m.boot {
+            return Some(format!("Unavailable: {} requires a boot author. Keep boot work separate from portable runtime bindings.", m.id));
         }
         None
     }
@@ -328,4 +334,41 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     }
     if result.provides.is_empty() && result.uses.is_empty() { return Err(bad("declare at least one member")); }
     Ok(Some(result))
+}
+
+pub(crate) fn folder_inventory(m: &KilnManifest, dir: &std::path::Path) -> Result<()> {
+    let mut files = BTreeSet::new();
+    for prefix in ["", "sigdb/"] {
+        let path = dir.join(prefix);
+        if !path.is_dir() { continue; }
+        for row in std::fs::read_dir(path)? {
+            let row = row?;
+            if row.file_type()?.is_file() {
+                files.insert(format!("{prefix}{}", row.file_name().to_string_lossy()));
+            }
+        }
+    }
+    inventory(m, &files)
+}
+
+/// Reject an incomplete inventory even during a static preview. Presence is not a binding attestation.
+pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>) -> Result<()> {
+    let Some(libraries) = &m.libraries else { return Ok(()); };
+    let require = |file: &str| if names.contains(file) { Ok(()) } else {
+        Err(bad(format!("{} {} missing {file}. Include it in the final package with this exact spelling.", m.id, m.version)))
+    };
+    if m.entry_assembly.is_empty() { return Err(bad("a C# contract requires an entryAssembly")); }
+    require(&m.entry_assembly)?;
+    for export in &m.exports { require(export)?; }
+    for f in libraries.provides.values().filter(|f| f.kind == "function") {
+        require("gameFunctions.json")?;
+        let shape: Value = serde_json::from_str(&f.canonical).map_err(bad)?;
+        for side in shape["sides"].as_array().ok_or_else(|| bad("missing executable sides"))? {
+            require(&format!("sigdb/{}.json", side.as_str().ok_or_else(|| bad("invalid executable side"))?))?;
+        }
+    }
+    if let Some(extra) = names.iter().find(|f| !f.contains('/') && f.to_ascii_lowercase().ends_with(".dll") && **f != m.entry_assembly) {
+        return Err(bad(format!("AmbiguousExport: additional DLL {extra}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.")));
+    }
+    Ok(())
 }

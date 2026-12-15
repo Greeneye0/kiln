@@ -123,7 +123,17 @@ pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
     let mut bytes = Vec::new();
     entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 != size { return Err(Error::invalid(".kiln manifest length mismatch")); }
-    crate::manifest::parse_kiln(&crate::manifest::decode_text(&bytes))
+    let parsed = crate::manifest::parse_kiln(&crate::manifest::decode_text(&bytes))?;
+    library_inventory(&parsed, &zip)?;
+    Ok(parsed)
+}
+
+#[cfg(feature = "zip")]
+fn library_inventory(m: &crate::manifest::KilnManifest, zip: &zip::ZipArchive<std::fs::File>) -> Result<()> {
+    if m.libraries.is_none() { return Ok(()); }
+    let names = zip.file_names().map(|name| name.map(|s| s.into_owned()).map_err(zip_error))
+        .collect::<Result<std::collections::BTreeSet<_>>>()?;
+    crate::community_libraries::inventory(m, &names)
 }
 #[cfg(not(feature = "zip"))]
 pub(crate) fn manifest(_: &Path) -> Result<crate::manifest::KilnManifest> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
@@ -388,7 +398,8 @@ pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
     let mut entry = zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
     mirror(&mut entry, &tmp.path().join(crate::manifest::KILN_MANIFEST))?;
     drop(entry);
-    let parsed = crate::manifest::read_kiln(tmp.path())?; // same BOM/encoding rules as a folder
+    let parsed = crate::manifest::parse_kiln(&crate::manifest::read_text(&tmp.path().join(crate::manifest::KILN_MANIFEST))?)?;
+    library_inventory(&parsed, &zip)?;
     let file = filename(&parsed.id);
     crate::bundle::safe_rel_path(&file)?;
     if crate::modpack::pack::windows_device(&file) { return Err(Error::invalid("package id is a reserved file name")); }

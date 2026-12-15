@@ -24,6 +24,7 @@
   <ItemGroup>
     <Compile Include="../Kiln.Host/Manifest.cs" Link="Shared/Manifest.cs" />
     <Compile Include="../Kiln.Host/LibraryManifest.cs" Link="Shared/LibraryManifest.cs" />
+    <Compile Include="../Kiln.Host/LibraryImage.cs" Link="Shared/LibraryImage.cs" />
     <Compile Include="../Kiln.Host/SemVer.cs" Link="Shared/SemVer.cs" />
     <Compile Include="../Kiln.Host/KilnBuild.cs" Link="Shared/KilnBuild.cs" />
     <!-- KilnBakeClean reads baked files as the game does (bounded) -->

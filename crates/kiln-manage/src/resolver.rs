@@ -307,6 +307,25 @@ fn check_dependencies(p: &Parsed, active: &BTreeMap<String, usize>, parsed_of: &
         }
     }
     if let Some(libraries) = &p.m.libraries {
+        let mut seen = BTreeMap::new();
+        let mut pending = vec![p.m];
+        while let Some(m) = pending.pop() {
+            if seen.insert(m.id.as_str(), m).is_some() { continue; }
+            for dep in &m.dependencies {
+                if let Some(found) = provider(&dep.id) { pending.push(found.m); }
+            }
+        }
+        let mut exports = BTreeMap::new();
+        for owner in seen.values() {
+            let entry = (owner.id == p.m.id && !owner.entry_assembly.is_empty()).then_some(&owner.entry_assembly);
+            for file in owner.exports.iter().chain(entry) {
+                if let Some(other) = exports.insert(file.to_ascii_lowercase(), *owner)
+                    && other.id != owner.id {
+                    return Some(format!("AmbiguousExport: {} {} sees {file} from {} {} and {} {}. Remove the duplicate or use a separate adapter.",
+                        p.m.id, p.m.version, other.id, other.version, owner.id, owner.version));
+                }
+            }
+        }
         let failures: Vec<_> = libraries.uses.values().filter(|u| !u.optional)
             .filter_map(|u| u.mismatch(p.m, provider(&u.owner).map(|v| v.m))).collect();
         if !failures.is_empty() {

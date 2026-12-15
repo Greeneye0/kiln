@@ -8,6 +8,7 @@ internal sealed class ModCandidate
     public required string Directory { get; init; }
     public Manifest? Manifest { get; init; }
     public ModPackage? Package { get; init; }
+    public LibraryImage? LibraryImage { get; init; }
     public string? Error { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
     public string Id => Manifest?.Id ?? Folder;
@@ -19,8 +20,11 @@ internal sealed class ModCandidate
         try
         {
             var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory, previous) : null;
-            return new ModCandidate { Directory = directory, Package = package,
-                Manifest = package is null ? Manifest.Read(directory) : Manifest.Parse(package.ReadText(Manifest.FileName)) };
+            var manifest = package is null ? Manifest.Read(directory) : Manifest.Parse(package.ReadText(Manifest.FileName));
+            var image = manifest.Libraries is null ? null : package is null
+                ? LibraryImage.FromDirectory(manifest, directory)
+                : LibraryImage.Read(manifest, package.Names, package.ReadBytes);
+            return new ModCandidate { Directory = directory, Package = package, Manifest = manifest, LibraryImage = image };
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -194,6 +198,29 @@ internal static class Resolver
         }
     }
 
+    // Check the full visible closure, including already loaded dependencies. Legacy-only imports retain
+    // their existing resolution. An opt-in importer can never depend on which conflicting export wins.
+    private static string? AmbiguousExport(Manifest root, Dictionary<string, ModCandidate> active, ResolveEnvironment env)
+    {
+        var seen = new SortedDictionary<string, Manifest>(StringComparer.Ordinal) { [root.Id] = root };
+        var pending = new Queue<Manifest>();
+        pending.Enqueue(root);
+        while (pending.TryDequeue(out var next))
+            foreach (var edge in next.Dependencies)
+                if ((active.GetValueOrDefault(edge.Id)?.Manifest ?? env.Loaded.GetValueOrDefault(edge.Id)) is { } dep
+                    && seen.TryAdd(dep.Id, dep)) pending.Enqueue(dep);
+
+        var exports = new Dictionary<string, Manifest>(StringComparer.OrdinalIgnoreCase);
+        foreach (var owner in seen.Values)
+        {
+            var files = owner == root && owner.HasCode ? owner.Exports.Append(owner.EntryAssembly) : owner.Exports;
+            foreach (var file in files)
+                if (!exports.TryAdd(file, owner) && exports[file] is { } other && other != owner)
+                    return $"AmbiguousExport: {root.Id} {root.Version} sees {file} from {other.Id} {other.Version} and {owner.Id} {owner.Version}. Remove the duplicate or use a separate adapter.";
+        }
+        return null;
+    }
+
     private static string Lower(ManifestSide s) => s.ToString().ToLowerInvariant();
 
     /// <summary>Each of the manifest's <c>features</c> that the registry says is off, or that depends on the session,
@@ -254,6 +281,7 @@ internal static class Resolver
         }
         if (m.Libraries is { } libraries)
         {
+            if (AmbiguousExport(m, active, env) is { } conflict) return conflict;
             var failures = libraries.Uses.Values.Where(u => !u.Optional).OrderBy(u => u.Id, StringComparer.Ordinal)
                 .Select(u => u.Mismatch(m, active.GetValueOrDefault(u.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(u.Owner)))
                 .OfType<string>().ToArray();

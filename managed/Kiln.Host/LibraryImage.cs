@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// Shared package check for the mod SDK and loader. Only metadata from the selected package is read.
+// Revision 1 is portable. A CLR integration belongs in a separate, required adapter, not in a base DLL.
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+
+namespace Kiln.Host;
+
+internal sealed class LibraryImage
+{
+    private readonly byte[] _bytes;
+    private readonly string _name;
+    public string Hash { get; }
+
+    private LibraryImage(string name, byte[] bytes)
+    {
+        _bytes = bytes;
+        _name = name;
+        Hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
+    public Stream Open(string name) => name == _name
+        ? new MemoryStream(_bytes, writable: false)
+        : throw new InvalidDataException($"No verified portable assembly named {name}.");
+
+    public static LibraryImage FromDirectory(Manifest manifest, string root)
+    {
+        var files = Directory.EnumerateFiles(root).Select(f => Path.GetFileName(f));
+        var fragments = Path.Combine(root, "sigdb");
+        if (Directory.Exists(fragments))
+            files = files.Concat(Directory.EnumerateFiles(fragments).Select(f => "sigdb/" + Path.GetFileName(f)));
+        return Read(manifest, files, name => File.ReadAllBytes(Path.Combine(root, name)));
+    }
+
+    public static LibraryImage Read(Manifest manifest, IEnumerable<string> files, Func<string, byte[]> read)
+    {
+        var libraries = manifest.Libraries!;
+        var names = files.ToHashSet(StringComparer.Ordinal);
+        void Require(string file)
+        {
+            if (!names.Contains(file)) throw Bad(manifest, $"missing {file}. Include it in the final package with this exact spelling.");
+        }
+        if (!manifest.HasCode) throw Bad(manifest, "a C# contract requires an entryAssembly.");
+        Require(manifest.EntryAssembly);
+        foreach (var export in manifest.Exports) Require(export);
+        foreach (var function in libraries.Provides.Values.Where(m => m.Kind == "function"))
+        {
+            Require("gameFunctions.json");
+            foreach (var side in function.Definition.GetProperty("sides").EnumerateArray())
+                Require($"sigdb/{side.GetString()}.json");
+        }
+        // Refuse copies even when no provider is installed, including differently cased file names.
+        foreach (var file in names.Order(StringComparer.Ordinal))
+            if (!file.Contains('/') && file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && file != manifest.EntryAssembly)
+                throw Bad(manifest, $"AmbiguousExport: additional DLL {file}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.");
+        return VerifyEntry(manifest, read(manifest.EntryAssembly));
+    }
+
+    public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes)
+    {
+        try
+        {
+            using var pe = new PEReader(new MemoryStream(bytes, writable: false));
+            var metadata = pe.GetMetadataReader();
+            var assembly = metadata.GetAssemblyDefinition();
+            var name = metadata.GetString(assembly.Name);
+            if (!string.Equals(name, Path.GetFileNameWithoutExtension(manifest.EntryAssembly), StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Kiln.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                throw Bad(manifest, $"assembly identity {name} does not match a private entry named {manifest.EntryAssembly}.");
+            var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var member in manifest.Libraries!.Members)
+            {
+                expected.Add("Kiln.Library.v1." + member.Id, member.Fingerprint);
+                expected.Add("Kiln.Library.Shape.v1." + member.Id, member.Canonical);
+            }
+            foreach (var handle in assembly.GetCustomAttributes())
+            {
+                var a = metadata.GetCustomAttribute(handle);
+                if (a.Constructor.Kind != HandleKind.MemberReference) continue;
+                var parent = metadata.GetMemberReference((MemberReferenceHandle)a.Constructor).Parent;
+                if (parent.Kind != HandleKind.TypeReference) continue;
+                var type = metadata.GetTypeReference((TypeReferenceHandle)parent);
+                if (!metadata.StringComparer.Equals(type.Namespace, "System.Reflection") ||
+                    !metadata.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
+                var blob = metadata.GetBlobReader(a.Value);
+                if (blob.ReadUInt16() != 1 || blob.ReadSerializedString() is not { } key ||
+                    !key.StartsWith("Kiln.Library.", StringComparison.Ordinal)) continue;
+                if (!expected.Remove(key, out var value) || value != blob.ReadSerializedString())
+                    throw Bad(manifest, $"duplicate, unexpected or mismatched contract pin {key}. Rebuild with the selected contract.");
+            }
+            if (expected.Count != 0) throw Bad(manifest, $"missing contract pin {expected.Keys.First()}. Rebuild with the library SDK.");
+            // AssemblyRef includes calls and type uses in method bodies, even if no public signature mentions them.
+            foreach (var handle in metadata.AssemblyReferences)
+            {
+                var reference = metadata.GetAssemblyReference(handle);
+                var dependency = metadata.GetString(reference.Name);
+                if (dependency == "Kiln.Api" || Platform(dependency, metadata.GetBlobBytes(reference.PublicKeyOrToken))) continue;
+                throw Bad(manifest, $"portable binding 1 cannot reference CLR assembly {dependency}. Use generated keys or a separate required adapter.");
+            }
+            return new(manifest.EntryAssembly, bytes);
+        }
+        catch (Exception e) when (e is BadImageFormatException or InvalidOperationException or ArgumentException or OverflowException)
+        {
+            throw Bad(manifest, $"unreadable assembly metadata in {manifest.EntryAssembly}. Rebuild the package.");
+        }
+    }
+
+    private static bool Platform(string name, byte[] token) =>
+        (name is "mscorlib" or "netstandard" or "System" or "Microsoft.CSharp" || name.StartsWith("System.", StringComparison.Ordinal)) &&
+        Convert.ToHexStringLower(token) is "b03f5f7f11d50a3a" or "b77a5c561934e089" or "cc7b13ffcd2ddd51" or "7cec85d7bea7798e";
+
+    private static InvalidDataException Bad(Manifest m, string reason) =>
+        new($"libraries: {m.Id} {m.Version}: {reason}");
+}

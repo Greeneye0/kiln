@@ -138,6 +138,15 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
                 $"kiln.mod.json names entryAssembly '{manifest.EntryAssembly}' but the project builds '{EntryAssembly}'");
             return false;
         }
+        if (manifest.Libraries is not null)
+        {
+            try { LibraryImage.VerifyEntry(manifest, File.ReadAllBytes(AssemblyPath)); }
+            catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
+            {
+                Log.LogError(null, "KILN042", null, Source, 0, 0, 0, 0, e.Message);
+                return false;
+            }
+        }
         if (own && manifest.Id != Id)
             Log.LogWarning(null, "KILN003", null, Source, 0, 0, 0, 0, $"kiln.mod.json has id '{manifest.Id}'; KilnModId is '{Id}' (the file wins)");
         foreach (var w in manifest.Warnings) Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0, w);
@@ -243,7 +252,8 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         try
         {
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("gate", out _)) return text;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("gate", out _)
+                || doc.RootElement.TryGetProperty("libraries", out _)) return text;
         }
         catch (JsonException)
         {

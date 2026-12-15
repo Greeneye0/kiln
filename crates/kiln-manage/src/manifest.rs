@@ -1392,7 +1392,19 @@ pub(crate) fn decode_text(b: &[u8]) -> String {
 
 /// `<dir>/kiln.mod.json`, parsed and validated.
 pub fn read_kiln(dir: &Path) -> Result<KilnManifest> {
-    parse_kiln(&read_text(&dir.join(KILN_MANIFEST))?)
+    let parsed = parse_kiln(&read_text(&dir.join(KILN_MANIFEST))?)?;
+    if parsed.libraries.is_some() {
+        let package = dir.join(crate::mod_package::filename(&parsed.id));
+        if package.is_file() {
+            // A Library mirror contains only display metadata and the actual immutable package.
+            if dir.join(&parsed.entry_assembly).is_file() || crate::mod_package::manifest(&package)? != parsed {
+                return Err(bad("libraries: the manifest mirror disagrees with its package. Reimport the original package."));
+            }
+        } else {
+            crate::community_libraries::folder_inventory(&parsed, dir)?;
+        }
+    }
+    Ok(parsed)
 }
 
 /// native.json `phase`.

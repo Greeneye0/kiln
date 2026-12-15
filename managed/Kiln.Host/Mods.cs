@@ -76,7 +76,8 @@ internal sealed class ModManagerOptions
 /// <summary>One collectible context per loaded mod instance. Assemblies load from bytes, so the files on disk stay
 /// free to be replaced while the mod runs. Resolution order: Kiln.Api, Kiln's shared assemblies (kiln/host/Kiln.*),
 /// assemblies exported by the mod's dependencies (loaded in their contexts, so types are shared), the mod's folder.</summary>
-internal sealed class ModLoadContext(string id, string directory, Func<AssemblyName, Assembly?>? exports = null, Action<Assembly>? loaded = null, ModPackage? package = null)
+internal sealed class ModLoadContext(string id, string directory, Func<AssemblyName, Assembly?>? exports = null, Action<Assembly>? loaded = null,
+    ModPackage? package = null, LibraryImage? library = null)
     : AssemblyLoadContext("kiln-mod:" + id, isCollectible: true)
 {
     private static readonly Assembly ApiAssembly = typeof(Kiln.Mod).Assembly;
@@ -93,10 +94,11 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
         lock (_lock)
         {
             if (Find(name) is { } existing) return existing;
-            using var image = package is null ? new MemoryStream(File.ReadAllBytes(path)) : new MemoryStream(package.ReadBytes(Relative(path)));
+            using var image = library is not null ? library.Open(Relative(path)) :
+                package is null ? new MemoryStream(File.ReadAllBytes(path)) : new MemoryStream(package.ReadBytes(Relative(path)));
             var pdb = System.IO.Path.ChangeExtension(path, ".pdb");
             Assembly assembly;
-            if (!(package?.Exists(Relative(pdb)) ?? File.Exists(pdb))) assembly = LoadFromStream(image);
+            if (library is not null || !(package?.Exists(Relative(pdb)) ?? File.Exists(pdb))) assembly = LoadFromStream(image);
             else { using var symbols = package is null ? new MemoryStream(File.ReadAllBytes(pdb)) : new MemoryStream(package.ReadBytes(Relative(pdb))); assembly = LoadFromStream(image, symbols); }
             loaded?.Invoke(assembly);
             return assembly;
@@ -129,6 +131,7 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
     {
         if (name.Name is not { } n) return null;
         if (n == ApiAssembly.GetName().Name) return ApiAssembly;  // one shared API for every mod
+        if (library is not null) return null; // portable binding 1 resolves framework types from the runtime
         // Kiln.Game: the build's own kiln/host/game/<side>-<sha12>/Kiln.Game.dll, else kiln/host's (GameTypes).
         if (n == GameTypes.AssemblyName && GameTypes.Load() is { } game) return game;
         // Kiln's service assemblies (kiln/host/Kiln.*.dll) are shared too: one copy in the host's context.
@@ -653,6 +656,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var directory = candidate.Directory;
         var manifest = candidate.Manifest!;
         error = "";
+        if (manifest.Libraries is not null && candidate.LibraryImage is null)
+        {
+            error = $"libraries: {manifest.Id} has no verified assembly image. Recheck the package.";
+            return false;
+        }
         ModFiles files;
         try { files = ContentFiles(candidate); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -690,7 +698,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 if (demand!=0) {
                     gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
                 }
-            }, package: candidate.Package);
+            }, package: candidate.Package, library: candidate.LibraryImage);
         try
         {
             owner = _host.OwnerCreate("mod:" + manifest.Id);

@@ -53,6 +53,32 @@ public sealed class LibraryKeysTests : IDisposable
     }
 
     [Fact]
+    public void FinalPackChecksExclusionsAndTheActualSource()
+    {
+        var stub = Path.Combine(_dir, "stage.proj");
+        var source = Path.Combine(_dir, "source.json");
+        var staged = Path.Combine(_dir, "kiln.mod.json");
+        File.WriteAllText(source, Fixture("market"));
+        File.Copy(source, staged);
+        File.WriteAllText(stub, $"""
+            <Project>
+              <UsingTask TaskName="Kiln.Sdk.KilnLibraryPackage" AssemblyFile="{AppContext.BaseDirectory}Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" />
+              <Target Name="Pack">
+                <KilnLibraryPackage Root="{_dir}" Source="{source}" />
+              </Target>
+            </Project>
+            """);
+        var (code, output) = StubMsBuild.Run(stub, "-t:Pack");
+        Assert.NotEqual(0, code);
+        Assert.Contains("KILN042", output);
+        Assert.Contains("Market.dll", output);
+        File.WriteAllText(staged, Fixture("market").Replace("goldMinor", "silverMinor"));
+        (code, output) = StubMsBuild.Run(stub, "-t:Pack");
+        Assert.NotEqual(0, code);
+        Assert.Contains("declarations have changed", output);
+    }
+
+    [Fact]
     public void PrivateMappingChangesLeaveTheReferenceIdentical()
     {
         var json = Fixture("voyager");

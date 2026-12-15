@@ -423,3 +423,27 @@ fn library_detects_in_place_package_updates_without_adopting_stale_metadata() {
     assert_ne!(new.hash, r.hash);
     assert_eq!(library::record(&dirs, &new).unwrap().content_hash, Some(logical));
 }
+
+#[test]
+fn portable_library_inventory_uses_the_actual_folder_or_package() {
+    use kiln_manage::manifest::read_kiln;
+    let s = scratch("contract-inventory");
+    let json = include_bytes!("../../../schema/fixtures/libraries/market.json");
+    let source = s.0.join("market");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("kiln.mod.json"), json).unwrap();
+    assert!(read_kiln(&source).unwrap_err().to_string().contains("Market.dll"));
+    std::fs::write(source.join("Market.dll"), b"metadata-only").unwrap();
+    assert!(read_kiln(&source).is_ok());
+    std::fs::write(source.join("Extra.dll"), b"copy").unwrap();
+    assert!(read_kiln(&source).unwrap_err().to_string().contains("AmbiguousExport"));
+    let package = s.0.join("market.kiln");
+    zip(&package, &[("kiln.mod.json", json)]);
+    assert!(kiln_manage::mod_package::stage(&package, &s.0).is_err());
+    zip(&package, &[("kiln.mod.json", json), ("Market.dll", b"metadata-only")]);
+    let staged = kiln_manage::mod_package::stage(&package, &s.0).unwrap();
+    assert_eq!(read_kiln(staged.path()).unwrap().id, "market");
+    // The stage is a manifest mirror. Its side file cannot replace or overrule the archive.
+    std::fs::write(staged.path().join("kiln.mod.json"), String::from_utf8_lossy(json).replace("2.3.1", "2.4.0")).unwrap();
+    assert!(read_kiln(staged.path()).is_err());
+}
