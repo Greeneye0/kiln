@@ -15,6 +15,7 @@
 #include <limits>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -2314,6 +2315,7 @@ struct GameFunctionsCore::Impl {
         dispatch_tap_with_plan(ht, flat_tap_idx, plan, regs, caller);
     }
 
+    template<typename Scalar = void>
     void dispatch_tap_with_plan(HotTap& ht, uint32_t flat_tap_idx, const TapPlan* plan, KilnRegisters* regs,
                                  uintptr_t caller) {
         const uint32_t n = plan->count;
@@ -2325,6 +2327,20 @@ struct GameFunctionsCore::Impl {
         for (uint32_t i = 0; i < n; ++i) {
             if (!tap_sub_is_active(ht, plan, meta[i])) [[unlikely]] continue;
             const HotTapSub& sub = subs[i];
+            if constexpr (!std::is_void_v<Scalar>) {
+                // Only this host adapter receives a typed copy. Preserve the v1
+                // fault path, mode and mask. No subscriber gets register access
+                // or a trusted-owner flag. Timed records use the ordinary guard.
+                if (!sub.account && sub.fn == Scalar::visit) {
+                    auto amount = static_cast<uint32_t>(regs->rdx);
+                    if (!Scalar::visit_copy(sub.user, {static_cast<uint32_t>(regs->rcx), amount}, amount)) [[unlikely]] {
+                        handle_tap_fault(func_idx, flat_tap_idx, plan, meta[i], sub.mode);
+                    } else if (sub.mode == KILN_GF_TAP_MODIFY && (wmask & KILN_GF_REG_RDX)) {
+                        regs->rdx = amount;
+                    }
+                    continue;
+                }
+            }
             if ((sub.flags & kHotTapTypedIsolated) != 0) {
                 // Trusted Kiln typed tap handler (const Event / stack-buffered ModifyEvent): zero 408B copy, no stack canary!
                 if (!invoke_tap(sub.fn, regs, caller, sub.user, sub.account)) [[unlikely]] {
@@ -3855,16 +3871,22 @@ struct CommunitySite::State {
         State* site;
         Invocation* parent;
         bool cancelled = false;
-        CommunityTrace trace;
+        // Taps still mask outer originals and check recursion. Only a call
+        // with subscribers needs the pair bitsets and unwind record.
+        std::optional<CommunityTrace> trace;
         KilnOwner winner = 0;
         KilnHandle original = 0;
         KilnGameFuncCall* call = nullptr;
-        explicit Invocation(State& state) : site(&state), parent(top) {
-            trace.admit_override = [](void* ctx) {
+        explicit Invocation(State& state) : site(&state), parent(top) { top = this; }
+        CommunityTrace* prepare(const Publication& active) {
+            if (active.plan->kind == PlanKind::Empty) return nullptr;
+            auto& data = trace.emplace();
+            data.pair_before = active.pair_before.empty() ? nullptr : active.pair_before.data();
+            data.admit_override = [](void* ctx) {
                 const auto& lease = static_cast<Subscription*>(ctx)->handler.lease;
                 return lease.enter(lease.context);
             };
-            top = this;
+            return &data;
         }
         ~Invocation() { top = parent; }
         static bool contains(State& state) {
@@ -3913,11 +3935,11 @@ struct CommunitySite::State {
         // The latest eligible override has already acquired its lease in the
         // winner walk. A held replacement must not shadow an earlier live one.
         if (link.pair && handler.before) {
-            auto& trace = Invocation::top->trace;
+            auto& trace = *Invocation::top->trace;
             if (!link.pair->enter()) { trace.skipped = true; return; }
             trace.entered[trace.before / 64] |= uint64_t{1} << (trace.before % 64);
         } else if (!link.pair && !handler.replace && !lease.enter(lease.context)) {
-            Invocation::top->trace.skipped = true;
+            Invocation::top->trace->skipped = true;
             return;
         }
         struct Exit {
@@ -3960,20 +3982,23 @@ struct CommunitySite::State {
             if (handler.finish(lease.context, &outcome) != 1) throw CallbackFault{};
         }
     }
-    static void KILN_CALL visit(KilnRegisters* sample, uintptr_t, void* user) {
+    static bool visit_copy(void* user, Input input, uint32_t& proposed) noexcept {
         const auto& link = *static_cast<const Subscription*>(user);
         const auto& lease = link.handler.lease;
-        if (!lease.enter(lease.context)) return;
+        if (!lease.enter(lease.context)) return true;
         struct Exit {
             const Lease& lease;
             ~Exit() { lease.exit(lease.context); }
         } exit{lease};
-        Input input{static_cast<uint32_t>(sample->rcx), static_cast<uint32_t>(sample->rdx)};
-        auto proposed = input.amount;
         const bool edit = link.handler.rights == edit_amount;
-        if (link.tap(lease.context, input, edit ? &proposed : nullptr) != 1 ||
-            !valid({input.item, proposed})) throw CallbackFault{};
-        if (edit) sample->rdx = proposed;
+        try {
+            return link.tap(lease.context, input, edit ? &proposed : nullptr) == 1 && valid({input.item, proposed});
+        } catch (...) { return false; }
+    }
+    static void KILN_CALL visit(KilnRegisters* sample, uintptr_t, void* user) {
+        auto amount = static_cast<uint32_t>(sample->rdx);
+        if (!visit_copy(user, {static_cast<uint32_t>(sample->rcx), amount}, amount)) throw CallbackFault{};
+        if (static_cast<const Subscription*>(user)->handler.rights == edit_amount) sample->rdx = amount;
     }
     static void KILN_CALL destroy(void* user) {
         std::unique_ptr<Subscription> sub(static_cast<Subscription*>(user));
@@ -4319,7 +4344,7 @@ CommunitySite::Result CommunitySite::original(KilnOwner owner, KilnHandle token)
         return {Status::Ok, static_cast<uint32_t>(current->call->frame->rax)};
     } catch (...) {
         // Defer until we have left the reverse callback and processed its own status.
-        current->trace.unwind = std::current_exception();
+        current->trace->unwind = std::current_exception();
         return {Status::Interrupted};
     }
 }
@@ -4339,7 +4364,7 @@ CommunitySite::Result CommunitySite::sample(Input input, bool no_slot, void* con
     sample.rcx = input.item;
     sample.rdx = input.amount;
     auto& engine = *s.core.impl_;
-    engine.dispatch_tap_with_plan(engine.hot_taps[0], 0, captured->tap.get(), &sample, 0);
+    engine.dispatch_tap_with_plan<State>(engine.hot_taps[0], 0, captured->tap.get(), &sample, 0);
     return {Status::Ok, static_cast<uint32_t>(sample.rdx), captured->generation};
 }
 
@@ -4351,7 +4376,6 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
     const auto* captured = s.capture(guard, pin);
     if (after_capture) after_capture(context);
     State::Invocation current(s);
-    current.trace.pair_before = captured->pair_before.empty() ? nullptr : captured->pair_before.data();
     struct Exit {
         State::Caller* caller = nullptr;
         ~Exit() { if (caller) caller->lease.exit(caller->lease.context); }
@@ -4372,7 +4396,7 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
     frame.gpr[1] = input.amount;
     auto& engine = *s.core.impl_;
     const auto result = engine.dispatch_entry_with_plan<true>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
-        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, &current.trace);
+        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, current.prepare(*captured));
     if (result != KILN_OK || (exit.caller && !exit.caller->active.load(std::memory_order_acquire)))
         return {Status::Interrupted, 0, captured->generation};
     return {current.cancelled ? Status::Cancelled : Status::Ok, static_cast<uint32_t>(frame.rax), captured->generation};

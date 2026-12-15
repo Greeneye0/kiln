@@ -63,6 +63,7 @@ struct Host {
             auto& a = *static_cast<Host*>(ctx)->accounts;
             ++a.lookups;
             if (label == "fixture.action#amount" && owner == "owner:6") return &a.tap;
+            if (label == "fixture.action#amount" && owner == "owner:7") return &a.broken;
             expect(label == "fixture.action", "use the existing function account label");
             if (owner == "owner:6") return &a.normal;
             if (owner == "owner:4") return &a.caller;
@@ -520,6 +521,7 @@ struct TapProbe {
     unsigned hits{}, entered{}, left{}, releases{}, disabled{};
     Site::Input last{};
     bool edit = false;
+    bool throws = false;
     uint32_t replacement = 0;
     KilnHandle ticket{};
     static int32_t visit(void* context, Site::Input input, uint32_t* amount) {
@@ -528,6 +530,7 @@ struct TapProbe {
         self.last = input;
         if (self.edit != bool(amount)) std::abort();
         if (amount) *amount = self.replacement;
+        if (self.throws) throw 22;
         return 1;
     }
     KilnHandle stage(Site& site, KilnOwner owner, int priority) {
@@ -563,6 +566,27 @@ void owner_timing(bool fallback) {
     expect(totals.caller.read().calls == 2 && totals.caller.read().ticks, "time the overriding owner");
     expect(totals.tap.read().calls == 2 && totals.tap.read().ticks && tap.hits == 2, "separate tap and entry accounts");
     expect(totals.lookups == 5, "no timing name lookups during dispatch");
+}
+
+void tap_throw_after_write(bool fallback, bool timed) {
+    TapProbe first, bad, observed;
+    Host::Accounts totals;
+    Host host(editing | Site::observe_amount | Site::edit_amount, timed ? &totals : nullptr);
+    auto& site = host.site;
+    first.edit = bad.edit = bad.throws = true;
+    first.replacement = 21;
+    bad.replacement = 27;
+    expect(first.stage(site, 6, 20) && bad.stage(site, 7, 10) && observed.stage(site, 6, 0), "tap write and throw");
+    site.publish();
+    for (int i = 0; i < 2; ++i) {
+        auto result = site.sample({12, 7}, fallback);
+        expect(result.status == Code::Ok && result.value == 21 && observed.last.item == 12 && observed.last.amount == 21,
+               "a throw after a valid edit leaves no trace in later tap copies");
+    }
+    expect(first.hits == 2 && observed.hits == 2 && bad.hits == 1 && bad.disabled == 1 && host.faults == 1,
+           "blame only the failing tap and preserve the other owner");
+    expect(totals.lookups == (timed ? 3u : 0u) && totals.tap.read().calls == (timed ? 4u : 0u) &&
+           totals.broken.read().calls == unsigned(timed), "identical guarded and typed visits");
 }
 
 void tap_rollback() {
@@ -640,6 +664,8 @@ void community_actions() {
     for (bool fail : {true, false}) original_unwind(fail);
     pair_cancellation();
     tap_rollback();
+    for (bool fallback : {true, false})
+        for (bool timed : {true, false}) tap_throw_after_write(fallback, timed);
     for (bool fallback : {true, false}) owner_timing(fallback);
     for (bool fallback : {true, false}) tap_replace(fallback);
     for (bool flag : {true, false}) {
