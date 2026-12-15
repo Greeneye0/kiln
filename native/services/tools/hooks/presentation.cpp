@@ -453,13 +453,13 @@ void report_caps() {
 constexpr char kLookupPattern[]="4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00";
 // Legacy client 26430625 (64 inline rows, 0x750 stack) and expanded client 27410447 (105 inline rows, 0xb30 stack).
 constexpr char kPreviewPattern[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00";
-constexpr char kPreviewPatternExpanded[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 D0 F5 FF FF 48 81 EC 30 0B 00 00";
+constexpr char kPreviewPatternExpanded[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 D0 F5 FF FF 48 81 EC 30 0B 00 00"; // kiln-game-value: sigdb tools/MaterialPreview entry, matched on client 27410447 by presentation_sigdb_test.py
 // Legacy client 26430625 (+0x5d8) and expanded client 27410447 (+0x5dc).
 constexpr char kIdentityPattern[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00";
-constexpr char kIdentityPatternExpanded[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 DC 05 00 00";
+constexpr char kIdentityPatternExpanded[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 DC 05 00 00"; // kiln-game-value: sigdb tools/RootIdentity entry, matched on client 27410447 by presentation_sigdb_test.py
 // Caller site-7 patterns for tools/BrushQueryFrame: legacy client 26430625 (0xc3fe11) and expanded client 27410447 (0xc4db45).
 constexpr char kBrushSitePatternLegacy[]="0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74";
-constexpr char kBrushSitePatternExpanded[]="0F 29 85 10 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 30 AC 00 00 E8 ?? ?? ?? ?? 89 85 84 00 00 00";
+constexpr char kBrushSitePatternExpanded[]="0F 29 85 10 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 30 AC 00 00 E8 ?? ?? ?? ?? 89 85 84 00 00 00"; // kiln-game-value: sigdb tools/BrushQueryFrame caller at site - 7, matched on client 27410447 by presentation_sigdb_test.py
 constexpr char kBrushQueryPattern[]="4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00";
 #include "../ammo_runtime.inl"
 // tools/MaterialSelector's two halves (selector_enter): the function qualified by its first bytes as the game wrote them,
