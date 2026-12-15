@@ -1868,6 +1868,29 @@ struct GameFunctionsCore::Impl {
                                           direct_target, filter_priority, below_priority, trace);
     }
 
+    template<typename Scalar>
+    KILN_GF_ALWAYS_INLINE void deliver_after(uint32_t func_idx, const EntryPlan* plan, const HotSub& sub,
+                                             const SubMeta& meta, KilnCallFrame* frame, KilnGameFuncCall& call,
+                                             bool unwinding) noexcept {
+        call.handle = sub.handle;
+        call.reserved = nullptr;
+        if constexpr (!std::is_void_v<Scalar>) {
+            // The outcome is read-only, including for owed cleanup.
+            if (!Scalar::checked_handler(sub, call)) [[unlikely]] report_after_fault(func_idx, plan, meta, unwinding);
+        } else {
+            const uint64_t saved_rax = frame->rax;
+            uint8_t saved_xmm0r[16];
+            std::memcpy(saved_xmm0r, frame->xmm0r, 16);
+            bool ok = false;
+            try {
+                ok = invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account);
+            } catch (...) {
+                ok = false;
+            }
+            if (!ok) [[unlikely]] handle_after_fault(func_idx, plan, meta, frame, saved_rax, saved_xmm0r, unwinding);
+        }
+    }
+
     // Keep cancellation tracking, after guards and replacement state out of
     // empty and observation-only entry frames, including ordinary v1 dispatch.
     template<typename Scalar>
@@ -1886,7 +1909,9 @@ struct GameFunctionsCore::Impl {
         call.caller = caller;
 
         // Specialized AfterOnly fast path: no BEFORE, no cancel tracking, no OVERRIDE, no OBSERVE.
-        if (!community && plan->kind == PlanKind::AfterOnly) {
+        // A half-closed pair still needs the generic per-registration reach
+        // check. It cannot be treated as a standalone after handler.
+        if (plan->kind == PlanKind::AfterOnly && (!community || !trace->pair_before)) {
             const uint32_t an = plan->after_n;
             const HotSub* asubs = plan->after_subs();
             const SubMeta* ameta = plan->after_meta();
@@ -1899,21 +1924,7 @@ struct GameFunctionsCore::Impl {
                     if ((filter_priority && ameta[ai].priority >= below_priority) ||
                         !sub_is_active(hf, plan, ameta[ai]))
                         continue;
-                    const HotSub& sub = asubs[ai];
-                    call.handle = sub.handle;
-                    call.reserved = nullptr;
-                    const uint64_t saved_rax = frame->rax;
-                    uint8_t saved_xmm0r[16];
-                    std::memcpy(saved_xmm0r, frame->xmm0r, 16);
-                    bool ok = false;
-                    try {
-                        ok = invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account);
-                    } catch (...) {
-                        ok = false;
-                    }
-                    if (!ok) [[unlikely]] {
-                        handle_after_fault(func_idx, plan, ameta[ai], frame, saved_rax, saved_xmm0r, unwinding);
-                    }
+                    deliver_after<Scalar>(func_idx, plan, asubs[ai], ameta[ai], frame, call, unwinding);
                 }
             };
             struct AfterGuard {
@@ -2015,21 +2026,7 @@ struct GameFunctionsCore::Impl {
                         !sub_is_active(hf, plan, ameta[ai]))
                         continue;
                     if (canceller && !reached(ameta[ai])) [[unlikely]] continue;
-                    const HotSub& sub = asubs[ai];
-                    call.handle = sub.handle;
-                    call.reserved = nullptr;
-                    const uint64_t saved_rax = frame->rax;
-                    uint8_t saved_xmm0r[16];
-                    std::memcpy(saved_xmm0r, frame->xmm0r, 16);
-                    bool ok = false;
-                    try {
-                        ok = invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account);
-                    } catch (...) {
-                        ok = false;
-                    }
-                    if (!ok) [[unlikely]] {
-                        handle_after_fault(func_idx, plan, ameta[ai], frame, saved_rax, saved_xmm0r, unwinding);
-                    }
+                    deliver_after<Scalar>(func_idx, plan, asubs[ai], ameta[ai], frame, call, unwinding);
                 }
             };
             struct BaAfterGuard {
@@ -2174,27 +2171,7 @@ struct GameFunctionsCore::Impl {
                         continue;
                     if (canceller && !reached_by_cancel(ameta[ai])) continue;
                 }
-                const HotSub& sub = asubs[ai];
-                call.handle = sub.handle;
-                call.reserved = nullptr;
-                if constexpr (community) {
-                    // The outcome is read-only, including for owed cleanup.
-                    if (!Scalar::checked_handler(sub, call)) [[unlikely]]
-                        report_after_fault(func_idx, plan, ameta[ai], unwinding);
-                    continue;
-                }
-                const uint64_t saved_rax = frame->rax;
-                uint8_t saved_xmm0r[16];
-                std::memcpy(saved_xmm0r, frame->xmm0r, 16);
-                bool ok = false;
-                try {
-                    ok = invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account);
-                } catch (...) {
-                    ok = false;
-                }
-                if (!ok) [[unlikely]] {
-                    handle_after_fault(func_idx, plan, ameta[ai], frame, saved_rax, saved_xmm0r, unwinding);
-                }
+                deliver_after<Scalar>(func_idx, plan, asubs[ai], ameta[ai], frame, call, unwinding);
             }
         };
 
