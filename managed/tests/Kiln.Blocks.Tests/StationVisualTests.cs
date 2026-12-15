@@ -102,6 +102,20 @@ public sealed class StationVisualTests : IDisposable
     }
 
     [Fact]
+    public void Forge_using_the_brazier_item_model_detaches_animations_without_borrowing_the_placed_template()
+    {
+        const string model = "item:Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier";
+        var (_, forge) = Lower(Ledger("brazier"), "forge", new StationBlock
+        {
+            Name = "Brazier", Kind = StationKind.Forge, Visual = new VisualBlock { Model = model }
+        });
+        Assert.Equal(ExpectedRemovedAnimation, Removed(forge));
+        Assert.Null(forge["templates"]![0]!["copyComponents"]?["ModelResource"]);
+        Assert.Equal(model + ".iconModel", forge["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+        Assert.Equal("none", forge["items"]![0]!["refs"]!["equipment.cursorSkinnedModel"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void Station_like_copies_both_cursor_refs_and_honors_dropped_override()
     {
         var (_, j) = Lower(Ledger("pot"), "forge", new StationBlock

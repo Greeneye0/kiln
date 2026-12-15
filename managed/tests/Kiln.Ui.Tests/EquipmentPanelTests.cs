@@ -110,6 +110,41 @@ public sealed unsafe class EquipmentPanelTests
         Assert.Empty(p.Picks);
     }
 
+    [Theory]
+    [InlineData(HudScreen.PlayerCrafting)]
+    [InlineData(HudScreen.Backpack)]
+    [InlineData(HudScreen.Character)]
+    public void ReturningFromCraftingWaitsForTheLastCraftingFrameThenReopensOnCharacter(HudScreen opener)
+    {
+        using var p = new Panel();
+        var sheet = Assert.IsType<EquipmentSheet>(PlayerStorageMirror.Sheet);
+        p.Screen = p.Screen with { Hud = opener };
+        var old = p.Focus();
+        p.Tab = 0;
+        p.Screen = p.Screen with { Frame = 42, Crafting = new CraftingScreen(false, 0, 0, false) };
+        EquipmentPanel.Tick(p.Screen);
+        Closed();
+
+        // game.cpp retains the last crafting draw for the next two UI frames.
+        p.Tab = 7;
+        for (ulong frame = 43; frame <= 44; ++frame)
+        {
+            p.Screen = p.Screen with { Frame = frame };
+            EquipmentPanel.Tick(p.Screen);
+            Closed();
+            Assert.False(EquipmentPanel.TryPick(old, sheet, 0, 0, p.Screen, true));
+        }
+        p.Screen = p.Screen with { Frame = 45, Crafting = null };
+        EquipmentPanel.Tick(p.Screen);
+        var reopened = Assert.IsType<EquipmentPanel.Visit>(EquipmentPanel.Current);
+        Assert.NotSame(old, reopened);
+        Assert.Equal(0u, EquipmentPanel.Capture);
+        Assert.False(EquipmentPanel.TryPick(old, sheet, 0, 0, p.Screen, true));
+        Assert.Empty(p.Picks);
+        Assert.True(EquipmentPanel.TryPick(p.Focus(), sheet, 0, 0, p.Screen, true));
+        Assert.Single(p.Picks);
+    }
+
     private static uint _hover, _capture, _demand;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Hover(uint n) => _hover = n;
