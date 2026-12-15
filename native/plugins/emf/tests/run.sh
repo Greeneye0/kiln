@@ -176,11 +176,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -o "$out/orders_test"
 "$out/orders_test"
 "$out/orders_test" renumbered  # the same game on a build that renumbered enemy01::State and FactionType
-# v44/v45/v47 terrain translation, async queue and callback timing.
+# v44/v45/v47 terrain translation, async queue and callback timing (ASan+UBSan, then TSan for the concurrent cases).
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/terrain_test.cpp" "$here/../src/api_terrain.cpp" -o "$out/terrain_test"
 "$out/terrain_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/terrain_test.cpp" "$here/../src/api_terrain.cpp" -o "$out/terrain_test_tsan"
+if command -v setarch >/dev/null; then setarch "$(uname -m)" -R "$out/terrain_test_tsan"; else "$out/terrain_test_tsan"; fi
 # v34 ground_at (kiln#142 G1): EMF's ground search on kiln.queries rays/water and kiln.build loading, the model and the
 # production adapter on fake services.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
