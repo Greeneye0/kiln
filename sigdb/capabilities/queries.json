@@ -400,7 +400,7 @@
         {
           "symbol": "queries/WaterServerUpdate",
           "mode": "observe",
-          "at": "native/services/queries/water.cpp:93-98"
+          "at": "native/services/queries/water.cpp:94-99"
         }
       ],
       "api": [
@@ -412,8 +412,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/queries-water.json:5-32",
-        "native/services/queries/water.cpp:591-632",
-        "native/services/queries/water.cpp:617"
+        "native/services/queries/water.cpp:661-702",
+        "native/services/queries/water.cpp:687"
       ],
       "confidence": "checked",
       "note": "The update hook only notes the GameServer and its thread before calling the game's update unchanged. The answer is the game's in-water test (queries/WaterInside, a read) called on the tick thread only when it is the update's thread, between updates; otherwise OtherThread. This row only reads; the game's water writes are queries.water_write (since 0.2.0-dev.32.17), under the same gate. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed both sites."
@@ -503,7 +503,7 @@
         {
           "symbol": "queries/WaterServerUpdate",
           "mode": "observe",
-          "at": "native/services/queries/water.cpp:93-98"
+          "at": "native/services/queries/water.cpp:94-99"
         }
       ],
       "writes": [
@@ -521,7 +521,7 @@
             "native/services/queries/water_core.h:163 Add's error byte at +0 (pinned by Add's pattern, mov [rbx],al): 0 done, 2 out of memory, 3 not active; any other code turns the row off",
             "native/services/queries/water_core.h:79 Kiln's 64-byte scratch for Add's Result (checked against queries/water.add_added at start)"
           ],
-          "at": "native/services/queries/water.cpp:648"
+          "at": "native/services/queries/water.cpp:718"
         },
         {
           "what": "water removed at a point: the game's own Remove (the can's fill), after the game's InArea",
@@ -532,7 +532,7 @@
           "literals": [
             "native/services/queries/water_core.h:28 position as i64[3] of 32.32 fixed metres"
           ],
-          "at": "native/services/queries/water.cpp:671"
+          "at": "native/services/queries/water.cpp:741"
         },
         {
           "what": "the water in a box cleared: the game's own ClearBox (the flame altar's Remove water), the box clamped to the simulation's area first",
@@ -548,7 +548,7 @@
           "literals": [
             "native/services/queries/water_core.h:119 ClearBox's box f32[8] {min xyz, 0, max xyz, 0}, 16-byte aligned (pinned by its pattern: movaps [rdx], movaps [rdx+0x10])"
           ],
-          "at": "native/services/queries/water.cpp:688"
+          "at": "native/services/queries/water.cpp:758"
         }
       ],
       "api": [
@@ -558,8 +558,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/water-write.json:5-97",
-        "native/services/queries/water.cpp:638-691",
-        "native/services/queries/water.cpp:648-688",
+        "native/services/queries/water.cpp:708-761",
+        "native/services/queries/water.cpp:718-758",
         "native/services/queries/water_core.h:128-155"
       ],
       "confidence": "checked",

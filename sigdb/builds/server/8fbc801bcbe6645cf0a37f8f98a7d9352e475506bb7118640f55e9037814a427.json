@@ -44,8 +44,8 @@
     }
   },
   "declared": {
-    "symbols": 1311,
-    "constants": 1374,
+    "symbols": 1314,
+    "constants": 1379,
     "features": 317
   },
   "features": {
@@ -871,6 +871,7 @@
     "queries/WaterFindLake": "0x8b3fd0",
     "queries/WaterInArea": "0x8c8d60",
     "queries/WaterInside": "0x8c8f40",
+    "queries/WaterJobsWait": "0x5df3c0",
     "queries/WaterKeepLakeDisp": "0x8cb760",
     "queries/WaterLakeCalc": "0x875390",
     "queries/WaterLakeStep": "0x878db0",
@@ -2010,6 +2011,10 @@
     "queries/water.disp_type": "0xc",
     "queries/water.disp_values": "0x3e518",
     "queries/water.disp_volume": "0x14",
+    "queries/water.job_active": "0x1c0",
+    "queries/water.job_lock": "0x148",
+    "queries/water.job_queued": "0x1a0",
+    "queries/water.jobs_queue": "0x8",
     "queries/water.lake_avg_surface": "0x34",
     "queries/water.lake_busy": "0x3e5d8",
     "queries/water.lake_columns": "0x1c",
@@ -2029,6 +2034,7 @@
     "queries/water.origin": "0x84",
     "queries/water.origin_z": "0x8c",
     "queries/water.server_sim": "0x1a8",
+    "queries/water.sim_jobs": "0x8",
     "queries/water.size": "0x60",
     "queries/water.size_z": "0x68",
     "quests/blob.count": "0x4",
@@ -6384,6 +6390,8 @@
         "@queries/WaterDispenserTick.fields": "static",
         "@queries/WaterDispensersLoop.fields": "static",
         "@queries/WaterFindLake.fields": "static",
+        "@queries/WaterJobsEnqueue": "static",
+        "@queries/WaterJobsWait.fields": "static",
         "@queries/WaterKeepLakeDisp.fields": "static",
         "@queries/WaterLakeBusy": "static",
         "@queries/WaterLakeCalc.fields": "static",
@@ -6392,6 +6400,7 @@
         "queries/WaterDispenserTick": "static",
         "queries/WaterDispensersLoop": "static",
         "queries/WaterFindLake": "static",
+        "queries/WaterJobsWait": "static",
         "queries/WaterKeepLakeDisp": "static",
         "queries/WaterLakeCalc": "static",
         "queries/WaterLakeStep": "static",
@@ -6406,6 +6415,10 @@
         "queries/water.disp_type": "static",
         "queries/water.disp_values": "static",
         "queries/water.disp_volume": "static",
+        "queries/water.job_active": "static",
+        "queries/water.job_lock": "static",
+        "queries/water.job_queued": "static",
+        "queries/water.jobs_queue": "static",
         "queries/water.lake_avg_surface": "static",
         "queries/water.lake_busy": "static",
         "queries/water.lake_columns": "static",
@@ -6421,7 +6434,8 @@
         "queries/water.lake_resume": "static",
         "queries/water.lake_sim_state": "static",
         "queries/water.lakes_count": "static",
-        "queries/water.lakes_data": "static"
+        "queries/water.lakes_data": "static",
+        "queries/water.sim_jobs": "static"
       },
       "features": {
         "queries.water_lakes": "static"
