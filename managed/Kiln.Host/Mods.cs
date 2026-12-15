@@ -203,6 +203,7 @@ internal sealed class ModRecord
     public Manifest? Manifest { get; set; }
     public ModState State { get; set; }
     public string? Error { get; set; }
+    internal string? BlockedBy { get; set; }
     public LoadedMod? Mod { get; set; }
 }
 
@@ -531,7 +532,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // same way: kiln_manage::profile::resolve_preview_for, ResolvePreview.with_world).
             if (_options.Side == ManifestSide.Client && r.State == ModState.Skipped && r.Candidate.Manifest?.Side == ManifestSide.Server)
                 reason = _options.HostedServerMods ? HostedReason : HostedOffReason;
-            SetRecord(r.Candidate, r.State, reason);
+            SetRecord(r.Candidate, r.State, reason, blockedBy: r.BlockedBy);
             PublishSnapshot(writeFile: false);
             if (r.State == ModState.Skipped) _host.Log(LogLevel.Info, $"mod {r.Candidate} skipped: {reason}");
             else _host.Log(LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
@@ -565,7 +566,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (failedDep is not null)
             {
                 var reason = $"dependency {failedDep.Id} failed to load";
-                SetRecord(c, ModState.Failed, reason);
+                SetRecord(c, ModState.Failed, reason, blockedBy: failedDep.Id);
                 _host.Log(LogLevel.Error, $"mod {c} not loaded: {reason}");
                 continue;
             }
@@ -630,7 +631,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     private static string PackageConflict(string id) => $"a folder also provides mod '{id}' (the folder wins over the .kiln package)";
 
-    private void SetRecord(ModCandidate c, ModState state, string? error, LoadedMod? mod = null)
+    private void SetRecord(ModCandidate c, ModState state, string? error, LoadedMod? mod = null, string? blockedBy = null)
     {
         var key = c.Manifest?.Id ?? "folder:" + c.Folder;
         // A rejected package must not take the folder's primary id, even if it was recorded before that folder loaded.
@@ -657,6 +658,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         existing.Manifest = c.Manifest;
         existing.State = state;
         existing.Error = error;
+        existing.BlockedBy = blockedBy;
         existing.Mod = mod;
     }
 

@@ -9,7 +9,7 @@ namespace Kiln.Host;
 internal sealed record LibraryReport(int Format, string Api, string Build, string Owner, string Version,
     string Side, long Generation, bool Truncated, LibraryFact[] Members)
 {
-    internal const int MaxMembers = 64, MaxOrder = 32, MaxNames = 8;
+    internal const int MaxMembers = 64, MaxOrder = 32, MaxNames = 8, MaxPath = 16;
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     internal JsonNode? Json() => JsonSerializer.SerializeToNode(this, Options);
 }
@@ -129,6 +129,26 @@ internal sealed partial class LibraryRuntime
                     string[] chain = importing ? [manifest.Id, declared.Owner] : [manifest.Id];
                     if (field == "requiredEdit" && provider?.Declarations.Numbers.GetValueOrDefault(declared.Id)?.Contributor is { } required)
                         chain = [.. chain, required];
+                    else if ((problem is "Failed" or "Unavailable") && field is null &&
+                        (!importing || record.BlockedBy == declared.Owner || record.Mod is not null) &&
+                        source is { State: ModState.Failed, BlockedBy: not null })
+                    {
+                        // Reuse only actual rejection edges. A failed direct dependency
+                        // can itself depend on another provider. Never parse the log text.
+                        var next = source;
+                        while (next is { State: ModState.Failed, BlockedBy: { } cause })
+                        {
+                            if (chain.Length == LibraryReport.MaxPath || chain.Contains(cause, StringComparer.Ordinal)
+                                || !Manifest.IdPattern.IsMatch(cause) || cause.EndsWith('\n'))
+                            {
+                                clipped = true;
+                                break;
+                            }
+                            chain = [.. chain, cause];
+                            field = "dependency";
+                            next = providers.GetValueOrDefault(cause);
+                        }
+                    }
                     var advice = Remedy(problem, cycle, field, chain[^1]);
                     var direction = importing ? "uses" : "provides";
                     var ownerVersion = ShortVersion(manifest.Version);
@@ -136,8 +156,9 @@ internal sealed partial class LibraryRuntime
                     var supply = importing ? $". Found {actualVersion ?? "no provider"}, contract {contractVersion ?? "absent"}" : "";
                     var order = rows.Length == 0 ? "" : $". Order {string.Join(" > ", rows.Select(r => r.Owner))}";
                     var expected = field is null ? "" : $". Check {field}";
+                    var path = field == "dependency" ? $". The required path is {string.Join(" > ", chain)}" : "";
                     var summary = $"{manifest.Id} {ownerVersion} {direction} {declared.Id}{wanted}{supply}. " +
-                        $"{declared.Role}/world {problem}{expected}{order}. {advice}".TrimEnd();
+                        $"{declared.Role}/world {problem}{expected}{path}{order}. {advice}".TrimEnd();
                     var stage = declared.Definition.TryGetProperty("stage", out var phase) ? phase.GetString()! :
                         declared.Kind == "notice" ? "final" : declared.Kind == "call" ? "invoke" : "compose";
                     var executor = actor is Link or Observation ? manifest.Id : declared.Owner;
@@ -192,6 +213,7 @@ internal sealed partial class LibraryRuntime
 
     private static string Remedy(string status, bool cycle, string? field, string last) => status switch
     {
+        "Failed" or "Unavailable" when field == "dependency" => $"Check {last} and its version, then reload the dependent mods.",
         "Unavailable" when field == "requiredEdit" => $"Restore the named edit from {last} and check for later overrides.",
         "Unavailable" when field is "field" or "version" => "Check the installed registry schema and the staged package. Restart with compatible data.",
         "Pending" when field == "restart" => "Restart with a verified registry and a compatible provider.",

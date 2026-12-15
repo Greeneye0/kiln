@@ -107,6 +107,37 @@ public sealed partial class LibraryIntegrationTests
     }
 
     [Fact]
+    public void FailedProviderCarriesTheActualTransitiveDependencyPathIntoThePublicReport()
+    {
+        Sample("Shop", true);
+        var source = Sample("Market", true);
+        Change(source, m => m["dependencies"] = new System.Text.Json.Nodes.JsonObject { ["catalog"] = "*" });
+        var catalog = Directory.CreateDirectory(Path.Combine(ModsDir, "private-catalog-folder"));
+        File.WriteAllText(Path.Combine(catalog.FullName, Manifest.FileName),
+            """{"id":"catalog","version":"1","apiVersion":"=0.2.63-libraries.1","gate":1,"dependencies":{"price-index":"^1"}}""");
+        var host = new FakeHost();
+        var file = Path.Combine(LogsDir, "mods.json");
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, ModsJsonFile = file });
+        manager.LoadAll();
+        Assert.Empty(manager.Mods);
+        Assert.True(host.Has("missing dependency price-index"), host.Dump());
+        var fact = Report(file, "shop", "market:api.quote");
+        Assert.Equal("Failed", fact.GetProperty("status").GetString());
+        Assert.Equal(["shop", "market", "catalog", "price-index"],
+            fact.GetProperty("chain").EnumerateArray().Select(n => n.GetString()));
+        Assert.Equal("dependency", fact.GetProperty("conflictField").GetString());
+        Assert.Contains("price-index", fact.GetProperty("remedy").GetString());
+        var note = fact.GetProperty("summary").GetString()!;
+        Assert.Contains("shop > market > catalog > price-index", note);
+        Assert.True(host.Has(note), host.Dump());
+        Assert.Contains(note, manager.Describe());
+        Assert.DoesNotContain(Root, fact.GetRawText());
+        Assert.DoesNotContain("private-catalog-folder", fact.GetRawText());
+        ExportReport(file, "dependency");
+        manager.UnloadAll("done");
+    }
+
+    [Fact]
     public void DiagnosticsNameTheDuplicateWithoutChangingTheResolverWinnerOrPublishingPaths()
     {
         Sample("Market", true, "first");

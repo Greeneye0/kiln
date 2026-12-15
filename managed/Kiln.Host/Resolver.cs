@@ -78,7 +78,12 @@ internal sealed record ResolveEnvironment(
     public Func<string, Capability>? Capability { get; init; }
 }
 
-internal sealed record Rejection(ModCandidate Candidate, ModState State, string Reason);
+internal sealed record Rejection(ModCandidate Candidate, ModState State, string Reason)
+{
+    // Keep the actual edge selected by the fixpoint, separate from human-readable
+    // rejection text (which can contain a folder name or a provider message).
+    internal string? BlockedBy { get; init; }
+}
 
 internal sealed class ResolveResult
 {
@@ -127,9 +132,9 @@ internal static class Resolver
         var result = new ResolveResult();
         var active = new Dictionary<string, ModCandidate>(StringComparer.Ordinal);
         var rejected = new Dictionary<string, Rejection>(StringComparer.Ordinal);
-        void Reject(ModCandidate c, ModState state, string reason)
+        void Reject(ModCandidate c, ModState state, string reason, string? blockedBy = null)
         {
-            var r = new Rejection(c, state, reason);
+            var r = new Rejection(c, state, reason) { BlockedBy = blockedBy };
             result.Rejected.Add(r);
             rejected.TryAdd(c.Id, r);
         }
@@ -200,10 +205,10 @@ internal static class Resolver
                 changed = false;
                 foreach (var c in active.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray())
                 {
-                    var reason = CheckDependencies(c.Manifest!, active, rejected, env);
+                    var reason = CheckDependencies(c.Manifest!, active, rejected, env, out var blockedBy);
                     if (reason is null) continue;
                     active.Remove(c.Id);
-                    Reject(c, ModState.Failed, reason);
+                    Reject(c, ModState.Failed, reason, blockedBy);
                     changed = true;
                 }
             }
@@ -289,8 +294,9 @@ internal static class Resolver
     }
 
     private static string? CheckDependencies(Manifest m, Dictionary<string, ModCandidate> active,
-        Dictionary<string, Rejection> rejected, ResolveEnvironment env)
+        Dictionary<string, Rejection> rejected, ResolveEnvironment env, out string? blockedBy)
     {
+        blockedBy = null;
         foreach (var d in m.Dependencies)
         {
             if (d.Id == Manifest.KilnId)
@@ -303,13 +309,17 @@ internal static class Resolver
             if (provider is null)
             {
                 if (d.Optional) continue;
+                blockedBy = d.Id;
                 return rejected.TryGetValue(d.Id, out var r)
                     ? $"dependency {d.Id} {d.RangeText} did not load ({(r.State == ModState.Skipped ? "skipped" : "failed")}: {r.Reason})"
                     : $"missing dependency {d.Id} {d.RangeText}";
             }
             if (!d.Range.Satisfies(provider.ParsedVersion))
+            {
+                blockedBy = d.Id;
                 return $"needs {d.Id} {d.RangeText}, found {provider.Id} {provider.Version}" +
                        (d.Optional ? " (an optional dependency must match when present)" : "");
+            }
         }
         foreach (var x in m.Incompatible)
         {
