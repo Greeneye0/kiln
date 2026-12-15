@@ -3682,6 +3682,18 @@ const KilnGateFunctionsApi* GameFunctionsCore::table() noexcept {
 // This host-private view shares the exact EntryPlan, admission and reclamation machinery
 // above. It never binds the global v1 table or treats a community record as a built-in id.
 struct CommunityObservations::State {
+    // Each private core numbers its own v1 subscriptions from one. Those numbers
+    // must never authenticate a registration in a different or recreated view.
+    static KilnHandle issue() noexcept {
+        static std::atomic<KilnHandle> next{1};
+        KilnHandle id = next.load(std::memory_order_relaxed);
+        while (id && !next.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) {}
+        return id; // Permanent refusal on wraparound.
+    }
+    struct Subscription {
+        KilnHandle ticket;
+        Observer observer;
+    };
     // Never registered in the generated catalog. The stable id is private to this one-row view.
     inline static constexpr functions_schema::FuncDesc descriptor{
         "fixture.observation", "Community observation", "", "", 1, KILN_GF_SIDE_SERVER,
@@ -3701,17 +3713,18 @@ struct CommunityObservations::State {
     std::atomic<const Publication*> admission{nullptr};
 
     static void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
-        const auto& observer = *static_cast<const Observer*>(user);
+        const auto& observer = static_cast<const Subscription*>(user)->observer;
         // Only the copied OBSERVE frame reaches this adapter. The reserved frame's return
         // cell is private scratch for an explicit reverse callback result, never the original.
         call->frame->rax = observer.notify(observer.context, static_cast<uint32_t>(call->frame->gpr[0])) == 1;
     }
     static void KILN_CALL destroy(void* user) {
-        std::unique_ptr<Observer> observer(static_cast<Observer*>(user));
-        if (observer->destroy) observer->destroy(observer->context);
+        std::unique_ptr<Subscription> sub(static_cast<Subscription*>(user));
+        const auto& observer = sub->observer;
+        if (observer.destroy) observer.destroy(observer.context);
     }
     static void KILN_CALL disabled(KilnHandle, void* user) {
-        const auto& observer = *static_cast<const Observer*>(user);
+        const auto& observer = static_cast<const Subscription*>(user)->observer;
         if (observer.disabled) observer.disabled(observer.context);
     }
     GameFunctionsEnv environment() {
@@ -3747,7 +3760,9 @@ CommunityObservations::~CommunityObservations() = default;
 
 KilnHandle CommunityObservations::stage(KilnOwner owner, int32_t priority, Observer observer) {
     if (!owner || !observer.notify) return 0;
-    auto copy = std::make_unique<Observer>(observer);
+    const auto ticket = State::issue();
+    if (!ticket) return 0;
+    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, observer});
     KilnGameFuncSubDesc spec{};
     spec.size = sizeof(spec);
     spec.func_id = State::descriptor.stable_id;
@@ -3756,8 +3771,8 @@ KilnHandle CommunityObservations::stage(KilnOwner owner, int32_t priority, Obser
     spec.priority = priority;
     spec.destroy_user = State::destroy;
     spec.on_disabled = State::disabled;
-    KilnHandle ticket = 0;
-    if (state_->core.subscribe(owner, &spec, State::invoke, copy.get(), &ticket) != KILN_OK) return 0;
+    KilnHandle local = 0;
+    if (state_->core.subscribe(owner, &spec, State::invoke, copy.get(), &local) != KILN_OK) return 0;
     copy.release();
     return ticket;
 }
@@ -3765,15 +3780,19 @@ KilnHandle CommunityObservations::stage(KilnOwner owner, int32_t priority, Obser
 bool CommunityObservations::close(KilnOwner owner, KilnHandle ticket) {
     if (!owner || !ticket) return false;
     auto& engine = *state_->core.impl_;
+    KilnHandle local = 0;
     {
         std::lock_guard l(engine.mu);
         const auto& subs = engine.cold_funcs[0].subs;
-        if (std::none_of(subs.begin(), subs.end(), [&](const auto& sub) {
-            return sub->handle == ticket && sub->owner == owner;
-        })) return false;
+        for (const auto& sub : subs) {
+            if (sub->owner == owner && static_cast<const State::Subscription*>(sub->user)->ticket == ticket) {
+                local = sub->handle;
+                break;
+            }
+        }
     }
     // Core tickets never rebind. The last reference can run the user destructor outside mu.
-    return state_->core.unsubscribe(ticket) == KILN_OK;
+    return local && state_->core.unsubscribe(local) == KILN_OK;
 }
 
 uint64_t CommunityObservations::publish() {
@@ -3797,7 +3816,8 @@ uint64_t CommunityObservations::publish() {
 bool CommunityObservations::ready(KilnOwner owner, KilnHandle ticket) const {
     std::lock_guard lock(state_->writer);
     for (const auto& sub : state_->published->plan->keep)
-        if (sub->handle == ticket && sub->owner == owner) return sub->active.load(std::memory_order_acquire);
+        if (sub->owner == owner && static_cast<const State::Subscription*>(sub->user)->ticket == ticket)
+            return sub->active.load(std::memory_order_acquire);
     return false;
 }
 

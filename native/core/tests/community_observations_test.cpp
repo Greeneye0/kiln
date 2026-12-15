@@ -159,6 +159,27 @@ void fault_and_unwind() {
     expect(peer.hits == 3 && peer.closed == 1 && bad.closed == 1 && sibling.closed == 1, "retirement after reentrant removal");
 }
 
+void cross_site_ownership() {
+    Observer left, right, later;
+    KilnHandle retired{};
+    {
+        Mock a, b;
+        left.stage(a, 7);
+        right.stage(b, 7);
+        a.site.publish();
+        b.site.publish();
+        expect(!b.site.ready(7, left.ticket), "an unrelated site cannot report this ticket ready");
+        expect(!b.site.close(7, left.ticket), "same owner cannot close a different site with a local sequence");
+        expect(b.site.ready(7, right.ticket), "the other receipt remains live");
+        retired = left.ticket;
+    }
+    Mock replacement;
+    later.stage(replacement, 7);
+    replacement.site.publish();
+    expect(!replacement.site.close(7, retired), "a retired host cannot bind a new one");
+    expect(replacement.site.ready(7, later.ticket), "new ticket live");
+}
+
 void stress() {
     constexpr unsigned runs = 500;
     std::array<Observer, runs> users;
@@ -185,6 +206,7 @@ void stress() {
 int main() {
     for (bool flag : {false, true}) { alias_lifetime(flag); paused_admission(flag); }
     fault_and_unwind();
+    cross_site_ownership();
     stress();
     std::printf("community observations: %d checks passed\n", checks.load());
 }
