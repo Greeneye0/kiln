@@ -28,9 +28,9 @@ last-start report. A restart is required to admit a changed pack.
 
 The private save fixture binds an owner and domain to one persistent world. It requires an explicitly new world with an empty store to create data. It never initializes on a missing row after a previous save. Reads and transitions verify the actual world header, confirmed manifest inventory and exact domain bytes. This proof belongs at an explicit recovery point off the serialization path.
 
-1. Store an intent with the provider, domain, world, caller, player, transaction ID, canonical payload digest and proposed state. A permit exists only in its originating process and world epoch.
+1. Store an intent with the provider, domain, world, caller, player, transaction ID, canonical payload digest and proposed state. A permit works only on the tick thread, in its originating process and world epoch, while both original owners are active. Starting unload invalidates it even if an identical package immediately returns.
 2. Confirm that intent in a matching world and sidecar before entering the action. Enter at most once. Loss of the permit does not recreate it.
-3. Compare the entire domain history with independent evidence in the synthetic world file. If a grant cannot be proved, retain the original bytes and intent. A later matching envelope alone cannot settle a quarantined operation.
+3. Compare the entire domain history with independent evidence in the synthetic world file. If either owner left during the action, reconcile from that evidence without calling the action again. If a grant cannot be proved, retain the original bytes and intent. A later matching envelope alone cannot settle a quarantined operation.
 4. Stage the receipt and new record together. Wait for a matching save before returning the receipt. A retry with a different identity or payload conflicts.
 
 The fixture retains up to 128 receipts and refuses further grants. There is no eviction or transfer between worlds. It uses a disposable world marker, never a reader for a real game product. No paid action or public wallet API is available. A real adapter would need separate proof that its world evidence survives every supported save and recovery path.

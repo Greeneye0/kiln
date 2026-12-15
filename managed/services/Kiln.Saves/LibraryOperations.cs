@@ -7,9 +7,11 @@ internal sealed partial class LibrarySavedDomain
 {
     // This object never goes into the save. A lost permit cannot be re-created by
     // replaying a request or loading an existing intent, even in the same process.
-    internal sealed class Permit(LibraryEffect effect)
+    internal sealed class Permit(LibraryEffect effect, ModContext caller)
     {
         internal readonly LibraryEffect Effect = effect;
+        private readonly WeakReference<ModContext> _caller = new(caller);
+        internal bool Active => Live(_caller);
     }
     private Permit? _permit;
 
@@ -36,34 +38,38 @@ internal sealed partial class LibrarySavedDomain
     internal LibraryEffectStatus Status(LibraryRequest request, out LibraryEffect? receipt) =>
         Existing(request, out receipt) ?? Indeterminate;
 
-    internal LibraryEffectStatus Reserve(LibrarySchema schema, LibraryRequest request, ReadOnlySpan<byte> replacement, out Permit? permit)
+    internal LibraryEffectStatus Reserve(ModContext caller, LibrarySchema schema, LibraryRequest request,
+        ReadOnlySpan<byte> replacement, out Permit? permit)
     {
         permit = null;
+        if (caller is not { Alive: true, Unloading: false } || request == null || caller.Info.Id != request.Caller) return Refused;
         if (Existing(request, out _) is { } status) return status;
         if (replacement.Length > MaxPayload || _store.LibraryMigrations.Contains(Scope) ||
             Inspect(out var row, out var pair) != LibrarySaveStatus.Current || row!.Schema != schema ||
-            row.Count >= ReceiptLimit) return Refused;
+            row.Count >= ReceiptLimit || !caller.Alive || caller.Unloading || !Active) return Refused;
         var bundle = Bundle!;
         var effect = new LibraryEffect(_world, _owner, _name, row.Count + 1, request, pair.Revision, pair.Unix,
             Hash(bundle.Keys[State].Json!), BytesDigest(replacement));
         bundle.Keys.Add(IntentKey(request), Encoded(new Reservation(effect, replacement.ToArray())));
-        permit = _permit = new(effect);
+        permit = _permit = new(effect, caller);
         return Pending;
     }
 
     internal LibraryEffectStatus Apply(Permit permit, Action<LibraryEffect> grant)
     {
-        if (permit == null || _permit != permit || grant == null || _evidence == null || Bundle is not { } bundle ||
+        if (permit == null || _permit != permit || !permit.Active || grant == null || _evidence == null || Bundle is not { } bundle ||
             bundle.Keys.ContainsKey(LibraryProvenance.Hold) || bundle.Keys.ContainsKey(Candidate) ||
             Decode(bundle.Keys.GetValueOrDefault(State)?.Json) is not { } row ||
             !Inventory(bundle, row, out var receipts, out var reservation) || reservation?.Effect != permit.Effect)
             return Refused;
         if (_store.ConfirmLibraryBundle(bundle) is not { } pair || pair.Revision <= permit.Effect.Revision) return Pending;
         if (!Proven(bundle, pair, receipts)) return Indeterminate;
-        if (Interlocked.CompareExchange(ref _permit, null, permit) != permit) return Refused;
+        // World verification crosses a host service boundary. Recheck both
+        // participants before consuming the only permission to enter the effect.
+        if (!Active || !permit.Active || Interlocked.CompareExchange(ref _permit, null, permit) != permit) return Refused;
         try { grant(permit.Effect); }
         catch (Exception) { return Indeterminate; } // The action may already have happened.
-        if (Bundle != bundle || !bundle.Keys.ContainsKey(IntentKey(permit.Effect.Request))) return Indeterminate;
+        if (!permit.Active || Bundle != bundle || !bundle.Keys.ContainsKey(IntentKey(permit.Effect.Request))) return Indeterminate;
         bundle.Keys[Candidate] = Encoded(permit.Effect);
         return Pending;
     }

@@ -20,9 +20,20 @@ internal sealed partial class LibrarySavedDomain
     private const int MaxPayload = 256 * 1024;
     private readonly WorldStore _store;
     private readonly string _owner, _name, _world;
+    private readonly WeakReference<ModContext> _provider;
     private readonly int _session;
     internal readonly string Scope;
-    private bool Active => _store.Session == _session && _store.WorldId == _world;
+    private static bool Live(WeakReference<ModContext> owner) =>
+        owner.TryGetTarget(out var mod) && mod is { Alive: true, Unloading: false };
+    private bool Active
+    {
+        get
+        {
+            // All access to the world's mutable bundles, including recovery, is serialized on tick.
+            Services.RequireTickThread(nameof(LibrarySavedDomain));
+            return _store.Session == _session && _store.WorldId == _world && Live(_provider);
+        }
+    }
     private WorldStore.Bundle? Bundle => Active ? _store.FindBundle(Scope) : null;
 
     private sealed record Document(int Format, string World, string Owner, string Domain, LibrarySchema Schema, LibraryValue Data,
@@ -35,12 +46,15 @@ internal sealed partial class LibrarySavedDomain
         RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
     };
 
-    internal LibrarySavedDomain(WorldStore store, string owner, string name, ILibraryEffectProof? evidence = null)
+    internal LibrarySavedDomain(WorldStore store, ModContext provider, string name, ILibraryEffectProof? evidence = null)
     {
+        Services.RequireTickThread(nameof(LibrarySavedDomain));
+        var owner = provider.Info.Id;
         if (!Name(owner) || !Name(name)) throw new ArgumentException("A library domain needs a stable owner and local name.");
         if (store.WorldId is not { } world || !Guid.TryParse(world, out var id) || id == Guid.Empty)
             throw new InvalidOperationException("A persistent world is required.");
         _store = store;
+        _provider = new(provider);
         _world = world;
         _owner = owner;
         _name = name;
@@ -112,6 +126,7 @@ internal sealed partial class LibrarySavedDomain
         if (_evidence != null && (!Qualified(_evidence.Protocol) ||
             !_evidence.Protocol.StartsWith(_owner + ":", StringComparison.Ordinal))) return LibrarySaveStatus.Refused;
         var row = Encoded(new Document(1, _world, _owner, _name, schema, data, 0, EmptyHistory, _evidence?.Protocol));
+        if (!Active) return LibrarySaveStatus.Stale;
         _store.GetBundleRaw(Scope, LibraryProvenance.Authority).Keys.Add(State, row);
         return LibrarySaveStatus.Pending;
     }
@@ -174,6 +189,9 @@ internal sealed partial class LibrarySavedDomain
                 LibraryValue proposed;
                 try { proposed = step.Convert(copy); }
                 catch (Exception) { return LibrarySaveStatus.Refused; }
+                // A conversion can itself close the world or start unloading its provider.
+                // Never call another step from that instance, even under a matching id.
+                if (Bundle != bundle) return LibrarySaveStatus.Stale;
                 if (!Valid(proposed) || !Preserved(next.Data, proposed)) return LibrarySaveStatus.Refused;
                 next = next with { Schema = step.To, Data = Parse<LibraryValue>(JsonSerializer.Serialize(proposed, Json))! };
             }

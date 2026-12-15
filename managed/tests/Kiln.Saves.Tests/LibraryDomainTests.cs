@@ -17,9 +17,9 @@ public sealed partial class LibraryDomainTests : IDisposable
     private static readonly Guid Apple = Guid.Parse("8483001a-db60-422c-a5ab-cfa06a21fa60");
     private static readonly Guid Pear = Guid.Parse("ac0c2d74-3748-4436-a6a9-e5f96d7770a3");
     private static LibraryValue Wallet() => new([100], [new(Apple, "orchard:apple", []), new(Pear, "farm:pear", [], true)], [Apple]);
-    private static LibrarySavedDomain Domain => new(Store, "market", "wallet");
-    private static WorldStore.Bundle Bundle => Store.FindBundle(Domain.Scope)!;
-    private static string Raw(string key = "record") => Bundle.Keys[key].Json!;
+    private LibrarySavedDomain Domain => new(Store, _market, "wallet");
+    private WorldStore.Bundle Bundle => Store.FindBundle(Domain.Scope)!;
+    private string Raw(string key = "record") => Bundle.Keys[key].Json!;
 
     public LibraryDomainTests()
     {
@@ -45,7 +45,7 @@ public sealed partial class LibraryDomainTests : IDisposable
     private void Restart(uint rev, DataMatch expected = DataMatch.Exact) =>
         Assert.Equal(expected, _h.Restart(rev, new FakeInstanceWorld(), tick: false));
 
-    private static LibraryValue Read(LibrarySchema schema)
+    private LibraryValue Read(LibrarySchema schema)
     {
         Assert.Equal(Current, Domain.Read(schema, out var result));
         return Assert.IsType<LibraryValue>(result);
@@ -130,7 +130,7 @@ public sealed partial class LibraryDomainTests : IDisposable
     [Fact]
     public void StableIdentitiesFailClosedWithoutReplacingTheOnlyCopy()
     {
-        Assert.Throws<ArgumentException>(() => new LibrarySavedDomain(Store, "market", "../wallet"));
+        Assert.Throws<ArgumentException>(() => new LibrarySavedDomain(Store, _market, "../wallet"));
         Assert.Equal(Refused, Domain.Initialize(V1 with { Fingerprint = new('A', 64) }, Wallet()));
         Assert.Equal(Refused, Domain.Initialize(V1, Wallet() with { References = [Pear] }));
         Assert.Equal(Refused, Domain.Initialize(V1, Wallet() with { Entries = [null!] }));
