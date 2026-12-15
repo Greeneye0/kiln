@@ -117,6 +117,35 @@ public sealed class LibraryNativeAdmissionTests : LibraryHarness
     }
 
     [Fact]
+    public void APhysicalNoticeCannotInheritARetiredCallersAdmission()
+    {
+        Providers(Package("alpha", uses: "beta:ask"), Package("beta", "ask"));
+        var hits = new List<uint>();
+        Stage("watcher", api =>
+        {
+            var watch = api.Observe(Departure, value => hits.Add(value));
+            api.Provide(Last, _ => LibraryAnswer<uint>.Accept(1), watch);
+        });
+        Stage("pulse", _ => { });
+        var ask = Key("beta:api.ask");
+        LibraryBinding<int, int> binding = default;
+        Stage("beta", api => api.Provide(ask, n =>
+        {
+            _native.Dispatch(1);
+            Owner("alpha").Close();
+            _native.Dispatch(2);
+            return LibraryAnswer<int>.Accept(n);
+        }));
+        Stage("alpha", api => binding = api.Bind(ask));
+        Publish();
+        Step("alpha", api => Assert.Equal(3, binding.TryCall(api.World, 3).Value));
+        Step("beta", _ => _native.Dispatch(3));
+        Assert.Equal([1u, 3u], hits);
+        Assert.Equal(3u, _native.Originals);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
     public void TheExactOwnedSourceIsRequiredAndDisposalStaysStaleAfterReuse()
     {
         Providers();

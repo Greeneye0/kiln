@@ -254,10 +254,7 @@ internal sealed partial class LibraryRuntime
         Frame frame;
         lock (_gate)
         {
-            if (_authority.Id is null || _authority.Thread != Environment.CurrentManagedThreadId ||
-                t_frame.Depth >= DepthLimit || t_count != 0 &&
-                    (t_frame.Setup || t_frame.Role != LibraryRole.Authority || t_frame.Epoch != _authority.Epoch ||
-                     !Authenticated(t_frame.Owner)) || !row.TryEnter()) return 1;
+            if (!CanEnterPhysical() || !row.TryEnter()) return 1;
             owner.Inside++;
             row.Target.Inside++;
             row.Calls++;

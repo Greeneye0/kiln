@@ -148,6 +148,20 @@ internal sealed partial class LibraryRuntime
         return LibraryStatus.Success;
     }
 
+    // A physical entry can be a root, or it can be reached inside a brokered
+    // callback. The callback may finish after an ancestor retires, but it can
+    // no longer start work. Recheck both the captured and synchronous paths
+    // under _gate before acquiring the next physical lease.
+    private bool CanEnterPhysical()
+    {
+        if (_authority.Id is null || _authority.Thread != Environment.CurrentManagedThreadId ||
+            t_frame.Depth >= DepthLimit) return false;
+        if (t_count == 0) return true;
+        return t_frame.Owner.Runtime == this && t_frame.Role == LibraryRole.Authority &&
+            CaptureLocked(t_frame.Owner).Status == LibraryStatus.Success &&
+            t_frame.Inputs is not { Current: false } && CheckCallPath() == LibraryStatus.Success;
+    }
+
     internal void Tick(Participant owner, LibraryRole role, in TickInfo tick)
     {
         // The host chooses the role from its actual entry. Matching a thread id alone confers no grant.

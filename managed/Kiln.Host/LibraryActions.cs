@@ -115,9 +115,7 @@ internal sealed partial class LibraryRuntime
             {
                 if (!Live || _outstanding == 0 || !Game.IsTickThread || !Backend.Current.OnServerWorldThread ||
                     TaskExecutionScope.Current != null || LibraryExecution.InObservation || LibraryExecution.ReadOnly ||
-                    Runtime._authority.Thread != Environment.CurrentManagedThreadId || t_frame.Depth >= DepthLimit ||
-                    t_count != 0 && (t_frame.Setup || t_frame.Role != LibraryRole.Authority ||
-                        t_frame.Epoch != epoch || !Authenticated(t_frame.Owner)) ||
+                    !Runtime.CanEnterPhysical() ||
                     mode == LibraryActionMode.Call && !Authenticated(User) || !grant.TryEnter()) return false;
                 _thread = Environment.CurrentManagedThreadId;
                 User.Inside++;

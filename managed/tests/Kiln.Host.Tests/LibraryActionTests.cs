@@ -15,6 +15,8 @@ public sealed partial class LibraryActionTests : LibraryHarness
     private readonly Request _request;
     private readonly LibraryRuntime.Member _anchor;
     private readonly Grant _grant;
+    private LibraryBinding<int, int> _amount;
+    private Action<ModLibraries>? _duringAmount;
     private LibraryRuntime.ActionOffer Offer(string owner, LibraryActionMode allowed = LibraryActionShape.All) =>
         new(Owner(owner), _anchor, _grant, allowed);
 
@@ -29,10 +31,15 @@ public sealed partial class LibraryActionTests : LibraryHarness
         var provider = Stage("orchard", a =>
         {
             Assert.Throws<InvalidOperationException>(() => a.Provide(Key(Entry), LibraryAnswer<int>.Accept));
-            a.Provide(Key(Entry), value => LibraryAnswer<int>.Accept(value));
+            a.Provide(Key(Entry), value =>
+            {
+                _duringAmount?.Invoke(a);
+                return LibraryAnswer<int>.Accept(value);
+            });
         });
         _anchor = provider.Members[Entry];
-        foreach (var name in new[] { "shop", "auditor", "tax", "ordinary" }) Stage(name, _ => { });
+        Stage("shop", a => _amount = a.Bind(Key(Entry)));
+        foreach (var name in new[] { "auditor", "tax", "ordinary" }) Stage(name, _ => { });
         Publish();
         var alias = LibrarySiteCatalogTests.Alias("orchard", provider.Generation, tap: true);
         _request = alias with
@@ -46,6 +53,60 @@ public sealed partial class LibraryActionTests : LibraryHarness
         };
         _grant = Assert.Single(_catalog.Reserve([_request]).Accepted.Values);
         Assert.True(_catalog.Publish([_grant]));
+    }
+
+    [Fact]
+    public void ANewPhysicalCallRequiresALiveOriginEvenInsideAnAdmittedContinuation()
+    {
+        using var lease = Runtime.BindAction(Offer("orchard"), Call, () => { });
+        Assert.NotNull(lease);
+        Assert.True(lease.AcquireContext());
+        var results = new List<bool>();
+        void Enter()
+        {
+            bool admitted = lease.Enter();
+            results.Add(admitted);
+            if (admitted) lease.Exit();
+        }
+        LibraryStatus posted = default;
+        _duringAmount = api => posted = api.Post(api.World, _ =>
+        {
+            Enter();
+            Owner("shop").Close();
+            Enter();
+        });
+        Step("shop", api => Assert.Equal(2, _amount.TryCall(api.World, 2).Value));
+        Assert.Equal(LibraryStatus.Success, posted);
+        Step("orchard", _ => Enter());
+        lease.Released();
+        Assert.Equal([true, false, true], results);
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void APhysicalEntryChecksTheLiveCallStackBeforeTheProviderReturns()
+    {
+        using var lease = Runtime.BindAction(Offer("orchard"), Call, () => { });
+        Assert.NotNull(lease);
+        Assert.True(lease.AcquireContext());
+        var results = new List<bool>();
+        void Enter()
+        {
+            bool admitted = lease.Enter();
+            results.Add(admitted);
+            if (admitted) lease.Exit();
+        }
+        _duringAmount = _ =>
+        {
+            Enter();
+            Owner("shop").Close();
+            Enter();
+        };
+        Step("shop", api => Assert.Equal(2, _amount.TryCall(api.World, 2).Value));
+        Step("orchard", _ => Enter());
+        lease.Released();
+        Assert.Equal([true, false, true], results);
+        Assert.Empty(Faults);
     }
 
     [Fact]
