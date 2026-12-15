@@ -388,6 +388,191 @@ public sealed unsafe class PadBindingTests : IDisposable
         Assert.Equal("Pad:LB+B", old.PadKey.ToString());
     }
 
+    [Fact]
+    public void A_click_capture_waits_for_the_side_that_was_pressed()
+    {
+        var capture = new KeyCapture();
+        capture.Arm("map.click", KeyDevice.Keyboard, modifierOnly: true);
+        Assert.Equal(CaptureStep.Wait, capture.Take(0x11, 0x11D, KeyMods.Ctrl, out _));
+        Assert.Equal(CaptureStep.Pass, capture.Take(0x11, 0x1D, KeyMods.Ctrl, out _, down: false));
+        Assert.True(capture.Armed);
+        Assert.Equal(CaptureStep.Bind, capture.Take(0x11, 0x11D, 0, out var chord, down: false));
+        Assert.Equal("Ctrl", chord.ToString());
+    }
+
+    [Fact]
+    public void A_stick_tap_does_not_acquire_a_trigger_that_only_arrives_in_its_release_poll()
+    {
+        var capture = new KeyCapture();
+        capture.Arm("map", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, capture.Take(LS, 0, 0, out _, controller: 2));
+        // Native releases precede presses, but carry the new poll's complete modifier mask.
+        Assert.Equal(CaptureStep.Bind, capture.Take(LS, 0, KeyMods.PadLT, out var chord, down: false, controller: 2));
+        Assert.Equal("Pad:LS", chord.ToString());
+    }
+
+    [Fact]
+    public void A_legacy_stick_snapshot_cannot_add_a_new_trigger_after_the_tap()
+    {
+        var capture = new KeyCapture();
+        capture.Arm("map", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, capture.Take(LS, 0, 0, out _));
+        Assert.False(capture.Released(PadButtons.LeftStick, out _));
+        Assert.True(capture.Released(PadButtons.LT, out var chord));
+        Assert.Equal("Pad:LS", chord.ToString());
+    }
+
+    [Fact]
+    public void A_legacy_producer_without_stick_bits_cannot_replace_a_combination_with_a_plain_button()
+    {
+        var capture = new KeyCapture();
+        capture.Arm("map", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, capture.Take(LS, 0, 0, out _));
+        Assert.Equal(CaptureStep.Cancel, capture.Take(X, 0, 0, out var chord));
+        Assert.True(chord.IsNone);
+        Assert.False(capture.Armed);
+    }
+
+    private static bool PadEdge(uint vk, int controller, bool down, KeyMods mods = 0, bool lost = false) =>
+        UiEngine.Key(new UiNative.Key { Vk = vk, Down = down ? (byte)1 : (byte)0, Captured = 1, Mods = (uint)mods }, controller, lost);
+
+    [Fact]
+    public void Classic_capture_ignores_other_pads_and_cancels_a_disconnect()
+    {
+        var b = Register("classic.pads", "Pad:Y");
+        FakeUiTable.MenuOpen = true;
+        Remapping.SetValue(null, b.Id);
+        Assert.True(PadEdge(LS, 2, true));
+        PadEdge(LS, 1, false);
+        Assert.Equal(b.Id, Remapping.GetValue(null));
+        PadEdge(X, 1, true);
+        Assert.Equal(b.Id, Remapping.GetValue(null));
+        PadEdge(LS, 2, false, lost: true);
+        Assert.Null(Remapping.GetValue(null));
+        Assert.Equal("Pad:Y", b.Key.ToString());
+    }
+
+    [Fact]
+    public void Classic_capture_keeps_the_original_stick_chord_when_both_modifiers_go_up()
+    {
+        var b = Register("classic.combo", "Pad:Y");
+        FakeUiTable.MenuOpen = true;
+        Remapping.SetValue(null, b.Id);
+        Assert.True(PadEdge(LT, 2, true));
+        Assert.True(PadEdge(LS, 2, true, KeyMods.PadLT));
+        PadEdge(LS, 2, false);
+        PadEdge(LT, 2, false);
+        Assert.Equal("Pad:LT+LS", b.Key.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Classic_capture_drops_a_pending_stick_release_when_the_menu_or_text_field_takes_focus(bool text)
+    {
+        var b = Register("classic.focus", "Pad:Y");
+        FakeUiTable.MenuOpen = true;
+        Remapping.SetValue(null, b.Id);
+        Assert.True(PadEdge(LS, 0, true));
+        FakeUiTable.MenuOpen = text;
+        UiEngine.Key(new UiNative.Key { Vk = LS, Captured = 1, TextInput = text ? (byte)1 : (byte)0 }, 0);
+        Assert.Null(Remapping.GetValue(null));
+        Assert.Equal("Pad:Y", b.Key.ToString());
+    }
+
+    [Fact]
+    public void Classic_click_capture_waits_for_a_lone_modifier_and_rejects_a_chord()
+    {
+        using var click = KeyBindings.RegisterClickModifier("classic.click", "Ctrl");
+        FakeUiTable.MenuOpen = true;
+        Remapping.SetValue(null, click.Id);
+        Send(0x10, KeyMods.Shift);
+        Send('G', KeyMods.Shift);
+        Send(0x10, down: false);
+        Assert.Equal(click.Id, Remapping.GetValue(null));
+        Assert.Equal("Ctrl", click.Key.ToString());
+        Send(0x10, KeyMods.Shift);
+        Assert.Equal("Ctrl", click.Key.ToString());
+        Send(0x10, down: false);
+        Assert.Equal("Shift", click.Key.ToString());
+        Assert.Null(Remapping.GetValue(null));
+    }
+
+    [Fact]
+    public void A_fixed_click_uses_the_current_modifier_even_when_a_previous_modifier_is_still_held()
+    {
+        using var click = KeyBindings.RegisterClickModifier("map.click", "Ctrl");
+        var releases = 0;
+        click.OnRelease = () => releases++;
+        Send(0x11, KeyMods.Ctrl);
+        Assert.True(click.IsDown);
+        Assert.True(KeyBindings.Rebind(click.Id, "Shift"));
+        Assert.False(click.IsDown);
+        Send(0x11, down: false);
+        Assert.Equal(1, releases);
+        Send(0x10, KeyMods.Shift);
+        Assert.True(click.IsDown);
+        Assert.True(KeyBindings.RebindSlot(click.Id, "keyboard", "None"));
+        Assert.False(click.IsDown);
+        Send(0x10, down: false);
+        Assert.Equal(2, releases);
+    }
+
+    [Fact]
+    public void An_invalid_slot_does_not_override_an_intentional_whole_action_clear()
+    {
+        File.WriteAllText(KeyBindings.FilePath!, """
+            {"slots":{"map":{"*":"None","controller":"unknown","keyboard.num":"Pad:A","keyboard":"inherit"}}}
+            """);
+        ForgetSaved();
+        using var map = Zoom("map");
+        Assert.Equal(["RightBracket", "None", "None"], map.Assignments.Select(s => s.Key.ToString()));
+        Assert.True(KeyBindings.ResetSlot(map.Id, "controller"));
+        ForgetSaved();
+        KeyBindings.Load();
+        Assert.Equal(["RightBracket", "None", "Pad:RS+Up"], map.Assignments.Select(s => s.Key.ToString()));
+    }
+
+    [Fact]
+    public void Secondary_slots_share_with_the_menu_and_global_action_and_release_through_text_focus()
+    {
+        var context = new KeyContext { Active = "find" };
+        using var a = KeyBindings.RegisterSlots("map.find", "F8", new Dictionary<string, string>
+        {
+            ["keyboard.toggle"] = "Insert", ["keyboard.next"] = "Tab", ["controller"] = "Pad:LS+X",
+            ["controller.next"] = "Pad:RS+Up",
+        }, null);
+        a.SetContext(context, "find");
+        using var outside = Register("map.outside", "Tab");
+        outside.SetContext(context, "map");
+        using var global = Register("other.global", "Tab");
+        var page = new PageKeys();
+        var row = page.Action(a.Id)!;
+        var clashes = KeysModel.Clashes(page.ShownForTests);
+        Assert.Equal(KeyBindings.MenuId, Assert.Single(KeysModel.SharedOn(row, KeyDevice.Keyboard, clashes, 1)).Id);
+        Assert.Equal(global.Id, Assert.Single(KeysModel.SharedOn(row, KeyDevice.Keyboard, clashes, 2)).Id);
+        FakeUiTable.MenuOpen = true;
+        var tab = new UiNative.Key { Vk = 9, Down = 1, Captured = 1 };
+        Assert.False(UiEngine.Key(tab));
+        a.WhileCapturing = true;
+        Assert.True(UiEngine.Key(tab));
+        Assert.True(a.IsDown);
+        Assert.False(UiEngine.Key(tab with { Down = 0, TextInput = 1 }));
+        Assert.False(a.IsDown);
+        Assert.False(UiEngine.Key(tab with { TextInput = 1 }));
+        Assert.Equal(1, a.TakePresses());
+        Assert.Equal(0, outside.TakePresses());
+        Assert.Equal(0, global.TakePresses());
+        Assert.True(KeyBindings.RebindSlot(a.Id, "controller.next", "None"));
+        Assert.True(KeyBindings.Rebind(a.Id, "Pad:LT+B"));
+        ForgetSaved();
+        KeyBindings.Load();
+        Assert.True(a.Assignments[^1].Key.IsNone);
+        Assert.True(KeyBindings.ResetSlot(a.Id, "controller.next"));
+        Assert.Equal("Pad:LT+B", a.PadKey.ToString());
+        Assert.Equal("Pad:RS+Up", a.Assignments[^1].Key.ToString());
+    }
+
     private KeyBinding Register(string id, string key, Action? onPress = null)
     {
         var b = KeyBindings.Register(id, key, onPress, id, "Tests");

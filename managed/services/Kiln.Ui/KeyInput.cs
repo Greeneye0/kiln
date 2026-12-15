@@ -19,7 +19,7 @@ namespace Kiln;
 /// <see cref="KeyChord.VirtualKey"/> uses).</param>
 /// <param name="ScanCode">The key's scan code (0x100 set for an extended key); 0 for the mouse and for a key sent without
 /// one.</param>
-/// <param name="Mods">Ctrl, Shift and Alt held at the time.</param>
+/// <param name="Mods">Ctrl, Shift and Alt held at the time, or the held shoulders, triggers and stick clicks on a controller.</param>
 /// <param name="Down">A press (true) or a release. A wheel notch is a press with no release.</param>
 /// <param name="Repeat">The auto-repeat of a held key.</param>
 /// <param name="TextInput">A Kiln text field has the keyboard (the player is typing in Kiln's overlay).</param>

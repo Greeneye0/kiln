@@ -180,14 +180,17 @@ public static partial class KeyBindings
     private static KeySlots Effective(KeyAssignment[] defaults, Dictionary<string, string> choices, bool click = false)
     {
         var items = new KeyAssignment[defaults.Length];
-        var fallback = choices.GetValueOrDefault(AllSlots) == "None" ? "None" : null;
+        var cleared = string.Equals(choices.GetValueOrDefault(AllSlots), "None", StringComparison.OrdinalIgnoreCase);
         KeyChord keyboard = default, pad = default;
         for (var i = 0; i < items.Length; i++)
         {
             var slot = defaults[i];
-            var text = choices.GetValueOrDefault(slot.Id) ?? fallback;
+            var text = choices.GetValueOrDefault(slot.Id);
             if (KeyChord.TryParse(text, out var value) && (value.IsNone || value.IsPad == slot.IsController) && (!click || ValidModifier(value)))
                 slot = new KeyAssignment(slot.Id, slot.Default, value, true);
+            else if (cleared && text != Inherit)
+                // Only an explicit reset can opt a slot back in. Ignore malformed overrides.
+                slot = new KeyAssignment(slot.Id, slot.Default, KeyChord.None, true);
             items[i] = slot;
             if (slot.IsController && pad.IsNone) pad = slot.Key;
             if (!slot.IsController && keyboard.IsNone) keyboard = slot.Key;

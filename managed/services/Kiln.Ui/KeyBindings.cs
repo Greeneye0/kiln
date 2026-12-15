@@ -122,7 +122,7 @@ public readonly record struct KeyChord(uint VirtualKey, KeyMods Mods)
                 : $"unknown key '{text}' (examples: F8, Ctrl+K, Shift+Insert, Numpad5, Ctrl+WheelUp, Shift+Mouse4, Pad:LB+A; the " +
                   "left and right mouse buttons cannot be bound)";
 
-    /// <summary>A game controller's button (with the pad's shoulder buttons or triggers held): "Pad:LB+A". Since
+    /// <summary>A game controller's button (optionally with shoulders, triggers or stick clicks held). Since
     /// 0.2.0-dev.30.5.</summary>
     public bool IsPad => PadKeys.IsPad(VirtualKey);
 
@@ -465,8 +465,22 @@ public sealed partial class KeyBinding : IDisposable
 
     /// <summary>Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
     /// Never true for a binding on the wheel (a notch is a press without a hold).</summary>
-    public bool IsDown => Volatile.Read(ref _down) != 0 &&
-        (!ClickModifier || (Enabled && (Scope is not { } scope || scope.Context.Active == scope.Value)));
+    public bool IsDown
+    {
+        get
+        {
+            if (Volatile.Read(ref _down) == 0) return false;
+            if (!ClickModifier) return true;
+            if (!Enabled || (Scope is { } scope && scope.Context.Active != scope.Value)) return false;
+            // A click uses the current assignment. Keep prior holds for their matching release callbacks.
+            var key = KeyboardKey;
+            if (key.IsNone) return false;
+            lock (_held)
+                foreach (var vk in _held.Keys)
+                    if (KeyNames.MatchesKey(key.VirtualKey, vk, 0)) return true;
+            return false;
+        }
+    }
 
     // Releases belong to physical presses, even across rebinds and context changes. Track each
     // controller separately. For a click modifier we also track a hold begun over a different target.

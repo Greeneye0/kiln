@@ -457,7 +457,7 @@ internal sealed class KeyCapture
     private uint _held;      // LB, RB, LT, RT, LS or RS went down in the Controller column: held for a combination, or alone on release
     private KeyMods _heldMods;  // the other ones held when it went down (kiln.ui's pad modifiers): kept if all go up at once
     private long _heldAt;    // when (Clock) it went down
-    private bool _heldSeen;  // the render thread's view of the buttons showed it held since
+    private PadButtons _seenTogether;  // legacy frame snapshots that actually contained the held button
     private string? _refusal;
     private long _refusedAt = long.MinValue;
 
@@ -542,17 +542,19 @@ internal sealed class KeyCapture
     }
 
     /// <summary>A press or release while armed. Auto-repeat is suppressed by UiEngine. <paramref name="chord"/> is the new key on <see cref="CaptureStep.Bind"/>.</summary>
-    public CaptureStep Take(uint vk, uint scan, KeyMods mods, out KeyChord chord, bool down = true, int controller = -1, bool disconnected = false)
+    public CaptureStep Take(uint vk, uint scan, KeyMods mods, out KeyChord chord, bool down = true, int controller = -1, bool disconnected = false, bool classic = false)
     {
         chord = KeyChord.None;
         lock (_lock)
         {
             if (_id is null) return CaptureStep.Pass;
             var pad = PadKeys.IsPad(vk);
-            if (pad && _held != 0 && _device == KeyDevice.Controller && controller != _controller) return CaptureStep.Pass;
+            // The classic tab has a single button for both devices. Its plain B is bindable.
+            var device = classic && !_modifierOnly ? (pad ? KeyDevice.Controller : KeyDevice.Keyboard) : _device;
+            if (pad && _held != 0 && device == KeyDevice.Controller && controller != _controller) return CaptureStep.Pass;
             if (!down)
             {
-                if (_held == 0 || _held != vk) return CaptureStep.Pass;
+                if (_held == 0 || _held != KeyNames.Sided(vk, scan)) return CaptureStep.Pass;
                 if (disconnected) return End(CaptureStep.Cancel);
                 if (_modifierOnly)
                 {
@@ -561,11 +563,13 @@ internal sealed class KeyCapture
                         KeyMods.Shift => 0x10, KeyMods.Ctrl => 0x11, _ => 0x12,
                     }, KeyMods.None);
                 }
-                else chord = new KeyChord(vk, (_heldMods | mods) & PadKeys.Mods & ~PadKeys.ModOf(vk));
+                // Release events carry the new poll's mask, which may include a newly pressed
+                // modifier. Only the buttons held at the original press belong to this chord.
+                else chord = new KeyChord(vk, _heldMods);
                 return End(CaptureStep.Bind);
             }
             if (!pad && vk == 0x1B) return End(CaptureStep.Cancel);  // Escape
-            if (pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
+            if (!classic && pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
             if (_modifierOnly)
             {
                 if (pad && vk == PadKeys.B && mods == 0) return End(CaptureStep.Cancel);
@@ -574,7 +578,7 @@ internal sealed class KeyCapture
                     _held = 0;
                     return Refuse("keyspage.refused.modifier");
                 }
-                _held = vk;
+                _held = KeyNames.Sided(vk, scan);
                 _refusal = null;
                 return CaptureStep.Wait;
             }
@@ -590,10 +594,10 @@ internal sealed class KeyCapture
                 chord = new KeyChord(vk, KeyMods.None);
                 return End(CaptureStep.Bind);
             }
-            if (_device == KeyDevice.Keyboard)
+            if (device == KeyDevice.Keyboard)
             {
                 if (pad) return Refuse("keyspage.refused.want_keyboard");
-                if (_id == ChatLogKey.Id && (MouseKeys.IsWheel(vk) || MouseKeys.IsButton(vk)))
+                if (!classic && _id == ChatLogKey.Id && (MouseKeys.IsWheel(vk) || MouseKeys.IsButton(vk)))
                     return Refuse("keyspage.refused.chat_log_mouse");  // the chat field gets no mouse buttons
                 // a key, or the middle or a side button, or a notch of the wheel; a punctuation key by its place
                 chord = new KeyChord(KeyNames.PressCode(vk, scan), mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt));
@@ -602,13 +606,17 @@ internal sealed class KeyCapture
             // the Controller column (the Keys tab's rules): LB, RB, LT, RT, LS or RS going down is held for a combination (the newest
             // one is let go alone to bind it), any other button binds with the held ones
             if (!pad) return MouseKeys.IsWheel(vk) ? CaptureStep.Pass : Refuse("keyspage.refused.want_pad");
+            // Older producers report the stick press but omit its modifier bit on the next
+            // button. They also lack controller indices, so guessing could join two pads.
+            if (controller < 0 && _held is PadKeys.LS or PadKeys.RS && (mods & PadKeys.ModOf(_held)) == 0)
+                return End(CaptureStep.Cancel);
             if (PadKeys.ModOf(vk) != KeyMods.None)
             {
                 _held = vk;
                 _controller = controller;
                 _heldMods = mods & PadKeys.Mods & ~PadKeys.ModOf(vk);
                 _heldAt = Clock();
-                _heldSeen = false;
+                _seenTogether = PadButtons.None;
                 return CaptureStep.Wait;
             }
             chord = new KeyChord(vk, mods & PadKeys.Mods);
@@ -618,7 +626,7 @@ internal sealed class KeyCapture
 
     /// <summary>Fallback for pad events without a controller index. The controller modifier
     /// held last, let go with no other button pressed meanwhile, binds that button with the ones held when it went down and
-    /// the ones still held (RT held, RB pressed, both let go in the same moment: RT + RB, not RB alone). A button this view
+    /// any still held that the page saw together with it. A button this view
     /// has not shown held yet is not let go (the view can be older than the press) until <see cref="UnseenReleaseMs"/>
     /// passed.</summary>
     public bool Released(PadButtons heldNow, out KeyChord chord)
@@ -631,10 +639,12 @@ internal sealed class KeyCapture
             if (_id is null || _held == 0 || _modifierOnly || _controller >= 0) return false;
             if ((heldNow & ButtonOf(_held)) != 0)
             {
-                _heldSeen = true;
+                _seenTogether |= heldNow;
                 return false;
             }
-            if (!_heldSeen && Clock() - _heldAt < UnseenReleaseMs) return false;
+            if (_seenTogether == PadButtons.None && Clock() - _heldAt < UnseenReleaseMs) return false;
+            // A button first seen after the release cannot be part of the captured combination.
+            heldNow &= _seenTogether;
             var mods = _heldMods;
             if ((heldNow & PadButtons.LeftStick) != 0) mods |= KeyMods.PadLS;
             if ((heldNow & PadButtons.RightStick) != 0) mods |= KeyMods.PadRS;
