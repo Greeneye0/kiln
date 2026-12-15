@@ -50,3 +50,8 @@ extern "C" __declspec(dllexport) bool emf_mod_load(const EmfApi* api) {
     EMF_LOG(kMod, "ready: %zu Lua mod(s)", g_host->script_count());
     return true;
 }
+
+// Optional Kiln-only table. The normal EMF load entry point and the upstream EmfApi layout are unchanged.
+extern "C" __declspec(dllexport) const emf::lua::LibraryApi* kiln_emf_libraries_v1() {
+    return g_host ? g_host->library_api() : nullptr;
+}

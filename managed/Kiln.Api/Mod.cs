@@ -177,6 +177,11 @@ public sealed class ModContext
     /// <summary>Inter-mod messages sent to this mod with <see cref="Mods.Send"/> (Forge's InterModComms).</summary>
     public ModMessages Messages { get; }
 
+    private EmfLua? _emfLua;
+    /// <summary>Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    public EmfLua EmfLua => _emfLua ??= new(this);
+
     /// <summary>Typed community contracts. The fixture host assigns grants for this mod instance only.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public ModLibraries Libraries { get; internal set; } = ModLibraries.None;

@@ -19,6 +19,7 @@
 #include "emf/emf_api.h"
 #include "emf/storage.hpp"
 #include "host.h"
+#include "library_bindings.h"
 // Lua is compiled as C++ (CMakeLists.txt): its functions have C++ linkage and errors are exceptions.
 #include "lauxlib.h"
 #include "lua.h"
@@ -53,6 +54,7 @@ struct BusSubscription {
 };
 
 struct Script {
+    LibraryInbox library;
     Host::Impl* host = nullptr;
     Memory mem;
     std::string id, main;
@@ -165,6 +167,8 @@ struct MapActionSlot {
 };
 
 struct Host::Impl {
+    LibraryExchange libraries;
+    LibraryApi library_api = libraries.api();
     const EmfApi* api = nullptr;
     std::wstring mods_dir;
     std::vector<std::unique_ptr<Script>> scripts;

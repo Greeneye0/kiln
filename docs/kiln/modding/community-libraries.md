@@ -25,6 +25,29 @@ The examples use the experimental API. In the fixture projects alone, add
 [Shop.csproj](../../../mods/samples/Community/Shop/Shop.csproj).
 Import `Kiln` and `Kiln.Contracts` for the mod snippets.
 
+## Publish an API for EMF Lua
+
+An ordinary C# mod can expose selected operations to scripts through `Context.EmfLua`. The
+[PriceBoard provider](../../../mods/samples/Community/EmfQuotes/PriceBoard/PriceBoardMod.cs) and
+[Lua consumer](../../../mods/samples/Community/EmfQuotes/lua_quotes/main.lua) work without other market packages.
+The SDK marks this surface with `KILNX036`. No Advanced or Native flag is needed.
+
+1. In `OnLoad`, call `Context.EmfLua.Hook("events.quoted", 1)` and keep the returned channel.
+   Call `Context.EmfLua.Provide("api.quote", 1, handler)` to register the function. Kiln prefixes both names
+   with the owning mod ID. For PriceBoard the caller uses `priceboard:api.quote`.
+2. Accept the script ID and a copied `JsonElement`. Check the fields, ranges, permissions and current game
+   state in your own handler. The script ID identifies a local script. It does not identify a player.
+   Return a JSON value with `JsonSerializer.SerializeToElement`. Describe expected errors as part of the result.
+   If a handler throws, only a generic failure crosses to Lua.
+3. Call the channel's `Publish` with a JSON snapshot during your tick or a checked authority observation.
+   Share only data all local subscribers may see. A false result means Kiln could not queue the notification.
+   A listener runs later in its own Lua environment. It cannot alter a decision in progress.
+
+The default role is `LibraryRole.Authority` on a dedicated server or a host. Use `LibraryRole.Client` for
+a joined client's local integration. There is no remote call or automatic export of C# members. If the
+handler calls another C# library, declare its import and bind during setup as usual. Kiln attributes
+the library call to the C# adapter. See [Lua limits and failure handling](../emf-lua-api.md#calling-a-c-mod-from-lua).
+
 ## Give a package a public name
 
 The loader takes the owner from the selected manifest. In [Market's manifest](../../../schema/fixtures/libraries/market.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
@@ -426,4 +449,4 @@ Unconfigured queries reject the request. To supply answers, implement `partial v
 
 The double accepts one role and local queries, decisions, notices and modifiers only. It cannot simulate a verified registry, peer, native mapping or mutation grant. It stays in a loose TestKit folder. The SDK blocks packaging and deployment, and the loader rejects a manually zipped double. Test again with the actual provider to verify its behavior.
 
-[Offline profile review](library-install.md) covers selecting, confirming and recovering a local closure. No automatic downloads, public C or Lua adapter, live function mapping or mandatory network upgrade is enabled.
+[Offline profile review](library-install.md) covers selecting, confirming and recovering a local closure. Lua access uses the explicit exports above. There is no automatic download or public C adapter.

@@ -1,0 +1,8 @@
+{
+  "id": "lua_quotes",
+  "name": "Lua quotes",
+  "version": "1.0.0",
+  "emf": 14,
+  "main": "main.lua",
+  "depends": {"lua": ">=1.1"}
+}

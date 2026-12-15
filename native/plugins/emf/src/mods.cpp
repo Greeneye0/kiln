@@ -13,6 +13,7 @@
 #include "bundled_lua.h"
 #include "compat_ticks.h"
 #include "emf_internal.h"
+#include "lua_libraries.h"
 #include "mod_switch.h"
 #include "../../compat/compat.h"
 #include "../../compat/gate_owner.h"
@@ -825,9 +826,10 @@ void prepare_mods() {
 
 void load_mods(const EmfApi* table) {
     std::vector<Mod*> order;
+    Mod* bundled = nullptr;
     {
         std::lock_guard lock(g_mods_mutex);
-        Mod* bundled = add_bundled_lua();  // prepare_mods prepared the discovered ones
+        bundled = add_bundled_lua();  // prepare_mods prepared the discovered ones
         order = resolve_order();
         if (bundled && bundled->status == EMF_MOD_PENDING &&
             std::ranges::none_of(g_mods, [](const auto& m) {
@@ -889,6 +891,14 @@ void load_mods(const EmfApi* table) {
             m->reason = "emf_mod_load returned false";
         } else {
             m->status = EMF_MOD_LOADED;
+            if (m == bundled) {
+                using Get = const emf::lua::LibraryApi* (*)();
+                if (auto get = reinterpret_cast<Get>(GetProcAddress(h, "kiln_emf_libraries_v1"))) {
+                    const auto* bridge = get();
+                    if (bridge && bridge->size >= sizeof(*bridge) && bridge->version == 1 && bridge->reset)
+                        lua_libraries = bridge;
+                }
+            }
         }
         mod_logf(m, m->status == EMF_MOD_LOADED ? KILN_LOG_INFO : KILN_LOG_WARN, "%s %s (%s, %s): %s in %.1f ms%s%s",
                  m->id.c_str(), m->version.c_str(), m->source.c_str(), m->origin.c_str(),

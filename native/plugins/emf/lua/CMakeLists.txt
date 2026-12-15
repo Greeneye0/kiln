@@ -18,6 +18,7 @@ add_library(emf-lua-host STATIC
     src/lua_host/fields.cpp
     src/lua_host/host.cpp
     src/lua_host/bindings.cpp
+    src/lua_host/library_bindings.cpp
     src/lua_host/hit_bindings.cpp
     src/lua_host/buff_bindings.cpp
     src/lua_host/marker_bindings.cpp
@@ -60,6 +61,7 @@ add_executable(emf-lua-host-test
     tests/test_lua_hits.cpp
     tests/test_lua_host.cpp
     tests/test_lua_json.cpp
+    tests/test_lua_libraries.cpp
     tests/test_lua_map.cpp
     tests/test_lua_markers.cpp
     tests/test_lua_net.cpp

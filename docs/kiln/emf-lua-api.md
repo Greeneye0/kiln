@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-> EMF's Lua guide (`docs/modding/lua.md` in [matenm/emf-enshrouded](https://github.com/matenm/emf-enshrouded)), moved here with its history together with the Lua host it describes (`native/plugins/emf/lua`, kiln#142). It is written for EMF and kept as it was; links to EMF's other guides point at EMF 0.6.23. How the host is built and checked in Kiln: [emf-lua.md](emf-lua.md).
+> EMF's Lua guide (`docs/modding/lua.md` in [matenm/emf-enshrouded](https://github.com/matenm/emf-enshrouded)), moved here with its history together with the Lua host it describes (`native/plugins/emf/lua`, kiln#142). The library extension below is specific to Kiln's bundled host; links to EMF's other guides point at EMF 0.6.23. How the host is built and checked in Kiln: [emf-lua.md](emf-lua.md).
 
 # Lua mods: start here
 
@@ -231,6 +231,54 @@ right away.
 | `emf.spawn_offer(world, guid, x, y, z [, opts] [, fn])` | (1.14) spawns a template with an offer on it (`emf.offer`'s options); the entity id, or nil. The prop may stay in the save without its offer: after a load offer it again, don't spawn another |
 | `emf.offer_remove(world, id)` | (1.14) takes your script's offer off the entity; false when it has none of yours |
 | `emf.emits(names [, kind])` / `emf.emit(kind, name, fields)` | send engine events (see below) |
+
+### Calling a C# mod from Lua
+
+In Kiln's bundled Lua host, `emf.libraries` connects scripts to functions and notifications that a C# mod chose to share.
+The [price board example](../../mods/samples/Community/EmfQuotes/lua_quotes/main.lua) asks for three items at five gold
+each. The caller receives a total of 15. Every subscriber hears which shop asked. The example leaves inventory alone.
+
+Use `if not emf.libraries then return end` on hosts that may lack the extension. You need the provider
+on the same machine, in the same world and on the same side. The part before the colon is the C# mod ID.
+The integer selects an exact major version. Check the author's documentation for the request and response fields.
+
+```lua
+local api = emf.libraries
+if not api then return end
+local token, why = api.subscribe("priceboard:events.quoted", 1, function(w, event, err)
+    if not err then emf.log("Quoted for " .. event.shop) end
+end)
+if not token then emf.log(why) end
+
+emf.command("quote", ": quote three items", function(world, args)
+    local queued, reason = api.call(world, "priceboard:api.quote", 1, {quantity = 3},
+        function(w, reply, err)
+            if err then emf.log(err)
+            elseif reply.error then emf.log(reply.error)
+            else emf.log("Total = " .. reply.total) end
+        end)
+    if not queued then emf.log(reason) end
+end)
+```
+
+- `call(world, name, major, value, fn)` returns `true` when queued. A refusal returns `nil, reason`.
+  Reasons include `unavailable`, `version_mismatch`, `not_callable`, `wrong_world`, `invalid_payload` and `busy`.
+  The provider can become available on a later tick. Resolve missing packages before retrying.
+- Kiln runs the handler during a normal C# tick. On a later Lua step the callback receives a fresh world,
+  the result and `nil`, or a nil result and `provider_error`, `provider_unloaded`, `invalid_reply` or `timeout`.
+  A timeout is ten seconds. A request that has already started can have effects even if its reply is lost.
+  Never repeat a purchase based only on a missing reply.
+- `subscribe(name, major, fn [, side])` accepts `"server"` by default or `"client"` for a joined client.
+  It returns a token or `nil, reason`. A listener may subscribe before the provider loads. Call
+  `api.unsubscribe(token)` to remove it. Hooks deliver copied facts. Lua cannot cancel the original event.
+- Calls and notices use the [JSON value rules](#json-118) with a 16 KiB limit per value.
+  Each script can hold 32 requests and 64 subscriptions. The host accepts up to 512 outstanding requests.
+  Each provider processes up to 32 requests per tick. Notices are best effort, with 256 queued per world
+  and up to 256 listener callbacks per script per step. A busy script can miss a notice. Use a query to
+  recover state. Avoid depending on ordering between functions and hooks.
+- Changing worlds discards pending work. Reloading or pausing a Lua script drops its callbacks.
+  No data crosses the network. Use [the C# guide](modding/community-libraries.md#publish-an-api-for-emf-lua)
+  to build a provider.
 
 ### Messages between Lua mods (1.17)
 

@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include "emf_internal.h"
+#include "lua_libraries.h"
 #include "game_functions/common.g.h"
 #include "../../../core/src/boot_with_chain.h"
 #include "../../../core/src/emf_loader.h"
@@ -131,6 +132,7 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
 
 void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
     if (!e || e->kind >= KILN_WORLD_KINDS) return;
+    if (e->event == KILN_WORLD_STARTED || e->event == KILN_WORLD_STOPPING) reset_libraries(e->kind);
     if (e->event == KILN_WORLD_STARTED) {
         net_world_started(static_cast<uint8_t>(e->kind));
         if (e->kind == KILN_WORLD_SERVER) { components_world_started(); terrain_world_started(); orders_world_started(); paths_world_started(); ground_world_started(); }
@@ -240,6 +242,8 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    reset_libraries(KILN_WORLD_SERVER);
+    reset_libraries(KILN_WORLD_CLIENT);
     unbind_mod_keys();
     settings_service_sync(false);
     environment_hits_shutdown();
@@ -267,6 +271,9 @@ void install_ticks() {
     KilnHandle h = 0;
     if (g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) != KILN_OK)
         logf(KILN_LOG_WARN, "EMF world cleanup subscription failed");
+    else if (lua_libraries && g_api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && g_api->register_service &&
+             g_api->register_service(g_owner, kstr("kiln.emf.libraries"), lua_libraries) != KILN_OK)
+        logf(KILN_LOG_WARN, "EMF Lua library service is unavailable");
     const KilnResult a = g_api->subscribe_tick(g_owner, KILN_TICK_POST, &on_post, nullptr, &h);
     const KilnResult b = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (a != KILN_OK || b != KILN_OK) logf(KILN_LOG_WARN, "server-world ticks unavailable (%d/%d): mods get no on_tick there", a, b);

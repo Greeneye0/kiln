@@ -814,6 +814,26 @@ Script* script_of(lua_State* L) {
     return s;
 }
 
+LibraryPeer library_peer(lua_State* L) {
+    auto& s = *script_of(L);
+    return {L, s.library, s.host->libraries, s.id};
+}
+
+uint32_t library_world_kind(lua_State* L) {
+    auto* world = lua_world_arg(L, 1);
+    const auto* api = script_of(L)->host->api;
+    return api->world_kind ? api->world_kind(world) : EMF_WORLD_SERVER;
+}
+
+void push_library_world(lua_State* L, EmfWorld* w) { push_world(L, *script_of(L), w); }
+
+bool library_callback(lua_State* L, int args) {
+    auto& s = *script_of(L);
+    const bool ok = call_lua(s, args);
+    ++s.generation;
+    return ok;
+}
+
 std::string to_text(lua_State* L, int index) {
     size_t n = 0;
     const char* p = luaL_tolstring(L, index, &n);
@@ -874,6 +894,7 @@ void Host::Impl::drop_bus(const std::string& id) {
 }
 
 void Host::Impl::pause(Script& s, const std::string& why) {
+    drop_libraries({s.L, s.library, libraries, s.id});
     drop_bus(s.id);
     // The state is kept for error reporting, but no callback from it may run again.
     // Dropping its subscriptions also releases Lua registry references immediately.
@@ -896,6 +917,7 @@ void Host::Impl::pause(Script& s, const std::string& why) {
 }
 
 bool Host::Impl::load(Script& s) {
+    s.library.instance = libraries.next();
     ++s.loads;
     s.paused = false;
     s.error.clear();
@@ -961,6 +983,7 @@ bool Host::Impl::load(Script& s) {
                                        {nullptr, nullptr}};
     luaL_newlib(L, bus_fns);
     lua_setfield(L, -2, "bus");
+    open_libraries(L);
     push_json_table(L);
     lua_setfield(L, -2, "json");
     lua_pushstring(L, s.id.c_str());
@@ -1015,6 +1038,7 @@ void Host::Impl::unload(Script& s) {
     drop_markers(*this, s);         // and its markers, here and in the players' games
     drop_map(*this, s);             // and its map actions and click functions
     drop_canvases(*this, s);        // and its canvases
+    drop_libraries({s.L, s.library, libraries, s.id});
     drop_bus(s.id);                 // also drops messages published from on_unload
     drop_sections(s.id);  // before the state (and its pick functions) goes
     lua_close(s.L);
@@ -1041,6 +1065,8 @@ void Host::Impl::unload(Script& s) {
     for (auto& n : s.event_kind_subs) n = 0;
     ++s.generation;
 }
+
+const LibraryApi* Host::library_api() { return &impl_->library_api; }
 
 Host::Host(const EmfApi* api, std::wstring mods_dir) : impl_(std::make_unique<Impl>()) {
     impl_->api = api;
@@ -1135,6 +1161,7 @@ void Host::tick_body(EmfWorld* world) {
     // Each world kind has one delivery order even if its steps arrive on different worker threads.
     const int lock_kind = kind >= EMF_WORLD_SERVER && kind <= EMF_WORLD_CLIENT ? kind : EMF_WORLD_SERVER;
     std::lock_guard<std::mutex> step_lock(h.world_step_m[lock_kind]);
+    h.libraries.begin_step(kind);
     // Freeze the publish boundary at the START of this step. Reload callbacks can publish
     // before we drain the queue below, but those publications must wait for the NEXT step.
     uint64_t ready_sequence;
@@ -1222,6 +1249,10 @@ void Host::tick_body(EmfWorld* world) {
         }
         if (server && !s->player_intro.empty()) {  // after the world's data: the players already there (lua 1.20)
             deliver_player_intro(h, *s, world);
+            if (!s->L || s->paused) continue;
+        }
+        if (!s->library.pending.empty() || !s->library.listeners.empty()) {
+            deliver_libraries({s->L, s->library, h.libraries, s->id}, world, kind);
             if (!s->L || s->paused) continue;
         }
         bool bus_stopped = false;

@@ -4,11 +4,16 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(KilnEmfLuaTests)' == 'true'">$(DefineConstants);KILN_EMF_LUA_FIXTURE</DefineConstants>
     <DefineConstants Condition="'$(KilnObservationTests)' == 'true'">$(DefineConstants);KILN_OBSERVATION_FIXTURE</DefineConstants>
     <DefineConstants Condition="'$(KilnNumberTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE</DefineConstants>
     <DefineConstants Condition="'$(KilnCurrencyTests)' == 'true'">$(DefineConstants);KILN_NUMBER_FIXTURE;KILN_CURRENCY_FIXTURE</DefineConstants>
     <DefineConstants Condition="'$(KilnPeerTests)' == 'true'">$(DefineConstants);KILN_PEER_FIXTURE</DefineConstants>
   </PropertyGroup>
+  <ItemGroup Condition="'$(KilnEmfLuaTests)' == 'true'">
+    <Compile Include="../../../mods/samples/Community/EmfQuotes/PriceBoard/PriceBoardMod.cs" Link="Fixtures/PriceBoardMod.cs" />
+    <EmbeddedResource Include="../../../mods/samples/Community/EmfQuotes/lua_quotes/main.lua" LogicalName="lua_quotes.main.lua" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit.v3" Version="3.1.0" />

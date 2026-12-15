@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "emf/emf_api.h"
+#include "library_api.h"
 
 namespace emf::lua {
 
@@ -28,6 +29,7 @@ public:
     // From the host mod's emf_mod_load: runs every script mod the loader lists (mod_info_at, EMF_MOD_SCRIPT), then
     // subscribes the engine events and registers the event program the scripts asked for (load time only).
     void load_all();
+    const LibraryApi* library_api();
     // After every world step (the host mod's on_tick): on_tick callbacks, and at most once a second a reload check.
     void tick(EmfWorld* world);
     // Reloads every script mod whose files changed since it was loaded.

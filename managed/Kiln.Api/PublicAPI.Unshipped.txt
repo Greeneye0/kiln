@@ -1,4 +1,9 @@
 #nullable enable
+[KILNX036]Kiln.EmfLua
+[KILNX036]Kiln.EmfLua.Hook(string! member, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaHook!
+[KILNX036]Kiln.EmfLua.Provide(string! member, int major, System.Func<string!, System.Text.Json.JsonElement, System.Text.Json.JsonElement>! handler, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> void
+[KILNX036]Kiln.EmfLuaHook
+[KILNX036]Kiln.EmfLuaHook.Publish(System.Text.Json.JsonElement value) -> bool
 [KILNX036]Kiln.LibraryAnswer<T>
 [KILNX036]Kiln.LibraryAnswer<T>.LibraryAnswer() -> void
 [KILNX036]Kiln.LibraryBinding<TRequest, TReply>
@@ -137,6 +142,7 @@
 [KILNX036]Kiln.LibraryWorld.LibraryWorld() -> void
 [KILNX036]Kiln.LibraryWorld.Role.get -> Kiln.LibraryRole
 [KILNX036]Kiln.LibraryWorld.Status.get -> Kiln.LibraryStatus
+[KILNX036]Kiln.ModContext.EmfLua.get -> Kiln.EmfLua!
 [KILNX036]Kiln.ModContext.Libraries.get -> Kiln.ModLibraries!
 [KILNX036]Kiln.ModLibraries
 [KILNX036]Kiln.ModLibraries.Bind<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key) -> Kiln.LibraryBinding<TRequest, TReply>

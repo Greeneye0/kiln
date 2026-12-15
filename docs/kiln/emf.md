@@ -10,6 +10,11 @@ DLL mods and EMF's Lua mods; you do not need EMF's own `dinput8.dll` or `emf_cor
 
 Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re/emf-compat.md).
 
+## C# integrations for Lua scripts
+
+Kiln's bundled Lua host lets a script call [functions and hooks published by C# mods](emf-lua-api.md#calling-a-c-mod-from-lua).
+A C# author chooses which requests to accept and which notifications to send. An ordinary EMF install or another Lua host may lack this extension. Check for `emf.libraries` before using it.
+
 ## Mod windows and keyboard shortcuts
 
 From 0.2.0-dev.32.38, `window_update` keeps the event destination chosen by `window_open`. A window

@@ -524,6 +524,27 @@ int l_decode(lua_State* L) {
 
 }  // namespace
 
+bool encode_value(lua_State* L, int index, std::string& text) {
+    const int top = lua_gettop(L);
+    lua_pushvalue(L, index);
+    Encoder e{L, {}, {}};
+    const bool ok = e.value(0);
+    lua_settop(L, top);
+    if (ok) text = std::move(e.out);
+    return ok;
+}
+
+bool decode_value(lua_State* L, std::string_view text) {
+    const int top = lua_gettop(L);
+    Decoder d{L, text};
+    if (d.value(0)) {
+        d.ws();
+        if (d.i == text.size()) return true;
+    }
+    lua_settop(L, top);
+    return false;
+}
+
 void push_json_table(lua_State* L) {
     static const luaL_Reg fns[] = {{"encode", l_encode}, {"decode", l_decode}, {nullptr, nullptr}};
     luaL_newlib(L, fns);

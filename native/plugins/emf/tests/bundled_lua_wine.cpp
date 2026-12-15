@@ -67,7 +67,13 @@ int main(int argc, char** argv) {
     state = kiln + "\\state";
     script = game + "\\emf\\mods\\lua-smoke";
 
+    static const KilnServiceHeader* libraries = nullptr;
     KilnApi api{};
+    api.register_service = [](KilnOwner, KilnStr name, const void* table) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) == "kiln.emf.libraries")
+            libraries = static_cast<const KilnServiceHeader*>(table);
+        return KILN_OK;
+    };
     api.size = sizeof api;
     api.abi_version = KILN_ABI_VERSION;
     api.side = []() -> uint32_t { return mode == "dedicated" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT; };
@@ -112,6 +118,10 @@ int main(int argc, char** argv) {
     KilnPluginInfo info{.size = sizeof(KilnPluginInfo)};
     if (!start || start(&api, 1, &info) != KILN_OK || !info.on_ready) return fail("kiln-emf did not register");
     info.on_ready(info.user);
+    const auto bundled = GetModuleHandleW(L"lua.dll");
+    if (bundled && GetProcAddress(bundled, "kiln_emf_libraries_v1")) {
+        if (!libraries || libraries->size != 72 || libraries->version != 1) return fail("Lua libraries table missing");
+    } else if (libraries) return fail("Lua libraries published without the bundled runtime");
     if (info.on_unload) info.on_unload(info.user);
     std::lock_guard lock(log_lock);
     const auto lua = GetModuleHandleW(L"lua.dll");
