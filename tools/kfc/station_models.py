@@ -34,7 +34,11 @@ def models(folder, exe):
         placed = item["equipment"]["placedEntity"]
         if not placed or placed == ZERO:
             continue
-        components = decoder.decode(templates, archive.read(ResourceKey(placed, templates)))["components"]
+        try:
+            template_blob = archive.read(ResourceKey(placed, templates))
+        except KeyError:
+            continue
+        components = decoder.decode(templates, template_blob)["components"]
         if any(c and c.get("$type") == "keen::ecs::ModelResource" and c["value"]["model"] not in (None, ZERO)
                for c in components):
             valid.add(fnv1a32(key[0]))
