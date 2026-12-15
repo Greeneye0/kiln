@@ -338,8 +338,8 @@ void original_unwind(bool fail) {
     host.unwind = true;
     try { host.site.call(1, caller.token, {12, 7}); expect(false, "lost original unwind"); }
     catch (uint32_t item) { expect(item == 12, "original exception outranks replacement result or exception"); }
-    expect(winner.first == Code::Interrupted && winner.second == Code::Closed && host.original == 1 && !host.faults,
-           "never retry original");
+    expect(winner.first == Code::Interrupted && winner.second == Code::Closed && host.original == 1 &&
+           host.faults == unsigned(fail) && winner.disabled == fail, "independent action and override exceptions");
     expect(winner.entered == 1 && winner.left == 1 && !final.entries && after.entries == 1 &&
            (after.final.flags & KILN_GF_CALL_UNWINDING) && after.final.value == 0, "unwind after only");
 }

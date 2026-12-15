@@ -313,6 +313,7 @@ enum class PlanKind : uint8_t {
 // this invocation's stack, including during nesting. The unbounded v1 path below
 // retains its original storage and reachability policy.
 struct CommunityTrace {
+    std::exception_ptr unwind;
     uint64_t reached[(CommunitySite::before_limit + 63) / 64]{};
     uint64_t entered[(CommunitySite::before_limit + 63) / 64]{};
     const uint32_t* pair_before = nullptr;
@@ -2212,6 +2213,11 @@ struct GameFunctionsCore::Impl {
                         } else if (orig_ctx.called) {
                             orig_rc = orig_ctx.orig_rc;
                         }
+                        if constexpr (community) {
+                            // Complete subscriber fault handling before propagating the
+                            // original unwind. Both failures can occur in one invocation.
+                            if (trace->unwind) std::rethrow_exception(std::exchange(trace->unwind, {}));
+                        }
                     } else {
                         orig_rc = run_original(func_idx, fake, frame, orig_mode, direct_target, hf.stack_args);
                     }
@@ -3827,7 +3833,6 @@ struct CommunitySite::State {
         KilnOwner winner = 0;
         KilnHandle original = 0;
         KilnGameFuncCall* call = nullptr;
-        std::exception_ptr unwind;
         explicit Invocation(State& state) : site(&state), parent(top) {
             trace.admit_override = [](void* ctx) {
                 const auto& lease = static_cast<Subscription*>(ctx)->handler.lease;
@@ -3974,10 +3979,6 @@ struct CommunitySite::State {
             bool ok = true;
             try { fn(call, user); }
             catch (...) { ok = false; }
-            // Do not throw an original exception across a foreign callback. Once the
-            // handler returns, preserve the original unwind, even if it also failed.
-            auto& unwind = Invocation::top->unwind;
-            if (unwind) std::rethrow_exception(std::exchange(unwind, {}));
             return ok;
         };
         env.guarded_invoke_tap = [](void*, KilnGameTapFn fn, KilnRegisters* sample, uintptr_t caller, void* user) {
@@ -4236,7 +4237,8 @@ CommunitySite::Result CommunitySite::original(KilnOwner owner, KilnHandle token)
         if (state_->core.call_original(current->call) != KILN_OK) return {Status::Interrupted};
         return {Status::Ok, static_cast<uint32_t>(current->call->frame->rax)};
     } catch (...) {
-        current->unwind = std::current_exception();
+        // Defer until we have left the reverse callback and processed its own status.
+        current->trace.unwind = std::current_exception();
         return {Status::Interrupted};
     }
 }
