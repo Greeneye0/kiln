@@ -7,7 +7,13 @@
        before it fails. A tree without git gets no stamp, and then nothing is compared. -->
   <Target Name="_KilnBuildStamp" BeforeTargets="GetAssemblyAttributes"
           Condition="'$(MSBuildProjectName)' == 'Kiln.Api' and '$(GenerateAssemblyInfo)' != 'false'">
-    <Exec Command="git log -1 --abbrev=7 --format=%25ct.%25h" WorkingDirectory="$(MSBuildThisFileDirectory)"
+    <!-- Exec writes a batch file on Windows. Escape both percent signs there so
+         cmd does not treat the text between them as an environment variable. -->
+    <PropertyGroup>
+      <_KilnGitFormat>%25ct.%25h</_KilnGitFormat>
+      <_KilnGitFormat Condition="'$(OS)' == 'Windows_NT'">%25%25ct.%25%25h</_KilnGitFormat>
+    </PropertyGroup>
+    <Exec Command="git log -1 --abbrev=7 --format=$(_KilnGitFormat)" WorkingDirectory="$(MSBuildThisFileDirectory)"
           Condition="'$(SOURCE_DATE_EPOCH)' == '' or '$(KILN_GIT)' == ''"
           ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" EchoOff="true"
           StandardOutputImportance="low" StandardErrorImportance="low">
