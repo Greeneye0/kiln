@@ -7458,6 +7458,12 @@
           "gamePending": true
         },
         {
+          "title": "Installed Mods",
+          "text": "Reloading a mod refreshes the author and description in the menu. If Kiln cannot read the new details, it shows a warning and keeps the previous text.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
           "title": "Reading long resource lists",
           "text": "Mod authors can now search a list or read a whole column in one pass. The log names slow mods during content setup.",
           "area": "core"
