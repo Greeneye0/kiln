@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "The dev bridge's load_world (native/spikes/devbridge): the layout of the pregame command queue, the game app and save2 as the game's own code carries it (every number is captured by a typed hole from the code that uses it; menu/cmd.delete_world is the one pinned literal), and the per-build command ids the four posters write (menu/PostX.id is the address of that id byte inside emf/PostX, which the bridge checks in the live code before it ever calls the poster). The names and the mechanism are EMF's core/menu_start (MIT, EMF contributors); research in the 1317040 notes (client 27093864) re-read on client 27234833. Qualified on 27234833 only.",
+  "comment": "The dev bridge's load_world (native/spikes/devbridge): the layout of the pregame command queue, the game app and save2 as the game's own code carries it (every number is captured by a typed hole from the code that uses it; menu/cmd.delete_world is the one pinned literal), and the per-build command ids the four posters write (menu/PostX.id is the address of that id byte inside emf/PostX, which the bridge checks in the live code before it ever calls the poster). The names and the mechanism are EMF's core/menu_start (MIT, EMF contributors); research in the 1317040 notes (client 27093864) re-read on clients 27234833 and 27410447.",
   "symbols": {
     "@menu/PostSelectCharacter.layout": {
       "find": [
@@ -315,7 +315,7 @@
     },
     "menu/cmd.delete_world": {
       "value": 26,
-      "comment": "The pregame command id that marks a world slot for deletion (the function at 0xd885f0 on client 27234833 writes it: the shape of emf/PostSelectWorld with 1A). A pinned literal: it is read from no code. The dev bridge refuses to run when any poster id equals it, and never posts it."
+      "comment": "The command that marks a world slot for deletion uses the emf/PostSelectWorld pattern with ID 1A at 0xd885f0 on client 27234833 and 0xd886c0 on client 27410447. The dev bridge pins this ID, never posts it and refuses to run if any poster uses it."
     }
   },
   "features": {
@@ -421,9 +421,45 @@
               "menu/cmd.start": 44,
               "menu/cmd.delete_world": 26
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "menu/pregame.game_app": 40,
+              "menu/pregame.save2": 320,
+              "menu/ui.data": 208,
+              "menu/ui.command_queue": 213792,
+              "menu/queue.count": 16,
+              "menu/app.mode": 218632,
+              "menu/app.session_name": 218696,
+              "menu/app.play_slot": 218808,
+              "menu/app.play_slot_set": 218810,
+              "menu/app.adventure": 219344,
+              "menu/world.list_job": 2496,
+              "menu/world.list_state": 2500,
+              "menu/world.records": 2512,
+              "menu/world.storage_stride": 4000,
+              "menu/world.record_size": 400,
+              "menu/world.record_name": 88,
+              "menu/character.list_job": 10952,
+              "menu/character.records": 10968,
+              "menu/character.storage_stride": 22016,
+              "menu/character.record_size": 1376,
+              "menu/character.record_name": 16,
+              "menu/save2.selected_world": 459339,
+              "menu/save2.selected_world_valid": 459341,
+              "menu/save2.selected_character": 459342,
+              "menu/save2.selected_character_valid": 459344,
+              "menu/cmd.select_character": 17,
+              "menu/cmd.select_world": 23,
+              "menu/cmd.session_area": 43,
+              "menu/cmd.start": 44,
+              "menu/cmd.delete_world": 26
+            }
           }
         ],
-        "runtime_requirement": "The dev bridge's load_world (native/spikes/devbridge, docs/kiln/devbridge.md) hooks the UI frame, the pregame state handler and the character check, posts four commands to the pregame queue and reads the game app and save2 at the offsets above. It asks KilnApi.feature(\"qualified/devbridge.load_world\") and does nothing without it. Only client 27234833, read statically in its exe; the other builds are not listed."
+        "runtime_requirement": "The dev bridge's load_world (native/spikes/devbridge, docs/kiln/devbridge.md) hooks the UI frame, the pregame state handler and the character check, posts four commands to the pregame queue and reads the game app and save2 at the offsets above. It asks KilnApi.feature(\"qualified/devbridge.load_world\") and does nothing without it. The layout and command IDs were measured statically on both listed clients."
       }
     }
   }
