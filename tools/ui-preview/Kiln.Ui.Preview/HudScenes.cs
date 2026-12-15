@@ -25,7 +25,29 @@ internal static unsafe class HudScenes
         public bool NoParts { get; init; }
         public bool NoScale { get; init; }
         public bool Empty { get; init; }
+        /// <summary>The page's player bars: the row chosen ("bar:mana"), and what the scene did there.</summary>
+        public string? Row { get; init; }
+        public int Slot { get; init; } = -2;
+        public bool Draft { get; init; }
+        public bool BarsOff { get; init; }
+        public bool PanelOff { get; init; }
+        public bool Esc { get; init; }
     }
+
+    // The bars' backend of the scenes: the saved layout of a made-up profile, what the bar edits can do here, and what the editor showed.
+    private sealed class BarsBackend(BarsLayout saved, BarEditsSupport support) : IBarsBackend
+    {
+        public BarsLayout Saved = saved;
+        public BarsLayout ReadSaved() => Saved;
+        public void WriteSaved(BarsLayout layout) => Saved = layout;
+        public void Preview(BarsLayout? layout) { }
+        public BarEditsSupport Support() => support;
+    }
+
+    private static readonly BarsLayout SampleBars = new(
+        new BarEdit(Fill: 0xC03030_00, Damage: 0xFFC0A0_00),
+        new BarEdit(Dx: 24, Dy: -10, Fill: 0x3C7AE6_00, Empty: 0x14283C_00),
+        new BarEdit(Hidden: false), new BarOrder(HudBar.Mana, HudBar.Health, HudBar.Stamina), 0x202830_00, true);
 
     // one entry as the editor reads it: where the game or the mod puts it (Home), the layout, and the rectangle that follows
     private sealed record Item(string ModId, string Id, string Title, string Owner, HudGroupKind Kind, UiRect Home, bool Resizable, GameHudPart? Part,
@@ -136,17 +158,39 @@ internal static unsafe class HudScenes
     public static void Page(PlateRun r, Setup s)
     {
         var lease = new Lease(s.Empty ? [] : World(s.Edited, s.NoParts, s.NoScale));
-        var (listed, read, begin, arrange) = (PageHud.Listed, PageHud.Read, PageHud.BeginLease, PageHud.Arrange);
+        var (listed, read, begin, arrange, bars) = (PageHud.Listed, PageHud.Read, PageHud.BeginLease, PageHud.Arrange, PageHud.BarsBackend);
+        PageHud? page = null;
+        bool Holds() => page?.BarsEditor.HoldsLease == true;
+        var backend = new BarsBackend(s.Row is null ? BarsLayout.None : SampleBars,
+            new BarEditsSupport(!s.BarsOff, !s.BarsOff && !s.PanelOff,
+                s.BarsOff ? "ui.player_bar_edits is unavailable: symbol ui/UiScopeOpen: find[0]: 0 matches (symbol-missing, from sigdb)" : "",
+                s.BarsOff || s.PanelOff ? "ui.player_bar_panel is unavailable: symbol ui/VitalPanelCall did not resolve (symbol-missing, from sigdb)" : ""));
         PageHud.Listed = () => true;
-        PageHud.Read = () => new HudPageData(lease.Entries, Inputs(s));
+        PageHud.Read = () => new HudPageData(lease.Entries, Inputs(s) with { EditorOpen = s.EditorBusy || Holds(), EditorIsKiln = Holds() });
         PageHud.BeginLease = () => s.EditorBusy ? null : lease;
         PageHud.Arrange = () => HudOpenResult.Opened;
+        PageHud.BarsBackend = backend;
         r.Owned.Add(new Undo(() =>
         {
-            (PageHud.Listed, PageHud.Read, PageHud.BeginLease, PageHud.Arrange) = (listed, read, begin, arrange);
+            (PageHud.Listed, PageHud.Read, PageHud.BeginLease, PageHud.Arrange, PageHud.BarsBackend) = (listed, read, begin, arrange, bars);
+            page?.StartForPreview(null, null);
             KilnShell.Request(ShellSection.Mods);  // the next scene starts where plate 01 does
         }));
         PlatesShell.Open(r, ShellSection.Hud);
+        if (s.Row is { } row)
+        {
+            page = (PageHud)KilnShell.PageFor(ShellSection.Hud);
+            page.StartForPreview(row, s.Slot > -2 ? (row, s.Slot) : null);
+            if (s.Draft)
+                page.BarsEditor.Edit(l => BarsOps.MoveInOrder(BarsOps.Move(l, HudBar.Mana, 40, -10), HudBar.Stamina, -1));
+            r.Settle(3);
+            if (s.Esc)
+            {
+                // what Esc does with unsaved bars (the shell's Back key is not simulated here); never answered: the next scene starts with no question up
+                if (page.AskDiscardBars() is { } question) r.Owned.Add(new Undo(() => question.Withdraw()));
+                r.Frame();
+            }
+        }
         for (var i = 0; i < s.Downs; i++)
         {
             Plates.Key(ImGuiKeyDown, 1);

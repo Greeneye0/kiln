@@ -47,6 +47,16 @@ internal static unsafe class ShellScenes
         ["hud-busy"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, EditorBusy = true })),
         ["hud-noparts"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoParts = true })),
         ["hud-noscale"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoScale = true, Downs = 1 })),
+        // the player's bars on the HUD page (the group after the game's parts): a bar chosen, its colour picker, the panel and status list,
+        // changes not applied yet (and Esc asking), the bar edits not available on this build or only the panel's colour
+        ["hud-bars"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana" })),
+        ["hud-bars-colour"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Slot = 0 })),
+        ["hud-bars-panel"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:all" })),
+        ["hud-bars-unsaved"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Draft = true })),
+        ["hud-bars-discard"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Draft = true, Esc = true })),
+        ["hud-bars-unavailable"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:health", BarsOff = true })),
+        ["hud-bars-nopanel"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:all", PanelOff = true })),
+        ["hud-bars-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:stamina" })) { Input = "xbox" },
         // Kiln's own settings with the row that opens the HUD page: in a world (the button is on) and outside one (greyed, with its reason)
         ["hud-settings"] = new(1920, 1080, r => HudScenes.Settings(r, true)),
         ["hud-settings-outside"] = new(1920, 1080, r => HudScenes.Settings(r, false)) { UiScale = 0.75f },  // the smallest Kiln size: the whole form shows
