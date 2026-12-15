@@ -195,7 +195,16 @@
       "whatsnew": "새 소식",
       "whatsnew_all": "모든 버전 표시 ({count})",
       "whatsnew_less": "최신 버전만 표시",
-      "whatsnew_after": "업데이트 후 표시"
+      "whatsnew_after": "업데이트 후 표시",
+      "metadata_failed": "{file} 파일을 읽을 수 없습니다 ({reason}).",
+      "metadata_failed_kept": "{file} 파일을 새로 고칠 수 없습니다 ({reason}). 마지막으로 읽은 세부 정보를 표시합니다.",
+      "metadata_reason_invalid": "잘못된 JSON",
+      "metadata_reason_not_object": "매니페스트가 JSON 객체가 아닙니다",
+      "metadata_reason_too_large": "파일이 너무 큽니다",
+      "metadata_reason_changing": "파일이 기록 중이었습니다",
+      "metadata_reason_missing": "파일이 없습니다",
+      "metadata_reason_archive": "패키지 아카이브가 잘못되었습니다",
+      "metadata_reason_unreadable": "파일을 읽을 수 없습니다"
     }
   },
   "catalog": {

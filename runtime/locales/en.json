@@ -453,7 +453,16 @@
       "raw_folder": "Folder",
       "needs": "Needs",
       "status": "Status",
-      "entries": "In the game's menu"
+      "entries": "In the game's menu",
+      "metadata_failed": "Could not read {file} ({reason}).",
+      "metadata_failed_kept": "Could not refresh {file} ({reason}). Showing the last readable details.",
+      "metadata_reason_invalid": "invalid JSON",
+      "metadata_reason_not_object": "manifest is not a JSON object",
+      "metadata_reason_too_large": "file is too large",
+      "metadata_reason_changing": "file was being written",
+      "metadata_reason_missing": "file is missing",
+      "metadata_reason_archive": "package archive is invalid",
+      "metadata_reason_unreadable": "file could not be read"
     },
     "safety": {
       "do_not_save": "Do not save",

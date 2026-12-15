@@ -459,7 +459,16 @@
       "raw_folder": "Folder",
       "needs": "Wymaga",
       "status": "Stan",
-      "entries": "W menu gry"
+      "entries": "W menu gry",
+      "metadata_failed": "Nie udało się odczytać {file} ({reason}).",
+      "metadata_failed_kept": "Nie udało się odświeżyć {file} ({reason}). Wyświetlane są ostatnie odczytane szczegóły.",
+      "metadata_reason_invalid": "nieprawidłowy JSON",
+      "metadata_reason_not_object": "manifest nie jest obiektem JSON",
+      "metadata_reason_too_large": "plik jest za duży",
+      "metadata_reason_changing": "plik był właśnie zapisywany",
+      "metadata_reason_missing": "brak pliku",
+      "metadata_reason_archive": "archiwum pakietu jest nieprawidłowe",
+      "metadata_reason_unreadable": "nie udało się odczytać pliku"
     },
     "safety": {
       "do_not_save": "Nie zapisuj",

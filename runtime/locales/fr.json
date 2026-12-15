@@ -198,7 +198,16 @@
       "whatsnew": "Nouveautés",
       "whatsnew_all": "Afficher toutes les versions ({count})",
       "whatsnew_less": "Afficher seulement la plus récente",
-      "whatsnew_after": "Afficher après les mises à jour"
+      "whatsnew_after": "Afficher après les mises à jour",
+      "metadata_failed": "Impossible de lire {file} ({reason}).",
+      "metadata_failed_kept": "Impossible d'actualiser {file} ({reason}). Les derniers détails lisibles restent affichés.",
+      "metadata_reason_invalid": "JSON invalide",
+      "metadata_reason_not_object": "le manifeste n'est pas un objet JSON",
+      "metadata_reason_too_large": "le fichier est trop volumineux",
+      "metadata_reason_changing": "le fichier était en cours d'écriture",
+      "metadata_reason_missing": "le fichier est manquant",
+      "metadata_reason_archive": "l'archive du paquet est invalide",
+      "metadata_reason_unreadable": "le fichier n'a pas pu être lu"
     }
   },
   "catalog": {

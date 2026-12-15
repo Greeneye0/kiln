@@ -198,7 +198,16 @@
       "whatsnew": "Novidades",
       "whatsnew_all": "Mostrar todas as versões ({count})",
       "whatsnew_less": "Mostrar só a mais recente",
-      "whatsnew_after": "Mostrar após atualizações"
+      "whatsnew_after": "Mostrar após atualizações",
+      "metadata_failed": "Não foi possível ler {file} ({reason}).",
+      "metadata_failed_kept": "Não foi possível atualizar {file} ({reason}). Mostrando os últimos detalhes legíveis.",
+      "metadata_reason_invalid": "JSON inválido",
+      "metadata_reason_not_object": "o manifesto não é um objeto JSON",
+      "metadata_reason_too_large": "o arquivo é grande demais",
+      "metadata_reason_changing": "o arquivo estava sendo gravado",
+      "metadata_reason_missing": "o arquivo está ausente",
+      "metadata_reason_archive": "o arquivo do pacote é inválido",
+      "metadata_reason_unreadable": "não foi possível ler o arquivo"
     }
   },
   "catalog": {
