@@ -828,11 +828,11 @@
       "writes": [
         {
           "what": "a data pack's schematic pasted as its mod: voxel cells and building props through Build.PlaceOnce / Schematic.Paste (journaled, BuildEditingEvent first); the game-side write paths and their layouts are kiln.build's (build.write, build.items, build.persist)",
-          "at": "managed/services/Kiln.Build/Structures.cs:449"
+          "at": "managed/services/Kiln.Build/Structures.cs:446"
         },
         {
           "what": "the once-per-world record in the pack's mod's WorldData (kiln.saves), through Build.PlaceOnce and Build.ForgetPlaced",
-          "at": "managed/services/Kiln.Build/Structures.cs:449"
+          "at": "managed/services/Kiln.Build/Structures.cs:446"
         }
       ],
       "api": [
@@ -846,7 +846,7 @@
         "managed/services/Kiln.Build/Structures.cs:206-213",
         "managed/services/Kiln.Build/Structures.cs:296-314",
         "managed/services/Kiln.Build/Structures.cs:350-360",
-        "managed/services/Kiln.Build/Structures.cs:423-450",
+        "managed/services/Kiln.Build/Structures.cs:420-447",
         "managed/services/Kiln.Content/GameData.cs:106"
       ],
       "confidence": "checked",

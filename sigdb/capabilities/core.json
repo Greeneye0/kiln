@@ -4238,7 +4238,7 @@
         {
           "symbol": "ui/DetailStatsModel",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_copy_stats.inc:159"
+          "at": "native/core/src/services/ui_values_copy_stats.inc:171"
         }
       ],
       "writes": [
@@ -4284,7 +4284,7 @@
         "kiln.ui.values tooltip_stat_shown"
       ],
       "evidence": [
-        "native/core/src/services/ui_values_copy_stats.inc:103-145",
+        "native/core/src/services/ui_values_copy_stats.inc:115-157",
         "sigdb/symbols/client.d/equip-tooltips.json:604"
       ],
       "confidence": "checked"

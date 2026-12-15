@@ -30,6 +30,14 @@ pub const KILN_QUERY_SHAPE_BOX: u32 = 1;
 pub const KILN_QUERY_SHAPE_SPHERE: u32 = 0;
 pub const KILN_QUERY_SHROUD_WEIGHTS: u32 = 18;
 pub const KILN_QUERY_WATER_F_SPHERE: u32 = 1;
+pub const KILN_QUERY_WATER_LAKE_AMBIGUOUS: u32 = 6;
+pub const KILN_QUERY_WATER_LAKE_BUDGET: u32 = 3;
+pub const KILN_QUERY_WATER_LAKE_BUSY: u32 = 5;
+pub const KILN_QUERY_WATER_LAKE_DONE: u32 = 0;
+pub const KILN_QUERY_WATER_LAKE_FAULT: u32 = 4;
+pub const KILN_QUERY_WATER_LAKE_F_KEEP: u32 = 1;
+pub const KILN_QUERY_WATER_LAKE_NOT_FOUND: u32 = 1;
+pub const KILN_QUERY_WATER_LAKE_NOT_READY: u32 = 2;
 pub const KILN_QUERY_WATER_MAX_RISE: f64 = 16.0;
 pub const KILN_QUERY_WATER_PROBES_PER_STEP: u32 = 4096;
 pub const KILN_QUERY_WATER_UNITS_PER_CELL: u32 = 256;
@@ -325,6 +333,54 @@ pub struct KilnQueryCoverage {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryWaterLake {
+    pub size: u32,
+    pub id: u32,
+    pub column_count: u32,
+    pub keep_level: u32,
+    pub average_surface_units: u32,
+    pub keep_height_units: u32,
+    pub average_surface_y: f64,
+    pub keep_height_y: f64,
+    pub min: KilnVec3,
+    pub max: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryWaterLakesResult {
+    pub size: u32,
+    pub ok: u32,
+    pub status: u32,
+    pub written: u32,
+    pub total: u32,
+    pub reserved: u32,
+    pub reason: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryWaterLakeSetRequest {
+    pub size: u32,
+    pub id: u32,
+    pub flags: u32,
+    pub reserved: u32,
+    pub surface_y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryWaterLakeSetResult {
+    pub size: u32,
+    pub ok: u32,
+    pub status: u32,
+    pub reserved: u32,
+    pub reason: KilnStr,
+    pub lake: KilnQueryWaterLake,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -351,4 +407,6 @@ pub struct KilnQueriesApi {
     pub placement_origins_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *const KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub placement_volume_by: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnQueryEntityRequest, *const KilnEntity, u32, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub coverage: Option<unsafe extern "C" fn(u32, *const KilnVec3, *const KilnVec3, *mut KilnQueryCoverage) -> KilnResult>,
+    pub water_lakes: Option<unsafe extern "C" fn(KilnOwner, *mut KilnQueryWaterLake, u32, *mut KilnQueryWaterLakesResult) -> KilnResult>,
+    pub water_lake_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterLakeSetRequest, *mut KilnQueryWaterLakeSetResult) -> KilnResult>,
 }

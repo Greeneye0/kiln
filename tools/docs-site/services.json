@@ -193,7 +193,7 @@
         },
         {
           "name": "assets.textures",
-          "members": 1
+          "members": 2
         },
         {
           "name": "assets.ui_icons",
@@ -269,7 +269,7 @@
         },
         {
           "name": "blocks.compile",
-          "members": 3
+          "members": 4
         },
         {
           "name": "blocks.kinds",
@@ -401,6 +401,7 @@
         "AffixSword",
         "BigCan",
         "BlockKinds",
+        "Community",
         "CosmeticSample",
         "CreatureAi",
         "CreatureBlocks",
@@ -495,7 +496,11 @@
         },
         {
           "name": "kiln.build",
-          "members": 46
+          "members": 47
+        },
+        {
+          "name": "queries.water_lakes",
+          "members": 3
         }
       ],
       "samples": [
@@ -673,6 +678,10 @@
         },
         {
           "name": "combat.shelter",
+          "members": 1
+        },
+        {
+          "name": "combat.shroud_restore",
           "members": 1
         },
         {
@@ -1558,7 +1567,7 @@
       "capabilities": [
         {
           "name": "kiln.registry",
-          "members": 9
+          "members": 10
         },
         {
           "name": "kiln.registry.live",
@@ -1626,6 +1635,7 @@
         }
       ],
       "samples": [
+        "Community",
         "RegistryEdits",
         "SpellRegistry"
       ]
@@ -2136,6 +2146,7 @@
         "AffixSword",
         "AltarRows",
         "BigCan",
+        "Community",
         "DockBook",
         "DockNotes",
         "HungryCrafter",
@@ -2150,6 +2161,7 @@
         "ShaderSample",
         "SkillTreeSample",
         "SlotMarks",
+        "StationBlocks",
         "TalentLoadout",
         "UiBlocks",
         "UiSample",
@@ -2200,6 +2212,10 @@
           "members": 3
         },
         {
+          "name": "visuals.attachment_visibility",
+          "members": 2
+        },
+        {
           "name": "visuals.colors",
           "members": 1
         },
@@ -2210,6 +2226,10 @@
         {
           "name": "visuals.equipment",
           "members": 4
+        },
+        {
+          "name": "visuals.model_ref",
+          "members": 1
         }
       ],
       "samples": []

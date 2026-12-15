@@ -1876,9 +1876,9 @@
             "items/BuffCtx.itemReg"
           ],
           "literals": [
-            "native/services/items/item_configs_logic.h:22 numeric type hashes and widths",
+            "native/services/items/item_configs_logic.h:23 numeric type hashes and widths",
             "native/services/abilities/engine.h:63-72 ImpactVariable descriptor with config ID, type, size and offset",
-            "native/services/items/item_configs_logic.h:38 four 0x20 byte scaled references",
+            "native/services/items/item_configs_logic.h:33 four 0x20 byte scaled references",
             "native/services/items/item_configs.cpp:166 stopped bit 0x08"
           ],
           "at": "native/services/items/item_configs.cpp:136-200"
@@ -1907,7 +1907,7 @@
             "items/BuffDur.stack"
           ],
           "literals": [
-            "native/services/items/item_configs_logic.h:29 0xbee6d4a9 BuffDuration"
+            "native/services/items/item_configs_logic.h:30 0xbee6d4a9 BuffDuration"
           ],
           "at": "native/services/items/item_configs.cpp:220-235"
         }
@@ -1925,7 +1925,7 @@
       ],
       "evidence": [
         "native/services/items/item_configs.cpp:280-308",
-        "native/services/items/item_configs.cpp:431-456"
+        "native/services/items/item_configs.cpp:451-476"
       ],
       "confidence": "checked"
     },

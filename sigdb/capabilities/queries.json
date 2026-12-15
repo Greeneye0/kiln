@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:670-696",
+        "native/services/queries/queries.cpp:674-700",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -68,7 +68,7 @@
         "Queries.GroundBelow"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:53",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
         "managed/services/Kiln.Queries/Queries.cs:39-43",
         "native/services/queries/queries.cpp:102"
       ],
@@ -97,7 +97,7 @@
         "NpcPerception"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:54",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:56",
         "managed/services/Kiln.Queries/Queries.cs:58-92",
         "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61"
       ],
@@ -135,7 +135,7 @@
         "CropStageEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:57-63",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:59-65",
         "managed/services/Kiln.Queries/CropWorld.cs:55-70",
         "managed/services/Kiln.Queries/CropWorld.cs:102-114",
         "managed/services/Kiln.Queries/CropReads.cs:127-151",
@@ -176,7 +176,7 @@
         "VoxelSightOptions.SeeDoors"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:56-61",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:58-63",
         "managed/services/Kiln.Queries/Doors.cs:125-138",
         "managed/services/Kiln.Queries/Doors.cs:161-181",
         "managed/services/Kiln.Queries/DoorSight.cs:71-184",
@@ -207,9 +207,9 @@
         "Queries.EntitiesInBox"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:57",
         "native/services/queries/queries.cpp:305-329",
-        "native/services/queries/queries.cpp:648-651"
+        "native/services/queries/queries.cpp:652-655"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -338,7 +338,7 @@
         "Queries.CanReach"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:57",
         "managed/services/Kiln.Queries/Paths.cs:51-62",
         "native/services/queries/path.cpp:60-63"
       ],
@@ -400,7 +400,7 @@
         {
           "symbol": "queries/WaterServerUpdate",
           "mode": "observe",
-          "at": "native/services/queries/water.cpp:74-79"
+          "at": "native/services/queries/water.cpp:93-98"
         }
       ],
       "api": [
@@ -412,8 +412,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/queries-water.json:5-32",
-        "native/services/queries/water.cpp:294-335",
-        "native/services/queries/water.cpp:320"
+        "native/services/queries/water.cpp:591-632",
+        "native/services/queries/water.cpp:617"
       ],
       "confidence": "checked",
       "note": "The update hook only notes the GameServer and its thread before calling the game's update unchanged. The answer is the game's in-water test (queries/WaterInside, a read) called on the tick thread only when it is the update's thread, between updates; otherwise OtherThread. This row only reads; the game's water writes are queries.water_write (since 0.2.0-dev.32.17), under the same gate. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed both sites."
@@ -500,7 +500,7 @@
         {
           "symbol": "queries/WaterServerUpdate",
           "mode": "observe",
-          "at": "native/services/queries/water.cpp:74-79"
+          "at": "native/services/queries/water.cpp:93-98"
         }
       ],
       "writes": [
@@ -518,7 +518,7 @@
             "native/services/queries/water_core.h:163 Add's error byte at +0 (pinned by Add's pattern, mov [rbx],al): 0 done, 2 out of memory, 3 not active; any other code turns the row off",
             "native/services/queries/water_core.h:79 Kiln's 64-byte scratch for Add's Result (checked against queries/water.add_added at start)"
           ],
-          "at": "native/services/queries/water.cpp:351"
+          "at": "native/services/queries/water.cpp:648"
         },
         {
           "what": "water removed at a point: the game's own Remove (the can's fill), after the game's InArea",
@@ -529,7 +529,7 @@
           "literals": [
             "native/services/queries/water_core.h:28 position as i64[3] of 32.32 fixed metres"
           ],
-          "at": "native/services/queries/water.cpp:374"
+          "at": "native/services/queries/water.cpp:671"
         },
         {
           "what": "the water in a box cleared: the game's own ClearBox (the flame altar's Remove water), the box clamped to the simulation's area first",
@@ -545,7 +545,7 @@
           "literals": [
             "native/services/queries/water_core.h:119 ClearBox's box f32[8] {min xyz, 0, max xyz, 0}, 16-byte aligned (pinned by its pattern: movaps [rdx], movaps [rdx+0x10])"
           ],
-          "at": "native/services/queries/water.cpp:391"
+          "at": "native/services/queries/water.cpp:688"
         }
       ],
       "api": [
@@ -555,8 +555,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/water-write.json:5-97",
-        "native/services/queries/water.cpp:341-394",
-        "native/services/queries/water.cpp:351-391",
+        "native/services/queries/water.cpp:638-691",
+        "native/services/queries/water.cpp:648-688",
         "native/services/queries/water_core.h:128-155"
       ],
       "confidence": "checked",
@@ -782,7 +782,7 @@
         "native/services/queries/queries.cpp:368-385",
         "native/services/queries/queries.cpp:403",
         "native/services/queries/queries.cpp:487",
-        "native/services/queries/queries.cpp:604-617",
+        "native/services/queries/queries.cpp:608-621",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",

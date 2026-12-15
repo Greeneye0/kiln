@@ -3233,7 +3233,7 @@
           "size": 40
         }
       },
-      "sha256": "5ffdcd904933854b8cf934f9a2956002af63dd1f1d3761a7e2451d234aaf7733"
+      "sha256": "317f109640f932b810fea2fd13aa11d842ce34b5adb235355fdd0fb126ea60d5"
     },
     "native/core/abi/services/kiln_creature_control.h": {
       "function_macros": [],
@@ -9253,9 +9253,11 @@
             "water": 72,
             "water_add": 80,
             "water_clear_box": 96,
+            "water_lake_set": 208,
+            "water_lakes": 200,
             "water_remove": 88
           },
-          "size": 200
+          "size": 216
         },
         "KilnQueryCoverage": {
           "align": 8,
@@ -9485,6 +9487,58 @@
           },
           "size": 56
         },
+        "KilnQueryWaterLake": {
+          "align": 8,
+          "fields": {
+            "average_surface_units": 16,
+            "average_surface_y": 24,
+            "column_count": 8,
+            "id": 4,
+            "keep_height_units": 20,
+            "keep_height_y": 32,
+            "keep_level": 12,
+            "max": 64,
+            "min": 40,
+            "size": 0
+          },
+          "size": 88
+        },
+        "KilnQueryWaterLakeSetRequest": {
+          "align": 8,
+          "fields": {
+            "flags": 8,
+            "id": 4,
+            "reserved": 12,
+            "size": 0,
+            "surface_y": 16
+          },
+          "size": 24
+        },
+        "KilnQueryWaterLakeSetResult": {
+          "align": 8,
+          "fields": {
+            "lake": 32,
+            "ok": 4,
+            "reason": 16,
+            "reserved": 12,
+            "size": 0,
+            "status": 8
+          },
+          "size": 120
+        },
+        "KilnQueryWaterLakesResult": {
+          "align": 8,
+          "fields": {
+            "ok": 4,
+            "reason": 24,
+            "reserved": 20,
+            "size": 0,
+            "status": 8,
+            "total": 16,
+            "written": 12
+          },
+          "size": 40
+        },
         "KilnQueryWaterRequest": {
           "align": 8,
           "fields": {
@@ -9535,7 +9589,7 @@
           "size": 80
         }
       },
-      "sha256": "114f70d06cd242b3b73757e4a36fea43498a2eeef46c955e1bc1c845a012b0ca"
+      "sha256": "1dcbc2e2cfb7cd7b34ef71b0995caf71012abd9981489a6bbb763483f7364992"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -16355,7 +16409,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "3bb286ff861f6548ec3ee3feece52c001325253ec5292ba2701f4da66902ea64",
+    "src/layout.rs": "dab1be6e20acf747051eed65128388c9b4aced00da15d315800a96c9ac3a6823",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16440,7 +16494,7 @@
     "src/services/kiln_preview.rs": "f0f9b498158c79b08c92036ff2becd16d4adebbba46a10dd12a2a075b9db8718",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
-    "src/services/kiln_queries.rs": "04c628d3cdbe78f6214576ea4ecf41a4027ffc7c5599a1ab46a9514b89df7fa5",
+    "src/services/kiln_queries.rs": "eee0fb5e466bf2227d0194676d683f1f7b64ac83f6540a93559844205c6c1003",
     "src/services/kiln_registry.rs": "ced91393dd4941908706424a61c1f14cb9a17bf685ac7a2f1c656c4023c0e41b",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
