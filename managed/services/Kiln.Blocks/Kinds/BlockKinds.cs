@@ -100,6 +100,11 @@ public sealed class BlockPlan
     internal IReadOnlyList<string> Requires { get; }
     internal ClientsLevel Clients { get; }
     internal IReadOnlyList<KindCompiler.Identity> Dependencies { get; init; } = [];
+    internal KindQuery? Query { get; init; }
+    /// <summary>The public operation named by this frozen plan, or null for a plan without behavior.
+    /// This identifier carries no permission to invoke it.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    public string? QueryId => Query?.Id;
     /// <summary>A copy of the author's record, for the handle's <c>Block</c>. Informational: the plan does not read it.</summary>
     internal IBlock? Projection { get; set; }
     internal BlockProduct Primary => _products.First(p => p.Key == PrimaryKey);
@@ -112,7 +117,7 @@ public sealed class BlockPlan
     public string Name { get; }
     /// <summary>The <see cref="BlockProduct.Key"/> of the product that is the plan's primary block. Every other product is an effect.</summary>
     public string PrimaryKey { get; }
-    /// <summary>SHA-256 (hex) of the canonical record, the descriptor, the frozen products and the selected primary.</summary>
+    /// <summary>SHA-256 (hex) of the canonical record, descriptor, frozen products, selected primary and any query input.</summary>
     public string InputHash { get; }
     /// <summary>The products, in key order. A copy.</summary>
     public IReadOnlyList<BlockProduct> Products => Array.AsReadOnly((BlockProduct[])_products.Clone());
