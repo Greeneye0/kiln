@@ -199,7 +199,7 @@ void retire(bool captured_only, bool fallback) {
 }
 
 struct Phase {
-    enum Role { Add, Corrupt, Throw, Deny, Observe, After, Pass } role;
+    enum Role { Add, Corrupt, Throw, RejectProposal, Deny, Observe, After, Pass } role;
     uint32_t index;
     unsigned* serial;
     bool held{};
@@ -222,6 +222,9 @@ struct Phase {
             case Add: change->input.amount += p.index; break;
             case Corrupt: change->input.item = 999; change->input.amount = 0; break;
             case Throw: change->input.item = 998; throw 123;
+            case RejectProposal:
+                *change = {{997, 1}, 1, 55};
+                return 0;
             case Deny: change->cancel = 1; change->value = p.index; break;
             default: break;
         }
@@ -244,29 +247,30 @@ struct Phase {
 constexpr uint32_t editing = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE |
     KILN_GF_MODE_AFTER | Site::edit_arguments | KILN_GF_MODE_CANCEL;
 
-void transactional_edits(bool throwing) {
+void transactional_edits(Phase::Role failure, bool pin) {
     unsigned serial = 0;
-    Phase first{Phase::Add, 3, &serial}, bad{throwing ? Phase::Throw : Phase::Corrupt, 0, &serial},
+    Phase first{Phase::Add, 3, &serial}, bad{failure, 0, &serial},
           sibling{Phase::Add, 100, &serial}, last{Phase::Add, 2, &serial}, observed{Phase::Observe, 0, &serial};
     Right caller, faulted;
     Host host(editing);
     auto& site = host.site;
     caller.stage(site, 1);
     faulted.stage(site, 3);
+    const uint32_t rights = Site::edit_arguments | (failure == Phase::RejectProposal ? KILN_GF_MODE_CANCEL : 0u);
     expect(last.attach(site, 4, -1, Site::edit_arguments) && sibling.attach(site, 3, 0, Site::edit_arguments) &&
-           bad.attach(site, 3, 1, Site::edit_arguments) && first.attach(site, 2, 2, Site::edit_arguments) &&
+           bad.attach(site, 3, 1, rights) && first.attach(site, 2, 2, Site::edit_arguments) &&
            observed.attach(site, 5, 0), "staged modifiers");
     site.publish();
-    auto result = site.call(1, caller.token, {12, 7});
+    auto result = site.call(1, caller.token, {12, 7}, pin);
     expect(result.status == Code::Ok && result.value == 24 && host.original == 1, "single action with both good edits");
     expect(bad.final.input.amount == 10 && last.final.input.amount == 10 && last.final.input.item == 12, "atomic rollback");
     expect(observed.final.value == 24 && observed.final.input.amount == 12 && observed.order == 4, "final observation");
     expect(host.faults == 1 && bad.disabled && sibling.disabled && !sibling.entries && bad.entries == bad.exits,
            "one owner fault across aliases");
     expect(!site.ready(3, faulted.token) && site.call(3, faulted.token, {12, 7}).status == Code::Closed, "direct right also closed");
-    expect(site.call(1, caller.token, {12, 7}).value == 24 && bad.entries == 1 && host.faults == 1, "no replay");
+    expect(site.call(1, caller.token, {12, 7}, pin).value == 24 && bad.entries == 1 && host.faults == 1, "no replay");
     first.held = true;
-    expect(site.call(1, caller.token, {12, 7}).value == 21 && first.entries == 2, "recheck proof at use");
+    expect(site.call(1, caller.token, {12, 7}, pin).value == 21 && first.entries == 2, "recheck proof at use");
 }
 
 void cancellation(bool cancel) {
@@ -741,7 +745,10 @@ void community_actions() {
         for (bool fallback : {true, false}) { direct(reverse, fallback); retire(reverse, fallback); }
     churn();
     for (bool pin : {true, false}) caller_slots(pin);
-    for (bool flag : {true, false}) { transactional_edits(flag); cancellation(flag); }
+    for (bool flag : {true, false}) {
+        for (auto failure : {Phase::Throw, Phase::Corrupt, Phase::RejectProposal}) transactional_edits(failure, flag);
+        cancellation(flag);
+    }
     explicit_permissions();
     separate_ingress();
     for (auto mode : {Replacement::Use, Replacement::FailBefore, Replacement::FailAfter}) original_rights(mode);

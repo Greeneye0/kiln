@@ -323,7 +323,6 @@ struct CommunityTrace {
     const uint32_t* pair_before = nullptr;
     uint32_t before = 0;
     bool skipped = false;
-    bool (*admit_override)(void*) = nullptr;
 };
 
 struct EntryPlan {
@@ -1492,6 +1491,10 @@ struct GameFunctionsCore::Impl {
         std::memcpy(frame, &saved_args, sizeof(saved_args));
         frame->rax = saved_rax;
         std::memcpy(frame->xmm0r, saved_xmm0r, 16);
+        report_before_fault(func_idx, plan, meta);
+    }
+
+    KILN_GF_NOINLINE void report_before_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta) {
         meta.rec->faulted.store(true, std::memory_order_release);
         meta.rec->active.store(false, std::memory_order_release);
         plan->any_disabled.store(1, std::memory_order_release);
@@ -1504,6 +1507,11 @@ struct GameFunctionsCore::Impl {
                                              const uint8_t saved_xmm0r[16], bool unwinding) noexcept {
         frame->rax = saved_rax;
         std::memcpy(frame->xmm0r, saved_xmm0r, 16);
+        report_after_fault(func_idx, plan, meta, unwinding);
+    }
+
+    KILN_GF_NOINLINE void report_after_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta,
+                                            bool unwinding) noexcept {
         meta.rec->faulted.store(true, std::memory_order_release);
         meta.rec->active.store(false, std::memory_order_release);
         plan->any_disabled.store(1, std::memory_order_release);
@@ -1827,7 +1835,7 @@ struct GameFunctionsCore::Impl {
         return result;
     }
 
-    template<bool community = false, typename Scalar = void>
+    template<typename Scalar = void>
     KILN_GF_ALWAYS_INLINE KilnResult dispatch_entry_with_plan(
                                         uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
                                         ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller,
@@ -1856,16 +1864,20 @@ struct GameFunctionsCore::Impl {
             });
         }
 
-        return dispatch_handlers<community>(func_idx, hf, plan, fake, guard, frame, caller, orig_mode,
-                                             direct_target, filter_priority, below_priority, trace);
+        return dispatch_handlers<Scalar>(func_idx, hf, plan, fake, guard, frame, caller, orig_mode,
+                                          direct_target, filter_priority, below_priority, trace);
     }
 
     // Keep cancellation tracking, after guards and replacement state out of
     // empty and observation-only entry frames, including ordinary v1 dispatch.
-    template<bool community>
+    template<typename Scalar>
     KilnResult dispatch_handlers(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
                                  ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller, OrigMode orig_mode,
                                  uintptr_t direct_target, bool filter_priority, int32_t below_priority, CommunityTrace* trace) {
+        constexpr bool community = !std::is_void_v<Scalar>;
+        if constexpr (community) {
+            if (!trace) return KILN_ERR_INVALID_ARGUMENT;
+        }
         KilnGameFuncCall call{};
         call.size = sizeof(call);
         call.flags = 0;
@@ -2072,7 +2084,15 @@ struct GameFunctionsCore::Impl {
             const HotSub& sub = bsubs[bi];
             call.handle = sub.handle;
             call.reserved = nullptr;
-            if (!need_guard) {
+            if constexpr (community) {
+                // The private scalar adapter exposes only an Edit copy and
+                // commits it after successful validation. A rejected proposal
+                // has no frame writes to roll back. Keep full v1 snapshots below.
+                if (!Scalar::checked_handler(sub, call)) [[unlikely]] {
+                    report_before_fault(func_idx, plan, bmeta[bi]);
+                    continue;
+                }
+            } else if (!need_guard) {
                 sub.fn(&call, sub.user);
             } else {
                 const uint32_t prev_flags = call.flags;
@@ -2157,6 +2177,12 @@ struct GameFunctionsCore::Impl {
                 const HotSub& sub = asubs[ai];
                 call.handle = sub.handle;
                 call.reserved = nullptr;
+                if constexpr (community) {
+                    // The outcome is read-only, including for owed cleanup.
+                    if (!Scalar::checked_handler(sub, call)) [[unlikely]]
+                        report_after_fault(func_idx, plan, ameta[ai], unwinding);
+                    continue;
+                }
                 const uint64_t saved_rax = frame->rax;
                 uint8_t saved_xmm0r[16];
                 std::memcpy(saved_xmm0r, frame->xmm0r, 16);
@@ -2205,7 +2231,7 @@ struct GameFunctionsCore::Impl {
                         if ((!filter_priority || ometa[i].priority < below_priority) &&
                             sub_is_active(hf, plan, ometa[i])) {
                             if constexpr (community) {
-                                if (!trace->admit_override(osubs[i].user)) continue;
+                                if (!Scalar::admit_override(osubs[i].user)) continue;
                             }
                             winner_i = i;
                             break;
@@ -2264,7 +2290,7 @@ struct GameFunctionsCore::Impl {
 
         // 4. OBSERVE: priority DESC, seq ASC on a read-only snapshot copy of *frame.
         if (plan->observe_n > 0) {
-            run_observe_phase(func_idx, hf, plan, frame, call, filter_priority, below_priority);
+            run_observe_phase<Scalar>(func_idx, hf, plan, frame, call, filter_priority, below_priority);
         }
 
         return orig_rc;
@@ -3901,10 +3927,6 @@ struct CommunitySite::State {
             if (active.plan->kind == PlanKind::Empty) return nullptr;
             auto& data = trace.emplace();
             data.pair_before = active.pair_before.empty() ? nullptr : active.pair_before.data();
-            data.admit_override = [](void* ctx) {
-                const auto& lease = static_cast<Subscription*>(ctx)->handler.lease;
-                return lease.enter(lease.context);
-            };
             return &data;
         }
         ~Invocation() { top = parent; }
@@ -3937,6 +3959,10 @@ struct CommunitySite::State {
 
     struct CallbackFault {};
     static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
+    static bool admit_override(void* ctx) noexcept {
+        const auto& lease = static_cast<Subscription*>(ctx)->handler.lease;
+        return lease.enter(lease.context);
+    }
     static bool notify(uint32_t value, const void* user) noexcept {
         const auto& observer = static_cast<const Subscription*>(user)->observer;
         try { return observer.notify(observer.context, value) == 1; }
@@ -4065,6 +4091,17 @@ struct CommunitySite::State {
             return static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
         }
     };
+    // Only stage_handler/stage_pair can create a before or after subscription
+    // in this private core. Use the same checked adapter and accounting without
+    // handing the frame to a subscriber or copying a v1 rollback snapshot.
+    static bool checked_handler(const HotSub& sub, KilnGameFuncCall& call) noexcept {
+        if (sub.fn != invoke) return false;
+        if (sub.account) {
+            hooks::timing::Scope<Clock> timer(static_cast<hooks::timing::Counter*>(sub.account));
+            return guarded(nullptr, invoke, &call, sub.user, nullptr);
+        }
+        return guarded(nullptr, invoke, &call, sub.user, nullptr);
+    }
     GameFunctionsEnv environment() {
         GameFunctionsEnv env{};
         env.ctx = this;
@@ -4354,7 +4391,7 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
     }
     KilnCallFrame frame{};
     frame.gpr[0] = value;
-    engine.dispatch_entry_with_plan<false, State>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
+    engine.dispatch_entry_with_plan<State>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
         guard, &frame, 0, OrigMode::LiveHook, 0, false, 0);
     return captured->generation;
 }
@@ -4434,7 +4471,7 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
     KilnCallFrame frame{};
     frame.gpr[0] = input.item;
     frame.gpr[1] = input.amount;
-    const auto result = engine.dispatch_entry_with_plan<true>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
+    const auto result = engine.dispatch_entry_with_plan<State>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
         guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, current.prepare(*captured));
     if (result != KILN_OK || (exit.caller && !exit.caller->active.load(std::memory_order_acquire)))
         return {Status::Interrupted, 0, captured->generation};
