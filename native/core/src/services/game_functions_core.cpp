@@ -4282,10 +4282,11 @@ bool CommunitySite::ready(KilnOwner owner, KilnHandle ticket) const {
 
 uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Capture after_capture) {
     auto& s = *state_;
+    if (s.function) return 0; // Only checked calls may enter a two-argument action.
     // The single-value descriptor cannot install handlers or direct callers.
     // A nested notification still needs an Invocation to mask any outer
     // original token for the duration of its callbacks.
-    if (s.function || State::Invocation::top)
+    if (State::Invocation::top)
         return execute(0, 0, {value, 0}, no_slot, context, after_capture).generation;
     ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
     std::shared_ptr<const State::Publication> pin;
@@ -4327,6 +4328,8 @@ CommunitySite::Result CommunitySite::sample(Input input, bool no_slot, void* con
     auto& s = *state_;
     if (!s.descriptor.tap_count) return {Status::Unsupported};
     if (!State::valid(input)) return {Status::Invalid};
+    if (s.tick != std::this_thread::get_id()) return {Status::WrongThread};
+    if (State::Invocation::contains(s)) return {Status::Recursive};
     ebr::ReadGuard guard = no_slot ? ebr::ReadGuard(nullptr) : ebr::ReadGuard();
     std::shared_ptr<const State::Publication> pin;
     const auto* captured = s.capture(guard, pin);

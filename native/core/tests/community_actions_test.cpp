@@ -272,6 +272,38 @@ void explicit_permissions() {
     catch (const std::invalid_argument&) {}
 }
 
+void separate_ingress() {
+    Right caller;
+    Host host(KILN_GF_MODE_CALL | Site::observe_amount);
+    auto& site = host.site;
+    expect(!site.dispatch(12) && !host.original, "a notification cannot enter an unbound action");
+    caller.stage(site, 7);
+    struct Visit {
+        Site* site;
+        Right* caller;
+        unsigned calls = 0;
+        static int32_t run(void* raw, Site::Input input, uint32_t*) {
+            auto& probe = *static_cast<Visit*>(raw);
+            ++probe.calls;
+            if (probe.calls == 1) {
+                expect(probe.site->call(7, probe.caller->token, input).status == Code::Recursive,
+                       "tap cannot reenter call");
+                expect(probe.site->sample(input).status == Code::Recursive, "tap cannot reenter itself");
+            }
+            return 1;
+        }
+    } visit{&site, &caller};
+    Site::Lease lease{&visit, [](void*) noexcept { return true; }, [](void*) noexcept {}, nullptr};
+    expect(site.stage_tap(8, 0, lease, Visit::run, false, nullptr) != 0, "tap admitted");
+    site.publish();
+    Code worker{};
+    std::thread wrong([&] { worker = site.sample({12, 7}).status; });
+    wrong.join();
+    expect(worker == Code::WrongThread && !visit.calls, "tap requires its declared tick");
+    expect(site.sample({12, 7}).status == Code::Ok && visit.calls == 1 && !host.original, "fresh tap");
+    expect(site.call(7, caller.token, {12, 7}).value == 19 && host.original == 1, "fresh call outside tap");
+}
+
 struct Replacement {
     enum Mode { Constant, Use, FailBefore, FailAfter, Swallow } mode;
     Host& host;
@@ -603,6 +635,7 @@ void community_actions() {
     churn();
     for (bool flag : {true, false}) { transactional_edits(flag); cancellation(flag); }
     explicit_permissions();
+    separate_ingress();
     for (auto mode : {Replacement::Use, Replacement::FailBefore, Replacement::FailAfter}) original_rights(mode);
     for (bool fail : {true, false}) original_unwind(fail);
     pair_cancellation();
