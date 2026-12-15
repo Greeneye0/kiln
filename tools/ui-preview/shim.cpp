@@ -745,7 +745,7 @@ __attribute__((visibility("default"))) const KilnUiApi* kiln_preview_open(int wi
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_HasGamepad;
     io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
     io.DisplaySize = ImVec2(g_w, g_h);
     bool base = false;
@@ -826,6 +826,13 @@ __attribute__((visibility("default"))) void kiln_preview_bold_font(const char* p
 __attribute__((visibility("default"))) void kiln_preview_page(int mode) {
     g_page = mode != 0;
     g_backdrop = mode == 2 ? 2 : 1;
+}
+
+// Read the actual navigation target after a frame. The shell rail and Tools widgets use window-local ids.
+__attribute__((visibility("default"))) int kiln_preview_focused(const char* id) {
+    const ImGuiContext& g = *GImGui;
+    return g.NavWindow && g.NavIdIsAlive && g.NavCursorVisible && !g.ActiveId && g.OpenPopupStack.empty() &&
+           g.NavId == ImHashStr(id, 0, g.NavWindow->ID);
 }
 
 // Feeds input before the next frame: a key (ImGuiKey value) down/up, or the mouse (x, y, left button).

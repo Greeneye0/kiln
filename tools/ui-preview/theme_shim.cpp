@@ -23,10 +23,15 @@
 #include <string>
 #include <vector>
 
+#include "character_preview.h"
+#include "faces.h"
 #include "fake_game.h"
 #include "game_art.h"
+#include "gpu_frames.h"
 #include "imgui.h"
 #include "placeholders.h"
+#include "render_texture.h"
+#include "scene_surface.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_theme.h"
 #include "theme.h"
@@ -82,19 +87,59 @@ KilnResult KILN_CALL outline_info(KilnHandle, KilnRenderOutlineInfo*) { return K
 KilnResult KILN_CALL outline_remove(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
-// character_preview.cpp (kiln.preview, 0.2.0-dev.32.2; Vulkan, left out here): style.cpp's image draw asks it for a
-// character preview's texture. No previews in the preview: nothing to draw. Weak, so a tree that links the real one wins.
-__attribute__((weak)) bool preview_texture(KilnHandle, uint64_t* tex_id) {
+// character_preview.cpp (kiln.preview; Vulkan/game glue, left out here): style.cpp's image draw asks it for a
+// character preview's texture. No character previews exist in the offline preview.
+bool preview_texture(KilnHandle, uint64_t* tex_id) {
     if (tex_id) *tex_id = 0;
     return false;
 }
+// render_texture.cpp (kiln.render v6; Vulkan glue, left out here): style.cpp's image draw and render.cpp's table ask
+// for render textures. None exist in the offline preview.
+namespace rtex {
+bool texture_sample(KilnHandle, uint64_t* tex_id) {
+    if (tex_id) *tex_id = 0;
+    return false;
+}
+KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderTextureInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL image(KilnHandle, KilnHandle*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL read(KilnHandle, uint8_t*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace rtex
+// faces.cpp (kiln.render v7; Vulkan glue, left out here): render.cpp's table names its members.
+namespace faces {
+KilnResult KILN_CALL create(KilnOwner, const KilnRenderFaceBatch*, const KilnRenderFace*, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL set(KilnHandle, const KilnRenderFace*, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL options(KilnHandle, const KilnRenderFaceBatch*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderFaceInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace faces
+// scene_surface.cpp (kiln.render scene surfaces; Vulkan glue, left out here): render.cpp's table names its members.
+namespace scene {
+KilnResult KILN_CALL create(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderSurfaceInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderSurfaceStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace scene
+// gpu_frames.cpp (kiln.render v8; game GPU frame clock, left out here): render.cpp's table names its member.
+namespace gpu_frames {
+KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace gpu_frames
 }  // namespace kui
 
 // ---- input.cpp's kiln.ui.widgets input (Win32 messages and the XInput hooks in the game): the preview's own ----
-// The device and pad glyph family the plate asks for (kiln_preview_input: plates.json "input", or --glyphs), nothing held,
+// The device and pad glyph family the plate asks for, digital buttons held by injected ImGui events,
 // sticks and triggers at rest, LIVE from the first frame (in game: once the input layer latched a frame), TEXT_ACTIVE
 // while an ImGui text field has the keyboard. The snapshot is built by input_device.h's fill(), as input.cpp builds it.
 namespace kui {
@@ -112,6 +157,25 @@ void preview_pad_family() {
 }
 }  // namespace
 #ifdef PREVIEW_HAS_INPUT_DEVICE
+namespace {
+struct PadKey {
+    uint16_t mask;
+    ImGuiKey key;
+    ImGuiKey keyboard = ImGuiKey_None;  // navigation checks may inject only these directions and confirm
+};
+constexpr PadKey kPadKeys[] = {
+    {kui::device::kUp, ImGuiKey_GamepadDpadUp, ImGuiKey_UpArrow},
+    {kui::device::kDown, ImGuiKey_GamepadDpadDown, ImGuiKey_DownArrow},
+    {kui::device::kLeft, ImGuiKey_GamepadDpadLeft, ImGuiKey_LeftArrow},
+    {kui::device::kRight, ImGuiKey_GamepadDpadRight, ImGuiKey_RightArrow},
+    {kui::device::kA, ImGuiKey_GamepadFaceDown, ImGuiKey_Enter},
+    {kui::device::kB, ImGuiKey_GamepadFaceRight}, {kui::device::kX, ImGuiKey_GamepadFaceLeft},
+    {kui::device::kY, ImGuiKey_GamepadFaceUp}, {kui::device::kStart, ImGuiKey_GamepadStart},
+    {kui::device::kBack, ImGuiKey_GamepadBack}, {kui::device::kL3, ImGuiKey_GamepadL3},
+    {kui::device::kR3, ImGuiKey_GamepadR3}, {kui::device::kLB, ImGuiKey_GamepadL1},
+    {kui::device::kRB, ImGuiKey_GamepadR1},
+};
+}  // namespace
 namespace kui {
 KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
     if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
@@ -120,7 +184,12 @@ KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
     f.glyph_setting = g_glyph_setting;
     f.detected = 0;  // Auto: no game to ask for its controller style, so the setting, else Xbox
     f.flags = KILN_UI_INPUT_LIVE | (g_input_device == 1 ? uint32_t{KILN_UI_INPUT_PAD_CONNECTED} : 0u);
-    if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) f.flags |= KILN_UI_INPUT_TEXT_ACTIVE;
+    if (ImGui::GetCurrentContext()) {
+        if (ImGui::GetIO().WantTextInput) f.flags |= KILN_UI_INPUT_TEXT_ACTIVE;
+        if (g_input_device == KILN_UI_DEVICE_GAMEPAD)
+            for (const auto& k : kPadKeys)
+                if (ImGui::IsKeyDown(k.key)) f.pad.buttons |= k.mask;
+    }
     f.frame = ImGui::GetCurrentContext() ? static_cast<uint64_t>(ImGui::GetFrameCount()) : 0;
     f.device_frame = f.frame ? 1 : 0;
     device::fill(f, out);
@@ -189,7 +258,7 @@ KilnUiThemeApi g_theme{};
 KilnResult KILN_CALL recorded_art_path(KilnStr path, KilnUiArt* out) {
     const KilnResult r = kui::theme_table()->art_path(path, out);
     if (path.ptr && path.len && out && out->size >= sizeof(KilnUiArt)) {
-        const uint32_t state = r == KILN_OK ? out->state : KILN_UI_ART_MISSING;
+        const uint32_t state = r == KILN_OK ? out->state : uint32_t{KILN_UI_ART_MISSING};
         const std::string_view p(path.ptr, path.len);
         std::lock_guard<std::mutex> lk(g_asked_mu);
         if (auto it = g_asked.find(p); it != g_asked.end()) it->second = state;
@@ -268,6 +337,15 @@ __attribute__((visibility("default"))) const void* kiln_preview_theme_service(Ki
     if (n == KILN_TYPES_SERVICE) return G().types.empty() ? nullptr : &g_types;
     if (n == KILN_AUDIO_SERVICE) return &g_audio;
     return nullptr;
+}
+
+// Navigation checks use the same PadButtons bits for both devices. Keep ImGui's key numbers in C++.
+__attribute__((visibility("default"))) int kiln_preview_nav_key(uint32_t button, int pad) {
+#ifdef PREVIEW_HAS_INPUT_DEVICE
+    for (const auto& k : kPadKeys)
+        if (k.mask == button && k.keyboard != ImGuiKey_None) return pad ? k.key : k.keyboard;
+#endif
+    return ImGuiKey_None;
 }
 
 // The input the widgets see (input_widgets_input above): device 0 keyboard and mouse, 1 gamepad; glyph setting 0 Auto
