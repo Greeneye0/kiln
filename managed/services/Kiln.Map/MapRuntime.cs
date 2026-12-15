@@ -286,14 +286,16 @@ internal static class MapRuntime
     }
 
     // ui.gameUiFrame publishes the screen and runs UiTick at priority 0, then
-    // publishes this frame's menu at 90. Only Tick can use the last completed
-    // frame to request a draw. Drawing and moving an item require a matching pair.
-    internal static ulong CharacterMenu(ulong frame, bool tick)
+    // publishes this frame's menu at 90. Return both the menu generation and the
+    // frame kiln.map observed so EquipmentPanel can handle the priority 0..90
+    // handoff without dropping active visits or allowing unconfirmed picks.
+    internal static (ulong Generation, ulong Frame) CharacterMenu()
     {
         if (MapNative.ReadState(out _) is not { Menu: true, Closing: false, KilnClosing: false,
-                Tab: (uint)MapMenuTab.Character, Frame: > 0 } s || (s.Flags & MapNative.StateInGame) != 0)
-            return 0;
-        return s.Frame == frame || (tick && frame > 0 && s.Frame == frame - 1) ? s.Generation : 0;
+                Tab: (uint)MapMenuTab.Character, Frame: > 0, Generation: > 0 } s ||
+            (s.Flags & MapNative.StateInGame) != 0)
+            return default;
+        return (s.Generation, s.Frame);
     }
 
     internal static void ResetForTests()

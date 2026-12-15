@@ -42,19 +42,15 @@ public sealed class MapControlTests : MapTestBase
         new(flags | MapNative.StateZoom, 41, session, gen, screen, tab, ops, 0, reason) { ZoomStep = 2, ZoomSteps = 4 };
 
     [Fact]
-    public void EquipmentRequiresAConfirmedCharacterMenuAndCurrentFrameForActions()
+    public void EquipmentRequiresAConfirmedCharacterMenuWithGenerationAndFrame()
     {
         const uint menu = MapNative.StateMenu, character = (uint)MapMenuTab.Character;
         StateData = State(menu, tab: character); // the map itself is closed
-        Assert.Equal(12ul, MapRuntime.CharacterMenu(41, false));
-        Assert.Equal(12ul, MapRuntime.CharacterMenu(42, true)); // only to wake the draw callback
-        Assert.Equal(0ul, MapRuntime.CharacterMenu(42, false));
-        Assert.Equal(0ul, MapRuntime.CharacterMenu(43, true));
-        Assert.Equal(0ul, MapRuntime.CharacterMenu(40, true));
+        Assert.Equal((12ul, 41ul), MapRuntime.CharacterMenu());
         foreach (var tab in Enum.GetValues<MapMenuTab>().Where(t => t != MapMenuTab.Character))
         {
             StateData = State(menu, tab: (uint)tab);
-            Assert.Equal(0ul, MapRuntime.CharacterMenu(41, false));
+            Assert.Equal(default, MapRuntime.CharacterMenu());
         }
         foreach (var bad in new[] { State(0, tab: character), State(menu, tab: uint.MaxValue),
             State(menu | MapNative.StateInGame, tab: character), State(menu | MapNative.StateClosing, tab: character),
@@ -62,7 +58,7 @@ public sealed class MapControlTests : MapTestBase
             State(menu, tab: character) with { Frame = 0 }, null })
         {
             StateData = bad;
-            Assert.Equal(0ul, MapRuntime.CharacterMenu(41, true));
+            Assert.Equal(default, MapRuntime.CharacterMenu());
         }
     }
 
