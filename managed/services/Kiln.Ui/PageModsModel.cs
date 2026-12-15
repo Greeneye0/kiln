@@ -675,10 +675,11 @@ internal sealed record ModDetail
 
 /// <summary>The authors and descriptions of the mods, read from their manifests on a worker (kiln.mod.json or .kiln
 /// archive for Kiln mods, native.json for native mods, mod.json for ShroudForge, EML, XHL, EMF, Shroudtopia and
-/// Greeneye mods). The render thread asks <see cref="Get"/> / <see cref="Failure"/> (never a file read),
-/// <see cref="Want"/> (drops removed mods and schedules a coalescing worker pass that refreshes changed or invalidated
-/// manifests by content digest, even when the folder, file size and coarse timestamp stay the same) and
-/// <see cref="Refresh"/> (starts one look at the known mods' manifests, and reads again those whose size or time changed).</summary>
+/// Greeneye mods). The render thread asks <see cref="Get"/> / <see cref="Failure"/> and never waits for a file:
+/// <see cref="Want"/> says which mods there are (a removed one is dropped, one not known yet is read),
+/// <see cref="Refresh"/> looks whether a known mod's manifest changed (the open page, every two seconds: its place, size
+/// and time; only a changed one is read), and <see cref="InvalidateAll"/> / <see cref="InvalidateModIds"/> (the page opens,
+/// a mod reloads) read again and compare the content, also where size and time stayed the same.</summary>
 internal sealed class ModAboutCache
 {
     /// <summary>The largest manifest read, in bytes.</summary>
@@ -688,13 +689,24 @@ internal sealed class ModAboutCache
 
     private const string AbsentDigest = "<absent>";
 
+    // the coarsest file time there is (FAT)
+    private static readonly TimeSpan CoarseTime = TimeSpan.FromSeconds(2);
+
     internal enum ProbeStatus
     {
         Ok = 0,
         Absent = 1,
         Failed = 2,
+        /// <summary>Nothing changed since the known look: not read.</summary>
+        Same = 3,
     }
 
+    /// <summary>What a look compares without reading a manifest: where the mod's content is, the manifest's name, and the
+    /// size and time of its file (a package's archive, a link's target); -1 and no time where there is no file.</summary>
+    internal sealed record FileLook(string ContentDir, string FileName, long Length, DateTime Written);
+
+    /// <summary>One manifest on disk. <paramref name="Look"/>: what a later look may compare instead of reading it again;
+    /// null when only another read can tell (it could not be read, or was written just now).</summary>
     internal readonly record struct ProbeResult(
         ProbeStatus Status,
         string ContentDir,
@@ -702,7 +714,8 @@ internal sealed class ModAboutCache
         byte[]? Bytes,
         string? Digest,
         ModAboutFailureKind? FailureKind,
-        string? LogDetail);
+        string? LogDetail,
+        FileLook? Look = null);
 
     private readonly record struct ReadOutcome(
         bool Ok,
@@ -715,6 +728,7 @@ internal sealed class ModAboutCache
         bool EverHadManifest,
         string? LogDetail);
 
+    // CheckedGen: the newest invalidation there was when its read began
     private sealed record Entry(
         ModAbout About,
         bool HasGood,
@@ -722,41 +736,45 @@ internal sealed class ModAboutCache
         ModAboutFailure? Failure,
         string ContentDir,
         string? CheckedDigest,
-        long CommitGen,
-        (long Length, long Ticks) ReadAt = default);  // the manifest's size and time just before its read (-1, 0: no file)
+        long CheckedGen,
+        FileLook? Look);
+
+    private readonly record struct Wanted(string Engine, string Folder, string ModId)
+    {
+        public (string Engine, string Folder) Key => (Engine, Folder);
+    }
 
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<(string Engine, string Folder), Entry> _entries = new();
     private readonly Func<string, string, ModAbout>? _customRead;
-    private readonly Func<string, string, ProbeResult> _probe;
-    private HashSet<(string Engine, string Folder)> _activeKeys = new();
-    private readonly Dictionary<(string Engine, string Folder), long> _invalidatedKeyGen = new();
-    private readonly Dictionary<string, long> _invalidatedModIdGen = new(StringComparer.OrdinalIgnoreCase);
-    private List<(string Engine, string Folder, string ModId)>? _latestRequested;
-    private long _globalInvalidateGen;
-    private long _requestGen;
-    private long _invalidationStamp;
+    private readonly Func<string, string, FileLook?, ProbeResult> _probe;
+    private IReadOnlyList<Wanted> _wanted = [];
+    private HashSet<(string Engine, string Folder)> _active = [];
+    // invalidations, counted: an entry whose read began before the newest one of its mod (or of all) is stale
+    private readonly Dictionary<string, long> _modGen = new(StringComparer.OrdinalIgnoreCase);
+    private long _gen, _allGen;
     private Task? _worker;
-    private bool _lookOnly;  // the pass to come is a look (Refresh): a known manifest of the same size and time is not read
+    private bool _passWanted, _lookWanted;  // another pass after this one; that pass looks at the known mods too
     private long _stamp;
     private int _failSaid;
 
     public ModAboutCache(Func<string, string, ModAbout>? read = null)
         : this(read, ProbeDisk) { }
 
-    internal ModAboutCache(Func<string, string, ModAbout>? read, Func<string, string, ProbeResult> probe)
+    private ModAboutCache(Func<string, string, ModAbout>? read, Func<string, string, FileLook?, ProbeResult> probe)
     {
         _customRead = read;
         _probe = probe;
     }
 
-    internal static ModAboutCache WithProbe(Func<string, string, ProbeResult> probe) => new(null, probe);
+    /// <summary>A cache on another disk (tests): each probe reads, whatever is known.</summary>
+    internal static ModAboutCache WithProbe(Func<string, string, ProbeResult> probe) => new(null, (engine, folder, _) => probe(engine, folder));
+
+    /// <summary>The same with the known look, which the probe may answer with <see cref="ProbeStatus.Same"/> (tests).</summary>
+    internal static ModAboutCache WithProbe(Func<string, string, FileLook?, ProbeResult> probe) => new(null, probe);
 
     /// <summary>Bumped when a read changed known metadata or failures, or when a removed mod was dropped.</summary>
     public long Stamp => Interlocked.Read(ref _stamp);
-
-    /// <summary>Bumped whenever <see cref="InvalidateAll"/>, <see cref="InvalidateModIds"/> or <see cref="Invalidate"/> runs.</summary>
-    internal long InvalidationStamp => Interlocked.Read(ref _invalidationStamp);
 
     /// <summary>Number of cached entries (tests).</summary>
     internal int Count => _entries.Count;
@@ -787,106 +805,64 @@ internal sealed class ModAboutCache
         return _entries.TryGetValue((m.Engine, folder), out var e) ? e.Failure : null;
     }
 
-    /// <summary>Updates the active mod set, drops entries for removed mods immediately, and schedules a coalescing worker
-    /// pass (render thread: no file I/O).</summary>
+    /// <summary>The mods there are now: drops what is known of the others at once, and starts a read of those not known yet
+    /// (render thread: no file I/O). A known mod's manifest is not read again for this, so the page can ask at every new
+    /// catalog snapshot.</summary>
     public void Want(IReadOnlyList<CatalogMod> mods)
     {
-        var requested = new List<(string Engine, string Folder, string ModId)>();
+        var wanted = new List<Wanted>();
         var active = new HashSet<(string Engine, string Folder)>();
         foreach (var m in mods)
-        {
-            if (m.Folder is not { Length: > 0 } folder || !HasManifest(m.Engine)) continue;
-            var key = (m.Engine, folder);
-            if (active.Add(key)) requested.Add((m.Engine, folder, m.Id));
-        }
+            if (m.Folder is { Length: > 0 } folder && HasManifest(m.Engine) && active.Add((m.Engine, folder)))
+                wanted.Add(new Wanted(m.Engine, folder, m.Id));
 
-        var removedAny = false;
+        var dropped = false;
         lock (_gate)
         {
-            _activeKeys = active;
-            foreach (var existingKey in _entries.Keys)
-            {
-                if (!active.Contains(existingKey))
-                {
-                    if (_entries.TryRemove(existingKey, out _)) removedAny = true;
-                    _invalidatedKeyGen.Remove(existingKey);
-                }
-            }
-            _latestRequested = requested;
-            _requestGen++;
-            _lookOnly = false;
-            if (requested.Count > 0 && _worker is null)
-                _worker = Task.Run(RunWorker);
+            (_wanted, _active) = (wanted, active);
+            foreach (var key in _entries.Keys)
+                if (!active.Contains(key) && _entries.TryRemove(key, out _)) dropped = true;
+            if (wanted.Any(StaleLocked)) StartLocked(look: false);
         }
-        if (removedAny) Interlocked.Increment(ref _stamp);
+        if (dropped) Interlocked.Increment(ref _stamp);
     }
 
-    /// <summary>Starts a look at the manifests of the mods of <paramref name="mods"/> already known, and reads again
-    /// those whose size or time is not what it was at their read: a manifest written again, one that came later, one that
-    /// is gone (one look at a time, and none while a read runs; render thread). <see cref="Stamp"/> moves when what a mod
-    /// says changed.</summary>
-    public void Refresh(IReadOnlyList<CatalogMod> mods)
+    /// <summary>Starts a look at the manifests of the mods last wanted: one whose place, size or time is not what it was at
+    /// its read is read again, as is one that could not be read (render thread: no file I/O). One look at a time, and none
+    /// while a read runs: a slow disk is never asked faster than it answers. <see cref="Stamp"/> moves when what a mod says
+    /// changed.</summary>
+    public void Refresh()
     {
         lock (_gate)
-        {
-            if (_worker is not null) return;
-            var known = new List<(string Engine, string Folder, string ModId)>();
-            foreach (var m in mods)
-                if (m.Folder is { Length: > 0 } folder && _entries.ContainsKey((m.Engine, folder))) known.Add((m.Engine, folder, m.Id));
-            if (known.Count == 0) return;
-            _latestRequested = known;
-            _requestGen++;
-            _lookOnly = true;
-            _worker = Task.Run(RunWorker);
-        }
+            if (_worker is null && _wanted.Count > 0) StartLocked(look: true);
     }
 
-    /// <summary>Marks every cached entry stale so the next worker pass re-reads manifests even if nothing on disk appears changed.</summary>
+    /// <summary>Reads every wanted mod's manifest again and compares its content, also where size and time stayed the same.</summary>
     public void InvalidateAll()
     {
         lock (_gate)
         {
-            var gen = ++_requestGen;
-            _globalInvalidateGen = gen;
-            Interlocked.Increment(ref _invalidationStamp);
-            if (_latestRequested is { Count: > 0 } && _worker is null)
-                _worker = Task.Run(RunWorker);
+            _allGen = ++_gen;
+            if (_wanted.Count > 0) StartLocked(look: false);
         }
     }
 
-    /// <summary>Marks one (engine, folder) entry stale.</summary>
-    public void Invalidate(string engine, string folder)
-    {
-        if (string.IsNullOrEmpty(folder) || !HasManifest(engine)) return;
-        lock (_gate)
-        {
-            var gen = ++_requestGen;
-            _invalidatedKeyGen[(engine, folder)] = gen;
-            Interlocked.Increment(ref _invalidationStamp);
-            if (_latestRequested is { Count: > 0 } && _worker is null)
-                _worker = Task.Run(RunWorker);
-        }
-    }
-
-    /// <summary>Marks entries belonging to <paramref name="modIds"/> stale (e.g. on <see cref="ModReloadedEvent"/>).</summary>
+    /// <summary>The same for the mods of <paramref name="modIds"/>, each row of an id (<see cref="ModReloadedEvent"/>). A read
+    /// of one that is still running began before the reload: its result is dropped.</summary>
     public void InvalidateModIds(IEnumerable<string> modIds)
     {
         lock (_gate)
         {
-            var gen = _requestGen + 1;
-            var any = false;
+            var gen = _gen + 1;
             foreach (var id in modIds)
+                if (!string.IsNullOrEmpty(id)) _modGen[id] = _gen = gen;
+            if (_gen != gen) return;
+            if (_modGen.Count > 4096)  // far more ids than mods: all of them instead
             {
-                if (string.IsNullOrEmpty(id)) continue;
-                _invalidatedModIdGen[id] = gen;
-                any = true;
+                _modGen.Clear();
+                _allGen = gen;
             }
-            if (!any) return;
-            _requestGen = gen;
-            if (_invalidatedModIdGen.Count > 4096) _invalidatedModIdGen.Clear();
-            Interlocked.Increment(ref _invalidationStamp);
-            if (_latestRequested is { Count: > 0 } && _worker is null)
-                _worker = Task.Run(RunWorker);
+            if (_wanted.Count > 0) StartLocked(look: false);
         }
     }
 
@@ -907,30 +883,24 @@ internal sealed class ModAboutCache
     {
         lock (_gate)
         {
-            _activeKeys = new();
-            _latestRequested = null;
+            (_wanted, _active) = ([], []);
             _entries.Clear();
-            _invalidatedKeyGen.Clear();
-            _invalidatedModIdGen.Clear();
-            _requestGen++;
+            _modGen.Clear();
+            _allGen = 0;
         }
         WaitForReads();
-        lock (_gate)
-        {
-            _entries.Clear();
-            _invalidatedKeyGen.Clear();
-            _invalidatedModIdGen.Clear();
-            _globalInvalidateGen = 0;
-        }
         Interlocked.Exchange(ref _failSaid, 0);
     }
 
-    private long RequiredGenLocked((string Engine, string Folder) key, string modId)
+    private long RequiredLocked(Wanted mod) => Math.Max(_allGen, _modGen.GetValueOrDefault(mod.ModId));
+
+    private bool StaleLocked(Wanted mod) => !_entries.TryGetValue(mod.Key, out var e) || e.CheckedGen < RequiredLocked(mod);
+
+    private void StartLocked(bool look)
     {
-        var req = _globalInvalidateGen;
-        if (_invalidatedKeyGen.TryGetValue(key, out var kg) && kg > req) req = kg;
-        if (!string.IsNullOrEmpty(modId) && _invalidatedModIdGen.TryGetValue(modId, out var mg) && mg > req) req = mg;
-        return req;
+        _passWanted = true;
+        _lookWanted |= look;
+        _worker ??= Task.Run(RunWorker);
     }
 
     private void RunWorker()
@@ -939,85 +909,21 @@ internal sealed class ModAboutCache
         {
             while (true)
             {
-                long passGen;
+                IReadOnlyList<Wanted> mods;
                 bool look;
-                List<(string Engine, string Folder, string ModId)> items;
                 lock (_gate)
                 {
-                    if (_latestRequested is not { Count: > 0 } req)
-                    {
-                        _worker = null;
-                        return;
-                    }
-                    passGen = _requestGen;
-                    look = _lookOnly;
-                    items = req;
-                }
-
-                var changedAny = false;
-                var superseded = false;
-                foreach (var (engine, folder, modId) in items)
-                {
-                    var key = (engine, folder);
-                    long requiredGen;
-                    Entry? existing;
-                    lock (_gate)
-                    {
-                        if (_requestGen != passGen) { superseded = true; break; }
-                        if (!_activeKeys.Contains(key)) continue;
-                        requiredGen = RequiredGenLocked(key, modId);
-                        if (passGen < requiredGen) { superseded = true; break; }
-                        _entries.TryGetValue(key, out existing);
-                    }
-
-                    var forceReread = existing is null || existing.CommitGen < requiredGen;
-                    var at = StampOf(engine, folder);
-                    if (look && !forceReread && existing!.ReadAt == at) continue;
-                    var outcome = ReadOne(engine, folder, existing, forceReread);
-                    if (outcome is null)
-                    {
-                        // Still mark fulfilled invalidations only when this pass wasn't superseded.
-                        lock (_gate)
-                        {
-                            if (_requestGen != passGen) { superseded = true; break; }
-                            if (_entries.TryGetValue(key, out var cur) && cur.CommitGen < passGen)
-                                _entries[key] = cur with { CommitGen = passGen, ReadAt = at };
-                            ClearFulfilledLocked(key, modId, passGen);
-                        }
-                        continue;
-                    }
-
-                    lock (_gate)
-                    {
-                        if (!_activeKeys.Contains(key)) continue;
-                        // Discard stale async reads if a newer request or invalidation superseded this pass.
-                        if (_requestGen != passGen || passGen < RequiredGenLocked(key, modId))
-                        {
-                            superseded = true;
-                            break;
-                        }
-                        if (_entries.TryGetValue(key, out var current) && current.CommitGen > passGen) continue;
-
-                        var next = CommitEntry(current, outcome.Value, passGen) with { ReadAt = at };
-                        _entries[key] = next;
-                        if (current is null || !Equals(current.About, next.About) || !Equals(current.Failure, next.Failure))
-                            changedAny = true;
-                        if (next.Failure is not null && (current is null || !Equals(current.Failure, next.Failure)))
-                            LogFailure(engine, folder, next.Failure, outcome.Value.LogDetail);
-                        ClearFulfilledLocked(key, modId, passGen);
-                    }
-                }
-
-                if (changedAny) Interlocked.Increment(ref _stamp);
-
-                lock (_gate)
-                {
-                    if (!superseded && _requestGen == passGen)
+                    (mods, look) = (_passWanted ? _wanted : [], _lookWanted);
+                    _passWanted = _lookWanted = false;
+                    if (mods.Count == 0)
                     {
                         _worker = null;
                         return;
                     }
                 }
+                var changed = false;
+                foreach (var mod in mods) changed |= Check(mod, look);
+                if (changed) Interlocked.Increment(ref _stamp);
             }
         }
         catch
@@ -1027,13 +933,36 @@ internal sealed class ModAboutCache
         }
     }
 
-    private void ClearFulfilledLocked((string Engine, string Folder) key, string modId, long passGen)
+    // One mod on the worker: read when it is stale, looked at when the pass is a look. True when what it says changed.
+    private bool Check(Wanted mod, bool look)
     {
-        if (_invalidatedKeyGen.TryGetValue(key, out var kg) && passGen >= kg) _invalidatedKeyGen.Remove(key);
-        if (!string.IsNullOrEmpty(modId) && _invalidatedModIdGen.TryGetValue(modId, out var mg) && passGen >= mg) _invalidatedModIdGen.Remove(modId);
+        Entry? known;
+        long gen;
+        bool stale;
+        lock (_gate)
+        {
+            if (!_active.Contains(mod.Key)) return false;
+            _entries.TryGetValue(mod.Key, out known);
+            (gen, stale) = (_gen, StaleLocked(mod));
+        }
+        if (!stale && !look) return false;
+
+        var outcome = ReadOne(mod.Engine, mod.Folder, known, stale, out var seen);
+        Entry next;
+        lock (_gate)
+        {
+            // Removed meanwhile, or reloaded: this read is not the newest. The pass that Want or the reload asked for reads it.
+            _entries.TryGetValue(mod.Key, out var current);
+            if (!_active.Contains(mod.Key) || !ReferenceEquals(current, known) || gen < RequiredLocked(mod)) return false;
+            next = outcome is { } o ? CommitEntry(known, o, gen, seen) : known! with { Look = seen };
+            _entries[mod.Key] = next;
+        }
+        if (known is not null && known.About == next.About && known.Failure == next.Failure) return false;
+        if (next.Failure is { } failure && failure != known?.Failure) LogFailure(mod.Engine, mod.Folder, failure, outcome?.LogDetail);
+        return true;
     }
 
-    private static Entry CommitEntry(Entry? current, in ReadOutcome o, long passGen)
+    private static Entry CommitEntry(Entry? current, in ReadOutcome o, long gen, FileLook? look)
     {
         if (o.Ok)
         {
@@ -1044,7 +973,8 @@ internal sealed class ModAboutCache
                 Failure: null,
                 ContentDir: o.ContentDir,
                 CheckedDigest: o.CheckedDigest,
-                CommitGen: passGen);
+                CheckedGen: gen,
+                Look: look);
         }
         var keptAbout = current?.About ?? ModAbout.None;
         var hasGood = current?.HasGood ?? false;
@@ -1056,7 +986,8 @@ internal sealed class ModAboutCache
             Failure: new ModAboutFailure(o.FailureKind ?? ModAboutFailureKind.Unreadable, o.FileName, HasPrevious: hasGood),
             ContentDir: o.ContentDir,
             CheckedDigest: o.CheckedDigest,
-            CommitGen: passGen);
+            CheckedGen: gen,
+            Look: look);
     }
 
     private void LogFailure(string engine, string folder, ModAboutFailure failure, string? detail)
@@ -1065,13 +996,22 @@ internal sealed class ModAboutCache
             UiEngine.Log(LogLevel.Warn, $"Mods page: could not read {engine} manifest {failure.FileName} in {folder} ({failure.Kind}{(string.IsNullOrEmpty(detail) ? "" : ": " + detail)})");
     }
 
-    private ReadOutcome? ReadOne(string engine, string folder, Entry? existing, bool forceReread)
+    // null: the manifest says what it said. `look`: what the next look may compare (ProbeResult.Look).
+    private ReadOutcome? ReadOne(string engine, string folder, Entry? existing, bool forceReread, out FileLook? look)
     {
         ProbeResult probe;
-        try { probe = _probe(engine, folder); }
+        try { probe = _probe(engine, folder, forceReread ? null : existing?.Look); }
         catch (Exception e)
         {
+            look = null;
             return new ReadOutcome(false, false, ModAbout.None, ModAboutFailureKind.Unreadable, folder, ManifestFileName(engine), null, false, $"{e.GetType().Name}: {e.Message}");
+        }
+
+        look = probe.Look;
+        if (probe.Status == ProbeStatus.Same)
+        {
+            look = existing?.Look;
+            return null;
         }
 
         if (_customRead is not null)
@@ -1122,34 +1062,59 @@ internal sealed class ModAboutCache
         }
     }
 
-    // A manifest's size and time; (-1, 0) when there is no file or it cannot be asked.
-    private static (long Length, long Ticks) StampOf(string engine, string folder)
-    {
-        try
-        {
-            if (engine == "kiln") folder = ModFiles.ContentDirectory(folder);
-            var info = new FileInfo(Path.Combine(folder, ManifestFileName(engine)));
-            return info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (-1, 0);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
-        {
-            return (-1, 0);
-        }
-    }
-
-    internal static ProbeResult ProbeDisk(string engine, string rawFolder)
+    /// <summary>Reads a mod's manifest from disk (a worker), or only looks at its file and answers
+    /// <see cref="ProbeStatus.Same"/> when that is still <paramref name="known"/>.</summary>
+    internal static ProbeResult ProbeDisk(string engine, string rawFolder, FileLook? known = null)
     {
         var file = ManifestFileName(engine);
         var contentDir = rawFolder;
         var followLinks = true;
         if (engine == "kiln") contentDir = ModFiles.ContentDirectory(rawFolder, out followLinks);
 
+        // Unregistered .kiln archive file on disk (not materialized via ModFiles.Views).
+        var archive = engine == "kiln" && followLinks && contentDir.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(contentDir);
+        var path = archive ? contentDir : Path.Combine(contentDir, file);
+        if (engine == "shroudtopia" && !File.Exists(path))
+        {
+            var alt = Path.Combine(contentDir, "shroudtopia.json");
+            if (File.Exists(alt)) (path, file) = (alt, "shroudtopia.json");
+        }
+
+        var now = DateTime.UtcNow;
+        var look = LookAt(contentDir, file, path, followLinks);  // before the read: a change during it is seen at the next look
+        if (look is not null && look == known) return new ProbeResult(ProbeStatus.Same, contentDir, file, null, null, null, null);
+        var read = archive ? ProbeKilnArchive(contentDir, file) : ProbeFile(contentDir, file, path, followLinks);
+        // What the file system says is not to be trusted about a file that could not be read, one that came or went
+        // meanwhile, and one written just now: where times are kept to two seconds, the next write can have the same time.
+        var settled = look is not null && read.FailureKind is not (ModAboutFailureKind.Unreadable or ModAboutFailureKind.ChangedWhileReading)
+            && (look.Length < 0 ? read.Status == ProbeStatus.Absent
+                : read.Status != ProbeStatus.Absent && (now - look.Written).Duration() > CoarseTime);
+        return read with { Look = settled ? look : null };
+    }
+
+    // The file a manifest is in, without opening it; null when that cannot be asked.
+    private static FileLook? LookAt(string contentDir, string file, string path, bool followLinks)
+    {
         try
         {
-            // Unregistered .kiln archive file on disk (not materialized via ModFiles.Views).
-            if (engine == "kiln" && followLinks && contentDir.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(contentDir))
-                return ProbeKilnArchive(contentDir, file);
+            var info = new FileInfo(path);
+            if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                if (!followLinks) return null;  // refused by the read
+                info = info.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? info;
+            }
+            return info.Exists ? new FileLook(contentDir, file, info.Length, info.LastWriteTimeUtc) : new FileLook(contentDir, file, -1, default);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
+    private static ProbeResult ProbeFile(string contentDir, string file, string path, bool followLinks)
+    {
+        try
+        {
             if (!followLinks)
             {
                 using var parent = ModFileDirectory.OpenPackage(contentDir, "");
@@ -1161,13 +1126,6 @@ internal sealed class ModAboutCache
 
             if (!Directory.Exists(contentDir))
                 return new ProbeResult(ProbeStatus.Absent, contentDir, file, null, null, null, null);
-
-            var path = Path.Combine(contentDir, file);
-            if (engine == "shroudtopia" && !File.Exists(path))
-            {
-                var alt = Path.Combine(contentDir, "shroudtopia.json");
-                if (File.Exists(alt)) { path = alt; file = "shroudtopia.json"; }
-            }
 
             // Shared with a launcher or editor writing it; never more than MaxBytes read, however large the file is or grows meanwhile.
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

@@ -801,7 +801,7 @@ public sealed class AboutTests
             });
             CatalogMod a = Fixture.Mod("kiln", "altars", "Altars", folder: kiln), s = Fixture.Mod("shroudforge", "satchel", "Satchel", folder: sf),
                 l = Fixture.Mod("eml", "late", "Late", folder: late);
-            cache.Refresh([a, s, l]);  // nothing known yet: a refresh reads nothing (Want does)
+            cache.Refresh();  // nothing known yet: a refresh reads nothing (Want does)
             cache.WaitForReads();
             Assert.Equal(0, reads);
             cache.Want([a, s, l]);
@@ -809,14 +809,14 @@ public sealed class AboutTests
             Assert.Equal(3, reads);
             Assert.Same(ModAbout.None, cache.Get(l));
             var stamp = cache.Stamp;
-            cache.Refresh([a, s, l]);  // no file changed: nothing read, nothing rebuilt
+            cache.Refresh();  // no file changed: nothing read, nothing rebuilt
             cache.WaitForReads();
             Assert.Equal(3, reads);
             Assert.Equal(stamp, cache.Stamp);
 
             File.WriteAllText(manifest, """{"id": "altars", "authors": ["Iona Vale"], "description": "A ledger of every altar."}""");
             File.WriteAllText(Path.Combine(late, "mod.json"), """{"id": "late", "author": "Wren"}""");  // a manifest that came later
-            cache.Refresh([a, s, l]);
+            cache.Refresh();
             cache.WaitForReads();
             Assert.Equal(new ModAbout("Iona Vale", "A ledger of every altar."), cache.Get(a));
             Assert.Equal(new ModAbout("Wren", ""), cache.Get(l));
@@ -826,7 +826,7 @@ public sealed class AboutTests
 
             stamp = cache.Stamp;
             File.Delete(manifest);  // gone: the last readable words stay, and the detail says the file is missing
-            cache.Refresh([a, s, l]);
+            cache.Refresh();
             cache.WaitForReads();
             Assert.Equal(new ModAbout("Iona Vale", "A ledger of every altar."), cache.Get(a));
             Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(a)?.Kind);

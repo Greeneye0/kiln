@@ -111,7 +111,7 @@ public sealed class ModAboutReloadEndToEndTests
             // Transient invalid manifest on disk: preserves last good details, shows failure, never re-runs mod.
             File.WriteAllText(manifestPath, "{ broken manifest", new UTF8Encoding(false));
             File.SetLastWriteTimeUtc(manifestPath, coarse);
-            PageMods.About.Want(snap2.Mods);
+            PageMods.About.Refresh();  // the open page's look
             PageMods.About.WaitForReads();
             Assert.Equal(new ModAbout("Bravo Author", "Updated mod description."), PageMods.About.Get(row2));
             var badDetail = DetailOf(snap2, row2);
@@ -128,7 +128,7 @@ public sealed class ModAboutReloadEndToEndTests
             Assert.Equal(v1Text.Length, v3Text.Length);
             File.WriteAllText(manifestPath, v3Text, new UTF8Encoding(false));
             File.SetLastWriteTimeUtc(manifestPath, coarse);
-            PageMods.About.Want(snap2.Mods);
+            PageMods.About.Refresh();  // the open page's look
             PageMods.About.WaitForReads();
             Assert.Equal(new ModAbout("Carol Author", "Healed mod description."), PageMods.About.Get(row2));
             Assert.Null(PageMods.About.Failure(row2));

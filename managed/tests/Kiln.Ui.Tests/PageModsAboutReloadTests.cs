@@ -79,7 +79,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         var beforeStamp = cache.Stamp;
         WriteSameStamp(manifest, v2, coarse);
 
-        cache.Want([mod]);
+        cache.InvalidateModIds(["map"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Bravo Maker", "New description text."), cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -118,7 +118,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         Assert.Equal(new ModAbout("First Author", "Desc one."), cache.Get(mod));
 
         WriteSameStamp(path, v2, coarse);
-        cache.Want([mod]);
+        cache.InvalidateAll();  // the page opens: these engines have no reload event
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Final Author", "Desc two."), cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -162,7 +162,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         void AssertBad(Action breakFile, ModAboutFailureKind expectedKind)
         {
             breakFile();
-            cache.Want([mod]);
+            cache.InvalidateModIds(["t"]);
             cache.WaitForReads();
             Assert.Equal(new ModAbout("Iona Vale", "Good description one."), cache.Get(mod));
             var failure = cache.Failure(mod);
@@ -195,7 +195,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         // Recovery with same size and same coarse timestamp as good1
         var beforeRecover = cache.Stamp;
         WriteSameStamp(path, good2, coarse);
-        cache.Want([mod]);
+        cache.InvalidateModIds(["t"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Rowan Ash", "Good description two."), cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -226,7 +226,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
             ("reason", KilnText.T("modspage.detail.metadata_reason_invalid"))), detail.MetadataError);
 
         File.WriteAllText(path, """{"authors":["Mina"],"description":"Fixed now."}""");
-        cache.Want([mod]);
+        cache.Refresh();
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Mina", "Fixed now."), cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -247,7 +247,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         Assert.Equal(new ModAbout("Ada", "Had text."), cache.Get(mod));
 
         File.WriteAllText(path, """{"id":"c","name":"C"}""");
-        cache.Want([mod]);
+        cache.Refresh();
         cache.WaitForReads();
         Assert.Same(ModAbout.None, cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -374,7 +374,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         // Replace archive in place with same manifest size and same coarse timestamp.
         WriteZip(archive, ("kiln.mod.json", m2));
         File.SetLastWriteTimeUtc(archive, coarse);
-        cache.Want([mod]);
+        cache.InvalidateModIds(["sample"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Maker Two", "Archive desc two."), cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -383,7 +383,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         // Corrupt archive bytes: preserve last good result and show InvalidArchive failure.
         File.WriteAllBytes(archive, Encoding.UTF8.GetBytes("not a zip archive"));
         File.SetLastWriteTimeUtc(archive, coarse);
-        cache.Want([mod]);
+        cache.InvalidateModIds(["sample"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Maker Two", "Archive desc two."), cache.Get(mod));
         Assert.Equal(ModAboutFailureKind.InvalidArchive, cache.Failure(mod)?.Kind);
@@ -393,7 +393,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         // Valid zip missing root kiln.mod.json: preserve last good result and show Missing failure.
         WriteZip(archive, ("readme.txt", "no manifest"));
         File.SetLastWriteTimeUtc(archive, coarse);
-        cache.Want([mod]);
+        cache.InvalidateModIds(["sample"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Maker Two", "Archive desc two."), cache.Get(mod));
         Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(mod)?.Kind);
@@ -401,7 +401,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         // Recover with valid archive v3.
         WriteZip(archive, ("kiln.mod.json", m3));
         File.SetLastWriteTimeUtc(archive, coarse);
-        cache.Want([mod]);
+        cache.InvalidateModIds(["sample"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Maker Tri", "Archive desc tri."), cache.Get(mod));
         Assert.Null(cache.Failure(mod));
@@ -429,12 +429,301 @@ public sealed class PageModsAboutReloadTests : IDisposable
 
         var v2 = new ModFiles(source, "Pkg", _ => throw new NotSupportedException(), _ => false, () => []) { PhysicalDirectory = dir2 };
         v2.Register();
-        cache.Want([mod]);
+        cache.InvalidateModIds(["pkg"]);
         cache.WaitForReads();
         Assert.Equal(new ModAbout("Pkg Two", "Second view."), cache.Get(mod));
 
         GC.KeepAlive(v1);
         GC.KeepAlive(v2);
+    }
+
+    // ---- the open page's looks (PR #310 on the one cache) ----
+
+    private static readonly DateTime Old = new(2026, 1, 2, 3, 4, 6, DateTimeKind.Utc);
+
+    /// <summary>The page's list is asked for again at every catalog snapshot (about every two seconds): that alone never
+    /// reads a manifest it already knows.</summary>
+    [Fact]
+    public void A_new_snapshot_of_the_same_mods_reads_no_manifest_again()
+    {
+        var dir = SubDir("same-set");
+        WriteSameStamp(Path.Combine(dir, "kiln.mod.json"), """{"author":"A","description":"One."}""", Old);
+        var mod = Fixture.Mod("kiln", "a", "A", folder: dir);
+        var probes = 0;
+        var cache = ModAboutCache.WithProbe((engine, folder) =>
+        {
+            Interlocked.Increment(ref probes);
+            return ModAboutCache.ProbeDisk(engine, folder);
+        });
+        for (var i = 0; i < 5; i++)
+        {
+            cache.Want([mod]);
+            cache.WaitForReads();
+        }
+        Assert.Equal(new ModAbout("A", "One."), cache.Get(mod));
+        Assert.Equal(1, probes);
+    }
+
+    /// <summary>The open page's look reads only what changed: an unchanged manifest, a mod without one and a missing one are
+    /// asked for their size and time, and no more.</summary>
+    [Fact]
+    public void A_look_reads_only_the_manifests_that_changed()
+    {
+        CatalogMod Make(string id, string? json)
+        {
+            var dir = SubDir("only-" + id);
+            if (json is not null) WriteSameStamp(Path.Combine(dir, "mod.json"), json, Old);
+            return Fixture.Mod("emf", id, id, folder: dir);
+        }
+        CatalogMod same = Make("same", """{"author":"Same"}"""), none = Make("none", null), bad = Make("bad", "{ broken"),
+            gone = Make("gone", """{"author":"Gone"}"""), edited = Make("edited", """{"author":"Edited"}""");
+        var read = new List<string>();
+        var cache = ModAboutCache.WithProbe((engine, folder, known) =>
+        {
+            var r = ModAboutCache.ProbeDisk(engine, folder, known);
+            if (r.Status != ModAboutCache.ProbeStatus.Same) lock (read) read.Add(Path.GetFileName(folder)["only-".Length..]);
+            return r;
+        });
+        cache.Want([same, none, bad, gone, edited]);
+        cache.WaitForReads();
+        Assert.Equal(["same", "none", "bad", "gone", "edited"], read);
+        read.Clear();
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Empty(read);
+
+        File.Delete(Path.Combine(gone.Folder!, "mod.json"));
+        File.WriteAllText(Path.Combine(edited.Folder!, "mod.json"), """{"author":"Edited again"}""");
+        File.SetLastWriteTimeUtc(Path.Combine(edited.Folder!, "mod.json"), Old.AddHours(1));
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal(["gone", "edited"], read);
+        Assert.Equal("Edited again", cache.Get(edited)!.Authors);
+        Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(gone)?.Kind);
+        read.Clear();
+        var stamp = cache.Stamp;
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Empty(read);
+        Assert.Equal(stamp, cache.Stamp);
+        Assert.Equal("Gone", cache.Get(gone)!.Authors);
+        Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(gone)?.Kind);
+        Assert.Equal(ModAboutFailureKind.InvalidJson, cache.Failure(bad)?.Kind);
+
+        // back exactly as it was (moved away and back): the same words, and no error any more
+        WriteSameStamp(Path.Combine(gone.Folder!, "mod.json"), """{"author":"Gone"}""", Old);
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("Gone", cache.Get(gone)!.Authors);
+        Assert.Null(cache.Failure(gone));
+    }
+
+    /// <summary>Requests that arrive while a slow manifest is being read (a sleeping disk, a network folder, hundreds of
+    /// mods) never throw that read away: without a reload it is still the newest there is.</summary>
+    [Fact]
+    public void Requests_during_a_slow_read_never_starve_it()
+    {
+        var dir = SubDir("slow");
+        var mod = Fixture.Mod("kiln", "slow", "Slow", folder: dir);
+        var json = Encoding.UTF8.GetBytes("""{"author":"Slow Maker","description":"Read once."}""");
+        var probes = 0;
+        ModAboutCache cache = null!;
+        cache = ModAboutCache.WithProbe((_, folder) =>
+        {
+            // every read takes longer than the page's two seconds: the next request is always there before it ends
+            if (Interlocked.Increment(ref probes) < 20)
+            {
+                cache.Want([mod]);
+                cache.Refresh();
+            }
+            return new ModAboutCache.ProbeResult(ModAboutCache.ProbeStatus.Ok, folder, "kiln.mod.json", json, ModAboutCache.DigestOf(json), null, null);
+        });
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal(new ModAbout("Slow Maker", "Read once."), cache.Get(mod));
+        Assert.Equal(1, probes);
+    }
+
+    /// <summary>A file that could not be opened (an editor or a virus scanner holds it) is read once it can be, although
+    /// nothing about the file itself changed.</summary>
+    [Fact]
+    public void A_look_reads_a_manifest_again_after_it_could_not_be_opened()
+    {
+        var dir = SubDir("locked");
+        WriteSameStamp(Path.Combine(dir, "mod.json"), """{"author":"Held","description":"Now readable."}""", Old);
+        var mod = Fixture.Mod("emf", "locked", "Locked", folder: dir);
+        var locked = true;
+        var cache = ModAboutCache.WithProbe((engine, folder) => Volatile.Read(ref locked)
+            ? new ModAboutCache.ProbeResult(ModAboutCache.ProbeStatus.Failed, folder, "mod.json", null, null, ModAboutFailureKind.Unreadable, "in use")
+            : ModAboutCache.ProbeDisk(engine, folder));
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal(ModAboutFailureKind.Unreadable, cache.Failure(mod)?.Kind);
+
+        Volatile.Write(ref locked, false);
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Null(cache.Failure(mod));
+        Assert.Equal(new ModAbout("Held", "Now readable."), cache.Get(mod));
+    }
+
+    /// <summary>A look finds what changed wherever a mod keeps its words: a .kiln archive, a package's new content view, an
+    /// engine's own file name, a linked manifest.</summary>
+    [Fact]
+    public void A_look_sees_a_replaced_kiln_archive()
+    {
+        var archive = Path.Combine(_root, "look.kiln");
+        WriteZip(archive, ("kiln.mod.json", """{"author":"Maker One","description":"First."}"""));
+        File.SetLastWriteTimeUtc(archive, Old);
+        var mod = Fixture.Mod("kiln", "look", "Look", folder: archive);
+        var cache = new ModAboutCache();
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal("Maker One", cache.Get(mod)!.Authors);
+
+        WriteZip(archive, ("kiln.mod.json", """{"author":"Maker Two","description":"The second one."}"""));
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal(new ModAbout("Maker Two", "The second one."), cache.Get(mod));
+
+        File.Delete(archive);  // gone, and back as it was before: the last readable words meanwhile
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("Maker Two", cache.Get(mod)!.Authors);
+        Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(mod)?.Kind);
+        WriteZip(archive, ("kiln.mod.json", """{"author":"Maker Two","description":"The second one."}"""));
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("Maker Two", cache.Get(mod)!.Authors);
+        Assert.Null(cache.Failure(mod));
+    }
+
+    [Fact]
+    public void A_look_sees_a_packages_new_content_view_of_the_same_size_and_time()
+    {
+        var source = Path.Combine(_root, "view.kiln");
+        string dir1 = SubDir("view-1"), dir2 = SubDir("view-2");
+        WriteSameStamp(Path.Combine(dir1, "kiln.mod.json"), """{"author":"View One","description":"A."}""", Old);
+        WriteSameStamp(Path.Combine(dir2, "kiln.mod.json"), """{"author":"View Two","description":"B."}""", Old);
+        ModFiles View(string dir)
+        {
+            var files = new ModFiles(source, "View", _ => throw new NotSupportedException(), _ => false, () => []) { PhysicalDirectory = dir };
+            files.Register();
+            return files;
+        }
+        var first = View(dir1);
+        var mod = Fixture.Mod("kiln", "view", "View", folder: source);
+        var cache = new ModAboutCache();
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal("View One", cache.Get(mod)!.Authors);
+
+        var second = View(dir2);
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("View Two", cache.Get(mod)!.Authors);
+        GC.KeepAlive(first);
+        GC.KeepAlive(second);
+    }
+
+    [Fact]
+    public void A_look_sees_shroudtopias_own_manifest_name()
+    {
+        var dir = SubDir("topia");
+        var path = Path.Combine(dir, "shroudtopia.json");
+        WriteSameStamp(path, """{"author":"First"}""", Old);
+        var mod = Fixture.Mod("shroudtopia", "topia", "Topia", folder: dir);
+        var cache = new ModAboutCache();
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal("First", cache.Get(mod)!.Authors);
+        File.WriteAllText(path, """{"author":"Second one"}""");
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("Second one", cache.Get(mod)!.Authors);
+    }
+
+    [Fact]
+    public void A_look_follows_a_linked_manifest_to_its_file()
+    {
+        var target = Path.Combine(SubDir("link-target"), "mod.json");
+        var dir = SubDir("linked");
+        File.WriteAllText(target, """{"author":"Before"}""");
+        File.SetLastWriteTimeUtc(target, Old);
+        try { File.CreateSymbolicLink(Path.Combine(dir, "mod.json"), target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }  // Windows without the right to make links
+        var mod = Fixture.Mod("eml", "linked", "Linked", folder: dir);
+        var cache = new ModAboutCache();
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal("Before", cache.Get(mod)!.Authors);
+        File.WriteAllText(target, """{"author":"After the edit"}""");
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("After the edit", cache.Get(mod)!.Authors);
+    }
+
+    /// <summary>On a disk that keeps times to two seconds, two saves of the same size can have the same time: a manifest
+    /// written just before its read is read again at the next look.</summary>
+    [Fact]
+    public void A_look_does_not_trust_the_time_of_a_file_written_just_now()
+    {
+        var dir = SubDir("just-now");
+        var path = Path.Combine(dir, "mod.json");
+        var now = DateTime.UtcNow.AddSeconds(1);  // (a coarse time is rounded up)
+        WriteSameStamp(path, """{"author":"Save one"}""", now);
+        var mod = Fixture.Mod("emf", "now", "Now", folder: dir);
+        var cache = new ModAboutCache();
+        cache.Want([mod]);
+        cache.WaitForReads();
+        Assert.Equal("Save one", cache.Get(mod)!.Authors);
+        WriteSameStamp(path, """{"author":"Save two"}""", now);
+        cache.Refresh();
+        cache.WaitForReads();
+        Assert.Equal("Save two", cache.Get(mod)!.Authors);
+    }
+
+    /// <summary>A folder and a package of the same mod are two rows with one id: a reload checks the content of both, also
+    /// when size and time say nothing changed.</summary>
+    [Fact]
+    public void A_reload_checks_every_row_of_its_id_by_content()
+    {
+        string a = SubDir("twin-a"), b = SubDir("twin-b");
+        string pa = Path.Combine(a, "kiln.mod.json"), pb = Path.Combine(b, "kiln.mod.json");
+        WriteSameStamp(pa, """{"author":"Folder 1"}""", Old);
+        WriteSameStamp(pb, """{"author":"Package 1"}""", Old);
+        CatalogMod ma = Fixture.Mod("kiln", "twin", "Twin", folder: a), mb = Fixture.Mod("kiln", "twin", "Twin", folder: b);
+        var cache = new ModAboutCache();
+        cache.Want([ma, mb]);
+        cache.WaitForReads();
+        cache.Refresh();
+        cache.WaitForReads();
+
+        WriteSameStamp(pa, """{"author":"Folder 2"}""", Old);
+        WriteSameStamp(pb, """{"author":"Package 2"}""", Old);
+        cache.InvalidateModIds(["twin"]);
+        cache.WaitForReads();
+        Assert.Equal("Folder 2", cache.Get(ma)!.Authors);
+        Assert.Equal("Package 2", cache.Get(mb)!.Authors);
+    }
+
+    /// <summary>More reloaded ids than the cache remembers one by one are still checked.</summary>
+    [Fact]
+    public void A_reload_after_thousands_of_others_is_not_forgotten()
+    {
+        var dir = SubDir("many");
+        var path = Path.Combine(dir, "kiln.mod.json");
+        WriteSameStamp(path, """{"author":"Early"}""", Old);
+        var mod = Fixture.Mod("kiln", "many", "Many", folder: dir);
+        var cache = new ModAboutCache();
+        cache.Want([mod]);
+        cache.WaitForReads();
+        cache.Refresh();
+        cache.WaitForReads();
+        WriteSameStamp(path, """{"author":"Later"}""", Old);
+        cache.InvalidateModIds(Enumerable.Range(0, 5000).Select(i => "other-" + i).Append("many"));
+        cache.WaitForReads();
+        Assert.Equal("Later", cache.Get(mod)!.Authors);
     }
 
     private static string RepoRoot([CallerFilePath] string source = "")
@@ -602,6 +891,106 @@ public unsafe sealed class PageModsDrawNoIoTests : IDisposable
         FakeUiTable.Free();
         NativeMemory.Free(_table);
         try { Directory.Delete(_root, true); } catch (IOException) { }
+    }
+
+    // ---- the open page (PR #310) ----
+
+    private (PageMods Page, Action Draw, ShellNav Nav) Open(ModAboutCache cache, Func<CatalogSnapshot> source, Func<long>? clock = null)
+    {
+        var page = new PageMods { Source = source, MenuSource = () => [], RestartSource = () => [], AboutCache = cache };
+        if (clock is not null) page.NowMs = clock;
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Mods);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(0, 0, 1400, 800), Scale = 1 };
+        return (page, () =>
+        {
+            _ui.Frame.Number++;
+            ctx.BeginFrame(ctx.Nav.TakeEntry());
+            page.Draw(_ui, ctx);
+            ctx.Nav.EndFrame();
+        }, nav);
+    }
+
+    /// <summary>The catalog is read again about every two seconds while the page is open, and each time it is a new
+    /// snapshot: the manifests are not read again for that.</summary>
+    [Fact]
+    public void New_snapshots_of_the_open_page_read_no_unchanged_manifest()
+    {
+        var manifest = Path.Combine(_root, "kiln.mod.json");
+        File.WriteAllText(manifest, """{"authors":["Author One"],"description":"Same."}""");
+        File.SetLastWriteTimeUtc(manifest, new DateTime(2026, 1, 2, 3, 4, 6, DateTimeKind.Utc));
+        var probes = 0;
+        var cache = ModAboutCache.WithProbe((engine, folder) =>
+        {
+            Interlocked.Increment(ref probes);
+            return ModAboutCache.ProbeDisk(engine, folder);
+        });
+        var mod = Fixture.Mod("kiln", "m", "My Mod", folder: _root);
+        var (page, draw, _) = Open(cache, () => Fixture.Snap(mod), () => 5_000);  // a new version at every frame
+        for (var i = 0; i < 6; i++)
+        {
+            draw();
+            cache.WaitForReads();
+        }
+        Assert.Equal("Author One · Kiln", page.Library.Selected!.Subtitle);
+        Assert.Equal(1, probes);
+    }
+
+    /// <summary>An edit shows by itself two seconds later at most, with no reload and no new snapshot, and the read is
+    /// never the render thread's.</summary>
+    [Fact]
+    public void An_edit_shows_at_the_open_pages_next_look()
+    {
+        var manifest = Path.Combine(_root, "mod.json");
+        File.WriteAllText(manifest, """{"author":"Author One"}""");
+        File.SetLastWriteTimeUtc(manifest, new DateTime(2026, 1, 2, 3, 4, 6, DateTimeKind.Utc));
+        long now = 10_000;
+        var snap = Fixture.Snap(Fixture.Mod("emf", "m", "My Mod", folder: _root));
+        var cache = new ModAboutCache();
+        var (page, draw, _) = Open(cache, () => snap, () => now);
+        void Frame() { draw(); cache.WaitForReads(); }
+        Frame();
+        Frame();
+        Assert.StartsWith("Author One", page.Library.Selected!.Subtitle);
+
+        File.WriteAllText(manifest, """{"author":"The second author"}""");
+        now += 1_999;
+        Frame();
+        Frame();
+        Assert.StartsWith("Author One", page.Library.Selected!.Subtitle);
+        now += 1;
+        Frame();
+        Frame();
+        Assert.StartsWith("The second author", page.Library.Selected!.Subtitle);
+    }
+
+    /// <summary>The engines without a reload event of their own: opening the page checks every manifest's content, so even
+    /// an edit of the same size and time never stays hidden until the game closes.</summary>
+    [Fact]
+    public void Opening_the_page_again_checks_the_content_of_every_manifest()
+    {
+        var manifest = Path.Combine(_root, "mod.json");
+        var time = new DateTime(2026, 1, 2, 3, 4, 6, DateTimeKind.Utc);
+        File.WriteAllText(manifest, """{"author":"Author One"}""");
+        File.SetLastWriteTimeUtc(manifest, time);
+        long now = 10_000;
+        var snap = Fixture.Snap(Fixture.Mod("emf", "m", "My Mod", folder: _root));
+        var cache = new ModAboutCache();
+        var (page, draw, nav) = Open(cache, () => snap, () => now);
+        void Frame() { draw(); cache.WaitForReads(); }
+        Frame();
+        Frame();
+        Assert.StartsWith("Author One", page.Library.Selected!.Subtitle);
+
+        nav.Close();
+        page.Hidden();
+        File.WriteAllText(manifest, """{"author":"Author Two"}""");
+        File.SetLastWriteTimeUtc(manifest, time);
+        now += 60_000;
+        nav.Open(ShellSection.Mods);
+        Frame();
+        Frame();
+        Assert.StartsWith("Author Two", page.Library.Selected!.Subtitle);
     }
 
     [Fact]
