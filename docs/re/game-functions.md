@@ -1688,7 +1688,7 @@ Draws an item tooltip/detail panel; hooked to maintain a per-thread detail stack
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `headerModel` | `ui/DetailHeaderModel` | observe | no | `-` | frameBase:opaquePtr (rbp), itemInfo:opaquePtr (r15) | - |
-| `statsModel` | `ui/DetailStatsModel` | observe | no | `-` | statsModel:opaquePtr (rax), itemInfo:opaquePtr (r15) | - |
+| `statsModel` | `ui/DetailStatsModel` | observe (mutates memory) | no | `-` | statsModel:opaquePtr (rax), itemInfo:opaquePtr (r15) | - |
 | `statsBlockCall` | `ui/DetailStatsBlockCall` | observe | no | `-` | itemInfo:opaquePtr (r15) | - |
 | `afterStats` | `ui/DetailAfterStats` | observe | no | `-` | itemInfo:opaquePtr (r15) | - |
 | `contentEnd` | `ui/DetailContentEnd` | observe | no | `ui.tooltip.lines` | itemInfo:opaquePtr (r15), frameBase:opaquePtr (rbp) | - |

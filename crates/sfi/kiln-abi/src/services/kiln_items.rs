@@ -19,6 +19,14 @@ pub type KilnItemsGearDoneFn = Option<unsafe extern "C" fn(*const KilnItemsGearR
 pub type KilnItemsUpgradeDoneFn = Option<unsafe extern "C" fn(*const KilnItemsUpgradeResult, *mut core::ffi::c_void)>;
 pub type KilnItemsRenameDoneFn = Option<unsafe extern "C" fn(*const KilnItemsRenameResult, *mut core::ffi::c_void)>;
 pub const KILN_ITEMS_ALL_OR_NOTHING: i32 = 8;
+pub const KILN_ITEMS_CFG_BOOL: i32 = 5;
+pub const KILN_ITEMS_CFG_CLEAR: i32 = 0;
+pub const KILN_ITEMS_CFG_FLOAT: i32 = 3;
+pub const KILN_ITEMS_CFG_NUMBER: i32 = 6;
+pub const KILN_ITEMS_CFG_SINT32: i32 = 1;
+pub const KILN_ITEMS_CFG_TIME: i32 = 4;
+pub const KILN_ITEMS_CFG_UINT32: i32 = 2;
+pub const KILN_ITEMS_CONFIG_MAX: u32 = 128;
 pub const KILN_ITEMS_DONE: i32 = 0;
 pub const KILN_ITEMS_DROPPED: i32 = 9;
 pub const KILN_ITEMS_DRY_RUN: i32 = 64;
@@ -984,6 +992,28 @@ pub struct KilnItemsPerkSlots {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnItemsConfigOverride {
+    pub config_id: u32,
+    pub kind: u8,
+    pub flags: u8,
+    pub reserved: u16,
+    pub raw: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnItemsConfigState {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub stamp: u32,
+    pub item: KilnItemId,
+    pub count: u32,
+    pub revision: u32,
+    pub entries: [KilnItemsConfigOverride; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsApi {
     pub header: KilnServiceHeader,
     pub give: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsRequest, KilnItemsDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
@@ -1038,4 +1068,6 @@ pub struct KilnItemsApi {
     pub read_marked: Option<unsafe extern "C" fn(KilnEntity, *mut KilnItemsInventory, *mut KilnItemsSlot, *mut u64, u32, *mut u32) -> KilnResult>,
     pub perk_slots_read: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnItemsPerkSlots) -> KilnResult>,
     pub perk_slots_write: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsPerkSlots) -> KilnResult>,
+    pub item_configs_read: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnItemsConfigState) -> KilnResult>,
+    pub item_configs_write: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsConfigState) -> KilnResult>,
 }

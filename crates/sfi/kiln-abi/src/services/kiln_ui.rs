@@ -195,8 +195,10 @@ pub const KILN_UI_MENU_SHOW_NEVER: i32 = 2;
 pub const KILN_UI_MOD_ALT: i32 = 4;
 pub const KILN_UI_MOD_CTRL: i32 = 1;
 pub const KILN_UI_MOD_PAD_LB: i32 = 8;
+pub const KILN_UI_MOD_PAD_LS: i32 = 128;
 pub const KILN_UI_MOD_PAD_LT: i32 = 32;
 pub const KILN_UI_MOD_PAD_RB: i32 = 16;
+pub const KILN_UI_MOD_PAD_RS: i32 = 256;
 pub const KILN_UI_MOD_PAD_RT: i32 = 64;
 pub const KILN_UI_MOD_SHIFT: i32 = 2;
 pub const KILN_UI_MOUSE_LEFT: i32 = 0;
@@ -384,6 +386,14 @@ pub struct KilnUiKey {
     pub repeat: u8,
     pub text_input: u8,
     pub captured: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiPadKey {
+    pub key: KilnUiKey,
+    pub controller: u32,
+    pub disconnected: u32,
 }
 
 #[repr(C)]

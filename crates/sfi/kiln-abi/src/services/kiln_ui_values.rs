@@ -5,6 +5,7 @@ use crate::*;
 pub use super::kiln_ui::*;
 pub type KilnUiTextId = u64;
 pub type KilnUiScaleFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *mut f32, *mut core::ffi::c_void) -> KilnResult>;
+pub type KilnUiStatsFn = Option<unsafe extern "C" fn(*const KilnUiItemView, *mut KilnUiStatRows, *mut core::ffi::c_void) -> KilnResult>;
 pub type KilnUiPerksFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *mut KilnUiPerkSlots, *mut core::ffi::c_void) -> KilnResult>;
 pub type KilnUiValueFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *const KilnUiBarValue, *mut KilnUiBarEdit, *mut core::ffi::c_void) -> KilnResult>;
 pub type KilnUiLinesFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *mut KilnUiLineWriter, *mut core::ffi::c_void) -> KilnResult>;
@@ -167,6 +168,23 @@ pub struct KilnUiLineWriter {
     pub reserved: *mut core::ffi::c_void,
     pub append: Option<unsafe extern "C" fn(*mut KilnUiLineWriter, KilnUiTextId) -> KilnResult>,
     pub append_line: Option<unsafe extern "C" fn(*mut KilnUiLineWriter, KilnUiTextId, u32) -> KilnResult>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiStatRow {
+    pub label: u32,
+    pub value: i32,
+    pub format: u32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiStatRows {
+    pub size: u32,
+    pub count: u32,
+    pub rows: [KilnUiStatRow; 128],
 }
 
 #[repr(C)]
@@ -458,4 +476,6 @@ pub struct KilnUiValuesApi {
     pub subscribe_flags: Option<unsafe extern "C" fn(KilnOwner, u32, u32, u32, KilnUiValueFn, *mut core::ffi::c_void, *mut KilnUiRegistration) -> KilnResult>,
     pub tooltip_perks: Option<unsafe extern "C" fn(KilnOwner, u32, u32, KilnUiPerksFn, *mut core::ffi::c_void, *mut KilnUiRegistration) -> KilnResult>,
     pub tooltip_perks_shown: Option<unsafe extern "C" fn(*mut u32) -> KilnResult>,
+    pub tooltip_stats: Option<unsafe extern "C" fn(KilnOwner, KilnUiStatsFn, *mut core::ffi::c_void, *mut KilnUiRegistration) -> KilnResult>,
+    pub tooltip_stat_shown: Option<unsafe extern "C" fn(u32, i32) -> KilnResult>,
 }

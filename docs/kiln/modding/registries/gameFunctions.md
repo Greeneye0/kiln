@@ -598,7 +598,7 @@ Draws an item tooltip/detail panel; hooked to maintain a per-thread detail stack
 | Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
 |---|---|---|---|---|---|---|
 | `headerModel` | observe | no | `-` | frameBase, itemInfo | - | `0x0` |
-| `statsModel` | observe | no | `-` | statsModel, itemInfo | - | `0x0` |
+| `statsModel` | observe (mutates memory) | no | `-` | statsModel, itemInfo | - | `0x0` |
 | `statsBlockCall` | observe | no | `-` | itemInfo | - | `0x0` |
 | `afterStats` | observe | no | `-` | itemInfo | - | `0x0` |
 | `contentEnd` | observe | no | `ui.tooltip.lines` | itemInfo, frameBase | - | `0x0` |

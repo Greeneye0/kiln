@@ -6025,7 +6025,7 @@ struct tap_statsModel {
     static constexpr const char* kSymbol = "ui/DetailStatsModel";
     static constexpr uint32_t kMode = KILN_GF_TAP_OBSERVE;
     static constexpr bool kChecked = false;
-    static constexpr bool kMutatesMemory = false;
+    static constexpr bool kMutatesMemory = true;
     static constexpr uint64_t kReadMask = KILN_GF_REG_RAX | KILN_GF_REG_R15;
     static constexpr uint64_t kWriteMask = 0ull;
 

@@ -213,11 +213,11 @@
       "writes": [
         {
           "what": "an entity created",
-          "at": "native/services/spawn/spawn.cpp:1787"
+          "at": "native/services/spawn/spawn.cpp:1838"
         }
       ],
       "evidence": [
-        "native/services/spawn/spawn.cpp:1787"
+        "native/services/spawn/spawn.cpp:1838"
       ],
       "confidence": "checked",
       "note": "entities spawned through the game's create path"
