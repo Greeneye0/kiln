@@ -3845,9 +3845,9 @@ gives the reason: the capability's sentence, or what the table's status says aft
 colour can be off while the rest works. Nothing throws, and a saved `bars` section is kept as it is.
 
 **Seen in a game, and not.** Seen on client 27234833, single player: the page and its picker with the mouse; a moved, recoloured
-and reordered health bar, the panel's colour and the status list's direction applied by **Apply**, written to `_hud-layout.json`
-and drawn in play; the **Esc** question; the saved layout applied again when the game is started anew. Not seen: the stamina bar
-(the test character shows stamina as a ring), hiding a bar from the page, the picker and the list with a controller, other
+and reordered health bar, a hidden one, the panel's colour and the status list's direction applied by **Apply**, written to `_hud-layout.json`
+and drawn in play; **Reset all bars**; the **Esc** question; the saved layout applied again when the game is started anew. Not seen: the stamina bar
+(the test character shows stamina as a ring), the picker and the list with a controller, other
 resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
 through the debug bridge), and the unavailable states on an older core or game build.
 
