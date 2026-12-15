@@ -18,6 +18,7 @@ public static unsafe partial class Abilities
     [AnyThread]
     public static EntityId OwnerPlayerOf(EntityId entity)
     {
+        if (HitCauseTracker.IsJoinedClient()) return EntityId.None;
         HitCauseTracker.EnsureActive();
         if (entity.IsNone) return EntityId.None;
         if (entity.IsPlayer) return entity;
@@ -32,6 +33,7 @@ public static unsafe partial class Abilities
     public static HitCause CauseOf(EntityDamagedEvent hit)
     {
         ArgumentNullException.ThrowIfNull(hit);
+        if (HitCauseTracker.IsJoinedClient()) return HitCause.UnknownFor(EntityId.None, EntityId.None, hit.ProgramId);
         HitCauseTracker.EnsureActive();
         return HitCauseTracker.Resolve(hit.Attacker, hit.Source, hit.ImpactId, hit.ProgramId, hit.Target, hit.Step);
     }
@@ -43,6 +45,7 @@ public static unsafe partial class Abilities
     public static HitCause CauseOf(EntityHurtEvent hit)
     {
         ArgumentNullException.ThrowIfNull(hit);
+        if (HitCauseTracker.IsJoinedClient()) return HitCause.UnknownFor(EntityId.None, EntityId.None, hit.ProgramId);
         HitCauseTracker.EnsureActive();
         return HitCauseTracker.Resolve(hit.Attacker, hit.Source, hit.ImpactId, hit.ProgramId, hit.Target, hit.Step, hit);
     }
@@ -53,8 +56,9 @@ public static unsafe partial class Abilities
     [AnyThread]
     public static HitCause CauseOf(in DamageCalculation hit)
     {
+        if (HitCauseTracker.IsJoinedClient()) return HitCause.UnknownFor(EntityId.None, EntityId.None, hit.ProgramId);
         HitCauseTracker.EnsureActive();
-        return HitCauseTracker.Resolve(hit.Attacker, EntityId.None, hit.ImpactId, hit.ProgramId, hit.Target, 0);
+        return HitCauseTracker.Resolve(hit.Attacker, hit.Source, hit.ImpactId, hit.ProgramId, hit.Target, 0);
     }
 
     /// <summary>Resolves the cause attribution from raw hit identifiers (attacker entity, source/impact entity,
@@ -63,6 +67,7 @@ public static unsafe partial class Abilities
     [AnyThread]
     public static HitCause CauseOf(EntityId attacker, EntityId source, uint impactId, uint programId = 0)
     {
+        if (HitCauseTracker.IsJoinedClient()) return HitCause.UnknownFor(EntityId.None, EntityId.None, programId);
         HitCauseTracker.EnsureActive();
         return HitCauseTracker.Resolve(attacker, source, impactId, programId);
     }

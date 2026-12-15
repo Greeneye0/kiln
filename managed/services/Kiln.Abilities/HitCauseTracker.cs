@@ -12,12 +12,18 @@ internal static class HitCauseTracker
 {
     internal const int MaxSnapshots = 32768;
     private const int MaxAuxSnapshots = 4096;
+    private const int MaxPendingBuffs = 256;
+    private const ulong PendingBuffWindowTicks = 6;
 
     private static int _active;
     private static int _nativeBuffObserved;
     private static int _combatHookSubscribed;
+    private static EventSubscription? _worldStopSub;
+    private static int _hasPendingBuffs;
     private static long _lastSession = long.MinValue;
     private static ulong _lastEquipStep = ulong.MaxValue;
+    private static ulong _tickCount;
+    private static ulong _seq;
     private static readonly object InitGate = new();
     private static readonly object Lock = new();
 
@@ -27,9 +33,12 @@ internal static class HitCauseTracker
     private static readonly BoundedMap<uint, PerkSnap> PerkByEntity = new(MaxAuxSnapshots);
     private static readonly BoundedMap<uint, GemSnap> GemByEntity = new(MaxAuxSnapshots);
     private static readonly BoundedMap<uint, string> ItemNamesCache = new(MaxAuxSnapshots);
+    private static readonly List<PendingBuff> PendingBuffs = new();
 
     // Optional test overrides (reset cleanly in ResetForTest).
     internal static Func<bool> IsTickThread { get; set; } = static () => Backend.Current.IsTickThread;
+    internal static Func<bool> IsJoinedClient { get; set; } = static () => Client.Available && Client.IsRemote;
+    internal static Func<uint, int>? TestNativeObserve { get; set; }
     internal static Func<ItemId, string?>? TestItemDisplayNameResolver { get; set; }
     internal static Func<uint, string?>? TestSkillDisplayNameResolver { get; set; }
 
@@ -52,15 +61,19 @@ internal static class HitCauseTracker
         public bool IsMod { get; init; }
         public bool IsSummon { get; init; }
         public bool IsAmmo { get; init; }
+        public ulong CreatedSeq { get; init; }
     }
 
     internal readonly record struct EquipSnap(EntityId OwnerPlayer, ItemId Item);
     internal readonly record struct PerkSnap(EntityId OwnerPlayer, ItemId CarrierItem, uint PerkId);
     internal readonly record struct GemSnap(EntityId OwnerPlayer, ItemId GemItem, ItemId CarrierItem);
+    private sealed record PendingBuff(EntityId Target, uint BuffId, ImpactRef Applier, ulong CreatedTick);
+    private readonly record struct ApplierAttribution(EntityId Owner, ItemId Item, bool IsProc, bool IsGem, bool IsMod);
 
     internal static void EnsureActive()
     {
         EnsureSessionCurrent();
+        if (IsJoinedClient()) return;
         if (Volatile.Read(ref _active) == 0)
         {
             lock (InitGate)
@@ -75,26 +88,72 @@ internal static class HitCauseTracker
                 }
             }
         }
+        HookWorldStop();
         TryObserveNativeApplyBuff();
         TryWireCombatResolver();
+    }
+
+    private static void HookWorldStop()
+    {
+        if (Volatile.Read(ref _worldStopSub) is { Active: true }) return;
+        lock (InitGate)
+        {
+            if (_worldStopSub is { Active: true }) return;
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;
+            try
+            {
+                _worldStopSub = Events.On<ServerStoppingEvent>(static _ => ClearPerWorldState());
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+            {
+                _worldStopSub = null;
+            }
+            finally
+            {
+                ModContext.CurrentMod = outer;
+            }
+        }
+    }
+
+    internal static void ClearPerWorldState()
+    {
+        lock (Lock)
+        {
+            ClearCachesLocked();
+            _lastSession = Lifecycle.ServerSession;
+        }
+        Interlocked.Exchange(ref _nativeBuffObserved, 0);
+    }
+
+    private static void ClearCachesLocked()
+    {
+        ByEntity.Clear();
+        ByImpact.Clear();
+        EquipByEntity.Clear();
+        PerkByEntity.Clear();
+        GemByEntity.Clear();
+        ItemNamesCache.Clear();
+        PendingBuffs.Clear();
+        Volatile.Write(ref _hasPendingBuffs, 0);
+        _lastEquipStep = ulong.MaxValue;
+        Volatile.Write(ref _tickCount, 0);
+        _seq = 0;
     }
 
     internal static void ResetForTest(bool deactivate = false)
     {
         lock (Lock)
         {
-            ByEntity.Clear();
-            ByImpact.Clear();
-            EquipByEntity.Clear();
-            PerkByEntity.Clear();
-            GemByEntity.Clear();
-            ItemNamesCache.Clear();
+            ClearCachesLocked();
             _lastSession = Lifecycle.ServerSession;
-            _lastEquipStep = ulong.MaxValue;
             TestItemDisplayNameResolver = null;
             TestSkillDisplayNameResolver = null;
+            TestNativeObserve = null;
             IsTickThread = static () => Backend.Current.IsTickThread;
+            IsJoinedClient = static () => Client.Available && Client.IsRemote;
         }
+        Interlocked.Exchange(ref _nativeBuffObserved, 0);
         if (deactivate)
         {
             lock (InitGate)
@@ -104,19 +163,27 @@ internal static class HitCauseTracker
                     Spawn.InternalOwnerObserved -= OnSpawnOwnerObserved;
                     AbilitiesDispatch.Tick -= OnTick;
                 }
+                _worldStopSub?.Dispose();
+                _worldStopSub = null;
             }
         }
     }
 
-    private static void TryObserveNativeApplyBuff()
+    internal static void TryObserveNativeApplyBuff()
     {
         if (Volatile.Read(ref _nativeBuffObserved) != 0 || !IsTickThread()) return;
+        if (TestNativeObserve is { } seam)
+        {
+            if (seam(BuffImmunities.ApplyBuffHash) == AbilitiesNative.Ok)
+                Interlocked.Exchange(ref _nativeBuffObserved, 1);
+            return;
+        }
         unsafe
         {
             var t = AbilitiesNative.T;
             if (t == null || t->NativeObserve == null) return;
             var rc = t->NativeObserve(BuffImmunities.ApplyBuffHash, 1);
-            if (rc != AbilitiesNative.WrongThread) Interlocked.Exchange(ref _nativeBuffObserved, 1);
+            if (rc == AbilitiesNative.Ok) Interlocked.Exchange(ref _nativeBuffObserved, 1);
         }
     }
 
@@ -163,6 +230,7 @@ internal static class HitCauseTracker
 
     internal static EntityId ResolveCombatOwner(EntityId attacker, EntityId source, uint impactId)
     {
+        if (IsJoinedClient()) return EntityId.None;
         if (IsActive)
         {
             if (!source.IsNone && Abilities.OwnerPlayerOf(source) is { IsNone: false } fromSource) return fromSource;
@@ -186,31 +254,58 @@ internal static class HitCauseTracker
     private static void EnsureSessionCurrent()
     {
         var sess = Lifecycle.ServerSession;
-        if (Volatile.Read(ref _lastSession) == sess) return;
+        var idle = Lifecycle.Phase == ServerPhase.Idle;
+        if (!idle && Volatile.Read(ref _lastSession) == sess) return;
         lock (Lock)
         {
-            if (_lastSession == sess) return;
-            ByEntity.Clear();
-            ByImpact.Clear();
-            EquipByEntity.Clear();
-            PerkByEntity.Clear();
-            GemByEntity.Clear();
-            ItemNamesCache.Clear();
-            _lastSession = sess;
-            _lastEquipStep = ulong.MaxValue;
+            if (idle)
+            {
+                if (ByEntity.Count == 0 && ByImpact.Count == 0 && EquipByEntity.Count == 0 &&
+                    PerkByEntity.Count == 0 && GemByEntity.Count == 0 && PendingBuffs.Count == 0 &&
+                    _lastSession == sess)
+                {
+                    return;
+                }
+                ClearCachesLocked();
+                _lastSession = sess;
+            }
+            else
+            {
+                if (_lastSession == sess) return;
+                ClearCachesLocked();
+                _lastSession = sess;
+            }
         }
+        Interlocked.Exchange(ref _nativeBuffObserved, 0);
     }
 
-    private static void OnTick(ulong step)
+    internal static void OnTick(ulong step)
     {
         EnsureSessionCurrent();
-        if (!IsActive) return;
+        if (!IsActive || IsJoinedClient()) return;
         TryObserveNativeApplyBuff();
+        var tick = Interlocked.Increment(ref _tickCount);
+        FlushPendingBuffs(tick);
         bool hasEquip;
         lock (Lock) hasEquip = EquipByEntity.Count > 0;
         if (_lastEquipStep == step || (step % 25 != 0 && hasEquip)) return;
         _lastEquipStep = step;
         RefreshEquipmentSnapshots();
+    }
+
+    private static bool IsBuffEntityOnTick(EntityId entity)
+    {
+        if (entity.IsNone || entity.IsPlayer || !IsTickThread()) return false;
+        if (GemDamageTracker.HasBuffComponentHook(entity)) return true;
+        if (!World.Available) return false;
+        try
+        {
+            return World.Has(entity, "BuffComponent");
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static void OnSpawnOwnerObserved(EntitySpawnedByOwnerEvent ev)
@@ -221,6 +316,7 @@ internal static class HitCauseTracker
 
     internal static void RecordSpawnEvent(EntitySpawnedByOwnerEvent ev)
     {
+        EnsureSessionCurrent();
         if (ev.Spawned.IsNone) return;
         CacheItemNameOnTick(ev.Item);
         var snap = ClassifyFromSpawn(new SourceSnap
@@ -235,6 +331,7 @@ internal static class HitCauseTracker
             TemplateName = ev.TemplateName,
             IsAmmo = (ev.Flags & Spawn.OwnerFlagAmmoItem) != 0,
             IsMod = Spawn.WasSpawnedByMod(ev.Spawned),
+            IsDoT = IsBuffEntityOnTick(ev.Spawned),
         });
         StoreSnapshot(snap);
     }
@@ -279,7 +376,7 @@ internal static class HitCauseTracker
             IsAmmo = isAmmo,
             IsMod = isMod,
             // A buff can start before its slot is visible, or without an observed ApplyBuff call.
-            IsDoT = !self.IsNone && !self.IsPlayer && IsTickThread() && GemDamageTracker.HasBuffComponentHook(self),
+            IsDoT = IsBuffEntityOnTick(self),
         };
 
         if (!self.IsNone && World.Available)
@@ -298,50 +395,275 @@ internal static class HitCauseTracker
         snap = EnrichFromAncestorsAndEquipment(snap);
         CacheItemNameOnTick(snap.Item);
         StoreSnapshot(snap);
+        if (IsTickThread()) FlushPendingBuffs(Volatile.Read(ref _tickCount), hintEntity: self, hintImpactId: impactId);
     }
 
     // The native's self and impact id identify the *applier*. Only the target slot's separate buff entity
     // and its own impact can identify ticks (docs/re/abilities.md, "A buff already running").
     internal static void RecordBuffApplied(ImpactBuffEvent ev)
     {
+        EnsureSessionCurrent();
         if (!IsActive || !IsTickThread() || ev.Error != 0 || ev.Result != 1 || ev.ArgCount < 2 ||
             ev.Target.IsNone || ev.Buff == Guid.Empty) return;
-        var buff = GemDamageTracker.ResolveBuffEntityHook(ev.Target, Abilities.IdOf(ev.Buff));
-        if (buff.IsNone || buff.IsPlayer || buff == ev.Target || buff == ev.Impact.Self) return;
+        var buffId = Abilities.IdOf(ev.Buff);
+        if (buffId == 0) return;
+        var buff = GemDamageTracker.ResolveBuffEntityHook(ev.Target, buffId);
+        if (buff.IsNone)
+        {
+            QueuePendingBuff(ev.Target, buffId, ev.Impact);
+            return;
+        }
+        if (buff.IsPlayer || buff == ev.Target || buff == ev.Impact.Self) return;
+        RemovePendingBuff(ev.Target, buffId);
         RecordBuffSource(ev.Impact, buff, GemDamageTracker.ResolveImpactOfHook(buff));
+    }
+
+    private static void QueuePendingBuff(EntityId target, uint buffId, ImpactRef applier)
+    {
+        var tick = Volatile.Read(ref _tickCount);
+        lock (Lock)
+        {
+            for (var i = PendingBuffs.Count - 1; i >= 0; i--)
+            {
+                if (PendingBuffs[i].Target == target && PendingBuffs[i].BuffId == buffId)
+                    PendingBuffs.RemoveAt(i);
+            }
+            if (PendingBuffs.Count >= MaxPendingBuffs) PendingBuffs.RemoveAt(0);
+            PendingBuffs.Add(new PendingBuff(target, buffId, applier, tick));
+            Volatile.Write(ref _hasPendingBuffs, 1);
+        }
+    }
+
+    private static void RemovePendingBuff(EntityId target, uint buffId)
+    {
+        if (Volatile.Read(ref _hasPendingBuffs) == 0) return;
+        lock (Lock)
+        {
+            for (var i = PendingBuffs.Count - 1; i >= 0; i--)
+            {
+                if (PendingBuffs[i].Target == target && PendingBuffs[i].BuffId == buffId)
+                    PendingBuffs.RemoveAt(i);
+            }
+            Volatile.Write(ref _hasPendingBuffs, PendingBuffs.Count > 0 ? 1 : 0);
+        }
+    }
+
+    private static void FlushPendingBuffs(ulong currentTick, EntityId targetFilter = default,
+        EntityId hintEntity = default, uint hintImpactId = 0)
+    {
+        if (Volatile.Read(ref _hasPendingBuffs) == 0 || !IsTickThread()) return;
+        PendingBuff[] snapshot;
+        lock (Lock)
+        {
+            if (PendingBuffs.Count == 0)
+            {
+                Volatile.Write(ref _hasPendingBuffs, 0);
+                return;
+            }
+            if (targetFilter.IsNone)
+            {
+                snapshot = PendingBuffs.ToArray();
+            }
+            else
+            {
+                List<PendingBuff>? matching = null;
+                for (var i = 0; i < PendingBuffs.Count; i++)
+                    if (PendingBuffs[i].Target == targetFilter) (matching ??= new()).Add(PendingBuffs[i]);
+                if (matching is null) return;
+                snapshot = matching.ToArray();
+            }
+        }
+
+        List<PendingBuff>? remove = null;
+        foreach (var p in snapshot)
+        {
+            var buff = GemDamageTracker.ResolveBuffEntityHook(p.Target, p.BuffId);
+            if (!buff.IsNone)
+            {
+                if (!buff.IsPlayer && buff != p.Target && buff != p.Applier.Self)
+                {
+                    var impId = GemDamageTracker.ResolveImpactOfHook(buff);
+                    if (impId == 0 && !hintEntity.IsNone && buff == hintEntity) impId = hintImpactId;
+                    RecordBuffSource(p.Applier, buff, impId);
+                }
+                (remove ??= new()).Add(p);
+            }
+            else if (currentTick > p.CreatedTick + PendingBuffWindowTicks)
+            {
+                (remove ??= new()).Add(p);
+            }
+        }
+
+        if (remove is not null)
+        {
+            lock (Lock)
+            {
+                foreach (var r in remove) PendingBuffs.Remove(r);
+                Volatile.Write(ref _hasPendingBuffs, PendingBuffs.Count > 0 ? 1 : 0);
+            }
+        }
     }
 
     internal static void RecordBuffSource(ImpactRef applier, EntityId buff, uint impactId)
     {
         EnsureSessionCurrent();
-        if (!IsActive) return;
-        var parent = ResolveSourceSnap(applier.Self, applier.ImpactId);
-        var owner = parent?.OwnerPlayer ?? EntityId.None;
-        if (owner.IsNone) owner = applier.Root.IsPlayer ? applier.Root : Spawn.OwnerPlayerOf(applier.Self);
-        var item = parent?.Item ?? ItemId.None;
-        CacheItemNameOnTick(item);
+        if (!IsActive || buff.IsNone || buff.IsPlayer || buff == applier.Self) return;
+
+        var applierInfo = ResolveApplierAttribution(applier, buff);
+        CacheItemNameOnTick(applierInfo.Item);
 
         // A refresh can arrive after this buff's ImpactStarted. Keep that program and never reuse the
         // applying program or its id when the new buff has no instance yet.
         if (impactId == applier.ImpactId) impactId = 0;
+
         lock (Lock)
         {
-            ByEntity.TryGet(buff.Value, out var current);
-            if (current is not null && impactId != 0 && current.ImpactId != impactId) current = null;
-            var tick = (current ?? new SourceSnap { Entity = buff }) with
+            ByEntity.TryGet(buff.Value, out var byEnt);
+            SourceSnap? byImp = null;
+            if (impactId != 0) ByImpact.TryGet(impactId, out byImp);
+
+            SourceSnap? current = null;
+            if (impactId != 0)
             {
-                Spawner = applier.Self,
-                OwnerPlayer = owner.IsNone ? current?.OwnerPlayer ?? EntityId.None : owner,
-                Item = item.IsNone ? current?.Item ?? ItemId.None : item,
-                ImpactId = impactId,
-                IsDoT = true,
-                IsProc = current?.IsProc == true || parent?.IsProc == true,
-                IsGem = current?.IsGem == true || parent?.IsGem == true,
-                IsMod = current?.IsMod == true || parent?.IsMod == true,
-            };
+                if (byEnt is not null && byEnt.ImpactId == impactId) current = byEnt;
+                else if (byImp is not null && (byImp.Entity.IsNone || byImp.Entity == buff)) current = byImp;
+            }
+            else if (byEnt is { IsDoT: true, ImpactId: 0 } &&
+                     (byEnt.OwnerPlayer.IsNone || applierInfo.Owner.IsNone || byEnt.OwnerPlayer == applierInfo.Owner))
+            {
+                current = byEnt;
+            }
+
+            // A ResetTime refresh reuses the running buff entity without changing its ImpactHierarchy or
+            // copied damage configs; keep the running buff's established owner/item/origin instead of
+            // overwriting it or mixing flags from a different caster or attack.
+            var keepExistingAttribution = current is { IsDoT: true } &&
+                ((!current.OwnerPlayer.IsNone && !applierInfo.Owner.IsNone && current.OwnerPlayer != applierInfo.Owner) ||
+                 (!current.Spawner.IsNone && !current.Spawner.IsPlayer && !applier.Self.IsNone && current.Spawner != applier.Self));
+
+            SourceSnap tick;
+            if (keepExistingAttribution)
+            {
+                tick = current! with
+                {
+                    Entity = buff,
+                    ImpactId = impactId != 0 ? impactId : current.ImpactId,
+                    IsDoT = true,
+                };
+            }
+            else if (current is not null)
+            {
+                tick = current with
+                {
+                    Entity = buff,
+                    Spawner = !applier.Self.IsNone ? applier.Self : current.Spawner,
+                    OwnerPlayer = applierInfo.Owner.IsNone ? current.OwnerPlayer : applierInfo.Owner,
+                    Item = applierInfo.Item.IsNone ? current.Item : applierInfo.Item,
+                    ImpactId = impactId != 0 ? impactId : current.ImpactId,
+                    IsDoT = true,
+                    IsProc = current.IsProc || applierInfo.IsProc,
+                    IsGem = current.IsGem || applierInfo.IsGem,
+                    IsMod = current.IsMod || applierInfo.IsMod,
+                    CreatedSeq = current.CreatedSeq != 0 ? current.CreatedSeq : ++_seq,
+                };
+            }
+            else
+            {
+                tick = new SourceSnap
+                {
+                    Entity = buff,
+                    Spawner = applier.Self,
+                    OwnerPlayer = applierInfo.Owner,
+                    Item = applierInfo.Item,
+                    ImpactId = impactId,
+                    IsDoT = true,
+                    IsProc = applierInfo.IsProc,
+                    IsGem = applierInfo.IsGem,
+                    IsMod = applierInfo.IsMod,
+                    CreatedSeq = ++_seq,
+                };
+            }
+
             ByEntity.Set(buff.Value, tick);
-            if (impactId != 0) ByImpact.Set(impactId, tick);
+            if (tick.ImpactId != 0) ByImpact.Set(tick.ImpactId, tick);
         }
+    }
+
+    private static ApplierAttribution ResolveApplierAttribution(ImpactRef applier, EntityId buff)
+    {
+        var parent = ResolveSourceSnap(applier.Self, applier.ImpactId);
+        var owner = parent?.OwnerPlayer ?? EntityId.None;
+        var item = parent?.Item ?? ItemId.None;
+        var isProc = parent?.IsProc ?? false;
+        var isGem = parent?.IsGem ?? false;
+        var isMod = (parent?.IsMod ?? false) ||
+                    (!applier.Self.IsNone && Spawn.WasSpawnedByMod(applier.Self)) ||
+                    Spawn.WasSpawnedByMod(buff);
+
+        var cur = applier.Self;
+        Span<uint> visited = stackalloc uint[8];
+        var visitedCount = 0;
+        for (var depth = 0; depth < 8 && !cur.IsNone && !cur.IsPlayer; depth++)
+        {
+            if (cur == buff || ContainsEntity(visited[..visitedCount], cur.Value)) break;
+            visited[visitedCount++] = cur.Value;
+
+            SourceSnap? anc = null;
+            lock (Lock)
+            {
+                if (GemByEntity.TryGet(cur.Value, out var gm))
+                {
+                    isGem = true;
+                    if (item.IsNone) item = gm.GemItem;
+                    if (owner.IsNone) owner = gm.OwnerPlayer;
+                }
+                if (PerkByEntity.TryGet(cur.Value, out var pk))
+                {
+                    isProc = true;
+                    if (item.IsNone) item = pk.CarrierItem;
+                    if (owner.IsNone) owner = pk.OwnerPlayer;
+                }
+                if (EquipByEntity.TryGet(cur.Value, out var eq))
+                {
+                    if (item.IsNone) item = eq.Item;
+                    if (owner.IsNone) owner = eq.OwnerPlayer;
+                }
+                ByEntity.TryGet(cur.Value, out anc);
+            }
+            if (anc is null && Spawn.TryGetOwnerInfo(cur, out var ancRec))
+            {
+                anc = SnapFromOwnerRecord(ancRec);
+                StoreSnapshot(anc);
+            }
+            if (anc is not null)
+            {
+                if (depth > 0 && IsRecycledLaterBuff(anc, parent, applier.Self)) break;
+                if (owner.IsNone && anc.OwnerPlayer.IsPlayer) owner = anc.OwnerPlayer;
+                if (item.IsNone && !anc.Item.IsNone) item = anc.Item;
+                if (anc.IsProc) isProc = true;
+                if (anc.IsGem) isGem = true;
+                if (anc.IsMod) isMod = true;
+                cur = anc.Spawner;
+            }
+            else if (depth == 0 && parent is not null && !parent.Spawner.IsNone && parent.Spawner != cur)
+            {
+                cur = parent.Spawner;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (owner.IsNone)
+        {
+            if (applier.Root.IsPlayer) owner = applier.Root;
+            else if (!applier.Self.IsNone && Spawn.OwnerPlayerOf(applier.Self) is { IsPlayer: true } fromSelf) owner = fromSelf;
+            else if (!applier.Root.IsNone && TryGetCachedOwner(applier.Root) is { IsPlayer: true } fromCachedRoot) owner = fromCachedRoot;
+            else if (!applier.Root.IsNone && Spawn.OwnerPlayerOf(applier.Root) is { IsPlayer: true } fromRoot) owner = fromRoot;
+        }
+
+        return new ApplierAttribution(owner, item, isProc, isGem, isMod);
     }
 
     internal static void RecordSyntheticSnapshot(SourceSnap snap)
@@ -381,6 +703,9 @@ internal static class HitCauseTracker
         EntityId target = default, ulong step = 0, EntityHurtEvent? hurtEvent = null)
     {
         EnsureSessionCurrent();
+        if (IsJoinedClient()) return HitCause.UnknownFor(EntityId.None, EntityId.None, programId);
+        if (!target.IsNone && IsTickThread())
+            FlushPendingBuffs(Volatile.Read(ref _tickCount), targetFilter: target, hintEntity: source, hintImpactId: impactId);
 
         SourceSnap? imp = null;
         SourceSnap? src = null;
@@ -406,14 +731,47 @@ internal static class HitCauseTracker
                 if (pk is null && PerkByEntity.TryGet(attacker.Value, out var p)) pk = p;
                 if (gm is null && GemByEntity.TryGet(attacker.Value, out var g)) gm = g;
             }
-            if (imp is null && src is { ImpactId: > 0 } && ByImpact.TryGet(src.ImpactId, out var srcImp)) imp = srcImp;
+            if (imp is null && impactId == 0 && src is { ImpactId: > 0 } &&
+                ByImpact.TryGet(src.ImpactId, out var srcImp) &&
+                (srcImp.Entity.IsNone || srcImp.Entity == source))
+            {
+                imp = srcImp;
+            }
         }
 
-        // Fill any missing entity record from native kiln.spawn (any thread for hook records, ECS on tick).
-        if (src is null && !source.IsNone && Spawn.TryGetOwnerInfo(source, out var srcRec))
+        // A new hit can arrive before its own ImpactStarted. An old buff retained for a delayed tick
+        // must agree with every identity the hit provides. Leave the cache intact for the actual tick.
+        bool StaleBuff(SourceSnap? record)
         {
-            src = SnapFromOwnerRecord(srcRec);
-            StoreSnapshot(src);
+            if (record is not { IsDoT: true }) return false;
+            if (impactId != 0 && record.ImpactId != 0 && impactId != record.ImpactId) return true;
+            if (programId != 0 && record.ProgramId != 0 && programId != record.ProgramId) return true;
+            if (attacker.IsPlayer && record.OwnerPlayer.IsPlayer && attacker != record.OwnerPlayer) return true;
+            if (!source.IsNone && !record.Entity.IsNone && source != record.Entity)
+            {
+                // A buff program that puts the caster player into Source still carries the buff's own
+                // impact and program ids; without that confirmation reject the mismatched source.
+                var playerSourceConfirmed = source.IsPlayer &&
+                    impactId != 0 && record.ImpactId == impactId &&
+                    programId != 0 && record.ProgramId == programId &&
+                    (record.OwnerPlayer.IsNone || record.OwnerPlayer == source);
+                if (!playerSourceConfirmed) return true;
+            }
+            return false;
+        }
+        var droppedStaleSrc = StaleBuff(src);
+        if (StaleBuff(imp)) imp = null;
+        if (droppedStaleSrc) src = null;
+
+        // Fill any missing entity record from native kiln.spawn (any thread for hook records, ECS on tick).
+        if (src is null && !source.IsNone && !source.IsPlayer && Spawn.TryGetOwnerInfo(source, out var srcRec))
+        {
+            var candidate = SnapFromOwnerRecord(srcRec);
+            if (!StaleBuff(candidate))
+            {
+                src = candidate;
+                if (!droppedStaleSrc) StoreSnapshot(src);
+            }
         }
         if (atk is null && !attacker.IsNone && !attacker.IsPlayer && attacker != source &&
             Spawn.TryGetOwnerInfo(attacker, out var atkRec))
@@ -422,23 +780,16 @@ internal static class HitCauseTracker
             StoreSnapshot(atk);
         }
 
-        // A new hit can arrive before its own ImpactStarted. An old buff retained for a delayed tick
-        // must agree with every identity the hit provides. Leave the cache intact for the actual tick.
-        bool StaleBuff(SourceSnap? record) => record is { IsDoT: true } &&
-            ((!source.IsNone && !record.Entity.IsNone && source != record.Entity) ||
-             (impactId != 0 && record.ImpactId != 0 && impactId != record.ImpactId) ||
-             (programId != 0 && record.ProgramId != 0 && programId != record.ProgramId));
-        if (StaleBuff(imp)) imp = null;
-        if (StaleBuff(src)) src = null;
-
-        var originEntity = !source.IsNone ? source : (!attacker.IsNone && !attacker.IsPlayer ? attacker : EntityId.None);
+        var originEntity = source.IsPlayer && imp is { IsDoT: true, Entity.IsNone: false }
+            ? imp.Entity
+            : (!source.IsNone ? source : (!attacker.IsNone && !attacker.IsPlayer ? attacker : EntityId.None));
         var effProg = FirstNonZero(programId, imp?.ProgramId ?? 0, src?.ProgramId ?? 0, atk?.ProgramId ?? 0);
 
         var gemAttrib = (hurtEvent is not null ? GemDamageTracker.TryScopeForHurtReadOnly(hurtEvent) : null)
             ?? GemDamageTracker.TryAttributeReadOnly(attacker, source, impactId, target, step);
         if (gemAttrib is not null)
         {
-            var specificGemTmpl = PickSpecificTemplate(imp, src, atk);
+            var specificGemTmpl = PickSpecificTemplate(imp, src, atk, source);
             var gemItem = gemAttrib.Gem.Socket.Gem;
             var gemOwner = !gemAttrib.Player.IsNone
                 ? gemAttrib.Player
@@ -461,9 +812,19 @@ internal static class HitCauseTracker
         var ancIsMod = false;
         var ancIsSummon = false;
 
+        var childSnap = src ?? imp ?? atk;
         var hop = src?.Spawner ?? imp?.Spawner ?? atk?.Spawner ?? EntityId.None;
+        Span<uint> visited = stackalloc uint[8];
+        var visitedCount = 0;
         for (var depth = 0; depth < 8 && !hop.IsNone && !hop.IsPlayer; depth++)
         {
+            if (hop == source || (childSnap is not null && hop == childSnap.Entity) ||
+                ContainsEntity(visited[..visitedCount], hop.Value))
+            {
+                break;
+            }
+            visited[visitedCount++] = hop.Value;
+
             SourceSnap? anc = null;
             lock (Lock)
             {
@@ -479,6 +840,7 @@ internal static class HitCauseTracker
             }
             if (anc is not null)
             {
+                if (IsRecycledLaterBuff(anc, childSnap, source)) break;
                 if (ancOwner.IsNone && anc.OwnerPlayer.IsPlayer) ancOwner = anc.OwnerPlayer;
                 if (ancItem.IsNone && !anc.Item.IsNone) ancItem = anc.Item;
                 if (ancSkill == 0 && anc.SkillId != 0) ancSkill = anc.SkillId;
@@ -512,11 +874,12 @@ internal static class HitCauseTracker
         var isMod = (imp?.IsMod ?? false) || (src?.IsMod ?? false) || (atk?.IsMod ?? false) || ancIsMod ||
                     (!source.IsNone && Spawn.WasSpawnedByMod(source)) ||
                     (!attacker.IsNone && !attacker.IsPlayer && Spawn.WasSpawnedByMod(attacker));
-        var isDoT = (imp?.IsDoT ?? false) || (src?.IsDoT ?? false) || (atk?.IsDoT ?? false) || ancIsDoT ||
+        var liveBuff = imp is null && src is null && !source.IsNone && !source.IsPlayer && IsBuffEntityOnTick(source);
+        var isDoT = (imp?.IsDoT ?? false) || (src?.IsDoT ?? false) || (atk?.IsDoT ?? false) || ancIsDoT || liveBuff ||
                     LooksLikeBuffTemplate(imp?.TemplateName) || LooksLikeBuffTemplate(src?.TemplateName);
         var isProc = pk is not null || (imp?.IsProc ?? false) || (src?.IsProc ?? false) || ancIsProc || (imp?.PerkId ?? 0) != 0;
         var isGem = gm is not null || (imp?.IsGem ?? false) || (src?.IsGem ?? false) || (atk?.IsGem ?? false) || ancIsGem;
-        var specificTemplate = PickSpecificTemplate(imp, src, atk);
+        var specificTemplate = PickSpecificTemplate(imp, src, atk, source);
         var isSummon = (src?.IsSummon ?? false) || (atk?.IsSummon ?? false) || (imp?.IsSummon ?? false) || ancIsSummon ||
                        LooksLikeSummonTemplate(specificTemplate) ||
                        (!attacker.IsNone && !attacker.IsPlayer && !owner.IsNone && !isDoT && !isProc && !isGem && !isMod);
@@ -572,7 +935,7 @@ internal static class HitCauseTracker
         return EntityId.None;
     }
 
-    private static string? PickSpecificTemplate(SourceSnap? imp, SourceSnap? src, SourceSnap? atk)
+    private static string? PickSpecificTemplate(SourceSnap? imp, SourceSnap? src, SourceSnap? atk, EntityId source)
     {
         // Prefer specific non-generic template from the immediate entity or its parent/totem/summon chain.
         if (!IsGenericTemplate(atk?.TemplateName) && LooksLikeSummonTemplate(atk?.TemplateName)) return atk!.TemplateName;
@@ -582,11 +945,21 @@ internal static class HitCauseTracker
 
         // Walk ancestors of src / imp / atk in cache or native kiln.spawn for specific parent templates
         // (e.g., Totem shot Generic_Empty -> Player_Ally_Totem_Projectile_Fire).
+        var childSnap = src ?? imp ?? atk;
+        Span<uint> visited = stackalloc uint[8];
         foreach (var start in new[] { src?.Spawner ?? EntityId.None, imp?.Spawner ?? EntityId.None, atk?.Spawner ?? EntityId.None })
         {
             var cur = start;
+            var visitedCount = 0;
             for (var depth = 0; depth < 8 && !cur.IsNone && !cur.IsPlayer; depth++)
             {
+                if (cur == source || (childSnap is not null && cur == childSnap.Entity) ||
+                    ContainsEntity(visited[..visitedCount], cur.Value))
+                {
+                    break;
+                }
+                visited[visitedCount++] = cur.Value;
+
                 SourceSnap? anc = null;
                 lock (Lock) ByEntity.TryGet(cur.Value, out anc);
                 if (anc is null && Spawn.TryGetOwnerInfo(cur, out var rec))
@@ -594,7 +967,7 @@ internal static class HitCauseTracker
                     anc = SnapFromOwnerRecord(rec);
                     StoreSnapshot(anc);
                 }
-                if (anc is null) break;
+                if (anc is null || IsRecycledLaterBuff(anc, childSnap, source)) break;
                 if (!IsGenericTemplate(anc.TemplateName)) return anc.TemplateName;
                 cur = anc.Spawner;
             }
@@ -845,8 +1218,13 @@ internal static class HitCauseTracker
         var tmpl = snap.TemplateName;
 
         var cur = snap.Spawner;
+        Span<uint> visited = stackalloc uint[8];
+        var visitedCount = 0;
         for (var depth = 0; depth < 8 && !cur.IsNone && !cur.IsPlayer; depth++)
         {
+            if (cur == snap.Entity || ContainsEntity(visited[..visitedCount], cur.Value)) break;
+            visited[visitedCount++] = cur.Value;
+
             SourceSnap? anc = null;
             lock (Lock)
             {
@@ -876,6 +1254,7 @@ internal static class HitCauseTracker
                 StoreSnapshot(anc);
             }
             if (anc is null) break;
+            if (anc.IsDoT && !anc.Spawner.IsNone && anc.Spawner == snap.Entity) break;
             if (owner.IsNone) owner = anc.OwnerPlayer;
             if (item.IsNone) item = anc.Item;
             if (skill == 0) skill = anc.SkillId;
@@ -926,6 +1305,24 @@ internal static class HitCauseTracker
             : snap with { IsDoT = isDoT, IsSummon = isSummon };
     }
 
+    private static bool ContainsEntity(ReadOnlySpan<uint> visited, uint id)
+    {
+        for (var i = 0; i < visited.Length; i++)
+            if (visited[i] == id) return true;
+        return false;
+    }
+
+    private static bool IsRecycledLaterBuff(SourceSnap anc, SourceSnap? child, EntityId source)
+    {
+        if (!anc.IsDoT) return false;
+        if (!anc.Spawner.IsNone &&
+            (anc.Spawner == source || (child is not null && !child.Entity.IsNone && anc.Spawner == child.Entity)))
+        {
+            return true;
+        }
+        return child is { IsDoT: false, CreatedSeq: > 0 } && anc.CreatedSeq > child.CreatedSeq;
+    }
+
     private static void StoreSnapshot(SourceSnap snap)
     {
         lock (Lock)
@@ -933,22 +1330,62 @@ internal static class HitCauseTracker
             if (!snap.Entity.IsNone)
             {
                 // Spawn and ImpactStarted may be delivered after the slot lookup. Merge only the same
-                // entity's buff instance. An entity or impact id alone can be reused by the game.
-                if (ByEntity.TryGet(snap.Entity.Value, out var previous) && previous.IsDoT &&
-                    (previous.ImpactId == 0 ? snap.IsDoT : previous.ImpactId == snap.ImpactId) &&
-                    (previous.ProgramId == 0 || snap.ProgramId == 0 || previous.ProgramId == snap.ProgramId))
+                // entity's buff or impact instance. An entity or impact id alone can be reused by the game.
+                if (ByEntity.TryGet(snap.Entity.Value, out var previous))
                 {
-                    snap = snap with
+                    if (previous.IsDoT &&
+                        (previous.ImpactId == 0 ? snap.IsDoT : (snap.ImpactId == 0 ? snap.IsDoT : previous.ImpactId == snap.ImpactId)) &&
+                        (previous.ProgramId == 0 || snap.ProgramId == 0 || previous.ProgramId == snap.ProgramId))
                     {
-                        IsDoT = true,
-                        OwnerPlayer = snap.OwnerPlayer.IsNone ? previous.OwnerPlayer : snap.OwnerPlayer,
-                        Item = snap.Item.IsNone ? previous.Item : snap.Item,
-                        IsProc = previous.IsProc || snap.IsProc,
-                        IsGem = previous.IsGem || snap.IsGem,
-                        IsMod = previous.IsMod || snap.IsMod,
-                    };
+                        var spawner = !snap.Spawner.IsNone && !snap.Spawner.IsPlayer
+                            ? snap.Spawner
+                            : (!previous.Spawner.IsNone ? previous.Spawner : snap.Spawner);
+                        snap = snap with
+                        {
+                            IsDoT = true,
+                            Spawner = spawner,
+                            ImpactId = snap.ImpactId != 0 ? snap.ImpactId : previous.ImpactId,
+                            ProgramId = snap.ProgramId != 0 ? snap.ProgramId : previous.ProgramId,
+                            OwnerPlayer = snap.OwnerPlayer.IsNone ? previous.OwnerPlayer : snap.OwnerPlayer,
+                            Item = snap.Item.IsNone ? previous.Item : snap.Item,
+                            TemplateName = !IsGenericTemplate(snap.TemplateName) ? snap.TemplateName : previous.TemplateName ?? snap.TemplateName,
+                            IsProc = previous.IsProc || snap.IsProc,
+                            IsGem = previous.IsGem || snap.IsGem,
+                            IsMod = previous.IsMod || snap.IsMod,
+                            CreatedSeq = previous.CreatedSeq != 0 ? previous.CreatedSeq : ++_seq,
+                        };
+                    }
+                    else if (!previous.IsDoT && !snap.IsDoT &&
+                             snap.ImpactId != 0 && previous.ImpactId == snap.ImpactId &&
+                             (previous.ProgramId == 0 || snap.ProgramId == 0 || previous.ProgramId == snap.ProgramId))
+                    {
+                        var spawner = !snap.Spawner.IsNone && !snap.Spawner.IsPlayer
+                            ? snap.Spawner
+                            : (!previous.Spawner.IsNone ? previous.Spawner : snap.Spawner);
+                        snap = snap with
+                        {
+                            Spawner = spawner,
+                            OwnerPlayer = snap.OwnerPlayer.IsNone ? previous.OwnerPlayer : snap.OwnerPlayer,
+                            Item = snap.Item.IsNone ? previous.Item : snap.Item,
+                            SkillId = snap.SkillId != 0 ? snap.SkillId : previous.SkillId,
+                            ProgramId = snap.ProgramId != 0 ? snap.ProgramId : previous.ProgramId,
+                            TemplateName = !IsGenericTemplate(snap.TemplateName) ? snap.TemplateName : previous.TemplateName ?? snap.TemplateName,
+                            PerkId = snap.PerkId != 0 ? snap.PerkId : previous.PerkId,
+                            IsProc = previous.IsProc || snap.IsProc,
+                            IsGem = previous.IsGem || snap.IsGem,
+                            IsMod = previous.IsMod || snap.IsMod,
+                            IsSummon = previous.IsSummon || snap.IsSummon,
+                            IsAmmo = previous.IsAmmo || snap.IsAmmo,
+                            CreatedSeq = previous.CreatedSeq != 0 ? previous.CreatedSeq : ++_seq,
+                        };
+                    }
                 }
+                if (snap.CreatedSeq == 0) snap = snap with { CreatedSeq = ++_seq };
                 ByEntity.Set(snap.Entity.Value, snap);
+            }
+            else if (snap.CreatedSeq == 0)
+            {
+                snap = snap with { CreatedSeq = ++_seq };
             }
             if (snap.ImpactId != 0) ByImpact.Set(snap.ImpactId, snap);
         }
