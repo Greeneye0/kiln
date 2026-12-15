@@ -304,7 +304,7 @@ Kiln.Ui's `ModIcons` gives the picture any mod shows, the default emblem include
 
 ## The mod's own page (`url`)
 `url` is the page players should find the mod on: its Nexus Mods page, its repository, its own site. The launcher's mod
-details link to it and, since the next release, so does the mod's page in the [Kiln menu](../kiln-menu.md#mods): a line under
+details link to it and, since 0.2.0-dev.33.7, so does the mod's page in the [Kiln menu](../kiln-menu.md#mods): a line under
 its name, **View on Nexus Mods** for a mod's page there, else **Open** and the site's name. The game asks the player before
 the browser opens. `kiln.mod.json` is read alike from a mod folder and a `.kiln` package.
 

@@ -58,7 +58,7 @@ each with its icon (or its framework's emblem), its name, its author and framewo
   disabled the action, **Right** focuses the installation details instead. **Left** returns to the selected mod.
 - **Filters**: the framework selector (All, Kiln, ShroudForge, EML, XHL, Other) and the state tabs (All, On, Off,
   Error, Needs restart) work together. The counter under the list ("12-19 of 46") says which rows you see.
-- **Sort** (since the next release): the selector beside the search orders the list by **Load order** (as it was), **Name**,
+- **Sort** (since 0.2.0-dev.33.7): the selector beside the search orders the list by **Load order** (as it was), **Name**,
   **Author** or the day a mod was **added**, each both ways. It works together with the search and the filters, keeps the
   mod you have selected, lasts until you close the game, and changes nothing about how mods load.
   - Names go letter by letter, upper and lower case alike; an accented letter or another alphabet comes after Z.
@@ -72,7 +72,7 @@ each with its icon (or its framework's emblem), its name, its author and framewo
   for changes to the manifest's location, size or timestamp. Reopen the page or use
   [`kiln refresh-metadata`](modding/cli.md) to pick up edits that preserve all three.
   If a manifest cannot be read, the page keeps the last readable text and shows why.
-- **The mod's own page** (since the next release): when the author gave a link, a line under the name opens it: **View on
+- **The mod's own page** (since 0.2.0-dev.33.7): when the author gave a link, a line under the name opens it: **View on
   Nexus Mods** for a mod's page there, else **Open** and the site ("Open github.com"). Kiln asks first and names the site;
   you can copy the link instead. How an author sets it: [the manifest's `url`](modding/manifest.md#the-mods-own-page-url).
 - **WHAT'S NEW** (since 0.2.0-dev.32.28), on a Kiln mod's page when its author wrote notes for its versions
@@ -116,7 +116,7 @@ in `kiln/state/mod-changelog.json`, one for the game and not per launcher profil
 
 A list of what has settings: **Kiln** and **Graphics** first, then your mods. A mod marked **Modified** has a value
 that is not its default; **Needs restart** has a saved value that only applies at the next launch. Search the list by
-name or mod id, and (since the next release) by the names of a mod's settings too: "chest" lists Treasure Tweaks if one of
+name or mod id, and (since 0.2.0-dev.33.7) by the names of a mod's settings too: "chest" lists Treasure Tweaks if one of
 its settings is "Hide world chests", and its row says which settings matched ("Settings: Hide world chests, Hide dungeon
 chests"). The name of a setting, the heading it sits under and its raw name in the mod's file count; its description does
 not. When only the raw name has what you typed, the row shows it: "Longest route (route.maxDist)".
@@ -125,7 +125,7 @@ Open one to change its settings:
 
 - **Changes apply as you make them.** There is no Apply button. **Undo** takes back your last change there.
   **Reset to defaults** asks first (the safe choice, **Keep settings**, is focused) and can be undone too.
-- **Search inside a mod's settings** (since the next release): the box under the mod's name shows only the settings whose
+- **Search inside a mod's settings** (since 0.2.0-dev.33.7): the box under the mod's name shows only the settings whose
   name, heading or raw name has what you type (any case, part of a word is enough), each under its own heading; a setting
   found by its raw name alone shows that name under its own. Clear the box to see them all again, where you were, or at the
   setting you picked while searching; a line says so when nothing matches. **Ctrl+F** or **Y** (Triangle) jumps to the box.
@@ -197,12 +197,13 @@ Every key binding of Kiln and your mods, grouped by owner (Kiln first, with the 
 and a **Controller** column. The columns have a fixed layout: nothing to drag or adjust.
 
 - **Change a key**: choose the cell and press the new key, mouse button or controller button (the column says which
-  device it listens for). Hold LB, RB, LT or RT and press another button for a combination. **Esc** or **B** cancels.
-- Each action keeps its own key in each column: a new keyboard key leaves its controller button, and a new button leaves
-  its keyboard key. The chat log's key is the one exception: it is one key for both columns, so a new one replaces the
-  other column's (the side panel says so while it waits for the key).
-- **Reset** one binding to its default, or all of an owner's (asked first); or **unbind** the chosen column's key
-  (**Unbind keyboard key**, **Unbind controller button**).
+  device it listens for). Hold LB, RB, LT, RT or a stick click and press another button for a combination.
+  **Esc** or **B** cancels. For a click modifier, press and release Ctrl, Alt or Shift on its own.
+- A mod can offer several shortcuts per action. Each cell has its own binding, including cells marked **Unbound**.
+  Changing a keyboard key leaves the controller binding in place. The chat log keeps one binding across both
+  columns, so a new choice replaces the old one.
+- **Reset** restores the selected cell to its default. **Unbind** clears that cell. You can also reset a mod's
+  entire group after confirming. Saving changes in older Kiln versions can discard the extra shortcuts.
 - **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel's
   buttons, **Up** and **Down** to move between them, and **Left** to go back to the row.
 - A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says

@@ -616,7 +616,7 @@ pauses or unloads; your click functions stop then too.
 
 A canvas is a drawing panel your mod owns. You place it, then hand EMF a list of shapes, and EMF draws it over the HUD
 every frame. These functions are for the game your mod runs in (the client); on a dedicated server they do nothing. On Kiln
-(not released yet; seen in a game once with EMF's Minimap) the game draws `"map"` and Kiln.Ui draws the rest: see
+(since 0.2.0-dev.33.7, seen in a game once with EMF's Minimap) the game draws `"map"` and Kiln.Ui draws the rest: see
 [Canvases](emf.md#canvases-the-minimap-mod) for what differs (of a text that crosses the canvas's edge only the characters
 that fit whole are drawn, `"markers"` shows only the markers made with `emf.marker`).
 Both functions answer true when the canvas or the drawing was taken. That does not mean it is on the screen: when the game
