@@ -35,6 +35,35 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>The mods' authors and descriptions (one cache for the session).</summary>
     internal static readonly ModAboutCache About = new();
 
+    /// <summary>The authors and descriptions cache used by this page instance (defaults to <see cref="About"/>; tests may isolate).</summary>
+    internal ModAboutCache AboutCache = About;
+
+    private static IDisposable? _reloadSub;
+
+    /// <summary>Subscribes the Mods page caches to hot reloads (<see cref="ModReloadedEvent"/>). Safe to call repeatedly.</summary>
+    internal static void StartReloadWatch()
+    {
+        if (Volatile.Read(ref _reloadSub) is not null) return;
+        var saved = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        IDisposable sub;
+        try { sub = Events.On<ModReloadedEvent>(OnModReloaded); }
+        finally { ModContext.CurrentMod = saved; }
+        if (Interlocked.CompareExchange(ref _reloadSub, sub, null) is not null) sub.Dispose();
+    }
+
+    internal static void OnModReloaded(ModReloadedEvent e)
+    {
+        ModCatalog.Invalidate();
+        if (e.Cascade.Count == 0) About.InvalidateModIds([e.Id]);
+        else About.InvalidateModIds([e.Id, .. e.Cascade]);
+    }
+
+    internal static void StopReloadWatchForTests()
+    {
+        Interlocked.Exchange(ref _reloadSub, null)?.Dispose();
+    }
+
     /// <summary>The route of the menu entries' directory (Back returns to the mod's detail).</summary>
     internal const string EntriesRoute = "entries";
 
@@ -57,6 +86,7 @@ internal sealed partial class PageMods : IKilnPage
     private IReadOnlyList<GameMenuRow> _menuRows = [];
     private ulong _menuFrame;
     private long _wantedVersion = long.MinValue;
+    private long _wantedInvalidation = long.MinValue;
     private UiTokens _t = UiGameLook.Tokens;
     private float _s = 1;
 
@@ -131,10 +161,12 @@ internal sealed partial class PageMods : IKilnPage
         _t = UiGameLook.Tokens;
         _s = ctx.Scale > 0 ? ctx.Scale : 1;
         var snap = Source();
-        if (snap.Version != _wantedVersion)
+        var invalidation = AboutCache.InvalidationStamp;
+        if (snap.Version != _wantedVersion || invalidation != _wantedInvalidation)
         {
             _wantedVersion = snap.Version;
-            About.Want(snap.Mods);  // authors and descriptions, read on a worker
+            _wantedInvalidation = invalidation;
+            AboutCache.Want(snap.Mods);  // authors and descriptions, read on a worker
         }
         _facts.Refresh(ui.FrameNumber);
         if (_menuFrame == 0 || ui.FrameNumber - _menuFrame >= 15 || ui.FrameNumber < _menuFrame)
@@ -144,6 +176,7 @@ internal sealed partial class PageMods : IKilnPage
             _menuFrame = Math.Max(1, ui.FrameNumber);
         }
         _lib.Update(snap, _facts);
+        if (ctx.Route.Length == 0 && _lib.Selected is { } sel) ctx.SyncDetail(DetailOf(sel.Mod));
         TakeFocus(ctx);
 
         var c = ctx.Content;
@@ -192,12 +225,44 @@ internal sealed partial class PageMods : IKilnPage
             ModManagerHost.Page.Request(engine is null ? EngineFilter.All : new EngineFilter(engine), mod);
             return true;
         }
-        if (ctx.Route.Length > 0) ctx.PopToRoot();
-        _lib.Want(engine, mod);
+        using (ctx.Nav.BatchNavigation())
+        {
+            if (ctx.Route.Length > 0) ctx.PopToRoot();
+            _lib.Want(engine, mod);
+            if (mod is not null) ctx.VisitDetail(engine is null ? "mod:" + mod : "engine:" + engine + ";mod:" + mod);
+        }
         _focusRow = true;
         ClearClick();
         return true;
     }
+
+    public bool IsValidLocation(string route, string? detail)
+    {
+        if (detail is null || !ModsRules.TryParseTarget(detail, out var engine, out var mod) || mod is null) return true;
+        var snap = Source();
+        if (ReferenceEquals(snap, CatalogSnapshot.Empty) && ModCatalog.Loading) return true;
+        if (snap.Version == 0 && snap.Mods.Count == 0) return true;  // no catalog loaded yet (e.g. unit test without catalog)
+        return snap.Mods.Any(m => m.Id == mod && (engine is null || m.Engine == engine));
+    }
+
+    public void RestoreDetail(string? detail, ShellPageContext ctx)
+    {
+        if (detail is null || !ModsRules.TryParseTarget(detail, out var engine, out var mod) || mod is null) return;
+        for (var i = 0; i < _lib.Rows.Count; i++)
+        {
+            var m = _lib.Rows[i].Mod;
+            if (m.Id == mod && (engine is null || m.Engine == engine))
+            {
+                _lib.SelectIndex(i);
+                _focusRow = true;
+                return;
+            }
+        }
+        _lib.Want(null, mod);
+        _focusRow = true;
+    }
+
+    private static string DetailOf(CatalogMod m) => "engine:" + m.Engine + ";mod:" + m.Id;
 
     // ---- focus ----
 
@@ -245,7 +310,11 @@ internal sealed partial class PageMods : IKilnPage
         return has;
     }
 
-    private static void OpenSettings(ShellPageContext ctx, string owner) => ctx.Go(ShellSection.Settings, "owner:" + owner);
+    private void OpenSettings(ShellPageContext ctx, string owner)
+    {
+        if (ctx.Route.Length == 0 && _lib.Selected is { } sel) ctx.AnchorDetail(DetailOf(sel.Mod));
+        ctx.Go(ShellSection.Settings, "owner:" + owner);
+    }
 
     // the Settings page's one definition (typed configs, Ui.AddConfigPage pages and settings action rows: SettingsOwners.Has)
     private static bool HasSettingsFor(string modId) => UiEngine.HasSettingsFor(modId);
@@ -459,6 +528,7 @@ internal sealed partial class PageMods : IKilnPage
                 rowClicked = true;
                 _list.Selected = i;
                 _lib.SelectIndex(i);
+                ctx.VisitDetail(DetailOf(row.Mod));
                 if (IsRowDoubleClick(ui, ctx, st, row.Key) && SettingsOf(row) is { } owner)
                     OpenSettings(ctx, owner);
             }
@@ -740,7 +810,7 @@ internal sealed partial class PageMods : IKilnPage
                     changed = true;
                 }
             }
-            var about = PageMods.About.Stamp;
+            var about = page.AboutCache.Stamp;
             if (about != _aboutStamp)
             {
                 _aboutStamp = about;
@@ -758,7 +828,9 @@ internal sealed partial class PageMods : IKilnPage
 
         public bool NeedsRestart(CatalogMod m) => m.Engine == "kiln" && _restart.Contains(m.Id);
 
-        public ModAbout? About(CatalogMod m) => PageMods.About.Get(m);
+        public ModAbout? About(CatalogMod m) => page.AboutCache.Get(m);
+
+        public ModAboutFailure? AboutFailure(CatalogMod m) => page.AboutCache.Failure(m);
 
         public SfiWarning? DoNotSave(CatalogMod m) => SfiSafetyNotice.Badge(m);
     }

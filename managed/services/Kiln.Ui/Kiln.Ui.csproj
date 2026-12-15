@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="Kiln.Testing" />
     <!-- the test kit's fake of kiln.ui.inventory: its click records, and what mark a drawn slot shows (UiInventoryBridge.MarkOf) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <InternalsVisibleTo Include="Kiln.DevTools" />
     <!-- server windows (Kiln.Blocks ServerUiView) draw into the Kiln menu's Server section (ServerSection) with the masked
          field over their own buffer (UiDraw.SecretField) -->

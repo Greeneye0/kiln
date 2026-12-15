@@ -93,7 +93,8 @@ internal sealed partial class PageMods
         var of = (row.Key, snap.Version, _facts.Stamp, KilnText.Generation, raw, on, entriesHash, settings, muted);
         if (_detail is not null && of == _detailOf) return _detail;
         _detailOf = of;
-        return _detail = ModDetail.For(row, About.Get(m), new ModDetailFacts(snap.Side, snap, entries, settings, on, raw, muted));
+        return _detail = ModDetail.For(row, AboutCache.Get(m),
+            new ModDetailFacts(snap.Side, snap, entries, settings, on, raw, muted, AboutCache.Failure(m)));
     }
 
     private static int HashOf(IReadOnlyList<GameMenuRow> rows)
@@ -243,6 +244,7 @@ internal sealed partial class PageMods
             Advance(ui, c, y);
             if (d.DoNotSave is { } warning) Safety(ui, ctx, warning, w);
             if (d.Problem is not null) Problem(ui, d);
+            if (d.MetadataError is not null) MetadataWarning(ui, d.MetadataError);
             // the description
             c = ui.Cursor;
             y = c.ScreenY + U(21);
@@ -415,6 +417,10 @@ internal sealed partial class PageMods
         Box(ui, ui.Cursor.AvailWidth, tone,
             [(d.Problem ?? "", GameTextStyle.UiControl, 0, UiToken.Ink), (d.Help ?? "", GameTextStyle.UiSecondary, 18, UiToken.Sub)], 0);
     }
+
+    // Shown when refreshing the mod's manifest metadata failed while the last readable details remain displayed.
+    private void MetadataWarning(UiDraw ui, string text) =>
+        Box(ui, ui.Cursor.AvailWidth, UiToken.Warn, [(text, GameTextStyle.UiSecondary, 18, UiToken.Ink)], 0);
 
     // A tinted box with its tone's edge 16 units under the cursor, holding `lines` (empty ones left out) and `extra` pixels
     // after them (a button the caller places there): the box first, then the text over it. The cursor goes after the box;

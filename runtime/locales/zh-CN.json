@@ -195,7 +195,16 @@
       "whatsnew": "更新内容",
       "whatsnew_all": "显示所有版本 ({count})",
       "whatsnew_less": "仅显示最新版本",
-      "whatsnew_after": "更新后显示"
+      "whatsnew_after": "更新后显示",
+      "metadata_failed": "无法读取 {file} ({reason})。",
+      "metadata_failed_kept": "无法刷新 {file} ({reason})。仍显示上次成功读取的详情。",
+      "metadata_reason_invalid": "无效的 JSON",
+      "metadata_reason_not_object": "清单不是 JSON 对象",
+      "metadata_reason_too_large": "文件过大",
+      "metadata_reason_changing": "文件正在写入",
+      "metadata_reason_missing": "文件缺失",
+      "metadata_reason_archive": "模组包归档无效",
+      "metadata_reason_unreadable": "无法读取文件"
     }
   },
   "catalog": {

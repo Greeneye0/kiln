@@ -204,7 +204,16 @@
       "whatsnew": "Что нового",
       "whatsnew_all": "Показать все версии ({count})",
       "whatsnew_less": "Показать только последнюю",
-      "whatsnew_after": "Показывать после обновлений"
+      "whatsnew_after": "Показывать после обновлений",
+      "metadata_failed": "Не удалось прочитать {file} ({reason}).",
+      "metadata_failed_kept": "Не удалось обновить {file} ({reason}). Показаны последние доступные сведения.",
+      "metadata_reason_invalid": "некорректный JSON",
+      "metadata_reason_not_object": "манифест не является объектом JSON",
+      "metadata_reason_too_large": "файл слишком велик",
+      "metadata_reason_changing": "файл записывался",
+      "metadata_reason_missing": "файл отсутствует",
+      "metadata_reason_archive": "архив пакета поврежден",
+      "metadata_reason_unreadable": "не удалось прочитать файл"
     }
   },
   "catalog": {
