@@ -233,11 +233,19 @@ def main():
     parser.add_argument("--server", required=True)
     parser.add_argument("--client", required=True)
     parser.add_argument("--server-27054986", dest="server_27054986", help="the server 27054986 exe (d6037fd6), read as data")
+    parser.add_argument("--server-27410843", dest="server_27410843", help="the server 27410843 exe (8fbc801b), read as data")
+    parser.add_argument("--client-27410447", dest="client_27410447", help="the client 27410447 exe (189a2b13), read as data")
     args = parser.parse_args()
     rule = entry_rule()
     check(rule is not None, "impact_entry.h declares the binding's qualified entry (impact_entry_prefix, impact_entry_saves)")
     known = fixtures()
-    for side, path in [("server", args.server), ("client", args.client), ("server", args.server_27054986)]:
+    for side, path in [
+        ("server", args.server),
+        ("client", args.client),
+        ("server", args.server_27054986),
+        ("server", args.server_27410843),
+        ("client", args.client_27410447),
+    ]:
         if path is None:
             continue
         sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()

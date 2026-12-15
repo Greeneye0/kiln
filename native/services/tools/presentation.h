@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -16,6 +17,7 @@
 
 namespace kiln::tools {
 constexpr uint32_t material_capacity = 64;
+constexpr uint64_t selector_row_limit = 4096;
 struct Material { uint32_t item, material, voxels_per_item; };
 struct Brush { uint32_t item, shape; double radius; };
 struct Family {
@@ -176,25 +178,46 @@ inline bool pool_contains(const std::vector<Material>& pool, uint32_t item) {
     for (const auto& m : pool) if (m.item == item) return true;
     return false;
 }
-inline bool filter_selector(SelectorGroup& group, const std::vector<Material>& pool) {
-    if (pool.size() > material_capacity || group.count > material_capacity || group.count > group.capacity || (group.count && !group.data)) {
-        group.count = 0; group.selected = 0; group.has_selected = 0; return false;
+inline bool filter_selector(SelectorGroup& group, const std::vector<Material>& pool, size_t selected_offset, size_t valid_offset) {
+    auto* bytes = reinterpret_cast<uint8_t*>(&group);
+    const bool offsets_ok = selected_offset >= offsetof(SelectorGroup, inline_rows) &&
+                            valid_offset >= selected_offset + sizeof(uint64_t);
+    const uint64_t zero_selected = 0;
+    const uint8_t zero_valid = 0;
+    if (!offsets_ok || pool.size() > material_capacity || group.count > selector_row_limit || group.count > group.capacity || (group.count && !group.data)) {
+        group.count = 0;
+        if (offsets_ok) {
+            std::memcpy(bytes + selected_offset, &zero_selected, sizeof zero_selected);
+            std::memcpy(bytes + valid_offset, &zero_valid, sizeof zero_valid);
+        }
+        return false;
     }
-    const uint32_t selected = group.has_selected && group.selected < group.count ? group.data[group.selected].item : 0;
-    uint64_t keep = 0; group.selected = 0; group.has_selected = 0;
+    uint64_t sel_index = 0;
+    uint8_t has_sel = 0;
+    std::memcpy(&sel_index, bytes + selected_offset, sizeof sel_index);
+    std::memcpy(&has_sel, bytes + valid_offset, sizeof has_sel);
+    const uint32_t selected = has_sel && sel_index < group.count ? group.data[sel_index].item : 0;
+    uint64_t keep = 0;
+    uint64_t next_selected = 0;
+    uint8_t next_valid = 0;
     for (uint64_t i = 0; i < group.count; ++i) if (pool_contains(pool, group.data[i].item)) {
         group.data[keep] = group.data[i];
-        if (group.data[i].item == selected && group.data[i].count) { group.selected = keep; group.has_selected = 1; }
+        if (group.data[i].item == selected && group.data[i].count) { next_selected = keep; next_valid = 1; }
         ++keep;
     }
     group.count = keep;
+    std::memcpy(bytes + selected_offset, &next_selected, sizeof next_selected);
+    std::memcpy(bytes + valid_offset, &next_valid, sizeof next_valid);
     return true;
+}
+inline bool filter_selector(SelectorGroup& group, const std::vector<Material>& pool) {
+    return filter_selector(group, pool, offsetof(SelectorGroup, selected), offsetof(SelectorGroup, has_selected));
 }
 inline bool filter_preview(PreviewOwner& out, const std::vector<Material>& pool) {
     // The original swaps/copies its local SmallDynamicArray into owned, but leaves view naming the
     // old local buffer. Repair from the destination even when its filtered count becomes zero.
     out.view = out.owned.data;
-    if (pool.size() > material_capacity || out.owned.count > material_capacity || out.owned.count > out.owned.capacity || (out.owned.count && !out.owned.data)) {
+    if (pool.size() > material_capacity || out.owned.count > selector_row_limit || out.owned.count > out.owned.capacity || (out.owned.count && !out.owned.data)) {
         out.view_count = 0; out.owned.count = 0; out.selected_item = 0; out.selected_count = 0; return false;
     }
     uint64_t keep = 0; bool selected = false;

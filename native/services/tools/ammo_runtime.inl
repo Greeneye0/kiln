@@ -64,6 +64,7 @@ struct Layout {
         active{sizeof(SelectorGroup)*7};
 } layout;
 bool legacy_layout() {return layout.stride==sizeof(SelectorGroup);}
+void reset_layout() {layout={};}
 bool setup_layout() {
     if(!api||!api->constant||!api->feature||!api->feature({"qualified/ui.ammo.list",22})||
        !api->feature({"qualified/ui.ammo.pick",22}))return false;
@@ -78,6 +79,8 @@ bool setup_layout() {
 SelectorGroup* group_at(SelectorGroup* groups,unsigned i) {
     return reinterpret_cast<SelectorGroup*>(reinterpret_cast<uint8_t*>(groups)+i*layout.stride);
 }
+size_t selected_offset() {return layout.selected;}
+size_t valid_offset() {return layout.valid;}
 void* selected_cell(const SelectorGroup* group) {return reinterpret_cast<uint8_t*>(const_cast<SelectorGroup*>(group))+layout.selected;}
 void* valid_cell(const SelectorGroup* group) {return reinterpret_cast<uint8_t*>(const_cast<SelectorGroup*>(group))+layout.valid;}
 bool state(KilnClientState& out);
@@ -110,6 +113,7 @@ int (*backpack_probe)(uint32_t,uint32_t){}; // private fixture seam; production 
 // A reader whose layout is missing refuses alone: no catalog (KUA_REASON_CATALOG), no context, or an unreadable backpack.
 struct Readers {AmmoCatalogLayout catalog{};int64_t held_info{};AmmoInventoryLayout inventory{};bool catalog_ok{},context_ok{},inventory_ok{};};
 Readers readers;
+size_t held_info_offset() {return readers.context_ok?size_t(readers.held_info):size_t(0x78);}
 void load_readers() {
     Readers next{};
     next.catalog_ok=ammo_catalog_layout(api,next.catalog);

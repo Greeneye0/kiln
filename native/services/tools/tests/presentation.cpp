@@ -85,6 +85,35 @@ int main() {
     group.count = 65; CHECK(!filter_selector(group, family().materials));
     CHECK(group.count == 0 && !group.has_selected);
 
+    // Expanded client 27410447 layout: stride 0xa20, 105 inline rows, selected @ +0xa00, valid @ +0xa08.
+    {
+        alignas(SelectorGroup) std::array<uint8_t, 0xa20> expanded_bytes{};
+        auto& expanded = *reinterpret_cast<SelectorGroup*>(expanded_bytes.data());
+        auto* rows = reinterpret_cast<SelectorRow*>(expanded_bytes.data() + offsetof(SelectorGroup, inline_rows));
+        expanded.data = rows; expanded.capacity = 105; expanded.count = 80;
+        for (size_t i = 0; i < 80; ++i) { rows[i].item = 5000 + uint32_t(i); rows[i].count = 1; }
+        rows[70].item = 11; rows[70].count = 12;
+        rows[79].item = 22; rows[79].count = 4;
+        uint64_t sel = 70; uint8_t valid = 1;
+        std::memcpy(expanded_bytes.data() + 0xa00, &sel, sizeof sel);
+        std::memcpy(expanded_bytes.data() + 0xa08, &valid, sizeof valid);
+        std::array<uint8_t, 16> old_tail{};
+        std::memcpy(old_tail.data(), expanded_bytes.data() + 0x628, old_tail.size());
+        CHECK(filter_selector(expanded, family().materials, 0xa00, 0xa08));
+        CHECK(expanded.count == 2 && expanded.data[0].item == 11 && expanded.data[0].count == 12);
+        CHECK(expanded.data[1].item == 22 && expanded.data[1].count == 4);
+        std::memcpy(&sel, expanded_bytes.data() + 0xa00, sizeof sel);
+        std::memcpy(&valid, expanded_bytes.data() + 0xa08, sizeof valid);
+        CHECK(valid == 1 && sel == 0);
+        // Filtering touched only the rows compacted into slots 0..1 and the expanded tail at +0xa00/+0xa08, never the old tail at +0x628.
+        CHECK(std::memcmp(old_tail.data(), expanded_bytes.data() + 0x628, old_tail.size()) == 0);
+        expanded.count = 106;
+        CHECK(!filter_selector(expanded, family().materials, 0xa00, 0xa08));
+        std::memcpy(&sel, expanded_bytes.data() + 0xa00, sizeof sel);
+        std::memcpy(&valid, expanded_bytes.data() + 0xa08, sizeof valid);
+        CHECK(expanded.count == 0 && sel == 0 && valid == 0);
+    }
+
     PreviewRow expired_stack[2]{}; expired_stack[0].item = 999; expired_stack[1].item = 11;
     PreviewOwner preview{}; preview.owned.data = preview.owned.inline_rows; preview.owned.count = 2; preview.owned.capacity = 64;
     preview.owned.inline_rows[0] = expired_stack[0]; preview.owned.inline_rows[1] = expired_stack[1];
@@ -98,5 +127,26 @@ int main() {
     CHECK(preview.view[0].item == 11);
     preview.owned.count = 65; CHECK(!filter_preview(preview, family().materials));
     CHECK(preview.view_count == 0 && preview.owned.count == 0);
+
+    // Expanded PreviewOwner on client 27410447: same header offsets, 105 inline rows capacity.
+    {
+        std::array<PreviewRow, 105> expanded_rows{};
+        for (size_t i = 0; i < 80; ++i) { expanded_rows[i].item = 6000 + uint32_t(i); expanded_rows[i].count = 2; }
+        expanded_rows[72].item = 22; expanded_rows[72].count = 9;
+        PreviewOwner expanded_preview{};
+        expanded_preview.owned.data = expanded_rows.data();
+        expanded_preview.owned.capacity = 105;
+        expanded_preview.owned.count = 80;
+        expanded_preview.view = expired_stack;
+        expanded_preview.view_count = 80;
+        expanded_preview.selected_item = 22; expanded_preview.selected_count = 9;
+        CHECK(filter_preview(expanded_preview, family().materials));
+        CHECK(expanded_preview.view == expanded_rows.data() && expanded_preview.view_count == 1 && expanded_preview.owned.count == 1);
+        CHECK(expanded_preview.view[0].item == 22 && expanded_preview.view[0].count == 9);
+        CHECK(expanded_preview.selected_item == 22 && expanded_preview.selected_count == 9);
+        expanded_preview.owned.count = 106;
+        CHECK(!filter_preview(expanded_preview, family().materials));
+        CHECK(expanded_preview.view_count == 0 && expanded_preview.owned.count == 0 && expanded_preview.selected_item == 0);
+    }
     std::cout << "presentation: " << checks << " checks passed\n";
 }

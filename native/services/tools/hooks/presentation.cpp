@@ -62,6 +62,7 @@ ManualSub lookup_sub, preview_before_sub, preview_after_sub, identity_before_sub
 ManualSub selector_body_sub, selector_done_sub; // tools.materialSelector's two taps (NEVER entry-hooked!)
 ManualSub brush_frame_sub;
 std::atomic<uintptr_t> brush_query_resume{};
+std::atomic<const BrushFrameLayout*> brush_frame_layout{&kBrushFrameLegacy};
 BrushTrace brush_trace;
 const KilnClientApi* trace_client{};
 KilnHandle trace_tick_handle{};
@@ -120,11 +121,11 @@ bool copy_game_value(void* out,const void* source,size_t size) noexcept {
 uint32_t presentation_item(const uint32_t* item) noexcept {
     uint32_t value=0;return copy_game_value(&value,item,sizeof value)?value:0;
 }
-bool filter_selector_view(SelectorGroup* group,const std::vector<Material>& pool) noexcept {
+bool filter_selector_view(SelectorGroup* group,const std::vector<Material>& pool,size_t selected_offset,size_t valid_offset) noexcept {
 #ifdef _WIN32
     __try {
 #endif
-        return filter_selector(*group,pool);
+        return filter_selector(*group,pool,selected_offset,valid_offset);
 #ifdef _WIN32
     } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
 #endif
@@ -138,11 +139,17 @@ bool filter_preview_view(PreviewOwner* out,const std::vector<Material>& pool) no
     } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
 #endif
 }
-void clear_selector_view(SelectorGroup* group) noexcept {
+void clear_selector_view(SelectorGroup* group,size_t selected_offset,size_t valid_offset) noexcept {
 #ifdef _WIN32
     __try {
 #endif
-        group->count=0;group->selected=0;group->has_selected=0;
+        group->count=0;
+        if(selected_offset>=offsetof(SelectorGroup,inline_rows)&&valid_offset>=selected_offset+sizeof(uint64_t)) {
+            const uint64_t zero_selected=0;const uint8_t zero_valid=0;
+            auto* bytes=reinterpret_cast<uint8_t*>(group);
+            std::memcpy(bytes+selected_offset,&zero_selected,sizeof zero_selected);
+            std::memcpy(bytes+valid_offset,&zero_valid,sizeof zero_valid);
+        }
 #ifdef _WIN32
     } __except(EXCEPTION_EXECUTE_HANDLER) {}
 #endif
@@ -181,7 +188,7 @@ struct SelectorCall {
         // Access[15] is this update's resolved held ItemInfo, also used by the native category routing.
         // A previous Post sample must not filter a vanilla item selected later in the same client step.
         const uint32_t* item=nullptr;
-        if(family&&(!access||!copy_game_value(&item,static_cast<const uint8_t*>(access)+0x78,sizeof item)||
+        if(family&&(!access||!copy_game_value(&item,static_cast<const uint8_t*>(access)+ammo::held_info_offset(),sizeof item)||
             families.root(presentation_item(item))!=family->tool))family.reset();
         return family;
     }
@@ -203,7 +210,12 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
         ammo::after(call->ammo_frame,call->groups,call->access);
         // Blueprint category10 + BuildTool3 + vanilla TerrainMaterials selects group2 before Overgrowth flags.
         // The other six groups (arrows, spells, wall, roof, vanilla Overgrowth, bait) remain untouched.
-        if(call->groups&&call->family&&ammo::legacy_layout()&&!filter_selector_view(call->groups+2,call->family->materials))clear_selector_view(call->groups+2);
+        if(call->groups&&call->family) {
+            auto* terrain_group=ammo::group_at(call->groups,2);
+            const size_t sel_off=ammo::selected_offset(),val_off=ammo::valid_offset();
+            if(!filter_selector_view(terrain_group,call->family->materials,sel_off,val_off))
+                clear_selector_view(terrain_group,sel_off,val_off);
+        }
     }
     selector_calls.pop();
 }
@@ -214,10 +226,12 @@ void on_selector_done(const gf::tools::materialSelector::tap_done::Event& ev) {
     selector_leave(reinterpret_cast<uintptr_t>(ev.frameRsp),static_cast<SelectorGroup*>(ev.selectorState));
 }
 void report_caps();
+void mark_refused(uint32_t hook_id);
 // Hot path: every frame the picker draws. Each exit is counted (relaxed atomics); nothing here allocates or logs.
 void on_brush_query_frame(gf::tools::brushQueryFrame::tap_queryFrame::ModifyEvent& ev) {
     const auto resume=brush_query_resume.load(std::memory_order_acquire);
-    if(!resume){brush_trace.record(BrushFrameExit::Disabled);return;}
+    const auto* layout=brush_frame_layout.load(std::memory_order_acquire);
+    if(!resume||!layout){brush_trace.record(BrushFrameExit::Disabled);return;}
     const auto family=held_family();
     if(!family){brush_trace.record(BrushFrameExit::NoFamily);return;}
     std::array<uint8_t,16> guid{};
@@ -230,11 +244,12 @@ void on_brush_query_frame(gf::tools::brushQueryFrame::tap_queryFrame::ModifyEven
         {reinterpret_cast<uintptr_t>(ev.stackPtr),reinterpret_cast<uintptr_t>(ev.frameBase),
          reinterpret_cast<uintptr_t>(ev.arg1),reinterpret_cast<uintptr_t>(ev.arg2),
          reinterpret_cast<uintptr_t>(ev.arg3),reinterpret_cast<uintptr_t>(ev.arg4)},
-        family->tool,guid,{items.data(),count});
+        family->tool,guid,{items.data(),count},*layout);
     brush_trace.record(outcome);
     if(outcome.result==BrushFrameResult::WriteFault) {
         ev.nextIp=reinterpret_cast<void*>(resume); // Skip only this query after a partial write; its fresh output remains empty.
         brush_query_resume.store(0,std::memory_order_release);
+        mark_refused(KILN_TOOL_HOOK_BRUSH_PICKER);
         kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,0);report_caps();
     }
 }
@@ -347,22 +362,40 @@ bool qualify_layout(uintptr_t address,const char* pattern) {return qualify_bytes
 // ---- kiln#265: a hook another module's change kept off is a conflict, with the module named ----
 std::mutex conflict_lock;
 std::array<std::string,KILN_TOOL_HOOK_COUNT> hook_conflicts; // per hook: the row text of the conflict that refused it, else empty
-void clear_conflicts() {std::lock_guard lock(conflict_lock);for(auto& c:hook_conflicts)c.clear();}
+std::array<bool,KILN_TOOL_HOOK_COUNT> hook_refused{}; // per hook: subscribe/owner creation refused after qualification, or runtime fault
+void clear_conflicts() {std::lock_guard lock(conflict_lock);for(auto& c:hook_conflicts)c.clear();hook_refused.fill(false);}
 std::string conflict_of(uint32_t hook_id) {
     std::lock_guard lock(conflict_lock);
     return hook_id<hook_conflicts.size()?hook_conflicts[hook_id]:std::string();
 }
-// qualify() for the code a hook of `hook_id` needs. When another module's change over the live code is all that refuses it, the
-// hook's capability rows say "conflict" and name the module (KILN_CAP_REASON_CONFLICT) and kiln.log says it once.
-bool qualify_hook(uint32_t hook_id,const char* symbol,uintptr_t address,const char* pattern) {
+void mark_refused(uint32_t hook_id) {
+    std::lock_guard lock(conflict_lock);
+    if(hook_id<hook_refused.size())hook_refused[hook_id]=true;
+}
+bool refused_of(uint32_t hook_id) {
+    std::lock_guard lock(conflict_lock);
+    return hook_id<hook_refused.size()&&hook_refused[hook_id];
+}
+// qualify() across one or more exact original-byte variants for `hook_id`. When another module's change over the live code
+// is all that refuses a matching variant, the hook's capability rows say "conflict" and name the module (KILN_CAP_REASON_CONFLICT).
+template<size_t N>
+int qualify_hook_any(uint32_t hook_id,const char* symbol,uintptr_t address,const char* const (&patterns)[N]) {
     size_t foreign_size=0;
-    if(qualify_bytes(address,pattern,false,&foreign_size))return true;
+    for(size_t i=0;i<N;++i) {
+        size_t size=0;
+        if(qualify_bytes(address,patterns[i],false,&size))return int(i);
+        if(size)foreign_size=size;
+    }
     if(foreign_size&&hook_id<KILN_TOOL_HOOK_COUNT) try {
         const std::string text=kt::CodeConflict{symbol,address,foreign_size}.describe(api);
         {std::lock_guard lock(conflict_lock);hook_conflicts[hook_id]=text;}
         if(api&&api->log){const std::string line="tools: "+text;api->log(parent_owner,KILN_LOG_WARN,{line.data(),line.size()});}
     } catch(...) {}
-    return false;
+    return -1;
+}
+bool qualify_hook(uint32_t hook_id,const char* symbol,uintptr_t address,const char* pattern) {
+    const char* patterns[]={pattern};
+    return qualify_hook_any(hook_id,symbol,address,patterns)>=0;
 }
 // Client Post: a change of the picker frame's state becomes one log line and the tools.brush_families text, at most once a
 // second. The line names the state now and how many changes it stands for, then every counter so far.
@@ -389,33 +422,45 @@ void report_caps() {
     KilnBuildInfo build{};build.size=sizeof build;
     const bool online=api->build_info&&api->build_info(&build)==KILN_OK;
     const bool enabled=online&&build.verified&&build.hooks_enabled;
+    constexpr char pres_qual[]="qualified/tools.presentation";
+    const bool pres_qualified=enabled&&api->feature&&api->feature({pres_qual,sizeof pres_qual-1});
     std::string brush_frames;
     try {if(brush_trace.any())brush_frames="; picker frames: "+brush_trace.summary();} catch(...) {}
-    // conflict_hook: the hook whose refusal by another module's change names this row's conflict (KILN_TOOL_HOOK_COUNT: none)
-    auto report=[&](const char* name,bool installed,const char* missing,bool client_only=true,uint32_t conflict_hook=KILN_TOOL_HOOK_COUNT) {
+    // conflict_hook: the hook whose refusal/conflict names this row's failure (KILN_TOOL_HOOK_COUNT: none)
+    auto report=[&](const char* name,bool installed,const char* missing,const char* refused_why=nullptr,bool client_only=true,uint32_t conflict_hook=KILN_TOOL_HOOK_COUNT,bool needs_pres_qual=false) {
         const bool wrong_side=client_only&&build.side!=KILN_SIDE_CLIENT;
         const bool ready=enabled&&!wrong_side&&installed;
         const bool ammo_fault=std::strncmp(name,"ui.ammo.",8)==0&&ammo::failed();
-        const std::string conflict=ready||ammo_fault||!online||wrong_side||!enabled?std::string():conflict_of(conflict_hook);
+        const bool unqualified=needs_pres_qual&&!pres_qualified;
+        const std::string conflict=ready||ammo_fault||!online||wrong_side||!enabled||unqualified?std::string():conflict_of(conflict_hook);
+        const bool refused=!ready&&!ammo_fault&&online&&!wrong_side&&enabled&&!unqualified&&conflict.empty()&&refused_of(conflict_hook);
         const uint32_t reason=ammo_fault?KILN_CAP_REASON_FAULTED:!online?KILN_CAP_REASON_OFFLINE:wrong_side?KILN_CAP_REASON_WRONG_SIDE:!enabled?KILN_CAP_REASON_POLICY:
-            !conflict.empty()?KILN_CAP_REASON_CONFLICT:KILN_CAP_REASON_SYMBOL_MISSING;
-        const char* why=ammo_fault?"ammunition adapter faulted; native equip of its synthetic rows remains suppressed":ready?"qualified native presentation adapter installed":!online?"no game in this process":wrong_side?"tool presentation is client-only":!enabled?"hooks are disabled by the build policy":!conflict.empty()?conflict.c_str():missing;
+            unqualified?KILN_CAP_REASON_POLICY:!conflict.empty()?KILN_CAP_REASON_CONFLICT:refused?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING;
+        const char* why=ammo_fault?"ammunition adapter faulted; native equip of its synthetic rows remains suppressed":ready?"qualified native presentation adapter installed":!online?"no game in this process":wrong_side?"tool presentation is client-only":!enabled?"hooks are disabled by the build policy":unqualified?"this game build is not qualified for tools.presentation":!conflict.empty()?conflict.c_str():refused&&refused_why?refused_why:missing;
         std::string text(why);
         if(!brush_frames.empty()&&std::strcmp(name,"tools.brush_families")==0)try {text+=brush_frames;} catch(...) {}
         caps->report(parent_owner,{name,std::strlen(name)},ready?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,ready?KILN_CAP_REASON_NONE:reason,{text.data(),text.size()});
     };
     report("ui.ammo.list",ammo::available(),"exact selector/finalizer/pick mapping, stable client ECS reader or client item catalog adapter is unavailable");
     report("ui.ammo.pick",ammo::available(),"native pick suppression and backpack-source validation are not qualified or installed");
-    report("tools.material_lookup",kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP),"scoped terrain material lookup mapping is unavailable or its hook was refused",false,KILN_TOOL_HOOK_MATERIAL_LOOKUP);
-    report("tools.material_picker",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER),"selector or owned held-tool observer is unavailable");
+    report("tools.material_lookup",kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP),"scoped terrain material lookup symbol or original entry bytes did not qualify","scoped terrain material lookup hook was refused or its owner could not be created",false,KILN_TOOL_HOOK_MATERIAL_LOOKUP,true);
+    report("tools.material_picker",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER),"material selector taps or owned held-tool observer mapping is unavailable","material selector hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_SELECTOR_BUILDER,true);
     report("tools.material_snapshot",false,"separate per-player backpack/magic-chest observations are not qualified; aggregate selector counts are not split or fabricated");
-    report("tools.preview",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW),"owned preview constructor mapping is unavailable or its hook was refused",true,KILN_TOOL_HOOK_PREVIEW);
-    report("tools.brush_families",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER),"caller-scoped brush frame or owned held-tool observer is unavailable",true,KILN_TOOL_HOOK_BRUSH_PICKER);
-    report("tools.identity",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY),"root identity mapping is unavailable or its hook was refused",true,KILN_TOOL_HOOK_IDENTITY);
+    report("tools.preview",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW),"owned preview constructor symbol or original entry bytes did not qualify","owned preview constructor hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_PREVIEW,true);
+    report("tools.brush_families",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER),"caller-scoped brush frame, query bytes or owned held-tool observer mapping is unavailable","brush-frame hook was refused or faulted at runtime",true,KILN_TOOL_HOOK_BRUSH_PICKER,true);
+    report("tools.identity",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY),"root identity symbol or original entry bytes did not qualify","root identity hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_IDENTITY,true);
 }
 constexpr char kLookupPattern[]="4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00";
+// Legacy client 26430625 (64 inline rows, 0x750 stack) and expanded client 27410447 (105 inline rows, 0xb30 stack).
 constexpr char kPreviewPattern[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00";
+constexpr char kPreviewPatternExpanded[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 D0 F5 FF FF 48 81 EC 30 0B 00 00";
+// Legacy client 26430625 (+0x5d8) and expanded client 27410447 (+0x5dc).
 constexpr char kIdentityPattern[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00";
+constexpr char kIdentityPatternExpanded[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 DC 05 00 00";
+// Caller site-7 patterns for tools/BrushQueryFrame: legacy client 26430625 (0xc3fe11) and expanded client 27410447 (0xc4db45).
+constexpr char kBrushSitePatternLegacy[]="0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74";
+constexpr char kBrushSitePatternExpanded[]="0F 29 85 10 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 30 AC 00 00 E8 ?? ?? ?? ?? 89 85 84 00 00 00";
+constexpr char kBrushQueryPattern[]="4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00";
 #include "../ammo_runtime.inl"
 // tools/MaterialSelector's two halves (selector_enter): the function qualified by its first bytes as the game wrote them,
 // each site by its own instructions, both inside it. The site after the body goes in first, so a call that is inside the
@@ -427,30 +472,34 @@ bool install_selector() {
     const uintptr_t fn=ms::address(gf_api),body=ms::tap_body::address(gf_api),done=ms::tap_done::address(gf_api);
     if(!fn||!body||!done||body<=fn||done<=body)return false;
     selector_done_sub.assign(gf_api,ms::tap_done::observe(gf_api,child,&on_selector_done,0,KILN_GF_SUB_CHECKED,done_symbol));
-    if(!selector_done_sub)return false;
+    if(!selector_done_sub){mark_refused(KILN_TOOL_HOOK_SELECTOR_BUILDER);return false;}
     selector_body_sub.assign(gf_api,ms::tap_body::observe(gf_api,child,&on_selector_body,0,KILN_GF_SUB_CHECKED,body_symbol));
     if(selector_body_sub)return true;
-    selector_done_sub.reset();return false;
+    selector_done_sub.reset();mark_refused(KILN_TOOL_HOOK_SELECTOR_BUILDER);return false;
 }
 bool install_brush_frame() {
     namespace bq = gf::tools::brushQueryFrame;
     uintptr_t query=0;
     constexpr char site_symbol[]="tools/BrushQueryFrame",query_symbol[]="tools/BrushQuery";
+    constexpr const char* site_patterns[]={kBrushSitePatternLegacy,kBrushSitePatternExpanded};
     const uintptr_t site=gf_api?bq::tap_queryFrame::address(gf_api):0;
     // A successful tap lets the game call BrushQuery with our tags and up to 16 rows already in the inline array.
     // It relies on the callee appending nothing and sorting those rows (patch_brush_frame). Check both live ranges.
     if(site<7||
-       api->symbol({query_symbol,sizeof query_symbol-1},&query)!=KILN_OK||!query||
-       !qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,site_symbol,site-7,"0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74")||
-       !qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,query_symbol,query,"4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00"))return false;
+       api->symbol({query_symbol,sizeof query_symbol-1},&query)!=KILN_OK||!query)return false;
+    const int site_variant=qualify_hook_any(KILN_TOOL_HOOK_BRUSH_PICKER,site_symbol,site-7,site_patterns);
+    if(site_variant<0||!qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,query_symbol,query,kBrushQueryPattern))return false;
     uint8_t call[5]{};int32_t relative=0;
     if(hooks->read_original(site,call,sizeof call)!=KILN_OK||call[0]!=0xe8)return false;
     std::memcpy(&relative,call+1,4);
     if(int64_t(site)+5+relative!=int64_t(query))return false;
+    brush_frame_layout.store(site_variant==1?&kBrushFrameExpanded:&kBrushFrameLegacy,std::memory_order_release);
     brush_query_resume.store(site+5,std::memory_order_release);
     brush_frame_sub.assign(gf_api,bq::tap_queryFrame::modify(gf_api,child,&on_brush_query_frame,0,KILN_GF_SUB_CHECKED,site_symbol));
     if(brush_frame_sub)return true;
-    brush_query_resume.store(0,std::memory_order_release);return false;
+    brush_query_resume.store(0,std::memory_order_release);
+    brush_frame_layout.store(&kBrushFrameLegacy,std::memory_order_release);
+    mark_refused(KILN_TOOL_HOOK_BRUSH_PICKER);return false;
 }
 }
 
@@ -542,12 +591,18 @@ KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationStatus* 
     KilnBuildInfo build{};build.size=sizeof build;
     const bool online=api&&api->build_info&&api->build_info(&build)==KILN_OK;
     const bool ready=online&&build.side==KILN_SIDE_CLIENT&&build.verified&&build.hooks_enabled;
+    constexpr char pres_qual[]="qualified/tools.presentation";
+    const bool pres_qualified=ready&&api->feature&&api->feature({pres_qual,sizeof pres_qual-1});
     out->picker=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER);
     out->preview=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW);out->brushes=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER);
     out->identity=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY);
+    const bool any_conflict=!conflict_of(KILN_TOOL_HOOK_PREVIEW).empty()||!conflict_of(KILN_TOOL_HOOK_IDENTITY).empty()||
+        !conflict_of(KILN_TOOL_HOOK_BRUSH_PICKER).empty()||!conflict_of(KILN_TOOL_HOOK_SELECTOR_BUILDER).empty();
+    const bool any_refused=refused_of(KILN_TOOL_HOOK_PREVIEW)||refused_of(KILN_TOOL_HOOK_IDENTITY)||
+        refused_of(KILN_TOOL_HOOK_BRUSH_PICKER)||refused_of(KILN_TOOL_HOOK_SELECTOR_BUILDER);
     out->reason=!online?KILN_CAP_REASON_OFFLINE:build.side!=KILN_SIDE_CLIENT?KILN_CAP_REASON_WRONG_SIDE:
         !build.verified||!build.hooks_enabled?KILN_CAP_REASON_POLICY:out->picker&&out->preview&&out->brushes&&out->identity?KILN_CAP_REASON_NONE:
-        !conflict_of(KILN_TOOL_HOOK_PREVIEW).empty()||!conflict_of(KILN_TOOL_HOOK_IDENTITY).empty()||!conflict_of(KILN_TOOL_HOOK_BRUSH_PICKER).empty()?KILN_CAP_REASON_CONFLICT:KILN_CAP_REASON_SYMBOL_MISSING;
+        !pres_qualified?KILN_CAP_REASON_POLICY:any_conflict?KILN_CAP_REASON_CONFLICT:any_refused?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING;
     return KILN_OK;
 }
 void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
@@ -568,36 +623,46 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     const bool server=build.side==KILN_SIDE_SERVER&&qualified;
     const bool ammo_client=build.side==KILN_SIDE_CLIENT&&ammo::setup_layout();
     if(!client&&!server&&!ammo_client)return;
+    auto mark_all_refused=[&]() {
+        if(client||server)mark_refused(KILN_TOOL_HOOK_MATERIAL_LOOKUP);
+        if(client) {
+            mark_refused(KILN_TOOL_HOOK_PREVIEW);mark_refused(KILN_TOOL_HOOK_IDENTITY);
+            mark_refused(KILN_TOOL_HOOK_SELECTOR_BUILDER);mark_refused(KILN_TOOL_HOOK_BRUSH_PICKER);
+        }
+    };
     child=api->owner_create({"kiln.tools.presentation",23});
-    if(!child||child==parent){child=0;return;} // Never hook or revoke under the service's parent owner.
-    if(hooks->subscribe_owner_retiring(child,&owner_retiring,nullptr,&retiring)!=KILN_OK){api->owner_revoke(child);child=0;return;}
+    if(!child||child==parent){child=0;mark_all_refused();return;} // Never hook or revoke under the service's parent owner.
+    if(hooks->subscribe_owner_retiring(child,&owner_retiring,nullptr,&retiring)!=KILN_OK){api->owner_revoke(child);child=0;mark_all_refused();return;}
     const uintptr_t lookup_addr=gf::tools::terrainConfigLookup::address(gf_api);
     bool lookup_ok=false;
     if((client||server)&&lookup_addr&&qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",lookup_addr,kLookupPattern)) {
         lookup_sub.assign(gf_api,gf::tools::terrainConfigLookup::before(gf_api,child,&on_lookup_before,0,0,"tools/TerrainConfigLookup"));
         lookup_ok=static_cast<bool>(lookup_sub);
+        if(!lookup_ok)mark_refused(KILN_TOOL_HOOK_MATERIAL_LOOKUP);
     }
     kiln_tools_report_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,lookup_ok);
     if(client) {
+        constexpr const char* preview_patterns[]={kPreviewPattern,kPreviewPatternExpanded};
         const uintptr_t preview_addr=gf::tools::materialPreview::address(gf_api);
         bool preview_ok=false;
-        if(preview_addr&&qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",preview_addr,kPreviewPattern)) {
+        if(preview_addr&&qualify_hook_any(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",preview_addr,preview_patterns)>=0) {
             preview_after_sub.assign(gf_api,gf::tools::materialPreview::after(gf_api,child,&on_preview_after,0,0,"tools/MaterialPreview"));
             if(preview_after_sub)
                 preview_before_sub.assign(gf_api,gf::tools::materialPreview::before(gf_api,child,&on_preview_before,0,0,"tools/MaterialPreview"));
             preview_ok=preview_before_sub&&preview_after_sub;
-            if(!preview_ok){preview_before_sub.reset();preview_after_sub.reset();}
+            if(!preview_ok){preview_before_sub.reset();preview_after_sub.reset();mark_refused(KILN_TOOL_HOOK_PREVIEW);}
         }
         kiln_tools_report_hook(KILN_TOOL_HOOK_PREVIEW,preview_ok);
 
+        constexpr const char* identity_patterns[]={kIdentityPattern,kIdentityPatternExpanded};
         const uintptr_t identity_addr=gf::tools::rootIdentity::address(gf_api);  // own link at content.itemShown's address
         bool identity_ok=false;
-        if(identity_addr&&qualify_hook(KILN_TOOL_HOOK_IDENTITY,"tools/RootIdentity",identity_addr,kIdentityPattern)) {
+        if(identity_addr&&qualify_hook_any(KILN_TOOL_HOOK_IDENTITY,"tools/RootIdentity",identity_addr,identity_patterns)>=0) {
             identity_after_sub.assign(gf_api,gf::tools::rootIdentity::after(gf_api,child,&on_identity_after,0,0,"tools/RootIdentity"));
             if(identity_after_sub)
                 identity_before_sub.assign(gf_api,gf::tools::rootIdentity::before(gf_api,child,&on_identity_before,0,0,"tools/RootIdentity"));
             identity_ok=identity_before_sub&&identity_after_sub;
-            if(!identity_ok){identity_before_sub.reset();identity_after_sub.reset();}
+            if(!identity_ok){identity_before_sub.reset();identity_after_sub.reset();mark_refused(KILN_TOOL_HOOK_IDENTITY);}
         }
         kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY,identity_ok);
 
@@ -620,6 +685,7 @@ void kiln_tools_presentation_uninstall() {
     KilnOwner retiring_child=0;
     {std::lock_guard lock(gate);retiring_child=child;child=0;retiring=0;} // Close family admission before stopping producers.
     ammo::stop();
+    ammo::reset_layout();
     brush_frame_sub.reset();
     selector_body_sub.reset();selector_done_sub.reset();
     identity_before_sub.reset();identity_after_sub.reset();
@@ -627,6 +693,7 @@ void kiln_tools_presentation_uninstall() {
     lookup_sub.reset();
     held_provider.store(nullptr,std::memory_order_release);held_observer.stop();
     if(trace_tick_handle&&trace_client)trace_client->unsubscribe(trace_tick_handle);trace_tick_handle=0;trace_client=nullptr;
+    clear_conflicts();
     for(auto id:{KILN_TOOL_HOOK_MATERIAL_LOOKUP,KILN_TOOL_HOOK_SELECTOR_BUILDER,KILN_TOOL_HOOK_PREVIEW,KILN_TOOL_HOOK_BRUSH_PICKER,KILN_TOOL_HOOK_IDENTITY})kiln_tools_report_hook(id,0);
     report_caps(); // Parent-owned capability reports must close before the child hooks are revoked.
     {std::lock_guard lock(gate);for(const auto& [_,registration]:registrations)remove_locked(registration);registrations.clear();}
@@ -634,6 +701,7 @@ void kiln_tools_presentation_uninstall() {
     if(retiring_child&&api&&api->owner_revoke)api->owner_revoke(retiring_child);
     gf_api=nullptr;
     brush_query_resume.store(0,std::memory_order_release);
+    brush_frame_layout.store(&kBrushFrameLegacy,std::memory_order_release);
 }
 
 const KilnUiAmmoApi* kiln_tools_ammo_api() {return &ammo::table;}

@@ -100,9 +100,53 @@ uint32_t session_state() {
     KilnSessionInfo s{};s.size=sizeof(s);
     return api && api->session && api->session(&s)==KILN_OK ? s.state : KILN_SESSION_NONE;
 }
+struct ActionUnavailable {uint32_t reason;const char* why;};
+bool find_unavailable_cap(const char* name,uint32_t* reason) {
+    if(!caps||!caps->find)return false;
+    KilnCapRow row{};row.size=sizeof row;
+    if(caps->find(text(name),&row)!=KILN_OK||row.state!=KILN_CAP_UNAVAILABLE)return false;
+    *reason=row.reason;return true;
+}
+ActionUnavailable unavailable_why(uint32_t mode) {
+    KilnBuildInfo build{};build.size=sizeof build;
+    if(api&&api->build_info&&api->build_info(&build)==KILN_OK&&(!build.verified||!build.hooks_enabled))
+        return {KILN_CAP_REASON_POLICY,"terrain actions require a verified executable with game hooks enabled"};
+    uint32_t cap_reason=KILN_CAP_REASON_NONE;
+    if(mode==KILN_TOOL_POLICY_REMOVE&&
+       !(kiln_tools_hook_installed(KILN_TOOL_HOOK_KERNEL_FILTER)&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BUILDING_SUPPRESS))) {
+        if(find_unavailable_cap("build.filtered_terrain",&cap_reason)) {
+            if(cap_reason==KILN_CAP_REASON_POLICY)return {KILN_CAP_REASON_POLICY,"this game build is not qualified for build.filtered_terrain"};
+            if(cap_reason==KILN_CAP_REASON_CONFLICT)return {KILN_CAP_REASON_CONFLICT,"a required terrain removal hook conflicts with another module (see build.filtered_terrain)"};
+            if(cap_reason==KILN_CAP_REASON_FAULTED)return {KILN_CAP_REASON_FAULTED,"a required terrain removal hook was refused or faulted (see build.filtered_terrain)"};
+            if(cap_reason==KILN_CAP_REASON_SERVICE_MISSING||cap_reason==KILN_CAP_REASON_SERVICE_OLDER)
+                return {cap_reason,"required hook provenance APIs are unavailable (see build.filtered_terrain)"};
+        }
+        if(api&&(!api->feature||!api->feature(str("qualified/build.filtered_terrain"))))
+            return {KILN_CAP_REASON_POLICY,"this game build is not qualified for build.filtered_terrain"};
+    }
+    if(mode==KILN_TOOL_POLICY_ADD) {
+        if(!kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP)) {
+            if(find_unavailable_cap("tools.material_lookup",&cap_reason)) {
+                if(cap_reason==KILN_CAP_REASON_POLICY)return {KILN_CAP_REASON_POLICY,"this game build is not qualified for tools.presentation"};
+                if(cap_reason==KILN_CAP_REASON_CONFLICT)return {KILN_CAP_REASON_CONFLICT,"tools.material_lookup conflicts with another module"};
+                if(cap_reason==KILN_CAP_REASON_FAULTED)return {KILN_CAP_REASON_FAULTED,"tools.material_lookup hook was refused or faulted"};
+            }
+            if(api&&(!api->feature||!api->feature(str("qualified/tools.presentation"))))
+                return {KILN_CAP_REASON_POLICY,"this game build is not qualified for tools.presentation"};
+        }
+        if(!kiln_tools_hook_installed(KILN_TOOL_HOOK_COST)&&find_unavailable_cap("build.paid_terrain",&cap_reason)) {
+            if(cap_reason==KILN_CAP_REASON_CONFLICT)return {KILN_CAP_REASON_CONFLICT,"build.paid_terrain conflicts with another module"};
+            if(cap_reason==KILN_CAP_REASON_FAULTED)return {KILN_CAP_REASON_FAULTED,"build.paid_terrain hook was refused or faulted"};
+            if(cap_reason==KILN_CAP_REASON_POLICY)return {KILN_CAP_REASON_POLICY,"build.paid_terrain is disabled by policy"};
+        }
+    }
+    return {KILN_CAP_REASON_SYMBOL_MISSING,"one or more required authoritative terrain action hooks are not installed"};
+}
 kt::ActionAvailability availability(uint32_t mode) {
-    return kt::action_availability(api!=nullptr,lifecycle.load() && kiln_tools_actions_ready(mode),
-        session_state(),world.load()!=0,kiln_tools_actions_faulted());
+    const bool ready=lifecycle.load() && kiln_tools_actions_ready(mode);
+    const auto why=ready ? ActionUnavailable{KILN_CAP_REASON_NONE,""} : unavailable_why(mode);
+    return kt::action_availability(api!=nullptr,ready,session_state(),world.load()!=0,
+        kiln_tools_actions_faulted(),why.reason,why.why);
 }
 void report_caps() {
     const auto remove=availability(KILN_TOOL_POLICY_REMOVE),add=availability(KILN_TOOL_POLICY_ADD);

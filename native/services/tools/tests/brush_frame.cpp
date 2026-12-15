@@ -23,6 +23,29 @@ struct Frame {
     struct Row {uint64_t lead;uint32_t item;uint8_t zero[0x34];uint32_t nominator,denominator;};
     Row row(size_t i) const {Row r;std::memcpy(&r,reinterpret_cast<const void*>(regs.rbp+0x6b8+i*72),72);return r;}
 };
+struct ExpandedFrame {
+    alignas(16) std::array<uint8_t,0x2f28> bytes{};
+    uint32_t info{};
+    KilnRegisters regs{};
+    explicit ExpandedFrame(uint32_t item) :info(item) {
+        regs.rsp=reinterpret_cast<uintptr_t>(bytes.data());regs.rbp=regs.rsp+0x100;
+        regs.rcx=regs.rbp+0x6b0;regs.rdx=regs.rsp+0x50;regs.r8=regs.rbp+0x110;regs.r9=regs.rsp+0x30;
+        const uintptr_t ptr=reinterpret_cast<uintptr_t>(&info),data=regs.rbp+0x6d8;const uint64_t cap=16;
+        std::memcpy(reinterpret_cast<void*>(regs.rbp+0x128),&item,4);std::memcpy(reinterpret_cast<void*>(regs.rbp+0xf0),&ptr,sizeof ptr);
+        std::memcpy(reinterpret_cast<void*>(regs.rcx),&data,sizeof data);std::memcpy(reinterpret_cast<void*>(regs.rcx+16),&cap,8);
+        std::memcpy(reinterpret_cast<void*>(regs.r9),overgrowth_brush_tag.data(),16);std::memcpy(reinterpret_cast<void*>(regs.r8),overgrowth_brush_tag.data(),16);
+    }
+    bool own_tag(const uint8_t* tag) const {return !std::memcmp(reinterpret_cast<const void*>(regs.r9),tag,16);}
+    uint64_t count() const {uint64_t c;std::memcpy(&c,reinterpret_cast<const void*>(regs.rcx+8),8);return c;}
+    Frame::Row row(size_t i) const {Frame::Row r;std::memcpy(&r,reinterpret_cast<const void*>(regs.rbp+0x6d8+i*72),72);return r;}
+};
+static void invoke_expanded(uintptr_t site,ExpandedFrame& frame) {
+    if(site==mid_site) {
+        auto ev=gf::tools::brushQueryFrame::tap_queryFrame::ModifyEvent::from_regs_(&frame.regs,0);
+        on_brush_query_frame(ev);
+        ev.flush_(&frame.regs);
+    }
+}
 static void invoke(uintptr_t site,Frame& frame) {
     if(site==mid_site) {
         auto ev=gf::tools::brushQueryFrame::tap_queryFrame::ModifyEvent::from_regs_(&frame.regs,0);
@@ -112,6 +135,21 @@ int main() {
         held_item=many[18].item;Frame past(many[18].item);invoke(0xc3fe18,past);
         CHECK(past.own_tag(wide.identity)&&past.count()==16&&past.row(15).item==many[15].item&&brush_trace.last()==BrushFrameExit::Patched);
         CHECK(kiln_tools_remove_family(7,wide_handle)==KILN_OK);
+    }
+    // Client 27410447 expanded layout selected via brush_frame_layout.
+    {
+        brush_frame_layout.store(&kBrushFrameExpanded,std::memory_order_release);
+        mid_site=0xc4db4c;brush_query_resume.store(0xc4db51);
+        held_item=family.tool;
+        ExpandedFrame exp_own(family.tool);invoke_expanded(0xc4db4c,exp_own);
+        CHECK(exp_own.own_tag(family.identity)&&!std::memcmp(reinterpret_cast<const void*>(exp_own.regs.r8),family.identity,16));
+        CHECK(exp_own.count()==3);
+        for(size_t i=0;i<3;++i)CHECK(exp_own.row(i).item==brushes[i].item&&exp_own.row(i).nominator==i+1&&exp_own.row(i).denominator==1);
+        // Legacy frame is rejected when expanded layout is active.
+        Frame legacy_mismatch(family.tool);const auto before=legacy_mismatch.bytes;
+        invoke(0xc4db4c,legacy_mismatch);CHECK(legacy_mismatch.bytes==before&&brush_trace.last()==BrushFrameExit::FrameMismatch);
+        brush_frame_layout.store(&kBrushFrameLegacy,std::memory_order_release);
+        mid_site=0xc3fe18;brush_query_resume.store(0xc3fe1d);
     }
     held_item=family.tool;
 #ifdef _WIN32

@@ -9,7 +9,7 @@ namespace kiln::tools {
 // No historical-layout defaults. The core's feature reason wins over a later layout refusal.
 inline bool ammo_reader_offset(const KilnApi* api,const char* name,int64_t& out) {
     return api&&api->constant&&api->constant({name,std::strlen(name)},&out)==KILN_OK&&
-        out>=0&&out<=std::numeric_limits<int32_t>::max();
+        out>=0&&out<=(std::numeric_limits<int32_t>::max)();
 }
 struct AmmoCatalogLayout {int64_t registry,map,capacity,count,bits,keys,values,category,subtype,ammo,first,second;};
 inline bool ammo_catalog_layout(const KilnApi* api,AmmoCatalogLayout& out) {

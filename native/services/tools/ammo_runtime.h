@@ -22,5 +22,10 @@ bool start();
 bool available();
 bool failed();
 bool legacy_layout();
+void reset_layout();
+kiln::tools::SelectorGroup* group_at(kiln::tools::SelectorGroup*,unsigned);
+size_t selected_offset();
+size_t valid_offset();
+size_t held_info_offset();
 extern const KilnUiAmmoApi table;
 } }

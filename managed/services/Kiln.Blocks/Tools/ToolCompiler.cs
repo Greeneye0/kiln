@@ -102,24 +102,131 @@ internal static partial class Compiler
 internal static class ToolFamilyRuntime
 {
     private static readonly Dictionary<string,List<(ulong Owner,ulong Handle)>> Handles=new(StringComparer.Ordinal);
+    private static readonly string[] PresentationCaps=["tools.material_picker","tools.preview","tools.brush_families","tools.identity"];
+    internal static Func<ulong,string,(int Result,ulong Handle)>? TestDefine;
+    internal static Action<ulong,ulong>? TestRemove;
+    internal static Func<string,Capability>? TestCapability;
+    internal static Func<string,uint?>? TestItemId;
+
     internal static void Publish(ModBlocks mod,string name,Guid identity,Guid? pool,BuildingToolBlock block,IReadOnlyList<BlockHandle<TerrainBrushBlock>> brushes,
         IReadOnlyList<ToolMaterialPoolEntry> entries,ToolActionPlan actions,Action<string> problem)
     {
         var materials=new List<ToolFamilyMaterial>();
         for(var i=0;i<entries.Count;i++) {
-            var ctx=new BlockContext(mod,"buildingtool "+name);var entry=Content.Items.Get(ctx.ItemName(entries[i].Item,$"entries[{i}].item"));
-            if(entry is null) {problem($"{name}, entries[{i}].item: no live item");return;}
-            materials.Add(new(entry.Id,entries[i].TerrainMaterial,entries[i].VoxelsPerItem));
+            var ctx=new BlockContext(mod,"buildingtool "+name);var itemName=ctx.ItemName(entries[i].Item,$"entries[{i}].item");
+            var itemId=TestItemId is {} resolve?resolve(itemName):Content.Items.Get(itemName)?.Id;
+            if(itemId is not {} id) {problem($"{name}, entries[{i}].item: no live item");return;}
+            materials.Add(new(id,entries[i].TerrainMaterial,entries[i].VoxelsPerItem));
         }
         var definition=new ToolFamilyDefinition(identity,pool is {} p?BlockIds.Fnv(p):0,block.Name,block.Description??"",new(block.Primary,BlockIds.Fnv(actions.PrimaryProgram)),
             new(block.Secondary,BlockIds.Fnv(actions.SecondaryProgram)),materials.ToArray(),brushes.Select(b=>new ToolFamilyBrush(BlockIds.Fnv(b.Guid),b.Block.Radius)).ToArray());
-        var result=ToolsNative.Define(mod.Owner,definition,out var handle);
-        if(result!=0) {problem($"{name}: the complete native tool policy is unavailable or refused ({result}); no tool action is admitted");return;}
+        int result;ulong handle;
+        if(TestDefine is {} define) (result,handle)=define(mod.Owner,definition.Name);
+        else result=ToolsNative.Define(mod.Owner,definition,out handle);
+        if(result!=0) {problem(DescribeFailure(name,block,result,TestCapability));return;}
         if(!Handles.TryGetValue(mod.Id,out var held))Handles[mod.Id]=held=[];held.Add((mod.Owner,handle));
+        if(DescribePresentationIssue(name,TestCapability) is {} presentation)problem(presentation);
     }
     internal static void Forget(string mod)
     {
         if(!Handles.Remove(mod,out var handles))return;
-        foreach(var (owner,handle) in handles)ToolsNative.Remove(owner,handle);
+        foreach(var (owner,handle) in handles) {
+            if(TestRemove is {} remove)remove(owner,handle);
+            else ToolsNative.Remove(owner,handle);
+        }
+    }
+    internal static string DescribeFailure(string name,BuildingToolBlock block,int result,Func<string,Capability>? getCapability=null)
+    {
+        if(result==1)return $"{name}: the native tool service rejected the tool family definition (invalid argument, error {result}); no tool action is admitted";
+        if(result==6)return $"{name}: the mod owner is no longer active (error {result}); no tool action is admitted";
+        var cap=getCapability??Capabilities.Get;
+        var service=cap("kiln.tools");
+        if(service.State==CapabilityState.Unavailable&&service.Reason is CapabilityReason.ServiceMissing or CapabilityReason.ServiceOlder or CapabilityReason.Offline)
+            return $"{name}: the native building-tool service is unavailable ({FormatCap(service)}); no tool action is admitted (error {result})";
+        var hasRemove=block.Primary.Mode==TerrainToolMode.Remove||block.Secondary.Mode==TerrainToolMode.Remove;
+        var hasAdd=block.Primary.Mode==TerrainToolMode.Add||block.Secondary.Mode==TerrainToolMode.Add;
+        var concrete=new List<string>();
+        if(hasRemove)concrete.Add("build.filtered_terrain");
+        if(hasAdd) {concrete.Add("build.paid_terrain");concrete.Add("tools.material_lookup");concrete.Add("tools.history");}
+        concrete.Add("tools.build_area");
+        var aggregate=new List<string>();
+        if(hasRemove)aggregate.Add("tools.actions.remove");
+        if(hasAdd)aggregate.Add("tools.actions.add");
+        aggregate.Add("tools.actions");
+        var issues=CollectUnavailable(concrete,cap);
+        if(issues.Count==0)issues=CollectUnavailable(aggregate,cap);
+        if(issues.Count==0)issues=CollectUnavailable(["tools.material_lookup",..PresentationCaps],cap);
+        if(issues.Count==0)
+            return $"{name}: the complete native tool policy is unavailable or refused (error {result}); no tool action is admitted";
+        var primary=PrimaryReason(issues);
+        var summary=Summarize(issues);
+        return primary switch {
+            CapabilityReason.Conflict => $"{name}: another mod conflicts with required building-tool hooks ({summary}); no tool action is admitted (error {result})",
+            CapabilityReason.Faulted => $"{name}: required building-tool hooks were refused or faulted ({summary}); no tool action is admitted (error {result})",
+            CapabilityReason.Policy when HasNotQualified(issues) => $"{name}: this game build is not qualified for required building-tool hooks ({summary}); no tool action is admitted (error {result})",
+            CapabilityReason.Policy => $"{name}: required building-tool hooks are disabled by build policy ({summary}); no tool action is admitted (error {result})",
+            CapabilityReason.ServiceMissing or CapabilityReason.ServiceOlder or CapabilityReason.Offline => $"{name}: the native building-tool service is unavailable ({summary}); no tool action is admitted (error {result})",
+            CapabilityReason.SymbolMissing => $"{name}: required building-tool symbols or code layouts did not qualify on this build ({summary}); no tool action is admitted (error {result})",
+            _ => $"{name}: required building-tool capabilities are unavailable ({summary}); no tool action is admitted (error {result})",
+        };
+    }
+    internal static string? DescribePresentationIssue(string name,Func<string,Capability>? getCapability=null)
+    {
+        var cap=getCapability??Capabilities.Get;
+        var issues=new List<Capability>();
+        foreach(var capName in PresentationCaps) {
+            var row=cap(capName);
+            if(row.State==CapabilityState.Unavailable&&row.Reason is not (CapabilityReason.Unknown or CapabilityReason.WrongSide or CapabilityReason.Offline))
+                issues.Add(row);
+        }
+        if(issues.Count==0)return null;
+        var primary=PrimaryReason(issues);
+        var summary=Summarize(issues);
+        return primary switch {
+            CapabilityReason.Conflict => $"{name}: tool actions were bound, but client tool presentation conflicts with another mod ({summary}); equipping the tool may open vanilla Overgrowth",
+            CapabilityReason.Faulted => $"{name}: tool actions were bound, but client tool presentation hooks were refused or faulted ({summary}); equipping the tool may open vanilla Overgrowth",
+            CapabilityReason.Policy when HasNotQualified(issues) => $"{name}: tool actions were bound, but this game build is not qualified for client tool presentation ({summary}); equipping the tool may open vanilla Overgrowth",
+            CapabilityReason.Policy => $"{name}: tool actions were bound, but client tool presentation is disabled by build policy ({summary}); equipping the tool may open vanilla Overgrowth",
+            CapabilityReason.SymbolMissing => $"{name}: tool actions were bound, but client tool presentation symbols or code layouts did not qualify ({summary}); equipping the tool may open vanilla Overgrowth",
+            _ => $"{name}: tool actions were bound, but client tool presentation is unavailable ({summary}); equipping the tool may open vanilla Overgrowth",
+        };
+    }
+    private static List<Capability> CollectUnavailable(IEnumerable<string> names,Func<string,Capability> cap)
+    {
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        var rows=new List<Capability>();
+        foreach(var capName in names) {
+            if(!seen.Add(capName))continue;
+            var row=cap(capName);
+            if(row.State==CapabilityState.Unavailable&&row.Reason is not (CapabilityReason.Unknown or CapabilityReason.WrongSide))
+                rows.Add(row);
+        }
+        rows.Sort((a,b)=>Priority(a.Reason).CompareTo(Priority(b.Reason)));
+        return rows;
+    }
+    private static int Priority(CapabilityReason reason)=>reason switch {
+        CapabilityReason.Conflict => 0,
+        CapabilityReason.Faulted => 1,
+        CapabilityReason.Policy => 2,
+        CapabilityReason.ServiceMissing or CapabilityReason.ServiceOlder or CapabilityReason.Offline => 3,
+        CapabilityReason.SymbolMissing => 4,
+        _ => 5,
+    };
+    private static CapabilityReason PrimaryReason(List<Capability> issues)=>issues[0].Reason;
+    private static bool HasNotQualified(List<Capability> issues)=>
+        issues.Any(c=>c.Reason==CapabilityReason.Policy&&c.ReasonText is {Length:>0} t&&t.Contains("not qualified",StringComparison.OrdinalIgnoreCase));
+    private static string FormatCap(Capability c)=>
+        string.IsNullOrWhiteSpace(c.ReasonText)?$"{c.Name} ({Capabilities.CodeName(c.Reason)})":$"{c.Name}: {c.ReasonText}";
+    private static string Summarize(List<Capability> issues)
+    {
+        var groups=new List<(List<string> Names,CapabilityReason Reason,string Text)>();
+        foreach(var row in issues) {
+            var text=row.ReasonText??"";
+            var existing=groups.FindIndex(g=>g.Reason==row.Reason&&string.Equals(g.Text,text,StringComparison.Ordinal));
+            if(existing>=0)groups[existing].Names.Add(row.Name);
+            else groups.Add(([row.Name],row.Reason,text));
+        }
+        return string.Join("; ",groups.Take(3).Select(g=>
+            string.IsNullOrWhiteSpace(g.Text)?$"{string.Join(", ",g.Names)} ({Capabilities.CodeName(g.Reason)})":$"{string.Join(", ",g.Names)}: {g.Text}"));
     }
 }

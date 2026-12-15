@@ -23,7 +23,13 @@ sha=598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6
 for scenario in foreign foreign-late foreign-mismatch unknown foreign-wrong-target foreign-call-unreadable; do
     "$out/service_presentation_lifecycle" "$sha" "$scenario"
 done
-# On a qualified build, the brush call site and its live callee both stay strict, as do all three entry hooks.
-for scenario in brush-query-foreign brush-site-foreign entry-foreign; do
+# Qualified expanded-layout client 27410447: all presentation and ammo hooks install, with distinct conflict/refusal/missing reasons.
+sha_27410447=189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478
+"$out/service_presentation_lifecycle" "$sha_27410447"
+for scenario in brush-query-foreign brush-site-foreign entry-foreign refuse-hooks missing-bytes; do
+    "$out/service_presentation_lifecycle" "$sha_27410447" "$scenario"
+done
+# On legacy qualified build 26430625, the brush call site and its live callee both stay strict, as do all three entry hooks.
+for scenario in brush-query-foreign brush-site-foreign entry-foreign refuse-hooks missing-bytes; do
     "$out/service_presentation_lifecycle" - "$scenario"
 done
