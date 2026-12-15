@@ -3885,7 +3885,7 @@
         "sigdb/symbols/client.d/ui-hooks.json:8",
         "native/core/src/services/ui_values_inventory.cpp:55-65",
         "native/core/src/services/ui_values_inventory.cpp:376-412",
-        "native/services/ui/input.cpp:1022-1043"
+        "native/services/ui/input.cpp:1029-1050"
       ],
       "confidence": "checked",
       "note": "no hook of its own: rides ui.slots.inspect's three observe hooks (ensure_installed(kListSlots)) and kiln.ui's window-input path (subscribe_pointer_press); the steer is on window messages, not game memory"
