@@ -23,6 +23,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "../button_contrast.h"
 #include "fake_game.h"
 #include "font_metrics.h"
 #include "character_preview.h"
@@ -840,6 +841,16 @@ int check() {
         // hairline would truncate to 0 and every border, separator and the text cursor vanish
         ImGuiStyle st;
         kui::theme_make_style(kui::theme::defaults(), 1280.0f / 1920.0f, 1.2f, st);
+        // The current game look uses theme tokens. The classic style host test stubs this path.
+        for (float opacity : {1.0f, 0.10f}) {
+            st.Colors[ImGuiCol_WindowBg].w = opacity;
+            for (int slot : {ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive}) {
+                const double dark = kui::test::button_contrast(st, slot, 0);
+                const double bright = kui::test::button_contrast(st, slot, 1);
+                std::printf("game %.2f %s contrast %.2f dark, %.2f bright\n", opacity, ImGui::GetStyleColorName(slot), dark, bright);
+                req(dark >= 4.5 && bright >= 4.5, "plain game button label contrast >= 4.5");
+            }
+        }
         req(st.WindowBorderSize >= 1 && st.FrameBorderSize >= 1 && st.PopupBorderSize >= 1 && st.ChildBorderSize >= 1 &&
                 st.SeparatorSize >= 1 && st.SeparatorTextBorderSize >= 1 && st.TabBarBorderSize >= 1 && st.InputTextCursorSize >= 1 &&
                 st.TabBarOverlineSize >= 1,
