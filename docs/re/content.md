@@ -749,11 +749,17 @@ them apart: a neighbourhood that is full, or a scan that gave up (it queried at 
   a last resort.
 - **What is reserved at boot** (`native/services/content/nearmem.cpp`, `boot()`). The low arena (Wine) as before, then a ladder of arenas above 4 GB:
   from the first free run of 1 GB at or above the system's next default allocation (a `VirtualAlloc(NULL)` probe, never below 4 GB: whatever the runtime
-  reserved before that is skipped) one 128 MB arena every 3.5 GB for 24 GB (7 arenas, 896 MB of address space, nothing committed). A stride under 2 x reach means every address from the first arena to the last arena + 1.98 GB has an
+  reserved before that is skipped) one 128 MB arena every 3.5 GB for 24 GB (7 arenas, 896 MB of address space, nothing committed). With all seven in place, a stride under 2 x reach means every address from the first arena to the last arena + 1.98 GB has an
   arena in reach; a gap of 3.4 GB still holds the game's biggest blocks (2 GB). The ladder is relative to the system's own front, not to the executable image:
   the server's image (preferred base 0x140000000, 31 MB) is `DYNAMICBASE | HIGH_ENTROPY_VA`, so Windows can load it anywhere and it says nothing of where the data lands.
+- **Gaps on Windows dedicated servers** (#292). On 12 failed starts the closest arena was 2.61–2.84 GiB above
+  the buff collection. The scan reached both edges without finding a usable run. After placing the large arenas,
+  Kiln now searches within 1 GiB of any missed rung and one stride below the start if the low and high windows do not overlap.
+  Each search visits at most 4,096 regions per direction and can reserve 2–16 MiB before the game fills the holes.
+  These reservations also commit pages only when a caller needs them. The simulated maps in `near_test.cpp`
+  cover both explanations for the observed distances. The original report omitted absolute addresses and boot logs.
 - **When nothing is in reach** `find` walks the window: both directions, the nearer side first, no limit of 4096 regions (the limit is now 262,144 regions
-  a direction, which a 4 GB window of 64 KB regions never reaches), and reserves the first free run that holds the block (an arena of up to 8 MB
+  a direction, which a 4 GB window of 64 KB regions never reaches), and reserves the first free run that holds the block (an arena of up to 2 MB
   of it, so one walk serves a neighbourhood). A scan that found nothing is remembered per 64 MB for 5 s, so a pack of hundreds of definitions does not walk the
   window for each; the failure is logged once per neighbourhood, with the target, the window, the regions seen on each side and why each walk stopped, the
   largest free run and why it did not fit, and the nearest arena (in reach / out of reach / full).

@@ -358,15 +358,23 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 - **Room** (since 0.2.0-dev.29): 4,096 buff clones per process, all mods together. It is Kiln's own quota, not the
   game's: the game finds a buff by its 32-bit id, and a buff on an entity, on the wire (`BuffNetworkData`) or in a save
   carries that id, never a record number, so the room changes nothing the game sends or saves. The records are
-  reserved in one block next to the game's collection when the first world loads (804,080 bytes for 4,096 clones and
-  the game's 274 buffs, plus a header of about 100 KB with the map once a clone exists); the registries keep reading
-  the game's own collection until there is a clone. When the address space next to the collection cannot give that
+  reserved in one block next to the game's collection when the first world loads (804,816 bytes for 4,096 clones
+  on a build with 278 game buffs, plus a header of about 100 KB once a clone exists). Kiln sets aside address space
+  at startup, including smaller holes near missed reservations and below the first large free region. It commits
+  pages as it uses them. The registries keep reading the game's own collection until there is a clone.
+  When the address space next to the collection cannot give that
   block (kiln.log "no memory near the buff collection for 4096 clones … trying the 1024-clone room"), the room is
   1,024 for the process. Capability `gamedata.expanded_buff_room` says which: pending until the first world, then
   available with 4,096 or unavailable with the reason. Sizes are computed in 64 bits and checked before memory is asked
   for. A clone is refused, with its reason, when the room is full ("Kiln's buff collection is full (4096 clones)"),
   when its GUID's id is 0, a game buff's or another clone's (FNV-1a of two GUIDs can be equal: the second is refused
   and the message names the first), and when near memory has no room for a header. The room is fixed until a restart.
+- **If neither block fits**, the game keeps its original buffs. For each definition queued in `OnLoad`,
+  `Content.Buffs.Definitions()` shows state `error` and explains the missing room after world load.
+  Once that failure is known, both registration timings return `CapacityExceeded` with the reason and zero slots.
+  Kiln leaves any previously accepted file for the next start and does not queue new ones for a capacity failure.
+  Look for `no near memory` in kiln.log or the attached dedicated server console for the address window.
+  The same refusal reason is in `clones.buffCopy.why` in the game data status.
 - **Headers** (since 0.2.0-dev.29): the map the game reads is rebuilt and published as a new header when clones are
   added, and an old header is never freed (a game thread may still be reading it). So clones are published in
   batches: a world's load publishes one header for every clone defined before it, one data pack's `"add"` list one

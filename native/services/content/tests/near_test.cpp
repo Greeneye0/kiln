@@ -323,6 +323,54 @@ static void test_issue_boot_ladder() {
     std::printf("   %s\n", nm.report().c_str());
 }
 
+// #292: the reporter redacted addresses, but every failed boot had seven arenas, the nearest
+// 2.61-2.84 GiB ABOVE the collection. Even 2112 bytes had no aligned space left at world load.
+// Exercise both ways to get that gap, below the first big run and at a refused rung.
+static void test_buff_cold_start() {
+    constexpr uintptr_t high = 0x20000000000ull;
+    for (bool missed : {false, true}) {
+        for (uintptr_t above : {2673 * MB, 2888 * MB, 2908 * MB}) {
+            SimSpace sp;
+            Logs lg;
+            Config cfg;
+            uintptr_t nearest = high;
+            if (missed) {
+                sp.front_hint = high;
+                sp.take(high + cfg.ladder_stride, 4 * cfg.ladder_size);  // all four tries for the second arena
+                nearest += 2 * cfg.ladder_stride;
+            } else {
+                // A default allocation can use a small hole before the first 1 GiB gap.
+                sp.take(sp.lim.lowest, high - 3 * GB - sp.lim.lowest);
+                for (int i = 0; i < 6; ++i)
+                    sp.take(high - i * 512 * MB - sp.lim.granularity, sp.lim.granularity);
+            }
+            const uintptr_t coll = nearest - above + 0xda60;
+            NearMemory nm = make(sp, lg, cfg);
+            nm.boot();
+            CHECK(sp.commits == 0, "cold-start reservations use no committed pages");
+            sp.fill(coll - 2 * GB, coll + 2 * GB + 128 * MB, 320 * KB);
+            const auto before = sp.queries;
+            check_alloc(sp, cfg, nm.alloc(coll + 110 * MB, 2112), coll + 110 * MB, 2112, "early game-data allocation");
+            check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "278 game buffs plus 4096 clones");
+            check_alloc(sp, cfg, nm.alloc(coll, 101000), coll, 101000, "room for the enlarged lookup table");
+            CHECK(sp.queries == before, "boot covers the filled window (missed rung %d, distance %llu MiB)",
+                  missed, (unsigned long long)(above / MB));
+            if (lg.warning()) std::printf("   %s\n", lg.warning()->c_str());
+        }
+    }
+    // The fixed low arena can reach the nominal preceding rung at 3.5 GiB, yet still
+    // come up short of a collection 2.8 GiB below the first high reservation.
+    SimSpace sp;
+    Logs lg;
+    Config cfg;
+    sp.front_hint = 7 * GB;
+    NearMemory nm = make(sp, lg, cfg);
+    nm.boot();
+    const uintptr_t coll = sp.front_hint - 2888 * MB;
+    sp.fill(coll - 2 * GB, coll + 2 * GB, 4 * MB);
+    check_alloc(sp, cfg, nm.alloc(coll, 804816), coll, 804816, "between the low arena and the first high one");
+}
+
 // The Wine layout: the low 4 GB nearly full, the data in it; a clone served by kiln.assets above 4 GB.
 static void test_wine() {
     std::printf("== Wine: low 4 GB nearly full\n");
@@ -376,7 +424,9 @@ static void test_wine() {
     NearMemory nm3 = make(sp3, lg3, cfg);
     nm3.boot();
     CHECK(lg3.has("no room for 128 MB at any of the fixed low addresses"), "the log says that no low arena was possible");
-    CHECK(nm3.arenas().size() == 7, "the ladder is made anyway (%zu)", nm3.arenas().size());
+    CHECK(std::count_if(nm3.arenas().begin(), nm3.arenas().end(), [](const auto& a) { return a.base >= 4 * GB; }) == 7,
+          "all seven high arenas are made anyway");
+    CHECK(nm3.arenas().size() == 8 && nm3.arenas().back().base < 4 * GB, "a small reservation covers the missing low arena");
 }
 
 // The ladder leaves no address up to its end out of reach of an arena; it follows the system's front.
@@ -662,6 +712,7 @@ int main() {
         std::printf("#### %s\n", wine ? "queries answered as Wine does (the queried page is the region's base)" : "queries answered as Windows does");
         test_issue_dense();
         test_issue_boot_ladder();
+        test_buff_cold_start();
         test_wine();
         test_ladder();
         test_no_room();

@@ -59,15 +59,24 @@ void NearMemory::boot() {
     const uintptr_t from = std::max(align_up(first, gran), align_up(cfg_.ladder_floor, gran));
     const uintptr_t gap = first_gap(from, cfg_.ladder_gap);  // something big below (the runtime's reservations) pushes the game's data past it
     const uintptr_t start = gap ? gap : from;
+    // A small resource can land in the fragmented space BEFORE that big run. On #292's failed
+    // boots the closest reservation was 2.61-2.84 GiB above the collection, with no aligned hole
+    // left at first world load. Cover the preceding rung unless the low and high windows overlap.
+    std::vector<uintptr_t> gaps;
+    if (start <= lim_.highest && start > cfg_.ladder_stride + lim_.lowest) {
+        if (arenas_.empty() || dist(arenas_.front().base, start) >= 2 * cfg_.reach)
+            gaps.push_back(start - cfg_.ladder_stride);
+    }
     std::string where;
     size_t made = 0;
     for (uintptr_t i = 0; i * cfg_.ladder_stride <= cfg_.ladder_span; ++i) {
         const uintptr_t at = start + i * cfg_.ladder_stride;
-        if (at < start || at + cfg_.ladder_size > lim_.highest) break;
+        if (at < start || at > lim_.highest || cfg_.ladder_size > lim_.highest - at) break;
+        const size_t before = made;
         // taken already (the system's own allocation, a module): the next free spot, a little further up
         for (uintptr_t k = 0; k < 4; ++k) {
             const uintptr_t try_at = at + k * cfg_.ladder_size;
-            if (try_at + cfg_.ladder_size > lim_.highest) break;
+            if (try_at < at || try_at > lim_.highest || cfg_.ladder_size > lim_.highest - try_at) break;
             if (const uintptr_t p = space_.reserve(try_at, cfg_.ladder_size)) {
                 arenas_.push_back(Arena{p, cfg_.ladder_size, 0});
                 where += (where.empty() ? "" : ", ") + hex(p);
@@ -75,11 +84,25 @@ void NearMemory::boot() {
                 break;
             }
         }
+        if (made == before) gaps.push_back(at);
     }
     if (!made) note(0, "near memory: no room for the arenas above 4 GB (from " + hex(start) + ")");
     else
         note(0, "near memory: " + num(made) + " arena(s) of " + num(cfg_.ladder_size >> 20) + " MB set aside above 4 GB, from " + hex(start) + " (the system's next allocation would go to " +
                     hex(first) + "): " + where);
+    // Keep the main ladder's placement. Only search near omitted rungs, with the smaller
+    // optional scan budget. Reserve address space only. Even 2 MiB holds the first chunk,
+    // the expanded buff mirror and its lookup table. Leave more room when the hole allows it.
+    for (uintptr_t target : gaps) {
+        Scan scan;
+        uintptr_t p = 0, n = 0;
+        if (find(target, cfg_.arena_found, 16u << 20, cfg_.near_reach, cfg_.optional_budget, &scan, &p, &n)) {
+            arenas_.push_back(Arena{p, n, 0});
+            note(0, "near memory: " + size_text(n) + " set aside at " + hex(p) + " for the gap near " + hex(target));
+        } else {
+            note(0, "near memory: no spare arena for the gap near " + hex(target));
+        }
+    }
 }
 
 // The first free run of at least `size` bytes at or above `from` (0: none found in a few thousand regions).
@@ -146,9 +169,7 @@ bool NearMemory::find(uintptr_t target, uintptr_t need, uintptr_t want, uintptr_
     *sc = Scan{};
     sc->target = target;
     sc->need = need;
-    const uintptr_t lo = target > window + lim_.lowest ? target - window : lim_.lowest;
-    uintptr_t hi = target + window;
-    if (hi < target || hi > lim_.highest + 1) hi = lim_.highest + 1;
+    const auto [lo, hi] = window_around(target, window, lim_);
     sc->lo = lo;
     sc->hi = hi;
     const uint64_t t0 = space_.now_us();
