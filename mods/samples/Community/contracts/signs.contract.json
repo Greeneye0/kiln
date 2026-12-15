@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "signs",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "a64e87caa95ee0c220d8f5adcc3ace31a23cdf0e00323000ef7e8538784b729d",
+      "shape": {
+        "effect": "query",
+        "id": "signs:api.amount",
+        "input": "u32",
+        "kind": "call",
+        "major": 1,
+        "output": {
+          "maxBytes": 16,
+          "type": "text"
+        },
+        "role": "client",
+        "scope": "world",
+        "thread": "clientTick",
+        "units": "decimal"
+      }
+    }
+  ]
+}

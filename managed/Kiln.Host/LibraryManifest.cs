@@ -132,6 +132,26 @@ internal sealed class LibraryManifest
     internal Dictionary<string, int> Protocols { get; } = new(StringComparer.Ordinal);
     internal IEnumerable<LibraryMember> Members => Provides.Values.Concat(Uses.Values);
 
+    // SDK and loader must agree on the private admission policy even after repackaging. In
+    // particular an edited manifest removing the last peer leaves an unexpected assembly pin.
+    internal string? PeerPin(Manifest owner)
+    {
+        if (Peers.Count == 0 && Protocols.Count == 0) return null;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            owner.Id,
+            Side = owner.Side.ToString(),
+            Clients = Manifest.ClientsName(owner.Clients),
+            Protocols = Protocols.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray(),
+            Peers = Peers.Values.OrderBy(p => p.Protocol, StringComparer.Ordinal).Select(p => new
+            {
+                p.Id, p.Range.Text, p.Protocol, p.Wire,
+                Members = p.Members.OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => new { m.Fingerprint, m.Range!.Text }).ToArray()
+            }).ToArray()
+        });
+        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
     private static InvalidDataException Bad(string why) => new($"{Manifest.FileName}: libraries: {why}");
     private static bool ValidOwner(string id) => Owner.IsMatch(id) && id is not ("kiln" or "game" or "native" or "permissions" or "enshrouded")
         && !id.StartsWith("kiln.", StringComparison.Ordinal) && !id.StartsWith("native.", StringComparison.Ordinal);

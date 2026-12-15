@@ -119,6 +119,8 @@ internal sealed class LibraryImage
                 expected.Add("Kiln.Library.Observation.v1." + query, source);
             foreach (var (query, number) in manifest.Libraries.Numbers)
                 expected.Add("Kiln.Library.Number.v1." + query, number.Pin);
+            if (manifest.Libraries.PeerPin(manifest) is { } peer)
+                expected.Add("Kiln.Library.Peers.v1", peer);
             foreach (var handle in assembly.GetCustomAttributes())
             {
                 var a = metadata.GetCustomAttribute(handle);

@@ -503,6 +503,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 AllowTestObservations = _options.Side == ManifestSide.Server && _options.Observations is not null,
                 AllowTestNumbers = _options.Numbers is not null,
+                // A plan may resolve peer requirements offline. It is never itself a live admission lease.
+                AllowTestPeers = false,
             } : null,
         };
 
