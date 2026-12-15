@@ -24,6 +24,7 @@ internal sealed class PageTools : IKilnPage
     private int _tab, _level, _busy, _logShown;
     private long _logAt = long.MinValue, _hooksAt = long.MinValue;
     private bool _raw;
+    private bool _focusTabs = true;
 
     /// <summary>The developer windows of Kiln.DevTools (their key bindings toggle them): id and the title's text key.</summary>
     private static readonly string[] DevWindows = ["systems", "types", "bindings", "resources", "hooks", "log", "status", "console"];
@@ -54,6 +55,8 @@ internal sealed class PageTools : IKilnPage
         DrawBook(d, split.Book);
         DrawInfo(d, split.Info);
     }
+
+    public void Hidden() => _focusTabs = true;
 
     public bool Back(ShellPageContext ctx)
     {
@@ -124,6 +127,8 @@ internal sealed class PageTools : IKilnPage
 
     // ---- the book ----
 
+    private bool Interactive(ShellPageContext ctx) => ctx.Nav.IsOpen && ctx.Section == Section && !ctx.ModalUp;
+
     private void DrawBook(SystemDraw d, PageRect b)
     {
         var ui = d.Ui;
@@ -136,6 +141,13 @@ internal sealed class PageTools : IKilnPage
             // the tabs (style.css .tabs: the page's three views)
             string[] tabs = [KilnText.T("toolspage.tab.log"), KilnText.T("toolspage.tab.hooks"), KilnText.T("toolspage.tab.status")];
             ui.PlaceNextWidget(x0, top - d.U(10), x1, top + d.U(34));
+            // The rail can switch sections while the outgoing page is still drawing. Take focus on
+            // the first interactive Tools frame, even if the outgoing page took the shell's request.
+            if (Interactive(d.Ctx) && (d.Ctx.WantsDefaultFocus() || _focusTabs || d.Ctx.Entry == ShellEntry.Reselected))
+            {
+                ui.FocusKeyboardHere();
+                _focusTabs = false;
+            }
             var tab = _tab;
             if (ui.TabStrip("##kiln.tools.tabs", tabs, ref tab) && tab != _tab)
             {
@@ -193,12 +205,19 @@ internal sealed class PageTools : IKilnPage
         var boxW = d.U(170);
         var bottom = d.Divider(x0, x1 - boxW - d.U(14), y, KilnText.T("toolspage.session_log"));
         ui.PlaceNextWidget(x1 - boxW, y + d.U(4), x1, y + d.U(51));
+        // ImGui can score a rail item closer than the filter or log. Link their adjoining
+        // edges explicitly, leaving the list in charge of movement between rows.
+        var interactive = Interactive(d.Ctx);
+        if (interactive && _logShown > 0 && _log.Focused && _log.Selected == 0 &&
+            (ui.KeyPressed(UiKey.Up, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadUp, repeat: true)))
+            ui.FocusKeyboardHere();
         var level = _level;
         if (ui.Dropdown("##kiln.tools.level", ref level, _levels) && level != _level)
         {
             _level = level;
             _log.ScrollToTop();
         }
+        var filter = ui.LastWidget;
         y = Math.Max(bottom, y + d.U(58)) + d.U(6);
         // in the order written (plate 06); the level filter keeps that level and the ones above it (filtered again only when
         // the tail has new rows or the level changed)
@@ -218,18 +237,23 @@ internal sealed class PageTools : IKilnPage
             _log.Reveal();
         }
         _logShown = rows.Count;
-        d.At(x0, y);
         if (rows.Count == 0)
         {
             var words = KilnText.T(all.Length == 0 ? "toolspage.log_empty" : "toolspage.log_none_level");
             d.Paragraph(x0, y + d.U(8), x1 - x0, words, GameTextStyle.UiBody, 22, UiToken.Sub, maxLines: 3);
             return;
         }
+        var enterLog = interactive && filter.Focused && !filter.Active &&
+            (ui.KeyPressed(UiKey.Down, repeat: true) || ui.KeyPressed(UiKey.GamepadDpadDown, repeat: true));
+        // The empty message draws at absolute coordinates. Only the list submits an item at the cursor.
+        d.At(x0, y);
         if (!_log.Begin(ui, "##kiln.tools.log", rows.Count, 83)) return;
         try
         {
+            var first = _log.FullyVisible.First >= 0 ? _log.FullyVisible.First : _log.Visible.First;
             foreach (var i in _log.Visible)
             {
+                if (enterLog && i == first) ui.FocusKeyboardHere();
                 var r = rows[i];
                 var (word, tone) = r.Level switch
                 {
