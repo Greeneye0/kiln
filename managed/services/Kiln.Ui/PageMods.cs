@@ -444,7 +444,7 @@ internal sealed partial class PageMods : IKilnPage
         foreach (var e in _engines) selectW = Math.Max(selectW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(40));  // .select: 13 + 16 + chevron
         var x1 = r.Right - U(LineX);
         var sortW = U(SelectMinW);
-        foreach (var e in _sorts) sortW = Math.Max(sortW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(40));
+        foreach (var e in _sorts) sortW = Math.Max(sortW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(62));  // 13 + 16 + chevron, and room: the box draws its text wider than this measure
         var x0 = x1 - selectW - U(SelectGap);  // the sort selector's right edge
 
         var search = _lib.Search;
