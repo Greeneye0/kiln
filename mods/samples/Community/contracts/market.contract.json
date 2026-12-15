@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "market",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "51bdd4db57d6c4676b4abf8adb5200569e2e4d84dc63393372ba96bba619479f",
+      "shape": {
+        "effect": "query",
+        "id": "market:api.discount",
+        "input": "contentId",
+        "kind": "modifier",
+        "major": 1,
+        "order": "points",
+        "output": {
+          "min": "0",
+          "type": "i64"
+        },
+        "refusal": "stop",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "goldMinor"
+      }
+    },
+    {
+      "version": "1.1.0",
+      "sha256": "9330b038426010bad898e8a690b55227f39fd903d8cd65e040a55c678222ad9b",
+      "shape": {
+        "effect": "query",
+        "id": "market:api.quote",
+        "input": {
+          "fields": [
+            {
+              "name": "currency",
+              "type": "contentId"
+            },
+            {
+              "min": "0",
+              "name": "amount",
+              "type": "i64"
+            }
+          ]
+        },
+        "kind": "call",
+        "major": 1,
+        "output": {
+          "min": "0",
+          "type": "i64"
+        },
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "goldMinor"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "sha256": "b56f90bcb7af74a03f8726096375b450e17f71f4a0c51f879ad814969f59e021",
+      "shape": {
+        "effect": "query",
+        "id": "market:api.quoted",
+        "input": {
+          "min": "0",
+          "type": "i64"
+        },
+        "kind": "notice",
+        "major": 1,
+        "order": "points",
+        "phase": "final",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "goldMinor"
+      }
+    }
+  ]
+}
