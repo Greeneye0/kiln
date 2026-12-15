@@ -455,6 +455,7 @@ public:
         in_frame_ = true;
         last_stage_ = f.inputs ? "idle" : "skipped_no_inputs";
     }
+    void set_inputs(const Inputs& in) { frame_.in = in; }
     void end_frame() { frame_ = FrameState{}; in_frame_ = false; }
     bool disabled() const { return disabled_; }
     const char* last_stage() const { return last_stage_; }

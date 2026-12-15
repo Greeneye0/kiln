@@ -1516,6 +1516,10 @@ if (preview != null) ui.CharacterPreview(preview);       // its requested size t
 preview?.Dispose();
 preview = null;
 ```
+- **Equipped villagers and NPCs** (since 0.2.0-dev.33.8) use the same drawing calls. Check
+  `Ui.CharacterPreviewEntityCapability` and pass the client entity id as the first argument to
+  `Ui.CreateCharacterPreview(subject, width, height)`. The preview waits for that character's equipment and
+  ends if the entity disappears. See [model presentation](modding/model-presentation.md).
 - **What is drawn**: Kiln runs its own copy of the game's character-preview renderer (the one behind the equipment and
   customization screens) inside the game's frame, with the player's gear and appearance as the game keeps them, and the
   full-body camera of the equipment screen. It renders into two pictures of the size you asked for (one per frame the GPU

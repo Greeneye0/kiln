@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The character preview's DisplayName (api-appearance G, since 33.x), and the entity preview kept out of the API: a preview of another
-// entity (the plan's Ui.CreateCharacterPreview(EntityId, ...) and ui.character_preview.entity) is held with no public surface, because
-// the client-world source of another character's appearance and equipment is not proved. The local preview is unchanged.
+// Both the original v2 prefix and the optional equipment tail use the same preview lifetime.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -17,12 +15,13 @@ public sealed unsafe class EntityPreviewTests : IDisposable
     private static PreviewNative.TableV2* _table;
     private static int _created, _released;
     private static PreviewNative.Info _info;
+    private static uint _subject;
 
     public EntityPreviewTests()
     {
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
-        _table = (PreviewNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(PreviewNative.TableV2));
+        _table = (PreviewNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(PreviewNative.EntityTable));
         *_table = new()
         {
             Base = new()
@@ -33,7 +32,7 @@ public sealed unsafe class EntityPreviewTests : IDisposable
             SetRotation = &SetRotation,
         };
         FakeUi.FakeUiTable.Other[PreviewNative.Service] = (nint)_table;
-        (_created, _released) = (0, 0);
+        (_created, _released, _subject) = (0, 0, 0);
         _info = new() { Size = (uint)sizeof(PreviewNative.Info), State = (uint)UiCharacterPreviewState.Waiting, Session = 19, Frame = 0 };
         UiNative.ResetForTests(); PreviewNative.ResetForTests();
     }
@@ -69,6 +68,7 @@ public sealed unsafe class EntityPreviewTests : IDisposable
     {
         using var p = Ui.CreateCharacterPreview(128, 256);
         Assert.Equal(1, _created);
+        Assert.Null(p.Subject);
         Assert.Equal("Local character preview", p.DisplayName);
         Assert.Equal(UiCharacterPreviewState.Waiting, p.State);
         Assert.Equal((128, 256), (p.Width, p.Height));
@@ -90,11 +90,63 @@ public sealed unsafe class EntityPreviewTests : IDisposable
         Assert.False(string.IsNullOrEmpty(p.DisplayName));
     }
 
-    [Fact]
-    public void A_preview_of_another_entity_is_not_in_the_api()
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CreateEntity(ulong owner, uint subject, uint width, uint height, ulong* h)
     {
-        Assert.Null(typeof(Ui).GetMethod(nameof(Ui.CreateCharacterPreview), [typeof(EntityId), typeof(int), typeof(int)]));
-        Assert.Null(typeof(UiCharacterPreview).GetProperty("Subject"));
-        Assert.Null(typeof(Ui).GetField("CharacterPreviewEntityCapability"));
+        _subject = subject;
+        if (subject == 404) return 2;
+        _info.Width = width; _info.Height = height; *h = 33; return 0;
+    }
+
+    [Fact]
+    public void Short_or_null_entity_tail_does_not_fall_back_to_the_local_character()
+    {
+        Assert.Equal(72, sizeof(PreviewNative.EntityTable));
+        var t = (PreviewNative.EntityTable*)_table;
+        t->CreateEntity = &CreateEntity;
+        using var p = Ui.CreateCharacterPreview(new EntityId(11), 64, 128);
+        Assert.Equal(UiCharacterPreviewState.Unavailable, p.State);
+        Assert.Equal(0ul, p.ImageHandle);
+        Assert.Equal(new EntityId(11), p.Subject);
+        _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
+        t->CreateEntity = null;
+        using var q = Ui.CreateCharacterPreview(new EntityId(22), 64, 128);
+        Assert.Equal(UiCharacterPreviewState.Unavailable, q.State);
+        Assert.Equal(0, _created);
+        Assert.Equal(0u, _subject);
+        Assert.False(Capabilities.Is(Ui.CharacterPreviewEntityCapability));
+    }
+
+    [Fact]
+    public void Entity_is_bound_separately_and_tracks_the_native_lifetime()
+    {
+        var t = (PreviewNative.EntityTable*)_table;
+        _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
+        t->CreateEntity = &CreateEntity;
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateCharacterPreview(default, 128, 256));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.CreateCharacterPreview(new EntityId(11), 0, 256));
+        using var missing = Ui.CreateCharacterPreview(new EntityId(404), 128, 256);
+        Assert.Equal(UiCharacterPreviewState.Unavailable, missing.State);
+        Assert.Contains("unavailable", missing.Detail);
+        using var p = Ui.CreateCharacterPreview(new EntityId(22), 128, 256);
+        Assert.Equal(22u, _subject);
+        Assert.Equal(0, _created);
+        Assert.Equal(new EntityId(22), p.Subject);
+        Assert.Contains("22", p.DisplayName);
+        Assert.Equal((128, 256), (p.Width, p.Height));
+        Assert.Equal(UiCharacterPreviewState.Waiting, p.State);
+        _info.State = (uint)UiCharacterPreviewState.Ready;
+        Assert.Equal(91ul, p.ImageHandle);
+        p.Rotation = 1;
+        p.Resize(96, 96);
+        Assert.Equal((96, 96), (p.Width, p.Height));
+        _info.State = (uint)UiCharacterPreviewState.Ended;
+        _info.Reason = 3;
+        Assert.Equal(UiCharacterPreviewState.Ended, p.State);
+        Assert.Equal(3u, p.Reason);
+        p.Dispose();
+        p.Dispose();
+        Assert.Equal(1, _released);
+        Assert.Equal(new EntityId(22), p.Subject);
     }
 }

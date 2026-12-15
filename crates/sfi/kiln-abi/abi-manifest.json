@@ -9101,6 +9101,7 @@
           "align": 8,
           "fields": {
             "create": 8,
+            "create_entity": 64,
             "header": 0,
             "image": 40,
             "info": 24,
@@ -9109,7 +9110,7 @@
             "set_rotation": 56,
             "status": 48
           },
-          "size": 64
+          "size": 72
         },
         "KilnPreviewInfo": {
           "align": 8,
@@ -9137,7 +9138,7 @@
           "size": 140
         }
       },
-      "sha256": "c01f9c42e6659c464882ccb79a7d37574fcb4b62c1d1cc98f142ee0cb1e2587f"
+      "sha256": "c3513ffa6db2cb2815c8dee3d9e75180cca6416b4de3787f480838db017f2bcb"
     },
     "native/core/abi/services/kiln_profile.h": {
       "function_macros": [],
@@ -16289,7 +16290,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "bfcced3c8b8b9818d2312175e116cc768fa9c8e380759cd3d202a7162db393d2",
+    "src/layout.rs": "b901a2b6a4a0f75139c60838993e0ebdea794178a5f237901d36ddb2d84e5f6b",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16371,7 +16372,7 @@
     "src/services/kiln_playeranim.rs": "2300166bd6797295d8d4a6abbaf9942112f253cd5c4c5ac31a49cffa60105525",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
     "src/services/kiln_playerstate.rs": "2003ceb1cb8aa4af8c61e21c49be2f6dd9b1429e65270b04b923a617cfe78d2a",
-    "src/services/kiln_preview.rs": "72c79f82fdae9fc042581a85ac182479769dc634a83865a9c12dc2d43d777fd6",
+    "src/services/kiln_preview.rs": "f0f9b498158c79b08c92036ff2becd16d4adebbba46a10dd12a2a075b9db8718",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
     "src/services/kiln_queries.rs": "04c628d3cdbe78f6214576ea4ecf41a4027ffc7c5599a1ab46a9514b89df7fa5",

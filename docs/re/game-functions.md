@@ -614,7 +614,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.skillUiRebuild` | Players: Skill Tree UI Rebuild | both | any | service | call | `players.skills` | `players/SkillUiRebuild` | - |
 | `players.skillTreeConnected` | Players: Skill Tree Connected Check | both | any | service | call | `players.skills` | `players/SkillTreeConnected` | - |
 | `tools.rootIdentity` | Tools: Root Identity | client | clientMain | service | before, after, cancel | `tools.identity` | `tools/RootIdentity` | - |
-| `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | observe, before, after | `visuals.colors_preview` | `preview/AppearancePrefix` | - |
+| `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | call, observe, before, after | `visuals.colors_preview` | `preview/AppearancePrefix` | - |
 | `ui.resourceBar` | Resource Bar Draw | client | clientMain | internal | before, after | `ui.player_bars` | `ui/ResourceBar` | - |
 | `ui.hudStatus` | HUD Status Pass | client | clientMain | internal | taps only | `ui.player_bar_panel` | `ui/HudStatus` | panelTint |
 | `ui.hudEventPost` | HUD Event Post | client | clientMain | internal | call | `ui.focus_full_cue` | `ui/HudEventPost` | - |
@@ -7249,7 +7249,7 @@ Resolves the display identity of an item in client UI, for kiln.tools' family ro
 
 ### `preview.appearancePrefix`
 
-Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours (native/services/visuals/visuals.cpp). The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.
+Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours and kiln.preview's owned subject copy. The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.
 
 - Stable id: `0x0036023f`
 - Symbol: `preview/AppearancePrefix` (client, any, win64)

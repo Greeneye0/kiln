@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localRender (kiln.preview's client-only producer result, owned UI play-data snapshot and its own engine preview)
-// gate: raw-function resolves non-function data/rdata/vtable symbols preview/FactorySize, preview/UiContext, preview/AnimationGuidText, preview/Gender0Guid, preview/Gender1Guid, preview/HashGuidText, preview/DegreesToRadians, preview/VulkanBackendVtable via api->symbol; all 11 engine functions and all 5 mid-hooks use kiln::gate::functions
+// gate: raw-function resolves non-function data/rdata/vtable symbols preview/FactorySize, preview/UiContext, preview/AnimationGuidText, preview/Gender0Guid, preview/Gender1Guid, preview/HashGuidText, preview/DegreesToRadians, preview/VulkanBackendVtable and return marker preview/SubjectResolveReturn via api->symbol; all functions and mid-hooks use kiln::gate::functions
 // kiln.preview: contract/lifetime, the game's gear/appearance input refresh (2b), since step 2c Kiln's own preview
 // instance per live handle, rendered into Kiln-owned engine targets inside the game's own frame recording, and since
 // step 3 the bridge: each published target's VkImage is an external texture of Kiln's overlay (kui::vk, vk_external.h)
@@ -31,6 +31,9 @@
 #include <vector>
 #include "game_functions/preview.g.h"
 #include "game_functions/ui.g.h"
+#include "game_functions/visuals.g.h"
+#include "game_functions/world.g.h"
+#include "character_preview_subjects.h"
 #include "character_preview.h"
 #include "character_preview_backend.h"
 #include "character_preview_core.h"
@@ -43,6 +46,8 @@
 
 namespace {
 std::mutex g_preview_mu; // outer lock: native-image ownership, the core, the backend and every engine call below
+kpreview::Subjects g_subjects;
+bool g_subjects_installed = false;
 kpreview::Core g_previews; // NULL backend until on_ready attaches the engine backend (advertised since step 3)
 const KilnClientApi* g_preview_client = nullptr;
 const KilnApi* g_preview_api = nullptr;
@@ -82,6 +87,7 @@ void sync_draw_locked() {
 }
 
 void update_preview_demand() {
+    g_subjects.prune([](KilnHandle h) { return g_previews.is_live(h); });
     const uint32_t live = g_previews.demand();
     if (live && !g_preview_live.load(std::memory_order_relaxed))
         g_preview_refresh_floor = g_preview_refreshes.load(std::memory_order_acquire);  // older UI play data is not fresh
@@ -105,6 +111,7 @@ bool site_missing(const char* name) {
 }
 
 struct PreviewGfSubs {
+    kiln::gate::functions::Subscription subject;
     kiln::gate::functions::Subscription predicate;
     kiln::gate::functions::Subscription teardown;
     kiln::gate::functions::Subscription record_entry;
@@ -240,6 +247,96 @@ bool preview_inputs_install(const KilnApi* api, const KilnGateFunctionsApi* gf_a
     g_preview_inputs = layout;
     return true;
 }
+
+// Only the return site of render_equipment_models_ag2 carries this exact context and a 24-selection array.
+// Borrow everything synchronously on the ECS worker that resolved it. The caller's buffers remain untouched.
+namespace subject {
+namespace gf = kiln::gate::functions;
+using Event = gf::visuals::resolveEquipmentVisuals::AfterEvent;
+struct Layout {
+    uintptr_t caller = 0;
+    uint32_t setup = 0, items = 0, presets = 0, hair = 0, beard = 0, count = 0;
+} layout;
+const KilnWorldApi* world = nullptr;  // recording side only, under g_preview_mu
+
+bool current(const Event& ev, KilnEntity& id) {
+    __try {
+        auto* ctx = *static_cast<void* const*>(ev.params);
+        if (!ctx) return false;
+        const auto r = gf::world::currentEntityId::call(g_preview_owner, ctx, &id);
+        if (!r.ok()) return false;
+        if (r.value && r.value != &id) std::memcpy(&id, r.value, sizeof id);
+        return id != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+bool snapshot(const Event& ev, kpreview::Inputs& out) {
+    __try {
+        struct Span { const void* selections; size_t count; } span{};
+        std::memcpy(&span, ev.outSlots, sizeof span);
+        if (!span.selections || span.count != layout.count) return false;
+        const auto* params = static_cast<const uint8_t*>(ev.params);
+        const uint8_t* setup = nullptr;
+        void *items = nullptr, *presets = nullptr;
+        std::memcpy(&setup, params + layout.setup, sizeof setup);
+        std::memcpy(&items, params + layout.items, sizeof items);
+        std::memcpy(&presets, params + layout.presets, sizeof presets);
+        if (!setup || !items || !presets) return false;
+        out.gender = *setup;
+        std::memcpy(&out.hair_color, setup + layout.hair, sizeof out.hair_color);
+        std::memcpy(&out.beard_color, setup + layout.beard, sizeof out.beard_color);
+        std::memcpy(&out.prefix_mask, ev.optOutBlendMask, sizeof out.prefix_mask);
+        std::memcpy(&out.selection_mask, ev.inOutHideMask, sizeof out.selection_mask);
+        // Like LocalProducer, consume the filled records even if individual item lookups missed. A call
+        // failure, or no populated appearance at all, cannot publish a frame.
+        const auto r = gf::preview::appearancePrefix::call(g_preview_owner, out.prefix.data(), &out.prefix_mask,
+                                                             setup, span.selections, items, presets);
+        if (r.ok()) for (auto byte : out.prefix) if (byte) return true;
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+void after(Event& ev) {
+    const auto through = g_subjects.through();
+    if (!through || ev.caller() != layout.caller || ev.cancelled() || ev.unwinding() ||
+        !ev.params || !ev.outSlots || !ev.inOutHideMask || !ev.optOutBlendMask) return;
+    KilnEntity id = 0;
+    if (!current(ev, id) || !g_subjects.wanted(through, id)) return;
+    alignas(16) kpreview::Inputs out{};
+    if (snapshot(ev, out)) g_subjects.publish(through, id, out);
+}
+
+bool install(const KilnApi* api, const KilnGateFunctionsApi* gf_api, KilnOwner owner) {
+    constexpr char equipment[] = "ui.character_preview_subject_inputs";
+    constexpr char qualified[] = "qualified/ui.character_preview_subject_inputs";
+    if (!api->feature || !api->feature(KilnStr{equipment, sizeof equipment - 1}) ||
+        !api->feature(KilnStr{qualified, sizeof qualified - 1})) return false;
+    const auto* w = static_cast<const KilnWorldApi*>(api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1},
+                                                                  KILN_WORLD_VERSION));
+    if (!w || w->header.size < offsetof(KilnWorldApi, entity_validate) + sizeof(w->entity_validate) ||
+        !w->game_world_session || !w->capabilities || !w->entity_open || !w->entity_validate ||
+        !gf::preview::appearancePrefix::is_resolved(gf_api) ||
+        !gf::world::currentEntityId::is_resolved(gf_api) || !gf::visuals::resolveEquipmentVisuals::is_resolved(gf_api)) return false;
+    auto& sub = preview_gf_subs().subject;
+    if (sub) return world == w;
+    Layout k{};
+    uint32_t base = 0;
+    if (!preview_symbol(api, "preview/SubjectResolveReturn", &k.caller) ||
+        !preview_constant(api, "preview/subject.params", &base) || !preview_constant(api, "preview/subject.setup", &k.setup) ||
+        !preview_constant(api, "preview/subject.items", &k.items) || !preview_constant(api, "preview/subject.presets", &k.presets) ||
+        !preview_constant(api, "preview/selection.count", &k.count) || !k.count ||
+        k.setup <= base || k.items <= k.setup || k.presets <= k.items ||
+        g_preview_inputs.hair_color < g_preview_inputs.setup || g_preview_inputs.beard_color < g_preview_inputs.setup) return false;
+    k.setup -= base; k.items -= base; k.presets -= base;
+    k.hair = g_preview_inputs.hair_color - g_preview_inputs.setup;
+    k.beard = g_preview_inputs.beard_color - g_preview_inputs.setup;
+    layout = k;
+    // After kiln.visuals finished any permitted equipment replacements in the very same selection array.
+    sub = gf::visuals::resolveEquipmentVisuals::after<&after>(gf_api, owner, 100, 0, "preview/SubjectResolveReturn");
+    if (sub) world = w;
+    return static_cast<bool>(sub);
+}
+}  // namespace subject
 
 void preview_sync() {
     // kiln.client.state is an any-thread immutable snapshot, never a direct engine call. No timer, tick subscription,
@@ -521,6 +618,24 @@ static_assert(static_cast<uint32_t>(kui::vkext::State::pending) == kpreview::kTe
               static_cast<uint32_t>(kui::vkext::State::dropped) == kpreview::kTexDropped);
 OverlayBridge g_bridge;
 kpreview::Backend* g_backend = nullptr;  // process lifetime once attached (never destroyed: no implicit release)
+kpreview::Core::Source select_preview_inputs(KilnHandle handle, void* local) {
+    using Source = kpreview::Core::Source;
+    KilnObjectRef ref{};
+    kpreview::Inputs resolved{};
+    if (!g_subjects.read(handle, ref, resolved)) {
+        g_backend->set_inputs(*static_cast<const kpreview::Inputs*>(local));
+        return Source::Ready;
+    }
+    if (!subject::world) return Source::Ended;
+    KilnObjectInfo info{};
+    info.size = sizeof info;
+    const auto rc = subject::world->entity_validate(g_preview_owner, &ref, &info);
+    if (info.status == KILN_ECS_ABSENT || info.status == KILN_ECS_STALE) return Source::Ended;
+    if (rc != KILN_OK || info.status != KILN_ECS_OK || !(info.flags & KILN_OBJECT_ALIVE) || !resolved.sequence)
+        return Source::Waiting;
+    g_backend->set_inputs(resolved);
+    return Source::Ready;
+}
 uint32_t g_epoch = 0;  // RecordHook frames that did preview work (g_preview_mu)
 thread_local uintptr_t t_record_app = 0;
 
@@ -617,6 +732,7 @@ void report_capability_now() {
     std::lock_guard cap(g_cap_mu);
     if (!g_caps || !g_caps->report) return;
     kpreview::CapabilityInput in;
+    bool subjects = false;
     char fault[128] = "";
     {
         std::lock_guard lock(g_preview_mu);
@@ -625,12 +741,21 @@ void report_capability_now() {
         in.sites = g_cap_sites;
         in.sites_why = g_cap_sites_why;
         in.installed = g_cap_installed;
+        subjects = g_subjects_installed && subject::world && (subject::world->capabilities() & KILN_WORLD_CAP_ECS_READ);
         if (g_previews.disabled_why(fault)) in.fault = fault;
     }
     char overlay_why[160] = "";
     in.overlay = kui::vk::overlay_vk_state(&overlay_why);
     in.overlay_why = overlay_why;
     const kpreview::CapabilityRow row = kpreview::capability_row(in);
+    if (in.installed && !subjects) {
+        in.sites = false;
+        in.sites_why = "the equipped character resolver or client entity service is unavailable";
+    }
+    const auto entity_row = kpreview::capability_row(in);
+    constexpr char entity[] = "ui.character_preview.entity";
+    g_caps->report(g_preview_owner, KilnStr{entity, sizeof entity - 1}, entity_row.state, entity_row.reason,
+                   KilnStr{entity_row.text, std::strlen(entity_row.text)});
     constexpr char name[] = "ui.character_preview";
     g_caps->report(g_preview_owner, KilnStr{name, sizeof name - 1}, row.state, row.reason, KilnStr{row.text, std::strlen(row.text)});
 }
@@ -866,7 +991,7 @@ void preview_frame(uintptr_t app, uintptr_t context, DiagLogOut* diag_out = null
     if (!ui_ctx && g_sites.ui_context) seh_ptr(g_sites.ui_context, &ui_ctx);
     g_backend->begin_frame(f);
     g_previews.drain();
-    if (f.inputs) g_previews.produce_all(f.clock.epoch);
+    if (f.inputs) g_previews.produce_all(f.clock.epoch, &select_preview_inputs, &f.in);
     g_backend->end_frame();
     preview_check_fault();
     update_preview_demand();
@@ -1123,18 +1248,30 @@ bool preview_backend_install(const KilnApi* api, const KilnGateFunctionsApi* gf_
     return true;
 }
 
-KilnResult KILN_CALL preview_create(KilnOwner owner, uint32_t w, uint32_t h, KilnHandle* out) {
+KilnResult create_preview(KilnOwner owner, KilnEntity subject_id, uint32_t w, uint32_t h, KilnHandle* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     if (!kpreview::Core::valid_size(w, h)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_preview_mu);
     preview_sync();
+    KilnObjectRef ref{};
+    if (subject_id) {
+        // kiln.client counts joins, kiln.world increments on start AND stop. Never use the former as an ECS epoch.
+        if (!g_previews.bound_session() || !g_subjects_installed || !subject::world ||
+            !(subject::world->capabilities() & KILN_WORLD_CAP_ECS_READ)) return KILN_ERR_UNAVAILABLE;
+        const auto session = subject::world->game_world_session(KILN_WORLD_CLIENT);
+        if (!session) return KILN_ERR_UNAVAILABLE;
+        const auto rc = subject::world->entity_open(g_preview_owner, g_preview_owner, KILN_WORLD_CLIENT, session, subject_id, &ref);
+        if (rc != KILN_OK) return rc;
+        if (ref.entity != subject_id || ref.session != session || ref.world_kind != KILN_WORLD_CLIENT) return KILN_ERR_UNAVAILABLE;
+    }
     uint32_t pre_waiting = 0, pre_ready = 0;
     g_previews.counts(&pre_waiting, &pre_ready);
     if (pre_waiting == 0 && pre_ready == 0) diag_reset_episode_locked();
     const KilnHandle image = kui::image_create_preview(owner, w, h);
     if (!image) return KILN_ERR_INTERNAL;
     const auto rc = g_previews.create(owner, w, h, out, image);
+    if (rc == KILN_OK && subject_id) g_subjects.add(*out, ref);
     update_preview_demand();
     if (rc == KILN_OK) {
         uint32_t waiting = 0;
@@ -1151,6 +1288,16 @@ KilnResult KILN_CALL preview_create(KilnOwner owner, uint32_t w, uint32_t h, Kil
         kui::image_free(image);
     }
     return rc;
+}
+KilnResult KILN_CALL preview_create(KilnOwner owner, uint32_t w, uint32_t h, KilnHandle* out) {
+    return create_preview(owner, 0, w, h, out);
+}
+KilnResult KILN_CALL preview_create_entity(KilnOwner owner, KilnEntity id, uint32_t w, uint32_t h, KilnHandle* out) {
+    if (!id) {
+        if (out) *out = 0;
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    return create_preview(owner, id, w, h, out);
 }
 KilnResult KILN_CALL preview_resize(KilnHandle handle, uint32_t w, uint32_t h) {
     std::lock_guard lock(g_preview_mu);
@@ -1212,7 +1359,7 @@ void KILN_CALL preview_world(const KilnWorldEvent* e, void*) {
 }
 const KilnPreviewApi kPreviewTable = {{sizeof(KilnPreviewApi), KILN_PREVIEW_VERSION}, &preview_create, &preview_resize,
                                     &preview_info, &preview_release, &preview_image, &preview_status,
-                                    &preview_set_rotation};
+                                    &preview_set_rotation, &preview_create_entity};
 }
 
 namespace kui {
@@ -1255,10 +1402,12 @@ bool preview_frame_link(char (&why)[160]) {
     return false;
 }
 void preview_unload() {
-    kiln::gate::functions::Subscription ui_slot, record_hook, record_entry, teardown, predicate;
+    kiln::gate::functions::Subscription ui_slot, record_hook, record_entry, teardown, predicate, subject_sub;
     {
         std::lock_guard lock(g_preview_mu);
         auto& subs = preview_gf_subs();
+        subject_sub = std::move(subs.subject);
+        g_subjects_installed = false;
         ui_slot = std::move(subs.ui_slot);
         record_hook = std::move(subs.record_hook);
         record_entry = std::move(subs.record_entry);
@@ -1270,6 +1419,7 @@ void preview_unload() {
     record_hook.reset();
     teardown.reset();
     predicate.reset();
+    subject_sub.reset();
 }
 void preview_ready(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return;
@@ -1292,6 +1442,7 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
         if (client && client->header.size >= offsetof(KilnClientApi, state) + sizeof(client->state) && client->state)
             g_preview_client = client;
         backend = g_preview_inputs_ready && (g_backend || preview_backend_install(api, gf_api, owner));
+        g_subjects_installed = backend && subject::install(api, gf_api, owner);
         update_preview_demand();
     }
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));

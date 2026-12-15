@@ -23228,12 +23228,13 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
+        "call",
         "observe",
         "before",
         "after"
       ],
       "capability": "visuals.colors_preview",
-      "doc": "Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours (native/services/visuals/visuals.cpp). The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.",
+      "doc": "Writes the 24 appearance records (one per resolved equipment slot) the stock character preview draws from, for kiln.visuals' preview colours and kiln.preview's owned subject copy. The equipment screen's producer (preview.localProducer, render) calls it right after visuals.resolveEquipmentVisuals with the same slot array; four other callers fill their own previews' buffers, so it is not tied to one thread.",
       "stackArgs": 2,
       "params": [
         {

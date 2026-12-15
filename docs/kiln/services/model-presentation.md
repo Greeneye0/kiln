@@ -1,20 +1,21 @@
 # Model presentation (since 0.2.0-dev.33.3)
 
-Model particles (kiln.vfx) put game models on screen as VFX particles. Two related asks of the same plan, a character preview
-of another entity and a local silhouette, are not built: this page records what each needs. How to use model particles:
+Model particles (kiln.vfx) put game models on screen as VFX particles. Kiln UI can also
+preview a character with its equipment. See the author guide at
 [modding/model-presentation.md](../modding/model-presentation.md).
 The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)).
 
-| Row | Producer | State in 0.2.0-dev.33.3 |
+| Row | Producer | State |
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
+| `ui.character_preview.entity` | kiln.ui and kiln.preview | client with the preview backend, equipped model inputs and ECS reads (since 0.2.0-dev.33.8) |
 
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
 A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
 
 **Held parts have no API.** A public member that can only refuse is permanent API debt, so the held parts of this plan (a
-model per play, a preview of another entity, the local silhouette) ship no member, no data-file key and no capability row,
+model per play and the local silhouette) ship no member, no data-file key and no capability row,
 as the scene lane's held parts don't. Each arrives with its evidence.
 
 ## Model particles
@@ -123,21 +124,22 @@ reference only in the server world), and a live reference is never stored or sen
 key and no capability row for it: a data file with `"usePlaybackModel"` is refused as an unknown field. Qualifying it needs a
 client-world incarnation ledger and a per-recipient binding at play time; the API arrives with that evidence.
 
-## Character preview of an entity (not built)
+## Character preview of an entity
 
-`UiCharacterPreview.DisplayName` (since 0.2.0-dev.33.3) is "Local character preview", never null or empty: the preview shows the local
-player's own character, with all of kiln.preview's rules (session and incarnation binding, `BINDING_CHANGED`, retirement).
-`Ui.CreateCharacterPreview(width, height)` is unchanged.
+Since 0.2.0-dev.33.8, `Ui.CreateCharacterPreview(EntityId subject, int width, int height)` opens a reference to a
+live client entity. Check `Ui.CharacterPreviewEntityCapability` before creating it. `Subject` retains the requested id.
+The two-argument overload keeps its local character and returns null for `Subject`. Both expose a nonempty `DisplayName`.
 
-A preview of another entity (the plan's `Ui.CreateCharacterPreview(EntityId, ...)`, a `Subject` on `UiCharacterPreview`
-and `ui.character_preview.entity`) has no API and no capability row in this release, because the preview renderer's inputs for
-another character are not proved. The local preview copies the 0x840-byte
-appearance prefix that `preview/AppearancePrefix` builds from a `CharacterSetup` and a 24-slot equipment-visuals array. For
-a villager, an NPC or another player, the client-world source of its `CharacterSetup`, dyes, hidden slots and resolved
-equipment overrides has no evidence in the tree. Kiln never copies an inventory or mutates an actor to stage a portrait.
-`kiln_preview.h` is unchanged (v2). A subject backend would add a `create_subject` slot, the managed overload and the row
-together, from its qualification: a client-world source of the subject's `CharacterSetup`, dyes, hidden slots and resolved
-equipment, proved on a villager, an NPC and another player.
+The optional `kiln.preview` v2 tail appends `create_entity` at byte 64. Check the table size through that slot.
+The original v2 rotation slot and v1 prefix stay in place. `info.player` continues to name the local player.
+The handle ends on a change of local binding or a stale entity generation, layout or world session.
+The client join count and the ECS world session are separate counters.
+
+The equipment renderer supplies the character setup, selection array and masks. Kiln builds a private appearance
+prefix on the resolving thread and passes only copied values to the recording stage. It revalidates the reference before
+drawing. An unreadable entity waits. A model missing for three consecutive recording stages loses its published picture
+and waits for the renderer to see the character again. An entity with a fixed body model and no equipment program can
+remain waiting. The local character never substitutes for a missing subject.
 
 ## Local silhouette (not built)
 

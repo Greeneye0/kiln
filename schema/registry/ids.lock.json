@@ -24336,6 +24336,7 @@
           "stability": "service",
           "symbol": "preview/AppearancePrefix",
           "modes": [
+            "call",
             "observe",
             "before",
             "after"

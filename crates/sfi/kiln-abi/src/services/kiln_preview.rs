@@ -50,4 +50,5 @@ pub struct KilnPreviewApi {
     pub image: Option<unsafe extern "C" fn(KilnHandle, *mut KilnHandle) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnPreviewStatus) -> KilnResult>,
     pub set_rotation: Option<unsafe extern "C" fn(KilnHandle, f32) -> KilnResult>,
+    pub create_entity: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *mut KilnHandle) -> KilnResult>,
 }

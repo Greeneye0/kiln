@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2323,
-    "constants": 2494,
-    "features": 502
+    "symbols": 2324,
+    "constants": 2498,
+    "features": 503
   },
   "features": {
     "abilities.attributes": true,
@@ -470,6 +470,7 @@
     "ui.backpack_chest_viewport": true,
     "ui.backpack_scroll": true,
     "ui.character_preview_backend": true,
+    "ui.character_preview_subject_inputs": true,
     "ui.chest.buttons": true,
     "ui.confirm": true,
     "ui.crafting": true,
@@ -1241,6 +1242,7 @@
     "preview/RenderGraphOwner": "0x90e6f0",
     "preview/SelectionTarget": "0x388dc0",
     "preview/StockTarget": "0x85f370",
+    "preview/SubjectResolveReturn": "0x38e61e",
     "preview/TeardownHook": "0x855336",
     "preview/TextureCreate": "0x100abe0",
     "preview/UiContext": "0x287c4d8",
@@ -3170,6 +3172,10 @@
     "preview/selection.count": "0x18",
     "preview/selection.stride": "0x30",
     "preview/slot.bundle": "0x8",
+    "preview/subject.items": "0xc0",
+    "preview/subject.params": "0x80",
+    "preview/subject.presets": "0xd0",
+    "preview/subject.setup": "0xa0",
     "preview/target.depth": "0xd4",
     "preview/target.desc": "0xc8",
     "preview/target.desc_flags": "0x1010001",
@@ -5306,6 +5312,23 @@
       },
       "features": {
         "ui.character_preview_backend": "static"
+      }
+    },
+    "character-preview-subject": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "preview/SubjectResolveReturn": "static"
+      },
+      "constants": {
+        "preview/subject.items": "static",
+        "preview/subject.params": "static",
+        "preview/subject.presets": "static",
+        "preview/subject.setup": "static"
+      },
+      "features": {
+        "ui.character_preview_subject_inputs": "static"
       }
     },
     "characters": {

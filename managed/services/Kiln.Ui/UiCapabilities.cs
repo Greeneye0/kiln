@@ -212,18 +212,26 @@ internal static unsafe class UiCaps
         var status = PreviewNative.ReadStatus();
         var installed = status is { Installed: not 0 };
         var detail = status is { } s ? PreviewNative.DetailOf(in s) : "kiln.preview is missing or incomplete";
-        if (installed && string.IsNullOrEmpty(detail))
-            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Available, CapabilityReason.None, "");
-        else if (installed)
-            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.Faulted, detail);
-        else if (status is null)  // no kiln.preview table: on a dedicated server its row says it is the client's
+        void Report(string key)
         {
-            var (reason, why) = ServiceCaps.MissingService(PreviewNative.Service, detail);
-            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, reason, why);
+            if (installed && string.IsNullOrEmpty(detail))
+                Capabilities.Report(key, CapabilityState.Available, CapabilityReason.None, "");
+            else if (installed)
+                Capabilities.Report(key, CapabilityState.Unavailable, CapabilityReason.Faulted, detail);
+            else if (status is null)  // no kiln.preview table: on a dedicated server its row says it is the client's
+            {
+                var (reason, why) = ServiceCaps.MissingService(PreviewNative.Service, detail);
+                Capabilities.Report(key, CapabilityState.Unavailable, reason, why);
+            }
+            else
+                Capabilities.Report(key, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                    string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
         }
-        else
-            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
-                string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
+        Report(Ui.CharacterPreviewCapability);
+        if (status is not null && !PreviewNative.HasEntity(PreviewNative.T))
+            Capabilities.Report(Ui.CharacterPreviewEntityCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                "kiln.preview has no equipped character preview slot");
+        else Report(Ui.CharacterPreviewEntityCapability);
     }
 
     // ui.render_texture and ui.world_image (0.2.0-dev.32.14): kiln.render v6's tail with Kiln's overlay. kiln-ui reports

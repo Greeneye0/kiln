@@ -38,7 +38,7 @@
     "managed/services/Kiln.Items/GiveEquip.cs:95-121": "var available = table",
     "managed/services/Kiln.Items/InventoryOwners.cs:38": "public const string InventoryKindsCapability",
     "managed/services/Kiln.Items/ItemCosts.cs:897-912": "internal static void RefreshCapabilities",
-    "managed/services/Kiln.Items/Items.cs:319": "public static Task<ItemsResult> GiveRecipeResult",
+    "managed/services/Kiln.Items/Items.cs:320": "public static Task<ItemsResult> GiveRecipeResult",
     "managed/services/Kiln.Items/ItemsCapabilities.cs:17": "public const string ResultPeek",
     "managed/services/Kiln.Items/ItemsCapabilities.cs:333-378": ": !writes ? (GearVerdict",
     "managed/services/Kiln.Items/ItemsCapabilities.cs:378-379": "Capabilities.Report(Caps.GearDurability",

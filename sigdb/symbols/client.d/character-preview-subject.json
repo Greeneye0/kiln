@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Optional equipped-entity source for kiln.preview. Local previews remain independent of this caller.",
+  "symbols": {
+    "preview/SubjectResolveReturn": {
+      "comment": "End of the 24-slot ResolveEquipmentVisuals call in render_equipment_models_ag2. RCX span, RDX hide mask, R8 blend mask, R9 param array. Only this return address admits a subject snapshot. The offsets below are relative to the same RBP as the parameter block.",
+      "find": [
+        {
+          "pattern": "4C 8D 8D {preview/subject.params:d32} 48 89 85 88 00 00 00 4C 8D 85 F0 05 00 00 49 8B 47 10 48 8D 95 F8 05 00 00 48 89 85 90 00 00 00 48 8D 4C 24 60 49 8B 47 28 48 89 85 98 00 00 00 49 8B 47 20 48 89 85 {preview/subject.setup:d32} 49 8B 47 18 48 89 85 A8 00 00 00 49 8B 47 30 48 89 85 B0 00 00 00 49 8B 47 38 48 89 85 B8 00 00 00 49 8B 07 48 89 85 80 00 00 00 49 8B 47 40 48 89 85 {preview/subject.items:d32} 49 8B 87 88 00 00 00 48 89 85 C8 00 00 00 49 8B 87 90 00 00 00 48 89 85 {preview/subject.presets:d32} 48 8D 85 20 01 00 00 48 89 44 24 60 44 89 A5 F8 05 00 00 44 89 A5 F0 05 00 00 48 C7 44 24 68 18 00 00 00 E8 {visuals/ResolveEquipmentVisuals:rel32} 49 8B 47 20 8B BD F0 05 00 00 44 38 20",
+          "offset": 188
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "ui.character_preview_subject_inputs": {
+      "symbols": [
+        "preview/SubjectResolveReturn",
+        "preview/AppearancePrefix",
+        "visuals/ResolveEquipmentVisuals",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "preview/subject.params",
+        "preview/subject.setup",
+        "preview/subject.items",
+        "preview/subject.presets"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "preview/subject.params": 128,
+              "preview/subject.setup": 160,
+              "preview/subject.items": 192,
+              "preview/subject.presets": 208
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "preview/subject.params": 128,
+              "preview/subject.setup": 160,
+              "preview/subject.items": 192,
+              "preview/subject.presets": 208
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "preview/subject.params": 128,
+              "preview/subject.setup": 160,
+              "preview/subject.items": 192,
+              "preview/subject.presets": 208
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "preview/subject.params": 128,
+              "preview/subject.setup": 160,
+              "preview/subject.items": 192,
+              "preview/subject.presets": 208
+            }
+          }
+        ],
+        "runtime_requirement": "The ordinary preview backend, the live client world and the matching equipment renderer must be available. The first complete render of the subject supplies its setup, masks, dye and gear. Other callers do not supply snapshots."
+      }
+    }
+  }
+}

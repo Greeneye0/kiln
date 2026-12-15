@@ -16,8 +16,8 @@ public enum UiCharacterPreviewState
     Unavailable = 4,
 }
 
-/// <summary>A disposable local-character preview for Kiln UI/render callbacks, bound to the current client session and
-/// local player. It never rebinds after a world/player change. Kiln renders the player's character into its own picture
+/// <summary>A disposable character preview for Kiln UI/render callbacks, bound to the current client session and
+/// local player. It never rebinds after a world/player change. Kiln renders the selected character into its own picture
 /// inside the game's frame and Kiln's overlay draws it with <c>UiDraw.CharacterPreview(preview)</c> and
 /// <c>RenderDraw.CharacterPreview(preview, x0, y0, x1, y1)</c> once <see cref="Ui.CharacterPreviewCapability"/> is available; until a frame is ready (<see cref="State"/> is not Ready)
 /// drawing it draws nothing. Where there is no backend (a dedicated server, another game build) its state is Unavailable
@@ -35,8 +35,9 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     internal bool Disposed => Volatile.Read(ref _disposed);
 
     internal UiCharacterPreview(PreviewNative.Table* table, ulong handle, int width, int height, ModContext? owner,
-        string detail = PreviewNative.NoBackend)
+        string detail = PreviewNative.NoBackend, EntityId? subject = null)
     {
+        Subject = subject;
         _table = table; _handle = handle; Owner = owner; _detail = detail;
         _info = new() { Size = (uint)sizeof(PreviewNative.Info), State = (uint)UiCharacterPreviewState.Unavailable,
             Reason = 1, Width = (uint)width, Height = (uint)height };
@@ -62,9 +63,12 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             _detail = "the preview's native record is no longer available";
         }
     }
-    /// <summary>A readable name, never null or empty: "Local character preview" (it shows the local player's own character).
+    /// <summary>The requested client entity, or null for a local preview. Kept even after disposal.
+    /// Since 0.2.0-dev.33.8.</summary>
+    public EntityId? Subject { get; }
+    /// <summary>A nonempty label for the chosen subject. It does not look up a name on the render thread.
     /// Since 0.2.0-dev.33.3.</summary>
-    public string DisplayName => "Local character preview";
+    public string DisplayName => Subject is { } id ? $"Character preview of entity {id.Value}" : "Local character preview";
     /// <summary>The current state, also after disposal. Since 0.2.0-dev.32.2.</summary>
     public UiCharacterPreviewState State => (UiCharacterPreviewState)Read().State;
     /// <summary>Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 owner revoked, 5 backend failed).
@@ -170,7 +174,24 @@ public static unsafe partial class Ui
     /// nothing until a backend produces a frame. Dispose it when finished; mod unload also disposes it. Create, resize,
     /// inspect and dispose may be called on any thread; engine work belongs to the backend's main-loop stage.
     /// Since 0.2.0-dev.32.2.</summary>
-    public static UiCharacterPreview CreateCharacterPreview(int width, int height)
+    public static UiCharacterPreview CreateCharacterPreview(int width, int height) => CreatePreview(null, width, height);
+
+    /// <summary>Client support for previews of equipped characters. A particular entity still needs to be present
+    /// in the client's equipment renderer. Since 0.2.0-dev.33.8.</summary>
+    public const string CharacterPreviewEntityCapability = "ui.character_preview.entity";
+
+    /// <summary>Preview a live client entity with its resolved equipment. The preview waits while the client has no
+    /// equipped model for that entity. It never falls back to the local player. A despawn, changed entity generation
+    /// or changed client binding ends the preview. Older runtimes, servers and missing subjects return an unavailable
+    /// preview. Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.8.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
+    public static UiCharacterPreview CreateCharacterPreview(EntityId subject, int width, int height)
+    {
+        if (subject.Value == 0) throw new ArgumentOutOfRangeException(nameof(subject), "a live client entity is required");
+        return CreatePreview(subject, width, height);
+    }
+
+    private static UiCharacterPreview CreatePreview(EntityId? subject, int width, int height)
     {
         UiCharacterPreview.ValidateSize(width, height);
         var owner = UiModCalls.Caller;
@@ -179,13 +200,24 @@ public static unsafe partial class Ui
         var table = PreviewNative.T;
         ulong handle = 0;
         var detail = PreviewNative.NoBackend;
-        if (table != null)
+        if (subject.HasValue && !PreviewNative.HasEntity(table))
+            detail = "this runtime has no equipped character preview service";
+        else if (table != null)
         {
-            var rc = table->Create(UiModCalls.OwnerId(owner), (uint)width, (uint)height, &handle);
+            var id = UiModCalls.OwnerId(owner);
+            var rc = subject is { } entity
+                ? ((PreviewNative.EntityTable*)table)->CreateEntity(id, entity.Value, (uint)width, (uint)height, &handle)
+                : table->Create(id, (uint)width, (uint)height, &handle);
             if (rc == 6) throw new InvalidOperationException("the mod is unloading");
-            if (rc != 0 || handle == 0) detail = $"kiln.preview could not create a preview (result {rc})";
+            if (rc != 0 || handle == 0)
+            {
+                handle = 0;
+                detail = subject.HasValue
+                    ? $"the equipped preview or client entity is unavailable (result {rc})"
+                    : $"kiln.preview could not create a preview (result {rc})";
+            }
         }
-        var preview = new UiCharacterPreview(table, handle, width, height, owner, detail);
+        var preview = new UiCharacterPreview(table, handle, width, height, owner, detail, subject);
         UiEngine.TrackPreview(preview);
         return preview;
     }

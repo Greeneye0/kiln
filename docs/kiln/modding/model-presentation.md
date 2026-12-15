@@ -116,12 +116,17 @@ An effect that shows a model chosen when it plays, for example the sword a creat
 that live model for every player who sees the effect. Kiln does not have one yet, so there is no API for it: a model particle
 always draws the `model` its block names.
 
-## Not in this release: a preview of another character
+## Preview a villager or NPC wearing its gear
 
-`Ui.CreateCharacterPreview(width, height)` previews your own character ([ui.md](../ui.md)), and its `DisplayName` is
-"Local character preview". A preview of another entity, such as a villager, an NPC or another player wearing its own gear,
-needs Kiln to prove where the game keeps that character's appearance and equipment for the preview renderer. That is not
-done yet, so there is no API for it.
+Since 0.2.0-dev.33.8, pass the character's **client** entity id to `Ui.CreateCharacterPreview(subject, 256, 384)`.
+First check `Capabilities.Is(Ui.CharacterPreviewEntityCapability)`. Keep the preview while the window is open,
+draw with `draw.CharacterPreview(preview)`, then dispose it when you close the window or change subjects.
+See [the UI guide](../ui.md) for rotation and drawing on the HUD.
+
+`preview.Subject` identifies the character even when it cannot draw. Show a placeholder while `State` is
+`Waiting`. A nearby character with an equipment model can become ready as the client resolves its gear.
+Some villagers use a fixed body model and may never supply equipment. Check `Detail` for the reason and
+create a new handle after `Ended`. The two-argument overload still shows your local character.
 
 ## Not in this release: a silhouette of your own pose
 

@@ -3,8 +3,8 @@
  * Client only: a dedicated server answers UNAVAILABLE (or has no table). Bound to the current client session/world
  * and local-player incarnation; never rebinds after any of them changes. No engine pointers cross this contract.
  *
- * create/resize/info/release/image/status: any thread, lock-protected. Backend hooks run only on the main loop, never
- * in a managed drawing callback. Sizes are 1..4096 in each dimension. Resize is coalesced (last size wins at the next
+ * Table calls are lock-protected on any thread. Rendering runs on the main loop. An optional character's resolved
+ * appearance is copied on the equipment program's thread. Sizes are 1..4096 in each dimension. Resize is coalesced (last size wins at the next
  * backend tick when the previous use is complete). Info's width/height are the latest requested size; frame is the
  * last completed frame, not a promise of gameplay-pose mirroring. Zero previews means zero production work; resources
  * already in flight are drained before retirement. With no backend installed, create still returns KILN_OK and an
@@ -77,6 +77,10 @@ typedef struct KilnPreviewApi {
      * radians with KILN_ERR_INVALID_ARGUMENT, unknown handle with KILN_ERR_NOT_FOUND, terminal handle with
      * KILN_ERR_UNAVAILABLE. Any thread. */
     KilnResult(KILN_CALL* set_rotation)(KilnHandle handle, float radians);
+    /* Optional v2 tail. Bind to a live client character by entity id. Wait for its resolved gear, never substitute
+     * the local player. A session, generation or layout change ends this handle. info.player remains the local player.
+     * Check header.size through create_entity. */
+    KilnResult(KILN_CALL* create_entity)(KilnOwner owner, KilnEntity subject, uint32_t width, uint32_t height, KilnHandle* out);
 } KilnPreviewApi;
 
 #ifdef __cplusplus
@@ -85,7 +89,7 @@ static_assert(sizeof(KilnPreviewInfo) == 168 && offsetof(KilnPreviewInfo, sessio
 static_assert(sizeof(KilnPreviewStatus) == 140 && offsetof(KilnPreviewStatus, detail) == 12, "KilnPreviewStatus: 140 bytes");
 static_assert(offsetof(KilnPreviewApi, create) == 8 && offsetof(KilnPreviewApi, image) == 40 &&
               offsetof(KilnPreviewApi, status) == 48 && offsetof(KilnPreviewApi, set_rotation) == 56 &&
-              sizeof(KilnPreviewApi) == 64, "kiln.preview v2: 64 bytes (v1: 56 bytes)");
+              offsetof(KilnPreviewApi, create_entity) == 64 && sizeof(KilnPreviewApi) == 72, "kiln.preview v2 entity tail");
 } /* extern C */
 #endif
 #endif /* KILN_PREVIEW_H */

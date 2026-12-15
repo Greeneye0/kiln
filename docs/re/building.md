@@ -810,6 +810,28 @@ proof only), and how a recoloured held weapon or shield draws in the preview (it
 GUID is the same, so a recolour removed from a piece whose item and dye have no colours of their own (`isSet` clear: the
 byte goes back to 0) may keep showing the old colours in the preview until that piece's model changes; also not checked.
 
+### 3.2.3 Equipped character previews (client 27234833) **[dis] [data]**
+
+The equipment program `render_equipment_models_ag2` at RVA 0x38e520 calls `visuals/ResolveEquipmentVisuals`
+(0x388dc0) at 0x38e619. The return address 0x38e61e identifies that call among the resolver's callers.
+RCX points to a span of 24 selections. RDX and R8 name the hide and blend masks. R9 is the parameter block
+at RBP + 0x80. It starts with the program context used by `world/CurrentEntityId`. Pointers at offsets
+0x20, 0x40 and 0x50 are the character setup, item registry and character preset registry.
+The local producer calls the same resolver at 0x38db99. Afterward it passes the selections and those three
+inputs to `preview/AppearancePrefix` at 0x38dbce, then copies the masks and the 44-byte setup into UI play
+data. Hair and beard colour ids are 20 and 24 bytes into the setup.
+
+Kiln observes the end of the equipped character call after visual overrides. It sends the same selection base
+through the typed appearance call, preserving the colour hook's same-array check, with a private prefix and mask.
+A successful call can report a missed individual lookup. The local producer consumes the records in that case too.
+The preview API retains only copied appearance bytes, colours, gender, masks and a checked entity reference.
+The independent signature and its measured build list are in `character-preview-subject.json`.
+
+All 58 active NPC templates in the pinned client archive have `CharacterSetup` and `ClientActor`.
+30 also have `RenderEquipment`, `SlotSelection`, `InventorySetup` and `Inventory`. The remaining 28 do not
+supply that program's equipment inputs. Static evidence does not establish which models the game culls or how
+their dyes, hidden slots or changed gear look in a real preview.
+
 ### 3.3 Bodies **[data]**
 - One skeleton, `87b29df6…`, 102 joints, for both genders.
 - Body parts are items with `BodyPart_*` slots, category `Customization`, `VC_*`, 133. Male and female are separate models: `VC_Body_Chest_01`: `visualModel` male, `visualModels[{Female}]` female. Heads per gender.
