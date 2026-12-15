@@ -1342,12 +1342,12 @@ internal static unsafe partial class VisualsRuntime
     private static bool HasClientTrackingState()
     {
         lock (StateLock)
-            return PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0 || SyncedClientEntities.Count > 0;
+            return PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0 || SyncedClientEntities.Count > 0 ||
+                   HasAttachmentClientStateLocked();
     }
 
     internal static void ServerPump()
     {
-        PumpAttachments();
         var serverSession = _host.ServerWorldSession;
         List<uint>? allOnSessionReset = null;
         List<uint>? despawned = null;
@@ -1356,11 +1356,20 @@ internal static unsafe partial class VisualsRuntime
         {
             if (serverSession != _lastServerWorldSession)
             {
-                if (_lastServerWorldSession != 0 && ServerEntities.Count > 0)
-                    allOnSessionReset = [.. ServerEntities.Keys];
+                if (_lastServerWorldSession != 0)
+                {
+                    OnAttachmentWorldResetLocked();
+                    if (ServerEntities.Count > 0)
+                        allOnSessionReset = [.. ServerEntities.Keys];
+                }
                 _lastServerWorldSession = serverSession;
             }
+        }
 
+        PumpAttachments();
+
+        lock (StateLock)
+        {
             if (allOnSessionReset is null)
             {
                 if (ServerEntities.Count == 0) return;
@@ -1513,7 +1522,7 @@ internal static unsafe partial class VisualsRuntime
     {
         if (owner == 0) return;
         lock (StateLock)
-            if (HiddenAttachments.RemoveWhere(h => h.Owner == owner) != 0) _attachmentDirty = true;
+            OnAttachmentOwnerRetiredLocked(owner);
 
         if (_host.NativeAvailable)
             _host.NativeClearOwner(owner);

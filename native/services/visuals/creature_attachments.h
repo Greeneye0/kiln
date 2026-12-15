@@ -15,6 +15,7 @@ KilnResult KILN_CALL creature_drawables(KilnEntity creature, KilnVisualsAttachme
                                        KilnVisualsAttachmentList* result);
 KilnResult KILN_CALL attachment_current(const KilnVisualsAttachment* row);
 bool bind_draw_readers();
+bool draw_ecs_ready();
 uint64_t draw_world(uint32_t client);
 bool draw_matches(uint32_t client, uint64_t world, const KilnVisualsAttachment& row);
 }  // namespace kav

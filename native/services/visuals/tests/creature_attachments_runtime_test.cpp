@@ -24,7 +24,9 @@ uint64_t session = 7;
 uintptr_t core_world = 100, storage_world = 100;
 uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
 bool layout_ok = true, replace_child = false, replace_parent = false, parent_unreadable = false, missing_type = false;
+bool life_ready_ok = true, features_ok = true;
 uint32_t child_epoch = 0, parent_epoch = 0, stray_parent = 7000, row_state = 0, row_reason = 0;
+uint32_t vis_state = 0, vis_reason = 0;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
 bool conflicting_model = false, wrong_template = false;
 bool animated = false, helper = false, toggled = true;
@@ -48,7 +50,7 @@ int main() {
     api.service = &service;
     api.on_tick_thread = [] { return true; };
     api.server_world = [] { return core_world; };
-    api.feature = [](KilnStr) { return true; };
+    api.feature = [](KilnStr) { return features_ok; };
     world.server_world = [] { return storage_world; };
     spawn.world_state = [] { return spawn_state; };
     model.status = [](KilnModelRefStatus* s) -> KilnResult { s->layout_ok = layout_ok; return KILN_OK; };
@@ -101,7 +103,7 @@ int main() {
         return &slot;
     };
     life.header = {sizeof life, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
-    life.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
+    life.ready = [](char*, size_t) -> KilnResult { return life_ready_ok ? KILN_OK : KILN_ERR_UNAVAILABLE; };
     life.current = [](KilnEntity id, uint32_t* out) -> KilnResult {
         *out = serial + (id == 6000 ? child_epoch : parent_epoch);
         return KILN_OK;
@@ -170,11 +172,11 @@ int main() {
     auto drawable = [&] { return kav::creature_drawables(5000, &row, 1, &result); };
     assert(drawable() == KILN_OK && result.ok && result.total == 1);
     assert(row.flags & KILN_VISUALS_ATTACH_DYNAMIC);
-    assert(kav::bind_draw_readers() && kav::draw_world(5) == 13);
+    assert(kav::bind_draw_readers() && kav::draw_ecs_ready() && kav::draw_world(5) == 13);
     auto draw = [&] { return kav::draw_matches(5, 13, row); };
     assert(draw());
     read_caps = 0;
-    assert(!kav::draw_world(5) && !draw());
+    assert(!kav::draw_ecs_ready() && !kav::draw_world(5) && !draw());
     read_caps = KILN_WORLD_CAP_ECS_READ;
     ++client_serial;
     assert(!draw());
@@ -300,10 +302,23 @@ int main() {
     // The row says why: a dedicated server is the wrong side for model data, not a missing service.
     KilnCapsApi caps{};
     caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
-        if (std::string_view(name.ptr, name.len) == "visuals.creature_attachments") row_state = state, row_reason = reason;
+        std::string_view sv(name.ptr, name.len);
+        if (sv == "visuals.creature_attachments") row_state = state, row_reason = reason;
+        if (sv == "visuals.attachment_visibility") vis_state = state, vis_reason = reason;
         return KILN_OK;
     };
     kav::attachments_ready(&caps);
     assert(row_state == KILN_CAP_UNAVAILABLE && row_reason == KILN_CAP_REASON_WRONG_SIDE);
+    assert(vis_state == KILN_CAP_AVAILABLE && vis_reason == KILN_CAP_REASON_NONE);
+    // Suspended lifetime ledger must refuse attachment_current with KILN_ERR_UNAVAILABLE.
+    assert(kav::attachment_current(&row) == KILN_OK);
+    life_ready_ok = false;
+    assert(kav::attachment_current(&row) == KILN_ERR_UNAVAILABLE);
+    life_ready_ok = true;
+    // Missing sigdb features must report SYMBOL_MISSING (not SERVICE_MISSING) for visuals.attachment_visibility.
+    features_ok = false;
+    kav::attachments_ready(&caps);
+    assert(vis_state == KILN_CAP_UNAVAILABLE && vis_reason == KILN_CAP_REASON_SYMBOL_MISSING);
+    features_ok = true;
     std::puts("attachment enumeration runtime: PASS");
 }

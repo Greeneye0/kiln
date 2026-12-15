@@ -93,8 +93,8 @@ public:
             if (i->attachment.child == child && now < i->expires && match(i->client, i->world, i->attachment)) {
                 // IsHidden reads up to two bytes synchronously. No game memory
                 // or other owner's input is retained or modified.
-                static uint8_t hidden[2] = {1, 0};
-                if (snapshot() == rows) event.hide = hidden;
+                static constexpr uint8_t hidden[2] = {1, 0};
+                if (snapshot() == rows) event.hide = const_cast<uint8_t*>(hidden);
                 return;
             }
         }

@@ -199,6 +199,48 @@ public sealed class PropBoundsConsumerTests
     }
 
     [Fact]
+    public void VisualAttachment_MultipleModsIdentityParentChangeAndCapabilityRefusal()
+    {
+        using var kiln = new KilnHarness();
+        var a = kiln.Load<VisualsFakeModA>(new ModManifest("attachment-multi-a"));
+        var b = kiln.Load<VisualsFakeModB>(new ModManifest("attachment-multi-b"));
+        kiln.Boot();
+        kiln.Step();
+        var creature = new EntityRef(new(5000), 7);
+        var swordId = new EntityRef(new(6000), 3);
+        var shieldId = new EntityRef(new(6001), 5);
+        kiln.SetCreatureAttachments(creature, 7, (swordId, "HandR", "Sword"));
+        var handA = Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(creature)));
+        kiln.As(a, () => handA.Hide(TimeSpan.FromSeconds(5)));
+
+        // Adding another attachment on the same creature in the same session preserves the existing child's identity.
+        kiln.SetCreatureAttachments(creature, 7, (swordId, "HandR", "Sword"), (shieldId, "HandL", "Shield"));
+        var listedAgain = kiln.Run(() => CreatureAttachments.ListForHiding(creature));
+        var handB = Assert.Single(listedAgain, x => x.Point == "HandR");
+        Assert.True(kiln.IsAttachmentHidden(handA));
+        Assert.True(kiln.IsAttachmentHidden(handB));
+        kiln.As(b, () => handB.Hide(TimeSpan.FromSeconds(2)));
+        kiln.Unload(a);
+        Assert.True(kiln.IsAttachmentHidden(handB));
+
+        // Slot change or parent incarnation change invalidates the earlier attachment.
+        kiln.SetCreatureAttachments(creature, 7, (swordId, "HandL", "Sword"));
+        Assert.False(kiln.IsAttachmentHidden(handB));
+        var moved = Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(creature)));
+        kiln.As(b, () => moved.Hide(TimeSpan.FromSeconds(5)));
+        Assert.True(kiln.IsAttachmentHidden(moved));
+        var replacedParent = new EntityRef(new(5000), 8);
+        kiln.SetCreatureAttachments(replacedParent, 7, (swordId, "HandL", "Sword"));
+        Assert.False(kiln.IsAttachmentHidden(moved));
+
+        // Overriding VisibilityCapability off causes Hide to throw KilnUnavailableException.
+        var fresh = Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(replacedParent)));
+        kiln.Capabilities.Override(CreatureAttachments.VisibilityCapability, false);
+        var ex = Assert.Throws<KilnUnavailableException>(() => kiln.As(b, () => fresh.Hide(TimeSpan.FromSeconds(2))));
+        Assert.Equal(CreatureAttachments.VisibilityCapability, ex.Capability);
+    }
+
+    [Fact]
     public void VisualAttachment_SessionReplacementAndHarnessDisposalDiscardEarlierChildren()
     {
         var creature = new EntityRef(new(5000), 7);

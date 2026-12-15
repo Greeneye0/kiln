@@ -58,6 +58,8 @@ internal static unsafe class VisualsCaps
             const string older = "kiln.visuals lacks timed attachment visibility";
             if (CreatureAttachments.OfflineList == null)
                 ServiceCaps.LowerOff(CreatureAttachments.VisibilityCapability, CapabilityReason.ServiceOlder, older);
+            else
+                ServiceCaps.TakeBackOff(CreatureAttachments.VisibilityCapability);
             ServiceCaps.LowerOff("visuals.attachment_draw", CapabilityReason.ServiceOlder, older);
         }
         else if (here)
