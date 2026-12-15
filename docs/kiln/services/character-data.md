@@ -142,8 +142,8 @@ The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)
 joins and the placement site is loaded. The current record must request presence and match the registered payload version.
 
 Restoring a body requires evidence that the game excludes the transient body from saves across restarts.
-Dedicated builds 27054986 and 27235125 qualify. Hosted build 27234833 tracks entity lifetimes but lacks that
-save evidence. There, `Restore` returns `OwnedTransientSpawnUnavailable` even when `world.entity_incarnation`
+Dedicated builds 27054986, 27235125 and 27410843 qualify. Hosted builds 27234833 and 27410447 track entity
+lifetimes but lack that save evidence. There, `Restore` returns `OwnedTransientSpawnUnavailable` even when `world.entity_incarnation`
 is available. On a qualified spawn path, missing lifetime coverage returns `OwnedLifetimeUnverified`.
 Keep the record on either refusal. Once both checks pass, Kiln returns the existing live generation if it
 has one or checks the proposed site before spawning.

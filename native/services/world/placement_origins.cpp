@@ -60,7 +60,9 @@ bool profile_has_origins() {
     return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&
         (std::strncmp(image.profile_id, "enshrouded-server-27054986", sizeof image.profile_id) == 0 ||
          std::strncmp(image.profile_id, "enshrouded-server-27235125", sizeof image.profile_id) == 0 ||
-         std::strncmp(image.profile_id, "enshrouded-client-27234833", sizeof image.profile_id) == 0);
+         std::strncmp(image.profile_id, "enshrouded-server-27410843", sizeof image.profile_id) == 0 ||
+         std::strncmp(image.profile_id, "enshrouded-client-27234833", sizeof image.profile_id) == 0 ||
+         std::strncmp(image.profile_id, "enshrouded-client-27410447", sizeof image.profile_id) == 0);
 }
 
 bool checked_layout(placement::Layout& out, const KilnEcsRegistrationDetail& reg) {
