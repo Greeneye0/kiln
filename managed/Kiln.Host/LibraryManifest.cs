@@ -100,7 +100,7 @@ internal sealed class LibraryManifest
     }
 
     // Check the original token stream, including escaped key spellings, before conversion to a map.
-    private static void UniqueKeys(JsonElement element)
+    internal static void UniqueKeys(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
         {

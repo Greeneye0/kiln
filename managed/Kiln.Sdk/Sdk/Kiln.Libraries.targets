@@ -1,0 +1,20 @@
+<Project>
+  <!-- A contract reference is a local JSON file. It contributes neither assembly references nor grants. -->
+  <UsingTask TaskName="Kiln.Sdk.KilnLibraryKeys" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnLibraryKeys" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+
+  <Target Name="KilnLibraryKeys" BeforeTargets="CoreCompile" Condition="Exists('$(KilnManifestSource)') Or '@(KilnLibraryReference)' != ''">
+    <KilnLibraryKeys Source="$(KilnManifestSource)" ModId="$(KilnModId)"
+                     OutputFile="$(IntermediateOutputPath)Kiln.Libraries.g.cs"
+                     ReferenceFile="$(IntermediateOutputPath)$(KilnModId).contract.json"
+                     Dependencies="@(KilnDependency)" References="@(KilnLibraryReference)">
+      <Output TaskParameter="Generated" PropertyName="_KilnLibraryGenerated" />
+      <Output TaskParameter="Contract" PropertyName="KilnLibraryContractFile" />
+    </KilnLibraryKeys>
+    <ItemGroup Condition="'$(_KilnLibraryGenerated)' != ''">
+      <Compile Include="$(_KilnLibraryGenerated)" />
+      <FileWrites Include="$(_KilnLibraryGenerated)" />
+      <FileWrites Include="$(KilnLibraryContractFile)" Condition="'$(KilnLibraryContractFile)' != ''" />
+    </ItemGroup>
+  </Target>
+</Project>

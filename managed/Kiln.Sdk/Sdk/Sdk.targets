@@ -15,4 +15,5 @@
   <Import Project="$(MSBuildThisFileDirectory)Kiln.GameTypes.targets" Condition="Exists('$(MSBuildThisFileDirectory)Kiln.GameTypes.targets')" />
   <!-- the typed form of the mod's own declared registries (registries/*.json, G13) -->
   <Import Project="$(MSBuildThisFileDirectory)Kiln.DeclaredRegistries.targets" Condition="Exists('$(MSBuildThisFileDirectory)Kiln.DeclaredRegistries.targets')" />
+  <Import Project="$(MSBuildThisFileDirectory)Kiln.Libraries.targets" Condition="Exists('$(MSBuildThisFileDirectory)Kiln.Libraries.targets')" />
 </Project>
