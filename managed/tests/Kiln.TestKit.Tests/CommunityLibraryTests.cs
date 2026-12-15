@@ -218,6 +218,15 @@ public sealed class CommunityLibraryTests
     [InlineData(HarnessSide.DedicatedServer)]
     [InlineData(HarnessSide.HostingClient)]
     public void FirstQuoteListensOncePerInstanceWhileLedgerTracksEveryPriceChange(HarnessSide side)
+        => FirstQuoteSequence(side, delayedGuildNotification: false);
+
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer)]
+    [InlineData(HarnessSide.HostingClient)]
+    public void ADelayedGuildArchiveNotificationCannotReplaceTheNinetyGoldQuoteWithNinetyFive(HarnessSide side)
+        => FirstQuoteSequence(side, delayedGuildNotification: true);
+
+    private static void FirstQuoteSequence(HarnessSide side, bool delayedGuildNotification)
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, FixtureLibraries = true, Side = side });
         IEnumerable<string> Messages(string id, string text) => kiln.FindLogs(text, id).Select(line => line.Text);
@@ -240,6 +249,19 @@ public sealed class CommunityLibraryTests
         Assert.Same(first, kiln.Reload(first));
         kiln.Step(2);
         kiln.Unload(guild);
+        if (delayedGuildNotification)
+        {
+            // Deliver Guild's original archive creation past the debounce window,
+            // without sleeping or depending on the machine's GC or watcher timing.
+            // Everything after the queue is the normal harness and host tick.
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var manager = typeof(KilnHarness).GetProperty("Manager", flags)!.GetValue(kiln)!;
+            var changes = Assert.IsType<System.Collections.Concurrent.ConcurrentDictionary<string, long>>(
+                manager.GetType().GetField("_packageChanges", flags)!.GetValue(manager));
+            var path = Path.Combine(kiln.ModsDirectory, "guild.kiln");
+            Assert.True(File.Exists(path));
+            changes[path] = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency;
+        }
         kiln.Step(2);
         kiln.Unload(loyalty);
         kiln.Step(2);
@@ -247,6 +269,8 @@ public sealed class CommunityLibraryTests
         int[] prices = [100, 95, 85, 90, 100];
         Assert.Equal(prices.Select(p => $"Ledger saw {p} gold"), Messages("ledger", "Ledger saw"));
         Assert.Equal(prices.Select(p => $"Shop quote = {p} gold"), Messages("shop", "Shop quote ="));
+        Assert.False(guild.IsLoaded);
+        Assert.False(loyalty.IsLoaded);
 
         // The provider cascade gives both listeners fresh instances.
         kiln.Reload(market);
