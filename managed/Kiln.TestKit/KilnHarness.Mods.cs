@@ -283,7 +283,18 @@ public sealed partial class KilnHarness
         return $"{reason} ({string.Join(" ", why)})";
     }
 
-    internal ModEntry? EntryOf(string id) => ((IModsBackend)_mods).Get(id);
+    internal ModEntry? EntryOf(string id)
+    {
+        var backend = (IModsBackend)_mods;
+        if (backend.Get(id) is { } entry) return entry;
+        // Failed preflight deliberately withholds the manifest from resolution.
+        // Keep the refusal visible on this exact staged file, even when Kiln
+        // can only record it under a folder key. Never grant a load by path.
+        lock (_handles)
+            return _handles.TryGetValue(id, out var handle)
+                ? backend.All.FirstOrDefault(e => e.State == ModState.Failed && e.Directory == handle.Folder)
+                : null;
+    }
 
     internal LoadedMod LiveOf(string id) =>
         _mods.Find(id) ?? throw new InvalidOperationException($"mod {id} is not running ({EntryOf(id)?.State.ToString().ToLowerInvariant() ?? "waiting for the first step"})");

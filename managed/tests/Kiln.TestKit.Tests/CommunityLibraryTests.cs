@@ -56,6 +56,19 @@ public sealed class CommunityLibraryTests
     }
 
     [Fact]
+    public void ARefusedPreflightStillExplainsTheFailedHandle()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+        var shop = kiln.LoadFolder(TestMods.Folder("Shop"));
+        var failure = Assert.Throws<ModLoadException>(() => kiln.Step());
+        Assert.Equal(ModState.Failed, shop.State);
+        Assert.Contains("market", shop.Error);
+        Assert.Contains("preflight", shop.Error);
+        Assert.Contains(shop.Error!, failure.Message);
+        Assert.False(kiln.HasLog("Shop quote ="));
+    }
+
+    [Fact]
     public void TheSamePackageCopyCanReloadWithoutChangingTheSource()
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
