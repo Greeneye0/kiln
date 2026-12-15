@@ -42,8 +42,8 @@ public static unsafe partial class Items
     public static bool GearWriteAvailable => Can(Caps.GearWrite);
 
     /// <summary>
-    /// One item's rarity, enhancements, level and durability now, as the server's world has them; null when the item is
-    /// gone or the ref is stale (its id names another item now).
+    /// One item's rarity, enhancements, level, durability and supported per-copy overrides in the server world.
+    /// Returns null when the item is gone or the reference is stale.
     /// </summary>
     /// <param name="item">The item: <see cref="Held"/>, <see cref="Equipped"/>, a slot's <see cref="InventorySlot.Ref"/>,
     /// a give result's <see cref="ItemChange.Ref"/>.</param>
@@ -64,6 +64,13 @@ public static unsafe partial class Items
         var stamp = StampOf(item, nameof(item));
         var t = RequireGearRead("Items.GearOf");
         var gear = ReadGear(t, item, stamp, "Items.GearOf");
+        var configs = ConfigNative.Get((ItemsNative.Table*)t);
+        if (gear != null && configs != null)
+        {
+            var status = ConfigNative.Snapshot(configs, gear.Item, stamp, out _, out var values);
+            if (status == GearStatus.Stale) return null;
+            if (status == GearStatus.Done) gear = gear with { ConfigOverrides = values };
+        }
         if (gear is not { HasEnhancementSlots: true } || PerkCatalog is not { } catalog) return gear;
         return ReadPerkState(PerkTable(T), gear.Item, stamp, out var slots) switch
         {

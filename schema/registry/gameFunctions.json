@@ -3390,6 +3390,7 @@
           "symbol": "ui/DetailStatsModel",
           "mode": "observe",
           "checked": false,
+          "mutatesMemory": true,
           "reads": [
             {
               "name": "statsModel",
@@ -3402,7 +3403,7 @@
               "type": "opaquePtr"
             }
           ],
-          "notes": "Probe-only mid-hook reading perk/stat model rows from RAX."
+          "notes": "Reads the completed StatsModel in RAX. On qualified clients ui.tooltip.stats can update the shown copy's temporary stat and buff rows before draw."
         },
         {
           "name": "statsBlockCall",

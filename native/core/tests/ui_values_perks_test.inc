@@ -179,7 +179,8 @@ bool info_untouched() {
 
 void perks_install() {
     static_assert(offsetof(KilnUiValuesApi, subscribe_flags) == 168 && offsetof(KilnUiValuesApi, tooltip_perks) == 176 &&
-                  offsetof(KilnUiValuesApi, tooltip_perks_shown) == 184 && sizeof(KilnUiValuesApi) == 192);
+                  offsetof(KilnUiValuesApi, tooltip_perks_shown) == 184 && sizeof(KilnUiValuesApi) == 208 &&
+                  offsetof(KilnUiValuesApi, tooltip_stats) == 192 && offsetof(KilnUiValuesApi, tooltip_stat_shown) == 200);
     static_assert(sizeof(KilnUiPerkSlots) == 32 && offsetof(KilnUiPerkSlots, perks) == 8 &&
                   offsetof(KilnUiPerkSlots, reserved) == 28);
     prime();
@@ -453,7 +454,116 @@ void perks_providers() {
     done();
 }
 
+// The stats model belongs to a single call. Populate the same two small arrays the game returns.
+void copy_stats_test() {
+    prime();
+    using namespace kiln::uivalues::tt::copy_stats;
+    fake::symbols["ui/DetailStatsModel"] = 0x140c1d351ull;
+    fake::rows.insert("ui.tooltip.stats");
+    set_installer(kListStats, &install);
+    for (const auto& [name, offset] : std::map<std::string, int>{
+             {"hasStats", 8}, {"primaryType", 9}, {"primaryId", 16}, {"primaryVal", 20}, {"secondaryId", 24},
+             {"hasSecondary", 32}, {"statRows", 40}, {"statCount", 48}, {"statCap", 56}, {"statInline", 80},
+             {"buffRows", 720}, {"buffCount", 728}, {"buffCap", 736}, {"buffInline", 760}, {"hasBuff", 1400},
+             {"appliedBuff", 2008}, {"buffDuration", 2016}})
+        fake::constants["ui/statsModel." + name] = offset;
+    env().call_stats = [](KilnUiStatsFn fn, const KilnUiItemView* v, KilnUiStatRows* rows, void* user, KilnResult* rc) {
+        *rc = fn(v, rows, user);
+        return true;
+    };
+    static KilnUiStatRow patch;
+    patch = {17, 150, 0, 3};
+    auto reg = reg_record();
+    auto fn = +[](const KilnUiItemView* view, KilnUiStatRows* rows, void*) -> KilnResult {
+        if (view->server_entity == 900) rows->rows[rows->count++] = patch;
+        return KILN_OK;
+    };
+    CHECK(T()->tooltip_stats(fake::owner("kiln.blocks"), fn, nullptr, &reg) == KILN_OK && reg.ok && arm_tooltip(),
+          "config rows arm with their own instance proof");
+    slot_capture_armed();
+    publish_frame(g_frame);
+    alignas(16) static uint8_t model[2048];
+    std::memset(model, 0, sizeof model);
+    put(model, 8, uint8_t{1});
+    put(model, 40, addr(model) + 80);
+    put(model, 48, uint64_t{1});
+    put(model, 56, uint64_t{16});
+    put(model, 720, addr(model) + 760);
+    put(model, 736, uint64_t{16});
+    put(model, 80, uint32_t{17});
+    put(model, 88, int32_t{5});
+    static bool shown;
+    g_detail_stats = +[](const uint8_t* rec) {
+        put(model, 0, addr(rec));
+        KilnRegisters r{};
+        r.rax = addr(model);
+        r.r15 = addr(g_info);
+        if (auto hook = mid_at("ui.tooltip/CopyStats")) hook(&r, nullptr);
+        shown = T()->tooltip_stat_shown(patch.label, patch.value) == KILN_OK;
+    };
+    auto raw = [](size_t offset) {
+        int32_t n = 0;
+        std::memcpy(&n, model + offset, sizeof n);
+        return n;
+    };
+    show(0x5000, 1, 0xAA, 901);
+    CHECK(!shown && raw(88) == 5, "a second copy of the type keeps its own stat");
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(shown && raw(88) == 150 && T()->tooltip_stat_shown(17, 150) != KILN_OK,
+          "only the proven occurrence receives and reports its stat");
+    patch.value = 44;
+    put(model, 117, uint8_t{1});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(88) == 150 && raw(48) == 1, "a scaled row cannot be replaced or duplicated");
+    put(model, 117, uint8_t{0});
+    patch.label = 18;
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(shown && raw(48) == 2 && raw(120) == 18 && raw(128) == 44 && model[156] == 1, "append a signed bonus");
+    patch.label = 19;
+    put(model, 48, uint64_t{16});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(48) == 16, "full stat array retains its inline bound");
+    put(model, 48, uint64_t{2});
+    put(model, 1400, uint8_t{1});
+    put(model, 728, uint64_t{1});
+    put(model, 760, uint32_t{19});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(shown && raw(768) == 44, "buff row gets the config");
+    put(model, 760, uint32_t{17});
+    patch.label = 17;
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(88) == 150, "ambiguous labels stay untouched");
+    patch = {0xc5da2855, 120, 0, 3};
+    put(model, 9, uint8_t{4});
+    put(model, 16, patch.label);
+    put(model, 20, 80.0f);
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && get<float>(model, 20) == 80.0f, "base bonus does not replace a calculated shield comparison");
+    patch = {19, 5, 0, 3};
+    put(model, 720, uintptr_t{1});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(48) == 2, "never follow a foreign array pointer");
+    put(model, 720, addr(model) + 760);
+    patch = {0x86a75e07, 1250, 2, 0};
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(2016) == 0, "duration needs an applied buff");
+    put(model, 2008, addr(g_info));
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(shown && raw(2016) == 1250000000, "buff model duration is in nanoseconds");
+    patch = {21, 10, 0, 3};
+    put(model, 8, uint8_t{0});
+    put(model, 48, uint64_t{0});
+    put(model, 728, uint64_t{0});
+    put(model, 1400, uint8_t{0});
+    put(model, 2008, uintptr_t{0});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(shown && raw(48) == 1 && model[8] == 1 && raw(80) == 21 && raw(88) == 10,
+          "first bonus activates the empty model's stats block");
+    done();
+}
+
 void perks_tests() {
+    copy_stats_test();
     perks_install();
     perks_rows_follow_the_copy();
     perks_occurrences();

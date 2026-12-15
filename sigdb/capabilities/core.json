@@ -4216,6 +4216,78 @@
       ],
       "confidence": "checked"
     },
+    "ui.tooltip.stats": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.values",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.slots.inspect"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/ItemDetail",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_values_lines.cpp:395"
+        },
+        {
+          "symbol": "ui/DetailStatsModel",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_values_copy_stats.inc:159"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only adjust proven copy rows in the current stack-owned item detail model before drawing.",
+          "via": [
+            "ui/DetailStatsModel",
+            "ui/DetailStatsBuild"
+          ],
+          "constants": [
+            "ui/statsModel.hasStats",
+            "ui/statsModel.primaryType",
+            "ui/statsModel.primaryId",
+            "ui/statsModel.primaryVal",
+            "ui/statsModel.secondaryId",
+            "ui/statsModel.hasSecondary",
+            "ui/statsModel.statRows",
+            "ui/statsModel.statCount",
+            "ui/statsModel.statCap",
+            "ui/statsModel.statInline",
+            "ui/statsModel.buffRows",
+            "ui/statsModel.buffCount",
+            "ui/statsModel.buffCap",
+            "ui/statsModel.buffInline",
+            "ui/statsModel.hasBuff",
+            "ui/statsModel.appliedBuff",
+            "ui/statsModel.buffDuration"
+          ],
+          "literals": [
+            "native/core/src/services/ui_values_copy_stats.inc:12 Duration, Block and Parry labels",
+            "native/core/src/services/ui_values_copy_stats.inc:23 40 byte ImpactUiValue, inline capacity 16"
+          ],
+          "at": "native/core/src/services/ui_values_copy_stats.inc:65-101"
+        }
+      ],
+      "api": [
+        "Items.SetBonus",
+        "Items.SetBonuses",
+        "Items.SetItemConfig",
+        "Items.SetItemConfigs",
+        "Items.SetBuffDuration",
+        "kiln.ui.values tooltip_stats",
+        "kiln.ui.values tooltip_stat_shown"
+      ],
+      "evidence": [
+        "native/core/src/services/ui_values_copy_stats.inc:103-145",
+        "sigdb/symbols/client.d/equip-tooltips.json:604"
+      ],
+      "confidence": "checked"
+    },
     "ui.tooltip.values": {
       "kind": "sigdb-feature",
       "sides": [

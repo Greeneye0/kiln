@@ -125,6 +125,11 @@ Stats = new ArmorStats { Level = 20, Bonus = new Dictionary<EquipBonus, double> 
 ```jsonc
 "stats": { "level": 20, "bonus": { "crit-chance-melee": 0.08, "mana-regen": 5, "resist-fire": 0.1 } }
 ```
+For **one existing copy**, use `await Items.SetBonus(item, EquipBonus.ManaRegen, 150)` on the server tick.
+Use `null` to inherit the type's value again. The same keys and units work with `Items.SetBonuses`.
+The [single-copy API](../services/items.md#set-a-bonus-or-base-buff-on-a-single-copy) also covers numeric
+impact configs, base buff duration, save behavior and what a nearby Kiln client can show.
+
 The game's own gear takes the same bonuses through the items registry (`EquipBonusRegistry`): `item.Bonus(EquipBonus.ManaRegen, 5)` on a
 `stage.Items[...]` entry sets the config, adds it (and its row, after the item's own) where the item has none, and a revert or the mod's
 unload puts the game's back ([Weapon numbers](#weapon-numbers) has the whole example).

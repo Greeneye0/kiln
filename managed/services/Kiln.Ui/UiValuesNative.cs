@@ -405,6 +405,44 @@ internal static unsafe class UiValuesNative
         }
     }
 
+    // Appended to v1. A client on the shorter table can still display instance lines.
+    public const int StatCapacity = 128;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StatRow
+    {
+        public uint Label;
+        public int Value;
+        public uint Format, Flags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StatRows
+    {
+        public uint Size, Count;
+        public fixed uint Data[StatCapacity * 4];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StatsTable
+    {
+        public PerksTable Base;
+        public delegate* unmanaged[Cdecl]<ulong,
+            delegate* unmanaged[Cdecl]<ItemView*, StatRows*, void*, int>, void*, Registration*, int> TooltipStats;
+        public delegate* unmanaged[Cdecl]<uint, int, int> TooltipStatShown;
+    }
+
+    public static StatsTable* StatsT
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < sizeof(StatsTable)) return null;
+            var s = (StatsTable*)t;
+            return s->TooltipStats != null && s->TooltipStatShown != null ? s : null;
+        }
+    }
+
     public static GemForgeTable* GemForgeT
     {
         get

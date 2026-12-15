@@ -1812,6 +1812,123 @@
       ],
       "confidence": "checked"
     },
+    "items.gear.configs": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "items.instances",
+          "items.gear.read"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/ApplyItemConfigs",
+          "mode": "steer",
+          "at": "native/services/items/item_configs.cpp:251"
+        },
+        {
+          "symbol": "items/EquipImpactSlot",
+          "mode": "steer",
+          "at": "native/services/items/item_configs.cpp:252"
+        },
+        {
+          "symbol": "items/ApplyBuffDuration",
+          "mode": "steer",
+          "at": "native/services/items/item_configs.cpp:253"
+        },
+        {
+          "symbol": "items/ApplyBuffSpawn",
+          "mode": "observe",
+          "at": "native/services/items/item_configs.cpp:255"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Apply absolute numeric overrides to the proven copy's new impact variables and retire matching scaled references.",
+          "via": [
+            "items/ApplyItemConfigs",
+            "items/ImpactInstanceLookup",
+            "items/ApplyBuffSpawn"
+          ],
+          "constants": [
+            "items/CfgEntry.ammoInfo",
+            "items/CfgEntry.pide",
+            "items/PerkSlots.item",
+            "items/CfgProgram.vars",
+            "items/CfgInit.impact",
+            "items/CfgInit.system",
+            "items/CfgImpact.id",
+            "items/CfgInfo.impactValues",
+            "items/CfgInst.flags",
+            "items/CfgInst.owner",
+            "items/CfgInst.data",
+            "items/CfgInst.dataSize",
+            "items/CfgInst.scaledBase",
+            "items/CfgInst.scaledId",
+            "items/CfgInst.scaledCount",
+            "items/BuffCtx.item",
+            "items/BuffCtx.itemReg"
+          ],
+          "literals": [
+            "native/services/items/item_configs_logic.h:22 numeric type hashes and widths",
+            "native/services/items/item_configs_logic.h:32 0x18 ImpactVariable stride, ID +4, type +8 and offset +14",
+            "native/services/items/item_configs_logic.h:38 four 0x20 byte scaled references",
+            "native/services/items/item_configs.cpp:166 stopped bit 0x08"
+          ],
+          "at": "native/services/items/item_configs.cpp:136-200"
+        },
+        {
+          "what": "Steer the matching equipped slot to the normal retirement branch once for the new revision.",
+          "via": [
+            "items/EquipImpactSlot"
+          ],
+          "constants": [
+            "items/CfgSlot.pide",
+            "items/CfgSlot.impact",
+            "items/PerkSlots.item",
+            "items/PerkSlots.registry"
+          ],
+          "at": "native/services/items/item_configs.cpp:204-217"
+        },
+        {
+          "what": "Replace the originating copy's base buff duration in the dedicated register or hosted stack slot.",
+          "via": [
+            "items/ApplyBuffDuration"
+          ],
+          "constants": [
+            "items/BuffCtx.item",
+            "items/BuffCtx.itemReg",
+            "items/BuffDur.stack"
+          ],
+          "literals": [
+            "native/services/items/item_configs_logic.h:29 0xbee6d4a9 BuffDuration"
+          ],
+          "at": "native/services/items/item_configs.cpp:220-235"
+        }
+      ],
+      "api": [
+        "Items.SetBonus",
+        "Items.SetBonuses",
+        "Items.SetItemConfig",
+        "Items.SetItemConfigs",
+        "Items.SetBuffDuration",
+        "Items.ConfigWriteAvailable",
+        "Items.GearOf",
+        "kiln.items.item_configs_read",
+        "kiln.items.item_configs_write"
+      ],
+      "evidence": [
+        "native/services/items/item_configs.cpp:280-308",
+        "native/services/items/item_configs.cpp:431-456"
+      ],
+      "confidence": "checked"
+    },
     "items.gear.perks": {
       "kind": "sigdb-feature",
       "sides": [

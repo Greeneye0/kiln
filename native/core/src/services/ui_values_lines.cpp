@@ -431,7 +431,7 @@ bool detail_hook_install() {
 }
 
 bool detail_wanted() {
-    return any(kListLines) || tooltip_probe_on() || tooltip_values_on() || tooltip_perks_on() || item_detail_on();
+    return any(kListLines) || any(kListStats) || tooltip_probe_on() || tooltip_values_on() || tooltip_perks_on() || item_detail_on();
 }
 
 KilnResult tooltip_open(KilnOwner owner, KilnUiTooltipOpen* out) {

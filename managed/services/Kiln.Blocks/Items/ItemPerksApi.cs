@@ -10,7 +10,7 @@ public static class ItemPerksApi
         /// slot reads as <c>none</c>. Null means an empty inherited slot or no perk read on this build.</summary>
         public PerkRef? Perk => slot.PerkName is { } name ? new PerkRef(name) : (PerkRef?)null;
 
-        /// <summary>The numeric value set by <see cref="Items.SetPerkValue"/> in game units,
+        /// <summary>The numeric value set by <c>Items.SetPerkValue</c> in game units,
         /// or null for a normal, suppressed or inherited perk. A share of 0.20 means 20%.</summary>
         public float? ValueOverride => slot.IsOverridden ? PerkValues.Parse(slot.PerkName)?.Value : null;
 

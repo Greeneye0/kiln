@@ -1,0 +1,188 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Per-instance item impact config overrides and base-buff overrides on dedicated and hosted server worlds (row 21). ApplyItemConfigs writes per-copy typed values into the initialized ImpactInstance data buffer for the used item, ammo item, or spawned buff entity without mutating ItemInfo; EquipImpactSlot forces a clean retire+respawn when an already-equipped copy's config revision changes; ApplyBuffDuration overrides BuffDuration (0xbee6d4a9) before duration scaling; ApplyBuffSpawn records buffEntity -> (pide, itemId) for the buff's impact init. See docs/re/items.md and native/services/items/tests/item_configs_sigdb_test.py.",
+  "symbols": {
+    "@items/ApplyItemConfigs.vars": {
+      "find": [
+        {
+          "pattern": "48 8B 45 48 4D 8B 7D {items/CfgEntry.ammoInfo:d8} 48 8D 70 {items/CfgProgram.vars:d8} 4D 85 FF 0F 84 ?? 00 00 00"
+        }
+      ]
+    },
+    "items/ApplyItemConfigs": {
+      "find": [
+        {
+          "pattern": "4C 8B 43 {items/CfgInit.impact:d8} 48 8D 45 C8 4C 89 65 D0 4D 8D 8F {items/CfgInfo.impactValues:d32} 4C 8D A3 {items/CfgInit.system:d32} 48 89 7D C8 49 8B 14 24 48 8D 4D 38 45 8B 40 {items/CfgImpact.id:d8} 48 89 44 24 20 E8 {items/ApplyConfigsFn:rel32} EB 07 4C 8D A3 {items/CfgInit.system:d32} 41 8B 45 {items/CfgEntry.pide:d8} 89 45 38 85 C0 75 09 48 8D 7B {items/CfgInit.impact:d8}",
+          "offset": 61
+        }
+      ],
+      "site": {
+        "reads": {
+          "rbx": ["mov rbx, rdx"],
+          "r13": ["mov r13, rcx"],
+          "rsi": ["lea rsi, [rax+?]"]
+        }
+      }
+    },
+    "@items/ApplyConfigsFn.lookup": {
+      "find": [
+        {
+          "scope": { "symbol": "items/ApplyConfigsFn", "size": 128 },
+          "pattern": "E8 {items/ImpactInstanceLookup:rel32} 4C 8B F8 48 89 44 24 48 F6 80 {items/CfgInst.flags:d32} 08 74 08 C6 06 0E"
+        }
+      ]
+    },
+    "@items/ImpactInstance.fields": {
+      "find": [
+        {
+          "pattern": "41 0F B6 44 24 16 41 88 86 {items/CfgInst.flags2:d32} 41 89 5E 04 41 89 7E {items/CfgInst.owner:d8} 66 41 C7 86 {items/CfgInst.unkWord:d32} FF FF"
+        },
+        {
+          "pattern": "49 89 46 {items/CfgInst.data:d8} 48 8B C8 48 85 C0 0F 84 ?? ?? 00 00 49 89 7E {items/CfgInst.dataSize:d8} 45 33 FF"
+        },
+        {
+          "pattern": "41 0F B6 86 {items/CfgInst.scaledCount:d32} 3C 04 0F 85"
+        },
+        {
+          "pattern": "41 8B 47 24 42 89 84 37 {items/CfgInst.scaledId:d32} 41 0F B6 47 50 42 88 84 37 {items/CfgInst.scaledFlag:d32} 41 8B 47 4C 42 89 84 37 {items/CfgInst.scaledScale:d32} 41 0F B6 47 54 42 88 84 37 {items/CfgInst.scaledBase:d32}"
+        }
+      ]
+    },
+    "items/EquipImpactSlot": {
+      "find": [
+        {
+          "pattern": "41 8B 47 {items/CfgEntry.pide:d8} 39 46 {items/CfgSlot.pide:d8} 75 26 0F B6 92 {items/CfgInfo.equipSlot:d32} 0F B6 CB E8 ?? ?? ?? ?? 84 C0 74 13 41 8B 82 {items/CfgEquip.disableMask:d32} 44 8B CB 0F A3 D8 0F 83 ?? ?? 00 00 8B 4E {items/CfgSlot.impact:d8}",
+          "offset": 4
+        }
+      ],
+      "site": {
+        "reads": {
+          "rax": ["mov eax, dword [r15+?]"],
+          "rsi": ["mov rsi, rdx"],
+          "r14": ["mov r14, r9"],
+          "r15": ["mov r15, r8"]
+        },
+        "writes": {
+          "rax": ["use: cmp dword [rsi+?], eax"]
+        }
+      }
+    },
+    "items/ApplyBuffDuration": {
+      "find": [
+        {
+          "pattern": "48 8B 7F 50 49 8B 54 24 {items/BuffCtx.target:d8} 48 85 D2 74 12 4D 8B 44 24 {items/BuffCtx.targetCtx:d8} 8B 0D ?? ?? ?? ?? E8",
+          "offset": 4
+        }
+      ],
+      "site": {
+        "reads": {
+          "rdi": ["mov rdi, qword [rdi+?]"],
+          "r12": ["mov r12, qword [rbp+?]"]
+        },
+        "writes": {
+          "rdi": ["use: cmp rdi, rax"]
+        }
+      }
+    },
+    "@items/ApplyBuffCore.itemReg": {
+      "find": [
+        {
+          "pattern": "45 39 7C 24 {items/BuffCtx.item:d8} 74 1C 49 8B 94 24 {items/BuffCtx.itemReg:d32} 48 85 D2 74 0F 41 8B 4C 24 {items/BuffCtx.item:d8} E8"
+        }
+      ]
+    },
+    "items/ApplyBuffSpawn": {
+      "find": [
+        {
+          "pattern": "48 8B 55 40 85 DB 0F 84 ?? ?? 00 00 8B 07 4C 8B C7 89 42 04 49 8B CC",
+          "offset": 4
+        }
+      ],
+      "site": {
+        "reads": {
+          "rbx": ["mov ebx, dword [rax]"],
+          "r12": ["mov r12, qword [rbp+?]"]
+        }
+      }
+    }
+  },
+  "constants": {
+    "items/CfgEntry.ammoInfo": { "min_votes": 1 },
+    "items/CfgProgram.vars": { "min_votes": 1 },
+    "items/CfgInit.impact": { "min_votes": 2 },
+    "items/CfgInfo.impactValues": { "min_votes": 1 },
+    "items/CfgInit.system": { "min_votes": 2 },
+    "items/CfgImpact.id": { "min_votes": 1 },
+    "items/CfgEntry.pide": { "min_votes": 2 },
+    "items/CfgSlot.pide": { "min_votes": 1 },
+    "items/CfgSlot.impact": { "min_votes": 1 },
+    "items/CfgInfo.equipSlot": { "min_votes": 1 },
+    "items/CfgEquip.disableMask": { "min_votes": 1 },
+    "items/CfgInst.flags": { "min_votes": 1 },
+    "items/CfgInst.flags2": { "min_votes": 1 },
+    "items/CfgInst.owner": { "min_votes": 1 },
+    "items/CfgInst.unkWord": { "min_votes": 1 },
+    "items/CfgInst.data": { "min_votes": 1 },
+    "items/CfgInst.dataSize": { "min_votes": 1 },
+    "items/CfgInst.scaledCount": { "min_votes": 1 },
+    "items/CfgInst.scaledId": { "min_votes": 1 },
+    "items/CfgInst.scaledFlag": { "min_votes": 1 },
+    "items/CfgInst.scaledScale": { "min_votes": 1 },
+    "items/CfgInst.scaledBase": { "min_votes": 1 },
+    "items/BuffCtx.target": { "min_votes": 1 },
+    "items/BuffCtx.targetCtx": { "min_votes": 1 },
+    "items/BuffCtx.item": { "min_votes": 2 },
+    "items/BuffCtx.itemReg": { "min_votes": 1 }
+  },
+  "features": {
+    "items.gear.configs": {
+      "symbols": [
+        "items/ApplyItemConfigs",
+        "@items/ApplyItemConfigs.vars",
+        "@items/ApplyConfigsFn.lookup",
+        "items/ImpactInstanceLookup",
+        "@items/ImpactInstance.fields",
+        "items/EquipImpactSlot",
+        "items/ApplyBuffDuration",
+        "@items/ApplyBuffCore.itemReg",
+        "items/ApplyBuffSpawn"
+      ],
+      "constants": [
+        "items/CfgEntry.ammoInfo",
+        "items/CfgProgram.vars",
+        "items/CfgInit.impact",
+        "items/CfgInfo.impactValues",
+        "items/CfgInit.system",
+        "items/CfgImpact.id",
+        "items/CfgEntry.pide",
+        "items/CfgSlot.pide",
+        "items/CfgSlot.impact",
+        "items/CfgInst.flags",
+        "items/CfgInst.owner",
+        "items/CfgInst.data",
+        "items/CfgInst.dataSize",
+        "items/CfgInst.scaledCount",
+        "items/CfgInst.scaledId",
+        "items/CfgInst.scaledBase",
+        "items/BuffCtx.item",
+        "items/BuffCtx.itemReg",
+        "items/PerkSlots.item",
+        "items/PerkSlots.registry"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          { "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f", "steam_build": 26404334, "constants": { "items/CfgInfo.impactValues": 1528 } },
+          { "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "steam_build": 26430253, "constants": { "items/CfgInfo.impactValues": 1528 } },
+          { "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "steam_build": 27054986, "constants": { "items/CfgInfo.impactValues": 1532 } },
+          { "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "steam_build": 27094742, "constants": { "items/CfgInfo.impactValues": 1532 } },
+          { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "items/CfgInfo.impactValues": 1532 } },
+          { "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427", "steam_build": 27410843, "constants": { "items/CfgInfo.impactValues": 1532 } }
+        ],
+        "runtime_requirement": "Require a verified server world, items.gear.configs and qualified/items.gear.configs. Check ImpactInstanceLookup, ImpactInstance fields, equipment slot restart, and buff duration/spawn contracts before adding a build."
+      }
+    }
+  }
+}

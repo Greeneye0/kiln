@@ -89,7 +89,7 @@ inline constexpr double kNewStringsPerSecond = 64;  // per mod
 inline constexpr double kNewStringsBurst = 128;
 
 // Registration lists: the value kinds (KilnUiValueKind), then these.
-enum : uint32_t { kListLines = kValueKinds, kListSlots, kListChanges, kListGemForge, kListValues, kListClicks, kListTints, kListChest, kListMap, kListPerks, kLists };
+enum : uint32_t { kListLines = kValueKinds, kListSlots, kListChanges, kListGemForge, kListValues, kListClicks, kListTints, kListChest, kListMap, kListPerks, kListStats, kLists };
 
 // The capability row of a list ("ui.values.hud" for the three HUD kinds).
 const char* row_of(uint32_t list);
@@ -156,7 +156,8 @@ struct Env {
     bool (*feature_open)(const char* name) = nullptr;
     bool (*call_scale)(KilnUiScaleFn fn, const KilnUiProviderContext* c, const KilnUiItemView* v, float* scale,
                        void* user, KilnResult* rc) = nullptr;
-    // ui.tooltip.perks (0.2.0-dev.33.3): a perks provider under a structured-exception guard: false = it faulted.
+    // Per-copy stats and perks providers under a structured-exception guard: false = it faulted.
+    bool (*call_stats)(KilnUiStatsFn, const KilnUiItemView*, KilnUiStatRows*, void*, KilnResult*) = nullptr;
     bool (*call_perks)(KilnUiPerksFn fn, const KilnUiProviderContext* c, const KilnUiItemView* v, KilnUiPerkSlots* s,
                        void* user, KilnResult* rc) = nullptr;
     // kiln.inventory (0.2.0-dev.30): kiln.ui's subscribe_pointer_press with the service's owner (false: not there, too
@@ -748,6 +749,10 @@ struct DetailCopy {
     uint32_t damage_was = 0, damage_now = 0;
     ArmorRun armor_runs[kArmorRuns];  // ui.tooltip.values' armour adds in this occurrence
     uint32_t armor_next = 0;          // the run a new array takes next (round robin)
+    // Both inline lists of 16 and the buff duration, for this occurrence only.
+    struct ShownStat { uint32_t label; int32_t value; };
+    ShownStat shown_stats[33]{};
+    uint32_t shown_count = 0;
     // ui.tooltip.perks: the slots the perks providers replaced at ItemDetail's entry (bit i = slot i; 0: none) and their
     // ids; perk_ids is what the game's two walks over the type's perk ids read instead (the type's ids, the replaced slots
     // overlaid; the tail stays 0, which the game skips, so a walk never reads past Kiln's array). perks_shown: the slots

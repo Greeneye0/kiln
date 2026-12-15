@@ -32,3 +32,12 @@ static Kiln.WaterPatches.ChargeAmount(System.Guid table, int units) -> Kiln.Reso
 static Kiln.WaterPatches.Dispenser(System.Guid template, uint sourceVolume) -> Kiln.ResourcePatchBlock!
 static Kiln.WaterPatches.Drain(System.Guid template, uint drainVolume) -> Kiln.ResourcePatchBlock!
 static Kiln.WaterPatches.Materials(System.Guid world, System.Collections.Generic.IReadOnlyDictionary<byte, Kiln.WaterBehaviour>! changes) -> Kiln.ResourcePatchBlock!
+Kiln.ItemConfigs
+Kiln.ItemConfigs.extension(Kiln.GearState!)
+Kiln.ItemConfigs.extension(Kiln.GearState!).BonusOverride(Kiln.EquipBonus! bonus) -> double?
+Kiln.ItemConfigs.extension(Kiln.Items!)
+static Kiln.ItemConfigs.BonusOverride(this Kiln.GearState! state, Kiln.EquipBonus! bonus) -> double?
+static Kiln.ItemConfigs.SetBonus(Kiln.ItemInstanceRef item, Kiln.EquipBonus! bonus, double? value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemConfigs.SetBonuses(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyDictionary<Kiln.EquipBonus!, double?>! changes) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemConfigs.extension(Kiln.Items!).SetBonus(Kiln.ItemInstanceRef item, Kiln.EquipBonus! bonus, double? value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemConfigs.extension(Kiln.Items!).SetBonuses(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyDictionary<Kiln.EquipBonus!, double?>! changes) -> System.Threading.Tasks.Task<Kiln.GearResult!>!

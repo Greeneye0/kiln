@@ -38,9 +38,9 @@ const char* const kRows[kLists] = {"ui.values.detail",        "ui.values.slot", 
                                    "ui.values.hud",           "ui.values.hud",    "ui.values.hud",
                                    "ui.values.tooltip_lines", "ui.slots.inspect", nullptr, "ui.gemforge.inspect",
                                    "ui.tooltip.values", "ui.slots.click", "ui.slots.tint", "ui.chest.buttons", "map.view",
-                                   "ui.tooltip.perks"};
+                                   "ui.tooltip.perks", "ui.tooltip.stats"};
 const char* const kListNames[kLists] = {"detail", "slot",  "held",  "health", "stamina", "mana",  "lines", "slots",
-                                        "changes", "gemforge", "values", "clicks", "tints", "chest", "map", "perks"};
+                                        "changes", "gemforge", "values", "clicks", "tints", "chest", "map", "perks", "stats"};
 
 // Edit masks per value kind (chapter 05a §5.1).
 constexpr uint32_t kMask[kValueKinds] = {
@@ -316,6 +316,23 @@ KilnResult KILN_CALL t_tooltip_perks(KilnOwner owner, uint32_t item_filter, uint
     });
 }
 
+KilnResult KILN_CALL t_tooltip_stats(KilnOwner owner, KilnUiStatsFn fn, void* user, KilnUiRegistration* out) {
+    if (!out || out->size < sizeof(KilnUiRegistration)) return KILN_ERR_INVALID_ARGUMENT;
+    clear_registration(out);
+    if (!owner || !fn) return KILN_ERR_INVALID_ARGUMENT;
+    return guarded("tooltip_stats", [&] {
+        return register_in(owner, kListStats, 0, reinterpret_cast<void*>(fn), user, out, KUI_VALUES_SERVER_ENTITY);
+    });
+}
+
+KilnResult KILN_CALL t_tooltip_stat_shown(uint32_t label, int32_t value) {
+    const auto* c = current_detail();
+    if (!c || !c->ok || !label) return KILN_ERR_UNAVAILABLE;
+    for (uint32_t i = 0; i < c->shown_count; ++i)
+        if (c->shown_stats[i].label == label && c->shown_stats[i].value == value) return KILN_OK;
+    return KILN_ERR_NOT_FOUND;
+}
+
 KilnResult KILN_CALL t_tooltip_perks_shown(uint32_t* mask) {
     if (!mask) return KILN_ERR_INVALID_ARGUMENT;
     return guarded("tooltip_perks_shown", [&] { return tooltip_perks_shown(mask); });
@@ -355,6 +372,8 @@ const KilnUiValuesApi kTable = {
     &t_subscribe_flags,
     &t_tooltip_perks,
     &t_tooltip_perks_shown,
+    &t_tooltip_stats,
+    &t_tooltip_stat_shown,
 };
 
 // ---- text ops for providers ----
@@ -517,7 +536,8 @@ bool provider_live(const Provider& p) {
 
 bool wants_server_entity(uint32_t list, uint32_t flags) {
     return (list == kListLines && (flags & KUI_LINES_SERVER_ENTITY)) || (list == kListValues && (flags & KUI_VALUES_SERVER_ENTITY)) ||
-           (list == KUI_DETAIL && (flags & KUI_BAR_SERVER_ENTITY)) || (list == kListPerks && (flags & KUI_PERKS_SERVER_ENTITY));
+           (list == KUI_DETAIL && (flags & KUI_BAR_SERVER_ENTITY)) || (list == kListPerks && (flags & KUI_PERKS_SERVER_ENTITY)) ||
+           list == kListStats;
 }
 
 bool provider_wants_server_entity(const Provider& p) { return wants_server_entity(p.list, p.flags); }

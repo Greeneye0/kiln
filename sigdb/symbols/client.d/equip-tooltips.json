@@ -33,6 +33,55 @@
           "pattern": "4C 8B 86 ?? ?? ?? ?? 48 8D 8D 10 08 00 00 48 8B D6 E8 {ui/DetailStatsBuild:rel32} 83",
           "offset": 22
         }
+      ],
+      "site": {
+        "reads": {
+          "rax": ["call rel"],
+          "r15": ["mov r15, rax"]
+        }
+      }
+    },
+    "@ui/DetailStatsBuild.statModel": {
+      "comment": "ui.tooltip.stats' StatsModel layout in ItemDetail (stack local returned in rax at ui/DetailStatsModel): statRows and buffRows SmallDynamicArray<ImpactUiValue, 16> headers, inline storage, primary/secondary stat slots, hasStats, hasBuff, appliedBuff and buffDuration. Measured on clients 26404966..27410447.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DetailStatsBuild",
+            "size": 256
+          },
+          "pattern": "48 8B F9 48 89 11 66 C7 41 {ui/statsModel.hasStats:d8} 00 00 48 8D 41 {ui/statsModel.statInline:d8} 45 33 E4 4C 89 61 {ui/statsModel.primaryId:d8} 48 89 41 {ui/statsModel.statRows:d8} 48 8D 87 {ui/statsModel.buffInline:d32} 44 88 61 {ui/statsModel.hasSecondary:d8} 4C 89 61 {ui/statsModel.statAlloc:d8} 4C 89 61 {ui/statsModel.statCount:d8} 48 C7 41 {ui/statsModel.statCap:d8} 10 00 00 00 48 8D 0D ?? ?? ?? ?? 48 89 87 {ui/statsModel.buffRows:d32} 48 89 4F {ui/statsModel.statGrow:d8} 4C 89 A7 {ui/statsModel.buffAlloc:d32} 4C 89 A7 {ui/statsModel.buffCount:d32} 48 C7 87 {ui/statsModel.buffCap:d32} 10 00 00 00 48 89 8F {ui/statsModel.buffGrow:d32} 44 88 A7 {ui/statsModel.hasBuff:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/DetailStatsBuild",
+            "size": 256
+          },
+          "pattern": "4C 89 A7 {ui/statsModel.baseLevel:d32} 4C 89 A7 {ui/statsModel.appliedBuff:d32} 4C 89 A7 {ui/statsModel.buffDuration:d32} 44 88 A7 {ui/statsModel.buffFlag:d32} 48 8B 05"
+        },
+        {
+          "scope": {
+            "symbol": "ui/DetailStatsBuild",
+            "size": 2800
+          },
+          "pattern": "48 83 BF {ui/statsModel.appliedBuff:d32} 00 75 20 80 7F {ui/statsModel.primaryType:d8} 00 75 1A 48 83 7F {ui/statsModel.statCount:d8} 00 75 13 48 83 BF {ui/statsModel.available:d32} 00 77 09 80 BF {ui/statsModel.hasGem:d32} 00 74 04 C6 47 {ui/statsModel.hasStats:d8} 01"
+        }
+      ]
+    },
+    "@ui/BuildItemUi.statModel": {
+      "comment": "ui.tooltip.stats' primary (shield Block), secondary (Parry Power) and buffDuration stores in BuildItemUi. Measured on clients 26404966..27410447.",
+      "find": [
+        {
+          "pattern": "C6 43 {ui/statsModel.primaryType:d8} 04 C7 43 {ui/statsModel.primaryId:d8} 55 28 DA C5"
+        },
+        {
+          "pattern": "F3 0F 11 43 {ui/statsModel.primaryVal:d8} 40 B5 01"
+        },
+        {
+          "pattern": "48 89 43 {ui/statsModel.secondaryId:d8} 44 38 7B {ui/statsModel.hasSecondary:d8} 75 ?? C6 43 {ui/statsModel.hasSecondary:d8} 01"
+        },
+        {
+          "pattern": "48 69 C8 40 42 0F 00 48 89 8B {ui/statsModel.buffDuration:d32}"
+        }
       ]
     },
     "@ui/DetailStatsBuild.fields": {
@@ -300,6 +349,75 @@
     },
     "ui/info.perkIds": {
       "min_votes": 2
+    },
+    "ui/statsModel.hasStats": {
+      "min_votes": 2
+    },
+    "ui/statsModel.primaryType": {
+      "min_votes": 2
+    },
+    "ui/statsModel.primaryId": {
+      "min_votes": 2
+    },
+    "ui/statsModel.primaryVal": {
+      "min_votes": 1
+    },
+    "ui/statsModel.secondaryId": {
+      "min_votes": 1
+    },
+    "ui/statsModel.hasSecondary": {
+      "min_votes": 2
+    },
+    "ui/statsModel.statRows": {
+      "min_votes": 1
+    },
+    "ui/statsModel.statCount": {
+      "min_votes": 2
+    },
+    "ui/statsModel.statCap": {
+      "min_votes": 1
+    },
+    "ui/statsModel.statInline": {
+      "min_votes": 1
+    },
+    "ui/statsModel.statAlloc": {
+      "min_votes": 1
+    },
+    "ui/statsModel.statGrow": {
+      "min_votes": 1
+    },
+    "ui/statsModel.buffRows": {
+      "min_votes": 1
+    },
+    "ui/statsModel.buffCount": {
+      "min_votes": 1
+    },
+    "ui/statsModel.buffCap": {
+      "min_votes": 1
+    },
+    "ui/statsModel.buffInline": {
+      "min_votes": 1
+    },
+    "ui/statsModel.buffAlloc": {
+      "min_votes": 1
+    },
+    "ui/statsModel.buffGrow": {
+      "min_votes": 1
+    },
+    "ui/statsModel.hasBuff": {
+      "min_votes": 1
+    },
+    "ui/statsModel.appliedBuff": {
+      "min_votes": 2
+    },
+    "ui/statsModel.buffDuration": {
+      "min_votes": 2
+    },
+    "ui/statsModel.buffFlag": {
+      "min_votes": 1
+    },
+    "ui/statsModel.hasGem": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -481,6 +599,118 @@
           }
         ],
         "runtime_requirement": "kiln.ui.values' two register taps (ui.detailPerkRows.perkIds, ui.detailPerkShares.perkIds) need one of these client SHAs and their measured values (decimal): ItemInfo.perkIds and the detail record's available count, which bounds both walks (the stats builder copies it to the stats model's bound; Kiln redirects them only at five slots or fewer). Both sites resolve once on each build and their site contracts (sites-ui-client.json) hold there (sigdb_check.py --fptool); test_equip_tooltips.py checks the records and, with KILN_CHECKED_CLIENT_EXE and KILN_FPTOOL, the perk sites on clients 27093864, 27234833 and 27410447."
+      }
+    },
+    "ui.tooltip.stats": {
+      "symbols": [
+        "ui/ItemDetail",
+        "ui/DetailStatsModel",
+        "ui/DetailStatsBuild",
+        "@ui/DetailStatsBuild.statModel",
+        "@ui/BuildItemUi.statModel",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
+      ],
+      "constants": [
+        "ui/view.stride",
+        "ui/view.inventoryPage",
+        "ui/view.slotIndex",
+        "ui/view.item",
+        "ui/view.count",
+        "ui/view.pide",
+        "ui/view.durability",
+        "ui/view.durabilityMax",
+        "ui/view.fuel",
+        "ui/view.fuelMax",
+        "ui/view.level",
+        "ui/view.rarity",
+        "ui/statsModel.hasStats",
+        "ui/statsModel.primaryType",
+        "ui/statsModel.primaryId",
+        "ui/statsModel.primaryVal",
+        "ui/statsModel.secondaryId",
+        "ui/statsModel.hasSecondary",
+        "ui/statsModel.statRows",
+        "ui/statsModel.statCount",
+        "ui/statsModel.statCap",
+        "ui/statsModel.statInline",
+        "ui/statsModel.buffRows",
+        "ui/statsModel.buffCount",
+        "ui/statsModel.buffCap",
+        "ui/statsModel.buffInline",
+        "ui/statsModel.hasBuff",
+        "ui/statsModel.appliedBuff",
+        "ui/statsModel.buffDuration"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/statsModel.statRows": 40,
+              "ui/statsModel.buffRows": 720,
+              "ui/statsModel.buffDuration": 2016
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.values' StatsModel overlay (ui/DetailStatsModel, tap_statsModel) requires one of these client SHAs and their measured StatsModel offsets (statRows 0x28, buffRows 0x2d0, buffDuration 0x7e0, inline capacity 16). DetailStatsModel and all StatsModel constants resolve once on all seven builds and DetailStatsModel's site contract holds with kiln-fptool."
       }
     }
   }

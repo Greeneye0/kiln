@@ -4,6 +4,7 @@
 // (on top of the slots before it), a refusal keeps them, a bit past the fifth slot or a throw is a fault, and an older
 // core or a row that is off refuses the registration (the lines stay). The steering itself is
 // native/core/tests/ui_values_perks_test.inc's.
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.FakeUi;
@@ -16,7 +17,7 @@ public sealed unsafe class UiTooltipPerksTests : IDisposable
 {
     private readonly IKilnBackend _previous;
     private static readonly string[] Rows =
-        ["ui.values.detail", "ui.values.tooltip_lines", "ui.tooltip.lines", "ui.tooltip.values", "ui.tooltip.perks"];
+        ["ui.values.detail", "ui.values.tooltip_lines", "ui.tooltip.lines", "ui.tooltip.values", "ui.tooltip.perks", "ui.tooltip.stats"];
 
     public UiTooltipPerksTests()
     {
@@ -73,6 +74,61 @@ public sealed unsafe class UiTooltipPerksTests : IDisposable
         var a = new uint[UiValuesNative.PerkSlotCount];
         for (var i = 0; i < a.Length; i++) a[i] = s.Perks[i];
         return a;
+    }
+
+    private static delegate* unmanaged[Cdecl]<UiValuesNative.ItemView*, UiValuesNative.StatRows*, void*, int> _stats;
+    private static void* _user;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RegisterStats(ulong owner,
+        delegate* unmanaged[Cdecl]<UiValuesNative.ItemView*, UiValuesNative.StatRows*, void*, int> fn, void* user,
+        UiValuesNative.Registration* registration)
+    {
+        _stats = fn;
+        _user = user;
+        registration->Handle = 10;
+        registration->Ok = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StatShown(uint label, int value) => label == 44 && value == -8 ? 0 : -1;
+
+    [Fact]
+    public void TooltipStatsUsesOnlyTheAppendedTableAndBoundsTheProvider()
+    {
+        Assert.Equal(208, sizeof(UiValuesNative.StatsTable));
+        Assert.Equal(16, sizeof(UiValuesNative.StatRow));
+        Assert.Equal(2056, sizeof(UiValuesNative.StatRows));
+        Assert.True(UiValuesNative.StatsT == null);
+        Assert.False(UiTooltipNative.StatShown(44, -8));
+        FakeUiValues.Table->Header.Size = 208;
+        var table = (UiValuesNative.StatsTable*)FakeUiValues.Table;
+        table->TooltipStats = &RegisterStats;
+        Assert.True(UiValuesNative.StatsT == null);
+        table->TooltipStatShown = &StatShown;
+        var count = 1;
+        using var reg = UiTooltipNative.RegisterStats((in UiItemView item, Span<UiValuesNative.StatRow> rows) =>
+        {
+            Assert.Equal(900u, item.ServerEntity.Value);
+            Assert.Equal(128, rows.Length);
+            rows[0] = new() { Label = 44, Value = -8 };
+            return count;
+        });
+        Assert.True(reg.Ok);
+        var view = ProvenView();
+        UiValuesNative.StatRows buffer = default;
+        buffer.Size = 2056;
+        Assert.Equal(0, _stats(&view, &buffer, _user));
+        Assert.Equal(1u, buffer.Count);
+        Assert.Equal(44u, buffer.Data[0]);
+        Assert.Equal(-8, (int)buffer.Data[1]);
+        Assert.True(UiTooltipNative.StatShown(44, -8));
+        Assert.False(UiTooltipNative.StatShown(44, -7));
+        buffer.Count = 0;
+        count = 129;
+        Assert.Equal(UiValuesNative.Internal, _stats(&view, &buffer, _user));
+        Assert.Equal(0u, buffer.Count);
     }
 
     [Fact]

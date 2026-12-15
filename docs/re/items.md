@@ -1545,15 +1545,75 @@ Variants use the normal perk registry and its room and join checks. A loaded wor
 be reclaimed by the same GUID, base and name. The restore pass checks the source shape again before using
 a saved choice. A client waiting for clone sync retries the definition while retaining the fallback line.
 
-### Remaining scope for equipment bonuses and base buffs
+## 30. Numeric configs, equipment bonuses and base buffs on one copy **[dis] [data] [fixture]**
 
-1. Use the existing item config map in section 23 and trace each program's actual source. An equipped item's own
-   impact starts separately from its perk followers and retains its config while worn. For base buffs distinguish
-   a value supplied at use from the buff template's default and from a running instance's remaining time.
-2. Prove the originating stamped item at those starts on each side. Give that start an owned copy of the config
-   list, preserving variant types, scaling inputs and lifetime. Establish how to end and reapply the one follower
-   for an already equipped item before promising an immediate reroll. Keep unrelated sources of the same buff intact.
-3. Follow the bonus and buff presentation paths independently of the two perk walks. Match both detail records to
-   their own stamped items, change only the corresponding UI values, and preserve the type-only fallback on ambiguous
-   views. Test two same-type copies, a swap while worn, a locked slot, a stale stamp, undo, a save restart and a late
-   join on a real server and Kiln client. Attribute deltas, actual tooltip pixels and comparison totals need live proof.
+These addresses are RVAs for Hotfix 9, dedicated server 27410843 and hosted client 27410447. The two
+`item-configs.json` definitions and `native/services/items/tests/item_configs_sigdb_test.py` cover the earlier
+builds too. The test checks the executable hashes, resolved fields, hook sites, lookup prologue and register
+contracts. That covers six server and seven client images. It does not establish live effect timing.
+
+### Where a copy survives
+
+- On the server, the producer at `0x19aef9` fills the used item and ammunition `ItemInstanceInfo` records.
+  The item ID and persistent item entity (PIDE) are at +8 and +12. The second entry is 40 bytes later.
+  The buff path near `0x19add4` can retain the item ID but drop the PIDE.
+- The initializer at `0x194e60` applies the item's impact values at `0x194f18`, then block and scaled cost
+  setup, then ammunition at `0x195110`. At `0x19511e` (`0x3f602e` hosted), R13 still identifies those sources,
+  RBX is the initialization context and RSI is the program variable array. This is before entity variables
+  and later perk work. Require the captured server ImpactSystem, the same world epoch and the live stamp
+  and type for each source. Use the game's lookup at `0x9a5240` (`0x126bd10` hosted) with the impact ID.
+  An override changes the initialized instance only. A matching ammunition override runs last.
+- The simple config worker at `0x99ea40` walks 24-byte descriptors. ID, type hash and data offset are at
+  +4, +8 and +14. The instance owns a pointer and byte count at +24 and +32. The numeric kinds here are
+  Sint32, Uint32, Float, Bool and signed 64-bit nanosecond Time. The managed API sends seconds for Time.
+  The worker validates the bound type and extent before writing. A flat value unlinks only matching scaled
+  entries from the four 32-byte records at +0x168 (ID +12, count at +0x1e8, see `0x99e0b3`).
+  Overriding an absent ID does not add a variable to a program or start another program.
+- The equipped slot check at `0x1483bf` (`0x38b12f` hosted) compares the current and desired PIDE after
+  the preceding identity checks. A changed revision steers that comparison into the normal mismatch
+  branch at `0x1483ea`. The game retires the slot's active impact (+20) and owns the replacement.
+  Initialization records the revision by impact entity and stamped source. A replacement pending its
+  first initialization must not keep restarting. Clearing the last choice also changes the revision.
+  Perk IDs and their independent consumers in sections 28 and 29 remain intact.
+
+### What identifies a buff
+
+The call path at `0x76d9f..0x76db1` copies the full source record to +8 in the application context before the
+buff calls at `0x7713c` and `0x77284`. Check R12+0xc8 against the server ItemRegistry and use the source at
+R12+16/+20. After the game chooses its base duration from template, explicit input and config, the value at
+`0x16106f` is RDI. The hosted counterpart at `0x3b856d` uses [RSP+0x58]. Config `0xbee6d4a9` can replace
+that value for this application only. At `0x162441` (`0x3b98f1` hosted), EBX identifies the new buff
+entity. Save a snapshot for that entity. An initializer with the same owner, matching item ID, no PIDE and
+a still-live source stamp can consume it once. Even a spawn without overrides discards a previous association
+for the same entity. This cannot edit an already running timer or infer which unit of a stack was used.
+
+The server data includes 2,044 Float, 1,535 Sint32, 855 Uint32, 91 Bool and 55 Time configs on HasPIDE
+items. Three HasPIDE records also have an applied buff. The refillable water pouch supplies stamina
+(`0x6fcbc14e`, 5), regeneration (`0xa22ca171`, 10) and duration (900 s). Its labels differ from the
+equipment labels for the same attributes. Replaying the pouch on both Hotfix 9 archives paired the
+three configs with labels 1120266539, 3333943387 and 2259115527 respectively. The same replay found
+matching numeric targets on all 372 perk definitions on both sides. Most food has no independently stamped item.
+
+### What reaches a client row
+
+The call at `0xc1d34c` builds the StatsModel at [RBP+0x810]. At `0xc1d351` RAX holds the result and
+R15 the ItemInfo. The first qword of the model must point at this ItemDetail's record. The same stack
+model is the input of the compact and full stats draws at `0xc1d8f1` and `0xc1dc2e`, and is passed in
+RDX to `0xc5cb30` at `0xc1e884`. That last call alone cannot identify a second comparison item.
+A separately entered ItemDetail must prove its own copy through the current slot capture. The client
+also checks the synced entity's current immutable snapshot and item type before returning rows.
+
+The item and buff builders (`0xd72d40`, `0xd42510`) and push/evaluate pair (`0xd85fe0`, `0xd5cd50`)
+use 40-byte ImpactUiValue rows. The two arrays at +40/+720 have inline storage at +80/+760 and capacity
+16 each. The game deduplicates by label. Update only a unique unscaled row of the expected format or add
+a known equipment row to free inline space. Both draw paths test the has-stats byte at +8
+(`0xc1d8d4`, `0xc1dc10`). Adding the first row sets it only after the count is committed.
+Never follow a relocated array. Duration is special, as at
+`0xd730e5` the game converts milliseconds to nanoseconds at +0x7e0. A shield's block and parry use
+level-dependent calculations at `0xd72f02` and `0xd72fa2`. The comparison operands are computed totals,
+so an absolute config alone cannot replace them. Leave them intact and show the copy's override as a
+separate line. The fallback is suppressed only for the exact label and value written in this occurrence.
+
+The fixtures exercise registration, identity, stale copies, restoration, generic values, buff reuse and
+row selection. Live effect changes while worn, the actual buff spawn-to-initializer sequence, visible
+compare totals, reconnects and late join remain unobserved.

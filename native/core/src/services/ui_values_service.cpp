@@ -171,6 +171,18 @@ bool call_scale(KilnUiScaleFn fn, const KilnUiProviderContext* c, const KilnUiIt
     }
 }
 
+bool call_stats(KilnUiStatsFn fn, const KilnUiItemView* view, KilnUiStatRows* rows, void* user, KilnResult* rc) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *rc = fn(view, rows, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.values tooltip stats provider", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
 bool call_perks(KilnUiPerksFn fn, const KilnUiProviderContext* c, const KilnUiItemView* v, KilnUiPerkSlots* s, void* user,
                 KilnResult* rc) {
     crash::Capture cap{};
@@ -902,6 +914,7 @@ void wire() {
     e.draw_text = &draw_text;
     e.call_scale = &call_scale;
     e.call_perks = &call_perks;
+    e.call_stats = &call_stats;
     e.node_rect = &node_rect;
     e.key_down = [](uint32_t vk) { return (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0; };
     e.thread_id = []() -> uint32_t { return GetCurrentThreadId(); };
@@ -1002,7 +1015,8 @@ bool init() {
     static const char* const kFeatures[] = {"ui.values.detail", "ui.values.slot",          "ui.values.held",
                                             "ui.values.hud",    "ui.values.tooltip_lines", "ui.slots.inspect",
                                             "ui.gemforge.inspect", "gems.sockets", "ui.gemforge.sources",
-                                            "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
+                                            "ui.tooltip.lines", "ui.tooltip.values", "ui.tooltip.perks", "ui.tooltip.stats",
+                                            "ui.slots.click",
                                             "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
                                             "map.view.clip", "ui.hud.lines", "ui.hud.banner", "ui.confirm",
                                             "ui.entity_screens", "ui.entity_screens.nav", "ui.game_hints",

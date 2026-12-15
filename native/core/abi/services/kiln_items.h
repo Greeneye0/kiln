@@ -1516,6 +1516,38 @@ typedef struct KilnItemsPerkSlots {
     uint32_t ids[5];
 } KilnItemsPerkSlots;
 
+/* Appended to v9 (row 21): per-instance numeric item impact config overrides and base-buff overrides on one stamped
+ * item entity, without mutating ItemInfo or affecting other copies of the same item type. */
+#define KILN_ITEMS_CONFIG_MAX 128u
+
+enum KilnItemsConfigKind {
+    KILN_ITEMS_CFG_CLEAR  = 0, /* zero/clear this numeric config in the initialized impact instance (raw must be 0) */
+    KILN_ITEMS_CFG_SINT32 = 1, /* int32_t in raw (matches game typeHash 0x9859f31e) */
+    KILN_ITEMS_CFG_UINT32 = 2, /* uint32_t in raw (matches game typeHash 0x32940bec) */
+    KILN_ITEMS_CFG_FLOAT  = 3, /* IEEE-754 float bits in low 32 bits of raw (matches game typeHash 0xe89f7410) */
+    KILN_ITEMS_CFG_TIME   = 4, /* int64_t nanoseconds in raw (matches game typeHash 0xdfe4e404 and BuffDuration 0xbee6d4a9) */
+    KILN_ITEMS_CFG_BOOL   = 5, /* 0 or 1 in raw (matches game typeHash 0xc894953d) */
+    KILN_ITEMS_CFG_NUMBER = 6, /* IEEE-754 double bits in raw; converted to the bound numeric type (seconds for time) */
+};
+
+typedef struct KilnItemsConfigOverride {
+    uint32_t config_id; /* FNV-1a-32 of the impact config GUID */
+    uint8_t kind;       /* KilnItemsConfigKind (0..6) */
+    uint8_t flags;      /* 0 (reserved) */
+    uint16_t reserved;  /* 0 */
+    int64_t raw;        /* payload per kind */
+} KilnItemsConfigOverride;
+
+typedef struct KilnItemsConfigState {
+    uint32_t size;      /* sizeof(KilnItemsConfigState) = 2072 */
+    KilnEntity entity;  /* stamped item entity (pide) */
+    uint32_t stamp;
+    KilnItemId item;
+    uint32_t count;     /* 0..KILN_ITEMS_CONFIG_MAX unique config_id entries */
+    uint32_t revision;  /* monotonic revision for this copy (0 = never written) */
+    KilnItemsConfigOverride entries[KILN_ITEMS_CONFIG_MAX];
+} KilnItemsConfigState;
+
 /* ---------------------------------------------------------------------------------------------- the table ---- */
 
 typedef struct KilnItemsApi {
@@ -1805,6 +1837,17 @@ typedef struct KilnItemsApi {
      * world, registries, gear layout or write support. WRONG_THREAD outside the tick thread. */
     KilnResult(KILN_CALL* perk_slots_read)(KilnEntity entity, uint32_t stamp, KilnItemsPerkSlots* out);
     KilnResult(KILN_CALL* perk_slots_write)(KilnOwner owner, const KilnItemsPerkSlots* request);
+    /* Appended to v9 after perk_slots_write (offsets 424 and 432; check header.size >= 440).
+     * Tick thread (Pre / Post). Set size to sizeof(KilnItemsConfigState) on both calls.
+     * Read returns entity, stamp, item, revision and active overrides (count 0 when none).
+     * Write atomically replaces the full override list for that stamped item entity and bumps its revision;
+     * count 0 removes overrides and restarts any live equipped impact so vanilla defaults return.
+     * A NULL request probes write prerequisites without installing hooks. First nonzero write installs all
+     * four hooks (ApplyItemConfigs, EquipImpactSlot, ApplyBuffDuration, ApplyBuffSpawn) or rolls back all.
+     * INVALID_ARGUMENT on malformed buffer/fields/duplicates, NOT_FOUND on stale stamp/entity/item,
+     * UNAVAILABLE on missing qualification/world/singletons/hooks, WRONG_THREAD off the tick thread. */
+    KilnResult(KILN_CALL* item_configs_read)(KilnEntity entity, uint32_t stamp, KilnItemsConfigState* out);
+    KilnResult(KILN_CALL* item_configs_write)(KilnOwner owner, const KilnItemsConfigState* request);
 } KilnItemsApi;
 
 #ifdef __cplusplus
