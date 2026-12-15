@@ -141,6 +141,10 @@ kiln library status path/to/state/mods.json
 
 Use `diff` in author CI. It exits 1 on removal or a changed public shape. Review version-only changes and behavior separately. `validate` checks the supplied graph offline. A static preview cannot authorize a switch or attest current availability. `status` describes a host snapshot, including the last reason, effective order and suggested remedy. Recheck after a reload or world transition.
 
+In the launcher, open a mod and expand **Declared integrations**. Compare the requested package range and member range with the selected profile copy. A provider lists the profile mods that request each member, even when a search hides those rows. A changed or missing copy cannot borrow declarations from a newer build. Review multiple local sources before starting. A required client is checked separately on each joining machine. A data pack marked for restart takes effect only after restart.
+
+**Last start** comes from a matching host report. It describes that boot. Check the version, role, dependency chain and suggested recovery there before changing a profile.
+
 ## Test a consumer with or without its provider
 
 Create a `KilnHarness` with `CommunityLibraries = true`. Load each separate archive with `LoadLibraryPackage`. If you set `WaitForWorldRunning = true`, check that requests stay unavailable before `ReportWorldRunning()` and wait for the next world proof before asserting replies. [The TestKit tests](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs) exercise dedicated and hosted roles using the production loader.

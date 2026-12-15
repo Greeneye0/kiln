@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import boot from "../../schema/examples/state-boot.json" with { type: "json" };
 import shop from "../../schema/fixtures/libraries/shop.json" with { type: "json" };
 import market from "../../schema/fixtures/libraries/market.json" with { type: "json" };
+import mint from "../../schema/fixtures/libraries/data/mint.json" with { type: "json" };
+import orchard from "../../schema/fixtures/libraries/peers/orchard.json" with { type: "json" };
 import mismatch from "../../schema/fixtures/libraries/state/mismatch.json" with { type: "json" };
 import ordered from "../../schema/fixtures/libraries/state/ordered.json" with { type: "json" };
 import unmatched from "../../schema/fixtures/libraries/state/unmatched.json" with { type: "json" };
@@ -73,3 +75,37 @@ for (const { name, manifest, state, stale } of [
     expect(await recorded.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
   });
 }
+
+test("cold data and remote client declarations remain distinct at Deck width", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/#/about");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.waitForFunction(() => "__kilnMock" in window);
+  await page.evaluate(({ currency, server }) => {
+    const mock = (window as unknown as { __kilnMock: {
+      addLibraryMod(kind: string, m: Record<string, unknown>): unknown;
+      profileMod(profile: string, mod: unknown): void;
+    } }).__kilnMock;
+    for (const m of [currency, server]) {
+      const ref = mock.addLibraryMod("kiln", { ...m, name: m.id === "mint" ? "Mint" : "Orchard", side: "both" });
+      mock.profileMod("ember-run", ref);
+    }
+    location.hash = "#/";
+  }, { currency: mint, server: orchard });
+  const panel = page.getByTestId("mod-library-declared");
+  for (const title of ["Mint", "Orchard"]) {
+    await page.locator(".k-hero .k-mod-name").filter({ hasText: new RegExp(`^${title}$`) }).click();
+    if (!await panel.evaluate(el => el.hasAttribute("open"))) await panel.locator("summary").click();
+    if (title === "Mint") {
+      await expect(panel).toContainText("Data pack · amber ^1.0");
+      await expect(panel).toContainText("Restart to apply changes to amber.");
+      await expect(panel).not.toContainText("amber:coin");
+    } else {
+      await expect(panel).toContainText("Required on each client · stall ^1.1");
+      await expect(panel).toContainText("stall:api.display ^1");
+      await expect(panel).not.toContainText("No local copy");
+    }
+    await expect(page.getByTestId("mod-library-snapshot")).toHaveCount(0);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  }
+});

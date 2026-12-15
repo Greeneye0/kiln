@@ -1,6 +1,6 @@
 import { useT } from "../../i18n";
 import { integrationCopy, type ModRow } from "../../shell/mods";
-import { declaredLibraries, type LibraryDeclaration } from "./details";
+import { clientProtocols, declaredLibraries, type LibraryDeclaration } from "./details";
 
 type T = ReturnType<typeof useT>;
 
@@ -9,7 +9,9 @@ type T = ReturnType<typeof useT>;
 function inventory(rows: readonly ModRow[], declarations: LibraryDeclaration[]) {
   const providers = new Map<string, ModRow[]>();
   const requested = new Set(declarations.filter(m => m.direction === "uses").map(m => m.id.split(":")[0]));
+  for (const m of declarations) if (m.dataPack) requested.add(m.dataPack.id);
   const provided = new Set(declarations.filter(m => m.direction === "provides").map(m => m.id));
+  const exports = new Map<ModRow, LibraryDeclaration[]>();
   const consumers = new Map<string, { row: ModRow; request: LibraryDeclaration }[]>();
   for (const row of rows) {
     if (row.kind !== "kiln") continue;
@@ -18,15 +20,18 @@ function inventory(rows: readonly ModRow[], declarations: LibraryDeclaration[]) 
       matches.push(row);
       providers.set(row.id, matches);
     }
-    if (!provided.size || !row.entry || row.found) continue;
-    for (const request of declaredLibraries(row)) {
+    if (row.found || (!requested.has(row.id) && (!provided.size || !row.entry))) continue;
+    const members = declaredLibraries(row);
+    if (requested.has(row.id)) exports.set(row, members.filter(m => m.direction === "provides"));
+    if (!provided.size || !row.entry) continue;
+    for (const request of members) {
       if (request.direction !== "uses" || !provided.has(request.id)) continue;
       const entries = consumers.get(request.id) ?? [];
       entries.push({ row, request });
       consumers.set(request.id, entries);
     }
   }
-  return { providers, consumers };
+  return { providers, consumers, exports };
 }
 
 function packageRequest(t: T, request: LibraryDeclaration) {
@@ -56,7 +61,8 @@ function profileStatus(t: T, row: ModRow) {
   return "";
 }
 
-function describeProvider(t: T, request: LibraryDeclaration, matches: ModRow[]) {
+function describeProvider(t: T, catalog: ReturnType<typeof inventory>, owner: string, id?: string) {
+  const matches = catalog.providers.get(owner) ?? [];
   if (!matches.length) return t("mods.details.libraryMissing");
   const candidates = matches.filter(row => row.found || row.on);
   if (candidates.length > 1) return t("mods.details.libraryAmbiguous");
@@ -67,10 +73,10 @@ function describeProvider(t: T, request: LibraryDeclaration, matches: ModRow[]) 
     const changed = row.changed || row.lib?.versions.some(v => v.changed && (!row.entry || v.hash === row.entry.hash));
     return t(changed ? "mods.details.libraryChanged" : "mods.details.libraryLostPin");
   }
-  const member = declaredLibraries(row).find(d => d.direction === "provides" && d.id === request.id);
+  const member = id && catalog.exports.get(row)?.find(d => d.id === id);
   const identity = t(row.entry ? "mods.details.libraryProfile" : "mods.details.libraryCopy",
     { id: row.id, version: copy.version });
-  const contract = member ? t("mods.details.libraryDeclaredVersion", { member: member.id, version: member.version })
+  const contract = !id ? "" : member ? t("mods.details.libraryDeclaredVersion", { member: member.id, version: member.version })
       : t("mods.details.libraryMissingMember");
   return [identity, profileStatus(t, row), contract, sourceLabel(t, row)].filter(Boolean).join(" · ");
 }
@@ -82,6 +88,7 @@ export function IntegrationDetails({ row, rows, declarations }: {
 }) {
   const t = useT();
   const catalog = rows && inventory(rows, declarations);
+  const clients = clientProtocols(row);
   const source = [profileStatus(t, row), sourceLabel(t, row)].filter(Boolean).join(" · ");
   return (
     <details className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-declared">
@@ -97,7 +104,14 @@ export function IntegrationDetails({ row, rows, declarations }: {
             {m.direction === "uses" && (
               <div>
                 {packageRequest(t, m)}
-                {catalog && <p><small>{describeProvider(t, m, catalog.providers.get(m.id.split(":")[0]) ?? [])}</small></p>}
+                {catalog && <p><small>{describeProvider(t, catalog, m.id.split(":")[0], m.id)}</small></p>}
+              </div>
+            )}
+            {m.dataPack && (
+              <div>
+                {t("mods.details.libraryDataPack", { id: m.dataPack.id, range: m.dataPack.range })}
+                {catalog && <p><small>{describeProvider(t, catalog, m.dataPack.id)}</small></p>}
+                <p>{t("mods.details.libraryColdPack", { id: m.dataPack.id })}</p>
               </div>
             )}
             {readers.slice(0, 16).map(({ row: reader, request }) => (
@@ -110,6 +124,15 @@ export function IntegrationDetails({ row, rows, declarations }: {
             {readers.length > 16 && <small>{t("mods.details.libraryTruncated")}</small>}
           </li>;
         })}
+        {clients.map(({ protocol, wire, required }, i) => (
+          <li key={`peer-${i}`}>
+            {required ? <>
+              {t("mods.details.libraryClient", { id: required.id, range: required.range })}
+              <p><small>{t("mods.details.libraryWire", { protocol, wire })} · {required.members.join(", ")}</small></p>
+              <small>{t("mods.details.libraryClientProof")}</small>
+            </> : t("mods.details.librarySupported", { protocol, wire })}
+          </li>
+        ))}
       </ul>
     </details>
   );

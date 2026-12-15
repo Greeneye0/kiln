@@ -566,6 +566,9 @@ import recursion from "../../schema/fixtures/libraries/state/recursion.json";
 import repacked from "../../schema/fixtures/libraries/state/repacked.json";
 import shop from "../../schema/fixtures/libraries/shop.json";
 import market from "../../schema/fixtures/libraries/market.json";
+import mint from "../../schema/fixtures/libraries/data/mint.json";
+import orchard from "../../schema/fixtures/libraries/peers/orchard.json";
+import stall from "../../schema/fixtures/libraries/peers/stall.json";
 import type { LibraryReport } from "../src/api/commands";
 
 test("a successful outer call keeps a separate bounded refusal path", () => {
@@ -634,7 +637,7 @@ test("details keep static declarations separate from a recorded refusal and incl
 });
 
 const marketHash = "kdh1:" + "b".repeat(64);
-function integrationRow(manifest: typeof market | typeof shop, hash: string) {
+function integrationRow(manifest: typeof market | typeof shop | typeof mint | typeof orchard | typeof stall, hash: string) {
   const { id, version } = manifest;
   return makeRow({ id, version, entry: { id, version, hash, enabled: true }, lib: {
     id, kind: "kiln", name: id, versions: [makeVersion({ version, hash, manifest,
@@ -698,4 +701,41 @@ test("optional intent, disabled, missing and ambiguous sources stay separate", (
     expect(detail).not.toContain("Declares market:api.quote");
     expect(detail).not.toContain("private-folder");
   }
+});
+
+test("a required remote client is never confused with an installed local interface", () => {
+  const server = integrationRow(orchard, "kdh1:" + "1".repeat(64));
+  const client = integrationRow(stall, "kdh1:" + "2".repeat(64));
+  for (const rows of [[server], [server, client]]) {
+    const panel = renderDetails(server, { rows });
+    expect(panel).toContain("Required on each client · stall ^1.1");
+    expect(panel).toContain("orchard:stall.prices · wire 1");
+    expect(panel).toContain("stall:api.display ^1");
+    expect(panel).not.toContain("No local copy");
+    expect(panel).not.toContain("Profile copy · stall");
+    expect(panel).not.toContain("Ready");
+  }
+  const clientPanel = renderDetails(client, { rows: [server, client] });
+  expect(clientPanel).toContain("Client protocol · orchard:stall.prices · wire 1");
+  expect(clientPanel).toContain("Needs signs ^1");
+  expect(clientPanel).not.toContain("Used by orchard");
+});
+
+test("a required data pack shows the restart boundary, without exporting registry values", () => {
+  const provider = integrationRow(mint, "kdh1:" + "a".repeat(64));
+  const marketRow = integrationRow(market, marketHash);
+  const rows = [provider, marketRow];
+  const absent = renderDetails(provider, { rows });
+  expect(absent).toContain("Data pack · amber ^1.0");
+  expect(absent).toContain("Restart to apply changes to amber.");
+  expect(absent).toContain("No local copy");
+  expect(absent).not.toContain("amber:coin");
+  const hash = "kdh1:" + "3".repeat(64);
+  const amber = makeRow({ id: "amber", entry: { id: "amber", version: "1.2.0", enabled: true, hash },
+    lib: { id: "amber", kind: "kiln", name: "Amber", versions: [makeVersion({ hash })] } });
+  const installed = renderDetails(provider, { rows: [...rows, amber] });
+  expect(installed).toContain("Profile copy · amber 1.2.0");
+  expect(installed).toContain(hash);
+  expect(installed).not.toContain("No local copy");
+  expect(installed).not.toContain("No matching member declaration");
 });
