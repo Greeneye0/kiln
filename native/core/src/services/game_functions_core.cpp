@@ -309,6 +309,14 @@ enum class PlanKind : uint8_t {
     General = 5,
 };
 
+// A contributed plan has an explicit admission limit. Keep its reached bits on
+// this invocation's stack, including during nesting. The unbounded v1 path below
+// retains its original storage and reachability policy.
+struct CommunityTrace {
+    uint64_t reached[(CommunitySite::before_limit + 63) / 64]{};
+    bool skipped = false;
+};
+
 struct EntryPlan {
     PlanKind kind = PlanKind::Empty;
     mutable std::atomic<uint8_t> any_disabled{0};
@@ -1788,10 +1796,11 @@ struct GameFunctionsCore::Impl {
         }
     }
 
+    template<bool community = false>
     KilnResult dispatch_entry_with_plan(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan, const FakeRecord* fake,
                                         ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller,
                                         OrigMode orig_mode, uintptr_t direct_target, bool filter_priority,
-                                        int32_t below_priority) {
+                                        int32_t below_priority, CommunityTrace* trace = nullptr) {
         // Specialized ObserveOnly fast path: no BEFORE, no AfterGuard, no AFTER, no OVERRIDE.
         if (plan->kind == PlanKind::ObserveOnly) {
             // No AfterGuard marks an unwind out of the original here: mark it around the call (cleared on return).
@@ -1882,7 +1891,7 @@ struct GameFunctionsCore::Impl {
 
         // Specialized BeforeAfterOnly fast path (no OVERRIDE, no OBSERVE, <= 64 BEFORE subs):
         // zero std::vector allocation/EH frame, direct inline BEFORE + original + AFTER.
-        if (plan->kind == PlanKind::BeforeAfterOnly && plan->before_n <= 64) {
+        if (!community && plan->kind == PlanKind::BeforeAfterOnly && plan->before_n <= 64) {
             const bool cancel_allowed = (hf.modes & KILN_GF_MODE_CANCEL) != 0;
             const uint32_t bn = plan->before_n;
             const HotSub* bsubs = plan->before_subs();
@@ -2013,6 +2022,7 @@ struct GameFunctionsCore::Impl {
 
         // 1. BEFORE: priority DESC, seq ASC
         for (uint32_t bi = 0; bi < bn; ++bi) {
+            if constexpr (community) trace->skipped = false;
             if ((filter_priority && bmeta[bi].priority >= below_priority) || !sub_is_active(hf, plan, bmeta[bi]))
                 continue;
             const HotSub& sub = bsubs[bi];
@@ -2033,8 +2043,11 @@ struct GameFunctionsCore::Impl {
                     continue;
                 }
             }
+            if constexpr (community) if (trace->skipped) continue;
             if (cancel_allowed) {
-                if (bi < 64) {
+                if constexpr (community) {
+                    trace->reached[bi / 64] |= uint64_t{1} << (bi % 64);
+                } else if (bi < 64) {
                     ran_before_mask |= (uint64_t{1} << bi);
                 } else {
                     if (ran_before_ext.empty()) ran_before_ext.assign(bn - 64, 0);
@@ -2053,6 +2066,7 @@ struct GameFunctionsCore::Impl {
         // Fixed reached_by_cancel: uses actual execution bitset (ran_before_mask) so skipped inactive BEFOREs never
         // falsely mark an owner's AFTER as reached.
         auto did_before_run = [&](uint32_t bi) noexcept -> bool {
+            if constexpr (community) return (trace->reached[bi / 64] & (uint64_t{1} << (bi % 64))) != 0;
             if (bi < 64) return (ran_before_mask & (uint64_t{1} << bi)) != 0;
             const size_t ext_i = bi - 64;
             return ext_i < ran_before_ext.size() && ran_before_ext[ext_i] != 0;
@@ -3695,6 +3709,7 @@ struct CommunitySite::State {
     struct Subscription {
         KilnHandle ticket;
         Observer observer;
+        Handler handler;
     };
     // Never registered in the generated catalog. The stable id is private to this one-row view.
     inline static constexpr functions_schema::FuncDesc observation{
@@ -3703,10 +3718,13 @@ struct CommunitySite::State {
         1, 0, KILN_SIG_VOID, 0, false, nullptr, 0
     };
     static functions_schema::FuncDesc direct(Function original, uint32_t modes) {
-        constexpr uint32_t supported = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE;
-        if (!original || !modes || (modes & ~supported)) throw std::invalid_argument("unsupported community modes");
+        constexpr uint32_t supported = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE |
+            KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | edit_arguments;
+        if (!original || !modes || (modes & ~supported) ||
+            ((modes & (edit_arguments | KILN_GF_MODE_CANCEL)) && !(modes & KILN_GF_MODE_BEFORE)))
+            throw std::invalid_argument("unsupported community modes");
         return {"fixture.action", "Community action", "", "", 1, KILN_GF_SIDE_SERVER,
-            KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, modes,
+            KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, modes & ~edit_arguments,
             2, 0, KILN_SIG_U32, 4, false, nullptr, 0};
     }
     struct Caller {
@@ -3726,6 +3744,8 @@ struct CommunitySite::State {
         inline static thread_local Invocation* top = nullptr;
         State* site;
         Invocation* parent;
+        bool cancelled = false;
+        CommunityTrace trace;
         explicit Invocation(State& state) : site(&state), parent(top) { top = this; }
         ~Invocation() { top = parent; }
         static bool contains(State& state) {
@@ -3734,6 +3754,8 @@ struct CommunitySite::State {
         }
     };
     const functions_schema::FuncDesc descriptor;
+    const bool editable = false;
+    std::atomic_flag staging = ATOMIC_FLAG_INIT;
     const std::thread::id tick = std::this_thread::get_id();
     void* context;
     Action action = nullptr;
@@ -3745,20 +3767,57 @@ struct CommunitySite::State {
     std::shared_ptr<const Publication> published;
     std::atomic<const Publication*> admission{nullptr};
 
+    struct CallbackFault {};
+    static bool valid(Input input) { return input.item && input.amount && input.amount <= 1000000; }
     static void KILN_CALL invoke(KilnGameFuncCall* call, void* user) {
-        const auto& observer = static_cast<const Subscription*>(user)->observer;
-        // Only the copied OBSERVE frame reaches this adapter. The reserved frame's return
-        // cell is private scratch for an explicit reverse callback result, never the original.
-        call->frame->rax = observer.notify(observer.context, static_cast<uint32_t>(call->frame->gpr[0])) == 1;
+        const auto& link = *static_cast<const Subscription*>(user);
+        auto& frame = *call->frame;
+        Input input{static_cast<uint32_t>(frame.gpr[0]), static_cast<uint32_t>(frame.gpr[1])};
+        if (link.observer.notify) {
+            if (link.observer.notify(link.observer.context, input.item) != 1) throw CallbackFault{};
+            return;
+        }
+        const auto& handler = link.handler;
+        const auto& lease = handler.lease;
+        if (!lease.enter(lease.context)) {
+            Invocation::top->trace.skipped = true;
+            return;
+        }
+        struct Exit {
+            const Lease& lease;
+            ~Exit() { lease.exit(lease.context); }
+        } exit{lease};
+        if (handler.before) {
+            Edit proposed{input, 0, 0};
+            if (handler.before(lease.context, &proposed) != 1 || !valid(proposed.input) ||
+                (!(handler.rights & edit_arguments) && (proposed.input.item != input.item || proposed.input.amount != input.amount)) ||
+                proposed.cancel > 1 || (proposed.cancel && !(handler.rights & KILN_GF_MODE_CANCEL)) ||
+                (!proposed.cancel && proposed.value != 0)) throw CallbackFault{};
+            // Commit both arguments together. No callback can retain the frame or set flags directly.
+            frame.gpr[0] = proposed.input.item;
+            frame.gpr[1] = proposed.input.amount;
+            if (proposed.cancel) {
+                call->flags |= KILN_GF_CALL_CANCELLED;
+                frame.rax = proposed.value;
+                Invocation::top->cancelled = true;
+            }
+        } else {
+            const Outcome outcome{input, call->flags, call->flags & KILN_GF_CALL_UNWINDING ? 0u : static_cast<uint32_t>(frame.rax)};
+            if (handler.finish(lease.context, &outcome) != 1) throw CallbackFault{};
+        }
     }
     static void KILN_CALL destroy(void* user) {
         std::unique_ptr<Subscription> sub(static_cast<Subscription*>(user));
         const auto& observer = sub->observer;
         if (observer.destroy) observer.destroy(observer.context);
+        const auto& lease = sub->handler.lease;
+        if (lease.destroy) lease.destroy(lease.context);
     }
     static void KILN_CALL disabled(KilnHandle, void* user) {
         const auto& observer = static_cast<const Subscription*>(user)->observer;
         if (observer.disabled) observer.disabled(observer.context);
+        const auto& handler = static_cast<const Subscription*>(user)->handler;
+        if (handler.disabled) handler.disabled(handler.lease.context);
     }
     GameFunctionsEnv environment() {
         GameFunctionsEnv env{};
@@ -3774,7 +3833,7 @@ struct CommunitySite::State {
         env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
             try {
                 fn(call, user);
-                return call->frame->rax == 1;
+                return true;
             } catch (...) { return false; }
         };
         env.report_fault = [](void* ctx, const GameFunctionFault& detail) {
@@ -3791,7 +3850,8 @@ struct CommunitySite::State {
     State(void* ctx, Action original, Fault report)
         : descriptor(observation), context(ctx), action(original), fault(report), core(environment(), &descriptor, 1) {}
     State(void* ctx, Function original, Fault report, uint32_t modes)
-        : descriptor(direct(original, modes)), context(ctx), function(original), fault(report), core(environment(), &descriptor, 1) {}
+        : descriptor(direct(original, modes)), editable((modes & edit_arguments) != 0), context(ctx), function(original),
+          fault(report), core(environment(), &descriptor, 1) {}
 };
 
 CommunitySite::CommunitySite(void* context, Action original, Fault fault)
@@ -3806,13 +3866,42 @@ CommunitySite::~CommunitySite() = default;
 
 KilnHandle CommunitySite::stage(KilnOwner owner, int32_t priority, Observer observer) {
     if (!owner || !observer.notify) return 0;
+    return stage_entry(owner, priority, KILN_GF_PHASE_OBSERVE, observer, {});
+}
+
+KilnHandle CommunitySite::stage_handler(KilnOwner owner, int32_t priority, Handler handler) {
+    if (!owner || !state_->function || !handler.lease.enter || !handler.lease.exit) return 0;
+    uint32_t phase;
+    if (handler.before && !handler.finish && (handler.rights & KILN_GF_MODE_BEFORE)) {
+        if (handler.rights & ~(KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | edit_arguments)) return 0;
+        phase = KILN_GF_PHASE_BEFORE;
+    } else if (handler.finish && !handler.before &&
+               (handler.rights == KILN_GF_MODE_AFTER || handler.rights == KILN_GF_MODE_OBSERVE)) {
+        phase = handler.rights == KILN_GF_MODE_AFTER ? KILN_GF_PHASE_AFTER : KILN_GF_PHASE_OBSERVE;
+    } else return 0;
+    const auto allowed = state_->descriptor.modes | (state_->editable ? edit_arguments : 0u);
+    if (handler.rights & ~allowed) return 0;
+    return stage_entry(owner, priority, phase, {}, handler);
+}
+
+KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler) {
+    if (state_->staging.test_and_set(std::memory_order_acquire)) return 0;
+    struct Reset {
+        std::atomic_flag& busy;
+        ~Reset() { busy.clear(std::memory_order_release); }
+    } reset{state_->staging};
+    if (phase == KILN_GF_PHASE_BEFORE) {
+        auto& engine = *state_->core.impl_;
+        std::lock_guard lock(engine.mu);
+        if (engine.cold_funcs[0].plan->before_n >= before_limit) return 0;
+    }
     const auto ticket = State::issue();
     if (!ticket) return 0;
-    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, observer});
+    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, observer, handler});
     KilnGameFuncSubDesc spec{};
     spec.size = sizeof(spec);
     spec.func_id = state_->descriptor.stable_id;
-    spec.phase = KILN_GF_PHASE_OBSERVE;
+    spec.phase = phase;
     spec.flags = KILN_GF_SUB_ADVANCED_MOD | KILN_GF_SUB_CHECKED;
     spec.priority = priority;
     spec.destroy_user = State::destroy;
@@ -3901,7 +3990,7 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
 CommunitySite::Result CommunitySite::call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot,
                                           void* context, Capture after_capture) {
     if (!(state_->descriptor.modes & KILN_GF_MODE_CALL)) return {Status::Unsupported};
-    if (!owner || !ticket || !input.item || !input.amount || input.amount > 1000000) return {Status::Invalid};
+    if (!owner || !ticket || !State::valid(input)) return {Status::Invalid};
     if (state_->tick != std::this_thread::get_id()) return {Status::WrongThread};
     if (State::Invocation::contains(*state_)) return {Status::Recursive};
     return execute(owner, ticket, input, no_slot, context, after_capture);
@@ -3941,11 +4030,11 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
     frame.gpr[0] = input.item;
     frame.gpr[1] = input.amount;
     auto& engine = *s.core.impl_;
-    const auto result = engine.dispatch_entry_with_plan(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
-                                                        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0);
+    const auto result = engine.dispatch_entry_with_plan<true>(0, engine.hot_funcs[0], captured->plan.get(), nullptr,
+        guard, &frame, 0, OrigMode::LiveHook, 0, false, 0, &current.trace);
     if (result != KILN_OK || (exit.caller && !exit.caller->active.load(std::memory_order_acquire)))
         return {Status::Interrupted, 0, captured->generation};
-    return {Status::Ok, static_cast<uint32_t>(frame.rax), captured->generation};
+    return {current.cancelled ? Status::Cancelled : Status::Ok, static_cast<uint32_t>(frame.rax), captured->generation};
 }
 
 }  // namespace kiln::gate

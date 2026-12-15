@@ -15,7 +15,7 @@ public:
     using Capture = void(*)(void*);
     struct Input { uint32_t item, amount; };
     using Function = uint32_t(*)(void*, Input);
-    enum class Status { Ok, Unsupported, Invalid, Closed, Denied, WrongThread, Recursive, Interrupted };
+    enum class Status { Ok, Unsupported, Invalid, Closed, Denied, WrongThread, Recursive, Interrupted, Cancelled };
     struct Result {
         Status status;
         uint32_t value = 0;
@@ -35,6 +35,19 @@ public:
         void (*destroy)(void*);             // exactly once after successful transfer and last reader
         void (*disabled)(void*);            // only on owner fault, after closing all affected rights
     };
+    static constexpr uint32_t edit_arguments = 1u << 16; // Private opt-in in addition to BEFORE.
+    static constexpr uint32_t before_limit = 256;
+    struct Edit { Input input; uint32_t cancel, value; };
+    struct Outcome { Input input; uint32_t flags, value; };
+    using Before = int32_t(*)(void*, Edit*);
+    using Final = int32_t(*)(void*, const Outcome*);
+    struct Handler {
+        Lease lease;
+        void (*disabled)(void*);
+        Before before;
+        Final finish;
+        uint32_t rights;
+    };
 
     CommunitySite(void* context, Action original, Fault fault);
     CommunitySite(void* context, Function original, Fault fault, uint32_t modes);
@@ -45,6 +58,7 @@ public:
     // The loader serializes a stage/commit group. A nonzero result transfers ownership,
     // never grants readiness. Closing a right always takes effect before publication.
     KilnHandle stage(KilnOwner owner, int32_t priority, Observer observer);
+    KilnHandle stage_handler(KilnOwner owner, int32_t priority, Handler handler);
     KilnHandle stage_call(KilnOwner owner, Lease lease);
     bool close(KilnOwner owner, KilnHandle ticket);
     uint64_t publish();
@@ -55,6 +69,7 @@ public:
     Result call(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot = false, void* context = nullptr,
                 Capture after_capture = nullptr);
 private:
+    KilnHandle stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler);
     Result execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot, void* context, Capture after_capture);
     struct State;
     std::unique_ptr<State> state_;

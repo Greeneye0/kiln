@@ -2,6 +2,7 @@
 // Release-mode synthetic P03. The unmodified v1 path above 64 handlers is
 // deliberately retained as the positive allocation control in the same binary.
 #include "services/game_functions_core.h"
+#include "services/community_site.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -113,8 +114,46 @@ void legacy(unsigned n) {
         require(core.dispatch_entry(0, &frame, 0) == KILN_OK, "legacy dispatch");
     });
 }
+
+void community(unsigned n) {
+    Counts counts;
+    CommunitySite site(&counts, [](void* ctx, CommunitySite::Input) -> uint32_t {
+        ++static_cast<Counts*>(ctx)->original;
+        return 19;
+    }, nullptr, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | KILN_GF_MODE_AFTER);
+    CommunitySite::Lease gate{&counts, [](void*) noexcept { return true; }, [](void*) noexcept {}, nullptr};
+    auto ticket = site.stage_call(7, gate);
+    require(ticket != 0, "call right");
+    auto before = [](void* ctx, CommunitySite::Edit* edit) -> int32_t {
+        auto& c = *static_cast<Counts*>(ctx);
+        if (++c.before == c.stop) { edit->cancel = 1; edit->value = 42; }
+        return 1;
+    };
+    auto after = [](void* ctx, const CommunitySite::Outcome* outcome) -> int32_t {
+        auto& c = *static_cast<Counts*>(ctx);
+        ++c.after;
+        require(outcome->value == (c.stop ? 42u : 19u), "published return");
+        require(bool(outcome->flags & KILN_GF_CALL_CANCELLED) == bool(c.stop), "published cancellation");
+        return 1;
+    };
+    CommunitySite::Handler handler{gate, nullptr, before, nullptr, KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL};
+    for (unsigned i = 0; i < n; ++i)
+        require(site.stage_handler(1 + (i % 2), 0, handler) != 0, "both aliases");
+    if (n == CommunitySite::before_limit)
+        require(!site.stage_handler(3, 0, handler), "explicit contributed capacity refusal");
+    require(site.stage_handler(1, 0, {gate, nullptr, nullptr, after, KILN_GF_MODE_AFTER}) != 0, "after");
+    site.publish();
+    for (bool fallback : {false, true}) {
+        run(fallback ? "community-fallback" : "community", counts, n, false, [&] {
+            auto result = site.call(7, ticket, {12, 7}, fallback);
+            require(result.status == (counts.stop ? CommunitySite::Status::Cancelled : CommunitySite::Status::Ok),
+                    "community status");
+        });
+    }
+}
 }
 
 int main() {
-    for (auto n : {63u, 64u, 65u, 256u}) legacy(n);
+    for (auto n : {63u, 64u, 65u, 256u, 257u}) legacy(n);
+    for (auto n : {63u, 64u, 65u, CommunitySite::before_limit}) community(n);
 }

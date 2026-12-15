@@ -145,6 +145,117 @@ void retire(bool captured_only, bool fallback) {
     expect(site.call(1, current.token, {12, 7}).status == Code::Ok && current.entered == 1, "replacement callable");
 }
 
+struct Phase {
+    enum Role { Add, Corrupt, Throw, Deny, Observe, After, Pass } role;
+    uint32_t index;
+    unsigned* serial;
+    bool held{};
+    bool disabled{};
+    unsigned entries{}, exits{}, order{};
+    Site::Outcome final{};
+    Site::Lease lease() {
+        return {this, [](void* c) noexcept {
+            auto& p = *static_cast<Phase*>(c);
+            if (p.held) return false;
+            ++p.entries;
+            return true;
+        }, [](void* c) noexcept { ++static_cast<Phase*>(c)->exits; }, nullptr};
+    }
+    static int32_t before(void* c, Site::Edit* change) {
+        auto& p = *static_cast<Phase*>(c);
+        p.order = ++*p.serial;
+        p.final.input = change->input;
+        switch (p.role) {
+            case Add: change->input.amount += p.index; break;
+            case Corrupt: change->input.item = 999; change->input.amount = 0; break;
+            case Throw: change->input.item = 998; throw 123;
+            case Deny: change->cancel = 1; change->value = p.index; break;
+            default: break;
+        }
+        return 1;
+    }
+    static int32_t finish(void* c, const Site::Outcome* snapshot) {
+        auto& p = *static_cast<Phase*>(c);
+        p.order = ++*p.serial;
+        p.final = *snapshot;
+        return 1;
+    }
+    KilnHandle attach(Site& site, KilnOwner owner, int priority, uint32_t extra = 0) {
+        auto disable = [](void* c) { static_cast<Phase*>(c)->disabled = true; };
+        if (role == Observe || role == After)
+            return site.stage_handler(owner, priority, {lease(), disable, nullptr, finish,
+                role == Observe ? KILN_GF_MODE_OBSERVE : KILN_GF_MODE_AFTER});
+        return site.stage_handler(owner, priority, {lease(), disable, before, nullptr, KILN_GF_MODE_BEFORE | extra});
+    }
+};
+constexpr uint32_t editing = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE |
+    KILN_GF_MODE_AFTER | Site::edit_arguments | KILN_GF_MODE_CANCEL;
+
+void transactional_edits(bool throwing) {
+    unsigned serial = 0;
+    Phase first{Phase::Add, 3, &serial}, bad{throwing ? Phase::Throw : Phase::Corrupt, 0, &serial},
+          sibling{Phase::Add, 100, &serial}, last{Phase::Add, 2, &serial}, observed{Phase::Observe, 0, &serial};
+    Right caller, faulted;
+    Host host(editing);
+    auto& site = host.site;
+    caller.stage(site, 1);
+    faulted.stage(site, 3);
+    expect(last.attach(site, 4, -1, Site::edit_arguments) && sibling.attach(site, 3, 0, Site::edit_arguments) &&
+           bad.attach(site, 3, 1, Site::edit_arguments) && first.attach(site, 2, 2, Site::edit_arguments) &&
+           observed.attach(site, 5, 0), "staged modifiers");
+    site.publish();
+    auto result = site.call(1, caller.token, {12, 7});
+    expect(result.status == Code::Ok && result.value == 24 && host.original == 1, "single action with both good edits");
+    expect(bad.final.input.amount == 10 && last.final.input.amount == 10 && last.final.input.item == 12, "atomic rollback");
+    expect(observed.final.value == 24 && observed.final.input.amount == 12 && observed.order == 4, "final observation");
+    expect(host.faults == 1 && bad.disabled && sibling.disabled && !sibling.entries && bad.entries == bad.exits,
+           "one owner fault across aliases");
+    expect(!site.ready(3, faulted.token) && site.call(3, faulted.token, {12, 7}).status == Code::Closed, "direct right also closed");
+    expect(site.call(1, caller.token, {12, 7}).value == 24 && bad.entries == 1 && host.faults == 1, "no replay");
+    first.held = true;
+    expect(site.call(1, caller.token, {12, 7}).value == 21 && first.entries == 2, "recheck proof at use");
+}
+
+void cancellation(bool cancel) {
+    unsigned serial = 0;
+    Phase first{Phase::Pass, 0, &serial}, vote{cancel ? Phase::Deny : Phase::Pass, 55, &serial},
+          last{Phase::Pass, 0, &serial}, outer{Phase::After, 0, &serial}, inner{Phase::After, 0, &serial},
+          unreached{Phase::After, 0, &serial}, observed{Phase::Observe, 0, &serial};
+    Right caller;
+    Host host(editing);
+    auto& site = host.site;
+    caller.stage(site, 7);
+    expect(first.attach(site, 1, 11) && vote.attach(site, 2, 10, KILN_GF_MODE_CANCEL) && last.attach(site, 3, 9) &&
+           outer.attach(site, 1, 11) && inner.attach(site, 2, 10) && unreached.attach(site, 3, 9) &&
+           observed.attach(site, 4, 0), "ordered cancellation chain");
+    site.publish();
+    auto result = site.call(7, caller.token, {12, 7});
+    expect(first.order == 1 && vote.order == 2 && unsigned(!cancel) == last.entries, "descending entry");
+    expect(host.original == unsigned(!cancel) && result.value == (cancel ? 55u : 19u), "action count and final result");
+    expect((result.status == Code::Cancelled) == cancel && inner.order < outer.order && outer.order < observed.order,
+           "after in reverse then observe");
+    expect(unreached.entries == unsigned(!cancel) && inner.entries == 1 && outer.entries == 1, "legacy owner reachability");
+    expect(observed.entries == 1 && observed.final.value == result.value &&
+           bool(observed.final.flags & KILN_GF_CALL_CANCELLED) == cancel, "copied outcome");
+}
+
+void explicit_permissions() {
+    unsigned serial = 0;
+    Right caller;
+    Phase invalid{Phase::Add, 3, &serial}, denied{Phase::Deny, 20, &serial};
+    Host host(KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE);
+    auto& site = host.site;
+    caller.stage(site, 1);
+    expect(!invalid.attach(site, 2, 0, Site::edit_arguments) && !denied.attach(site, 3, 0, KILN_GF_MODE_CANCEL), "rights subset");
+    expect(invalid.attach(site, 2, 0) && denied.attach(site, 3, 0), "before without edit or cancellation rights");
+    site.publish();
+    auto result = site.call(1, caller.token, {12, 7});
+    expect(result.status == Code::Ok && result.value == 19 && host.original == 1 && host.faults == 2 &&
+           invalid.disabled && denied.disabled, "unauthorized change isolated");
+    try { Host illegal(KILN_GF_MODE_CANCEL); expect(false, "mode contract"); }
+    catch (const std::invalid_argument&) {}
+}
+
 void churn() {
     Host host;
     for (unsigned i = 0; i < 1000; ++i) {
@@ -163,5 +274,7 @@ void community_actions() {
     for (bool reverse : {true, false})
         for (bool fallback : {true, false}) { direct(reverse, fallback); retire(reverse, fallback); }
     churn();
+    for (bool flag : {true, false}) { transactional_edits(flag); cancellation(flag); }
+    explicit_permissions();
     std::printf("community actions: %u checks passed\n", checks);
 }
