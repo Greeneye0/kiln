@@ -1706,7 +1706,7 @@ fn kr_cdjj_failed_ual_fixture(name: &str, platform: Platform) -> Fx {
         b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
           [I 12:00:00.010] [kiln] side: client\r\n\
           [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n\
-          [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n",
+          [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n",
     );
     fx
 }
@@ -1724,11 +1724,13 @@ fn ual_failed_pre_device_startup_is_diagnosed_conditionally_as_non_blocking_advi
     assert_eq!(f.level, Level::Warning);
     assert_eq!(f.args.get("loader").map(String::as_str), Some("Ultimate ASI Loader"));
     assert_eq!(f.args.get("file").map(String::as_str), Some("xinput9_1_0.dll"));
+    assert_eq!(f.args.get("stage").map(String::as_str), Some("after Vulkan instance creation"));
     assert_eq!(f.args.get("plugins").map(String::as_str), Some("MoveFullChests.asi"));
     assert!(f.text.contains("xinput9_1_0.dll"), "{}", f.text);
     assert!(f.text.contains("Ultimate ASI Loader"), "{}", f.text);
     assert!(f.text.contains(".asi"), "{}", f.text);
     assert!(f.text.contains("MoveFullChests.asi"), "{}", f.text);
+    assert!(!f.text.contains("(before the game created its graphics device"), "no redundant stage text: {}", f.text);
 
     let fix = f.fix.as_ref().expect("advice fix");
     assert_eq!(fix.kind, FixKind::Advice);
@@ -1738,6 +1740,7 @@ fn ual_failed_pre_device_startup_is_diagnosed_conditionally_as_non_blocking_advi
     assert!(!fix.game_closed);
     assert!(fix.steps.join("\n").contains("MoveFullChests.asi"));
     assert!(fix.steps.join("\n").contains("xinput9_1_0.dll"));
+    assert!(fix.steps.join("\n").contains("moved aside to tell whether the loader or a plugin"));
 
     // Never auto-removes UAL or plugins; Doctor repair refuses Advice and report_finding omits it.
     let err = repair(&fx.input(), &f.id, &fix.token, By::Launcher, &no_open).unwrap_err();
@@ -1755,7 +1758,7 @@ fn ual_failed_pre_device_startup_is_diagnosed_conditionally_as_non_blocking_advi
     fx.write("kiln/state/overlay-start.guard", b"5 2 0 2 1 0 0.2.0-dev.33.6+20261215.test hash123\n");
     assert!(fx.finding("startup-loader-ual").is_some());
 
-    // ui.overlay = "off" follow-up crash: prior complete guard does not mask a current unfinished loading start.
+    // Complete guard without overlay-off stays silent even if progress stayed loading (never masks a healthy/late session).
     fx.write("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
     fx.write(
         "kiln/logs/kiln.log",
@@ -1763,7 +1766,19 @@ fn ual_failed_pre_device_startup_is_diagnosed_conditionally_as_non_blocking_advi
           [I 12:00:00.010] [kiln] side: client\r\n\
           [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n",
     );
-    assert!(fx.finding("startup-loader-ual").is_some());
+    assert!(fx.finding("startup-loader-ual").is_none());
+
+    // ui.overlay = "off" follow-up crash: prior complete guard does not mask a current unfinished loading start when overlay drawing was off.
+    fx.write(
+        "kiln/logs/kiln.log",
+        b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+          [I 12:00:00.010] [kiln] side: client\r\n\
+          [I 12:00:00.100] [service:kiln-ui.dll] ui: the overlay's drawing is off: turned off in Kiln's settings (kiln.json ui.overlay); key bindings still work\r\n\
+          [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n",
+    );
+    let off_f = fx.finding("startup-loader-ual").expect("ui.overlay off follow-up crash");
+    assert_eq!(off_f.args.get("stage").map(String::as_str), Some("during early game startup"));
+    assert!(!off_f.text.contains("(before the game created its graphics device"), "{}", off_f.text);
 }
 
 #[test]
@@ -1789,9 +1804,9 @@ fn ual_diagnosis_stays_silent_on_healthy_runs_non_ual_dlls_and_unrelated_failure
             "kiln/logs/kiln.log",
             b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
               [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n\
-              [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance\r\n\
-              [I 12:00:01.200] [service:kiln-ui.dll] ui: game Vulkan device\r\n\
-              [I 12:00:03.000] [service:kiln-ui.dll] ui: drew: told the start's progress\r\n",
+              [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n\
+              [I 12:00:01.200] [service:kiln-ui.dll] ui: game Vulkan device 000000000A0EDCB0 (3 queue families requested, functions ok; 1 live)\r\n\
+              [I 12:00:03.000] [service:kiln-ui.dll] ui: main menu drew: told the start's progress (rc 0)\r\n",
         );
         assert!(fx.finding("startup-loader-ual").is_none());
     }
@@ -1861,6 +1876,133 @@ fn ual_diagnosis_stays_silent_on_healthy_runs_non_ual_dlls_and_unrelated_failure
             b"chain: chain: requested Z:\\game\\xinput9_1_0.dll but another file was loaded in its place: Wine's own xinput9_1_0\n",
         );
         assert!(fx.finding("startup-loader-ual").is_none(), "Wine builtin swap suppresses UAL finding");
+    }
+
+    // 7. Later Vulkan device loss (KR-95K6: ~13 min into hosted co-op, vkWaitForFences timeout / device lost,
+    //    overlay guard complete, even with UAL present and kiln.log > 256 KiB): NEVER gets early-start advice.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-kr-95k6-late-device-loss", Platform::Windows);
+        fx.write(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":4200,"started":"2026-12-15T12:27:00Z","side":"client","kiln":"0.2.0-dev.33.6+20261215.test","state":"ready","worldMs":18500}"#,
+        );
+        fx.write("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        let mut long_log = String::from(
+            "[I 12:27:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+             [I 12:27:00.010] [kiln] side: client\r\n\
+             [I 12:27:00.200] [kiln] boot complete; handing control to the game\r\n\
+             [I 12:27:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n\
+             [I 12:27:01.200] [service:kiln-ui.dll] ui: game Vulkan device 000000000A0EDCB0 (3 queue families requested, functions ok; 1 live)\r\n\
+             [I 12:27:02.000] [service:kiln-ui.dll] ui: swapchain 2560x1440 format 44 colour space 0, 3+ images, window 0000000000020282\r\n\
+             [I 12:27:04.000] [service:kiln-ui.dll] ui: main menu drew: told the start's progress (rc 0)\r\n\
+             [I 12:27:18.500] [kiln] tick: server world 0x12340000 started (session 1, thread 400)\r\n",
+        );
+        for i in 0..4500 {
+            long_log.push_str(&format!("[I 12:35:{:02}.000] [mod:auto-doors] tick heartbeat entry #{i:04} padding padding padding\r\n", i % 60));
+        }
+        assert!(long_log.len() > crate::logs::DEFAULT_MAX_BYTES as usize);
+        fx.write("kiln/logs/kiln.log", long_log.as_bytes());
+        fx.write(
+            "enshrouded.log",
+            b"[I 12:40:00,000] [graphics] vkWaitForFences timed out after 10 s\r\n[E 12:40:00,100] [graphics] Vulkan device lost (VK_ERROR_DEVICE_LOST)\r\n",
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "KR-95K6 late device loss must stay silent");
+        // Even if progress.json and overlay-start.guard were missing/removed, truncated >256 KiB kiln.log head recovery still sees ui_device.
+        std::fs::remove_file(fx.game.join("kiln/state/progress.json")).unwrap();
+        std::fs::remove_file(fx.game.join("kiln/state/overlay-start.guard")).unwrap();
+        assert!(fx.finding("startup-loader-ual").is_none(), "head recovery of >256 KiB kiln.log must suppress late device loss");
+    }
+
+    // 8. Earlier post-device Vulkan device loss (device created before menu draw, progress still loading;
+    //    and subsequent guarded start whose failed_stage >= Device): NEVER gets pre-device UAL advice.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-post-device-before-menu", Platform::Windows);
+        fx.write("kiln/state/overlay-start.guard", b"5 1 4 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        fx.write(
+            "kiln/logs/kiln.log",
+            b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+              [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n\
+              [I 12:00:01.000] [service:kiln-ui.dll] ui: game Vulkan instance 000000000A001000 (api 1.3)\r\n\
+              [I 12:00:01.200] [service:kiln-ui.dll] ui: game Vulkan device 000000000A0EDCB0 (3 queue families requested, functions ok; 1 live)\r\n",
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "post-device crash before menu must stay silent");
+
+        // Next start guarded after a post-device failure (drawing off, so kiln.log has no ui_device, progress still loading).
+        fx.write("kiln/state/overlay-start.guard", b"5 2 0 5 1 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        fx.write(
+            "kiln/logs/kiln.log",
+            b"[I 12:05:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+              [I 12:05:00.200] [kiln] boot complete; handing control to the game\r\n",
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "guarded start after post-device failure must stay silent");
+    }
+
+    // 9. Real-player control: UAL removed (plugins still present on disk) stays silent even if old pre-device crash logs remain.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-removed-control", Platform::Windows);
+        std::fs::remove_file(fx.game.join("xinput9_1_0.dll")).unwrap();
+        assert!(fx.finding("startup-loader-ual").is_none());
+    }
+
+    // 10. Stale loading progress.json from an older PID never overrides a newer boot.json.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-stale-progress-pid", Platform::Windows);
+        std::fs::remove_file(fx.game.join("kiln/logs/kiln.log")).unwrap();
+        fx.write(
+            "kiln/state/progress.json",
+            br#"{"format":1,"pid":4100,"started":"2026-12-15T11:00:00Z","side":"client","kiln":"0.2.0-dev.33.6+20261215.test","state":"loading"}"#,
+        );
+        fx.write(
+            "kiln/state/boot.json",
+            br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"bootStarted":"2026-12-15T12:00:00Z","written":"2026-12-15T12:00:01Z","side":"client","boot":{"exitCode":19201},"chain":[{"path":"..\\xinput9_1_0.dll","status":"loaded"}]}"#,
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "newer boot.json PID must win over stale loading progress.json");
+    }
+
+    // 11. Healthy start with ui.overlay = "off" (or Locked guard) that reaches the menu and exits normally
+    //     without loading a world (progress.json stays "loading", kiln.log records normal exit): stays silent.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-overlay-off-clean-exit", Platform::Windows);
+        fx.write("kiln/state/overlay-start.guard", b"5 0 7 0 0 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        fx.write(
+            "kiln/logs/kiln.log",
+            b"[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.6+20261215.test starting (pid 4200)\r\n\
+              [I 12:00:00.010] [kiln] side: client\r\n\
+              [I 12:00:00.100] [service:kiln-ui.dll] ui: the overlay's drawing is off: turned off in Kiln's settings (kiln.json ui.overlay); key bindings still work\r\n\
+              [I 12:00:00.200] [kiln] boot complete; handing control to the game\r\n\
+              [I 12:02:00.000] [kiln] unload: the process is exiting (ntdll!RtlExitUserProcess, exit code 0, thread 1): Kiln's own exit steps\r\n\
+              [I 12:02:00.040] [kiln] unload: done in 40 ms (0 faulted, 0 given up, 0 not called); the process exits\r\n",
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "clean exit with overlay off must stay silent");
+        // Even with a Locked guard (which persists across normal exits), a clean exit suppresses the warning.
+        fx.write("kiln/state/overlay-start.guard", b"5 4 0 2 2 0 0.2.0-dev.33.6+20261215.test hash123\n");
+        assert!(fx.finding("startup-loader-ual").is_none(), "clean exit with locked guard must stay silent");
+    }
+
+    // 12. boot.json chain path resolution handles source="emf" (game-relative) and verbatim Windows paths without
+    //     conflating root DLLs with kiln/chain/ entries of the same basename.
+    {
+        let fx = kr_cdjj_failed_ual_fixture("ual-boot-chain-paths", Platform::Proton);
+        fx.write(
+            "kiln/state/boot.json",
+            br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","paths":{"game":"Z:\\Games\\Enshrouded"},"chain":[{"path":"xinput9_1_0.dll","source":"emf","status":"skipped"}]}"#,
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "skipped emf-chain entry matches root UAL");
+
+        fx.write(
+            "kiln/state/boot.json",
+            br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","paths":{"game":"Z:\\Games\\Enshrouded"},"chain":[{"path":"xinput9_1_0.dll","source":"emf","status":"loaded"}]}"#,
+        );
+        let emf_loaded = fx.finding("startup-loader-ual").expect("loaded emf-chain entry matches root UAL under Proton");
+        assert_eq!(emf_loaded.args.get("file").map(String::as_str), Some("xinput9_1_0.dll"));
+
+        // A skipped verbatim path under kiln/chain/ must not falsely suppress root xinput9_1_0.dll on Windows,
+        // and a loaded verbatim path under kiln/chain/ must not prove root xinput9_1_0.dll loaded under Proton.
+        fx.write(
+            "kiln/state/boot.json",
+            br#"{"format":1,"kiln":"0.2.0-dev.33.6+20261215.test","pid":4200,"side":"client","paths":{"game":"Z:\\Games\\Enshrouded"},"chain":[{"path":"\\\\?\\Z:\\Games\\Enshrouded\\kiln\\chain\\xinput9_1_0.dll","source":"chain","status":"loaded"}]}"#,
+        );
+        assert!(fx.finding("startup-loader-ual").is_none(), "loaded kiln/chain/xinput9_1_0.dll must not prove root xinput9_1_0.dll loaded under Proton");
     }
 }
 
@@ -2052,5 +2194,84 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
             br#"{"format":1,"pid":5100,"phase":"aside","aside":"dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["dbghelp.dll"]}"#,
         );
         assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("repair-eml"));
+    }
+
+    //    (f) Stale same-size backup from an older build (both live and .kfc.bak carry old build tag/SHA-1):
+    //        full scan always detects it via SHA-1 and emits steam-verify; quick check stays light (no unconditional
+    //        9.47 MiB hash when tags match) unless baseline.json or an unreadable header triggers the bounded SHA-1 check.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-stale-same-size-quick");
+        let old_clean = kfc4_header(128, b"1321983|release_1.0|2026-12-08");
+        let old_patched = kfc4_header(192, b"1321983|release_1.0|2026-12-08");
+        fx.write(DATA_FILES[0], &old_patched);
+        fx.write(BACKUP_FILES[0], &old_clean);
+        assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
+        // With ShroudForge's baseline.json recording the older SHA-1, quick check also detects the stale same-size backup.
+        fx.write("enshrouded.kfc.baseline.json", &serde_json::to_vec(&serde_json::json!({
+            "scheme": "kiln-sf-baseline 1", "target": "enshrouded", "madeAt": 1796814544,
+            "files": {
+                "header": {"size": old_clean.len(), "modified": "1", "sha256": "a".repeat(64), "sha1": hex_sha1(&old_clean)},
+                "resources": {"size": 64, "modified": "1", "sha256": "b".repeat(64), "sha1": "0".repeat(40)}
+            }
+        })).unwrap());
+        let q = quick::check(&fx.input(), quick::BUDGET);
+        assert!(!q.timed_out, "{} ms", q.ms);
+        assert_eq!(
+            q.findings.iter().find(|f| f.id == MIXED_ID).unwrap().fix.as_ref().unwrap().action.as_deref(),
+            Some("steam-verify"),
+            "quick check must match full scan on stale same-size .kfc.bak when baseline differs"
+        );
+    }
+
+    //    (g) Quick/full parity with a stale same-size kiln-eml ownership receipt (different SHA-256 than standalone EML's live header):
+    //        BOTH full and quick verify SHA-256 and attribute the active patch to standaloneEml.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-stale-receipt-same-size");
+        let patched_kfc = std::fs::read(fx.game.join(DATA_FILES[0])).unwrap();
+        let receipt = serde_json::json!({
+            "format": 1,
+            "stem": "enshrouded",
+            "files": {
+                "enshrouded.kfc": {"size": patched_kfc.len(), "sha256": "a".repeat(64)},
+                "enshrouded.kfc_resources": {"size": 96, "sha256": "b".repeat(64)}
+            },
+            "backups": {
+                "enshrouded.kfc.bak": {"size": 128, "sha256": "c".repeat(64)}
+            }
+        });
+        fx.write("kiln/eml/ownership/enshrouded.json", serde_json::to_string(&receipt).unwrap().as_bytes());
+        assert_eq!(fx.finding(MIXED_ID).unwrap().args.get("reason").map(String::as_str), Some("standaloneEml"));
+        let q = quick::check(&fx.input(), quick::BUDGET);
+        assert!(!q.timed_out, "{} ms", q.ms);
+        assert_eq!(
+            q.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args.get("reason").map(String::as_str),
+            Some("standaloneEml"),
+            "quick check must match full scan when an older kiln-eml receipt has the same header size but different SHA-256"
+        );
+    }
+
+    //    (h) Nested chained standalone EML under kiln/chain/sub/dbghelp.dll is identified and gives chain.ini guidance.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-nested-chain");
+        std::fs::remove_file(fx.game.join("dbghelp.dll")).unwrap();
+        fx.write("kiln/chain/sub/dbghelp.dll", &eml_loader());
+        fx.write("kiln/chain.ini", b"[chain]\nchain\\sub\\dbghelp.dll\n");
+        fx.write(
+            crate::prestart::EML_JSON,
+            br#"{"format":1,"pid":5100,"phase":"aside","aside":"C:\\Games\\Enshrouded\\kiln\\chain\\sub\\dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["C:\\Games\\Enshrouded\\kiln\\chain\\sub\\dbghelp.dll"]}"#,
+        );
+        let f = fx.finding(MIXED_ID).expect("nested chained standaloneEml");
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("standaloneEml"));
+        assert_eq!(f.args.get("writerFile").map(String::as_str), Some("kiln/chain/sub/dbghelp.dll"));
+        assert!(f.fix.as_ref().unwrap().steps.join("\n").contains("kiln/chain.ini"));
+    }
+
+    //    (i) Full scan with a SHA-1-verified Steam .kfc.bak does not treat a modified KFC4 tag in live .kfc as a stale backup.
+    {
+        let fx = standalone_eml_fixture("standalone-eml-verified-bak-live-tag-diff");
+        let modified_tag_live = kfc4_header(192, b"custom-modded-tag");
+        fx.write(DATA_FILES[0], &modified_tag_live);
+        let f = fx.finding(MIXED_ID).expect("standaloneEml when backup SHA-1 matches Steam");
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("standaloneEml"));
     }
 }

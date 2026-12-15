@@ -68,7 +68,7 @@ describe("Kiln Doctor", () => {
         const args: Record<string, string> = {
           loader: "Ultimate ASI Loader",
           file: "xinput9_1_0.dll",
-          stage: "after Vulkan instance creation, before the graphics device was created",
+          stage: "after Vulkan instance creation",
         };
         if (plugins) args.plugins = plugins;
         const ual = doctorWords((key, ...values) => fill(table[key], values, tag),
@@ -79,6 +79,7 @@ describe("Kiln Doctor", () => {
         expect(ual.title, name + " ual").not.toContain("{");
         expect(ual.text, name + " ual").toContain("xinput9_1_0.dll");
         expect(ual.text, name + " ual").toContain("Ultimate ASI Loader");
+        expect(ual.text, name + " ual").toContain("after Vulkan instance creation");
         expect(ual.text, name + " ual").not.toContain("Backend English");
         expect(ual.text, name + " ual").not.toContain("{");
         if (plugins) expect(ual.text, name + " ual").toContain(plugins);

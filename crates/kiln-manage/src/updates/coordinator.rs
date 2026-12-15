@@ -122,6 +122,7 @@ fn is_generated_manifest(root: &crate::jsonc::Node) -> bool {
 }
 
 fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
+    use std::io::Read;
     let file = match kind {
         ModKind::Kiln => crate::manifest::KILN_MANIFEST,
         ModKind::Native => crate::manifest::NATIVE_MANIFEST,
@@ -129,12 +130,21 @@ fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
         // Other engines share mod.json with their own formats or schemas: do not read them generically.
         _ => return None,
     };
+    let dir_meta = std::fs::symlink_metadata(folder).ok()?;
+    if !dir_meta.is_dir() || dir_meta.file_type().is_symlink() || crate::hash::is_reparse_point(&dir_meta) {
+        return None;
+    }
     let path = folder.join(file);
     let meta = std::fs::symlink_metadata(&path).ok()?;
     if !meta.is_file() || meta.file_type().is_symlink() || crate::hash::is_reparse_point(&meta) || meta.len() > MAX_AUTHORED_MANIFEST_BYTES {
         return None;
     }
-    let text = crate::manifest::read_text(&path).ok()?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path).ok()?.take(MAX_AUTHORED_MANIFEST_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_AUTHORED_MANIFEST_BYTES {
+        return None;
+    }
+    let text = crate::manifest::decode_text(&bytes);
     let root = crate::jsonc::parse_tree(&text).ok()?;
     if !root.is_object() || is_generated_manifest(&root) {
         return None;
@@ -597,6 +607,15 @@ mod tests {
         );
         std::fs::write(folder.join("mod.json"), huge).unwrap();
         assert_eq!(authored(ModKind::Greeneye, &folder), None);
+
+        // Symlinked mod folders fail closed.
+        #[cfg(unix)]
+        {
+            std::fs::write(folder.join("mod.json"), manifest).unwrap();
+            let linked_dir = root.join("linked-mod");
+            std::os::unix::fs::symlink(&folder, &linked_dir).unwrap();
+            assert_eq!(authored(ModKind::Greeneye, &linked_dir), None);
+        }
 
         let _ = std::fs::remove_dir_all(root);
     }
