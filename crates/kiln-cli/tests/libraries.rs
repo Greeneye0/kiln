@@ -83,3 +83,88 @@ fn offer_prints_exact_roles_without_promising_runtime_readiness() {
     assert_eq!(preview["published"], false);
     assert!(!preview.to_string().contains("cli-offer"));
 }
+
+fn select_files(root: &Path, files: &[(&str, &str)]) -> (kiln_manage::paths::DataDirs, String) {
+    use kiln_manage::{hash, paths::DataDirs, profile};
+    let dirs = DataDirs::at(root.join("workspace"));
+    let workspace = dirs.root.to_str().unwrap();
+    let p = profile::create(&dirs, "Offline", None).unwrap();
+    let lock = root.join("libraries.lock.json");
+    let sources: Vec<_> = files.iter().map(|(id, version)| {
+        let path = format!("{id}-{version}.kiln");
+        serde_json::json!({"label":id, "id":id, "version":version, "origin":"file",
+            "sha256":hash::sha256_file(&root.join(&path)).unwrap().0, "path":path})
+    }).collect();
+    std::fs::write(&lock, serde_json::to_vec_pretty(
+        &serde_json::json!({"format":1,"mode":"server","sources":sources})).unwrap()).unwrap();
+    let mut args = vec!["install", "--workspace", workspace, "--profile", &p.id,
+        "--lock", lock.to_str().unwrap()];
+    for (id, _) in files { args.extend(["--source", *id]); }
+    let plan = kiln(&args, 0);
+    assert_eq!(plan["runtimeVerified"], false);
+    assert_eq!(plan["layer"], "local");
+    assert_eq!(plan["restartRequired"], true);
+    assert_eq!(plan["selection"].as_array().unwrap().len(), files.len());
+    assert_eq!(profile::get(&dirs, &p.id).unwrap(), p);
+    args.extend(["--confirm", "wrong"]);
+    let refused = kiln(&args, 1);
+    assert_eq!(refused["ok"], false);
+    assert!(refused["error"]["message"].as_str().unwrap().contains("confirmation"));
+    assert!(!dirs.library().exists());
+    *args.last_mut().unwrap() = plan["confirmation"].as_str().unwrap();
+    let receipt = kiln(&args, 0);
+    assert_eq!(receipt["generation"], p.generation + 1);
+    assert_eq!(receipt["runtimeVerified"], false);
+    assert_eq!(receipt["order"], plan["order"]);
+    assert_eq!(kiln(&args, 1)["ok"], false);
+    let verified = kiln(&["verify", "--mode", "server", "--workspace", workspace, "--profile", &p.id], 0);
+    assert_eq!(verified["generation"], receipt["generation"]);
+    assert_eq!(verified["order"], receipt["order"]);
+    assert_eq!(verified["runtimeVerified"], false);
+    (dirs, p.id)
+}
+
+#[test]
+fn profile_installer_requires_the_exact_confirmation_and_rechecks_the_bytes() {
+    use std::io::Write;
+    let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-selection").unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(scratch.path().join("market-2.3.1.kiln")).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("kiln.mod.json", options).unwrap();
+    zip.write_all(include_bytes!("../../../schema/fixtures/libraries/market.json")).unwrap();
+    zip.start_file("Market.dll", options).unwrap();
+    zip.write_all(b"metadata only").unwrap();
+    zip.finish().unwrap();
+    select_files(scratch.path(), &[("market", "2.3.1")]);
+}
+
+#[test]
+#[ignore = "requires the independently built SDK archives from LibraryFixtures/library-install.sh"]
+fn install_sdk_selection_into_a_clean_fixture_profile() {
+    use kiln_manage::{game::{GameInstall, GameKind, PathMode, Platform}, hash, profile};
+    let root = std::path::PathBuf::from(std::env::var_os("KILN_INSTALL_PACKAGES").unwrap());
+    let files = [("guild", "1.0.0"), ("ledger", "1.0.0"), ("shop", "1.0.0"),
+        ("loyalty", "1.0.0"), ("market", "2.3.1")];
+    let (dirs, id) = select_files(&root, &files);
+    let fake = root.join("fixture");
+    std::fs::create_dir_all(fake.join("kiln")).unwrap();
+    let install = GameInstall { id: "test".into(), kind: GameKind::Server, path: fake.clone(),
+        exe: "enshrouded_server.exe".into(), app_id: kiln_manage::SERVER_APP_ID, library: None,
+        platform: Platform::Proton, prefix: None, build_id: None, exe_sha256: None, steam_flavor: None,
+        path_mode: PathMode::Copy, source: "manual".into() };
+    std::fs::write(fake.join(&install.exe), b"fixture marker").unwrap();
+    profile::activate(&dirs, &id, &install).unwrap();
+    let active = profile::read_game_profile(&fake).unwrap().unwrap();
+    assert_eq!(active.mods.kiln.len(), files.len());
+    let installed = root.join("installed");
+    std::fs::create_dir(&installed).unwrap();
+    for (id, version) in files {
+        let m = active.mods.kiln.iter().find(|m| m.id == id).unwrap();
+        let placed = fake.join("kiln").join(&m.path);
+        let name = format!("{id}-{version}.kiln");
+        let pin = hash::sha256_file(&root.join(&name)).unwrap();
+        assert_eq!(hash::sha256_file(&placed).unwrap(), pin);
+        std::fs::copy(&placed, installed.join(&name)).unwrap();
+        println!("verified placed {name} {}", pin.0);
+    }
+}

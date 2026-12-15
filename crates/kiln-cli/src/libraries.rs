@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Offline read-only library commands. Never look up a name on a registry or modify a profile.
+//! Offline library commands. A profile change requires a digest of the exact reviewed selection.
 use crate::out;
 use anyhow::{Context, Result};
+use kiln_manage::library_install::{self as install, Mode};
 use kiln_manage::library_tools::{self as tools, Artifact};
 use kiln_manage::manifest::RunSide;
+use kiln_manage::paths::DataDirs;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -21,6 +23,24 @@ enum Command {
     Show { input: PathBuf, member: String },
     /// Explain the last recorded library bindings in a host's state/mods.json file.
     Status { input: PathBuf },
+    /// Preview explicit files in an offline workspace. Only a matching --confirm writes the profile.
+    Install {
+        /// Explicit data folder containing the profile to edit. Never inferred from an installation.
+        #[arg(long)] workspace: PathBuf,
+        #[arg(long)] profile: String,
+        /// Local lock document containing the selected .kiln names and SHA-256 hashes.
+        #[arg(long)] lock: PathBuf,
+        /// Repeat for every local source you want to select. No automatic downloads.
+        #[arg(long, required = true)] source: Vec<String>,
+        /// Confirmation printed by the preview for this exact profile, selection and content.
+        #[arg(long)] confirm: Option<String>,
+    },
+    /// Recheck enabled managed files and requirements offline after a restart or interruption.
+    Verify {
+        #[arg(long)] workspace: PathBuf,
+        #[arg(long)] profile: String,
+        #[arg(long, value_parser = ["client", "server", "hosted"])] mode: String,
+    },
     /// Check a set of exact .kiln files offline. Repeat --server and --client for each selection.
     Offer {
         #[arg(long, required = true)] server: Vec<PathBuf>,
@@ -54,6 +74,46 @@ fn read(paths: &[PathBuf]) -> Result<Vec<Artifact>> {
 pub fn run(args: Args, machine: bool) -> Result<i32> {
     let mut exit = 0;
     let value = match args.command {
+        Command::Install { workspace, profile, lock, source, confirm } => {
+            let dirs = DataDirs::at(workspace);
+            if let Some(token) = confirm {
+                let done = install::apply(&dirs, &profile, &lock, &source, &token)?;
+                if !machine {
+                    println!("Checked profile {profile} generation {}. No game files changed.", done.generation);
+                    if done.restart_required { println!("Restart required. The host must still verify the packages."); }
+                    else { println!("The profile already selected these exact packages."); }
+                }
+                serde_json::to_value(done)?
+            } else {
+                let plan = install::preview(&dirs, &profile, &lock, &source)?;
+                if !machine {
+                    println!("Preview only. Profile {profile} generation {}, {} layer, {:?}.", plan.generation, plan.layer, plan.mode);
+                    for file in &plan.selection {
+                        let old = file.previous.as_ref().map_or("absent".to_owned(), |m|
+                            format!("{} {}{}", m.version, m.hash, if m.enabled { "" } else { " (disabled)" }));
+                        println!("  {}  {old} → {}  source {}  {:?}", file.id, file.version, file.source, file.file);
+                        println!("    {} bytes  SHA-256 {}", file.bytes, file.archive_sha256);
+                        for need in &file.required_by { println!("    {need}"); }
+                    }
+                    println!("Static order  {}", plan.order.join(" → "));
+                    for reason in &plan.warnings { println!("  optional  {reason}"); }
+                    if plan.restart_required { println!("Restart required after applying the selection."); }
+                    println!("Code and runtime admission remain unverified. Review the file sources.");
+                    println!("To apply, repeat this command with --confirm {}", plan.confirmation);
+                }
+                serde_json::to_value(plan)?
+            }
+        }
+        Command::Verify { workspace, profile, mode } => {
+            let mode = match mode.as_str() { "client" => Mode::Client, "server" => Mode::Server,
+                "hosted" => Mode::Hosted, _ => anyhow::bail!("Unknown profile role") };
+            let receipt = install::verify(&DataDirs::at(workspace), &profile, mode)?;
+            if !machine {
+                println!("Profile {profile} generation {}. Enabled files checked offline. Runtime unverified.", receipt.generation);
+                println!("Static order  {}", receipt.order.join(" → "));
+            }
+            serde_json::to_value(receipt)?
+        }
         Command::Offer { server, client } => {
             let offer = kiln_manage::community_offers::Offer::read(&server, &client)?;
             if !machine {

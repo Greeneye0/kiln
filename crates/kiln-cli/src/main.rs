@@ -59,7 +59,7 @@ enum Cmd {
     Deploy(build::DeployArgs),
     /// Package the mod: <id>-<version>.kiln and a Nexus release .zip (native mods: folder zip).
     Pack(build::PackArgs),
-    /// Inspect local community library contracts and preview compatibility or a Gate migration.
+    /// Inspect community contracts, preview compatibility or select locked local packages offline.
     Library(libraries::Args),
     /// Release a packed mod at GitHub: a plan to review first (sends nothing), then --apply, --publish-draft.
     Publish(publish::PublishArgs),
