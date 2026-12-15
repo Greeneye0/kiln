@@ -900,3 +900,70 @@ container of those records is `keen::water::LakeInfoMessage.lakes`. Neither the 
 archive resource on either side. The 1,600 `WaterChunkResource` parts contain a content reference, a wet flag
 and tile masks. There is no member path from a boot resource to the target height. The producer of the server's
 lake message and the authoritative owner of its level must be identified before exposing a setter.
+
+### Water simulation and lateral transfer (server 27235125 and hosting client 27234833) [dis]
+
+The game advances the world clock, schedules water work, supplies base zones and runs the later player and
+replication pass at different sites. The client column below is its **hosting** code. A joining client cannot
+set server flow speed. All addresses below are RVAs for these exact images.
+
+| Role | Dedicated | Host |
+|---|---|---|
+| GameServer update | 0x7c6710 | 0xe80920 |
+| Shared time decision on server +0x1d0 | 0x675580 | 0x9dc6b0 |
+| Early enqueue on server +0x1a8 | 0x9075f0 | 0x119e840 |
+| Task callback → batch selection | 0x8e1020 → 0x8f6c80 | 0x1178f70 → 0x118e9b0 |
+| Select work → run nonempty batch | 0x880d20 → 0x8e2080 | 0x1119990 → 0x1179f30 |
+| Schedule → job → column | 0x8a6d80 → 0x8e1370 → 0x913840 | 0x113efa0 → 0x11792c0 → 0x11aa820 |
+| Neighbour preparation → advance | 0x906b30 → 0x9071d0 | 0x119dd80 → 0x119e420 |
+| Four-direction transfer → deposit | 0x8de260 → 0x8ad0f0 | 0x11761b0 → 0x1145240 |
+| Another branch of advance | 0x8e0940 | 0x1178890 |
+| Base zones (`queries/WaterServerUpdate`) | 0x7c3430 | 0xe7d960 |
+| Later pass → refresh comparison | 0x7cda40 → 0x888a40 | 0xe87ae0 → 0x1121490 |
+| Slot fan-out → callback → per-slot work | 0x9183b0 → 0x918390 → 0x918020 | 0x11af390 → 0x11af370 → 0x11af000 |
+| Position inputs → chunk maintenance | 0x91ad50 → 0x916350 | 0x11b1d30 → 0x11ad330 |
+| Replication | 0x895980 | 0x112df30 |
+
+#### Where timing enters
+
+The shared clock subtracts an initial 16,666,667 from a timestamp and divides elapsed time by the interval
+at +0x15feec0. The caller uses the result for several game systems. The dispenser description's ten updates
+per second does not establish the cadence of a particular column. The simulation handle's +0x124 comparison
+in the later pass skips an optional input refresh. Both outcomes reach the fan-out. The routine previously
+identified as the simulation update (0x917f90 on server 27054986) scans 17 entries at stride 0x84480 from
+simulation +0xd420, selecting up to 16 with a nonzero byte at +8. Its callback indexes a slot by that stride.
+That count controls how much work is scheduled for slots.
+
+The early path dereferences the handle and checks mode bytes +0x3e5ec/+0x3e5ed, handle +0x118, byte
++0x3e5d2, nonzero count +0x3e5c0 and clear busy byte +0x3e5d8. It increments the 32-bit counter at
++0x3e5bc before submitting the callback. Batch selection takes the smaller of 116 and a count at
+`[sim+0x40]+0x1020`. A nonempty batch sets the busy flag, schedules column jobs and clears it on the
+completion path. Changing this limit changes the work budget. Skipping or duplicating dispatch also
+changes the counter, the busy protocol and the ordering relative to replication.
+
+#### Where spread is decided
+
+The transfer routine builds up to four directional records. At server 0x8df4d7–0x8df594 (host
+0x1177427–0x11774e4), each accepted record contributes a left-shifted integer to a sum and a count.
+The zero-count branch exits. Otherwise a candidate bound is `(sum / count) >> 1` with unsigned division.
+The first candidate has separate logic. Other candidates also have per-direction bounds and remaining-volume
+checks. At 0x8dfb4b (host 0x1177a9b) the selected amount is limited to the remaining amount. State 3 bypasses
+a further cap of 5,000. State 1 bypasses a minimum of 4. A separate branch checks 16 before requesting
+work at priority 4. These state numbers are local to this calculation.
+
+Two deposit calls (server 0x8e016d and 0x8e0654, host 0x11780bd and 0x11785a4) each subtract the remainder
+at result +0x18 from the proposed amount. The accepted amount is then added to the running total and
+subtracted from the source budget. An intervening branch accounts for the proposed amount directly
+(server 0x8e037d, host 0x11782cd). Inside deposit, a bounded case uses bits 13–14 of a packed word at +2.
+Values 1 and 2 select 0.95 and 0.8 respectively before truncation. Their correspondence to slow and fast
+drain is plausible, but the bit producer has not been proved. These factors affect only that case.
+
+No single global flow scalar was found. Altering a deposit argument without updating the caller's budget
+could lose or create volume. A candidate server policy would bound **lateral transfer per step** after
+direction selection and before accounting. First classify the alternate path and the state values, then
+verify conservation on sealed level ground, vertical drops, partial fills, blocked edges, inactive chunks,
+sources, drains and saved worlds. Check replication under join and catch-up before enabling any build.
+
+`native/services/queries/tests/water_flow_sigdb_test.py` checks both image hashes through the build records,
+the two dispatch paths, the transfer arithmetic and the packed factors. It mutates only an in-memory copy
+and rejects six independent changes per side. No signature, setting, hook or executable patch is installed.
