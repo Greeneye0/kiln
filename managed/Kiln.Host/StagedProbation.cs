@@ -41,6 +41,44 @@ internal sealed class StagedProbation
     /// <summary>Mod folders waiting for their first load after an update.</summary>
     public IReadOnlyCollection<string> Watched => _watched.Keys;
 
+    // A dedicated server always creates a tracker. No pending mod in memory
+    // does not by itself prove an idle updater. A failed record, a Kiln change,
+    // an interrupted transaction or an unreadable folder must block replacement.
+    internal bool IdleForLibraryReload()
+    {
+        if (_watched.Count != 0) return false;
+        const FileAttributes mask = FileAttributes.ReparsePoint | FileAttributes.Directory;
+        var staged = Path.GetDirectoryName(_directory)!;
+        try
+        {
+            if (Path.GetDirectoryName(staged) is not { } kiln ||
+                (File.GetAttributes(kiln) & mask) != FileAttributes.Directory) return false;
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(staged); }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            if ((attributes & mask) != FileAttributes.Directory) return false;
+            foreach (var path in Directory.EnumerateFileSystemEntries(staged))
+            {
+                if ((File.GetAttributes(path) & mask) != FileAttributes.Directory) return false;
+                switch (Path.GetFileName(path))
+                {
+                    // A source or retained result does not request a switch.
+                    case "incoming" or "previous" or "results": break;
+                    case "mods" or "kiln" or "rollback" or "probation" or "tx" or "attempts":
+                        if (Directory.EnumerateFileSystemEntries(path).Any()) return false;
+                        break;
+                    default: return false;
+                }
+            }
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>A load failure the mod itself is answerable for: not one that only passes on a dependency's failure
     /// ("dependency X failed to load", "dependency X ... did not load"); the dependency's own record answers for that.</summary>
     internal static bool Blames(string reason) => !reason.StartsWith("dependency ", StringComparison.Ordinal);

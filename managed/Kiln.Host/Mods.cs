@@ -260,6 +260,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _options = options ?? new ModManagerOptions();
         _kilnVersion = SemVersion.TryParse(_options.KilnVersion, out var kv) ? kv : new SemVersion(0, 0, 0);
         _apiVersion = _options.Libraries?.Api ?? SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
+        _idleLibraryStartup = _options.Side == ManifestSide.Server &&
+            _options.Libraries?.BindingPin == LibraryManifest.LocalPin && _options.Probation?.IdleForLibraryReload() == true;
         if (_options.Libraries is not null)
             _libraries = new LibraryRuntime(OnLibraryFault,
                 _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost);
