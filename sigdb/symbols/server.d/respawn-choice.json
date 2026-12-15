@@ -1,7 +1,7 @@
 {
  "format": 1,
  "side": "server",
- "comment": "kiln.players (dev.33 api-movement Q2): the world's preferred spawn altar. base_player_action's SetAsPreferredSpawnAltar branch (FlameAltarActionType 3) reads the altar's BaseIdComponent.baseId through ReadOther and writes those 16 bytes at offset 0 (xor edx,edx; size r8d) of DynamicServerProgress on the entity the ServerProgressSystem names (+players/progress.entity), queued as the program's other_write_unser write. One value per world. Read by Players.PreferredRespawnAltar; Players.SetRespawnAltar makes the same write through kiln.world's tracked path. Both constants are fixed at 16 (a BaseId; the system's entity field): another value in either hole stops the match. Evidence: docs/kiln/services/villager-walk-and-travel.md (Respawn altar), server 27235125 0xc2648..0xc26f2.",
+ "comment": "kiln.players (dev.33 api-movement Q2): the world's preferred spawn altar. base_player_action's SetAsPreferredSpawnAltar branch (FlameAltarActionType 3) reads the altar's BaseIdComponent.baseId through ReadOther and writes those 16 bytes at offset 0 (xor edx,edx; size r8d) of DynamicServerProgress on the entity the ServerProgressSystem names (+players/progress.entity), queued as the program's other_write_unser write. One value per world. Read by Players.PreferredRespawnAltar; Players.SetRespawnAltar makes the same write through kiln.world's tracked path. Both constants are fixed at 16 (a BaseId; the system's entity field): another value in either hole stops the match. Evidence: docs/kiln/services/villager-walk-and-travel.md (Respawn altar), server 27235125 RVA 0xc2648 and 27410843 RVA 0xc2698. The 39 instructions of the write path match apart from relative addresses.",
  "symbols": {
   "@players/PreferredSpawnAltarWrite": {
    "find": [
@@ -36,6 +36,14 @@
      {
       "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
       "steam_build": 27235125,
+      "constants": {
+       "players/progress.preferred_base.size": 16,
+       "players/progress.entity": 16
+      }
+     },
+     {
+      "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+      "steam_build": 27410843,
       "constants": {
        "players/progress.preferred_base.size": 16,
        "players/progress.entity": 16

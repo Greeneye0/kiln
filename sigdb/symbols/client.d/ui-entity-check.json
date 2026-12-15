@@ -234,6 +234,35 @@
               "ui/entity_check.open_hud": 821206529,
               "ui/entity_check.open_hud_screen": 96
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/entity_check.player": 3992,
+              "ui/entity_check.perm": 3976,
+              "ui/entity_check.block": 224,
+              "ui/entity_check.offer_offered": 45,
+              "ui/entity_check.offer_override": 12,
+              "ui/entity_check.offer_default": 8,
+              "ui/entity_check.lock_item": 16,
+              "ui/entity_check.dyn_used": 1,
+              "ui/entity_check.lock_permission": 20,
+              "ui/entity_check.toggle_extinguished": 16,
+              "ui/entity_check.lock_water": 25,
+              "ui/entity_check.lock_success": 224,
+              "ui/entity_check.seq_tracks": 16,
+              "ui/entity_check.seq_count": 20,
+              "ui/entity_check.buff_enable": 100,
+              "ui/entity_check.daytime_enable": 160,
+              "ui/entity_check.spark_out": 30,
+              "ui/entity_check.track_stride": 72,
+              "ui/entity_check.track_event_count": 4,
+              "ui/entity_check.event_payload": 4,
+              "ui/entity_check.event_stride": 12,
+              "ui/entity_check.open_hud": 821206529,
+              "ui/entity_check.open_hud_screen": 96
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entitycheck on a hosting client (sigdb::qualified) requires one of these exact client SHAs as well as every ui.entity_check anchor and that build's measured values (constants, in decimal; the client's own evidence of the screen a sequence opens included); ui_entity_check_sigdb_test.py checks each entry against its exe. Client 27054636 (0.2.0-dev.32.6): its query update, candidate test and press lock check are server 27054986's instruction for instruction (relocations only), so it takes 27054986's strategies (find[1]) and values."
