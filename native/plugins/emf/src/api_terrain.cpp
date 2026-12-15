@@ -30,7 +30,7 @@ std::mutex g_mutex;
 std::vector<Request> g_waiting;
 std::vector<Done> g_done;
 uint32_t g_next_id = 1;
-bool g_stopping = false, g_faulted = false;
+bool g_stopping = false, g_faulted = false, g_unloaded = false;
 uint64_t g_last_run = 0;
 uint64_t g_accepted = 0, g_completed = 0, g_cancelled = 0, g_failed = 0, g_partial = 0;
 
@@ -165,13 +165,16 @@ uint32_t api_break_blocks(EmfWorld* w, EmfBreakBlocks* r, EmfBreakCallback cb, v
     };
     if (!r) return reject("no request");
     if (r->size < 160) return reject("the request's size is too small (set size = sizeof(EmfBreakBlocks))");
+    // Capture before checking the pointer. A replacement world can reuse its address
+    // while a producer checks capabilities. Admission below rechecks both identities.
+    const auto expected = session();
     if (!server_world(w)) return reject("not a server world (a joined game cannot break blocks: do it on the host or the dedicated server)");
     bool faulted;
     { std::lock_guard lock(g_mutex); faulted = g_faulted; }
     if (faulted) return reject(kFaulted);
     if (const char* why = mode_unavailable(r->flags)) return reject(why, true);
     if (auto why = check(*r); !why.empty()) return reject(why.c_str());
-    Request q; q.mod = m; q.cb = cb; q.user = user; q.session = session();
+    Request q; q.mod = m; q.cb = cb; q.user = user; q.session = expected;
     q.spec.size = sizeof q.spec; q.spec.flags = r->flags;
     q.spec.terrain_health_scale = 250; q.spec.terrain_heal_seconds = 20;
     q.spec.build_flags = KILN_BUILD_F_IN_BASES; // EMF raids intentionally break player bases; no opt-in zone checks
@@ -322,7 +325,7 @@ void terrain_server_pre() {
             if (d.result.status == EMF_BREAK_CANCELLED) ++g_cancelled;
             else if (d.result.status == EMF_BREAK_FAILED) ++g_failed;
             else ++g_completed;
-            g_done.push_back(std::move(d));
+            if (!g_unloaded) g_done.push_back(std::move(d)); // shutdown can overlap this Pre batch
         }
         mark_status_dirty();
     }
@@ -336,6 +339,9 @@ void terrain_after_step(EmfWorld* w, uint8_t kind) {
         done.swap(g_done);
     }
     for (auto& d : done) if (d.request.cb) {
+        // Post owns a detached batch. A callback can overlap shutdown. Admit each
+        // callback separately and never hold the queue mutex across mod code.
+        { std::lock_guard lock(g_mutex); if (g_unloaded) return; }
         struct Call { Done* done; EmfWorld* world; } c{&d,w};
         ContextScope scope(d.request.mod, w, true);
         guarded(d.request.mod, "a break_blocks result callback", [](void* raw) {
@@ -349,7 +355,19 @@ void terrain_world_stopping() {
     { std::lock_guard lock(g_mutex); g_stopping = true; cancel_waiting(); }
     mark_status_dirty();
 }
-void terrain_world_started() { std::lock_guard lock(g_mutex); g_stopping = false; g_last_run = now_ms(); }
+void terrain_world_started() {
+    std::lock_guard lock(g_mutex);
+    if (g_unloaded) return;
+    g_stopping = false;
+    g_last_run = now_ms();
+}
+void terrain_shutdown() {
+    std::lock_guard lock(g_mutex);
+    g_unloaded = g_stopping = true;
+    g_cancelled += g_waiting.size();
+    g_waiting.clear();
+    g_done.clear(); // final unload has no next server Post
+}
 std::string terrain_status_json() {
     std::lock_guard lock(g_mutex);
     return "{\"accepted\":" + std::to_string(g_accepted) + ",\"waiting\":" + std::to_string(g_waiting.size()) +

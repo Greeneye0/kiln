@@ -184,10 +184,16 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/terrain_test.cpp" "$here/../src/api_terrain.cpp" -o "$out/terrain_test"
 "$out/terrain_test"
+"$out/terrain_test" unload
+"$out/terrain_test" unload-pre
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/terrain_test.cpp" "$here/../src/api_terrain.cpp" -o "$out/terrain_test_tsan"
-if command -v setarch >/dev/null; then setarch "$(uname -m)" -R "$out/terrain_test_tsan"; else "$out/terrain_test_tsan"; fi
+terrain_tsan=("$out/terrain_test_tsan")
+if command -v setarch >/dev/null; then terrain_tsan=(setarch "$(uname -m)" -R "${terrain_tsan[@]}"); fi
+"${terrain_tsan[@]}"
+"${terrain_tsan[@]}" unload
+"${terrain_tsan[@]}" unload-pre
 # v34 ground_at (kiln#142 G1): EMF's ground search on kiln.queries rays/water and kiln.build loading, the model and the
 # production adapter on fake services.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \

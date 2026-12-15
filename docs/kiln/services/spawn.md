@@ -151,11 +151,15 @@ holds up the server's step; a Pre of kiln.spawn over 100 ms is logged with the p
 
 - Entity ids only hold for one server session. After a restart Kiln re-finds records among entities of the same
   template that no other record holds: props, pickups and other static templates at the exact saved position (0.3 m),
-  creatures and villagers within 8 m of the last known position (nearest). Lab: `re-found tracked #3
+  villagers within 8 m of the last known position (nearest). Lab: `re-found tracked #3
   (Prop_Deco_Steppeprops_Barrel_01) as entity 1311 by template + exact position`.
-- Placed pets and farm animals can trade places. Kiln only reconnects their placement-helper records when
-  the original spawn marker survives. The game can replace that marker on load. In that case the record stays
-  missing and `CleanupTracked` leaves the animal alone, even when it stands at the saved position.
+- Creatures, including placed pets and farm animals, can trade places. Kiln reconnects a missing record only
+  when one candidate carries its original spawn marker. If the game removes or replaces the marker on load,
+  or multiple candidates share it, `CleanupTracked` leaves them alone even at the saved position. If a live
+  creature's marker becomes unreadable, its id is forgotten until the marker can be verified again. The same
+  precaution applies when neither the tracker nor the catalog can identify a template by name.
+- Wait for `Spawn.WorldRunning` before cleanup. The previous world's entity ids cannot be used while the
+  new world is loading its tracker.
 - A record is dropped when its entity disappears during a session (killed, collected, despawned), when it cannot come
   back after a restart (Transient, or a NeverSaved template; logged as "is not in the world: ..."), or after it was not
   found in 3 sessions. `CleanupTracked` destroys live records and drops missing ones; it re-checks the world first.

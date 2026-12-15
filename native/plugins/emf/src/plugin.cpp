@@ -245,6 +245,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    terrain_shutdown();
     reset_libraries(KILN_WORLD_SERVER);
     reset_libraries(KILN_WORLD_CLIENT);
     lua_libraries.store(nullptr, std::memory_order_release);
@@ -253,7 +254,6 @@ void KILN_CALL on_unload(void*) {
     environment_hits_shutdown();
     doors_shutdown();
     hit_rules_shutdown();
-    terrain_world_stopping();
     orders_shutdown();
     paths_shutdown();
     ground_shutdown();

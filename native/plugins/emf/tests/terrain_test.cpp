@@ -52,6 +52,7 @@ static uintptr_t KILN_CALL world(uint32_t k) { return k == KILN_WORLD_SERVER ? w
 static bool KILN_CALL tick() { return tick_thread.load(std::memory_order_acquire); }
 static uint64_t KILN_CALL world_session(uint32_t) { return session.load(std::memory_order_acquire); }
 static std::mutex capabilities_mutex;
+static std::atomic<bool> restart_on_cap{false};
 static std::map<std::string, bool> capabilities;
 static void set_capability(const char* name, bool enabled) {
     std::lock_guard lock(capabilities_mutex);
@@ -63,6 +64,11 @@ static bool has_capability(const char* name) {
     return i != capabilities.end() && i->second;
 }
 static KilnResult KILN_CALL cap(KilnStr name, KilnCapRow* out) {
+    if (restart_on_cap.exchange(false)) {
+        // The server allocator can reuse the same world address while a producer validates its request.
+        std::thread restart([] { terrain_world_stopping(); ++session; terrain_world_started(); });
+        restart.join();
+    }
     std::lock_guard lock(capabilities_mutex);
     auto i = capabilities.find(std::string(name.ptr, name.len));
     if (i == capabilities.end()) return KILN_ERR_NOT_FOUND;
@@ -74,7 +80,7 @@ static KilnResult query_rc = KILN_OK, break_rc = KILN_OK;
 static uint32_t break_refusal = 0, break_result_flags = KILN_BUILD_BREAK_R_VERIFIED;
 static unsigned query_calls = 0, break_calls = 0, fail_after_calls = 0, fail_on_call = 0;
 static bool enforce_grid_bounds = false;
-static bool stop_on_break = false, change_session_on_break = false;
+static bool stop_on_break = false, change_session_on_break = false, unload_on_break = false;
 static KilnBuildBlockInfo block{};
 static KilnVec3 captured_point{}, captured_from{}, captured_to{};
 static uint32_t find_flags = 0;
@@ -124,6 +130,11 @@ static KilnResult KILN_CALL break_box(const KilnBuildBreak* r, KilnBuildBreakRes
         std::thread destroyer([] { terrain_world_stopping(); }); destroyer.join();
     }
     if (change_session_on_break) { change_session_on_break = false; ++session; }
+    if (unload_on_break) {
+        unload_on_break = false;
+        std::thread unload([] { terrain_shutdown(); });
+        unload.join();
+    }
     return fails ? break_rc : KILN_OK;
 }
 struct Answer { EmfWorld* world; uint32_t id; EmfBreakResult result; void* user; };
@@ -138,7 +149,7 @@ static EmfBreakBlocks request() {
     r.size = sizeof r; r.flags = EMF_BREAK_INSTANT; r.x = 1.25; r.y = 2.25; r.z = 3.25;
     return r;
 }
-int main() {
+int main(int argc, char** argv) {
     KilnApi api{}; api.world = &world; api.on_tick_thread = &tick; g_api = &api;
     KilnBuildApi build{}; build.header.size = sizeof build;
     build.block_at = &block_at; build.find_wall = &find_wall; build.break_box = &break_box; build.grid = &grid;
@@ -152,6 +163,28 @@ int main() {
     EmfApi t{}; fill_terrain(&t);
     CHECK(t.break_blocks && t.block_at && t.find_wall && t.find_wall_ex);
     if (!t.break_blocks || !t.block_at || !t.find_wall || !t.find_wall_ex) return 1;
+    if (argc == 2 && (std::string(argv[1]) == "unload" || std::string(argv[1]) == "unload-pre")) {
+        // Unload interrupts a detached Pre or Post batch with one more request still waiting.
+        const bool pre = std::string(argv[1]) == "unload-pre";
+        unload_on_break = pre;
+        auto local = request();
+        const EmfBreakCallback shutdown_in_post = [](EmfWorld*, uint32_t, const EmfBreakResult*, void*) {
+            std::thread unload([] { terrain_shutdown(); });
+            unload.join();
+        };
+        CHECK(t.break_blocks(w, &local, pre ? &callback : shutdown_in_post, nullptr));
+        for (int i = 0; i < 8; ++i) CHECK(t.break_blocks(w, &local, &callback, nullptr));
+        terrain_server_pre(); terrain_after_step(w, EMF_WORLD_SERVER);
+        CHECK(break_calls == (pre ? 1u : 8u) && answers.empty());
+        CHECK(terrain_status_json().find("\"callbacksPending\":0") != std::string::npos);
+        CHECK(terrain_status_json().find(pre ? "\"cancelled\":8" : "\"cancelled\":1") != std::string::npos);
+        terrain_world_started(); // a late notification cannot undo plugin unload
+        CHECK(!t.break_blocks(w, &local, &callback, nullptr) && local.why[0]);
+        terrain_server_pre(); terrain_after_step(w, EMF_WORLD_SERVER);
+        CHECK(break_calls == (pre ? 1u : 8u) && answers.empty());
+        std::printf("terrain_test %s: %d checks, %d failures\n", argv[1], checks.load(), failures.load());
+        return failures.load() ? 1 : 0;
+    }
     block.size = sizeof block; block.kind = KILN_BUILD_BLOCK_BUILDING; block.material = 135; block.fill = 0;
     block.hardness = 3; block.health = 1200; block.damage = 42; block.provenance = KILN_BUILD_PROVENANCE_PLAYER;
     block.center = {1.25, 2.25, 3.25};
@@ -503,6 +536,12 @@ int main() {
     r = request(); CHECK(t.break_blocks(w, &r, &callback, nullptr)); ++session; before = break_calls;
     terrain_server_pre(); terrain_after_step(w, EMF_WORLD_SERVER);
     CHECK(break_calls == before && answers.back().result.status == EMF_BREAK_CANCELLED);
+    // The session belongs to the world initially validated, even if it changes during admission.
+    restart_on_cap = true;
+    r = request(); count = answers.size(); before = break_calls;
+    CHECK(!t.break_blocks(w, &r, &callback, nullptr) && r.why[0]);
+    terrain_server_pre(); terrain_after_step(w, EMF_WORLD_SERVER);
+    CHECK(!restart_on_cap && break_calls == before && answers.size() == count);
     // Watchdog cancels after 3 seconds without a runner; it delivers on Post, never the caller's thread.
     r = request(); CHECK(t.break_blocks(w, &r, &callback, nullptr)); clock_ms += 3001;
     terrain_after_step(w, EMF_WORLD_SERVER); CHECK(answers.back().result.status == EMF_BREAK_CANCELLED);

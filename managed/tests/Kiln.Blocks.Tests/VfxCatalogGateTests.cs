@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// K12 review (0.2.0-dev.32.37): the game VFX catalog is one game data build's (its header's svn=). In a game of another data build, or one Kiln has no
+// K12 review (0.2.0-dev.32.37): the game VFX catalog lists checked data builds in its header. In a game of another data build, or one Kiln has no
 // record of, no game VFX has a layout: a block's parameters, tint and size are left out with a warning (the VFX plays as the game made it), and the C#
 // setters refuse; never a block laid out from an old layout. Out of a game (tests, tools) the catalog is used as it is.
 using Xunit;
@@ -38,6 +38,8 @@ public sealed class VfxCatalogGateTests
         Assert.Equal([1321983, 1326332], VfxLayouts.DataBuilds);
         Assert.Equal([1321983, 1330000], VfxLayouts.DataBuildsOf("# ... (client 1, svn=1321983,1330000; x)"));
         Assert.Empty(VfxLayouts.DataBuildsOf("# ... game data 27234833"));
+        foreach (var header in new[] { "# svn=100x", "# svn=100,200oops", "# svn=100,", "# svn=100.1" })
+            Assert.Empty(VfxLayouts.DataBuildsOf(header));
         Assert.Null(VfxLayouts.Unusable);   // out of a game
     }
 

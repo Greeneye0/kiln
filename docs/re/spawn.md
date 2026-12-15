@@ -118,12 +118,13 @@ steps).
   back with a new id (2544 -> 1311) at the exact spawn position; a barrel spawned with an added DoNotSave component
   (`KILN_SPAWN_TRANSIENT`) did not come back. Matches the prediction from the template bits (and EMF's "a hostile
   spawned with spawn was not in the world after a reload"; EMF's spawned villagers were saved).
-- **SpawnTime is not restored**: Kiln stamps a marker SpawnTime (ECS now + 1..997 ns; the game's own values are
+- **SpawnTime can change on reload**. Kiln stamps a marker SpawnTime (ECS now + 1..997 ns; the game's own values are
   multiples of the 16,666,667 ns tick period) and it reads back in the session (`SpawnTime component 14500000292`),
   but the loaded barrel has no SpawnTime at all. The save keeps template + transform + a fixed set of components
-  (EMF: the save2 loader passes CurrentTransform, OverrideLevel, CustomPlayerString, BaseIdComponent), so a loaded
-  entity can only be matched by template and position. Kiln matches static templates at the exact saved position
-  (0.3 m) and creatures/NPCs within 8 m of the last known position.
+  (EMF: the save2 loader passes CurrentTransform, OverrideLevel, CustomPlayerString, BaseIdComponent).
+  Two farm goats loaded in one server lab shared a new SpawnTime, and the untracked one stood nearer to the
+  recorded position. Kiln requires a unique original marker to reconnect a creature. Static templates retain
+  the saved-position check (0.3 m), and villagers retain the nearest-position check (8 m).
 - After a cleanup and the next save, a restart shows nothing of Kiln's left (`after cleanup + save + restart: no ...`).
 
 ## What a crop's growth spawns (server 27094742; kiln#199, `Crops`)

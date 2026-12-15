@@ -304,6 +304,7 @@ void terrain_server_pre();
 void terrain_after_step(EmfWorld* w, uint8_t kind);
 void terrain_world_stopping(); // cancellations delivered at the next server Post, not on the destroying thread
 void terrain_world_started();
+void terrain_shutdown(); // final unload drops any undelivered callbacks
 std::string terrain_status_json();
 void fill_v40(EmfApi* t);  // api_v40.cpp (v28-v48, without the two chat functions of api_game.cpp)
 // v39 enemy orders and v40 move orders (api_orders.cpp, orders_model.*; since 0.2.0-dev.31.13): after fill_v40

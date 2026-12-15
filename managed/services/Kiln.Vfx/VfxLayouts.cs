@@ -3,7 +3,7 @@
 // baked from the client's VfxResources (Data/game-vfx-params.tsv, tools/kfc/kfc/vfxparams.py), since a dedicated server has no VFX
 // resources and still has to lay a block out for a template, a sequence or an entity. Kiln's own VFX: the one layout every Kiln VFX has
 // (native/services/vfx/shaders/kiln_vfx_params.h).
-// The catalog is one game data build's (its header's "svn="): a game update may move a VFX's parameters, and a block laid out from an
+// The catalog lists checked game data builds in its "svn=" header. An update may move a VFX's parameters, and a block laid out from an
 // old layout can put a number where a client reads a model's GUID, which ends its game. So in a game whose data build is not one the
 // catalog names (or is not known), no game VFX has a layout: every route refuses or leaves its parameters out (fail safe, never a guess).
 using System.Collections.Concurrent;
@@ -317,7 +317,7 @@ internal static class VfxLayouts
     /// was checked the same).</summary>
     internal static IReadOnlyList<int> DataBuildsOf(string header)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(header, @"\bsvn=([0-9]+(?:,[0-9]+)*)");
+        var m = System.Text.RegularExpressions.Regex.Match(header, @"\bsvn=([0-9]+(?:,[0-9]+)*)(?=[;)\s]|$)");
         if (!m.Success) return [];
         var builds = new List<int>();
         foreach (var x in m.Groups[1].Value.Split(','))

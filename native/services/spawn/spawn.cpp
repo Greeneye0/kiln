@@ -23,6 +23,7 @@
 #include "game.h"
 #include "game_functions/common.g.h"
 #include "kiln_api.h"
+#include "kiln_game_enum.hpp"
 #include "midstep.h"
 #include "origin.h"
 #include "pickup.h"
@@ -331,7 +332,19 @@ bool world_identity(std::string& key, std::string& save) {
     return saves_world_guid(key, save);
 }
 
-void open_tracker() {
+std::atomic<bool> g_started{false}, g_closed{false};
+double g_session_start = 0;
+
+bool tracker_current(uint32_t session) {
+    return !g_closed && g_started && g_origin_session.load() == session;
+}
+
+// A mod can spawn on a running world's first tick before this service's own Pre.
+// Open that world's tracker exactly once, whichever entry reaches it first.
+bool ensure_tracker() {
+    if (g_closed) return false;
+    if (g_started && tracker::opened()) return true;
+    const auto session = g_origin_session.load();
     std::string key, save;
     if (!world_identity(key, save)) {
         key = "unknown-world";
@@ -342,7 +355,11 @@ void open_tracker() {
     }
     const std::filesystem::path file = u8p(path_of(KILN_PATH_DATA)) / "spawn" / (key + ".json");
     tracker::open(file, key, save);
+    if (g_closed || g_origin_session.load() != session) return false;
+    g_session_start = now_s();
+    g_started = true;
     logi("kiln.spawn: world %s, sidecar %s (%zu tracked records)", key.c_str(), u8s(file).c_str(), tracker::count());
+    return true;
 }
 
 // ---- templates ----
@@ -410,7 +427,7 @@ KilnResult resolve_template(const KilnGuid* gp, KilnStr name, uint32_t flags, Re
 
 // SpawnTime marker: ECS now (a multiple of the 16.67 ms tick period) plus 1..997 ns. Harmless to game logic and never
 // produced by the game itself: within a session it proves an id still names the entity Kiln spawned. The save does
-// not keep SpawnTime (docs/re/spawn.md), so after a restart records are matched by template and position instead.
+// not reliably keep SpawnTime (docs/re/spawn.md). Only eligible records can fall back to position.
 // Only tracked spawns get this existing marker. NO_TRACK keeps its shipped ECS-now value: origin() requires a captured
 // kiln.world generation for those spawns rather than changing timestamps used by game lifetime/decay logic.
 int64_t spawn_marker(uint64_t serial) { return origin::marker(game::ecs_now(), serial); }
@@ -436,7 +453,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
         for (uint32_t j = 0; j < i; ++j)
             if (extra[j].hash == extra[i].hash) return KILN_ERR_INVALID_ARGUMENT;  // one value per component
     }
-    if (!tracker::opened()) open_tracker();
+    if (!ensure_tracker()) return KILN_ERR_UNAVAILABLE;
 
     WorldTransform xf{};
     xf.pos[0] = m_to_fixed(p.x);
@@ -518,7 +535,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
 }
 
 // ---- refresh: keep tracked records bound to live entities ----
-double g_last_refresh = 0, g_last_full_scan = 0, g_last_pos_save = 0, g_session_start = 0;
+double g_last_refresh = 0, g_last_full_scan = 0, g_last_pos_save = 0;
 bool g_pos_dirty = false;
 
 bool spawn_time_of(uint32_t id, int64_t* out) {
@@ -543,8 +560,8 @@ uint32_t template_flags(const Guid& g) {
 //  - a live record whose entity disappears during the session is dropped: the game removed it (killed, collected,
 //    despawned, culled) and the entity map is authoritative for the running world;
 //  - after a restart records are re-found among entities of the same template that no other record holds: static
-//    templates (props, pickups, other) at the exact saved position (0.3 m), creatures and villagers near the last
-//    known position (8 m, nearest). A placed pet or farm animal requires its original marker;
+//    templates (props, pickups, other) at the exact saved position (0.3 m), villagers near the last known position
+//    (8 m, nearest). A creature, including a placed pet or farm animal, requires its original marker;
 //  - records that cannot come back (TRANSIENT, or a template carrying DoNotSave) are dropped once the world runs;
 //  - other missing records are kept (cleanup drops them); a record missing for 3 whole sessions is dropped.
 // A candidate carrying a SpawnTime that is not this record's marker is not ours (the game's own value, or another
@@ -556,14 +573,30 @@ bool foreign_marker(uint32_t id, const tracker::Record& r) {
 
 // A placement helper looks static to kind_of, but a player's pet or farm animal can walk
 // onto another's old position. Never use that position to authorize its removal by cleanup.
-bool needs_animal_marker(std::string_view name) {
+bool animal_name(std::string_view name) {
     constexpr std::string_view prefix = "placement_helper_";
     constexpr std::string_view alternate = "z_placement_helper_";
     const auto start = lower(name.substr(0, alternate.size()));
-    return start.starts_with(prefix) || start == alternate;
+    return start.starts_with(prefix) || start == alternate || catalog::kind_of(name) == KILN_TEMPLATE_CREATURE;
+}
+
+// A sidecar can predate a template rename or come from a GUID-only spawn. Use the current
+// family when known. Animal feeders and decorative enemy corpses have creature-like names.
+bool needs_marker(const tracker::Record& r) {
+    catalog::Entry current;
+    if (catalog::get(r.tmpl, &current) && (current.flags & KILN_TEMPLATE_FLAG_FAMILY)) {
+        const auto* types = kiln::game_enum::types(g_api);
+        auto family = [&](const char* name) {
+            return kiln::game_enum::value(types, "keen::ecs::TemplateFamily", name) == int64_t(current.family);
+        };
+        if (family("Animal")) return true;
+        if (family("Container") || family("Prop")) return false;
+    }
+    return (r.name.empty() && current.name.empty()) || animal_name(r.name) || animal_name(current.name);
 }
 
 uint32_t refresh_impl(bool full_scan) {
+    const auto session = g_origin_session.load();
     std::vector<tracker::Record> recs = tracker::snapshot();
     bool dirty = false;
     bool any_missing = false;
@@ -584,9 +617,20 @@ uint32_t refresh_impl(bool full_scan) {
             ok = game::entity_template(r.entity, &g) && g == r.tmpl;
         }
         int64_t st = 0;
-        if (ok && r.spawn_time && spawn_time_of(r.entity, &st)) ok = st == r.spawn_time;
+        if (ok) {
+            if (r.spawn_time && spawn_time_of(r.entity, &st)) ok = st == r.spawn_time;
+            else if (needs_marker(r)) {
+                // A read failure does not prove removal. Forget the id and require the original
+                // marker on a later scan, just as for a record loaded from the sidecar.
+                r.live = false;
+                r.entity = 0;
+                any_missing = true;
+                kept.push_back(std::move(r));
+                continue;
+            }
+        }
         if (!ok) {
-            logi("kiln.spawn: tracked #%llu (%s, entity %u) is gone (removed by the game); record dropped",
+            logi("kiln.spawn: tracked #%llu (%s, entity %u) is gone or no longer matches; record dropped",
                  static_cast<unsigned long long>(r.serial), r.name.c_str(), r.entity);
             dirty = true;
             continue;
@@ -624,17 +668,22 @@ uint32_t refresh_impl(bool full_scan) {
                 const char* how = "";
                 auto it = by_tmpl.find(r.tmpl);
                 if (it != by_tmpl.end()) {
-                    for (uint32_t id : it->second) {  // an entity still carrying our marker (same session)
+                    bool ambiguous = false;
+                    for (uint32_t id : it->second) {
                         int64_t st = 0;
                         if (r.spawn_time && !held.count(id) && spawn_time_of(id, &st) && st == r.spawn_time) {
+                            if (match && match != id) {
+                                ambiguous = true;
+                                match = 0;
+                                break;
+                            }
                             match = id;
                             how = "spawn-time marker";
-                            break;
                         }
                     }
-                    if (!match && !needs_animal_marker(r.name)) {
+                    if (!match && !ambiguous && !needs_marker(r)) {
                         const uint32_t kind = catalog::kind_of(r.name);
-                        const bool moves = kind == KILN_TEMPLATE_CREATURE || kind == KILN_TEMPLATE_NPC;
+                        const bool moves = kind == KILN_TEMPLATE_NPC;
                         const double radius = moves ? 8.0 : 0.3;
                         double best = radius * radius;
                         for (uint32_t id : it->second) {
@@ -690,6 +739,7 @@ uint32_t refresh_impl(bool full_scan) {
         g_last_pos_save = now_s();
         g_pos_dirty = false;
     }
+    if (!tracker_current(session)) return 0;
     tracker::replace(std::move(recs), dirty || pos_save);
     return live;
 }
@@ -766,19 +816,17 @@ void on_slow_disk(const char* what, double ms) {
 }
 
 uint64_t g_steps = 0;
-bool g_started = false;
 double g_next_templates = 0;
 int g_template_tries = 0;
 
 void pre_impl() {
     ++g_steps;
-    g_world_steps.store(g_steps);
+    if (g_closed) return;
+    ++g_world_steps;
     if (!game::world_ready()) return;
     const double t = now_s();
     if (!g_started) {
-        g_started = true;
-        g_session_start = t;
-        open_tracker();
+        if (!ensure_tracker()) return;
         part("opening the sidecar");
         std::vector<EntityRow> rows;
         const bool ent = game::entities(rows);
@@ -856,15 +904,13 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 // A game client hosts one world after another. When the game closes the server world the tracker is saved; the next
 // server world opens its own sidecar (by its world GUID) at its first step and re-finds its records from there.
 void drop_world(const char* why) {
-    if (tracker::opened()) tracker::save_now();
     g_started = false;
+    g_world_steps = 0;
+    if (tracker::opened()) tracker::save_now();
     g_world_running.store(false);
     g_run_pending.store(false);
-    g_session_start = 0;
     logi("kiln.spawn: server world closed (%s); sidecar %s saved", why, tracker::world_key().c_str());
 }
-
-bool g_closed = false;  // tick thread
 
 // At the process's exit: the sidecar's last write (the world's close queued it) reaches the disk (on_unload's limit is 3 s).
 void KILN_CALL on_unload(void*) { tracker::flush(2000); }
@@ -900,6 +946,7 @@ void KILN_CALL on_ready(void*) {
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER) return;
+    if (ev->event == KILN_WORLD_STOPPING) g_closed = true;
     // origin records belong to one server world: ids start again in the next one (origin.h)
     if (ev->event == KILN_WORLD_STOPPING || ev->event == KILN_WORLD_STARTED) {
         const uint32_t sess = ev->event == KILN_WORLD_STARTED ? (ev->session ? ev->session : 1) : 0;
@@ -911,7 +958,6 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event == KILN_WORLD_STOPPING) {
         gate_spawn_drop("the server world closed before the spawn ran");
         drop_world("the game is closing it");
-        g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
         if (ev->session > 1 && !g_closed) {
             gate_spawn_drop("a new server world started before the spawn ran");
@@ -1156,9 +1202,11 @@ KilnResult i_cleanup(KilnStr tag, KilnStr origin, KilnSpawnCleanup* out) {
     if (out && out->size < sizeof(KilnSpawnCleanup)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_ok) return KILN_ERR_UNAVAILABLE;
     if (const KilnResult gate = structural_call("cleanup", kKindCleanup); gate != KILN_OK) return gate;
-    if (!game::world_ready()) return KILN_ERR_UNAVAILABLE;
-    if (!tracker::opened()) open_tracker();
+    // Between worlds the previous tracker can still be open and ids may already have been reused.
+    const auto session = g_origin_session.load();
+    if (!g_started || world_state() != KILN_SPAWN_WORLD_RUNNING || !tracker::opened()) return KILN_ERR_UNAVAILABLE;
     refresh_impl(true);
+    if (!tracker_current(session)) return KILN_ERR_UNAVAILABLE;
     const std::string want_tag(sv(tag)), want_origin(sv(origin));
     std::vector<tracker::Record> recs = tracker::snapshot(), keep;
     uint32_t destroyed = 0, missing = 0, kept = 0;
@@ -1174,6 +1222,7 @@ KilnResult i_cleanup(KilnStr tag, KilnStr origin, KilnSpawnCleanup* out) {
             continue;
         }
         unsigned long fault = 0;
+        if (!tracker_current(session)) return KILN_ERR_UNAVAILABLE;
         if (game::destroy(r.entity, &fault)) {
             g_origins.drop(r.entity);
             ++destroyed;
@@ -1185,6 +1234,7 @@ KilnResult i_cleanup(KilnStr tag, KilnStr origin, KilnSpawnCleanup* out) {
             ++missing;
         }
     }
+    if (!tracker_current(session)) return KILN_ERR_UNAVAILABLE;
     tracker::replace(std::move(keep), true);
     logi("kiln.spawn: cleanup (tag '%s', origin '%s'): %u destroyed, %u missing dropped, %u kept", want_tag.c_str(),
          want_origin.c_str(), destroyed, missing, kept);
@@ -1200,9 +1250,10 @@ KilnResult i_refresh(uint32_t* live) {
     if (live) *live = 0;
     if (!g_ok) return KILN_ERR_UNAVAILABLE;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (!game::world_ready()) return KILN_ERR_UNAVAILABLE;
-    if (!tracker::opened()) open_tracker();
+    const auto session = g_origin_session.load();
+    if (!g_started || !game::world_ready() || !tracker::opened()) return KILN_ERR_UNAVAILABLE;
     const uint32_t n = refresh_impl(true);
+    if (!tracker_current(session)) return KILN_ERR_UNAVAILABLE;
     if (live) *live = n;
     return KILN_OK;
 }
