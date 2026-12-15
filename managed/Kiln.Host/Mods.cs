@@ -223,6 +223,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private readonly string _modsDirectory, _dataDirectory;
     private readonly ModManagerOptions _options;
     private readonly List<LoadedMod> _mods = [];
+    // A library callback can synchronously retire a different package. Keep
+    // the current pass stable, skip retired entries, and admit additions on
+    // the next pass. Only copy when the set changes on an opt-in host.
+    private List<LoadedMod>? _tickView;
+    private List<LoadedMod> TickView => _libraries is null ? _mods : _tickView ??= [.. _mods];
     private readonly ConcurrentDictionary<string, LoadedMod> _byId = new(StringComparer.Ordinal);
     private readonly List<ModRecord> _records = [];
     private readonly List<(string Id, WeakReference Context)> _unloaded = [];
@@ -824,6 +829,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _ = mod.PreLabel; // prepare timing identity/UTF-8 at load, not at the first Pre
             if (publication is not null) mod.Library = _libraries!.Stage(mod, publication);
             _mods.Add(mod);
+            _tickView = null;
             _byId[mod.Id] = mod;
             var record = RecordById(manifest.Id);
             if (record is not null)
@@ -1215,6 +1221,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 other.ModContext.Messages.DropFrom(mod.ModContext);
         _host.OwnerRevoke(mod.Owner);
         _mods.Remove(mod);
+        _tickView = null;
         _byId.TryRemove(mod.Id, out _);
         var weak = new WeakReference(mod.Context);
         _unloaded.Add((mod.Id, weak));
@@ -1623,9 +1630,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         while (_unobserved.TryDequeue(out var lost)) AttributeUnobserved(lost);
         FinishWaitingUnloads();
         PreTiming.Lap(UnloadsLabel, t);
-        foreach (var mod in _mods)
+        foreach (var mod in TickView)
         {
-            if (mod.Disabled) continue;
+            if (mod.Disabled || _libraries is not null && mod.ModContext.Unloading) continue;
             var start = PreTiming.Now();
             PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
             var previous = SynchronizationContext.Current;
@@ -1683,9 +1690,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     public void Post(in TickInfo tick)
     {
-        foreach (var mod in _mods)
+        foreach (var mod in TickView)
         {
-            if (mod.Disabled || !mod.ModContext.Tick.HasPost) continue;
+            if (mod.Disabled || !mod.ModContext.Tick.HasPost || _libraries is not null && mod.ModContext.Unloading) continue;
             var start = Stopwatch.GetTimestamp();
             PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
             var previous = SynchronizationContext.Current;
