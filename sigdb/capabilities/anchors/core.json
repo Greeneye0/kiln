@@ -55,7 +55,7 @@
     "native/core/abi/services/kiln_mod_values.h:1-12": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_mod_values.h:72": "#define KILN_MOD_VALUES_SERVICE",
     "native/core/abi/services/kiln_preview.h:1-12": "/* SPDX-License-Identifier",
-    "native/core/abi/services/kiln_preview.h:29": "#define KILN_PREVIEW_SERVICE",
+    "native/core/abi/services/kiln_preview.h:31": "#define KILN_PREVIEW_SERVICE",
     "native/core/abi/services/kiln_progress.h:1-24": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_render.h:1-12": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_render.h:61": "#define KILN_RENDER_SERVICE",

@@ -1113,7 +1113,7 @@
       "evidence": [
         "native/services/ui/gpu_frames_core.h:122-156",
         "native/services/ui/gpu_frames.cpp:159-176",
-        "native/services/ui/character_preview.cpp:1019-1021",
+        "native/services/ui/character_preview.cpp:1283-1285",
         "managed/services/Kiln.Ui/UiCapabilities.cs:113-133"
       ],
       "confidence": "checked",
@@ -1456,11 +1456,11 @@
       "writes": [
         {
           "what": "see ui.character_preview_backend",
-          "at": "native/services/ui/character_preview.cpp:759"
+          "at": "native/services/ui/character_preview.cpp:1007"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:759",
+        "native/services/ui/character_preview.cpp:1007",
         "managed/services/Kiln.Ui/UiCharacterPreview.cs:170"
       ],
       "confidence": "guess",
@@ -1477,17 +1477,17 @@
         {
           "symbol": "preview/RecordHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1221"
+          "at": "native/services/ui/character_preview.cpp:1485"
         },
         {
           "symbol": "preview/TeardownHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1215"
+          "at": "native/services/ui/character_preview.cpp:1479"
         },
         {
           "symbol": "preview/UiSlotHook",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:1231"
+          "at": "native/services/ui/character_preview.cpp:1495"
         }
       ],
       "writes": [
@@ -1500,13 +1500,13 @@
             "preview/ImageAllocate",
             "preview/Destroy"
           ],
-          "at": "native/services/ui/character_preview.cpp:1082-1112"
+          "at": "native/services/ui/character_preview.cpp:1346-1376"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:212-214",
-        "native/services/ui/character_preview.cpp:1082-1112",
-        "native/services/ui/character_preview.cpp:1214-1233"
+        "native/services/ui/character_preview.cpp:220-222",
+        "native/services/ui/character_preview.cpp:1346-1376",
+        "native/services/ui/character_preview.cpp:1478-1497"
       ],
       "confidence": "guess",
       "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
@@ -2255,7 +2255,7 @@
       ],
       "evidence": [
         "native/services/ui/native_images.cpp:354-366",
-        "native/services/ui/character_preview.cpp:1025-1033",
+        "native/services/ui/character_preview.cpp:1289-1297",
         "native/services/ui/game.cpp:681"
       ],
       "confidence": "guess",
@@ -3326,14 +3326,29 @@
       "inputs": {
         "capabilities": [
           "visuals.equipment",
-          "visuals.colors_preview"
+          "visuals.colors_preview",
+          "kiln.assets",
+          "kiln.types"
+        ],
+        "features": [
+          "world.entity_incarnation"
         ]
       },
       "hooks": [
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:335"
+          "at": "native/services/ui/character_preview.cpp:519"
+        },
+        {
+          "symbol": "world/EntityRetire",
+          "mode": "observe",
+          "at": "native/services/ui/character_preview.cpp:512"
+        },
+        {
+          "symbol": "world/EntityMapEmplace",
+          "mode": "observe",
+          "at": "native/services/ui/character_preview.cpp:514"
         }
       ],
       "writes": [
@@ -3342,16 +3357,18 @@
           "via": [
             "preview/AppearancePrefix"
           ],
-          "at": "native/services/ui/character_preview.cpp:292"
+          "at": "native/services/ui/character_preview.cpp:424"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:310",
-        "native/services/ui/character_preview.cpp:292",
-        "native/services/ui/character_preview.cpp:335"
+        "native/services/ui/character_preview.cpp:442",
+        "native/services/ui/character_preview.cpp:424",
+        "native/services/ui/character_preview.cpp:519",
+        "native/services/ui/character_preview.cpp:339",
+        "native/services/ui/character_preview.cpp:308"
       ],
       "confidence": "checked",
-      "note": "Only the render_equipment_models_ag2 return site supplies this equipment context and span. The engine writes a private preview buffer."
+      "note": "Only render_equipment_models_ag2 supplies the resolved equipment span. Client storage retirement or map insertion ends old bindings independently of the server ledger. The recording stage verifies visible models against the preview skeleton."
     },
     "ui.character_preview.entity": {
       "kind": "managed-row",
@@ -3371,12 +3388,12 @@
       "writes": [
         {
           "what": "An equipped character rendered into a Kiln preview target",
-          "at": "native/services/ui/character_preview.cpp:756"
+          "at": "native/services/ui/character_preview.cpp:1004"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:756",
-        "native/services/ui/character_preview.cpp:1264",
+        "native/services/ui/character_preview.cpp:1004",
+        "native/services/ui/character_preview.cpp:1533",
         "managed/services/Kiln.Ui/UiCharacterPreview.cs:181",
         "managed/services/Kiln.Ui/UiCapabilities.cs:232"
       ],

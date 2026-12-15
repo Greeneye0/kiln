@@ -2116,6 +2116,7 @@
     "kiln.preview": {
       "kind": "service",
       "sides": [
+        "client",
         "server"
       ],
       "producer": "kiln.preview",
@@ -2136,10 +2137,10 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_preview.h:1-12",
-        "native/core/abi/services/kiln_preview.h:29"
+        "native/core/abi/services/kiln_preview.h:31"
       ],
-      "confidence": "guess",
-      "note": "a local-character preview (client only): backend hooks on the main loop render the character into Kiln's image; the hooks were not traced"
+      "confidence": "checked",
+      "note": "The client service renders local and equipped character previews into Kiln images. Its service manifest reports wrong-side on a dedicated server."
     },
     "kiln.profile": {
       "kind": "service",
