@@ -230,14 +230,14 @@ internal static unsafe class GameHudParts
         // claims more than the game draws: no entries to arrange and no copies once the parts are off, and plans at scale 1
         // once scale is off.
         var reads = Reads;
-        if (!ReadParts(p, reads, out var w, out var h) || !Capabilities.Is(Ui.GameHud.Capability))
+        if (!ReadParts(p, reads, out var w, out var h, out var measured) || !Capabilities.Is(Ui.GameHud.Capability))
         {
             Off();
             return;
         }
         _off = false;
         var scaleOn = _scaleReady && Capabilities.Is(Ui.GameHud.ScaleCapability);
-        HudPanels.SyncGameParts(reads, w, h, scaleOn);
+        HudPanels.SyncGameParts(reads, w, h, scaleOn, measured);
         var arranging = HudPanels.Arranging;
         var plans = Plans;
         HudPanels.PlanGameParts(plans);
@@ -294,16 +294,17 @@ internal static unsafe class GameHudParts
         _saved = HudLayouts.Any(HudPanels.IsGameKey);
     }
 
-    private static bool ReadParts(GameHudNative.PartsTable* p, GameHudPartsPlan.Read[] reads, out float w, out float h)
+    private static bool ReadParts(GameHudNative.PartsTable* p, GameHudPartsPlan.Read[] reads, out float w, out float h, out bool measured)
     {
         w = 1920;
         h = 1080;
+        measured = false;
         uint count = 0;
         float sw = 0, sh = 0;
         int rc;
         fixed (GameHudNative.Part* buffer = Scratch) rc = p->Parts(buffer, (uint)Scratch.Length, &count, &sw, &sh);
         if (rc != 0) return false;
-        if (sw > 0 && sh > 0) { w = sw; h = sh; }
+        if (sw > 0 && sh > 0) { w = sw; h = sh; measured = true; }
         for (var i = 0; i < GameHudNative.PartCount; i++)
             reads[i] = new GameHudPartsPlan.Read((GameHudPart)i, false, false, default);
         for (var i = 0; i < Math.Min(count, (uint)Scratch.Length); i++)

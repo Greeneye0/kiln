@@ -11,6 +11,7 @@ internal static partial class HudPanels
     private const string GamePrefix = "game-";
     private static readonly HudPanelKey[] GameKeys = Enum.GetValues<GameHudPart>().Select(p => new HudPanelKey(GameMod, GamePrefix + GameHudPartsPlan.Name(p))).ToArray();
     private static float _gameW = 1920, _gameH = 1080;
+    private static bool _gameMeasured;  // the last read of the parts gave a measured space of the 1080-high canvas (under Gate)
     // ComputeGameLocked's buffers (under Gate): the tick and the frame plan every frame while the parts are wanted
     private static readonly List<GameHudPartsPlan.Input> GameInputs = new(GameHudNative.PartCount);
     private static readonly GameHudPartsPlan.Result?[] GamePlans = new GameHudPartsPlan.Result?[GameHudNative.PartCount];
@@ -29,13 +30,15 @@ internal static partial class HudPanels
     /// <summary>Makes an entry of each part the game has opened whose rectangle lies inside the measured space; refreshes the
     /// options of the others from the game's rectangle. An entry whose part is no longer there goes, unless an arrangement is
     /// open (its draft stays until it ends). Tick thread.</summary>
-    internal static void SyncGameParts(IReadOnlyList<GameHudPartsPlan.Read> reads, float spaceW, float spaceH, bool scaleReady)
+    internal static void SyncGameParts(IReadOnlyList<GameHudPartsPlan.Read> reads, float spaceW, float spaceH, bool scaleReady,
+        bool measured = true)
     {
         lock (Gate)
         {
             _gameW = spaceW;
             _gameH = spaceH;
             var usable = GameHudPartsPlan.SpaceUsable(spaceW, spaceH);
+            _gameMeasured = usable && measured;
             for (var i = 0; i < reads.Count; i++)
             {
                 var read = reads[i];
@@ -61,6 +64,37 @@ internal static partial class HudPanels
                 // the saved layout is what the profile's file says (an applied arrangement wrote it there)
                 p.Saved = HudLayouts.Read(key) is { } saved ? GameLayout(p.Options, saved) : null;
             }
+        }
+    }
+
+    /// <summary>The width of the game's UI space in 1080-canvas units as the game reported it with the parts, or null while no read has
+    /// given a usable measurement (the default of 1920 is no measurement). The one-time import of an EMF layout waits for it.</summary>
+    internal static float? MeasuredGameWidth()
+    {
+        lock (Gate) return _gameMeasured ? _gameW : null;
+    }
+
+    /// <summary>The default rectangle of a line box in its look, once the box has been drawn (null before: its original place is
+    /// known only from a frame). A layout of the box is absolute, so one that only scales or hides it needs these offsets.</summary>
+    internal static HudPanelOptions? LineBoxOptions(HudAnchor anchor)
+    {
+        if (!Enum.IsDefined(anchor)) return null;
+        lock (Gate) return Entries.TryGetValue(LineKeys[(int)anchor], out var p) && p.Live ? p.Options : null;
+    }
+
+    /// <summary>Saves a scale and a hidden flag for a line box that has been drawn, at the box's own default place; false when the
+    /// box is not known yet (nothing was written).</summary>
+    internal static bool SaveLineBoxLook(HudAnchor anchor, float scale, bool hidden)
+    {
+        if (!Enum.IsDefined(anchor)) return false;
+        lock (Gate)
+        {
+            var key = LineKeys[(int)anchor];
+            if (!Entries.TryGetValue(key, out var p) || !p.Live) return false;
+            var layout = HudLayout.Normalize(p.Options, new HudPanelLayout(anchor, p.Options.OffsetX, p.Options.OffsetY, scale, hidden));
+            HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [key] = layout });
+            p.Saved = layout;
+            return true;
         }
     }
 

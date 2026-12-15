@@ -485,4 +485,40 @@ public sealed class HudPanelRegistryTests : IDisposable
         Assert.True(lease.Apply());
         Assert.Null(HudPanels.LineLayout(anchor));
     }
+
+    [Fact]
+    public void A_line_boxs_look_is_saved_at_its_own_default_place_only_once_it_was_drawn()
+    {
+        var owner = Owner("lines");
+        var anchor = HudAnchor.BottomRight;
+        var line = new HudLine("a", anchor, owner);
+        Assert.False(HudPanels.SaveLineBoxLook(anchor, 0.8f, true));  // no box yet: nothing is written
+        Assert.Null(HudPanels.LineBoxOptions(anchor));
+        Assert.Null(HudLayouts.Read(new("@kiln", "hud-lines-BottomRight")));
+        HudPanels.SyncLines([line]);
+        Plan();
+        var rect = new UiRect(1770, 980, 120, 60);
+        HudPanels.LineDrawn(anchor, new(rect, rect, 1.5f, 1.5f));
+        var options = Assert.IsType<HudPanelOptions>(HudPanels.LineBoxOptions(anchor));
+        Assert.True(HudPanels.SaveLineBoxLook(anchor, 0.8f, true));
+        Assert.Equal(new HudPanelLayout(anchor, options.OffsetX, options.OffsetY, 0.8f, true), HudLayouts.Read(new("@kiln", "hud-lines-BottomRight")));
+        var shown = HudPanels.LineLayout(anchor)!.Value;
+        Assert.True(shown.Hidden);
+        Assert.Equal(0.8f, shown.Scale);
+        Assert.False(HudPanels.SaveLineBoxLook(HudAnchor.TopLeft, 1, true));  // another box that was not drawn
+        Assert.False(HudPanels.SaveLineBoxLook((HudAnchor)99, 1, true));
+    }
+
+    [Fact]
+    public void The_games_UI_width_is_known_only_from_a_read_that_measured_it()
+    {
+        Assert.Null(HudPanels.MeasuredGameWidth());
+        HudPanels.SyncGameParts([], 1920, 1080, false, measured: false);  // the defaults of a read that had no measurement
+        Assert.Null(HudPanels.MeasuredGameWidth());
+        HudPanels.SyncGameParts([], 2520, 1080, false, measured: true);
+        Assert.Equal(2520f, HudPanels.MeasuredGameWidth());
+        HudPanels.SyncGameParts([], 2520, 900, false, measured: true);  // not the 1080-high canvas: no use
+        Assert.Null(HudPanels.MeasuredGameWidth());
+        HudPanels.SyncGameParts([], 1920, 1080, false, measured: false);
+    }
 }

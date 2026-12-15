@@ -556,6 +556,10 @@ public static class Screens
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hud parts: {e}"); }
             try { PlayerBarEdits.Tick(); }  // the player's bars (health, mana, stamina): Kiln's own layout, as owner 0 of set_bar_edits
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"player bar edits: {e}"); }
+            try { EmfHudImportRun.Live.Tick(); }  // an EMF HUD layout, read once into a profile that has none (EmfHudImport.cs)
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf hud import: {e}"); }
+            try { EmfHudLines.Tick(); }  // kiln-emf's hud_set lines in the three line boxes (kiln.emf.hud)
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf hud lines: {e}"); }
             try { GameScreenRowsRuntime.Tick(cur); }  // Ui.GameScreenRows: presses, then the rows on the game's screen
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game screen rows: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");
