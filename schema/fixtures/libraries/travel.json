@@ -1,0 +1,24 @@
+{
+  "id":"travel", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"Travel.dll",
+  "libraries":{
+    "format":1, "binding":1,
+    "provides":[
+      {
+        "name":"api.canBoard", "version":"1.0.0", "kind":"call",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"playerKey", "output":"bool", "units":"eligible"
+      },
+      {
+        "name":"api.board", "version":"1.0.0", "kind":"decision",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"playerKey", "units":"eligible", "default":"allow", "fault":"deny", "order":"points"
+      },
+      {
+        "name":"api.arrived", "version":"1.0.0", "kind":"notice",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"contentId", "units":"destination", "phase":"final", "order":"points"
+      }
+    ]
+  }
+}
