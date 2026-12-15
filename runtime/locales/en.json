@@ -1399,6 +1399,7 @@
       "other": "{count} changes not applied"
     },
     "inner": "Inside {outer}: it moves and resizes with it.",
+    "bar_note": "A bar moves in whole UI units and keeps its size. Hiding, order and colours are on the HUD page.",
     "lost": "The HUD editor was closed: another editor took the arrangement.",
     "apply_failed": "The HUD layout could not be applied.",
     "refused": {

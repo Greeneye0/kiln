@@ -12,6 +12,7 @@ internal static class HudNames
     {
         HudGroupKind.Game when e.Part is { } p => Part(p),
         HudGroupKind.Lines when e.Line is { } a => KilnText.T("hudpage.line_box", ("where", Anchor(a))),
+        HudGroupKind.Bars when HudBarItems.BarOf(e) is { } bar => PageHud.BarName(bar),
         _ => string.IsNullOrWhiteSpace(e.Title) ? e.Id : e.Title,
     };
 
@@ -23,6 +24,7 @@ internal static class HudNames
     {
         HudGroupKind.Game => KilnText.T("hudpage.group.game"),
         HudGroupKind.Lines => KilnText.T("hudpage.group.lines"),
+        HudGroupKind.Bars => KilnText.T("hudbars.group"),
         _ => g.Caption,
     };
 
