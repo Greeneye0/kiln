@@ -43,7 +43,7 @@ public sealed class LibraryCurrencyTests : ModsFixture
         var host = new FakeHost { ServerWorldThread = () => true };
         using var stage = new Prices(host, bytes, "amber", Declaration);
         using var manager = NewManager(host, new() { Side = hosted ? ManifestSide.Client : ManifestSide.Server,
-            HostedServerMods = hosted, Libraries = LibraryTarget.Fixture, Numbers = stage.Reader });
+            HostedServerMods = hosted, Libraries = LibraryAppliedPrices.Target, Numbers = stage.Reader });
         manager.PreparePackageFiles();
         manager.LoadAll();
         if (hosted)
@@ -81,7 +81,7 @@ public sealed class LibraryCurrencyTests : ModsFixture
         var (_, bytes) = InstallPackages(false);
         var host = new FakeHost();
         using var stage = new Prices(host, bytes, "amber", Declaration);
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = stage.Reader });
+        using var manager = NewManager(host, new() { Libraries = LibraryAppliedPrices.Target, Numbers = stage.Reader });
         manager.PreparePackageFiles();
         manager.LoadAll();
         manager.LibraryWorldChanged(LibraryRole.Authority, 1, "first");
@@ -110,7 +110,7 @@ public sealed class LibraryCurrencyTests : ModsFixture
         var (file, bytes) = InstallPackages(false);
         var host = new FakeHost();
         using var stage = new Prices(host, bytes, "amber", Declaration);
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = stage.Reader,
+        using var manager = NewManager(host, new() { Libraries = LibraryAppliedPrices.Target, Numbers = stage.Reader,
             Side = afterMenu ? ManifestSide.Client : ManifestSide.Server, HostedServerMods = afterMenu });
         manager.PreparePackageFiles();
         if (afterMenu) manager.LoadAll();
@@ -159,7 +159,7 @@ public sealed class LibraryCurrencyTests : ModsFixture
         var host = new FakeHost();
         var state = Path.Combine(LogsDir, "mods.json");
         using var stage = new Prices(host, bytes, "amber", Declaration);
-        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, Numbers = stage.Reader, ModsJsonFile = state });
+        using var manager = NewManager(host, new() { Libraries = LibraryAppliedPrices.Target, Numbers = stage.Reader, ModsJsonFile = state });
         manager.PreparePackageFiles();
         if (change == "repacked")
         {

@@ -29,7 +29,7 @@ internal sealed class FaultPolicy
 
 internal sealed class ModManagerOptions
 {
-    // The fixture host must supply explicit evidence. No config flag on a released runtime creates it.
+    // A host must supply binding evidence separately from per-operation services.
     internal LibraryTarget? Libraries { get; init; }
     internal LibraryObservationHost? Observations { get; init; }
     internal ILibraryNumberSource? Numbers { get; init; }
@@ -516,15 +516,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             Capability = _options.Capability,
             Libraries = _options.Libraries is { } target ? target with
             {
-                AllowTestObservations = _options.Side == ManifestSide.Server && _options.Observations is not null,
-                AllowTestNumbers = _options.Numbers is not null,
+                HasObservationDriver = _options.Side == ManifestSide.Server && _options.Observations is not null,
+                HasNumberReader = _options.Numbers is not null,
                 // A plan may resolve peer requirements offline. It is never itself a live admission lease.
                 AllowTestPeers = _options.PeerHost is { Reserved: true },
             } : null,
         };
 
-    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates) =>
-        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client));
+    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates, bool selectingLibraryFiles = false) =>
+        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client) with { SelectingLibraryFiles = selectingLibraryFiles });
 
     private ResolveResult ResolveRuntime(IReadOnlyList<ModCandidate> candidates) =>
         Resolver.Resolve(candidates, EnvironmentFor(Hosting, _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal)));
@@ -1541,7 +1541,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private string? ProcessRefusal(Manifest m)
     {
         if (SideRefusal(m) is { } side) return side;
-        if (m.ApiVersion == "=" + LibraryManifest.FixtureApi && _startGenerations.TryGetValue(m.Id, out var start)
+        if ((m.ApiVersion == "=" + LibraryManifest.FixtureApi || m.ApiVersion == LibraryManifest.LocalApi)
+            && _startGenerations.TryGetValue(m.Id, out var start)
             && GateGeneration.Of(m) is var next && start != next)
             return $"RestartRequired: {m.Id} changes Gate generation {start} to {next}. Check the composition diff and restart.";
         return null;

@@ -389,12 +389,14 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
+constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
 constexpr std::string_view kCreatureVisualsHostService = "kiln.internal.creature_visuals";
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
-    if (sv(name) == kRegistryHostService || sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
+    if (sv(name) == kRegistryHostService || sv(name) == kRegistryNumbersService ||
+        sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)

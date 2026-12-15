@@ -61,6 +61,18 @@ public sealed class LibraryInstallationTests : ModsFixture
         Assert.Same(LibraryInstallation.Installed, target);
         Assert.False(target!.AllowTestProviders || target.AllowTestMutations || target.AllowTestPeers);
     }
+
+    [Fact]
+    public void SelectingFilesBeforeTheContentServiceStartsCannotGrantAnAppliedValue()
+    {
+        var market = LibraryManifestTests.Candidate(Local("data/market"));
+        var target = LibraryInstallation.Installed!;
+        var env = new ResolveEnvironment(SemVersion.Parse("0.2"), target.Api, ManifestSide.Server,
+            _ => true, ResolveEnvironment.NoneLoaded) { Libraries = target };
+        Assert.Single(Resolver.Resolve([market], env with { SelectingLibraryFiles = true }).Order);
+        Assert.Contains("applied declared data", Assert.Single(Resolver.Resolve([market], env).Rejected).Reason);
+        Assert.Empty(Resolver.Resolve([market], env with { Libraries = null, SelectingLibraryFiles = true }).Order);
+    }
 }
 
 public sealed partial class LibraryIntegrationTests

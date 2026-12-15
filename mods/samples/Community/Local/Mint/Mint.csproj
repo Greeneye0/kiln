@@ -1,0 +1,13 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>mint</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Mint/*.cs" Link="%(Filename)%(Extension)" />
+    <KilnLibraryReference Include="../../contracts/market.contract.json" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

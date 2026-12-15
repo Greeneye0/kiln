@@ -5,8 +5,8 @@ using System.Text.Json;
 
 namespace Kiln.Host;
 
-// Private injection point matching registry/library_numbers.h. The embedding host owns the
-// staged registry and the table's code until it disposes this source. No author service lookup.
+// Private reader matching registry/library_numbers.h. The content DLL and its
+// release thunk live for the process. Every data read requires live publication.
 internal sealed unsafe class NativeLibraryNumbers : ILibraryNumberSource, IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -30,18 +30,55 @@ internal sealed unsafe class NativeLibraryNumbers : ILibraryNumberSource, IDispo
     }
 
     private readonly Table _table;
+    private readonly KilnApi* _api;
+    private readonly nint _address;
+    private volatile bool _withdrawn;
     private readonly List<Watch> _leases = [];
     private bool _closed;
 
-    private NativeLibraryNumbers(Table table) => _table = table;
+    private NativeLibraryNumbers(Table table, KilnApi* api, nint address)
+    {
+        _table = table;
+        _api = api;
+        _address = address;
+    }
 
-    internal static NativeLibraryNumbers? Open(nint address)
+    private static nint Lookup(KilnApi* api)
+    {
+        ReadOnlySpan<byte> name = "kiln.internal.registry.numbers"u8;
+        fixed (byte* p = name)
+            return (nint)api->Service(new KilnStr { Ptr = p, Len = (nuint)name.Length }, 1);
+    }
+
+    private bool Published
+    {
+        get
+        {
+            if (_api == null) return true;
+            if (_withdrawn) return false;
+            if (Lookup(_api) != _address) _withdrawn = true;
+            return !_withdrawn;
+        }
+    }
+
+    internal static NativeLibraryNumbers? FromHost(KilnApi* api, in KilnBuildInfo build)
+    {
+        if (api == null || api->Size < sizeof(KilnApi) || api->AbiVersion != KilnAbi.Version ||
+            api->Service == null || build.Size < sizeof(KilnBuildInfo) || build.Verified != 1 ||
+            build.HooksEnabled != 1 || api->Side == null || api->Side() != build.Side ||
+            build.Side is not (KilnAbi.SideServer or KilnAbi.SideClient)) return null;
+        return Open(Lookup(api), api);
+    }
+
+    internal static NativeLibraryNumbers? Open(nint address) => Open(address, null);
+
+    private static NativeLibraryNumbers? Open(nint address, KilnApi* api)
     {
         if (address == 0 || *(uint*)address < sizeof(Table)) return null;
         var table = *(Table*)address;
         return table.Revision == 1 && table.RowSize == sizeof(Row) && table.Reserved == 0 && table.Context != 0
             && table.Attach != null && table.Read != null && table.Current != null && table.Close != null
-                ? new(table) : null;
+                ? new(table, api, address) : null;
     }
 
     public ILibraryNumberWatch? Attach(LibraryNumber field, string declaredDigest)
@@ -51,7 +88,7 @@ internal sealed unsafe class NativeLibraryNumbers : ILibraryNumberSource, IDispo
             field.Contributor ?? "", field.Key ?? "", declaredDigest });
         lock (_leases)
         {
-            if (_closed) return null;
+            if (_closed || !Published) return null;
             var watch = new Watch(this);
             fixed (byte* data = bytes)
             {
@@ -92,14 +129,14 @@ internal sealed unsafe class NativeLibraryNumbers : ILibraryNumberSource, IDispo
 
         public bool Current(ulong revision)
         {
-            lock (_gate) return Handle != 0 && revision != 0 && source._table.Current(Handle, revision) == 1;
+            lock (_gate) return Handle != 0 && revision != 0 && source.Published && source._table.Current(Handle, revision) == 1;
         }
 
         public AppliedNumber? Read()
         {
             Row row = default;
             lock (_gate)
-                if (Handle == 0 || source._table.Read(Handle, &row) != 1) return null;
+                if (Handle == 0 || !source.Published || source._table.Read(Handle, &row) != 1) return null;
             if (row.Revision == 0 || row.Length is 0 or > 32 || row.Flags is 2 or > 3 ||
                 (row.Flags == 0) != (row.Contributor == 0) ||
                 row.Minimum < int.MinValue || row.Maximum > int.MaxValue || row.Minimum > row.Maximum ||

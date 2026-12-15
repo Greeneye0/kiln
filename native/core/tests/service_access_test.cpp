@@ -387,11 +387,22 @@ void registry_host_view() {
     check(api_service_managed_host(name, 6) == &table, "a v6 request resolves its 104-byte table");
     check(api_service_managed_host(name, 7) == nullptr, "...not for a later version");
     check(api_service(name, 1) == nullptr && api_service(name, 6) == nullptr, "the plugins' view never resolves it, at any version");
+    constexpr char numbers[] = "kiln.internal.registry.numbers";
+    const KilnStr reader{numbers, sizeof(numbers) - 1};
+    const KilnServiceHeader reader_table{56, 1};
+    const auto before = caps::published;
+    check(api_service_managed_host(reader, 1) == nullptr, "no reader before publication");
+    check(api_register_service(9, reader, &reader_table) == KILN_ERR_INVALID_ARGUMENT, "a plugin cannot supply the private reader");
+    check(api_register_service_services(9, reader, &reader_table) == KILN_OK, "the content service supplies the reader");
+    check(api_service_managed_host(reader, 1) == &reader_table && !api_service_managed_host(reader, 2),
+          "the host resolves the supported reader revision only");
+    check(!api_service(reader, 1) && caps::published == before, "a registry reader stays private");
     const KilnStr other{"kiln.internal.example2", 22};
     check(api_register_service_services(9, other, &table) == KILN_OK && api_service_managed_host(other, 1) == nullptr,
           "another published internal table stays out of the host view");
     alive.erase(9);
     check(api_service_managed_host(name, 1) == nullptr, "its owner revoked: gone");
+    check(!api_service_managed_host(reader, 1), "a retired registry cannot supply new reads");
 }
 
 void hud_panel_host_view() {

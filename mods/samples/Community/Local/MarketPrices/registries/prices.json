@@ -1,0 +1,9 @@
+{
+  "registrySchema":1,
+  "registry":"market:prices","declaredBy":"market","version":"0.3.2","applies":"now",
+  "doc":"Percentage of the base gold price for a torch. Applied before market discounts.",
+  "fields":{
+    "price":{"type":"int","min":1,"max":1000,"ops":"number","default":100}
+  },
+  "entries":{"market:torch":{"price":100}}
+}

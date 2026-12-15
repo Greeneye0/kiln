@@ -93,7 +93,7 @@ internal sealed record LibraryNumber(string Registry, string Entry, string Field
 
 /// <summary>Evidence for a specific target. A manifest or version alone never grants a binding.</summary>
 internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bool AllowTestMutations = false,
-    bool AllowTestObservations = false, bool AllowTestNumbers = false, bool AllowTestPeers = false)
+    bool HasObservationDriver = false, bool HasNumberReader = false, bool AllowTestPeers = false)
 {
     internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
     internal string? BindingPin { get; init; }
@@ -112,7 +112,7 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
     }
 
-    internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target)
+    internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false)
     {
         if (manifest.Libraries is not { } libraries) return null;
         if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding ||
@@ -120,9 +120,9 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
-        if (!target.AllowTestObservations && libraries.Members.Any(m => m.Kind == "function"))
+        if (!target.HasObservationDriver && libraries.Members.Any(m => m.Kind == "function"))
             return $"Unavailable: {manifest.Id} requires a shared function binding. Use a target with a qualified mapping.";
-        if (!target.AllowTestNumbers && libraries.Numbers.Count != 0)
+        if (!target.HasNumberReader && libraries.Numbers.Count != 0 && !(selectingFiles && target.BindingPin == LibraryManifest.LocalPin))
             return $"Unavailable: {manifest.Id} requires applied declared data. Use a target with verified data support.";
         if (!target.AllowTestPeers && libraries.Peers.Count != 0)
             return $"Unavailable: {manifest.Id} requires mandatory peer admission. Use a target with verified client readiness.";

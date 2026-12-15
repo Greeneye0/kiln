@@ -207,6 +207,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private readonly HostConfig _config;
     private readonly ModManager _mods;
     private readonly LibraryWorldDriver? _libraryWorld;
+    private readonly NativeLibraryNumbers? _libraryNumbers;
     private readonly StagedProbation? _staged;  // kiln/staged/probation: the verdict on updates applied at this start
     private readonly CrashReports? _crash;
     private readonly KilnBuildInfo _build;
@@ -290,6 +291,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         // kiln/staged (docs/kiln/staged-updates.md): the updates applied at this start wait for their verdict here
         _staged = _client ? null : new StagedProbation(Path.Combine(kiln, "staged"), modsDir, Log);
         var libraries = LibraryInstallation.Select(_config);
+        if (libraries is not null) _libraryNumbers = NativeLibraryNumbers.FromHost(api, in _build);
         if (_config.CommunityLibraries && libraries is null)
             Log(LogLevel.Warn, "Community libraries unavailable. Restore matching Kiln.Host and Kiln.Api components and restart.");
         _mods = new ModManager(this, modsDir, data, new ModManagerOptions
@@ -302,6 +304,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             Side = CurrentSide(),
             HostedServerMods = _config.Hosted,
             Libraries = libraries,
+            Numbers = _libraryNumbers,
             KilnVersion = _version,
             KilnBuild = KilnBuild.Of(typeof(Kiln.Mod).Assembly),
             HasFeature = HasFeature,
@@ -1070,6 +1073,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         _mods.PostEvent(new ServerStoppingEvent(step, reason));
         StepReloadReplies(long.MaxValue);  // no step follows: the reload replies say what they know now
         _mods.UnloadAll("server stopping");
+        _libraryNumbers?.Dispose();
         Log(LogLevel.Info, $"lifecycle: server stopping ({reason}, step {step}): {count} mod(s) notified and unloaded in {sw.Elapsed.TotalMilliseconds:F1} ms");
         _stopped.Set();
     }

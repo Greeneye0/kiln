@@ -16,6 +16,7 @@
 #include "declared.h"
 #include "declared_kiln.g.h"
 #include "declared_table.h"
+#include "library_numbers.h"
 #include "kiln_boot_collector.hpp"
 #include "schema_ir.h"
 #include "services/kiln_hooks.h"
@@ -122,6 +123,15 @@ void bind_service(std::string (*bound_mod)(KilnOwner, bool*), std::string (*owne
     const KilnResult rc = g_api->register_service(g_owner, KilnStr{KILN_REGISTRY_DECLARED_SERVICE, sizeof(KILN_REGISTRY_DECLARED_SERVICE) - 1},
                                                   table(env, &host()));
     if (rc != KILN_OK) LOGW("registry: kiln.registry.declared was not registered (rc %d)", rc);
+    else {
+        // Only the service view can publish this process-lifetime reader.
+        // The managed host still has to attach an exact staged declaration.
+        constexpr char key[] = "kiln.internal.registry.numbers";
+        static const NumberReader reader = library_numbers(host());
+        static_assert(sizeof(reader) == 56 && offsetof(NumberReader, row_size) == sizeof(KilnServiceHeader));
+        const auto registered = g_api->register_service(g_owner, KilnStr{key, sizeof(key) - 1}, &reader);
+        if (registered != KILN_OK) LOGW("registry: applied library numbers unavailable (rc %d)", registered);
+    }
     // a revoked owner's live changes, subscriptions and (before the stage) code declarations go with it
     const auto* hooks = static_cast<const KilnHooksApi*>(g_api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
     if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&

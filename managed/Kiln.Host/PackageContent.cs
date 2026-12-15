@@ -150,7 +150,7 @@ internal sealed partial class ModManager
         // Ordinary folder-only installations keep their discovery. Two folders for one id need the
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
-        var resolved = ResolveProcess(candidates);
+        var resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
         if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order, _packages.LibraryPacks);
         if (preflight && _packages.Preflight is null)
         {

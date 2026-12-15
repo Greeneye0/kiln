@@ -73,6 +73,9 @@ internal sealed record ResolveEnvironment(
     public bool Hosting { get; init; }
     public bool ShareHostedSources { get; init; }
     public LibraryTarget? Libraries { get; init; }
+    // The content service needs the file index before it can stage a schema.
+    // This phase never constructs a mod or produces a callable grant.
+    internal bool SelectingLibraryFiles { get; init; }
 
     /// <summary>The capability registry (<see cref="Kiln.Capabilities.Get"/> in the game): a manifest's <c>features</c>
     /// are checked against it and a refusal carries the row's reason; a session row cannot be required. Null: only
@@ -175,7 +178,7 @@ internal static class Resolver
                 Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
                 continue;
             }
-            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries) ??
+            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries, env.SelectingLibraryFiles) ??
                 LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries)) is { } refusal)
             {
                 Reject(c, ModState.Failed, refusal);
