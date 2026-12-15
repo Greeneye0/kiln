@@ -41,7 +41,7 @@ internal static unsafe class VisualsCaps
         if (!here)
         {
             ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, CreatureAttachments.ListCapability,
-                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw");
+                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref");
         }
         else if (VisualsNative.T2 == null)
         {
