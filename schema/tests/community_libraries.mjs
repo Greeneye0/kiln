@@ -67,3 +67,14 @@ for (const change of JSON.parse(fixture("data/changes"))) {
   if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), change.accept, JSON.stringify(change));
 }
 console.log("Applied scalar input requirements validated against the shared vectors.");
+
+for (const name of ["orchard", "stall", "signs"]) {
+  assert(validate(JSON.parse(fixture("peers/" + name))), name + JSON.stringify(validate.errors));
+}
+for (const change of JSON.parse(fixture("peers/changes"))) {
+  const input = fixture("peers/" + change.name);
+  const proposed = input.replaceAll(change.replace, change.with);
+  assert.notEqual(input, proposed);
+  if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), false, JSON.stringify(change));
+}
+console.log("Companion package declarations and local client requirements follow the peer vectors.");

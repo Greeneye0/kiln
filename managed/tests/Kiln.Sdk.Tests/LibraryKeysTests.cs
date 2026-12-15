@@ -76,6 +76,33 @@ public sealed class LibraryKeysTests : IDisposable
         (code, output) = StubMsBuild.Run(stub, "-t:Pack");
         Assert.NotEqual(0, code);
         Assert.Contains("declarations have changed", output);
+        foreach (var (name, before, after) in new[]
+        {
+            ("orchard", "\"wire\":1", "\"wire\":2"),
+            ("orchard", "\"none\"", "\"mod\""),
+            ("stall", "prices\":1", "prices\":2")
+        })
+        {
+            var text = Fixture("peers/" + name);
+            File.WriteAllText(source, text);
+            File.WriteAllText(staged, text.Replace(before, after));
+            (code, output) = StubMsBuild.Run(stub, "-t:Pack");
+            Assert.NotEqual(0, code);
+            Assert.Contains("declarations have changed", output);
+        }
+    }
+
+    [Fact]
+    public void CounterpartsDoNotBecomeImportsOrLeakIntoPublicContracts()
+    {
+        var (code, output) = Generate(Fixture("peers/orchard"), "orchard");
+        Assert.True(code == 0, output);
+        foreach (var suffix in new[] { "g.cs", "contract.json" })
+        {
+            var text = File.ReadAllText(Path.Combine(_dir, $"orchard.{suffix}"));
+            Assert.DoesNotContain("stall", text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("orchard:api.quote", text);
+        }
     }
 
     [Fact]

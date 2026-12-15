@@ -20,10 +20,45 @@ pub struct Libraries {
     pub observations: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub numbers: BTreeMap<String, DeclaredNumber>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub peers: BTreeMap<String, Peer>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub protocols: BTreeMap<String, u16>,
     /// Available only from the source document. A public reference or cached summary cannot
     /// substitute for the selected file when validating an advanced contribution.
     #[serde(skip)]
     mappings: BTreeMap<String, String>,
+}
+
+/// A delivery requirement for another process, never a local dependency.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    pub id: String,
+    pub range: String,
+    pub protocol: String,
+    pub wire: u16,
+    pub members: Vec<Member>,
+}
+
+impl Peer {
+    pub fn mismatch(&self, authority: &KilnManifest, client: Option<&KilnManifest>) -> Option<String> {
+        let need = format!("{} {} needs client {} {} for {} wire {}",
+            authority.id, authority.version, self.id, self.range, self.protocol, self.wire);
+        let Some(client) = client.filter(|c| c.id == self.id && c.side != Side::Server) else {
+            return Some(format!("MissingDependency: {need}. Install and enable the client package and its dependencies."));
+        };
+        let found = format!("{} {}", client.id, client.version);
+        if !SemVersion::try_parse(&client.version)
+            .is_some_and(|v| VersionRange::try_parse(&self.range).is_ok_and(|r| r.satisfies(&v))) {
+            return Some(format!("RangeMismatch: {need}, found {found}. Install a matching client release."));
+        }
+        let wire = client.libraries.as_ref().and_then(|l| l.protocols.get(&self.protocol));
+        if wire != Some(&self.wire) {
+            let actual = wire.map(|w| format!("wire {w}")).unwrap_or_else(|| "no protocol".to_owned());
+            return Some(format!("ContractMismatch: {need}, {found} declares {actual}. Update the client integration."));
+        }
+        self.members.iter().find_map(|m| m.mismatch(authority, Some(client)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +103,9 @@ impl Target {
         }
         if !libraries.numbers.is_empty() {
             return Some(format!("Unavailable: {} requires applied declared data. Use a target with verified data support.", m.id));
+        }
+        if !libraries.peers.is_empty() {
+            return Some(format!("Unavailable: {} requires mandatory peer admission. Use a target with verified client readiness.", m.id));
         }
         if m.boot {
             return Some(format!("Unavailable: {} requires a boot author. Keep boot work separate from portable runtime bindings.", m.id));
@@ -404,6 +442,46 @@ pub(crate) fn reference(root: &Node) -> Result<(String, BTreeMap<String, Member>
     Ok((owner.into(), provides))
 }
 
+fn protocol(name: &str) -> Result<()> {
+    let Some((owner, local)) = name.split_once(':') else { return Err(bad("missing protocol owner")) };
+    if !valid_owner(owner) || local.len() > 128 || !local.contains('.') || !local.split('.').all(|s|
+        s.as_bytes().first().is_some_and(u8::is_ascii_lowercase) && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return Err(bad("a protocol needs an authority-qualified name"));
+    }
+    Ok(())
+}
+
+fn wire(value: &Value) -> Result<u16> {
+    value.as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| *n != 0).ok_or_else(|| bad("wire must be 1 to 65535"))
+}
+
+fn peer(row: &Value, owner: &str, side: Side) -> Result<Peer> {
+    keys(row, &["id", "range", "protocol", "wire", "members"])?;
+    let id = text(row, "id")?;
+    if !valid_owner(id) || (id == owner && side != Side::Both) {
+        return Err(bad("a server-only package cannot be its own client"));
+    }
+    let range = text(row, "range")?.trim();
+    if range.is_empty() { return Err(bad("empty peer range")); }
+    VersionRange::try_parse(range).map_err(bad)?;
+    let name = text(row, "protocol")?;
+    protocol(name)?;
+    if !name.starts_with(&format!("{owner}:")) { return Err(bad(format!("only {owner} may require its protocols"))); }
+    let client = [Dependency { id: id.into(), range: range.into(), optional: false }];
+    let mut members = Vec::<Member>::new();
+    let items = row["members"].as_array().filter(|v| (1..=8).contains(&v.len()))
+        .ok_or_else(|| bad(format!("{name} needs 1 to 8 client members")))?;
+    for item in items {
+        let m = member(item, owner, false, Side::Client, false, &client)?;
+        if m.effect != "query" || members.iter().any(|other| other.id == m.id) {
+            return Err(bad(format!("{name} requires distinct query members")));
+        }
+        members.push(m);
+    }
+    Ok(Peer { id: id.into(), range: range.into(), protocol: name.into(), wire: wire(&row["wire"])?, members })
+}
+
 pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool, deps: &[Dependency]) -> Result<Option<Libraries>> {
     let Some(section) = root.get("libraries") else { return Ok(None) };
     if root.members().iter().filter(|m| m.key == "libraries").count() != 1 {
@@ -418,10 +496,11 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     }
     unique(section)?;
     let value = section.to_value();
-    keys(&value, &["format", "binding", "provides", "uses", "observations", "numbers"])?;
+    keys(&value, &["format", "binding", "provides", "uses", "observations", "numbers", "peers", "protocols"])?;
     if value["format"] != 1 || value["binding"] != 1 { return Err(bad("unsupported format or binding revision")); }
     let mut result = Libraries {
         binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new(),
+        peers: BTreeMap::new(), protocols: BTreeMap::new(),
         observations: BTreeMap::new(), numbers: BTreeMap::new(), mappings: BTreeMap::new(),
     };
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
@@ -434,6 +513,26 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
             if let Some(old) = into.insert(m.id.clone(), m) {
                 return Err(bad(format!("duplicate member '{}' across kinds", old.id)));
             }
+        }
+    }
+    if let Some(peers) = value.get("peers") {
+        let peers = peers.as_array().filter(|v| side != Side::Client && (1..=16).contains(&v.len()))
+            .ok_or_else(|| bad("a server or both-side package can require 1 to 16 client protocols"))?;
+        for row in peers {
+            let p = peer(row, id, side)?;
+            if let Some(old) = result.peers.insert(p.protocol.clone(), p) {
+                return Err(bad(format!("duplicate protocol {}", old.protocol)));
+            }
+        }
+    }
+    if let Some(protocols) = value.get("protocols") {
+        let client = result.provides.values().any(|m| serde_json::from_str::<Value>(&m.canonical)
+            .is_ok_and(|shape| shape["role"] == "client"));
+        let protocols = protocols.as_object().filter(|v| client && side != Side::Server && (1..=16).contains(&v.len()))
+            .ok_or_else(|| bad("a client provider can support 1 to 16 protocols"))?;
+        for (name, version) in protocols {
+            protocol(name)?;
+            result.protocols.insert(name.clone(), wire(version)?);
         }
     }
     if let Some(sources) = value.get("observations") {

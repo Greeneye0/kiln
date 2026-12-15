@@ -39,6 +39,25 @@ internal sealed record LibraryMember(string Id, string Owner, string Kind, SemVe
     }
 }
 
+/// <summary>A requirement on a different process. Never adds a local dependency, key or execution grant.</summary>
+internal sealed record LibraryPeer(string Id, VersionRange Range, string Protocol, int Wire,
+    IReadOnlyList<LibraryMember> Members)
+{
+    internal string? Mismatch(Manifest authority, Manifest? client)
+    {
+        var need = $"{authority.Id} {authority.Version} needs client {Id} {Range} for {Protocol} wire {Wire}";
+        if (client is null || client.Id != Id || client.Side == ManifestSide.Server)
+            return $"MissingDependency: {need}. Install and enable the client package and its dependencies.";
+        var found = $"{client.Id} {client.Version}";
+        if (!Range.Satisfies(client.ParsedVersion))
+            return $"RangeMismatch: {need}, found {found}. Install a matching client release.";
+        var wire = client.Libraries?.Protocols.GetValueOrDefault(Protocol) ?? 0;
+        if (wire != Wire)
+            return $"ContractMismatch: {need}, {found} declares {(wire == 0 ? "no protocol" : $"wire {wire}")}. Update the client integration.";
+        return Members.Select(m => m.Mismatch(authority, client)).FirstOrDefault(reason => reason is not null);
+    }
+}
+
 internal sealed record LibraryNumber(string Registry, string Entry, string Field, SemVersion Version,
     int Minimum, int Maximum, int Fallback, string Ops, string Applies, string? Contributor, string? Key, bool Effective)
 {
@@ -71,7 +90,7 @@ internal sealed record LibraryNumber(string Registry, string Entry, string Field
 
 /// <summary>Revision 1 is a fixture-only binding. Never infer availability from apiVersion alone.</summary>
 internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bool AllowTestMutations = false,
-    bool AllowTestObservations = false, bool AllowTestNumbers = false)
+    bool AllowTestObservations = false, bool AllowTestNumbers = false, bool AllowTestPeers = false)
 {
     internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
 
@@ -86,6 +105,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
             return $"Unavailable: {manifest.Id} requires a shared function binding. Use a target with a qualified mapping.";
         if (!target.AllowTestNumbers && libraries.Numbers.Count != 0)
             return $"Unavailable: {manifest.Id} requires applied declared data. Use a target with verified data support.";
+        if (!target.AllowTestPeers && libraries.Peers.Count != 0)
+            return $"Unavailable: {manifest.Id} requires mandatory peer admission. Use a target with verified client readiness.";
         if (manifest.Boot != ManifestBoot.None)
             return $"Unavailable: {manifest.Id} requires a boot author. Keep boot work separate from portable runtime bindings.";
         return null;
@@ -107,6 +128,8 @@ internal sealed class LibraryManifest
     // An implementation detail. The readiness dependency is not part of the exported shape.
     internal Dictionary<string, string> Observations { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, LibraryNumber> Numbers { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, LibraryPeer> Peers { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, int> Protocols { get; } = new(StringComparer.Ordinal);
     internal IEnumerable<LibraryMember> Members => Provides.Values.Concat(Uses.Values);
 
     private static InvalidDataException Bad(string why) => new($"{Manifest.FileName}: libraries: {why}");
@@ -122,11 +145,32 @@ internal sealed class LibraryManifest
         if (api != "=" + FixtureApi) throw Bad($"this experimental format requires apiVersion ={FixtureApi}");
         if (gate is null) throw Bad("record the existing Gate generation explicitly before changing apiVersion");
         UniqueKeys(section);
-        Keys(section, "format", "binding", "provides", "uses", "observations", "numbers");
+        Keys(section, "format", "binding", "provides", "uses", "observations", "numbers", "peers", "protocols");
         if (Number(section, "format") != 1 || Number(section, "binding") != 1) throw Bad("unsupported format or binding revision");
         var result = new LibraryManifest { Binding = 1 };
         Read("provides", result.Provides, true);
         Read("uses", result.Uses, false);
+        if (section.TryGetProperty("peers", out var peers))
+        {
+            if (side == ManifestSide.Client || peers.ValueKind != JsonValueKind.Array || peers.GetArrayLength() is < 1 or > 16)
+                throw Bad("a server or both-side package can require 1 to 16 client protocols");
+            foreach (var row in peers.EnumerateArray())
+            {
+                var peer = ReadPeer(id, side, row);
+                if (!result.Peers.TryAdd(peer.Protocol, peer)) throw Bad($"duplicate protocol {peer.Protocol}");
+            }
+        }
+        if (section.TryGetProperty("protocols", out var protocols))
+        {
+            if (side == ManifestSide.Server || protocols.ValueKind != JsonValueKind.Object ||
+                protocols.EnumerateObject().Count() is < 1 or > 16 || !result.Provides.Values.Any(m => m.Role == "client"))
+                throw Bad("a client provider can support 1 to 16 protocols");
+            foreach (var protocol in protocols.EnumerateObject())
+            {
+                CheckProtocol(protocol.Name);
+                result.Protocols.Add(protocol.Name, Wire(protocols, protocol.Name));
+            }
+        }
         if (section.TryGetProperty("observations", out var sources))
         {
             if (sources.ValueKind != JsonValueKind.Object || !sources.EnumerateObject().Any())
@@ -169,6 +213,47 @@ internal sealed class LibraryManifest
                 if (!into.TryAdd(member.Id, member)) throw Bad($"duplicate member '{member.Id}' across kinds");
             }
         }
+    }
+
+    private static void CheckProtocol(string name)
+    {
+        var colon = name.IndexOf(':');
+        if (colon < 1 || !ValidOwner(name[..colon]) || name.Length - colon - 1 > 128 || !Local.IsMatch(name[(colon + 1)..]))
+            throw Bad("a protocol needs an authority-qualified name");
+    }
+
+    private static int Wire(JsonElement obj, string key)
+    {
+        var version = Number(obj, key);
+        return version is > 0 and <= ushort.MaxValue ? version : throw Bad("wire must be 1 to 65535");
+    }
+
+    private static LibraryPeer ReadPeer(string owner, ManifestSide side, JsonElement row)
+    {
+        Keys(row, "id", "range", "protocol", "wire", "members");
+        var id = Text(row, "id");
+        if (!ValidOwner(id) || (id == owner && side != ManifestSide.Both))
+            throw Bad("a server-only package cannot be its own client");
+        var version = Text(row, "range");
+        if (string.IsNullOrWhiteSpace(version) || !VersionRange.TryParse(version, out var range, out _))
+            throw Bad($"invalid peer package range for {id}");
+        var protocol = Text(row, "protocol");
+        CheckProtocol(protocol);
+        if (!protocol.StartsWith(owner + ":", StringComparison.Ordinal)) throw Bad($"only {owner} may require its protocols");
+        var list = Get(row, "members");
+        if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() is < 1 or > 8)
+            throw Bad($"{protocol} needs 1 to 8 client members");
+        // Validate member shapes with the same reader. Only the named client is in scope here.
+        List<ManifestDependency> client = [new(id, version, range, false)];
+        var members = new List<LibraryMember>();
+        foreach (var item in list.EnumerateArray())
+        {
+            var m = Member(item, owner, false, ManifestSide.Client, false, client);
+            if (m.Effect != "query" || members.Exists(existing => existing.Id == m.Id))
+                throw Bad($"{protocol} requires distinct query members");
+            members.Add(m);
+        }
+        return new(id, range, protocol, Wire(row, "wire"), members);
     }
 
     private static LibraryNumber ReadNumber(string id, string name, JsonElement row, List<ManifestDependency> dependencies)

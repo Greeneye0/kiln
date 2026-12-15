@@ -242,3 +242,37 @@ fn applied_inputs_are_private_and_require_real_evidence() {
     let rejected = resolve(&[candidate(market)], &environment()).unwrap().rejected;
     assert!(rejected[0].reason.contains("applied"));
 }
+
+#[test]
+fn remote_contracts_neither_grant_local_uses_nor_activate_by_inference() {
+    let orchard = include_str!("../../../schema/fixtures/libraries/peers/orchard.json");
+    let stall = include_str!("../../../schema/fixtures/libraries/peers/stall.json");
+    let signs = include_str!("../../../schema/fixtures/libraries/peers/signs.json");
+    let changes: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/peers/changes.json")).unwrap();
+    let authority = parse_kiln(orchard).unwrap();
+    let l = authority.libraries.as_ref().unwrap();
+    assert!(l.uses.is_empty() && authority.dependencies.is_empty());
+    let p = &l.peers["orchard:stall.prices"];
+    assert!(p.mismatch(&authority, Some(&parse_kiln(stall).unwrap())).is_none());
+    assert!(p.mismatch(&authority, None).unwrap().contains("MissingDependency"));
+    for (from, to, reason) in [
+        ("1.1.2", "2.0.0", "RangeMismatch"), ("prices\":1", "prices\":2", "wire 2"),
+        ("stall.prices", "stall.other", "no protocol"), ("api.display", "api.other", "no such member"),
+        ("priceLabel", "other", "different units"), ("1.1.0", "2.0.0", "RangeMismatch"),
+    ] {
+        let client = parse_kiln(&stall.replace(from, to)).unwrap();
+        assert!(p.mismatch(&authority, Some(&client)).unwrap().contains(reason));
+    }
+    for row in changes.as_array().unwrap() {
+        let original = if row["name"] == "stall" { stall } else { orchard };
+        let proposed = original.replace(row["replace"].as_str().unwrap(), row["with"].as_str().unwrap());
+        assert_ne!(original, proposed);
+        assert!(parse_kiln(&proposed).is_err(), "{row}");
+    }
+    let result = resolve(&[candidate(orchard), candidate(MARKET)], &environment()).unwrap();
+    assert_eq!(result.order, ["market"]);
+    assert!(result.rejected[0].reason.contains("peer admission"));
+    let client = Environment { side: RunSide::Client, ..environment() };
+    assert!(resolve(&[candidate(stall)], &client).unwrap().order.is_empty());
+    assert_eq!(resolve(&[candidate(stall), candidate(signs)], &client).unwrap().order, ["signs", "stall"]);
+}

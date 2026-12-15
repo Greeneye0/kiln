@@ -1,0 +1,20 @@
+{
+  "id": "orchard", "version": "2.0.0", "apiVersion": "=0.2.63-libraries.1",
+  "side": "server", "clients": "none", "gate": 1, "entryAssembly": "Orchard.dll",
+  "libraries": {
+    "format": 1, "binding": 1,
+    "provides": [{
+      "name":"api.quote", "version":"1.0.0", "kind":"call",
+      "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+      "input":{"type":"u32","min":"1","max":"100"}, "output":"u32", "units":"goldMinor"
+    }],
+    "peers": [{
+      "id":"stall", "range":"^1.1", "protocol":"orchard:stall.prices", "wire":1,
+      "members":[{
+        "id":"stall:api.display", "range":"^1", "major":1, "kind":"call",
+        "role":"client", "thread":"clientTick", "scope":"world", "effect":"query",
+        "input":"u32", "output":{"type":"text","maxBytes":32}, "units":"priceLabel"
+      }]
+    }]
+  }
+}
