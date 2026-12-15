@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace Kiln.Host;
 
-internal sealed class LibraryImage
+internal sealed partial class LibraryImage
 {
     private readonly byte[] _bytes;
     private readonly string _name;
@@ -112,11 +112,17 @@ internal sealed class LibraryImage
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes, bool allowTestProvider = false)
+    public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes, bool allowTestProvider = false) =>
+        VerifyEntryCore(manifest, bytes, allowTestProvider, contributor: false);
+
+    private static LibraryImage VerifyEntryCore(Manifest manifest, byte[] bytes, bool allowTestProvider, bool contributor)
     {
         try
         {
             using var pe = new PEReader(new MemoryStream(bytes, writable: false));
+            var localEntry = contributor || manifest.Libraries?.BindingPin == LibraryManifest.LocalPin;
+            if (localEntry && (pe.PEHeaders.CorHeader is not { } header || !header.Flags.HasFlag(CorFlags.ILOnly)))
+                throw Bad(manifest, $"{manifest.EntryAssembly} must be a managed IL assembly.");
             var metadata = pe.GetMetadataReader();
             var assembly = metadata.GetAssemblyDefinition();
             var name = metadata.GetString(assembly.Name);
@@ -124,18 +130,22 @@ internal sealed class LibraryImage
                 || name.StartsWith("Kiln.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase))
                 throw Bad(manifest, $"assembly identity {name} does not match a private entry named {manifest.EntryAssembly}.");
             var expected = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (manifest.Libraries!.BindingPin is { } binding) expected.Add("Kiln.Library.Binding.v1", binding);
-            foreach (var member in manifest.Libraries!.Members)
+            if (manifest.Libraries is { } library)
             {
-                expected.Add("Kiln.Library.v1." + member.Id, member.Fingerprint);
-                expected.Add("Kiln.Library.Shape.v1." + member.Id, member.Canonical);
+                if (library.BindingPin is { } binding) expected.Add("Kiln.Library.Binding.v1", binding);
+                foreach (var member in library.Members)
+                {
+                    expected.Add("Kiln.Library.v1." + member.Id, member.Fingerprint);
+                    expected.Add("Kiln.Library.Shape.v1." + member.Id, member.Canonical);
+                }
+                foreach (var (query, source) in library.Observations)
+                    expected.Add("Kiln.Library.Observation.v1." + query, source);
+                foreach (var (query, number) in library.Numbers)
+                    expected.Add("Kiln.Library.Number.v1." + query, number.Pin);
+                if (library.PeerPin(manifest) is { } peer)
+                    expected.Add("Kiln.Library.Peers.v1", peer);
             }
-            foreach (var (query, source) in manifest.Libraries.Observations)
-                expected.Add("Kiln.Library.Observation.v1." + query, source);
-            foreach (var (query, number) in manifest.Libraries.Numbers)
-                expected.Add("Kiln.Library.Number.v1." + query, number.Pin);
-            if (manifest.Libraries.PeerPin(manifest) is { } peer)
-                expected.Add("Kiln.Library.Peers.v1", peer);
+            else if (!contributor) throw Bad(manifest, "missing library declaration.");
             var testProvider = false;
             foreach (var handle in assembly.GetCustomAttributes())
             {
@@ -161,6 +171,9 @@ internal sealed class LibraryImage
             }
             if (expected.Count != 0) throw Bad(manifest, $"missing contract pin {expected.Keys.First()}. Rebuild with the library SDK.");
             CheckLifecycle(manifest, metadata);
+            if (localEntry && !HasModEntry(metadata, manifest.EntryType))
+                throw Bad(manifest, $"{manifest.EntryAssembly} needs one concrete Kiln.Mod with a public parameterless constructor. Check entryType.");
+            if (contributor) return new(manifest.EntryAssembly, bytes);
             // AssemblyRef includes calls and type uses in method bodies, even if no public signature mentions them.
             Version? blocks = null;
             foreach (var handle in metadata.AssemblyReferences)
@@ -171,7 +184,7 @@ internal sealed class LibraryImage
                 if (dependency == "Kiln.Blocks")
                 {
                     if (blocks is not null || reference.Flags != 0 || !reference.PublicKeyOrToken.IsNil || !reference.Culture.IsNil ||
-                        manifest.Clients == ManifestClients.None || !manifest.Libraries.Uses.Values.Any(IsProductQuery))
+                        manifest.Clients == ManifestClients.None || !manifest.Libraries!.Uses.Values.Any(IsProductQuery))
                         throw Bad(manifest, "Kiln.Blocks requires a single host reference, clients kiln or mod and an imported authority i32 query.");
                     blocks = reference.Version;
                     continue;
@@ -216,7 +229,63 @@ internal sealed class LibraryImage
         }
     }
 
-    private static bool DerivesFromMod(MetadataReader metadata, TypeDefinitionHandle type)
+    // Follow the loader's explicit name or single exported subclass rule using
+    // only the approved image. A different class in the same DLL cannot stand
+    // in for a missing entryType, even when it derives from Kiln.Mod.
+    private static bool HasModEntry(MetadataReader metadata, string? entryType)
+    {
+        TypeDefinitionHandle selected = default;
+        foreach (var handle in metadata.TypeDefinitions)
+        {
+            var type = metadata.GetTypeDefinition(handle);
+            if ((type.Attributes & TypeAttributes.Abstract) != 0 ||
+                !MatchesEntry(metadata, type, entryType) || !DerivesFromMod(metadata, handle, requireApi: true)) continue;
+            if (!selected.IsNil) return false;
+            selected = handle;
+        }
+        if (selected.IsNil) return false;
+        var entry = metadata.GetTypeDefinition(selected);
+        if (entry.GetGenericParameters().Count != 0) return false;
+        foreach (var handle in entry.GetMethods())
+        {
+            var method = metadata.GetMethodDefinition(handle);
+            if ((method.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) != MethodAttributes.Public ||
+                !metadata.StringComparer.Equals(method.Name, ".ctor")) continue;
+            var signature = metadata.GetBlobReader(method.Signature);
+            var header = signature.ReadSignatureHeader();
+            if (header.IsInstance && !header.IsGeneric && signature.ReadCompressedInteger() == 0 &&
+                signature.ReadSignatureTypeCode() == SignatureTypeCode.Void) return true;
+        }
+        return false;
+    }
+
+    private static bool MatchesEntry(MetadataReader metadata, TypeDefinition type, string? entryType)
+    {
+        var remaining = entryType.AsSpan();
+        for (var left = metadata.TypeDefinitions.Count; left > 0; --left)
+        {
+            var parent = type.GetDeclaringType();
+            if (entryType is null)
+            {
+                var visibility = type.Attributes & TypeAttributes.VisibilityMask;
+                if (parent.IsNil) return visibility == TypeAttributes.Public;
+                if (visibility != TypeAttributes.NestedPublic) return false;
+            }
+            else
+            {
+                var split = remaining.LastIndexOf(parent.IsNil ? '.' : '+');
+                if (!remaining[(split + 1)..].SequenceEqual(metadata.GetString(type.Name))) return false;
+                if (parent.IsNil)
+                    return split < 0 ? type.Namespace.IsNil : remaining[..split].SequenceEqual(metadata.GetString(type.Namespace));
+                if (split < 0) return false;
+                remaining = remaining[..split];
+            }
+            type = metadata.GetTypeDefinition(parent);
+        }
+        return false;
+    }
+
+    private static bool DerivesFromMod(MetadataReader metadata, TypeDefinitionHandle type, bool requireApi = false)
     {
         EntityHandle current = type;
         // Walk local bases, including a constructed generic base. A broken cycle
@@ -235,7 +304,9 @@ internal sealed class LibraryImage
         }
         if (current.Kind != HandleKind.TypeReference) return false;
         var root = metadata.GetTypeReference((TypeReferenceHandle)current);
-        return metadata.StringComparer.Equals(root.Namespace, "Kiln") && metadata.StringComparer.Equals(root.Name, "Mod");
+        return metadata.StringComparer.Equals(root.Namespace, "Kiln") && metadata.StringComparer.Equals(root.Name, "Mod")
+            && (!requireApi || root.ResolutionScope.Kind == HandleKind.AssemblyReference &&
+                metadata.StringComparer.Equals(metadata.GetAssemblyReference((AssemblyReferenceHandle)root.ResolutionScope).Name, "Kiln.Api"));
     }
 
     private static bool IsProductQuery(LibraryMember member)
