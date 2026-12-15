@@ -132,6 +132,38 @@ public sealed partial class KilnHarness
         return Admit(id, dir);
     }
 
+    /// <summary>Copy a packed community library or consumer into the harness. Uses the same
+    /// snapshot validation, dependency resolver, activation and reload path as the host.
+    /// The original file stays untouched. Set <see cref="KilnHarnessOptions.CommunityLibraries"/> first.</summary>
+    /// <param name="path">Path of the .kiln file, outside the harness's mod directory.</param>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    public ModHandle LoadLibraryPackage(string path)
+    {
+        ThrowIfDisposed();
+        if (!_options.CommunityLibraries) throw new InvalidOperationException("Enable CommunityLibraries on the harness first.");
+        if (!ModPackage.IsPackage(path)) throw new ArgumentException("Expected a .kiln package.", nameof(path));
+        // Inspect the exact copy the loader will consume. A changing build output can never
+        // substitute another package between validating its manifest and naming the handle.
+        var temporary = Path.Combine(KilnDirectory, $"import-{Guid.NewGuid():N}.kiln");
+        File.Copy(path, temporary);
+        try
+        {
+            var candidate = ModCandidate.Read(temporary);
+            if (candidate.Manifest?.Libraries is null || candidate.LibraryImage is null)
+                throw new InvalidDataException(candidate.Error ?? "Expected a compiled library manifest.");
+            var id = candidate.Id;
+            var target = Path.Combine(ModsDirectory, id + ".kiln");
+            lock (_handles)
+            {
+                if (_handles.ContainsKey(id) || Directory.Exists(Path.Combine(ModsDirectory, id)) || File.Exists(target))
+                    throw new InvalidOperationException($"The harness already has a mod {id}.");
+                File.Move(temporary, target);
+            }
+            return Admit(id, target);
+        }
+        finally { File.Delete(temporary); }
+    }
+
     /// <summary>The handle of a mod this harness was given (by id).</summary>
     /// <param name="id">The mod's id (its manifest's).</param>
     /// <returns>The handle.</returns>

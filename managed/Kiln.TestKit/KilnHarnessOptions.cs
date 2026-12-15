@@ -23,6 +23,11 @@ public sealed class KilnHarnessOptions
     /// world, the client world) and on which thread (#82). The other fakes are the same on every side.</summary>
     public HarnessSide Side { get; init; } = HarnessSide.DedicatedServer;
 
+    /// <summary>Admit experimental local query, rule and notification contracts. The harness
+    /// waits for its fake world to load. This does not enable physical mappings or mutations.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    public bool CommunityLibraries { get; init; }
+
     /// <summary>A harness call during which a mod faulted throws <see cref="ModFaultException"/> (default). Off for tests
     /// of the fault policy itself (five faults disable a mod, <see cref="ModDisabledEvent"/>).</summary>
     public bool ThrowOnModFault { get; init; } = true;
