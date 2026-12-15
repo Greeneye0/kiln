@@ -368,6 +368,7 @@ internal sealed unsafe class WorldStore
             GateRecords.Read(chosen.Revision);
             Generation = chosen.Revision;
             Match = found.Match;
+            LibraryProvenance.Carry(this, chosen, found.Match, revision, unix);
             OwnedRecords.OnLoad(found.Match);
             Instances.OnLoaded(chosen.Revision, found.Match, found.Newer);
             if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Loaded(this);  // receipts back, intents decided (kiln#248)
@@ -540,8 +541,9 @@ internal sealed unsafe class WorldStore
                 Io("read");
                 var path = BlobPath(sha);
                 var bytes = File.ReadAllBytes(path);
-                bundles.Add(new(scope, ReadBlob(scope, entry, bytes),
-                    scope.StartsWith(ServiceCharacters.Prefix + OwnedRecordStore.Service + "/character/", StringComparison.Ordinal) ? bytes : null));
+                var retain = scope.StartsWith(ServiceCharacters.Prefix + OwnedRecordStore.Service + "/character/", StringComparison.Ordinal)
+                    || scope.StartsWith(LibraryProvenance.Prefix, StringComparison.Ordinal);
+                bundles.Add(new(scope, ReadBlob(scope, entry, bytes), retain ? bytes : null));
             }
             return true;
         }
@@ -576,6 +578,7 @@ internal sealed unsafe class WorldStore
         var b = new Bundle(scope, mod);
         // Re-encoding a UTF-8 payload can turn a two-byte character into a six-byte
         // escape and make a valid owned record exceed its 8 KiB limit on reload.
+        // Library recovery digests likewise need the original encoded bytes.
         if (original != null)
         {
             using var raw = JsonDocument.Parse(original);
