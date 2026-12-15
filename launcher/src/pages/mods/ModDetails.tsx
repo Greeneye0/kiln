@@ -24,6 +24,7 @@ export const MOD_DETAILS_ID = "k-mod-details";
 export interface ModDetailsProps {
   row: ModRow;
   rows?: readonly ModRow[];
+  previewWarnings?: readonly string[];
   updateStatus: ModUpdateStatus | undefined;
   nexusEnabled: boolean;
   actions?: ModDetailsActions;
@@ -44,6 +45,7 @@ function sideLabel(t: ReturnType<typeof useT>, side: string | null): string | nu
 export function ModDetails({
   row,
   rows,
+  previewWarnings,
   updateStatus,
   nexusEnabled,
   actions,
@@ -152,8 +154,13 @@ export function ModDetails({
       )}
 
       {row.lastLibrary && (
-        <section className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-snapshot">
-          <h4>{t("mods.details.libraryStart", { side: row.lastLibrary.side, build: row.lastLibrary.build })}</h4>
+        <section className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-snapshot" data-live={row.lastLibraryLive ? "true" : "false"}>
+          <h4>{t(row.lastLibraryLive ? "mods.details.libraryLive" : "mods.details.libraryStart", {
+            side: row.lastLibrary.side, build: row.lastLibrary.build,
+          })}</h4>
+          <small data-testid="mod-library-meta">{t(row.lastLibraryLive ? "mods.details.libraryLiveMeta" : "mods.details.libraryStaleMeta", {
+            version: row.lastLibrary.version, api: row.lastLibrary.api, generation: row.lastLibrary.generation,
+          })}</small>
           <div className="k-mod-detail-notes">
             {row.lastLibrary.members.map(member => (
               <div key={member.id} className="k-mod-detail-entry">
@@ -162,8 +169,18 @@ export function ModDetails({
                   <span className="k-mod-detail-entry-date">{member.kind} · {member.stage}</span>
                 </div>
                 <p>{member.summary}</p>
-                <small>{t("mods.details.libraryCounts", { calls: member.calls, refusals: member.refusals,
-                  result: member.lastResult ?? t("mods.details.libraryNeverCalled") })}</small>
+                <small>
+                  {t("mods.details.libraryCounts", { calls: member.calls, refusals: member.refusals,
+                    result: member.lastResult ?? t("mods.details.libraryNeverCalled") })}
+                  {" · "}
+                  {t("mods.details.libraryOwners", {
+                    caller: member.caller ?? t("mods.details.libraryNoCaller"),
+                    owner: member.executionOwner,
+                  })}
+                </small>
+                {member.aliases.length > 0 && (
+                  <p><small>{t("mods.details.librarySharedSite", { aliases: member.aliases.join(", ") })}</small></p>
+                )}
                 {member.lastCallRefusal && (
                   <p>
                     <strong>{t("mods.details.libraryRefusal", {
@@ -182,11 +199,13 @@ export function ModDetails({
                     {member.order.map(link => (
                       <li key={link.position} value={link.position}>
                         <strong>{link.owner} {link.version}</strong> · {[
+                          link.member !== member.id ? t("mods.details.libraryViaMember", { member: link.member }) : null,
                           t("mods.details.libraryPriority", { value: link.priority }),
                           link.before.length ? t("mods.details.libraryBefore", { owners: link.before.join(", ") }) : null,
                           link.after.length ? t("mods.details.libraryAfter", { owners: link.after.join(", ") }) : null,
                           link.unmatchedBefore ? t("mods.details.libraryUnmatchedBefore", { count: link.unmatchedBefore }) : null,
                           link.unmatchedAfter ? t("mods.details.libraryUnmatchedAfter", { count: link.unmatchedAfter }) : null,
+                          t("mods.details.libraryListenerCalls", { count: link.calls }),
                           link.status,
                         ].filter(Boolean).join(" · ")}
                       </li>
@@ -201,7 +220,7 @@ export function ModDetails({
         </section>
       )}
       {info.declarations.length > 0 && (
-        <IntegrationDetails row={row} rows={rows} declarations={info.declarations} />
+        <IntegrationDetails row={row} rows={rows} declarations={info.declarations} previewWarnings={previewWarnings} />
       )}
 
       {(info.homepage || info.releases) && (

@@ -8342,6 +8342,10 @@
       "steam-system32": {
         "title": "Steam se ejecuta con una configuración de Windows que se salta Kiln",
         "text": "Steam adoptó la regla «prefer System32» de Windows desde un actualizador o instalador, así que los juegos que inicia cargan el dinput8.dll de Windows en lugar del de Kiln. Reiniciar Steam lo soluciona."
+      },
+      "community-libraries": {
+        "title": "Las bibliotecas comunitarias necesitan configuración o revisión",
+        "text": "Los paquetes de bibliotecas comunitarias requieren un paquete de Kiln verificado con archivos de host y API coincidentes, mods.community_libraries activado en kiln/kiln.json y proveedores compatibles."
       }
     },
     "steps": {

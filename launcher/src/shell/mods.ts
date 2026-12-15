@@ -56,6 +56,10 @@ export interface ModRow {
   age?: ModNote | null;
   /** Most recent matching boot, including one that has already exited. Never a current grant. */
   lastLibrary?: LibraryReport;
+  /** True only when `lastLibrary` comes from the currently running game process (`!launch.stale`). */
+  lastLibraryLive?: boolean;
+  /** Static preview refusal or skip reason from `profile_resolve`, kept separate from live/past boot records. */
+  previewReason?: string;
 }
 
 export interface ModInputs {
@@ -130,14 +134,26 @@ function lastStartFailures(st: BootState | null): Map<string, string> {
   return out;
 }
 
+const WITHDRAWN_REMEDY = "The consumer removed its listener. No action is needed.";
+const PARTIAL_ACTIVE_PREFIX = "One listener is disabled. Another is still active. Fix the handler and reload.";
+const PARTIAL_REGISTERED_PREFIX = "One listener is disabled. Another is still registered. Fix the handler and reload.";
+
+/** Exact parity with Kiln.Host LibraryFact.Warn and kiln_manage::library_state::Member::is_issue. */
+export function libraryMemberIssue(member: LibraryReport["members"][number]): boolean {
+  const withdrawn = member.status === "Unbound" && member.remedy === WITHDRAWN_REMEDY;
+  const partial = member.remedy.startsWith(PARTIAL_ACTIVE_PREFIX) || member.remedy.startsWith(PARTIAL_REGISTERED_PREFIX);
+  return member.cycle || !!member.lastCallRefusal || partial || (!withdrawn && member.status !== "Ready" && member.status !== "Pending");
+}
+
 function libraryReports(st: BootState | null, profile: Profile | null) {
   const reports = new Map<string, LibraryReport>();
+  const live = st?.stale === false;
   const boot = st?.boot, state = st?.mods;
   if (!boot || !state || state.format !== 1 || boot.safeIdle || boot.clr?.started === false ||
       state.pid !== boot.pid || state.side !== boot.side || state.bootId !== boot.bootId ||
-      !(Date.parse(state.written) >= Date.parse(boot.written) - 2000)) return reports;
+      !(Date.parse(state.written) >= Date.parse(boot.written) - 2000)) return { reports, live: false };
   if (state.profile?.id && (state.profile.id !== profile?.id ||
-      (state.profile.generation != null && state.profile.generation !== profile.generation))) return reports;
+      (state.profile.generation != null && state.profile.generation !== profile.generation))) return { reports, live: false };
   const seen = new Set<string>();
   for (const entry of state.mods) {
     // A duplicate rejected alongside a winner cannot be assigned to a row by name alone.
@@ -145,19 +161,23 @@ function libraryReports(st: BootState | null, profile: Profile | null) {
     if (seen.has(key)) { reports.delete(key); continue; }
     seen.add(key);
     const report = entry.library;
-    if (report?.format === 1 && report.owner === entry.id && report.version === entry.version &&
+    if (report?.format === 1 && Array.isArray(report.members) && report.owner === entry.id && report.version === entry.version &&
         report.side === boot.side && (!state.api || state.api === report.api)) reports.set(key, report);
   }
-  return reports;
+  return { reports, live };
 }
 
-function addLibraryReport(row: ModRow, report?: LibraryReport) {
+function addLibraryReport(row: ModRow, report?: LibraryReport, live = false) {
   if (!report || report.version !== row.version || row.changed) return;
   if (row.found ? row.found.state !== "loads" : !row.on || !row.entry || !integrationCopy(row)) return;
   row.lastLibrary = report;
-  const problem = report.members.find(m => m.cycle || (m.status !== "Ready" && m.status !== "Pending"));
+  row.lastLibraryLive = live;
+  const issues = report.members.filter(libraryMemberIssue);
+  const problem = issues.find(m => !m.optional) ?? issues[0];
   if (problem) row.note ??= {
-    text: t(problem.optional ? "shell.mods.optionalIntegration" : "shell.mods.integrationIssue"),
+    text: t(live
+      ? (problem.optional ? "shell.mods.optionalIntegrationLive" : "shell.mods.integrationIssueLive")
+      : (problem.optional ? "shell.mods.optionalIntegration" : "shell.mods.integrationIssue")),
     tone: problem.optional ? "info" : "warn", title: problem.summary,
   };
 }
@@ -271,7 +291,7 @@ export function buildRows(x: ModInputs): ModRow[] {
   const world = new Set(x.preview?.withWorld ?? []);
   const native = new Map((x.preview?.native ?? []).map((n) => [n.id, n]));
   const failed = lastStartFailures(x.launch);
-  const libraries = libraryReports(x.launch, p);
+  const { reports: libraries, live: librariesLive } = libraryReports(x.launch, p);
   const emfDeps = new Map((x.preview?.emf ?? []).map((p) => [p.id, p]));
   const emfLast = lastEmfStart(x.emfState, x.launch);
   const retained = x.retained.map((r) => ({ base: lower(r.path.split(/[\\/]/).filter(Boolean).pop() ?? ""), r }));
@@ -310,9 +330,11 @@ export function buildRows(x: ModInputs): ModRow[] {
           row.note = { text: t("shell.mods.withWorld"), tone: "info", title: r?.reason };
         } else if (r && r.state === "skipped") {
           row.staysOff = true;
+          row.previewReason = r.reason;
           row.note = { text: t("shell.mods.offHere"), tone: "warn", title: r.reason };
         } else if (r && r.state !== "disabled") {
           const dep = needs(r.reason);
+          row.previewReason = r.reason;
           row.wontRun = dep ? t("shell.mods.itNeeds", { dep }) : r.reason;
           row.note = { text: dep ? t("shell.mods.needs", { dep }) : t("shell.mods.willNotRun"), tone: "warn", title: r.reason };
         }
@@ -370,7 +392,7 @@ export function buildRows(x: ModInputs): ModRow[] {
       row.changed = { kind, id, version: used.version, hash: used.hash };
       row.note = { text: t("shell.mods.changed"), tone: "warn", title: t("shell.mods.changedTip") };
     }
-    if (kind === "kiln") addLibraryReport(row, libraries.get(`profile/${id}`));
+    if (kind === "kiln") addLibraryReport(row, libraries.get(`profile/${id}`), librariesLive);
     // made before the current game update (mod_age): the version this row uses; on or off, it says so before Play
     const age = used && ages.find((a) => !a.path && a.kind === kind && a.id === id && a.hash === used.hash);
     if (age) {
@@ -401,7 +423,7 @@ export function buildRows(x: ModInputs): ModRow[] {
       key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
       note, wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
     };
-    if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`));
+    if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`), librariesLive);
     return row;
   });
   folder.sort(byName);

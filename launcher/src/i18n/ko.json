@@ -8415,6 +8415,10 @@
       "steam-system32": {
         "title": "Steam이 Kiln을 건너뛰게 하는 Windows 설정으로 실행되고 있습니다",
         "text": "Steam이 업데이트 프로그램이나 설치 프로그램에서 Windows의 “prefer System32” 규칙을 이어받아, Steam이 시작하는 게임이 Kiln의 dinput8.dll 대신 Windows의 dinput8.dll을 불러옵니다. Steam을 다시 시작하면 해결됩니다."
+      },
+      "community-libraries": {
+        "title": "커뮤니티 라이브러리에 설정 또는 확인이 필요합니다",
+        "text": "커뮤니티 라이브러리 패키지는 일치하는 호스트 및 API 파일이 있는 검증된 Kiln 번들, kiln/kiln.json의 mods.community_libraries 활성화, 호환 가능한 공급자가 필요합니다."
       }
     },
     "steps": {

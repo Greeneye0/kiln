@@ -18,6 +18,12 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   const args = { ...f.args, count };
   const title = t(`${base}.title`, args);
   const text = t(`${base}.text`, args);
+  if (f.check === "community-libraries") {
+    const { reason } = f.args;
+    const detail = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : "";
+    if (!detail) return { title: f.title || title, text: f.text || text };
+    return { title, text: [detail, text].filter(Boolean).join(" ") };
+  }
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
   if (!reason || !hasKey(`${base}.${reason}`)) return { title, text };

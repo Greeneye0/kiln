@@ -8154,6 +8154,10 @@
       "steam-system32": {
         "title": "Steam が Kiln を飛ばす Windows の設定で動いています",
         "text": "Steam が更新プログラムやインストーラーから Windows の「prefer System32」ルールを引き継いだため、Steam が起動するゲームは Kiln ではなく Windows 標準の dinput8.dll を読み込みます。Steam を再起動すると解消します。"
+      },
+      "community-libraries": {
+        "title": "コミュニティライブラリの設定または確認が必要です",
+        "text": "コミュニティライブラリパッケージには、一致するホストおよび API ファイルを含む検証済み Kiln バンドル、kiln/kiln.json での mods.community_libraries の有効化、および互換プロバイダーが必要です。"
       }
     },
     "steps": {

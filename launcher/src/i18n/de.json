@@ -8342,6 +8342,10 @@
       "steam-system32": {
         "title": "Steam läuft mit einer Windows-Einstellung, die Kiln übergeht",
         "text": "Steam hat die Windows-Regel „prefer System32“ von einem Updater oder Installer übernommen, daher laden Spiele, die es startet, die dinput8.dll von Windows statt der von Kiln. Ein Neustart von Steam behebt das."
+      },
+      "community-libraries": {
+        "title": "Community-Bibliotheken erfordern Einrichtung oder Prüfung",
+        "text": "Community-Bibliothekspakete benötigen ein verifiziertes Kiln-Paket mit passenden Host- und API-Dateien, aktiviertes mods.community_libraries in kiln/kiln.json und kompatible Anbieter."
       }
     },
     "steps": {

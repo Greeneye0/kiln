@@ -724,6 +724,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             <ModDetails
               row={detailMod}
               rows={mods.rows}
+              previewWarnings={mods.preview.data?.warnings}
               updateStatus={statusOf(updates.data, detailMod.kind, detailMod.id)}
               nexusEnabled={nexus}
               actions={detailActions(detailMod)}
