@@ -212,6 +212,53 @@ public sealed class ConfigTests : KilnTest
     }
 
     [Fact]
+    public void Saving_over_invalid_json_clears_the_error_and_allows_a_new_refusal()
+    {
+        var cfg = Register(NewMod("savefix"));
+        const string bad = "{ oops";
+        System.IO.File.WriteAllText(cfg.FilePath, bad);
+        Config.Poll();
+        Assert.NotNull(cfg.LastError);
+        cfg.Save();
+        Assert.Null(cfg.LastWriteError);
+        Assert.Null(cfg.LastError);
+        System.IO.File.WriteAllText(cfg.FilePath, bad);
+        Config.Poll();
+        Assert.NotNull(cfg.LastError);
+        Assert.Equal(2, Backend.Lines.Count(l => l.Contains("is not valid JSON")));
+    }
+
+    [Theory]
+    [InlineData("{ oops")]
+    [InlineData("[]")]
+    public void Restoring_the_exact_good_text_clears_the_refusal_without_replaying_pending_changes(string bad)
+    {
+        var cfg = Register(NewMod("restore"));
+        cfg.Set("port", 9090);
+        var good = System.IO.File.ReadAllText(cfg.FilePath);
+        var events = new List<ConfigChangedEvent>();
+        cfg.Changed += events.Add;
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            System.IO.File.WriteAllText(cfg.FilePath, bad);
+            Config.Poll();
+            Assert.NotNull(cfg.LastError);
+            System.IO.File.SetLastWriteTimeUtc(cfg.FilePath, DateTime.UtcNow.AddSeconds(5));
+            Config.Poll(); // the same refusal is logged only once, until the file is repaired
+            Assert.Equal(attempt, Backend.Lines.Count(l => l.Contains("keeping the previous values")));
+
+            System.IO.File.WriteAllText(cfg.FilePath, good);
+            Config.Poll();
+            Assert.Null(cfg.LastError);
+            Assert.Null(cfg.Schema()["error"]);
+            Assert.Equal(8080, cfg.Value.Port);
+            Assert.Equal(["port"], cfg.PendingRestart);
+            Assert.Empty(events);
+        }
+    }
+
+    [Fact]
     public void Editing_the_file_raises_the_change_event_on_the_service_tick()
     {
         var mod = NewMod("live");

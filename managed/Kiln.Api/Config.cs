@@ -689,11 +689,27 @@ public abstract class ConfigFile
 
     private (long, long)? _readStamp;  // ReadText's stamp of the text Apply gets next
 
+    private void ClearReadError()
+    {
+        LastError = null;
+        _lastBadText = null;
+    }
+
     private void Apply(string text, bool initial, bool write)
     {
         Stamp = _readStamp ?? ReadStamp();
         _readStamp = null;
-        if (text == _lastText || text == _lastBadText) return;
+        if (text == _lastBadText) return;
+        if (text == _lastText)
+        {
+            // Undoing a broken edit repairs the file without replaying any pending restart changes.
+            if (LastError is not null)
+            {
+                ClearReadError();
+                LoadedAt = DateTime.UtcNow;
+            }
+            return;
+        }
         JsonDocument doc;
         try
         {
@@ -715,8 +731,7 @@ public abstract class ConfigFile
                 Log(LogLevel.Error, $"config {Id}: {LastError}; keeping the previous values");
                 return;
             }
-            LastError = null;
-            _lastBadText = null;
+            ClearReadError();
             var warnings = new List<string>();
             var unknown = new Dictionary<string, List<(string, string)>>(StringComparer.OrdinalIgnoreCase);
             var read = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
@@ -824,6 +839,7 @@ public abstract class ConfigFile
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             File.Move(tmp, FilePath, overwrite: true);
             _lastText = text;
+            ClearReadError();
             UpdateStamp();
             LastWriteError = null;
             _unsaved = false;  // the file holds every value now
@@ -905,9 +921,9 @@ public abstract class ConfigFile
         WorldDirectory = worldDirectory;
         if (leaving) ResetToDefaults();
         FilePath = worldDirectory is null ? "" : System.IO.Path.Combine(worldDirectory, "config", Id + ".json");
-        _lastText = _lastBadText = null;
+        _lastText = null;
         Stamp = default;
-        LastError = null;
+        ClearReadError();
         LastWriteError = null;  // the other world's file
         _unsaved = false;
         Warnings = [];
