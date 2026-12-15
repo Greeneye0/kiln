@@ -198,5 +198,63 @@ describe("Kiln Doctor", () => {
     expect(stateB.title).toContain("clean now");
     expect(stateB.text).toContain("winmm.dll (ShroudForge)");
     expect(stateB.text).not.toContain("{");
+
+    // Empty backend text fallback preserves affected mods, and every non-English locale renders cleanly.
+    const emptyStateA = doctorWords(t, {
+      id: "game-data-not-steam",
+      check: "game-data",
+      level: "problem",
+      title: "",
+      text: "",
+      args: {
+        reason: "size",
+        staleBackupLoaders: "winmm.dll (ShroudForge)",
+        staleBackupFiles: "enshrouded.kfc.bak",
+        mods: "some-eml-mod",
+      },
+    });
+    expect(emptyStateA.title).toBe(table["doctor.finding.game-data.title"]);
+    expect(emptyStateA.text).toContain("some-eml-mod");
+    expect(emptyStateA.text).not.toContain("{");
+
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "en.json")) {
+      const localTable = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const tag = name.slice(0, -5);
+      const lt = (key: string, ...values: unknown[]) => fill(localTable[key], values as Record<string, unknown>[], tag);
+      const renderedA = doctorWords(lt, {
+        id: "game-data-not-steam",
+        check: "game-data",
+        level: "problem",
+        title: "Backend loop title",
+        text: "Backend loop text naming winmm.dll (ShroudForge).",
+        args: {
+          reason: "size",
+          staleBackupLoaders: "winmm.dll (ShroudForge)",
+          staleBackupFiles: "enshrouded.kfc.bak",
+          mods: "some-eml-mod",
+        },
+      });
+      expect(renderedA.title, name).toBe("Backend loop title");
+      expect(renderedA.text, name).toContain("winmm.dll (ShroudForge)");
+      expect(renderedA.text, name).not.toContain("{");
+
+      const renderedEmptyA = doctorWords(lt, {
+        id: "game-data-not-steam",
+        check: "game-data",
+        level: "problem",
+        title: "",
+        text: "",
+        args: {
+          reason: "size",
+          staleBackupLoaders: "winmm.dll (ShroudForge)",
+          staleBackupFiles: "enshrouded.kfc.bak",
+          mods: "some-eml-mod",
+        },
+      });
+      expect(renderedEmptyA.title, name).toBe(localTable["doctor.finding.game-data.title"]);
+      expect(renderedEmptyA.text, name).toContain("some-eml-mod");
+      expect(renderedEmptyA.text, name).not.toContain("{");
+    }
   });
 });

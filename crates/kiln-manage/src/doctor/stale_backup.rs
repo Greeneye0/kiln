@@ -11,6 +11,8 @@ use std::collections::BTreeSet;
 
 /// Maximum standalone mod folders inspected directly under `<game>/mods/`.
 const MODS_SCAN_MAX: usize = 64;
+/// Maximum raw directory entries read from `<game>/mods/` before sorting.
+const MODS_DIR_READ_MAX: usize = 256;
 /// Maximum affected mod IDs listed in a Doctor finding.
 const MODS_LIST_MAX: usize = 12;
 /// Maximum `user.reg` size read when checking Wine/Proton DLL overrides.
@@ -23,12 +25,17 @@ pub(super) struct ConfirmedDataLoader {
     /// Game-relative path with '/' separators (`winmm.dll`, `dbghelp.dll`, `kiln/chain/sf.dll`).
     pub file: String,
     pub engine: Engine,
-    pub via_chain: bool,
+    /// Chain file that loads this DLL (`kiln/chain.ini` or `dinput8-chain.ini`), or `None` for a root proxy DLL.
+    pub chain_source: Option<&'static str>,
     /// Modified EML loader's extra feature (e.g. Holster Toggle), when PE inspection identified one.
     pub modified: Option<String>,
 }
 
 impl ConfirmedDataLoader {
+    fn via_chain(&self) -> bool {
+        self.chain_source.is_some()
+    }
+
     fn label(&self) -> String {
         match (self.engine, self.modified.as_deref()) {
             (Engine::Eml, Some(what)) => format!("{} (modified EML: {what})", self.file),
@@ -43,7 +50,7 @@ impl ConfirmedDataLoader {
             "{}:{}:{}:{}",
             self.file.to_ascii_lowercase(),
             engine_word(self.engine),
-            if self.via_chain { "chain" } else { "root" },
+            self.chain_source.unwrap_or("root"),
             self.modified.as_deref().unwrap_or("")
         )
     }
@@ -60,7 +67,7 @@ pub(super) struct StaleBackupContext {
     pub mods: String,
 }
 
-fn inspect_data_loader(game: &Path, rel: &str, via_chain: bool) -> Option<ConfirmedDataLoader> {
+fn inspect_data_loader(game: &Path, rel: &str, chain_source: Option<&'static str>) -> Option<ConfirmedDataLoader> {
     let path = game_file(game, rel).ok()??;
     let bytes = read_bounded(&path, 8 << 20).ok()??;
     let class = crate::pe::inspect_bytes(&bytes);
@@ -77,38 +84,57 @@ fn inspect_data_loader(game: &Path, rel: &str, via_chain: bool) -> Option<Confir
     Some(ConfirmedDataLoader {
         file,
         engine,
-        via_chain,
+        chain_source,
         modified: (engine == Engine::Eml).then_some(class.modified).flatten(),
     })
 }
 
-fn proton_override_loads(install: &GameInstall, roots: &[SteamRoot], file_name: &str) -> bool {
-    let base = file_name.rsplit('/').next().unwrap_or(file_name);
-    let stem = base
-        .strip_suffix(".dll")
-        .or_else(|| base.strip_suffix(".DLL"))
-        .unwrap_or(base);
-    if stem.is_empty() {
-        return false;
-    }
-    if let Some(lo) = crate::game::launch_options_info(install, roots)
-        && let Some(val) = lo.value.as_deref()
-        && let Some(ov) = crate::game::overrides_in_launch_options(val)
-        && crate::game::overrides_native(&ov, stem)
-    {
-        return true;
-    }
-    if let Some(prefix) = install.prefix.as_deref()
-        && let Ok(Some(bytes)) = read_bounded(&prefix.join("user.reg"), USER_REG_MAX)
-        && crate::game::user_reg_native(&String::from_utf8_lossy(&bytes), stem)
-    {
-        return true;
-    }
-    false
+struct ProtonOverrideCache {
+    launch_overrides: Option<String>,
+    user_reg: Option<String>,
 }
 
-fn loader_active_on_platform(input: &ScanInput<'_>, roots: &[SteamRoot], loader: &ConfirmedDataLoader) -> bool {
-    if loader.via_chain || input.install.platform == Platform::Windows {
+impl ProtonOverrideCache {
+    fn load(install: &GameInstall, roots: &[SteamRoot]) -> Self {
+        let launch_overrides = crate::game::launch_options_info(install, roots)
+            .and_then(|lo| lo.value)
+            .and_then(|val| crate::game::overrides_in_launch_options(&val));
+        let user_reg = install
+            .prefix
+            .as_deref()
+            .and_then(|prefix| read_bounded(&prefix.join("user.reg"), USER_REG_MAX).ok().flatten())
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        Self { launch_overrides, user_reg }
+    }
+
+    fn loads(&self, file_name: &str) -> bool {
+        let base = file_name.rsplit('/').next().unwrap_or(file_name);
+        let low = base.to_ascii_lowercase();
+        let stem = low.strip_suffix(".dll").unwrap_or(&low);
+        if stem.is_empty() {
+            return false;
+        }
+        if let Some(ov) = self.launch_overrides.as_deref()
+            && crate::game::overrides_native(ov, stem)
+        {
+            return true;
+        }
+        if let Some(reg) = self.user_reg.as_deref()
+            && crate::game::user_reg_native(reg, stem)
+        {
+            return true;
+        }
+        false
+    }
+}
+
+fn loader_active_on_platform(
+    input: &ScanInput<'_>,
+    roots: &[SteamRoot],
+    proton_cache: &mut Option<ProtonOverrideCache>,
+    loader: &ConfirmedDataLoader,
+) -> bool {
+    if loader.via_chain() || input.install.platform == Platform::Windows {
         return true;
     }
     if loader.file.eq_ignore_ascii_case("dinput8.dll") {
@@ -119,19 +145,23 @@ fn loader_active_on_platform(input: &ScanInput<'_>, roots: &[SteamRoot], loader:
         Engine::Eml => ModKind::Eml,
         _ => return false,
     };
-    stood_aside_last_start(&input.install.path, &[kind])
-        || proton_override_loads(input.install, roots, &loader.file)
+    if stood_aside_last_start(&input.install.path, &[kind]) {
+        return true;
+    }
+    let cache = proton_cache.get_or_insert_with(|| ProtonOverrideCache::load(input.install, roots));
+    cache.loads(&loader.file)
 }
 
 /// Positively PE-verified separate ShroudForge / EML loaders present in the game folder or active chain files
 /// that can run on this platform. Never guesses by filename alone and never attributes unrelated loaders
-/// (such as `powrprof.dll` SET/Flame/Enshwick).
+/// (such as `powrprof.dll` SET/Flame/Enshwick) or `[late]`-only entries.
 pub(super) fn confirmed_loaders(input: &ScanInput<'_>, roots: &[SteamRoot]) -> Vec<ConfirmedDataLoader> {
     let game = input.install.path.as_path();
     let mut found: Vec<ConfirmedDataLoader> = Vec::new();
+    let mut proton_cache: Option<ProtonOverrideCache> = None;
     let mut push = |loader: ConfirmedDataLoader| {
         if !found.iter().any(|x| x.file.eq_ignore_ascii_case(&loader.file))
-            && loader_active_on_platform(input, roots, &loader)
+            && loader_active_on_platform(input, roots, &mut proton_cache, &loader)
         {
             found.push(loader);
         }
@@ -142,37 +172,43 @@ pub(super) fn confirmed_loaders(input: &ScanInput<'_>, roots: &[SteamRoot]) -> V
         if name.eq_ignore_ascii_case("steam_api64.dll") {
             continue;
         }
-        if let Some(loader) = inspect_data_loader(game, name, false) {
+        if let Some(loader) = inspect_data_loader(game, name, None) {
             push(loader);
         }
     }
 
-    // 2. Chained entries in kiln/chain.ini ([chain], [profile], [late]).
+    // 2. Active chained entries in kiln/chain.ini ([chain] and [profile]; [late] alone loads nothing).
     if let Ok(Some(bytes)) = chain_bytes(game) {
         let ini = crate::chain::parse(&bytes);
-        for entry in ini.chain.iter().chain(&ini.profile).chain(&ini.late) {
+        for entry in ini.chain.iter().chain(&ini.profile) {
             if entry.relative
                 && entry.status == crate::chain::EntryStatus::Ok
                 && let Some(rel) = mixed::normalize_chain_rel(&entry.path)
-                && let Some(loader) = inspect_data_loader(game, &rel, true)
+                && let Some(loader) = inspect_data_loader(game, &rel, Some(crate::paths::game::CHAIN))
             {
                 push(loader);
             }
         }
     }
 
-    // 3. EMF's dinput8-chain.ini (game-relative DLL lines).
+    // 3. EMF's dinput8-chain.ini ([Chain], [EMF], or before any section; same encoding/comment rules as the proxy).
     if let Ok(Some(path)) = game_file(game, crate::paths::game::EMF_CHAIN)
         && let Ok(Some(bytes)) = read_bounded(&path, crate::chain::MAX_BYTES as u64)
     {
-        for raw in String::from_utf8_lossy(&bytes).lines() {
-            let line = raw.trim().trim_start_matches('\u{feff}');
-            if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with('[') {
+        let text = crate::chain::decode(&bytes);
+        for line in crate::chain::lines(&text) {
+            let crate::chain::IniLine::Text(section, raw) = line else { continue };
+            if section.is_some_and(|s| s != "chain" && s != "emf") {
                 continue;
             }
-            if let Some(rel) = normalize_game_rel(line)
-                && rel.to_ascii_lowercase().ends_with(".dll")
-                && let Some(loader) = inspect_data_loader(game, &rel, true)
+            let value = crate::chain::shared_chain_value(raw);
+            if !value.to_ascii_lowercase().ends_with(".dll") {
+                continue;
+            }
+            let (gp, relative) = crate::chain::game_path(value);
+            if relative
+                && let Some(rel) = normalize_game_rel(&gp)
+                && let Some(loader) = inspect_data_loader(game, &rel, Some(crate::paths::game::EMF_CHAIN))
             {
                 push(loader);
             }
@@ -192,15 +228,48 @@ pub(super) fn confirmed_loaders(input: &ScanInput<'_>, roots: &[SteamRoot]) -> V
     found
 }
 
+fn safe_mod_id(raw: &str) -> Option<&str> {
+    let id = raw.trim();
+    if id.is_empty() || id.chars().count() > 80 || id.chars().any(char::is_control) {
+        return None;
+    }
+    Some(id)
+}
+
+fn find_folder_file_ci(game: &Path, folder: &Path, want: &str) -> Option<PathBuf> {
+    let direct = folder.join(want);
+    if std::fs::symlink_metadata(&direct).is_ok() {
+        return crate::engine_mods::refuse_symlink_path(game, &direct).ok().map(|()| direct);
+    }
+    let rd = std::fs::read_dir(folder).ok()?;
+    let mut found = None;
+    for entry in rd.take(128).flatten() {
+        if entry.file_name().to_string_lossy().eq_ignore_ascii_case(want) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(entry.path());
+        }
+    }
+    let path = found?;
+    crate::engine_mods::refuse_symlink_path(game, &path).ok()?;
+    Some(path)
+}
+
 /// Collects affected EML/ShroudForge mod IDs from the active profile plus enabled standalone folders directly
 /// under `<game>/mods/`, refusing symlinks and staying strictly bounded.
 fn affected_mods(game: &Path) -> String {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut names: Vec<String> = Vec::new();
-    let mut push = |id: &str| {
-        let id = id.trim();
-        if !id.is_empty() && names.len() < MODS_LIST_MAX && seen.insert(id.to_ascii_lowercase()) {
-            names.push(id.to_string());
+    let mut extra = 0usize;
+    let mut push = |raw: &str| {
+        let Some(id) = safe_mod_id(raw) else { return };
+        if seen.insert(id.to_ascii_lowercase()) {
+            if names.len() < MODS_LIST_MAX {
+                names.push(id.to_string());
+            } else {
+                extra += 1;
+            }
         }
     };
 
@@ -225,7 +294,7 @@ fn affected_mods(game: &Path) -> String {
         && let Ok(rd) = std::fs::read_dir(&mods_dir)
     {
         let mut folders: Vec<(String, PathBuf)> = Vec::new();
-        for entry in rd.take(MODS_SCAN_MAX).flatten() {
+        for entry in rd.take(MODS_DIR_READ_MAX).flatten() {
             let p = entry.path();
             if crate::engine_mods::refuse_symlink_path(game, &p).is_err() {
                 continue;
@@ -235,18 +304,16 @@ fn affected_mods(game: &Path) -> String {
             }
         }
         folders.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
-        for (_, folder) in folders {
+        for (_, folder) in folders.into_iter().take(MODS_SCAN_MAX) {
             // Skip explicitly disabled standalone ShroudForge/EML folders.
-            if let Ok(Some(ext)) = read_bounded(&folder.join("extended.mod.json"), 64 * 1024)
+            if let Some(ext_path) = find_folder_file_ci(game, &folder, "extended.mod.json")
+                && let Ok(Some(ext)) = read_bounded(&ext_path, 64 * 1024)
                 && let Ok(v) = serde_json::from_slice::<serde_json::Value>(ext.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&ext))
                 && v.get("enabled").and_then(|e| e.as_bool()) == Some(false)
             {
                 continue;
             }
-            let manifest_path = folder.join("mod.json");
-            if crate::engine_mods::refuse_symlink_path(game, &manifest_path).is_err() {
-                continue;
-            }
+            let Some(manifest_path) = find_folder_file_ci(game, &folder, "mod.json") else { continue };
             let Ok(Some(bytes)) = read_bounded(&manifest_path, 64 * 1024) else { continue };
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)) else {
                 continue;
@@ -258,13 +325,17 @@ fn affected_mods(game: &Path) -> String {
             {
                 continue;
             }
-            if let Some(id) = v.get("id").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty()) {
+            if let Some(id) = v.get("id").and_then(|s| s.as_str()) {
                 push(id);
             }
         }
     }
 
-    names.join(", ")
+    if extra > 0 {
+        format!("{} (+{extra} more)", names.join(", "))
+    } else {
+        names.join(", ")
+    }
 }
 
 fn stale_backup_files(
@@ -322,33 +393,58 @@ fn format_loaders(loaders: &[ConfirmedDataLoader]) -> String {
     loaders.iter().map(ConfirmedDataLoader::label).collect::<Vec<_>>().join(", ")
 }
 
-fn modified_eml_note(loaders: &[ConfirmedDataLoader]) -> String {
-    let mods: Vec<String> = loaders
+fn modified_eml_list(loaders: &[ConfirmedDataLoader]) -> Vec<String> {
+    loaders
         .iter()
         .filter_map(|l| l.modified.as_deref().map(|m| format!("{} ({m})", l.file)))
-        .collect();
-    if mods.is_empty() {
-        String::new()
-    } else {
-        format!(
+        .collect()
+}
+
+fn modified_eml_note(loaders: &[ConfirmedDataLoader]) -> String {
+    let mods = modified_eml_list(loaders);
+    match mods.len() {
+        0 => String::new(),
+        1 => format!(
             " Note: {} is a modified EML loader with a built-in feature; moving it aside also stops that built-in feature.",
+            mods[0]
+        ),
+        _ => format!(
+            " Note: {} are modified EML loaders with built-in features; moving them aside also stops those built-in features.",
             mods.join(", ")
-        )
+        ),
     }
 }
 
 fn loader_action_hint(loaders: &[ConfirmedDataLoader]) -> String {
-    let root_files: Vec<&str> = loaders.iter().filter(|l| !l.via_chain).map(|l| l.file.as_str()).collect();
-    let chain_files: Vec<&str> = loaders.iter().filter(|l| l.via_chain).map(|l| l.file.as_str()).collect();
-    match (root_files.is_empty(), chain_files.is_empty()) {
-        (false, true) => format!("move {} out of the game folder", root_files.join(", ")),
-        (true, false) => format!("switch off {} in kiln/chain.ini or dinput8-chain.ini", chain_files.join(", ")),
-        (false, false) => format!(
-            "move {} out of the game folder and switch off {} in kiln/chain.ini or dinput8-chain.ini",
-            root_files.join(", "),
-            chain_files.join(", ")
-        ),
-        (true, true) => "move or switch off the separate loader".into(),
+    let mut has_dinput8 = false;
+    let mut root_files: Vec<&str> = Vec::new();
+    let mut kiln_chain: Vec<&str> = Vec::new();
+    let mut emf_chain: Vec<&str> = Vec::new();
+    for l in loaders {
+        match l.chain_source {
+            None if l.file.eq_ignore_ascii_case("dinput8.dll") => has_dinput8 = true,
+            None => root_files.push(l.file.as_str()),
+            Some(src) if src == crate::paths::game::CHAIN => kiln_chain.push(l.file.as_str()),
+            Some(_) => emf_chain.push(l.file.as_str()),
+        }
+    }
+    let mut actions: Vec<String> = Vec::new();
+    if has_dinput8 {
+        actions.push("use Runtime to install or repair Kiln's dinput8.dll (or Switch from ShroudForge)".into());
+    }
+    if !root_files.is_empty() {
+        actions.push(format!("move {} out of the game folder", root_files.join(", ")));
+    }
+    if !kiln_chain.is_empty() {
+        actions.push(format!("switch off {} in {}", kiln_chain.join(", "), crate::paths::game::CHAIN));
+    }
+    if !emf_chain.is_empty() {
+        actions.push(format!("switch off {} in {}", emf_chain.join(", "), crate::paths::game::EMF_CHAIN));
+    }
+    if actions.is_empty() {
+        "move or switch off the separate loader".into()
+    } else {
+        actions.join(" and ")
     }
 }
 
@@ -356,6 +452,7 @@ fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut 
     let loaders_text = format_loaders(&info.loaders);
     let backups_joined = info.backup_names.join(", ");
     let backups_detail = info.backup_details.join("; ");
+    let modified_list = modified_eml_list(&info.loaders);
     let modified_note = modified_eml_note(&info.loaders);
     let loader_hint = loader_action_hint(&info.loaders);
     let mods_sentence = if info.mods.is_empty() {
@@ -374,12 +471,19 @@ fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut 
         DATA_FILES[0],
         DATA_FILES[1],
     );
-    f.args.insert("staleBackupLoaders".into(), loaders_text);
-    f.args.insert("staleBackupFiles".into(), backups_joined);
+    f.args.insert("staleBackupLoaders".into(), loaders_text.clone());
+    f.args.insert("staleBackupFiles".into(), backups_joined.clone());
+    f.args.insert("staleBackupDetails".into(), backups_detail);
+    if !modified_list.is_empty() {
+        f.args.insert("modifiedEml".into(), modified_list.join(", "));
+    }
     if !info.mods.is_empty() {
         f.args.insert("mods".into(), info.mods.clone());
     }
     if let Some(fix) = &mut f.fix {
+        fix.lines.push(format!(
+            "Steam Verify leaves {backups_joined} and {loaders_text} untouched; move {backups_joined} out of the game folder yourself before starting again so the Verify loop does not repeat."
+        ));
         let mut parts = vec![fix.token.clone(), info.backup_names.join(","), info.mods.clone()];
         parts.extend(info.loaders.iter().map(ConfirmedDataLoader::key));
         fix.token = token_of(&parts);
@@ -442,6 +546,7 @@ pub(super) fn after_verify_finding(
     let loaders_text = format_loaders(&info.loaders);
     let backups_joined = info.backup_names.join(", ");
     let backups_detail = info.backup_details.join("; ");
+    let modified_list = modified_eml_list(&info.loaders);
     let modified_note = modified_eml_note(&info.loaders);
     let loader_hint = loader_action_hint(&info.loaders);
     let mods_sentence = if info.mods.is_empty() {
@@ -449,11 +554,20 @@ pub(super) fn after_verify_finding(
     } else {
         format!(" Affected mods: {}.", info.mods)
     };
+    let backup_phrase = if info.backup_names.len() == 1 {
+        "a stale backup file remains"
+    } else {
+        "stale backup files remain"
+    };
 
     let mut args = BTreeMap::new();
     args.insert("reason".into(), "staleBackupAfterVerify".into());
     args.insert("staleBackupLoaders".into(), loaders_text.clone());
     args.insert("staleBackupFiles".into(), backups_joined.clone());
+    args.insert("staleBackupDetails".into(), backups_detail.clone());
+    if !modified_list.is_empty() {
+        args.insert("modifiedEml".into(), modified_list.join(", "));
+    }
     if !info.mods.is_empty() {
         args.insert("mods".into(), info.mods.clone());
     }
@@ -477,7 +591,7 @@ pub(super) fn after_verify_finding(
         level: Level::Warning,
         title: "Steam's game data is clean now, but a stale backup and separate loader can re-break it on the next start.".into(),
         text: format!(
-            "{} and {} currently match Steam's files, but stale backup files remain ({backups_detail}) alongside confirmed separate data-writing {}: {loaders_text}. \
+            "{} and {} currently match Steam's files, but {backup_phrase} ({backups_detail}) alongside confirmed separate data-writing {}: {loaders_text}. \
              Starting the game while both remain can reapply the old backup pair over Steam's verified files and restart the Steam Verify loop. \
              Move {backups_joined} out of the game folder yourself before starting again (and {loader_hint} if letting Kiln manage game data).{modified_note}{mods_sentence}",
             DATA_FILES[0],

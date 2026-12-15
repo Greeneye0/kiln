@@ -52,18 +52,20 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   if (reason === "staleBackupAfterVerify") {
     const kTitle = `${base}.staleBackupAfterVerifyTitle`;
     const kText = `${base}.staleBackupAfterVerify`;
+    const modNote = f.args.modifiedEml && hasKey(`${base}.modifiedEmlNote`) ? t(`${base}.modifiedEmlNote`, args) : "";
     if (hasKey(kTitle) && hasKey(kText)) {
-      return { title: t(kTitle, args), text: [t(kText, args), mods].filter(Boolean).join(" ") };
+      return { title: t(kTitle, args), text: [t(kText, args), modNote, mods].filter(Boolean).join(" ") };
     }
-    return { title: f.title || title, text: f.text || text };
+    return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
   }
   if (f.args.staleBackupLoaders) {
     const kTitle = `${base}.staleBackupLoopTitle`;
     const kText = `${base}.staleBackupLoop`;
+    const modNote = f.args.modifiedEml && hasKey(`${base}.modifiedEmlNote`) ? t(`${base}.modifiedEmlNote`, args) : "";
     if (hasKey(kTitle) && hasKey(kText)) {
-      return { title: t(kTitle, args), text: [t(kText, args), mods].filter(Boolean).join(" ") };
+      return { title: t(kTitle, args), text: [t(kText, args), modNote, mods].filter(Boolean).join(" ") };
     }
-    return { title: f.title || title, text: f.text || text };
+    return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
   }
   if (!reason || !hasKey(`${base}.${reason}`)) return { title, text: [text, mods].filter(Boolean).join(" ") };
   const detail = t(`${base}.${reason}`, args);

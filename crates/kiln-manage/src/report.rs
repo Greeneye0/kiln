@@ -1923,27 +1923,63 @@ struct SfClientStartupLog {
     omitted: usize,
     truncated_read: bool,
     modified: Option<SystemTime>,
-    notable_line: Option<String>,
 }
 
-/// Finds a unique case-insensitive child name inside `dir` (so Proton case variants match without guessing on
-/// collisions).
+/// Finds a unique case-insensitive child name directly on an already-pinned directory file descriptor
+/// (so Proton case variants match with zero path re-traversal TOCTOU and never guess on collisions).
 #[cfg(unix)]
-fn ci_single_entry(dir: &Path, want: &str) -> std::io::Result<Option<std::ffi::OsString>> {
-    let rd = match std::fs::read_dir(dir) {
-        Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+fn ci_single_entry_fd(dir: &std::fs::File, want: &str) -> std::io::Result<Option<std::ffi::OsString>> {
+    use std::ffi::{CStr, OsStr, OsString};
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    struct DirGuard(*mut libc::DIR);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            // SAFETY: self.0 was returned by libc::fdopendir and has not yet been closed.
+            unsafe {
+                libc::closedir(self.0);
+            }
+        }
+    }
+    // SAFETY: live directory fd, static NUL-terminated ".", read-only directory open.
+    let scan_fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            c".".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
     };
-    let mut found: Option<std::ffi::OsString> = None;
-    for entry in rd {
-        let entry = entry?;
-        let name = entry.file_name();
+    if scan_fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: scan_fd is a newly opened owned directory fd.
+    let dp = unsafe { libc::fdopendir(scan_fd) };
+    if dp.is_null() {
+        let e = std::io::Error::last_os_error();
+        // SAFETY: fdopendir failed, so scan_fd is still owned by us.
+        unsafe {
+            libc::close(scan_fd);
+        }
+        return Err(e);
+    }
+    let _guard = DirGuard(dp);
+    let mut found: Option<OsString> = None;
+    loop {
+        // SAFETY: dp is a live DIR* owned by _guard.
+        let entry = unsafe { libc::readdir(dp) };
+        if entry.is_null() {
+            break;
+        }
+        // SAFETY: d_name is NUL-terminated for the lifetime of this readdir call.
+        let bytes = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()).to_bytes() };
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        let name = OsStr::from_bytes(bytes);
         if name.to_string_lossy().eq_ignore_ascii_case(want) {
             if found.is_some() {
                 return Err(std::io::Error::other("ambiguous case-variant path, not followed"));
             }
-            found = Some(name);
+            found = Some(name.to_os_string());
         }
     }
     Ok(found)
@@ -1957,10 +1993,7 @@ fn open_sf_client_log(game: &Path) -> std::io::Result<std::fs::File> {
         use std::ffi::CString;
         use std::os::{
             fd::{AsRawFd, FromRawFd},
-            unix::{
-                ffi::OsStrExt,
-                fs::{MetadataExt, OpenOptionsExt},
-            },
+            unix::{ffi::OsStrExt, fs::OpenOptionsExt},
         };
         fn child(dir: &std::fs::File, name: &std::ffi::OsStr, directory: bool) -> std::io::Result<std::fs::File> {
             let cname = CString::new(name.as_bytes()).map_err(|_| std::io::Error::other("invalid file name"))?;
@@ -1982,29 +2015,16 @@ fn open_sf_client_log(game: &Path) -> std::io::Result<std::fs::File> {
             // SAFETY: openat returned a new owned fd.
             Ok(unsafe { std::fs::File::from_raw_fd(fd) })
         }
-        fn same_dir(pinned: &std::fs::File, path: &Path) -> std::io::Result<bool> {
-            let pm = pinned.metadata()?;
-            let lm = std::fs::symlink_metadata(path)?;
-            Ok(lm.is_dir() && !crate::quick::import_is_link(&lm) && pm.dev() == lm.dev() && pm.ino() == lm.ino())
-        }
         let root = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC).open(game)?;
-        let Some(sf_name) = ci_single_entry(game, "shroudforge")? else {
+        let Some(sf_name) = ci_single_entry_fd(&root, "shroudforge")? else {
             return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
         };
         let sf_dir = child(&root, &sf_name, true)?;
-        let sf_path = game.join(&sf_name);
-        if !same_dir(&sf_dir, &sf_path)? {
-            return Err(std::io::Error::other("a link or non-directory, not followed"));
-        }
-        let Some(logs_name) = ci_single_entry(&sf_path, "logs")? else {
+        let Some(logs_name) = ci_single_entry_fd(&sf_dir, "logs")? else {
             return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
         };
         let logs_dir = child(&sf_dir, &logs_name, true)?;
-        let logs_path = sf_path.join(&logs_name);
-        if !same_dir(&logs_dir, &logs_path)? {
-            return Err(std::io::Error::other("a link or non-directory, not followed"));
-        }
-        let Some(file_name) = ci_single_entry(&logs_path, "shroudforge-client.log")? else {
+        let Some(file_name) = ci_single_entry_fd(&logs_dir, "shroudforge-client.log")? else {
             return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
         };
         child(&logs_dir, &file_name, false)
@@ -2044,26 +2064,99 @@ fn open_sf_client_log(game: &Path) -> std::io::Result<std::fs::File> {
     Err(std::io::Error::other("safe ShroudForge log reads are not supported on this platform"))
 }
 
+fn has_token_prefix(low: &str, prefix: &str) -> bool {
+    let b = low.as_bytes();
+    let mut from = 0;
+    while let Some(pos) = low[from..].find(prefix) {
+        let at = from + pos;
+        if at == 0 || !b[at - 1].is_ascii_alphanumeric() {
+            return true;
+        }
+        from = at + prefix.len();
+    }
+    false
+}
+
+fn has_secret_kv(low: &str) -> bool {
+    const KEYS: &[&str] = &[
+        "secret", "token", "private_key", "private-key", "session_id", "sessionid",
+        "apikey", "api_key", "api-key", "password", "passwd", "passphrase", "credential",
+    ];
+    let b = low.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-');
+    let mut i = 0;
+    while i < b.len() {
+        if !ident(b[i]) || (i > 0 && ident(b[i - 1])) {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < b.len() && ident(b[j]) {
+            j += 1;
+        }
+        let word = &low[i..j];
+        if KEYS.iter().any(|k| word.contains(k)) {
+            let mut k = j;
+            if k < b.len() && matches!(b[k], b'"' | b'\'') {
+                k += 1;
+            }
+            while k < b.len() && matches!(b[k], b' ' | b'\t') {
+                k += 1;
+            }
+            if k < b.len() && (b[k] == b'=' || (b[k] == b':' && b.get(k + 1) != Some(&b':'))) {
+                return true;
+            }
+        }
+        i = j;
+    }
+    false
+}
+
+fn has_url_userinfo(low: &str) -> bool {
+    let mut from = 0;
+    while let Some(pos) = low[from..].find("://") {
+        let auth_start = from + pos + 3;
+        let rest = &low[auth_start..];
+        let auth_end = rest
+            .find(|c: char| matches!(c, '/' | '?' | '#' | ' ' | '\t' | '"' | '\'' | ')' | ']'))
+            .unwrap_or(rest.len());
+        let authority = &rest[..auth_end];
+        if let Some(at) = authority.find('@')
+            && authority[..at].contains(':')
+        {
+            return true;
+        }
+        from = auth_start;
+    }
+    false
+}
+
 /// Hard privacy denylist for `shroudforge/logs/shroudforge-client.log`: lines matching chat, credentials/auth/keys,
-/// webhooks, or player/account chatter are always dropped even if they also mention startup or errors.
+/// webhooks, URL userinfo, or player/account chatter are always dropped even if they also mention startup or errors.
 fn sf_line_private(low: &str) -> bool {
     const DENY: &[&str] = &[
         // chat / messaging
-        "[chat]", "chat:", "chat message", "world chat", "party chat", "global chat", "guild chat",
-        "player chat", "whisper", "[say]", "say:", "said:", "[dm]", "private message",
+        "[chat]", "chat:", "chat message", "chat_message", "sent message", "world chat", "party chat",
+        "global chat", "guild chat", "player chat", "whisper", "[whisper]", "[guild]", "[party]",
+        "[world]", "[tell]", "tell:", "[msg]", "[say]", "say:", "said:", "[dm]", "private message",
         // credentials / auth / private keys / webhooks
-        "authorization:", "bearer ", "basic ", "x-api-key", "set-cookie", "cookie:",
-        "-----begin ", "ssh-rsa", "ssh-ed25519",
+        "authorization:", "proxy-authorization:", "bearer ", "x-api-key", "x-auth-token",
+        "set-cookie", "cookie:", "-----begin ", "ssh-rsa", "ssh-ed25519",
         "discord.com/api/webhooks", "discordapp.com/api/webhooks", "webhook",
-        "ghp_", "gho_", "github_pat_", "sk-",
         "password", "passwd", "passphrase", "apikey", "api_key", "api-key", "credential",
         "access_token", "refresh_token", "auth_token", "session_token",
-        "client_secret", "api_secret", "secret=", "secret:", "token=", "token:",
+        "client_secret", "api_secret", "private_key", "private-key", "session_id", "sessionid",
         // player / account session chatter
         "player '", "logged in", "remove player", "character name", "character_name",
         "steam account", "account name", "display name",
     ];
+    const PREFIX_TOKENS: &[&str] = &[
+        "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "sk-", "sk_live_", "sk_test_", "eyjhbg",
+    ];
     DENY.iter().any(|k| low.contains(k))
+        || PREFIX_TOKENS.iter().any(|p| has_token_prefix(low, p))
+        || has_secret_kv(low)
+        || has_url_userinfo(low)
 }
 
 /// Startup, loader, asset-prep, backup/restore, mod-discovery, and error/warning relevance filter for
@@ -2098,9 +2191,32 @@ fn sf_line_notable(low: &str) -> bool {
     NOTABLE.iter().any(|k| low.contains(k))
 }
 
+/// Keeps a contiguous newest suffix of lines within [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`],
+/// returning `(joined_text, kept_count, dropped_count)`.
+fn bound_newest_lines(lines: &[&str]) -> (String, usize, usize) {
+    let mut kept_rev: Vec<&str> = Vec::new();
+    let mut bytes = 0usize;
+    for &line in lines.iter().rev() {
+        let add = line.len() + 1;
+        if kept_rev.len() >= SF_STARTUP_MAX_LINES || bytes + add > SF_STARTUP_MAX_BYTES {
+            break;
+        }
+        bytes += add;
+        kept_rev.push(line);
+    }
+    let dropped = lines.len().saturating_sub(kept_rev.len());
+    kept_rev.reverse();
+    let mut text = String::with_capacity(bytes);
+    for l in &kept_rev {
+        text.push_str(l);
+        text.push('\n');
+    }
+    (text, kept_rev.len(), dropped)
+}
+
 /// Distills complete lines of `shroudforge/logs/shroudforge-client.log` down to bounded startup evidence:
-/// drops chat/credential/private chatter first, retains only startup-relevant lines, and keeps the newest lines
-/// within [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`].
+/// drops chat/credential/private chatter first, retains only startup-relevant lines, and keeps the newest
+/// contiguous lines within [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`].
 fn distill_sf_startup_log(raw: &str, truncated_read: bool, modified: Option<SystemTime>) -> SfClientStartupLog {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let mut matching: Vec<&str> = Vec::new();
@@ -2121,30 +2237,32 @@ fn distill_sf_startup_log(raw: &str, truncated_read: bool, modified: Option<Syst
         }
         matching.push(line);
     }
-    let mut kept_rev: Vec<&str> = Vec::new();
-    let mut bytes = 0usize;
-    for &line in matching.iter().rev() {
-        let add = line.len() + 1;
-        if kept_rev.len() >= SF_STARTUP_MAX_LINES || bytes + add > SF_STARTUP_MAX_BYTES {
-            omitted += 1;
-            continue;
-        }
-        bytes += add;
-        kept_rev.push(line);
+    let (text, kept, dropped) = bound_newest_lines(&matching);
+    SfClientStartupLog { text, kept, omitted: omitted + dropped, truncated_read, modified }
+}
+
+/// Redacts a distilled ShroudForge startup log and re-enforces [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`]
+/// after redaction expansion, returning `(redacted_body, kept, total_omitted, notable_redacted_line)`.
+fn finalize_sf_startup_log(sf: &SfClientStartupLog, red: &Redactor) -> (String, usize, usize, Option<String>) {
+    let redacted = redact(&sf.text, red);
+    if red.players_overflow {
+        return (redacted.clone(), sf.kept, sf.omitted, Some(redacted));
     }
-    kept_rev.reverse();
-    let notable_line = kept_rev
-        .iter()
+    let lines: Vec<&str> = redacted.lines().filter(|l| !l.trim().is_empty()).collect();
+    let (body, kept, dropped) = bound_newest_lines(&lines);
+    let notable = body
+        .lines()
         .rev()
         .find(|l| sf_line_notable(&l.to_ascii_lowercase()))
-        .or_else(|| kept_rev.last())
+        .or_else(|| body.lines().last())
         .map(|l| l.trim().to_string());
-    let mut text = String::with_capacity(bytes);
-    for l in &kept_rev {
-        text.push_str(l);
-        text.push('\n');
-    }
-    SfClientStartupLog { text, kept: kept_rev.len(), omitted, truncated_read, modified, notable_line }
+    (body, kept, sf.omitted + dropped, notable)
+}
+
+/// Regular non-symlink file mtime (never follows symlinks or junctions).
+fn regular_mtime(path: &Path) -> Option<SystemTime> {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    (m.is_file() && !crate::quick::import_is_link(&m)).then(|| m.modified().ok()).flatten()
 }
 
 /// Reads bounded, filtered startup evidence from `<game>/shroudforge/logs/shroudforge-client.log` through one
@@ -2853,7 +2971,12 @@ pub fn build(input: &ReportInput) -> Report {
     let sf_log_excluded = input.exclude.iter().any(|e| e == SF_CLIENT_LOG_FILE || e == EXCLUDE_OTHER_MODS);
     let sf_client_log_read = game_dir
         .as_deref()
-        .filter(|_| install.as_ref().is_none_or(|i| i.kind != GameKind::Server))
+        .filter(|g| {
+            install.as_ref().map_or_else(
+                || !(g.join(crate::game::SERVER_EXE).is_file() && !g.join(crate::game::CLIENT_EXE).is_file()),
+                |i| i.kind != GameKind::Server,
+            )
+        })
         .map(read_sf_client_startup_log);
     // other people's names: the players the logs in the report name (a co-op host's friends, a server's players)
     for read in [&kiln_log_read, &shroudlink_log_read].into_iter().flatten() {
@@ -3260,16 +3383,22 @@ pub fn build(input: &ReportInput) -> Report {
     let mut ls = String::new();
     let proxy_log_path = rel(&game, crate::paths::game::PROXY_LOG);
     let proxy_log_read = tail(&proxy_log_path, SMALL_LOG_MAX);
-    let proxy_time = std::fs::metadata(&proxy_log_path).and_then(|m| m.modified()).ok();
+    let proxy_time = regular_mtime(&proxy_log_path);
     let proxy_started_at = proxy_start(&proxy_log_path);
     let proxy_state = match &proxy_log_read {
         Ok(Some((text, true))) => {
-            let head_line = head(&proxy_log_path, 512)
+            let head_lines = head(&proxy_log_path, 512)
                 .ok()
                 .flatten()
-                .map(|(b, _)| String::from_utf8_lossy(&b).replace('\r', ""))
-                .and_then(|s| s.lines().next().map(str::to_string));
-            match head_line {
+                .map(|(b, cut)| {
+                    if cut {
+                        game_log_text(&b, false)
+                    } else {
+                        String::from_utf8_lossy(&b).replace('\r', "")
+                    }
+                })
+                .filter(|s| !s.is_empty());
+            match head_lines {
                 Some(first) => crate::logs::proxy_state(&format!("{first}\n{text}")),
                 None => crate::logs::proxy_state(text),
             }
@@ -3284,7 +3413,7 @@ pub fn build(input: &ReportInput) -> Report {
             None
         }
     };
-    let boot_time = std::fs::metadata(game.join(crate::paths::game::BOOT_JSON)).and_then(|m| m.modified()).ok();
+    let boot_time = regular_mtime(&game.join(crate::paths::game::BOOT_JSON));
     let boot_pack = boot.as_ref().and_then(|_| read_boot_build_pack(&game));
     if proxy_state.started {
         let ver = proxy_state.version.as_deref().unwrap_or("?");
@@ -3353,7 +3482,11 @@ pub fn build(input: &ReportInput) -> Report {
         }
         None => {
             if proxy_state.started {
-                let _ = writeln!(ls, "boot.json:     none (Kiln's proxy ran in proxy.log, but Kiln's core did not write boot.json)");
+                if proxy_state.play_once_vanilla {
+                    let _ = writeln!(ls, "boot.json:     none (the last proxy.log was play-once vanilla, so Kiln's core did not run)");
+                } else {
+                    let _ = writeln!(ls, "boot.json:     none (Kiln's proxy ran in proxy.log, but Kiln's core did not write boot.json)");
+                }
                 let pid_part = proxy_state.pid.map(|p| format!("pid {p}, ")).unwrap_or_default();
                 facts.last_start = Some(format!("proxy ran ({pid_part}{}); no boot.json", proxy_stage_short(&proxy_state)));
             } else {
@@ -3881,30 +4014,38 @@ pub fn build(input: &ReportInput) -> Report {
     let proxy_log = cx.add_tail_result(&format!("game/{}", crate::paths::game::PROXY_LOG), &proxy_log_read, SMALL_LOG_MAX);
     let proxy_log_current = facts.running
         && crate::launch::written_after_start(proxy_time, facts.running_started);
-    let kiln_log_time = std::fs::metadata(rel(&game, "kiln/logs/kiln.log")).and_then(|m| m.modified()).ok();
+    let kiln_log_time = regular_mtime(&rel(&game, "kiln/logs/kiln.log"));
     let game_log_time = game_logs
         .iter()
         .flatten()
         .filter_map(|l| l.content.as_ref().ok()?.as_ref()?.modified)
         .max();
-    let sf_client_log_included = !sf_log_excluded
-        && facts.side != Some("server")
-        && matches!(&sf_client_log_read, Some(Ok(Some(_))));
+    let sf_finalized = (facts.side != Some("server"))
+        .then(|| {
+            sf_client_log_read
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|o| o.as_ref())
+                .map(|sf| (sf, finalize_sf_startup_log(sf, cx.red)))
+        })
+        .flatten();
+    let sf_client_log_included = !sf_log_excluded && sf_finalized.is_some();
     if sf_client_log_included
-        && let Some(Ok(Some(sf))) = &sf_client_log_read
+        && let Some((sf, (_, kept, _, notable))) = &sf_finalized
     {
-        let start_ref = proxy_started_at.or(proxy_time).or(boot_time);
+        let start_ref = [facts.running_started, proxy_started_at.or(proxy_time), boot_time]
+            .into_iter()
+            .flatten()
+            .max();
         let stale_tag = match (sf.modified, start_ref) {
             (Some(m), Some(r)) if m + std::time::Duration::from_secs(120) < r => {
                 format!(" [older than last start, modified {}]", rfc(m))
             }
             _ => String::new(),
         };
-        let preview = sf
-            .notable_line
+        let preview = notable
             .as_deref()
-            .map(|l| {
-                let r = redact(l, cx.red);
+            .map(|r| {
                 let flat: String = r.split_whitespace().collect::<Vec<_>>().join(" ");
                 if flat.chars().count() > 200 {
                     let cut: String = flat.chars().take(197).collect();
@@ -3919,7 +4060,7 @@ pub fn build(input: &ReportInput) -> Report {
         let _ = writeln!(
             ls,
             "ShroudForge log: {} in {SF_CLIENT_LOG_FILE}{stale_tag}{preview}",
-            plural(sf.kept, "startup line", "startup lines")
+            plural(*kept, "startup line", "startup lines")
         );
     }
     cx.add_tail("kiln/logs/eml.log", SMALL_LOG_MAX);
@@ -3978,25 +4119,21 @@ pub fn build(input: &ReportInput) -> Report {
         }
     }
     folder_mod_logs(&mut cx, game);
-    if facts.side != Some("server")
-        && let Some(sf_read) = &sf_client_log_read
-    {
-        match sf_read {
-            Ok(Some(sf)) => {
-                let scope = if sf.truncated_read {
-                    format!("the last {}", crate::util::human_size(SF_CLIENT_LOG_SCAN_MAX))
-                } else {
-                    "the file".into()
-                };
-                let note = format!(
-                    "Filtered startup lines from shroudforge/logs/shroudforge-client.log ({} kept from {scope}; {} non-startup or filtered lines omitted).",
-                    plural(sf.kept, "line", "lines"),
-                    sf.omitted,
-                );
-                cx.add_log_text(SF_CLIENT_LOG_FILE, &sf.text, Some(&note));
-            }
-            Ok(None) => {}
-            Err(e) => cx.err(SF_CLIENT_LOG_FILE, format!("could not read: {e}")),
+    if facts.side != Some("server") {
+        if let Some((sf, (body, kept, omitted, _))) = sf_finalized {
+            let scope = if sf.truncated_read {
+                format!("the last {}", crate::util::human_size(SF_CLIENT_LOG_SCAN_MAX))
+            } else {
+                "the file".into()
+            };
+            let note = format!(
+                "Filtered startup lines from shroudforge/logs/shroudforge-client.log ({} kept from {scope}; {} non-startup or filtered lines omitted).",
+                plural(kept, "line", "lines"),
+                omitted,
+            );
+            cx.add_redacted(SF_CLIENT_LOG_FILE, body, Some(&note), true);
+        } else if let Some(Err(e)) = &sf_client_log_read {
+            cx.err(SF_CLIENT_LOG_FILE, format!("could not read: {e}"));
         }
     }
     check_auto_loot_double(&mut cx, game, profile.as_ref());
@@ -5995,7 +6132,10 @@ fn stale_logs_note(
                 format!("kiln.log is older ({})", details.join(", "))
             }
         }
-        None => "kiln.log is missing".into(),
+        None => match kiln_log_time {
+            Some(t) => format!("kiln.log is older ({})", rfc(t)),
+            None => "kiln.log is missing".into(),
+        },
     };
     let boot_part = match boot {
         Some(b) => {
@@ -6009,7 +6149,10 @@ fn stale_logs_note(
                 None => format!("boot.json is older (pid {})", b.pid),
             }
         }
-        None => "boot.json is missing".into(),
+        None => match boot_time {
+            Some(t) => format!("boot.json is older or unreadable ({})", rfc(t)),
+            None => "boot.json is missing".into(),
+        },
     };
     format!("{kiln_part}; {boot_part}")
 }
@@ -6073,11 +6216,17 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
     let boot_at = boot_time.map(crate::util::unix);
     let kiln_log_at = ctx.kiln_log_time.map(crate::util::unix);
     let game_log_at = ctx.game_log_time.map(crate::util::unix);
+    let last_launch = dirs.and_then(|d| crate::launch::last_launch(d, i).ok().flatten());
+    let last_launched_sec = last_launch
+        .as_ref()
+        .and_then(|l| crate::util::parse_rfc3339(&l.launched));
     let progress_path = rel(&i.path, crate::start_progress::PROGRESS_JSON);
-    let progress = std::fs::read_to_string(&progress_path)
+    let progress = head(&progress_path, 256 * 1024)
         .ok()
-        .and_then(|t| crate::start_progress::parse_progress(&t));
-    let progress_time = std::fs::metadata(&progress_path).and_then(|m| m.modified()).ok();
+        .flatten()
+        .filter(|(_, cut)| !*cut)
+        .and_then(|(b, _)| std::str::from_utf8(&b).ok().and_then(crate::start_progress::parse_progress));
+    let progress_time = regular_mtime(&progress_path);
     let progress_sec = progress
         .as_ref()
         .and_then(|p| crate::start_progress::parse_ms(&p.started).map(|m| m.div_euclid(1000)))
@@ -6086,7 +6235,13 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
     let boot_matches_proxy = |p: &crate::logs::ProxyState| -> bool {
         let Some(b) = boot else { return false };
         let pid_ok = p.pid.is_none_or(|pp| pp == b.pid);
-        let time_ok = boot_at.zip(proxy_event_sec).is_none_or(|(ba, pa)| ba + 10 >= pa);
+        let time_ok = boot_at.zip(proxy_event_sec).is_none_or(|(ba, pa)| {
+            ba + 10 >= pa
+                // After a slow boot (>450 s), gate_entry may append a post-boot entry-gate line to proxy.log
+                // after boot.json was written, causing proxy_start() to return None and proxy_event_sec to reflect
+                // that post-boot append time rather than process start.
+                || (p.pid == Some(b.pid) && p.entry_gate_after_boot && ctx.proxy_started_at.is_none() && ba + 300 >= pa)
+        });
         pid_ok && time_ok
     };
     let kiln_log_matches_proxy = |p: &crate::logs::ProxyState| -> bool {
@@ -6110,8 +6265,13 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
     if facts.running {
         let current = boot.is_some_and(|b| crate::launch::boot_is_current(i, b));
         if !current {
+            let unknown_start_stale = facts.running_started.is_none()
+                && (boot_at.zip(proxy_event_sec).is_some_and(|(ba, pa)| ba > pa + 10)
+                    || last_launched_sec.zip(proxy_event_sec).is_some_and(|(la, pa)| pa + 30 < la)
+                    || (i.platform != Platform::Windows && facts.override_not_loaded.is_some()));
             let proxy_running_current = proxy_state.filter(|p| {
                 ctx.proxy_log_current
+                    && !unknown_start_stale
                     && (i.platform != Platform::Windows
                         || facts.running_pid.zip(p.pid).is_none_or(|(rp, pp)| rp == pp))
             });
@@ -6201,8 +6361,8 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
                 said = true;
             }
         }
-    } else if let Some(last) = dirs.and_then(|d| crate::launch::last_launch(d, i).ok().flatten())
-        && let Some(launched) = crate::util::parse_rfc3339(&last.launched)
+    } else if let Some(last) = last_launch.as_ref()
+        && let Some(launched) = last_launched_sec
         && last.mode != crate::launch::LaunchMode::Vanilla
     {
         if boot_at.is_none_or(|b| b + 30 < launched) {
@@ -6225,11 +6385,16 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
                         (true, false) => "kiln.log is from that start",
                         _ => "progress.json is from that start",
                     };
+                    let step = progress_matches_proxy(p)
+                        .then(|| progress.as_ref().and_then(progress_step))
+                        .flatten()
+                        .map(|s| format!(" at \"{s}\""))
+                        .unwrap_or_default();
                     cx.find(
                         "proxy-boot-incomplete",
                         Level::Problem,
                         format!(
-                            "The last start from the launcher ({}) loaded Kiln's proxy (dinput8.dll{}) and started Kiln's core ({core_src}), but ended without writing a fresh boot.json (boot.json is {boot_is}). Because kiln/logs/proxy.log is from that start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name} for the later startup failure.",
+                            "The last start from the launcher ({}) loaded Kiln's proxy (dinput8.dll{}) and started Kiln's core ({core_src}), but ended{step} without writing a fresh boot.json (boot.json is {boot_is}). Because kiln/logs/proxy.log is from that start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name} for the later startup failure.",
                             last.launched,
                             pid_text(p),
                         ),
@@ -6262,16 +6427,33 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
         && facts.override_not_loaded.is_none()
         && !boot_matches_proxy(p)
     {
+        let kiln_matches = kiln_log_matches_proxy(p);
+        let prog_matches = progress_matches_proxy(p);
         let boot_is_newer = boot_at.zip(proxy_event_sec).is_some_and(|(ba, pa)| ba > pa + 10);
-        let kiln_log_is_newer = kiln_log_at.zip(proxy_event_sec).is_some_and(|(ka, pa)| ka > pa + 10);
-        let game_log_much_newer = game_log_at.zip(proxy_event_sec).is_some_and(|(ga, pa)| ga > pa + 600);
+        // Only a kiln.log from a DIFFERENT start supersedes proxy.log; a matching-PID kiln.log belongs to this start.
+        let kiln_log_is_newer = !kiln_matches
+            && kiln_log_at.zip(proxy_event_sec).is_some_and(|(ka, pa)| ka > pa + 10);
+        let this_start_latest = [
+            proxy_event_sec,
+            kiln_matches.then_some(kiln_log_at).flatten(),
+            prog_matches.then(|| progress_time.map(crate::util::unix)).flatten(),
+        ]
+        .into_iter()
+        .flatten()
+        .max();
+        let game_log_much_newer = game_log_at.zip(this_start_latest).is_some_and(|(ga, sa)| ga > sa + 600);
         if !boot_is_newer && !kiln_log_is_newer && !game_log_much_newer {
-            if kiln_log_matches_proxy(p) || progress_matches_proxy(p) {
-                let core_src = match (kiln_log_matches_proxy(p), progress_matches_proxy(p)) {
+            if kiln_matches || prog_matches {
+                let core_src = match (kiln_matches, prog_matches) {
                     (true, true) => "kiln.log and progress.json match that proxy start",
                     (true, false) => "kiln.log matches that proxy start",
                     _ => "progress.json matches that proxy start",
                 };
+                let step = prog_matches
+                    .then(|| progress.as_ref().and_then(progress_step))
+                    .flatten()
+                    .map(|s| format!(" at \"{s}\""))
+                    .unwrap_or_default();
                 let boot_is = boot
                     .map(|b| format!("older ({}, pid {})", if !b.written.is_empty() { b.written.clone() } else { boot_time.map(rfc).unwrap_or_else(|| "?".into()) }, b.pid))
                     .unwrap_or_else(|| "missing".into());
@@ -6279,7 +6461,7 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
                     "proxy-boot-incomplete",
                     Level::Problem,
                     format!(
-                        "The last recorded start ran Kiln's proxy (dinput8.dll{}) and started Kiln's core ({core_src}), but ended without writing a matching boot.json (boot.json is {boot_is}). Because kiln/logs/proxy.log is from that start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name} for the later startup failure.",
+                        "The last recorded start ran Kiln's proxy (dinput8.dll{}) and started Kiln's core ({core_src}), but ended{step} without writing a matching boot.json (boot.json is {boot_is}). Because kiln/logs/proxy.log is from that start, dinput8.dll was not missing or skipped. Inspect kiln/logs/kiln.log, kiln/logs/proxy.log, and {game_log_name} for the later startup failure.",
                         pid_text(p),
                     ),
                 );
@@ -7170,6 +7352,37 @@ mod prefer_system32_report_tests {
         };
         let facts_other_pid = Facts { running_pid: Some(7777), ..facts_68s };
         check_not_loaded(&mut cx, Some(&inst), None, true, None, None, &ctx_68s, &facts_other_pid);
+        assert_eq!(cx.findings[0].id, "not-loaded");
+
+        // 6. Running on Proton with unknown process start time and a stale proxy.log older than boot.json:
+        //    must NOT treat the stale proxy.log as current; falls back to not-loaded.
+        let mut proton_inst = inst.clone();
+        proton_inst.platform = Platform::Proton;
+        let mut cx = Ctx {
+            game: Some(&dir), red: &red, exclude: &[],
+            files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(), findings: Vec::new(),
+        };
+        let facts_unknown_start = Facts { running: true, running_pid: Some(1234), running_started: None, ..Default::default() };
+        let stale_ctx = ProxyBootCtx {
+            proxy_log: true,
+            proxy_log_current: true,
+            proxy_state: Some(&ps),
+            proxy_time: Some(now - std::time::Duration::from_secs(3600)),
+            proxy_started_at: Some(now - std::time::Duration::from_secs(3602)),
+            proxies: &proxies,
+            now: Some(now),
+            ..Default::default()
+        };
+        check_not_loaded(
+            &mut cx,
+            Some(&proton_inst),
+            None,
+            true,
+            None,
+            Some(now - std::time::Duration::from_secs(1800)),
+            &stale_ctx,
+            &facts_unknown_start,
+        );
         assert_eq!(cx.findings[0].id, "not-loaded");
 
         let _ = std::fs::remove_dir_all(&dir);

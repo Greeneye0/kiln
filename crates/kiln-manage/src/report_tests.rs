@@ -6811,3 +6811,190 @@ fn shroudforge_client_log_collects_bounded_redacted_startup_evidence_with_privac
         assert!(r_hl.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE) && e.contains("hard link")), "{:?}", r_hl.errors);
     }
 }
+
+#[test]
+fn review_proxy_later_core_failure_slow_healthy_start_and_truncated_proxy_log() {
+    let proxy_line = |pid: u32, t: i64| {
+        let (y, mo, d, h, mi, s) = crate::util::utc_secs(t);
+        format!("Kiln proxy 0.2.0-dev.33.5 (dinput8.dll, pid {pid}) {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}\r\n")
+    };
+    let at = |secs: i64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64);
+    let now = crate::util::unix(SystemTime::now());
+
+    // 1. Later core failure >10 s after proxy.log (same PID 9301, no boot.json, no last_launch):
+    //    kiln.log belongs to THIS start and must NOT suppress proxy-boot-incomplete.
+    {
+        let f = Fx::healthy("review-proxy-later-core-25s");
+        f.rm("kiln/state/boot.json");
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\n", proxy_line(9301, now - 35)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 34));
+        f.w(
+            "kiln/logs/kiln.log",
+            "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.5 starting (pid 9301)\r\n\
+             [E 12:00:25.000] [kiln] startup failed after asset pass\r\n",
+        );
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 10));
+        let r = build(&f.input());
+        let n = finding(&r, "proxy-boot-incomplete");
+        assert_eq!(n.level, Level::Problem);
+        assert!(n.text.contains("started Kiln's core") && n.text.contains("kiln.log"), "{}", n.text);
+    }
+
+    // 2. Negative control: kiln.log from a DIFFERENT PID written 25 s after proxy.log proves a newer start
+    //    superseded the stale proxy.log and must NOT emit proxy-boot-incomplete.
+    {
+        let f = Fx::healthy("review-proxy-stale-other-kiln-pid");
+        f.rm("kiln/state/boot.json");
+        f.w("kiln/logs/proxy.log", format!("{}entry gate installed\r\n", proxy_line(9301, now - 35)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 34));
+        f.w(
+            "kiln/logs/kiln.log",
+            "[I 12:00:25.000] [kiln] Kiln 0.2.0-dev.33.5 starting (pid 9999)\r\n",
+        );
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 10));
+        let r = build(&f.input());
+        assert!(!r.findings.iter().any(|x| x.id == "proxy-boot-incomplete"), "{:?}", r.findings);
+    }
+
+    // 3. Healthy slow start (>450 s) where gate_entry appended a post-boot line to proxy.log after boot.json
+    //    was written (same PID 412): must stay healthy (no proxy-boot-incomplete).
+    {
+        let f = Fx::healthy("review-proxy-healthy-slow-postboot");
+        f.w(
+            "kiln/logs/proxy.log",
+            format!(
+                "{}entry gate installed\r\nchain: 0 chained DLL(s) handled\r\nentry gate: a DLL loaded during Kiln boot patched the game's entry point; its patch runs now, before the game's own entry\r\n",
+                proxy_line(412, now - 520)
+            ),
+        );
+        set_mtime(&f.game.join("kiln/state/boot.json"), at(now - 40));
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 30));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 10));
+        let r = build(&f.input());
+        assert!(
+            !r.findings.iter().any(|x| matches!(x.id.as_str(), "proxy-boot-incomplete" | "proxy-starting" | "not-loaded")),
+            "{:?}",
+            r.findings
+        );
+    }
+
+    // 4. Truncated proxy.log (> SMALL_LOG_MAX) where "entry gate installed" is on line 2 (head only)
+    //    and kiln.log exists on disk without a boot header: must keep "entry gate installed" and must NOT
+    //    claim "kiln.log is missing".
+    {
+        let f = Fx::healthy("review-proxy-truncated-and-partial-kiln-log");
+        f.rm("kiln/state/boot.json");
+        f.w("kiln/logs/kiln.log", "partial older kiln log without starting line\r\n");
+        set_mtime(&f.game.join("kiln/logs/kiln.log"), at(now - 3600));
+        let mut big_proxy = format!("{}entry gate installed\r\n", proxy_line(9400, now - 10));
+        while big_proxy.len() <= SMALL_LOG_MAX as usize + 4096 {
+            big_proxy.push_str("chain: chain.ini: note filler line for proxy truncation coverage\r\n");
+        }
+        f.w("kiln/logs/proxy.log", &big_proxy);
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 9));
+        let r = build(&f.input());
+        let n = finding(&r, "proxy-boot-incomplete");
+        assert!(n.text.contains("entry gate installed"), "{}", n.text);
+        assert!(r.summary.contains("entry gate installed"), "{}", r.summary);
+        assert!(!n.text.contains("kiln.log is missing"), "existing kiln.log must not be called missing: {}", n.text);
+    }
+
+    // 5. Play-once vanilla with no boot.json: summary.txt explains play-once vanilla rather than missing core boot.
+    {
+        let f = Fx::healthy("review-proxy-vanilla-summary");
+        f.rm("kiln/state/boot.json");
+        f.w("kiln/logs/proxy.log", format!("{}play-once vanilla: no chained DLL, no Kiln for this start\r\n", proxy_line(9401, now - 5)));
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(now - 4));
+        let r = build(&f.input());
+        assert!(r.summary.contains("play-once vanilla"), "{}", r.summary);
+        assert!(!r.summary.contains("Kiln's core did not write boot.json"), "{}", r.summary);
+    }
+}
+
+#[test]
+fn review_shroudforge_log_chronological_cap_redaction_cap_and_privacy_filter_precision() {
+    // 1. Chronological continuity under SF_STARTUP_MAX_BYTES: a short line OLDER than a dropped longer line
+    //    must NOT be spliced ahead of newer lines.
+    {
+        let f = Fx::healthy("review-sf-log-chrono-cap");
+        let mut raw = String::from("[INFO] ShroudForge OLDER_SHORT_BEFORE_CUTOFF\n");
+        let filler = "a".repeat(860);
+        for i in 0..45 {
+            raw.push_str(&format!("[INFO] ShroudForge startup entry {i:03} {filler}\n"));
+        }
+        f.w("shroudforge/logs/shroudforge-client.log", &raw);
+        let r = build(&f.input());
+        let entry = file(&r, SF_CLIENT_LOG_FILE).expect("sf log present");
+        assert!(entry.contains("entry 044"), "newest line kept");
+        assert!(!entry.contains("entry 000"), "older long line dropped by byte cap");
+        assert!(
+            !entry.contains("OLDER_SHORT_BEFORE_CUTOFF"),
+            "older short line before the cutoff must not be cherry-picked out of order"
+        );
+    }
+
+    // 2. Redaction expansion must stay within SF_STARTUP_MAX_BYTES for the body.
+    {
+        let f = Fx::healthy("review-sf-log-redact-cap");
+        let mut raw = String::new();
+        // Repeat a 12-char email that expands? Better: use a 4-char home/user name that expands to <user> (6 chars)
+        // plus many 2-char-shorter-than-<player> tokens or short IP 1.2.3.4? Actually IP 1.2.3.4 (7) -> <ip> (4),
+        // while short username "ab" -> whole-word only, 4-char username "jane" (4) -> <user> (6) (+50% expansion!).
+        let mut line = String::from("[INFO] ShroudForge startup");
+        for _ in 0..140 {
+            line.push_str(" jane");
+        }
+        line.push('\n');
+        for i in 0..60 {
+            raw.push_str(&format!("[INFO] ShroudForge line {i:02} {}", &line[26..]));
+        }
+        f.w("shroudforge/logs/shroudforge-client.log", &raw);
+        let mut inp = f.input();
+        inp.redactor = Some(Redactor::new(Some("/home/jane"), Some("jane"), None));
+        let r = build(&inp);
+        let entry = file(&r, SF_CLIENT_LOG_FILE).expect("sf log present");
+        let body = entry.split_once('\n').map(|(_, b)| b).unwrap_or(entry);
+        assert!(
+            body.len() <= SF_STARTUP_MAX_BYTES,
+            "redacted body length {} exceeded SF_STARTUP_MAX_BYTES ({})",
+            body.len(),
+            SF_STARTUP_MAX_BYTES
+        );
+    }
+
+    // 3. Privacy filter precision: no false positives on "disk-", "task-", "basic bootstrap",
+    //    and drop quoted/spaced secrets, JWTs, sk_live_/sk- tokens, and URL userinfo credentials.
+    {
+        let f = Fx::healthy("review-sf-log-filter-precision");
+        let content = concat!(
+            "[INFO] ShroudForge basic bootstrap check passed\r\n",
+            "[WARN] ShroudForge disk-check and task-runner verified enshrouded.kfc\r\n",
+            "[ERROR] ShroudForge config {\"secret\": \"JSON_SECRET_LEAK\"} failed\r\n",
+            "[ERROR] ShroudForge config {\"token\": \"JSON_TOKEN_LEAK\"} failed\r\n",
+            "[ERROR] ShroudForge secret = SPACED_SECRET_LEAK failed\r\n",
+            "[ERROR] ShroudForge token = SPACED_TOKEN_LEAK failed\r\n",
+            "[ERROR] ShroudForge stripe key sk_live_STRIPE_LEAK failed\r\n",
+            "[ERROR] ShroudForge openai key sk-proj-OPENAI_LEAK failed\r\n",
+            "[ERROR] ShroudForge jwt eyJhbGciOiJIUzI1NiJ9.JWT_PAYLOAD_LEAK.sig failed\r\n",
+            "[ERROR] ShroudForge fetch https://myuser:URL_PASS_LEAK@api.example.com/init failed\r\n",
+        );
+        f.w("shroudforge/logs/shroudforge-client.log", content);
+        let r = build(&f.input());
+        let entry = file(&r, SF_CLIENT_LOG_FILE).expect("sf log present");
+        assert!(entry.contains("basic bootstrap check passed"), "basic startup line must survive: {entry}");
+        assert!(entry.contains("disk-check and task-runner"), "disk-/task- words must not hit sk- deny: {entry}");
+        for leak in [
+            "JSON_SECRET_LEAK",
+            "JSON_TOKEN_LEAK",
+            "SPACED_SECRET_LEAK",
+            "SPACED_TOKEN_LEAK",
+            "STRIPE_LEAK",
+            "OPENAI_LEAK",
+            "JWT_PAYLOAD_LEAK",
+            "URL_PASS_LEAK",
+        ] {
+            assert!(!entry.contains(leak), "privacy filter leaked {leak}: {entry}");
+            assert!(!r.summary.contains(leak), "summary leaked {leak}: {}", r.summary);
+        }
+    }
+}
