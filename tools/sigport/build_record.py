@@ -1097,7 +1097,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
         recs = [(p, json.loads(texts[p])) for p in files]
         top_path, top = newest(recs)
         # An offline port can be newer than the build players run. External build
-        # directories do not have an associated managed catalog.
+        # directories do not have an associated catalog or production sources.
         verified = [(p, r) for p, r in recs if r.get("verified") is True]
         verified_path, verified_issues = None, []
         if Path(builds_dir).resolve() == BUILDS.resolve() and verified:
@@ -1164,7 +1164,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             ok = False
             lines.append(f"FAIL {tag}: {counts}; levels {lv or '-'}")
             lines += [f"  {b}" for b in bad + must]
-            if any(b != vfx_issue and not b.startswith(("hold", "holds", "qualified")) for b in bad):
+            if any(b not in verified_issues and not b.startswith(("hold", "holds", "qualified")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh")
             if any(b.startswith(("hold", "holds")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh --hold/--unhold "

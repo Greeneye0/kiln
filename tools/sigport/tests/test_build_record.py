@@ -703,6 +703,30 @@ class VfxCatalog(Fixture):
         gate.assert_called_once_with(200, br.REPO / "managed/services/Kiln.Vfx/Data/game-vfx-params.tsv")
         self.assertIn("missing VFX", lines)
 
+    def test_missing_parser_is_not_a_record_refresh_problem(self):
+        self.new_record("--verified", "--svn", "200")
+        with patch.object(br, "BUILDS", self.builds), patch.object(br, "vfx_catalog_problem", return_value=None), \
+                patch.object(br, "production_allowlist_problems", return_value=["missing parser format"]):
+            rc, lines = self.check()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("missing parser format", lines)
+        self.assertNotIn("--refresh", lines)
+
+    def test_unverified_port_cannot_hide_a_missing_production_allowlist_entry(self):
+        verified = self.new_record("--verified", "--svn", "200")
+        self.path.with_name("future.json").write_text(json.dumps(
+            dict(verified, verified=False, svn=201, steam_build=101)))
+        with patch.object(br, "production_allowlist_problems", return_value=["missing parser format"]) as gate:
+            self.assertEqual(self.check()[0], 0)
+            gate.assert_not_called()
+            with patch.object(br, "BUILDS", self.builds), patch.object(br, "vfx_catalog_problem", return_value=None):
+                rc, lines = self.check()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("missing parser format", lines)
+        self.assertNotIn("--refresh", lines)
+        gate.assert_called_once()
+        self.assertEqual(gate.call_args.args[:2], ("server", verified))
+
 
 class ProductionAllowlists(unittest.TestCase):
     SHA_A = "a" * 64
