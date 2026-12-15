@@ -28,6 +28,8 @@ check({ hudLines: { fps: { text: "x", refresh: 0 } } }, false);
 check({ keyBindings: { open: { key: "F8", does: { command: "x", toast: "y" } } } }, false);
 check({ keyBindings: { highlight: { key: "F", description: "Highlight nearby", help: "Double-tap during gameplay to reveal nearby objects for 14 seconds.", does: { toast: "ping" } } } }, true);
 check({ keyBindings: { highlight: { key: "F", description: { en: "Highlight nearby" }, help: { en: "Double-tap.", de: "Doppelt tippen." }, does: { toast: "ping" } } } }, true);
+check({ keyBindings: { zoom: { key: "RightBracket", additionalKeys: { "keyboard.num": "NumpadAdd", controller: "Pad:RS+Up" }, does: { toast: "zoom" } } } }, true);
+check({ keyBindings: { zoom: { key: "RightBracket", additionalKeys: { "keyboard.num": 42 }, does: { toast: "zoom" } } } }, false);
 check({ keyBindings: { highlight: { key: "F", help: 42, does: { toast: "ping" } } } }, false);
 check({ keyBindings: { highlight: { key: "F", help: {}, does: { toast: "ping" } } } }, false);
 console.log("UI blocks schema checks passed");

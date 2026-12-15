@@ -864,9 +864,11 @@ public sealed class LanternKeeper : Mod
 ### Your keys
 
 Every `KeyBindings.Register` binding is on the **Keys** page, under its category (the last argument; your mod's name
-when you give none), with a Keyboard and a Controller column. The player rebinds by press, resets one binding or all of
-an owner's, or unbinds; actions that share a key are marked "Shared binding". Give each binding a description: it is
-the action's name there (without one, the id in words).
+when you give none), with a Keyboard and a Controller column. Use [`RegisterSlots`](../ui.md#key-bindings)
+to give one action several defaults. Each cell can be changed, cleared or restored independently. The player can
+also reset all of an owner's keys. A shared key warns about actions that could run together. Use a shared
+`KeyContext` for mutually exclusive targets and `RegisterClickModifier` to let players choose a modifier for
+your own left-click handler. Give each action a short description for its row and optional `Help` for the inspector.
 
 **Window keys (since 0.2.0-dev.32.24).** A shortcut that belongs inside your windows ("R: refresh", "P: pause the
 queue") is `KeyBindings.RegisterWindowKey(id, "R", "Refresh the ledger")`. It is on the Keys page with your other keys,

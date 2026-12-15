@@ -1163,6 +1163,23 @@ public sealed class UiBlockTests : IDisposable
     }
 
     [Fact]
+    public void Additional_keys_are_validated_lowered_and_bound_once()
+    {
+        var block = Json<KeyBindingBlock>("""
+            { "key":"RightBracket", "additionalKeys":{"keyboard.num":"NumpadAdd","controller":"Pad:RS+Up"},
+              "does":{"toast":"zoom"} }
+            """);
+        var (_, low) = Lower(NewMod(), "zoom", block);
+        Assert.Equal("Pad:RS+Up", (string?)low.Json["keyBinding"]!["additionalKeys"]!["controller"]);
+        var plan = new KeyPlan(Mod, "zoom", $"{Mod}:zoom-{Guid.NewGuid():N}", block, KeyChord.Parse(block.Key), new ToastPlan("zoom"));
+        using var handle = new KilnUiBackend().BindKey(plan, "Test", () => { });
+        var binding = Assert.IsType<KeyBinding>(handle);
+        Assert.Equal(["RightBracket", "NumpadAdd", "Pad:RS+Up"], binding.Assignments.Select(s => s.Key.ToString()));
+        Says(Refused(block with { AdditionalKeys = new Dictionary<string, string> { ["controller"] = "F7" } }), "additionalKeys", "controller");
+        Says(Refused(block with { AdditionalKeys = new Dictionary<string, string> { ["keyboard"] = "F8" } }), "additionalKeys", "keyboard");
+    }
+
+    [Fact]
     public void KilnUiBackend_BindKey_passes_block_help_through_for_C_sharp_and_JSON_blocks()
     {
         var backend = new KilnUiBackend();

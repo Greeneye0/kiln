@@ -39,6 +39,17 @@ internal static unsafe class UiNative
         public byte Down, Repeat, TextInput, Captured;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PadKey
+    {
+        public Key Key;
+        public uint Controller, Disconnected;
+    }
+
+    // Old producers and every non-pad event supply just the original 20-byte prefix.
+    internal static PadKey* PadDetails(Key* k) =>
+        k->Size >= sizeof(PadKey) && PadKeys.IsPad(k->Vk) ? (PadKey*)k : null;
+
     /// <summary>KilnUiScreen (kiln_ui.h).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Screen
@@ -1532,7 +1543,8 @@ internal static unsafe class UiNative
     {
         try
         {
-            return UiEngine.Key(*k) ? (byte)1 : (byte)0;
+            var pad = PadDetails(k);
+            return UiEngine.Key(*k, pad == null ? -1 : (int)pad->Controller, pad != null && pad->Disconnected != 0) ? (byte)1 : (byte)0;
         }
         catch (Exception e)
         {

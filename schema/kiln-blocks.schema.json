@@ -5403,6 +5403,12 @@
           "minLength": 1,
           "description": "The default key: F8, Ctrl+K, Shift+Alt+F2, Numpad5, or None to bind it only once the player chooses."
         },
+        "additionalKeys": {
+          "type": "object",
+          "propertyNames": { "pattern": "^(keyboard|controller)([.][^ ]+)?$" },
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "description": "Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt."
+        },
         "description": {
           "$ref": "#/$defs/uiText",
           "description": "What the Keys tab says. Default: the block's name."

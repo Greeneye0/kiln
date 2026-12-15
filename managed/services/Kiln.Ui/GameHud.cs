@@ -621,7 +621,7 @@ internal static unsafe class GameHintsRuntime
         var n = new GameHudNative.Hint
         {
             Key = key.VirtualKey, KeyMods = (uint)(key.Mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)),
-            Pad = pad.VirtualKey, PadMods = (uint)(pad.Mods & (KeyMods.PadLB | KeyMods.PadRB | KeyMods.PadLT | KeyMods.PadRT)),
+            Pad = pad.VirtualKey, PadMods = (uint)(pad.Mods & PadKeys.Mods),
         };
         var text = h.Label.For(language);
         var bytes = Encoding.UTF8.GetBytes(text);

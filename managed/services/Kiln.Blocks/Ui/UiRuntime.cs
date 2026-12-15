@@ -536,7 +536,9 @@ internal sealed class KilnUiBackend : IUiBackend
     public IDisposable? BindKey(KeyPlan plan, string category, Action onPress)
     {
         var description = plan.Block.Description?.ToString() ?? plan.Name;
-        var b = KeyBindings.Register(plan.Id, plan.Block.Key.Trim(), onPress, description, category);
+        var b = plan.Block.AdditionalKeys is { } extra
+            ? KeyBindings.RegisterSlots(plan.Id, plan.Block.Key.Trim(), extra, onPress, description, category)
+            : KeyBindings.Register(plan.Id, plan.Block.Key.Trim(), onPress, description, category);
         b.Help = plan.Block.Help;
         b.OnGameScreens = plan.Block.OnGameScreens;
         b.WhileCapturing = plan.Block.WhileCapturing;

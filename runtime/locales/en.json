@@ -1073,7 +1073,7 @@
   },
   "keys": {
     "help_mouse": "Click a key, then press the new one: a key, the middle or a side mouse button, or a turn of the wheel, with Ctrl, Shift or Alt if you like (left and right click can't be bound). Click it again to cancel; Escape cancels and closes the menu. Unbind leaves an action without a key. Saved to kiln/config/keybinds.json.",
-    "help_pad": "A controller works too: click a key binding, then press a pad button, or hold LB, RB, LT or RT and press another for a combination (Pad:LB+A); press and release LB, RB, LT or RT alone to bind that button.",
+    "help_pad": "Select a shortcut, then press a controller button. For a combination, hold LB, RB, LT, RT, LS or RS and press another button. Tap and release a held button to bind it alone.",
     "help": "Click a key, then press the new one. Click it again to cancel; Escape cancels and closes the menu. Unbind leaves an action without a key. Saved to kiln/config/keybinds.json.",
     "col_action": "Action",
     "col_key": "Key",
@@ -1120,6 +1120,7 @@
       "caption": "Binding inspector",
       "rebind": "Rebind action",
       "press_key": "Press a keyboard key to bind “{action}”.",
+      "press_modifier": "Press and release Ctrl, Shift or Alt for “{action}”. Left click stays fixed.",
       "press_pad": "Press a controller button to bind “{action}”.",
       "one_key": "The chat log opens from one key: the new one replaces {key}.",
       "pad_combo": "On a controller, hold {held}, then press {button}.",
@@ -1132,6 +1133,7 @@
     },
     "no_clash": "No clashes",
     "refused": {
+      "modifier": "Release all keys, then tap Ctrl, Shift or Alt alone.",
       "want_keyboard": "That was a controller button: this column takes a keyboard key or a mouse button.",
       "want_pad": "That was a key: this column takes a controller button.",
       "chat_log_mouse": "That was the mouse: the chat log opens from a keyboard key (or a controller button in the Controller column).",

@@ -1636,8 +1636,62 @@ The game's chat field keeps Up/Down (no modifiers) while it has typing focus whe
 var b = KeyBindings.Register("mymod.toggle", "F8", () => w.Toggle(), "Toggle my window");
 b.Help = UiText.Of(("en", "Double-tap during gameplay to reveal nearby objects for 14 seconds."),
                    ("de", "Im Spiel doppelt tippen, um Objekte 14 Sekunden lang anzuzeigen."));
-b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapturing = true;
+b.Consume = false;
+b.WhileCapturing = true;
+
+// Keep the same action IDs when migrating from Register. Do this once at registration.
+var search = KeyBindings.RegisterSlots("map.search", "Shift+F",
+    new Dictionary<string, string> { ["controller"] = "Pad:LS+X" }, SearchMap, "Search map");
+var zoom = KeyBindings.RegisterSlots("map.zoom", "RightBracket",
+    new Dictionary<string, string> {
+        ["keyboard.num"] = "NumpadAdd", ["controller"] = "Pad:RS+Up"
+    }, ZoomIn, "Minimap zoom");
+var prompts = zoom.Assignments.Where(s => !s.Key.IsNone).Select(s => s.Key.ToString());
+
+// One selector shared by the actions. Update find.Active when Find opens or closes.
+var find = new KeyContext { Active = "outside" };
+KeyBindings.Register("map.toggle", "Tab", ToggleMap).SetContext(find, "outside");
+KeyBindings.Register("map.next", "Tab", NextResult).SetContext(find, "inside");
+
+var target = new KeyContext();
+var pin = KeyBindings.RegisterClickModifier("map.pin", "Ctrl", "Mark a pin (hold and click)");
+var row = KeyBindings.RegisterClickModifier("map.filter", "Ctrl", "Isolate a region (hold and click)");
+pin.SetContext(target, "pin");
+row.SetContext(target, "row");
+
+// In the mod's own left-click handler, after hit testing:
+void OnLeftClick(bool overPin, bool overFilter)
+{
+    target.Active = overPin ? "pin" : overFilter ? "row" : null;
+    if (pin.IsDown) TogglePin();
+    if (row.IsDown) IsolateRegion();
+}
 ```
+**Migrating an action.** Replace its original `Register` call with `RegisterSlots` using the same ID, first
+default and callback. Remove any startup `Rebind` calls used to seed defaults. The player can change each
+shortcut independently on the same row. Select a cell, including **Unbound**, to capture a key. The inspector
+shows that slot's default. **Reset to default** restores just that slot, including an empty slot with a new default.
+The owner reset still covers all its actions. [Key binding blocks](modding/ui-blocks.md#key-bindings-keybindings)
+use `additionalKeys` for the same defaults.
+
+The first default occupies `keyboard` (including mouse inputs and `None`) or `controller` (a `Pad:` chord).
+Supply the other primary by name. For more shortcuts choose permanent IDs starting with `keyboard.` or
+`controller.`. Use `None` for a selectable empty slot. IDs are case-sensitive. Reordering the entries, changing
+defaults or temporarily removing a slot preserves the player's preference by ID. Read `Assignments` again
+when drawing prompts. Each snapshot lists the keyboard column then the controller column, primary first,
+and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus. A duplicate shortcut fires
+the action once per physical press. Distinct keys can be held together.
+
+**Contexts and clicks.** Values of a single `KeyContext` are mutually exclusive. Assign `find.Active = "inside"`
+while Find is open, and `"outside"` on close. Null disables all its values. The Keys page warns both actions
+about a global Tab binding even when only one can fire. Separate selectors, including ones with identical
+labels, can overlap. Call `SetContext(null)` to return to global dispatch. Disabled bindings stay out of conflicts.
+
+For `RegisterClickModifier`, the mod supplies the hit test and the left click. The player taps and releases
+Ctrl, Shift or Alt alone to choose a modifier. The modifier reaches the game by default. Read `IsDown` in
+the click handler after selecting the target, even when the player began holding the key over another target.
+Left and right mouse buttons remain unavailable as bindings.
+
 - **Inspector help (`KeyBinding.Help`)**: optional `UiText?` shown in the Keys page's Binding Inspector while the binding is
   selected (works for both `KeyBindings.Register` and `KeyBindings.RegisterWindowKey` without changing their signatures).
   The binding's `Description` remains the short list label and inspector heading. A plain string converts implicitly to
@@ -1657,8 +1711,8 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
 - **A modifier key by itself fires** (0.2.0-dev.33.4): a binding on `Shift`, `Ctrl` or `Alt` takes either key of the pair, one
   on `LeftShift` … `RightAlt` only that key (Windows sends the same code for both; Kiln tells them apart by the scan code).
   The key's own modifier does not count: `LeftShift` fires although Shift is held while it goes down, and `Ctrl+LeftShift`
-  wants Ctrl too. Before, such a binding never fired. The Keys page still waits for the key a lone Ctrl, Shift or Alt goes with,
-  so a modifier by itself is a default or a keybinds.json line, and **Reset** puts it back.
+  wants Ctrl too. Before, such a binding never fired. For ordinary bindings the Keys page waits for the key that follows a modifier.
+  Use `RegisterClickModifier` to allow a lone modifier on release.
 - **Punctuation names are physical keys** (0.2.0-dev.28): `Backquote`, `Minus`, `Equals`, `LeftBracket`, `RightBracket`,
   `Backslash`, `Semicolon`, `Quote`, `Comma`, `Period`, `Slash`, `IntlBackslash` (the ISO key left of Z), `IntlRo` and
   `NumpadComma` name the key at that place of a US keyboard, on every layout. `Backquote` is the key left of 1 also on a
@@ -1703,11 +1757,11 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
 - **A game controller** (0.2.0-dev.30.5, mod API 0.2.14, GitHub issue 119, thanks Fuzen777): `Pad:A`, `Pad:B`, `Pad:X`,
   `Pad:Y`, `Pad:LB`, `Pad:RB`, `Pad:LT`, `Pad:RT` (the triggers), `Pad:LS`, `Pad:RS` (a stick pressed: L3, R3),
   `Pad:Start`, `Pad:Back`, `Pad:Up`, `Pad:Down`, `Pad:Left`, `Pad:Right` (the d-pad), and combinations with the
-  shoulder buttons and triggers held: `Pad:LB+A`, `Pad:LT+RS`, `Pad:LB+RB+Y`. `KeyBindings.Register("fav.mark", "Pad:LS", …)`
+  shoulders, triggers or stick clicks held, including `Pad:LB+A`, `Pad:LT+RS`, `Pad:LS+X` and `Pad:RS+Up`. `KeyBindings.Register("fav.mark", "Pad:LS", …)`
   works like a key; the player can put any binding on the pad on the Keys page.
   - Kiln reads the pad where the game does (XInput: an Xbox pad, or any pad Steam Input presents as one), every
-    controller, at each poll of the game. A binding fires on the thread the game polls the pad from, during play or while
-    a Kiln screen is open (never while a Kiln screen has the input, when the pad navigates the screen); set
+    controller, at each poll of the game. The poll decides consumption and queues binding callbacks for the main thread.
+    The pad navigates a Kiln screen while it has the input. Set
     `OnGameScreens = true` to fire it on the game's own menus and screens too.
   - Kiln hooks the pad once the game has started (its first swapchain, else its first UI screen; since 0.2.0-dev.32.37),
     and never with the overlay's drawing off. A hook another loader or mod makes on XInput during Kiln's start (a Greeneye
@@ -1717,33 +1771,34 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
     from the mod's code). kiln.log says what each XInput export held when Kiln hooked it, and the first poll through Kiln's
     hook (who called it, whether controller 0 answers connected, its first button).
   - A matching binding keeps the button from the game (`Consume`) until it is let go: the game reads it as not pressed (a
-    trigger as not pulled). The buttons held for a combination (LB, RB, LT, RT) reach the game: `Pad:LB+A` keeps A, not LB.
-  - `KeyChord.IsPad`; pad chords use `KeyMods.PadLB`, `PadRB`, `PadLT`, `PadRT` and never mix with Ctrl, Shift or Alt
+    trigger as not pulled). Held shoulders, triggers and stick clicks still reach the game unless separately consumed.
+    For example, consuming `Pad:LS+X` hides X while the game can still see LS.
+  - `KeyChord.IsPad`; pad chords use `KeyMods.PadLB`, `PadRB`, `PadLT`, `PadRT`, `PadLS`, `PadRS` and never mix with Ctrl, Shift or Alt
     (`"Ctrl+Pad:A"` is refused with the reason). Codes: 0x200 and up (`KILN_UI_VK_PAD_*` in `kiln_ui.h`).
   - The Kiln menu's own key is never a pad button (it is opened from the keyboard or a mouse button).
-  - On the Keys page: click the key, then press a pad button, or hold LB, RB, LT or RT and press another for a
-    combination; let go of LB, RB, LT or RT alone to bind that button.
+  - On the Keys page: click the key, then press a pad button, or hold LB, RB, LT, RT, LS or RS and press another for a
+    combination; let go of LB, RB, LT, RT, LS or RS alone to bind that button.
   - A combination is "hold, then press": `Pad:RT+RB` fires when RB is pressed with RT held (or both go down in the same
     poll), not when RT is pressed with RB held (that is `Pad:RB+RT`). The Keys page's side panel says which to hold.
   - A Kiln older than 0.2.0-dev.30.5 does not know these names (`KeyChord.TryParse` says false; `Register` throws). Next to
     an older kiln-ui.dll (a hand-mixed install) pad bindings register but never fire.
-- **A key on each device** (0.2.0-dev.33.1; before, setting one erased the other): a binding keeps a keyboard key (or
-  mouse input) and a controller button side by side, and either fires it. It is registered with one key (its default, on
-  that key's device; the other device has none until the player gives it one). `KeyBinding.KeyboardKey` and
-  `KeyBinding.PadKey` are the two; `KeyBinding.Key` stays the one key a label shows (the keyboard's, else the
-  controller's). `KeyBindings.Rebind(id, "Pad:…")` sets the controller button and keeps the keyboard key, any other key
-  the keyboard key and keeps the button; `"None"` unbinds both, and `Reset` puts the default back with nothing on the
-  other device. The Keys page unbinds one column at a time. The chat log's key (`kiln.chat.log`) stays one key for both
-  devices (kiln.ui's chat router takes one): a key there replaces the other device's, and the Keys page says so first.
-  Each device's press has its own release: held on the keyboard and pressed on the controller as well, the binding gets
-  two `OnPress` and two `OnRelease`, and `IsDown` stays true until both are let go.
-- The player's choice is kept in `kiln/config/keybinds.json` (`{"bindings": {"mymod.toggle": "F9"}, "controller":
-  {"mymod.toggle": "Pad:LB+A"}}`): `bindings` holds the keyboard key (the controller button when there is none, as an
-  older Kiln reads it), `controller` the controller button (`None` for none). An entry without `controller` (a file from
-  before 0.2.0-dev.33.1) loads as it was: its one key on its device, nothing on the other. An older Kiln reads the new
-  file unharmed (its one key is the `bindings` entry), but when it saves keybinds.json (a rebind or Reset on its Keys
-  page) it writes `bindings` alone: back on 0.2.0-dev.33.1 or later, an action that had both keeps its keyboard key and
-  needs its controller button set again. The Kiln menu's
+- **Existing calls.** `Register` still accepts one default. `Default` is the original chord. `KeyboardKey` and
+  `PadKey` return the first assigned key in each column or `None`. `Key` prefers the keyboard, then the controller.
+  `Rebind` sets the primary on the chord's device. `Rebind(id, "None")` unbinds the whole action and `Reset(id)`
+  restores all defaults. Use `RebindSlot(id, "keyboard.num", "None")` to clear one slot or
+  `ResetSlot(id, "keyboard.num")` to follow its default again. Each press gets its own release and `IsDown`
+  stays true while any assigned key is held. The chat log keeps one key across both devices. Window keys
+  remain keyboard-only.
+- **Saved preferences.** In the profile's `keybinds.json`, `slots` maps each edited action ID to its overrides.
+  An omitted slot inherits the current default, a chord pins the player's choice and `None` explicitly clears it.
+  A whole-action clear uses `"*": "None"`. Under it, a reset slot uses `inherit`. The legacy `bindings` and
+  `controller` maps carry the primary keys for older readers. A stick combination projects as `None` to avoid
+  accidental activation on an older version.
+- **Downgrades.** An older writer discards `slots` when saving. On upgrade its primary edits win, extra slots
+  revert to defaults and the old file can no longer distinguish inherited choices from explicit ones. In particular
+  a saved controller `None` stays empty even when the mod adds a controller default. Select that empty cell and
+  choose **Reset to default**. Files from before 0.2.0-dev.33.1 retain their single key or action-wide clear.
+- The Kiln menu's
   **Keys** tab remaps keys by press: click the key, press the new one (a key, the middle or a side mouse button, or a
   notch of the wheel, with the modifiers held); a second click cancels. Left and right click keep working the page.
   Escape cancels too and closes the menu (kiln.ui closes it before Kiln.Ui sees the key). A pending "press a key" ends
@@ -1786,7 +1841,9 @@ listener.Dispose();                           // or let the mod's unload end it
   keyboard keys only. Next to an older kiln-ui.dll (a hand-mixed install) it gets keys only and `listener.Mouse` is false.
   `KeyListenFlags.Pad` (0.2.0-dev.30.5) adds a game controller's buttons (`KeyPress.IsPad`, the pad's modifiers in
   `KeyPress.Mods`), on the thread the game polls the pad from; true for a press keeps the button from the game until it is
-  let go. `listener.Pad` says whether it gets them.
+  let go. `listener.Pad` says whether it gets them. `KeyPress.Controller` carries the XInput index.
+  Native listeners can read the `KilnUiPadKey` tail when `size` permits. Older producers supply only the
+  original `KilnUiKey` prefix and the index defaults to zero. Update both UI components for stick chords.
 - It runs on the game's window thread while the message is handled, before the game gets the press: keep it short.
   Returning true keeps the press from the game. Every listener and Kiln's own key bindings get every press whatever
   another returned; kiln.ui keeps a press from the game when any of them asked.
