@@ -12,6 +12,7 @@ namespace Kiln;
 internal static class LibraryProvenance
 {
     internal const string Prefix = "library/";
+    internal const string Authority = "kiln:library";
     internal const string Hold = "quarantine";
     internal const string Intent = "intent.";
     internal sealed record Recovery(string World, uint Revision, uint Unix, string Match, uint ExpectedRevision,

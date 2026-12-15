@@ -600,7 +600,8 @@ internal sealed unsafe partial class WorldStore
         _bundles[scope] = b;
     }
 
-    private static string ModOf(string scope) => scope[(scope.LastIndexOf('/') + 1)..];
+    private static string ModOf(string scope) => scope.StartsWith(LibraryProvenance.Prefix, StringComparison.Ordinal)
+        ? LibraryProvenance.Authority : scope[(scope.LastIndexOf('/') + 1)..];
 
     // ---- access (tick thread, mod code) ----
 

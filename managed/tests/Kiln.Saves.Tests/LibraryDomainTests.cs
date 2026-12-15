@@ -236,4 +236,23 @@ public sealed partial class LibraryDomainTests : IDisposable
         Assert.Equal(initial, Raw("prior"));
         Assert.Equal(Refused, Domain.Initialize(V1, Wallet()));
     }
+
+    [Theory]
+    [InlineData("future.proof")]
+    [InlineData("receipt.sale-42")]
+    [InlineData("migration")]
+    [InlineData("prior")]
+    public void AnInconsistentOrNewerEnvelopeStaysOpaqueAndDoesNotAuthorizeAnotherMigration(string key)
+    {
+        Start();
+        Assert.Equal(Pending, Domain.Migrate(V2, new LibraryMigration(V1, V2, x => x)));
+        Bundle.Keys[key] = new() { Json = """{"future":true}""" };
+        Save(41);
+        Restart(41);
+        Assert.NotEqual(Current, Domain.Read(V2, out _));
+        Assert.NotEqual(Pending, Domain.Migrate(V3, new LibraryMigration(V2, V3, x => x)));
+        Save(42);
+        Restart(42);
+        Assert.Equal("""{"future":true}""", Raw(key));
+    }
 }

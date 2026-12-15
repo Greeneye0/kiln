@@ -25,7 +25,8 @@ internal sealed partial class LibrarySavedDomain
     private bool Active => _store.Session == _session && _store.WorldId == _world;
     private WorldStore.Bundle? Bundle => Active ? _store.FindBundle(Scope) : null;
 
-    private sealed record Document(int Format, string World, string Owner, string Domain, LibrarySchema Schema, LibraryValue Data);
+    private sealed record Document(int Format, string World, string Owner, string Domain, LibrarySchema Schema, LibraryValue Data,
+        int Count, string History);
     private sealed record MigrationReceipt(LibrarySchema From, LibrarySchema To, string Before, string After, uint Revision, uint Unix);
 
     private static readonly JsonSerializerOptions Json = new()
@@ -34,7 +35,7 @@ internal sealed partial class LibrarySavedDomain
         RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
     };
 
-    internal LibrarySavedDomain(WorldStore store, string owner, string name)
+    internal LibrarySavedDomain(WorldStore store, string owner, string name, ILibraryEffectProof? evidence = null)
     {
         if (!Name(owner) || !Name(name)) throw new ArgumentException("A library domain needs a stable owner and local name.");
         if (store.WorldId is not { } world || !Guid.TryParse(world, out var id) || id == Guid.Empty)
@@ -44,6 +45,7 @@ internal sealed partial class LibrarySavedDomain
         _owner = owner;
         _name = name;
         _session = store.Session;
+        _evidence = evidence;
         Scope = LibraryProvenance.Prefix + owner + "/" + name;
     }
 
@@ -99,6 +101,7 @@ internal sealed partial class LibrarySavedDomain
     {
         var row = Parse<Document>(raw);
         return row is { Format: 1 } && row.World == _world && row.Owner == _owner && row.Domain == _name
+            && row.Count is >= 0 and <= ReceiptLimit && Fingerprint(row.History)
             && Schema(row.Schema) && Valid(row.Data) ? row : null;
     }
 
@@ -106,8 +109,8 @@ internal sealed partial class LibrarySavedDomain
     {
         if (!Active) return LibrarySaveStatus.Stale;
         if (!Schema(schema) || !Valid(data) || !_store.CanStartLibraryDomain(Scope)) return LibrarySaveStatus.Refused;
-        var row = Encoded(new Document(1, _world, _owner, _name, schema, data));
-        _store.GetBundleRaw(Scope, "kiln:library").Keys.Add(State, row);
+        var row = Encoded(new Document(1, _world, _owner, _name, schema, data, 0, EmptyHistory));
+        _store.GetBundleRaw(Scope, LibraryProvenance.Authority).Keys.Add(State, row);
         return LibrarySaveStatus.Pending;
     }
 
@@ -119,8 +122,10 @@ internal sealed partial class LibrarySavedDomain
         if (Bundle is not { } bundle) return LibrarySaveStatus.Missing;
         if (bundle.Keys.ContainsKey(LibraryProvenance.Hold)) return LibrarySaveStatus.Quarantined;
         if (Decode(bundle.Keys.GetValueOrDefault(State)?.Json) is not { } record) return LibrarySaveStatus.Incompatible;
-        if (bundle.Keys.Keys.Any(k => k.StartsWith(LibraryProvenance.Intent, StringComparison.Ordinal))) return LibrarySaveStatus.Pending;
+        if (!Inventory(bundle, record, out var receipts, out var intent)) return LibrarySaveStatus.Incompatible;
+        if (intent is not null) return LibrarySaveStatus.Pending;
         if (_store.ConfirmLibraryBundle(bundle) is not { } pair) return LibrarySaveStatus.Pending;
+        if (!Proven(bundle, pair, receipts)) return LibrarySaveStatus.Quarantined;
         row = record;
         stamp = pair;
         return LibrarySaveStatus.Current;
@@ -169,7 +174,8 @@ internal sealed partial class LibrarySavedDomain
                 if (!Valid(proposed) || !Preserved(next.Data, proposed)) return LibrarySaveStatus.Refused;
                 next = next with { Schema = step.To, Data = Parse<LibraryValue>(JsonSerializer.Serialize(proposed, Json))! };
             }
-            if (Bundle != bundle || bundle.Keys[State].Json != prior || _store.ConfirmLibraryBundle(bundle) != stamp)
+            if (Bundle != bundle || bundle.Keys.GetValueOrDefault(State)?.Json != prior ||
+                Inspect(out _, out var current) != LibrarySaveStatus.Current || current != stamp)
                 return LibrarySaveStatus.Stale;
             var revised = Encoded(next);
             var receipt = Encoded(new MigrationReceipt(row.Schema, target, Hash(prior), Hash(revised.Json!), stamp.Revision, stamp.Unix));
