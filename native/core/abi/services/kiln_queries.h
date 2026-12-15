@@ -369,8 +369,62 @@ typedef struct KilnQueryCoverage { /* 32 bytes */
 } KilnQueryCoverage;
 #define KILN_QUERY_COVERAGE_MAX_CELLS 6400u /* 80 x 80 terrain cells in the entire overworld */
 
+/* ---- water lakes (since 0.2.0-dev.33.7; queries.water_lakes) -----------------------------------------------------
+ * Live lakes tracked by WaterSimulationServer (sim_state lake array). Lakes are created at runtime from loaded water
+ * chunks. Kiln creates no save region. Water moved by the game can still persist in existing save regions.
+ * Heights are stored in 1/256-cell simulation units and converted to world metres with the simulation's origin and cell
+ * size. Tick thread, between two server water updates (the same gate as water and water writes). */
+#define KILN_QUERY_WATER_LAKE_DONE 0u
+#define KILN_QUERY_WATER_LAKE_NOT_FOUND 1u
+#define KILN_QUERY_WATER_LAKE_NOT_READY 2u
+#define KILN_QUERY_WATER_LAKE_BUDGET 3u
+#define KILN_QUERY_WATER_LAKE_FAULT 4u
+#define KILN_QUERY_WATER_LAKE_BUSY 5u
+#define KILN_QUERY_WATER_LAKE_AMBIGUOUS 6u
+
+#define KILN_QUERY_WATER_LAKE_F_KEEP 1u /* keep the lake at surface_y; 0 releases keep-level */
+
+typedef struct KilnQueryWaterLake { /* 88 bytes */
+    uint32_t size;                  /* sizeof(KilnQueryWaterLake) */
+    uint32_t id;                    /* simulation lake id (u16 in-game; 0 unused) */
+    uint32_t column_count;          /* columns currently in this lake */
+    uint32_t keep_level;            /* 1: LakeCalc actively keeps surfaceHeightToKeep; 0: free lake */
+    uint32_t average_surface_units; /* current average surface in simulation 1/256-cell units */
+    uint32_t keep_height_units;     /* target surfaceHeightToKeep in simulation 1/256-cell units */
+    double average_surface_y;       /* average_surface_units converted to world metres */
+    double keep_height_y;           /* keep_height_units converted to world metres */
+    KilnVec3 min, max;              /* world-metre AABB of the lake's cell bounds */
+} KilnQueryWaterLake;
+
+typedef struct KilnQueryWaterLakesResult { /* 40 bytes */
+    uint32_t size;     /* set by the caller: sizeof(KilnQueryWaterLakesResult) */
+    uint32_t ok;       /* 1: status is KILN_QUERY_WATER_LAKE_DONE */
+    uint32_t status;   /* KILN_QUERY_WATER_LAKE_* */
+    uint32_t written;  /* entries written to out */
+    uint32_t total;    /* live lakes in the simulation (more than written: buffer was smaller) */
+    uint32_t reserved; /* 0 */
+    KilnStr reason;    /* empty when ok */
+} KilnQueryWaterLakesResult;
+
+typedef struct KilnQueryWaterLakeSetRequest { /* 24 bytes */
+    uint32_t size;     /* sizeof(KilnQueryWaterLakeSetRequest) */
+    uint32_t id;       /* lake id from water_lakes (1..UINT16_MAX) */
+    uint32_t flags;    /* KILN_QUERY_WATER_LAKE_F_KEEP or 0 */
+    uint32_t reserved; /* 0 */
+    double surface_y;  /* world metres (used when KILN_QUERY_WATER_LAKE_F_KEEP is set) */
+} KilnQueryWaterLakeSetRequest;
+
+typedef struct KilnQueryWaterLakeSetResult { /* 120 bytes */
+    uint32_t size;           /* set by the caller: sizeof(KilnQueryWaterLakeSetResult) */
+    uint32_t ok;             /* 1: status is KILN_QUERY_WATER_LAKE_DONE */
+    uint32_t status;         /* KILN_QUERY_WATER_LAKE_* */
+    uint32_t reserved;       /* 0 */
+    KilnStr reason;          /* empty when ok */
+    KilnQueryWaterLake lake; /* updated lake record when ok */
+} KilnQueryWaterLakeSetResult;
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 200 (192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 216 (200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -491,6 +545,21 @@ typedef struct KilnQueriesApi {
      * resident = 1, or resident = 0 and reason. KILN_ERR_INVALID_ARGUMENT: NULL, short, not finite or inverted.
      * KILN_ERR_WRONG_THREAD: not the tick thread; reason "InsideProgram" inside a Kiln world program's update. */
     KilnResult(KILN_CALL* coverage)(uint32_t realm, const KilnVec3* min, const KilnVec3* max, KilnQueryCoverage* out);
+
+    /* ---- since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ----
+     * water_lakes: tick thread, between server water updates. Copies up to `capacity` live lakes into `out` and sets
+     *   result->total to the count of live lakes (capacity 0 queries the count; out may be NULL only when capacity is 0).
+     *   Charged as one read against `owner`'s Gate frame-read budget (owner 0 counts for nobody).
+     * water_lake_set: tick thread, between server water updates. Sets or releases keep-level on the live lake matching
+     *   request->id and synchronizes linked KeepLakeLevel dispensers. Use a fresh id in the same server tick.
+     *   No save regions or history. The server can later replace a lake. BUSY means retry after a new snapshot,
+     *   AMBIGUOUS means more than one live record has that id. A fault disables this feature for the process.
+     *   Charged as one read against the same budget.
+     *   Native callers must check base and zone permissions before changing the simulation. */
+    KilnResult(KILN_CALL* water_lakes)(KilnOwner owner, KilnQueryWaterLake* out, uint32_t capacity,
+                                       KilnQueryWaterLakesResult* result);
+    KilnResult(KILN_CALL* water_lake_set)(KilnOwner owner, const KilnQueryWaterLakeSetRequest* request,
+                                          KilnQueryWaterLakeSetResult* out);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

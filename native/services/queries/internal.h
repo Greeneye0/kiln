@@ -49,10 +49,12 @@ void water_resolve();       // kiln_plugin_main: sigdb
 void water_ready();         // on_ready: the server update's hook
 void water_world_closed();  // any thread: the server world stops
 KilnResult KILN_CALL t_water(KilnOwner owner, const KilnQueryWaterRequest* request, KilnQueryWaterResult* out);
-// water.cpp: the water writes (since 0.2.0-dev.32.17)
+// water.cpp: the water writes (since 0.2.0-dev.32.17) and runtime lakes (since 0.2.0-dev.33.7)
 KilnResult KILN_CALL t_water_add(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
 KilnResult KILN_CALL t_water_remove(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
 KilnResult KILN_CALL t_water_clear_box(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
+KilnResult KILN_CALL t_water_lakes(KilnOwner owner, KilnQueryWaterLake* out, uint32_t capacity, KilnQueryWaterLakesResult* result);
+KilnResult KILN_CALL t_water_lake_set(KilnOwner owner, const KilnQueryWaterLakeSetRequest* request, KilnQueryWaterLakeSetResult* out);
 
 // ground.cpp: the playable area and the shroud (kiln#142 G2)
 void ground_resolve();       // kiln_plugin_main: sigdb

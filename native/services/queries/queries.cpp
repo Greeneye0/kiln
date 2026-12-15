@@ -578,9 +578,13 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
                                &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex,
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
                                &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
-                               &t_coverage};
-static_assert(sizeof(KilnQueriesApi) == 200 && offsetof(KilnQueriesApi, coverage) == 192 &&
-                  sizeof(KilnQueryCoverage) == 32, "coverage appends to the 192-byte kiln.queries prefix");
+                               &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set};
+static_assert(sizeof(KilnQueriesApi) == 216 && offsetof(KilnQueriesApi, coverage) == 192 &&
+                  offsetof(KilnQueriesApi, water_lakes) == 200 && offsetof(KilnQueriesApi, water_lake_set) == 208 &&
+                  sizeof(KilnQueryCoverage) == 32 && sizeof(KilnQueryWaterLake) == 88 &&
+                  sizeof(KilnQueryWaterLakesResult) == 40 && sizeof(KilnQueryWaterLakeSetRequest) == 24 &&
+                  sizeof(KilnQueryWaterLakeSetResult) == 120,
+              "water lakes append to the 200-byte kiln.queries prefix");
 static_assert(offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
                   offsetof(KilnQueriesApi, water_clear_box) == 96 && offsetof(KilnQueriesApi, path_submit_ex) == 104 &&
                   offsetof(KilnQueriesApi, path_poll_ex) == 112 && offsetof(KilnQueriesApi, door_bind) == 120 &&

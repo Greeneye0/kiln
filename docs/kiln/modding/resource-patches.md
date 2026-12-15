@@ -458,5 +458,7 @@ Station planning reads the boot scale once per world. On profiles without loaded
 estimates retain the stock 64 units per charge. Use the default scale on those profiles. Changing the table
 through a live write while the world is running is unsupported.
 
-A template patch applies to that template's uses. It cannot set individual running devices, lake height,
-the spread of a wave or the rendering material.
+A template patch applies to that template's uses. It cannot set individual running devices, the
+spread of a wave or the rendering material. For the refill target of a specific lake, use
+[Water.Lakes and Water.SetLakeLevel](../services/build.md#lake-levels) once the world is running.
+Changing a dispenser template's source volume does not select a lake.

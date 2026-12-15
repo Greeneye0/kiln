@@ -19,8 +19,11 @@ int main() {
         std::puts("FAIL: the G2/dev.33 slots (playable_bounds, shroud_sample, placement_origins_by, placement_volume_by) were not appended after the doors"); ++failed;
     }
     if (offsetof(KilnQueriesApi, coverage) != 192 ||
-        sizeof(KilnQueriesApi) != 200 || sizeof(KilnQueryCoverage) != 32) {
-        std::puts("FAIL: the 33.x slots (coverage) were not appended after placement_volume_by"); ++failed;
+        offsetof(KilnQueriesApi, water_lakes) != 200 || offsetof(KilnQueriesApi, water_lake_set) != 208 ||
+        sizeof(KilnQueriesApi) != 216 || sizeof(KilnQueryCoverage) != 32 ||
+        sizeof(KilnQueryWaterLake) != 88 || sizeof(KilnQueryWaterLakesResult) != 40 ||
+        sizeof(KilnQueryWaterLakeSetRequest) != 24 || sizeof(KilnQueryWaterLakeSetResult) != 120) {
+        std::puts("FAIL: the 33.x slots (coverage, water_lakes, water_lake_set) were not appended after placement_volume_by"); ++failed;
     }
     std::printf("extended_abi_test: 5 checks, %d failures\n", failed);
     return failed ? 1 : 0;

@@ -314,6 +314,86 @@ void add_answers() {
     CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_FAULT)) == "Faulted");
 }
 
+void lakes() {
+    static_assert(sizeof(KilnQueryWaterLake) == 88 && sizeof(KilnQueryWaterLakesResult) == 40 &&
+                  sizeof(KilnQueryWaterLakeSetRequest) == 24 && sizeof(KilnQueryWaterLakeSetResult) == 120);
+    kq::WaterLakeOffsets ok{0x40, 0x1460, 0x1468, 0x08, 0x10, 0x18, 0x20, 0x34, 0x38, 0x3a, 0x3c, 0x3f, 0x40, 0x44,
+                            0x618, 0x620, 0x640, 0x38, 0x10, 0x14, 0x28, 0x30, 0x650, 0x651};
+    CHECK(kq::water_lake_offsets_ok(ok));
+    auto bad_off = ok;
+    bad_off.disp_stride = 0x30;  // smaller than minimum dispenser entry
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok;
+    bad_off.disp_lake = 0x34;  // 8-byte pointer past stride
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok;
+    bad_off.keep_height = 0;
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+
+    bad_off = ok, bad_off.keep_height = 0x60; // outside the allocation
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.keep_height = bad_off.avg_surface; // overlapping captures
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+    bad_off = ok, bad_off.disp_disabled = bad_off.disp_type;
+    CHECK(!kq::water_lake_offsets_ok(bad_off));
+
+    KilnQueryWaterLakeSetRequest req{};
+    req.size = sizeof req;
+    req.id = 7;
+    req.flags = KILN_QUERY_WATER_LAKE_F_KEEP;
+    req.surface_y = 25.25;
+    CHECK(kq::valid_water_lake_set(&req));
+    CHECK(!kq::valid_water_lake_set(nullptr));
+    auto br = req;
+    br.size = 16;
+    CHECK(!kq::valid_water_lake_set(&br));
+    br = req, br.reserved = 1;
+    CHECK(!kq::valid_water_lake_set(&br));
+    br = req, br.id = 0;
+    CHECK(!kq::valid_water_lake_set(&br));
+    br = req, br.id = 65536;  // game stores u16 lakeId
+    CHECK(!kq::valid_water_lake_set(&br));
+    br = req, br.flags = 2;
+    CHECK(!kq::valid_water_lake_set(&br));
+    br = req, br.surface_y = NAN;
+    CHECK(!kq::valid_water_lake_set(&br));
+    br = req, br.flags = 0, br.surface_y = NAN;  // release ignores surface_y
+    CHECK(kq::valid_water_lake_set(&br));
+
+    // Area: origin (40, -20, 60), size (200, 100, 300), cell 0.5 m -> world X [-20, 80), Y [10, 60), Z [-30, 120)
+    const kq::WaterArea a{{40, -20, 60}, {200, 100, 300}, 0.5f};
+    uint32_t units = 0;
+    CHECK(kq::water_lake_y_to_units(a, 10.0, &units) && units == 0);
+    CHECK(kq::water_lake_units_to_y(a, 0) == 10.0);
+    CHECK(kq::water_lake_y_to_units(a, 25.25, &units) && units == static_cast<uint32_t>((25.25 / 0.5 - 20.0) * 256.0));
+    CHECK(std::fabs(kq::water_lake_units_to_y(a, units) - 25.25) < 1e-9);
+    CHECK(kq::water_lake_y_to_units(a, 60.0, &units) && units == 100u * 256u);  // top of cell 99
+    CHECK(!kq::water_lake_y_to_units(a, 9.99, &units));   // below simulation Y floor
+    CHECK(!kq::water_lake_y_to_units(a, 60.01, &units));  // above simulation Y ceiling
+    CHECK(!kq::water_lake_y_to_units(a, NAN, &units));
+    CHECK(!kq::water_lake_y_to_units(a, 25.0, nullptr));
+
+    // maxY raising: highest occupied cell (inclusive), never lowering, never reaching UINT16_MAX
+    CHECK(kq::water_lake_raised_max_y(10, 0) == 10);
+    CHECK(kq::water_lake_raised_max_y(10, 256 * 11) == 10);      // top of cell 10 -> stays 10
+    CHECK(kq::water_lake_raised_max_y(10, 256 * 11 + 1) == 11);  // enters cell 11 -> rises to 11
+    CHECK(kq::water_lake_raised_max_y(20, 256 * 5) == 20);       // lowering keeps existing maxY
+    CHECK(kq::water_lake_raised_max_y(10, 100u * 256u) == 99);   // top of grid stays inside [0, size[1])
+    CHECK(kq::water_lake_raised_max_y(10, UINT32_MAX) == UINT16_MAX - 1u);
+
+    KilnQueryWaterLake rec{};
+    kq::water_lake_fill_bounds(a, 50, 70, 60, 80, 10, 15, &rec);
+    // X: (50-40)*0.5=5 .. (60-40)*0.5=10, Y: (10+20)*0.5=15 .. (16+20)*0.5=18, Z: (70-60)*0.5=5 .. (80-60)*0.5=10
+    CHECK(rec.min.x == 5.0 && rec.min.y == 15.0 && rec.min.z == 5.0);
+    CHECK(rec.max.x == 10.0 && rec.max.y == 18.0 && rec.max.z == 10.0);
+
+    CHECK(kq::water_lake_reason(KILN_QUERY_WATER_LAKE_DONE)[0] == 0);
+    CHECK(std::string(kq::water_lake_reason(KILN_QUERY_WATER_LAKE_NOT_FOUND)) == "NotFound");
+    CHECK(std::string(kq::water_lake_reason(KILN_QUERY_WATER_LAKE_NOT_READY)) == "WorldNotReady");
+    CHECK(std::string(kq::water_lake_reason(KILN_QUERY_WATER_LAKE_BUDGET)) == "FrameBudget");
+    CHECK(std::string(kq::water_lake_reason(KILN_QUERY_WATER_LAKE_FAULT)) == "Faulted");
+}
+
 }  // namespace
 
 int main() {
@@ -323,6 +403,7 @@ int main() {
     box_requests();
     clamps();
     add_answers();
+    lakes();
     if (g_fail) {
         std::fprintf(stderr, "water_test: %d failed\n", g_fail);
         return 1;

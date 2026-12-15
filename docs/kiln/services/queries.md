@@ -352,7 +352,7 @@ between updates. A fault in a read turns `queries.water` off for the process. Th
 (`sigdb/symbols/server.d/queries-water.json`: `queries/WaterServerUpdate`, `queries/WaterInside`,
 `queries/water.server_sim`); the depth search follows its `LevelAt`.
 
-**No dispensers.** Town Portals also pours water: it registers a water dispenser in the simulation and switches it
+**No dispenser registration.** Town Portals also pours water: it registers a water dispenser in the simulation and switches it
 on and off. Kiln does not offer that, because what its code shows does not make it safe as a general mechanism:
 
 - nothing removes a dispenser: the simulation keeps a registered one (switched off) until the world unloads, so a
@@ -440,6 +440,26 @@ clients 26430625, 27054636, 27063612 and 27093864 (a hosted game; the client use
 raises it to 0.25 m); the sphere pour (`KILN_QUERY_WATER_F_SPHERE`) added only 2 or 3 of 10 cells and once left them
 unsimulated, so Kiln.Build does not use it. **Not checked:** `NotLoaded` (the dedicated server kept every chunk the lab
 reached active) and how soon players see the change.
+
+## Runtime lakes
+
+`queries.water_lakes` uses the existing server update observer. Hotfix 9 has static layout
+qualification on the dedicated server and hosting client. A joining client has no authoritative
+world. The [managed API](build.md#lake-levels) checks build permissions and uses the following
+optional slots in `KilnQueriesApi` v1. Check for at least 216 bytes and both pointers before use.
+
+| Offset | Member | Contract |
+|---|---|---|
+| 200 | `water_lakes(owner, out, capacity, result)` | Copies up to `capacity` live records and returns `written` and `total`. Pass zero capacity and a null buffer for the count. |
+| 208 | `water_lake_set(owner, request, result)` | Uses a current unique id. Set `KILN_QUERY_WATER_LAKE_F_KEEP` and `surface_y` in world metres to maintain a target, or zero flags to release it. Returns the verified record. |
+
+Initialize request and result sizes and zero reserved fields. Each walk costs one frame read.
+A valid call can still return a refusal. Check the result code and `ok`. Busy simulation work,
+an ambiguous or missing id, the wrong thread, or a world that has stopped prevent a write. A
+memory fault disables the lake feature for the process and triggers best-effort rollback of any
+completed stores. Normal water queries and Add, Remove and ClearBox stay independent.
+Native callers are responsible for their own base and zone checks. See the
+[layout evidence](../../re/world.md#runtime-lakes-and-surfaceheighttokeep).
 
 ## The playable area and the shroud (kiln#142 G2)
 

@@ -4,7 +4,7 @@ namespace Kiln;
 /// <summary>Simulated water, not voxel materials. Water flows after every edit. Server tick only, between updates.
 /// Since 0.2.0-dev.32.17.</summary>
 [ServerOnly]
-public static class Water
+public static partial class Water
 {
     /// <summary>Internal water units in one full voxel cell. API amounts use full cells.</summary>
     public const int UnitsPerCell = 256;

@@ -180,4 +180,103 @@ inline const char* water_write_reason(uint32_t status) {
     }
 }
 
+// ---- water lakes (since 0.2.0-dev.33.7; queries.water_lakes) ---------------------------------------------------------
+
+struct WaterLakeOffsets {
+    int64_t sim_state = -1;
+    int64_t lakes_data = -1, lakes_count = -1;
+    int64_t max_cell = -1, columns = -1, extent = -1, delta = -1;
+    int64_t avg_surface = -1, max_y = -1, min_y = -1, id = -1;
+    int64_t deleted = -1, keep = -1, keep_height = -1;
+    int64_t disp_bits = -1, disp_cap = -1, disp_values = -1, disp_stride = -1;
+    int64_t disp_type = -1, disp_volume = -1, disp_lake = -1, disp_disabled = -1;
+    int64_t busy = -1, resume = -1;
+};
+
+inline bool water_lake_offsets_ok(const WaterLakeOffsets& o) {
+    auto in_range = [](int64_t v, int64_t hi) { return v > 0 && v <= hi; };
+    // The vector is data / count. Lake allocation size is pinned in WaterRegisterLake.
+    // Require naturally aligned, distinct fields in their measured order, including the implicit XZ pair at 0.
+    const auto aligned = [](int64_t n, int64_t align) { return n % align == 0; };
+    return in_range(o.sim_state, 0xfffff) && aligned(o.sim_state, 8) &&
+           in_range(o.lakes_data, 0xfffff) && aligned(o.lakes_data, 8) && o.lakes_count == o.lakes_data + 8 &&
+           in_range(o.busy, 0xfffff) && in_range(o.resume, 0xfffff) && o.busy != o.resume &&
+           in_range(o.disp_bits, 0xfffff) && aligned(o.disp_bits, 8) && o.disp_cap == o.disp_bits + 8 &&
+           in_range(o.disp_values, 0xfffff) && aligned(o.disp_values, 8) && o.disp_cap + 8 <= o.disp_values &&
+           o.max_cell >= 8 && o.keep_height <= 96 - 4 && o.max_cell <= 96 && o.columns <= 96 &&
+           o.extent <= 96 && o.delta <= 96 && o.avg_surface <= 96 && o.max_y <= 96 && o.min_y <= 96 &&
+           o.id <= 96 && o.deleted <= 96 && o.keep <= 96 &&
+           o.max_cell + 8 <= o.columns && o.columns + 4 <= o.extent && o.extent + 8 <= o.delta &&
+           o.delta + 8 <= o.avg_surface && o.avg_surface + 4 <= o.max_y && o.max_y + 2 <= o.min_y &&
+           o.min_y + 2 <= o.id && o.id + 2 <= o.deleted && o.deleted < o.keep && o.keep < o.keep_height &&
+           aligned(o.max_cell, 4) && aligned(o.columns, 4) && aligned(o.extent, 4) && aligned(o.delta, 8) &&
+           aligned(o.avg_surface, 4) && aligned(o.max_y, 2) && aligned(o.min_y, 2) && aligned(o.id, 2) &&
+           aligned(o.keep_height, 4) && in_range(o.disp_stride, 0x1000) && aligned(o.disp_stride, 8) &&
+           in_range(o.disp_type, o.disp_stride) && in_range(o.disp_volume, o.disp_stride - 4) &&
+           in_range(o.disp_lake, o.disp_stride - 8) && in_range(o.disp_disabled, o.disp_stride - 1) &&
+           o.disp_type < o.disp_volume && o.disp_volume + 4 <= o.disp_lake && o.disp_lake + 8 <= o.disp_disabled &&
+           aligned(o.disp_volume, 4) && aligned(o.disp_lake, 8);
+}
+
+inline bool valid_water_lake_set(const KilnQueryWaterLakeSetRequest* r) {
+    if (!r || r->size < sizeof(KilnQueryWaterLakeSetRequest) || r->reserved != 0) return false;
+    if (r->id == 0 || r->id > UINT16_MAX) return false;
+    if ((r->flags & ~KILN_QUERY_WATER_LAKE_F_KEEP) != 0) return false;
+    if ((r->flags & KILN_QUERY_WATER_LAKE_F_KEEP) != 0 && !water_coord(r->surface_y)) return false;
+    return true;
+}
+
+inline double water_lake_units_to_y(const WaterArea& a, uint32_t units) {
+    return (static_cast<double>(units) / static_cast<double>(KILN_QUERY_WATER_UNITS_PER_CELL) -
+            static_cast<double>(a.origin[1])) *
+           static_cast<double>(a.cell);
+}
+
+// Convert a world-metre surface height to 1/256-cell simulation units within the live simulation's Y span.
+// Bounded by live area.size[1] and uint16_t maxY + 1 safety (LakeCalc samples at maxY + 1).
+inline bool water_lake_y_to_units(const WaterArea& a, double surface_y, uint32_t* out_units) {
+    if (!out_units || !water_area_ok(a) || !std::isfinite(surface_y)) return false;
+    const uint32_t max_cells = a.size[1] < static_cast<uint32_t>(UINT16_MAX) ? a.size[1] : static_cast<uint32_t>(UINT16_MAX - 1u);
+    const uint64_t max_units = static_cast<uint64_t>(max_cells) * KILN_QUERY_WATER_UNITS_PER_CELL;
+    const double cells = surface_y / static_cast<double>(a.cell) + static_cast<double>(a.origin[1]);
+    const double raw = cells * static_cast<double>(KILN_QUERY_WATER_UNITS_PER_CELL);
+    if (!std::isfinite(raw) || raw < 0.0 || raw > static_cast<double>(max_units)) return false;
+    const int64_t rounded = std::llround(raw);
+    if (rounded < 0 || static_cast<uint64_t>(rounded) > max_units) return false;
+    *out_units = static_cast<uint32_t>(rounded);
+    return true;
+}
+
+// Raised maxY ceiling when raising a lake's target height: highest occupied cell (inclusive), staying strictly below
+// UINT16_MAX so LakeCalc's maxY + 1 never wraps or exceeds the vertical cell count.
+inline uint16_t water_lake_raised_max_y(uint16_t current_max_y, uint32_t target_units) {
+    const uint64_t top_cell =
+        target_units == 0 ? 0u : static_cast<uint64_t>(target_units - 1u) / KILN_QUERY_WATER_UNITS_PER_CELL;
+    const uint16_t clamped = top_cell >= static_cast<uint64_t>(UINT16_MAX) ? static_cast<uint16_t>(UINT16_MAX - 1u)
+                                                                           : static_cast<uint16_t>(top_cell);
+    return clamped > current_max_y ? clamped : current_max_y;
+}
+
+inline void water_lake_fill_bounds(const WaterArea& a, uint32_t min_x, uint32_t min_z, uint32_t max_x, uint32_t max_z,
+                                   uint16_t min_y, uint16_t max_y, KilnQueryWaterLake* out) {
+    const double c = static_cast<double>(a.cell);
+    out->min = KilnVec3{(static_cast<double>(min_x) - a.origin[0]) * c, (static_cast<double>(min_y) - a.origin[1]) * c,
+                        (static_cast<double>(min_z) - a.origin[2]) * c};
+    out->max = KilnVec3{(static_cast<double>(max_x) - a.origin[0]) * c,
+                        (static_cast<double>(static_cast<uint32_t>(max_y) + 1u) - a.origin[1]) * c,
+                        (static_cast<double>(max_z) - a.origin[2]) * c};
+}
+
+inline const char* water_lake_reason(uint32_t status) {
+    switch (status) {
+        case KILN_QUERY_WATER_LAKE_DONE: return "";
+        case KILN_QUERY_WATER_LAKE_NOT_FOUND: return "NotFound";
+        case KILN_QUERY_WATER_LAKE_NOT_READY: return "WorldNotReady";
+        case KILN_QUERY_WATER_LAKE_BUDGET: return "FrameBudget";
+        case KILN_QUERY_WATER_LAKE_BUSY: return "WaterBusy";
+        case KILN_QUERY_WATER_LAKE_AMBIGUOUS: return "AmbiguousLake";
+        default: return "Faulted";
+    }
+}
+
 }  // namespace kq
