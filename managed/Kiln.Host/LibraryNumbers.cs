@@ -27,20 +27,29 @@ internal sealed partial class LibraryRuntime
 
     // A hosting client stages server registry files in the menu. Its first runtime resolution
     // intentionally omits those packages, so freeze the process selection, not the menu subset.
-    internal void FreezeNumbers(IReadOnlyList<ModCandidate> order)
+    internal void FreezeNumbers(IReadOnlyList<ModCandidate> order, Dictionary<string, LibraryDataPack>? packs = null)
     {
         if (_numberSource is null) return;
         lock (_gate)
         {
             if (_frozen) return;
+            var selected = packs is { Count: > 0 } ? order.ToDictionary(c => c.Id, StringComparer.Ordinal) : null;
             foreach (var c in order)
             {
                 if (c.Manifest?.Libraries is not { Numbers.Count: > 0 } library ||
                     c.LibraryDigest is not { } identity) continue;
                 foreach (var (id, spec) in library.Numbers)
                 {
-                    if (c.LibraryImage?.Registries.GetValueOrDefault(spec.Registry) is not { } digest) continue;
-                    var field = new FrozenNumber(identity, spec, _numberSource.Attach(spec, digest));
+                    LibraryDataPack? pack = null;
+                    var digest = c.LibraryImage?.Registries.GetValueOrDefault(spec.Registry);
+                    if (spec.DataPack is { } owner)
+                    {
+                        pack = packs?.GetValueOrDefault(id);
+                        if (pack is null || selected?.GetValueOrDefault(owner) is not { } source || !pack.Matches(source)) continue;
+                        digest = pack.Schema;
+                    }
+                    if (digest is null) continue;
+                    var field = new FrozenNumber(identity, spec, _numberSource.Attach(spec, digest)) { Pack = pack };
                     _numbers.Add(id, field);
                     if (spec.Applies == "restart") field.Apply();
                 }
@@ -68,6 +77,7 @@ internal sealed partial class LibraryRuntime
 
     internal sealed class FrozenNumber(string identity, LibraryNumber spec, ILibraryNumberWatch? watch)
     {
+        internal LibraryDataPack? Pack { get; init; }
         internal readonly string Identity = identity;
         internal readonly LibraryNumber Spec = spec;
         internal AppliedNumber? Applied { get; private set; }
@@ -95,18 +105,20 @@ internal sealed partial class LibraryRuntime
 
     // Captured once for the participant. An optional, incompatible or retiring contributor
     // does not prevent other operations loading and cannot be substituted by a same-id edit.
-    internal sealed class NumberBinding(FrozenNumber? input, WeakReference<LoadedMod>? contributor)
+    internal sealed class NumberBinding(FrozenNumber? input, WeakReference<LoadedMod>? contributor, bool fromPack)
     {
         private NumberPass? _cached;
         internal bool Current(AppliedNumber stamp) => input?.Current(stamp.Revision) == true
-            && (input.Spec.Contributor is null || contributor is not null && contributor.TryGetTarget(out var mod)
-                && mod.Owner == stamp.Contributor && mod.Loaded && !mod.Disabled && mod.ModContext.Alive && !mod.ModContext.Unloading
+            && (!fromPack && input.Spec.Contributor is null || contributor is not null && contributor.TryGetTarget(out var mod)
+                && (fromPack || mod.Owner == stamp.Contributor) && mod.Loaded && !mod.Disabled && mod.ModContext.Alive && !mod.ModContext.Unloading
                 && (mod.Library is null || mod.Library.Ready));
 
         internal string? Problem
         {
             get
             {
+                if (fromPack)
+                    return input?.Applied is { } value && input.Problem is null && Current(value) ? null : "dataPack";
                 if (input is null) return "restart";
                 if (input.Applied is not { } stamp) return input.Problem;
                 if (!input.Current(stamp.Revision)) return input.Spec.Applies;

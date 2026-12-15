@@ -1,0 +1,7 @@
+{
+  "registrySchema":1,
+  "registry":"amber:currencies", "declaredBy":"amber", "version":"1.0.0", "applies":"restart",
+  "doc":"Each amber coin is worth this many minor gold units before Market discounts.",
+  "fields":{"rate":{"type":"int","min":1,"max":1000,"ops":"set","default":1}},
+  "entries":{"amber:coin":{"rate":4}}
+}

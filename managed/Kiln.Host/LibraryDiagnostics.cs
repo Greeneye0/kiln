@@ -173,6 +173,8 @@ internal sealed partial class LibraryRuntime
                     string[] chain = importing ? [manifest.Id, declared.Owner] : [manifest.Id];
                     if (field == "requiredEdit" && provider?.Declarations.Numbers.GetValueOrDefault(declared.Id)?.Contributor is { } required)
                         chain = [.. chain, required];
+                    else if (field == "dataPack" && provider?.Declarations.Numbers.GetValueOrDefault(declared.Id)?.DataPack is { } pack)
+                        chain = [.. chain, pack];
                     else if ((problem is "Failed" or "Unavailable") && field is null &&
                         (!importing || record.BlockedBy == declared.Owner || record.Mod is not null) &&
                         source is { State: ModState.Failed, BlockedBy: not null })
@@ -261,6 +263,7 @@ internal sealed partial class LibraryRuntime
     {
         "Failed" or "Unavailable" when field == "dependency" => $"Check {last} and its version, then reload the dependent mods.",
         "Unavailable" when field == "requiredEdit" => $"Restore the named edit from {last} and check for later overrides.",
+        "Unavailable" when field == "dataPack" => $"Restore the verified data pack {last} and restart with its matching registry.",
         "Unavailable" when field is "field" or "version" => "Check the installed registry schema and the staged package. Restart with compatible data.",
         "Pending" when field == "restart" => "Restart with a verified registry and a compatible provider.",
         "Pending" when field == "worldLoad" => "Load the world again to apply the staged registry revision.",

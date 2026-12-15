@@ -16,6 +16,14 @@ For the fixture only, a site accepts up to 256 before handlers, including paired
 
 [MarketPrices and Rates](../../../mods/samples/Community/MarketPrices/README.md) demonstrate a price that needs an effective edit from a particular owner. The host checks the admitted declaration digest at attachment. A retained view checks its revision during admission, before returning a value and before delivering queued work. A change of editor can invalidate the revision even when the amount stays the same. The table is private to the fixture host. Existing declared-registry clients keep the v1 table and never see a reader handle.
 
+[Mint and Amber](../../../mods/samples/Community/Mint/README.md) put the cold declaration in
+a separate JSON-only package. The provider names that direct dependency in its private
+`dataPack` input. The host checks the archive, its selected location and the registry
+bytes against the composition stage. Code cannot replace the selected data source in
+the same process. Missing proof closes Mint's quote. The separate Market API remains
+available. The caller gets a `dataPack` remedy and can see the dependency chain in the
+last-start report. A restart is required to admit a changed pack.
+
 ## Save recovery
 
 The private save fixture binds an owner and domain to one persistent world. It requires an explicitly new world with an empty store to create data. It never initializes on a missing row after a previous save. Reads and transitions verify the actual world header, confirmed manifest inventory and exact domain bytes. This proof belongs at an explicit recovery point off the serialization path.

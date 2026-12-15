@@ -11,7 +11,7 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryAppliedPrices : ModsFixture
 {
-    private sealed class Prices : IDisposable
+    internal sealed class Prices : IDisposable
     {
         private const string Dll = "kiln_number_fixture";
         [DllImport(Dll)] private static extern nint price_stage(byte[] bytes, nuint size,

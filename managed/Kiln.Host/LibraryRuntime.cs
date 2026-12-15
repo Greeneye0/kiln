@@ -226,10 +226,12 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 if (Declarations.Numbers.TryGetValue(key.Id, out var number))
                 {
                     WeakReference<LoadedMod>? contributor = null;
-                    if (number.Contributor is { } id && runtime._find?.Invoke(id) is { } loaded &&
+                    var input = Set.Numbers.GetValueOrDefault(key.Id);
+                    if ((number.DataPack ?? number.Contributor) is { } id && runtime._find?.Invoke(id) is { } loaded &&
+                        (number.DataPack is null || input?.Pack?.Matches(loaded) == true) &&
                         Mod.Manifest.Dependencies.Any(d => d.Id == id && d.Range.Satisfies(loaded.Manifest.ParsedVersion)))
                         contributor = new(loaded);
-                    member.Number = new(Set.Numbers.GetValueOrDefault(key.Id), contributor);
+                    member.Number = new(input, contributor, number.DataPack is not null);
                 }
                 if (!Setup || !Members.TryAdd(key.Id, member))
                     throw new InvalidOperationException($"Duplicate or late binding for {declaration.Id}.");

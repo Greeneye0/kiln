@@ -93,6 +93,20 @@ and 96 bindings. Breadth beyond either limit returns `DepthExceeded`. A public e
 or advanced action callback has no local scheduling grant. A checked observation can post a copied
 fact. It keeps its read-only restriction on the next tick.
 
+## Quote from a verified data source
+
+The [Mint sample](../../../mods/samples/Community/Mint/README.md) puts a currency
+rate in a two-file [Amber archive](../../../mods/samples/Community/Amber/kiln.mod.json).
+Mint declares the required package and the exact field it needs, then registers
+`ProvideFromNumber(Mint.Api.Quote, Quote)`. Kiln passes the verified rate to the
+handler. Mint calls the existing Market API to apply the ordinary discount rules.
+Mint Shop only needs the [Mint contract](libraries/mint.api.md).
+
+The host must have the applied registry reader. A file or a generated default alone
+cannot authorize a price. A changed cold source needs a restart. For a quote that
+specifically requires a live edit to survive composition, use the separate
+[Market Prices example](../../../mods/samples/Community/MarketPrices/README.md).
+
 ## Ask about a compiled block
 
 The [Camp Lights fixture](../../../mods/samples/Community/CampLights/README.md) imports

@@ -31,6 +31,13 @@ bash managed/tests/LibraryFixtures/library-install.sh "$PWD/community-checked"
 
 This repository's shared wave runners wrap these scripts with `tools/run exec`. Use `--need dotnet` plus `--need cargo` for the second script and a fresh output path under the runner's `KILN_OUT`.
 
+## New money from a data pack
+
+[Mint](Mint/README.md) converts a [JSON currency](Amber/registries/currencies.json)
+to gold, then calls the same Market API. Mint Shop asks for 30 coins. Loyalty and
+Guild reduce the converted 120 gold to 103. Changing the data source closes that
+quote while the ordinary Shop can still get its 85 gold estimate.
+
 ## A ferry with independent boarding rules
 
 [Travel](Travel/TravelMod.cs) owns the [boarding and arrival contract](../../../docs/kiln/modding/libraries/travel.api.md).

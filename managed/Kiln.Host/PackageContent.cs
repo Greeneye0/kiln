@@ -20,6 +20,7 @@ internal sealed partial class ModManager
         internal readonly Dictionary<string, ModCandidate> Sources = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FileStream> Leases = new(StringComparer.Ordinal);
         internal Dictionary<string, SourcePin>? Preflight;
+        internal Dictionary<string, LibraryDataPack>? LibraryPacks;
     }
     private PreparedPackages _packages = new();
     internal PreparedPackages TakePackages() => Interlocked.Exchange(ref _packages, new());
@@ -30,6 +31,14 @@ internal sealed partial class ModManager
     {
         var c = ModCandidate.Read(path, ModPackage.IsPackage(path)
             ? _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package : null);
+        // A server pack can first load long after the menu preflight. Keep the cold
+        // reservation until restart, including when the replacement is a legacy DLL
+        // with no library declaration and therefore no LibraryDigest.
+        if (c.Manifest is { HasCode: true } && _packages.LibraryPacks is { Count: > 0 } packs)
+            foreach (var pack in packs.Values)
+                if (pack.Id == c.Id || SourceComparer.Equals(pack.Directory, path))
+                    return new ModCandidate { Directory = path, Error =
+                        $"libraries: {pack.Id} changed from a JSON-only data pack to code. Verify the package and restart." };
         if (_packages.Preflight is not { } pins) return c;
         var pin = pins.GetValueOrDefault(path);
         if (pin is null && c.LibraryDigest is null && !pins.Values.Any(p => p.Id == c.Id)) return c;
@@ -98,7 +107,7 @@ internal sealed partial class ModManager
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
         var resolved = ResolveProcess(candidates);
-        if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order);
+        if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order, _packages.LibraryPacks);
         if (preflight && _packages.Preflight is null)
         {
             var pins = new Dictionary<string, SourcePin>(SourceComparer);
@@ -107,6 +116,7 @@ internal sealed partial class ModManager
                 if (c.LibraryDigest is { } digest) pins[c.Directory] = new(c.Id, digest, _options.Side,
                     _options.HostedServerMods, reasons.GetValueOrDefault(c));
             _packages.Preflight = pins;
+            if (pins.Count != 0) _packages.LibraryPacks = LibraryDataPack.Capture(resolved.Order);
         }
         if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))
             && !candidates.Any(c => c.Manifest?.Libraries is not null || c.Error?.Contains("libraries:", StringComparison.Ordinal) == true)
