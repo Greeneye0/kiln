@@ -57,6 +57,15 @@
 [KILNX036]Kiln.LibraryNoticeSource<T>
 [KILNX036]Kiln.LibraryNoticeSource<T>.LibraryNoticeSource() -> void
 [KILNX036]Kiln.LibraryNoticeSource<T>.Publish(Kiln.LibraryWorld world, T fact) -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryObservation<T>
+[KILNX036]Kiln.LibraryObservation<T>.Contract.get -> string!
+[KILNX036]Kiln.LibraryObservation<T>.Contract.init -> void
+[KILNX036]Kiln.LibraryObservation<T>.Deconstruct(out string! Id, out string! Contract) -> void
+[KILNX036]Kiln.LibraryObservation<T>.Equals(Kiln.LibraryObservation<T> other) -> bool
+[KILNX036]Kiln.LibraryObservation<T>.Id.get -> string!
+[KILNX036]Kiln.LibraryObservation<T>.Id.init -> void
+[KILNX036]Kiln.LibraryObservation<T>.LibraryObservation() -> void
+[KILNX036]Kiln.LibraryObservation<T>.LibraryObservation(string! Id, string! Contract) -> void
 [KILNX036]Kiln.LibraryOptional<T>
 [KILNX036]Kiln.LibraryOptional<T>.HasValue.get -> bool
 [KILNX036]Kiln.LibraryOptional<T>.LibraryOptional() -> void
@@ -125,6 +134,7 @@
 [KILNX036]override Kiln.LibraryDecision<T>.GetHashCode() -> int
 [KILNX036]override Kiln.LibraryModifier<T, TValue>.GetHashCode() -> int
 [KILNX036]override Kiln.LibraryNotice<T>.GetHashCode() -> int
+[KILNX036]override Kiln.LibraryObservation<T>.GetHashCode() -> int
 [KILNX036]static Kiln.LibraryAnswer<T>.Accept(T value) -> Kiln.LibraryAnswer<T>
 [KILNX036]static Kiln.LibraryAnswer<T>.Reject() -> Kiln.LibraryAnswer<T>
 [KILNX036]static Kiln.LibraryCall<TRequest, TReply>.operator !=(Kiln.LibraryCall<TRequest, TReply> left, Kiln.LibraryCall<TRequest, TReply> right) -> bool
@@ -138,6 +148,8 @@
 [KILNX036]static Kiln.LibraryModifier<T, TValue>.operator ==(Kiln.LibraryModifier<T, TValue> left, Kiln.LibraryModifier<T, TValue> right) -> bool
 [KILNX036]static Kiln.LibraryNotice<T>.operator !=(Kiln.LibraryNotice<T> left, Kiln.LibraryNotice<T> right) -> bool
 [KILNX036]static Kiln.LibraryNotice<T>.operator ==(Kiln.LibraryNotice<T> left, Kiln.LibraryNotice<T> right) -> bool
+[KILNX036]static Kiln.LibraryObservation<T>.operator !=(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool
+[KILNX036]static Kiln.LibraryObservation<T>.operator ==(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool
 ~[KILNX036]override Kiln.LibraryCall<TRequest, TReply>.Equals(object obj) -> bool
 ~[KILNX036]override Kiln.LibraryCall<TRequest, TReply>.ToString() -> string
 ~[KILNX036]override Kiln.LibraryDecision<T>.Equals(object obj) -> bool
@@ -146,3 +158,5 @@
 ~[KILNX036]override Kiln.LibraryModifier<T, TValue>.ToString() -> string
 ~[KILNX036]override Kiln.LibraryNotice<T>.Equals(object obj) -> bool
 ~[KILNX036]override Kiln.LibraryNotice<T>.ToString() -> string
+~[KILNX036]override Kiln.LibraryObservation<T>.Equals(object obj) -> bool
+~[KILNX036]override Kiln.LibraryObservation<T>.ToString() -> string

@@ -16,6 +16,10 @@ public readonly record struct LibraryModifier<T, TValue>(string Id, string Contr
 [Experimental("KILNX036")]
 public readonly record struct LibraryNotice<T>(string Id, string Contract);
 
+/// <summary>An advanced function's copied observation, with no address or implicit access.</summary>
+[Experimental("KILNX036")]
+public readonly record struct LibraryObservation<T>(string Id, string Contract);
+
 [Experimental("KILNX036")]
 public enum LibraryRole { None, Authority, Client }
 

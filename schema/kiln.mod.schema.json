@@ -155,6 +155,12 @@
       ],
       "properties": {
         "format": { "const": 1 }, "binding": { "const": 1 },
+        "observations": {
+          "description": "A local query that depends on a particular required function observation. Omitted from public contracts.",
+          "type": "object", "minProperties": 1, "maxProperties": 128,
+          "propertyNames": { "$ref": "#/$defs/libraryProvider/properties/name" },
+          "additionalProperties": { "$ref": "#/$defs/libraryUse/properties/id" }
+        },
         "provides": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/libraryProvider" } },
         "uses": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/libraryUse" } }
       }

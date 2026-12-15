@@ -67,6 +67,8 @@ internal sealed class LibraryManifest
     internal int Binding { get; private init; }
     internal Dictionary<string, LibraryMember> Provides { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, LibraryMember> Uses { get; } = new(StringComparer.Ordinal);
+    // An implementation detail. The readiness dependency is not part of the exported shape.
+    internal Dictionary<string, string> Observations { get; } = new(StringComparer.Ordinal);
     internal IEnumerable<LibraryMember> Members => Provides.Values.Concat(Uses.Values);
 
     private static InvalidDataException Bad(string why) => new($"{Manifest.FileName}: libraries: {why}");
@@ -82,11 +84,26 @@ internal sealed class LibraryManifest
         if (api != "=" + FixtureApi) throw Bad($"this experimental format requires apiVersion ={FixtureApi}");
         if (gate is null) throw Bad("record the existing Gate generation explicitly before changing apiVersion");
         UniqueKeys(section);
-        Keys(section, "format", "binding", "provides", "uses");
+        Keys(section, "format", "binding", "provides", "uses", "observations");
         if (Number(section, "format") != 1 || Number(section, "binding") != 1) throw Bad("unsupported format or binding revision");
         var result = new LibraryManifest { Binding = 1 };
         Read("provides", result.Provides, true);
         Read("uses", result.Uses, false);
+        if (section.TryGetProperty("observations", out var sources))
+        {
+            if (sources.ValueKind != JsonValueKind.Object || !sources.EnumerateObject().Any())
+                throw Bad("observations must map local queries to required observations");
+            foreach (var source in sources.EnumerateObject())
+            {
+                var key = id + ":" + source.Name;
+                if (result.Provides.GetValueOrDefault(key) is not { Kind: "call", Effect: "query" } query ||
+                    source.Value.ValueKind != JsonValueKind.String || source.Value.GetString() is not { } imported ||
+                    result.Uses.GetValueOrDefault(imported) is not { Kind: "function", Effect: "query", Optional: false } function ||
+                    query.Role != function.Role)
+                    throw Bad($"{key} needs a local query and a direct required observation in the same role");
+                result.Observations.Add(key, imported);
+            }
+        }
         if (result.Provides.Count + result.Uses.Count == 0) throw Bad("declare at least one member");
         return result;
 

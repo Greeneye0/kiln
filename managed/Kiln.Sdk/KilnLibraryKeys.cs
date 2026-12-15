@@ -136,7 +136,7 @@ public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
             output.Append($"[assembly: global::System.Reflection.AssemblyMetadata(\"Kiln.Library.Shape.v1.{member.Id}\", {JsonSerializer.Serialize(member.Canonical)})]\n");
         }
         output.Append("namespace Kiln.Contracts;\n");
-        foreach (var group in members.Where(m => m.Kind != "function").GroupBy(m => m.Owner))
+        foreach (var group in members.GroupBy(m => m.Owner))
         {
             var owner = OwnerName(group.Key);
             output.Append($"internal static class {owner}\n{{\n");
@@ -167,6 +167,7 @@ public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
                     "call" => $"LibraryCall<{input}, {TypeOf(leaf.Definition.GetProperty("output"))}>",
                     "modifier" => $"LibraryModifier<{input}, {TypeOf(leaf.Definition.GetProperty("output"))}>",
                     "notice" => $"LibraryNotice<{input}>",
+                    "function" => $"LibraryObservation<{input}>",
                     "decision" => $"LibraryDecision<{input}>",
                     _ => throw new InvalidDataException($"No C# projection for {leaf.Kind}."),
                 };

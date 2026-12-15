@@ -169,3 +169,21 @@ fn offline_diff_and_reference_discovery_do_not_grant_an_implementation() {
     assert_eq!(report.status, "Incompatible");
     assert!(report.rejected.iter().any(|r| r.reason.contains("market:api.quote") && r.reason.contains("units")));
 }
+
+#[test]
+fn an_operation_can_depend_only_on_an_imported_observation() {
+    let watcher = include_str!("../../../schema/fixtures/libraries/observation/watcher.json");
+    let manifest = parse_kiln(watcher).unwrap();
+    let libraries = manifest.libraries.unwrap();
+    assert_eq!(libraries.observations["watcher:api.last"], "voyager:api.depart");
+    assert!(!libraries.provides["watcher:api.last"].canonical.contains("voyager"));
+    for malformed in [
+        watcher.replace(r#""api.last":"#, r#""api.missing":"#),
+        watcher.replace(r#""api.last":"voyager:api.depart""#, r#""api.last":"missing:api.depart""#),
+        watcher.replace(r#""native":true"#, r#""native":false"#),
+        watcher.replace(r#""voyager":"^1""#, r#""voyager":{"version":"^1","optional":true}"#),
+        watcher.replace(r#""api.last":"voyager:api.depart""#, r#""api.last":"voyager:api.depart","api.last":"pioneer:api.leave""#),
+    ] {
+        assert!(parse_kiln(&malformed).is_err(), "{malformed}");
+    }
+}

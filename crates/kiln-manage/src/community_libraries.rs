@@ -16,6 +16,8 @@ pub struct Libraries {
     pub binding: u32,
     pub provides: BTreeMap<String, Member>,
     pub uses: BTreeMap<String, Member>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub observations: BTreeMap<String, String>,
     /// Available only from the source document. A public reference or cached summary cannot
     /// substitute for the selected file when validating an advanced contribution.
     #[serde(skip)]
@@ -358,9 +360,12 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     }
     unique(section)?;
     let value = section.to_value();
-    keys(&value, &["format", "binding", "provides", "uses"])?;
+    keys(&value, &["format", "binding", "provides", "uses", "observations"])?;
     if value["format"] != 1 || value["binding"] != 1 { return Err(bad("unsupported format or binding revision")); }
-    let mut result = Libraries { binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new(), mappings: BTreeMap::new() };
+    let mut result = Libraries {
+        binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new(),
+        observations: BTreeMap::new(), mappings: BTreeMap::new(),
+    };
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
         for row in array.as_array().filter(|a| a.len() <= 128).ok_or_else(|| bad(format!("{key} must have at most 128 entries")))? {
@@ -371,6 +376,23 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
             if let Some(old) = into.insert(m.id.clone(), m) {
                 return Err(bad(format!("duplicate member '{}' across kinds", old.id)));
             }
+        }
+    }
+    if let Some(sources) = value.get("observations") {
+        let sources = sources.as_object().filter(|v| !v.is_empty())
+            .ok_or_else(|| bad("observations must map local queries to required observations"))?;
+        for (local, imported) in sources {
+            let key = format!("{id}:{local}");
+            let invalid = || bad(format!("{key} needs a local query and a direct required observation in the same role"));
+            let query = result.provides.get(&key).filter(|m| m.kind == "call" && m.effect == "query").ok_or_else(invalid)?;
+            let imported = imported.as_str().ok_or_else(invalid)?;
+            let function = result.uses.get(imported)
+                .filter(|m| m.kind == "function" && m.effect == "query" && !m.optional).ok_or_else(invalid)?;
+            if serde_json::from_str::<Value>(&query.canonical).map_err(bad)?["role"]
+                != serde_json::from_str::<Value>(&function.canonical).map_err(bad)?["role"] {
+                return Err(invalid());
+            }
+            result.observations.insert(key, imported.to_owned());
         }
     }
     if result.provides.is_empty() && result.uses.is_empty() { return Err(bad("declare at least one member")); }

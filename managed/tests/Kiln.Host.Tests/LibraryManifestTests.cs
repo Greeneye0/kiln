@@ -54,6 +54,25 @@ public sealed class LibraryManifestTests
     }
 
     [Fact]
+    public void PrivateReadinessMustNameAnImportedRequiredObservation()
+    {
+        var watcher = Fixture("observation/watcher");
+        var library = Manifest.Parse(watcher).Libraries!;
+        Assert.Equal("voyager:api.depart", library.Observations["watcher:api.last"]);
+        Assert.DoesNotContain("voyager", library.Provides["watcher:api.last"].Canonical);
+        foreach (var broken in new[]
+        {
+            watcher.Replace("\"api.last\":", "\"api.nope\":"),
+            watcher.Replace("\"api.last\":\"voyager:api.depart\"", "\"api.last\":\"other:api.depart\""),
+            watcher.Replace("\"api.last\":\"voyager:api.depart\"", "\"api.last\":\"pioneer:api.leave\",\"api.last\":\"voyager:api.depart\""),
+            watcher.Replace("\"voyager\":\"^1\"", "\"voyager\":{\"version\":\"^1\",\"optional\":true}"),
+            watcher.Replace("\"api.last\":\"voyager:api.depart\"", ""),
+            watcher.Replace("\"api.last\":\"voyager:api.depart\"", "\"api.last\":null"),
+        })
+            Assert.Throws<InvalidDataException>(() => Manifest.Parse(broken));
+    }
+
+    [Fact]
     public void DiscoveredNamesAndTransitiveEdgesAreNotGrants()
     {
         var input = JsonNode.Parse(Fixture("shop"))!;

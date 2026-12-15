@@ -79,6 +79,27 @@ public sealed class LibraryKeysTests : IDisposable
     }
 
     [Fact]
+    public void AnObservationKeyIsTypedAndCarriesNoPrivateMapping()
+    {
+        var (provider, issue) = Generate(Fixture("voyager"), "voyager");
+        Assert.True(provider == 0, issue);
+        var contract = Path.Combine(_dir, "voyager.contract.json");
+        var (consumer, detail) = Generate(Fixture("observation/watcher"), "watcher", contract);
+        Assert.True(consumer == 0, detail);
+        var keys = File.ReadAllText(Path.Combine(_dir, "watcher.g.cs"));
+        Assert.Contains("LibraryObservation<uint> Depart", keys);
+        Assert.Contains("LibraryObservation<uint> Leave", keys);
+        Assert.DoesNotContain("voyager/depart", keys);
+        Assert.DoesNotContain("observations", File.ReadAllText(Path.Combine(_dir, "watcher.contract.json")));
+        foreach (var invalid in new[] {
+            Fixture("observation/watcher").Replace("\"api.last\":", "\"api.missing\":"),
+            Fixture("observation/watcher").Replace("\"api.last\":\"voyager:api.depart\"", "\"api.last\":\"wrong:api.depart\""),
+            Fixture("observation/watcher").Replace("\"native\":true", "\"native\":false"),
+        })
+            Assert.NotEqual(0, Generate(invalid, "watcher", contract).Code);
+    }
+
+    [Fact]
     public void PrivateMappingChangesLeaveTheReferenceIdentical()
     {
         var json = Fixture("voyager");
