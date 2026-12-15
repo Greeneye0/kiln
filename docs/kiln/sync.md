@@ -165,6 +165,26 @@ does not stop a lock.
       every 2 s, without applying the state again.
     - A new connection under a peer id an earlier one had gets the state at once (before, a rejoin before the next
       server tick got nothing).
+    - A client whose Kiln link to the server ended and came back while the server kept the game connection (since
+      0.2.0-dev.33.5, KR-36MA): the server sees only a second HELLO of a Ready peer (a re-announce) and still counts its
+      delivery as answered, often by the deferral of a held join, so it would never send the state again, and the client
+      dropped the state with the old link. The client now remembers a state it got and did not apply (still coming in, or
+      answered only with a deferral) and, once `kiln:content` reaches the server on the new link, asks for all of its parts
+      once (message 2, as above; only a server whose WELCOME has `kiln.content.resend`, which honours it since
+      0.2.0-dev.32.1). A server that still serves that state to this connection sends it again (a copy that comes after the
+      client applied it is answered again, not applied again); one that serves another state, or takes no more requests,
+      ignores it, and the client does not ask again. kiln.log: `content state …: the connection that got it ended before
+      this game applied it; asked the server for its N part(s) again`. Without the applied state the server's item remap
+      treats that client as lacking its content and sends it every Kiln-only item as an empty slot
+      ([replication](services/replication.md)). A state the client had applied is not asked for: the link's end still
+      takes it back to this game's own values (as any leave does) while the server counts it as applied, until a new state
+      or a new connection; with the watch below only a hold of over 30 s ends the link that way.
+      The usual cause is gone too: kiln.net's client took a 3 s silence of the game's receive step for a closed connection
+      even when this game's own thread was held (a joined world's first step with many mods took 4 s). A client-world step
+      that comes more than 1 s after the thread was last seen (its step or receive step before) now starts that silence over
+      (kiln.log: `net: this game's thread was held N ms before its world's step ...: not counted as the server's silence`);
+      30 s with no receive step at all still closes the connection, held or not (`net: no receive step toward the server
+      for N ms while this game's world stepped: connection taken as closed`).
     - A client that shows the items it lacks as "Missing mod item" tells the server which (message 3 on `kiln:content`,
       `MissingItemsMsg`: flags answering/overflow, the state id and at most 2048 sorted ids), only to a server whose WELCOME
       has the handshake property `kiln.content.missing-items`, and only from a second after this connection's first final answer

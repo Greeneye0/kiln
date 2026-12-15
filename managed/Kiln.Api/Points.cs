@@ -2,7 +2,6 @@
 // Extension points: a rule one mod lets other mods observe, advise or override. The model follows Enshwick's
 // extension points (enshwick crate `points`, MIT): the owner names a point "<owner id>:<name>" with a mode, answers
 // first, and each linked mod's link follows in a stable order; a link that throws is switched off alone.
-using System.Collections.Concurrent;
 
 namespace Kiln;
 
@@ -146,15 +145,30 @@ public sealed class Point<TIn, TOut>
     /// <see cref="PointOutcome.Refused"/>.</summary>
     public bool AllowRefuse { get; }
 
+    internal PointRegistry.PublishedChain Chain { get; } = new();
+
     /// <summary>The links that run, in order.</summary>
-    public IReadOnlyList<PointLink> Links => Array.AsReadOnly(Registry.Chain(Name, this));
+    public IReadOnlyList<PointLink> Links => Array.AsReadOnly(Chain.Links);
 
     /// <summary>Asks the point: <paramref name="answer"/> is the owner's own answer; each link follows in order and sees
-    /// the answer as the links before it left it. With no link this costs one dictionary read.</summary>
+    /// the answer as the links before it left it. Reads one immutable snapshot for this definition.</summary>
     public PointDecision<TOut> Decide(TIn input, TOut answer)
     {
-        var chain = Registry.Chain(Name, this);
+        var chain = Chain.Links;
         if (chain.Length == 0) return new(PointOutcome.Kept, answer, null);
+        return LibraryExecution.Verified ? DecideSuspended(chain, input, answer) : DecideLinks(chain, input, answer);
+    }
+
+    // Public Points have no authority to start a library action. Keep the
+    // extra restore scope off the ordinary path where none was present.
+    private PointDecision<TOut> DecideSuspended(PointLink[] chain, TIn input, TOut answer)
+    {
+        using var restricted = new LibraryExecution.Suspension();
+        return DecideLinks(chain, input, answer);
+    }
+
+    private PointDecision<TOut> DecideLinks(PointLink[] chain, TIn input, TOut answer)
+    {
         var value = answer;
         var changed = false;
         string? by = null;
@@ -203,9 +217,15 @@ public sealed class Point<TIn, TOut>
 public sealed class PointRegistry
 {
     private readonly object _lock = new();
-    private readonly Dictionary<string, (string Owner, PointMode Mode, bool AllowRefuse, Type In, Type Out, object Point)> _points = new(StringComparer.Ordinal);
+    // One publication per definition. A retained point can never see a
+    // subsequent definition with the same name, even while a reader races unload.
+    internal sealed class PublishedChain
+    {
+        internal volatile PointLink[] Links = [];
+    }
+
+    private readonly Dictionary<string, (string Owner, PointMode Mode, bool AllowRefuse, Type In, Type Out, PublishedChain Chain)> _points = new(StringComparer.Ordinal);
     private readonly List<PointLink> _links = [];
-    private readonly ConcurrentDictionary<string, (object Point, PointLink[] Links)> _chains = new(StringComparer.Ordinal);
     private readonly HashSet<(string Point, string Owner)> _switchedOff = [];
     private long _serial;
 
@@ -229,7 +249,7 @@ public sealed class PointRegistry
         {
             if (_points.ContainsKey(full)) throw new InvalidOperationException($"point {full} is already defined");
             var p = new Point<TIn, TOut>(this, full, owner, mode, allowRefuse);
-            _points[full] = (owner, mode, allowRefuse, typeof(TIn), typeof(TOut), p);
+            _points[full] = (owner, mode, allowRefuse, typeof(TIn), typeof(TOut), p.Chain);
             Rebuild(full);
             return p;
         }
@@ -273,6 +293,7 @@ public sealed class PointRegistry
             }
             foreach (var name in _points.Where(kv => kv.Value.Owner == owner).Select(kv => kv.Key).ToList())
             {
+                _points[name].Chain.Links = [];
                 _points.Remove(name);
                 touched.Add(name);
             }
@@ -297,9 +318,6 @@ public sealed class PointRegistry
             lock (_lock) return _links.ToList();
         }
     }
-
-    internal PointLink[] Chain(string point, object definition) =>
-        _chains.TryGetValue(point, out var c) && ReferenceEquals(c.Point, definition) ? c.Links : [];
 
     internal void Detach(PointLink link)
     {
@@ -350,12 +368,8 @@ public sealed class PointRegistry
     // Recomputes the running chain of one point (under _lock): matching, switched-on links in a stable order.
     private void Rebuild(string point)
     {
+        if (!_points.TryGetValue(point, out var def)) return;
         var links = _links.Where(l => l.Point == point).ToList();
-        if (!_points.TryGetValue(point, out var def))
-        {
-            _chains.TryRemove(point, out _);
-            return;
-        }
         var live = new List<PointLink>();
         foreach (var l in links)
         {
@@ -371,28 +385,31 @@ public sealed class PointRegistry
                 live.Add(l);
             }
         }
-        _chains[point] = (def.Point, Sort(point, live));
+        // Publish before diagnostics. A user log may synchronously remove the
+        // definition or register a replacement, including a different shape.
+        def.Chain.Links = OrderLinks(live, l => l.Order, l => l.Owner, l => l.Serial, out var cycle);
+        if (cycle) Note($"points: the links on {point} name each other in before/after; they run by priority");
     }
 
-    // Priority, then mod id, then attach order; then the before/after constraints, kept stable. A cycle leaves the
-    // priority order and is noted.
-    private PointLink[] Sort(string point, List<PointLink> links)
+    internal static T[] OrderLinks<T>(List<T> links, Func<T, PointOrder> order, Func<T, string> owner,
+        Func<T, long> serial, out bool cycle) where T : class
     {
-        var baseOrder = links.OrderBy(l => l.Order.Priority).ThenBy(l => l.Owner, StringComparer.Ordinal).ThenBy(l => l.Serial).ToList();
-        var after = baseOrder.ToDictionary(l => l, _ => new HashSet<PointLink>());  // l runs after each of these
+        cycle = false;
+        var baseOrder = links.OrderBy(l => order(l).Priority).ThenBy(owner, StringComparer.Ordinal).ThenBy(serial).ToList();
+        var after = baseOrder.ToDictionary(l => l, _ => new HashSet<T>());  // l runs after each of these
         foreach (var l in baseOrder)
         {
-            foreach (var m in baseOrder.Where(m => m != l && l.Order.Before.Contains(m.Owner))) after[m].Add(l);
-            foreach (var m in baseOrder.Where(m => m != l && l.Order.After.Contains(m.Owner))) after[l].Add(m);
+            foreach (var m in baseOrder.Where(m => m != l && order(l).Before.Contains(owner(m)))) after[m].Add(l);
+            foreach (var m in baseOrder.Where(m => m != l && order(l).After.Contains(owner(m)))) after[l].Add(m);
         }
-        var result = new List<PointLink>();
-        var placed = new HashSet<PointLink>();
+        var result = new List<T>();
+        var placed = new HashSet<T>();
         while (result.Count < baseOrder.Count)
         {
             var next = baseOrder.FirstOrDefault(l => !placed.Contains(l) && after[l].All(placed.Contains));
             if (next == null)
             {
-                Note($"points: the links on {point} name each other in before/after; they run by priority");
+                cycle = true;
                 return baseOrder.ToArray();
             }
             result.Add(next);

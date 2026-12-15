@@ -1,4 +1,5 @@
 import { stopIds } from "./stoppedStart";
+import type { LibraryReport } from "../api/commands";
 // The one list of mods the main screen and the Deck's Mods screen show (docs/kiln/launcher/app.md, "Play"): every
 // Library entry of every kind, the loaded profile's entries the Library lacks, and the mods a player put in the game
 // folder that the launcher did not place (kiln_manage::found). A row is on when its mod is in the loaded profile and
@@ -53,6 +54,8 @@ export interface ModRow {
   /** (0.2.0-dev.32.17) Made before the current game update (mod_age): a warning only, never a block. It is the row's
    *  `note` when the row has nothing else to say; else the row shows it beside that note. */
   age?: ModNote | null;
+  /** Most recent matching boot, including one that has already exited. Never a current grant. */
+  lastLibrary?: LibraryReport;
 }
 
 export interface ModInputs {
@@ -120,9 +123,43 @@ function lastStartFailures(st: BootState | null): Map<string, string> {
   if (!boot) return out;
   const since = Date.parse(boot.written) - 2000;
   const same = (f: { pid: number; written: string } | null | undefined) => !!f && f.pid === boot.pid && Date.parse(f.written) >= since;
-  if (same(st?.mods)) for (const m of st!.mods!.mods) if (m.state === "failed") out.set(`kiln/${m.id}`, m.reason ?? "failed");
+  if (!boot.safeIdle && boot.clr?.started !== false && same(st?.mods) &&
+      (!boot.bootId || !st?.mods?.bootId || st.mods.bootId === boot.bootId))
+    for (const m of st!.mods!.mods) if (m.state === "failed") out.set(`kiln/${m.id}`, m.reason ?? "failed");
   if (same(st?.native)) for (const m of st!.native!.mods) if (m.state === "failed") out.set(`native/${m.id}`, m.reason ?? "failed");
   return out;
+}
+
+function libraryReports(st: BootState | null, profile: Profile | null) {
+  const reports = new Map<string, LibraryReport>();
+  const boot = st?.boot, state = st?.mods;
+  if (!boot || !state || state.format !== 1 || boot.safeIdle || boot.clr?.started === false ||
+      state.pid !== boot.pid || state.side !== boot.side || state.bootId !== boot.bootId ||
+      !(Date.parse(state.written) >= Date.parse(boot.written) - 2000)) return reports;
+  if (state.profile?.id && (state.profile.id !== profile?.id ||
+      (state.profile.generation != null && state.profile.generation !== profile.generation))) return reports;
+  const seen = new Set<string>();
+  for (const entry of state.mods) {
+    // A duplicate rejected alongside a winner cannot be assigned to a row by name alone.
+    const key = `${entry.source ?? "profile"}/${entry.id}`;
+    if (seen.has(key)) { reports.delete(key); continue; }
+    seen.add(key);
+    const report = entry.library;
+    if (report?.format === 1 && report.owner === entry.id && report.version === entry.version &&
+        report.side === boot.side && (!state.api || state.api === report.api)) reports.set(key, report);
+  }
+  return reports;
+}
+
+function addLibraryReport(row: ModRow, report?: LibraryReport) {
+  if (!report || report.version !== row.version || row.changed) return;
+  if (row.found ? row.found.state !== "loads" : !row.on || !row.entry || !integrationCopy(row)) return;
+  row.lastLibrary = report;
+  const problem = report.members.find(m => m.cycle || (m.status !== "Ready" && m.status !== "Pending"));
+  if (problem) row.note ??= {
+    text: t(problem.optional ? "shell.mods.optionalIntegration" : "shell.mods.integrationIssue"),
+    tone: problem.optional ? "info" : "warn", title: problem.summary,
+  };
 }
 
 /** One EMF mod's dependency problem (kiln_manage::emf_deps, from the mod.json before Play) as the row's note, and the
@@ -234,6 +271,7 @@ export function buildRows(x: ModInputs): ModRow[] {
   const world = new Set(x.preview?.withWorld ?? []);
   const native = new Map((x.preview?.native ?? []).map((n) => [n.id, n]));
   const failed = lastStartFailures(x.launch);
+  const libraries = libraryReports(x.launch, p);
   const emfDeps = new Map((x.preview?.emf ?? []).map((p) => [p.id, p]));
   const emfLast = lastEmfStart(x.emfState, x.launch);
   const retained = x.retained.map((r) => ({ base: lower(r.path.split(/[\\/]/).filter(Boolean).pop() ?? ""), r }));
@@ -332,6 +370,7 @@ export function buildRows(x: ModInputs): ModRow[] {
       row.changed = { kind, id, version: used.version, hash: used.hash };
       row.note = { text: t("shell.mods.changed"), tone: "warn", title: t("shell.mods.changedTip") };
     }
+    if (kind === "kiln") addLibraryReport(row, libraries.get(`profile/${id}`));
     // made before the current game update (mod_age): the version this row uses; on or off, it says so before Play
     const age = used && ages.find((a) => !a.path && a.kind === kind && a.id === id && a.hash === used.hash);
     if (age) {
@@ -348,15 +387,22 @@ export function buildRows(x: ModInputs): ModRow[] {
   }
   rows.sort(byName);
 
+  // A previous boot reports the source class, but no game-folder path. Never
+  // assign that observation to two local copies with the same owner.
+  const folders = new Map<string, number>();
+  for (const f of x.found)
+    if (f.kind === "kiln" && f.id && f.state === "loads") folders.set(f.id, (folders.get(f.id) ?? 0) + 1);
   const folder: ModRow[] = x.found.map((f) => {
     // a game-folder row's note is its state; the age note goes beside it
     const age = ages.find((a) => a.path === f.path);
     const last = f.kind === "emf" && f.state === "loads" ? emfLast.get(`found:${lower(f.path)}`) : null;
     const note = last && (f.version == null || emfVersion(f.version) === emfVersion(last.version)) ? limitedNote(last.reason) : foundNote(f);
-    return {
+    const row: ModRow = {
       key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
       note, wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
     };
+    if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`));
+    return row;
   });
   folder.sort(byName);
   return [...rows, ...folder];
@@ -535,6 +581,16 @@ export function activeVersionForRow(row: ModRow): LibraryVersion | null {
     if (exact) return exact;
   }
   return defaultVersion(row.lib) ?? versions[0] ?? null;
+}
+
+/** A library declaration or recorded integration belongs to the pinned artifact.
+ * The generic fallback used to browse other versions must never supply it. */
+export function integrationCopy(row: ModRow): LibraryVersion | null {
+  if (row.kind !== "kiln" || row.found || row.changed) return null;
+  const v = activeVersionForRow(row);
+  if (!v || v.changed || v.version !== row.version ||
+      (row.entry && (row.entry.id !== row.id || row.entry.hash !== v.hash || row.entry.version !== v.version))) return null;
+  return v;
 }
 
 const isSide = (x: unknown): x is Side => x === "server" || x === "client" || x === "both";

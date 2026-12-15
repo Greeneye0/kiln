@@ -365,7 +365,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 ## TestKit.ModHandle `0.2.1` — A test's handle on one mod of a `KilnHarness`: what a test keeps in a local.
 - `Context { get; } -> ModContext` — The running instance's context (loaded or disabled).
 - `Error { get; } -> string?` — Why the mod is not loaded or was disabled; null otherwise.
-- `Folder { get; } -> string` — The mod's folder, `kiln/mods/<folder>` in the harness's temp server folder.
+- `Folder { get; } -> string` — The mod's folder or .kiln archive in the harness's temporary mods directory.
 - `Id { get; } -> string` — The mod id.
 - `Info { get; } -> ModInfo` — The manifest's metadata, once the loader has read it.
 - `Instance { get; } -> Mod` — The running instance (loaded or disabled).

@@ -1,0 +1,13 @@
+{
+  "id":"guide", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"Guide.dll",
+  "dependencies":{"watcher":"^1"},
+  "libraries":{
+    "format":1, "binding":1,
+    "uses":[{
+      "id":"watcher:api.last", "range":"^1", "major":1, "kind":"call",
+      "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+      "input":"bool", "output":"u32", "units":"destination"
+    }]
+  }
+}

@@ -699,7 +699,7 @@
       ],
       "api": ["Queries.CheckBodyPlacement", "Queries.RevalidateBodyPlacement", "KilnQueriesApi.coverage"],
       "evidence": [
-        "sigdb/symbols/server.d/placement-colliders.json:131-161",
+        "sigdb/symbols/server.d/placement-colliders.json:146-176",
         "native/services/queries/residency.cpp:57-95",
         "native/services/queries/residency.cpp:135-153",
         "native/services/queries/residency.cpp:214-229",

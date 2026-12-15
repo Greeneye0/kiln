@@ -8,19 +8,33 @@ internal sealed class ModCandidate
     public required string Directory { get; init; }
     public Manifest? Manifest { get; init; }
     public ModPackage? Package { get; init; }
+    public LibraryImage? LibraryImage { get; init; }
+    // The offline checker keeps metadata without retaining every DLL in the selection.
+    public Version? RequiredBlocks { get; init; }
+    public string? LibraryDigest { get; init; }
     public string? Error { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
     public string Id => Manifest?.Id ?? Folder;
 
     public static ModCandidate Read(string directory) => Read(directory, null);
 
-    internal static ModCandidate Read(string directory, ModPackage? previous)
+    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false)
     {
         try
         {
             var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory, previous) : null;
-            return new ModCandidate { Directory = directory, Package = package,
-                Manifest = package is null ? Manifest.Read(directory) : Manifest.Parse(package.ReadText(Manifest.FileName)) };
+            var json = package is null ? File.ReadAllText(Path.Combine(directory, Manifest.FileName)) : package.ReadText(Manifest.FileName);
+            var manifest = Manifest.Parse(json);
+            var image = manifest.Libraries is null ? null : package is null
+                ? LibraryImage.FromDirectory(manifest, directory, allowTestProvider)
+                : LibraryImage.Read(manifest, package.Names, package.ReadBytes, package.Open);
+            var digest = image is null ? null : package?.Hash ?? Convert.ToHexStringLower(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))) + "/" + image.Hash
+                + (image.Functions is { } map ? "/" + map.Digest : "")
+                + (image.Registries.Count == 0 ? "" : "/" + string.Join("/", image.Registries
+                    .OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Value)));
+            return new ModCandidate { Directory = directory, Package = package, Manifest = manifest, LibraryImage = image,
+                LibraryDigest = digest };
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -57,6 +71,8 @@ internal sealed record ResolveEnvironment(
     /// too (docs/kiln/client.md, "Mods and sides"). Off by default (the launcher's Rust port and the parity fixtures
     /// resolve the menu state).</summary>
     public bool Hosting { get; init; }
+    public bool ShareHostedSources { get; init; }
+    public LibraryTarget? Libraries { get; init; }
 
     /// <summary>The capability registry (<see cref="Kiln.Capabilities.Get"/> in the game): a manifest's <c>features</c>
     /// are checked against it and a refusal carries the row's reason; a session row cannot be required. Null: only
@@ -64,7 +80,12 @@ internal sealed record ResolveEnvironment(
     public Func<string, Capability>? Capability { get; init; }
 }
 
-internal sealed record Rejection(ModCandidate Candidate, ModState State, string Reason);
+internal sealed record Rejection(ModCandidate Candidate, ModState State, string Reason)
+{
+    // Keep the actual edge selected by the fixpoint, separate from human-readable
+    // rejection text (which can contain a folder name or a provider message).
+    internal string? BlockedBy { get; init; }
+}
 
 internal sealed class ResolveResult
 {
@@ -73,6 +94,7 @@ internal sealed class ResolveResult
 
     /// <summary>Mods that will not load (<see cref="ModState.Failed"/> or <see cref="ModState.Skipped"/>) and why.</summary>
     public List<Rejection> Rejected { get; } = [];
+    public List<(ModCandidate Consumer, string Id, string Reason)> OptionalLibraries { get; } = [];
 }
 
 internal static class Resolver
@@ -85,12 +107,37 @@ internal static class Resolver
 
     public static ResolveResult Resolve(IReadOnlyList<ModCandidate> candidates, ResolveEnvironment env)
     {
+        if (candidates.Count == 0) return new();
+        if (!env.ShareHostedSources || env.Side != ManifestSide.Client ||
+            !candidates.Where(c => c.Manifest is not null).GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any()))
+            return ResolveOnce(candidates, env, null);
+
+        // Boot, collectors and registries have one process-wide owner. Never let a server source
+        // replace a different client's source behind those readers. Preserve ordinary duplicate
+        // precedence when the same candidate survives. Re-run the normal dependency fixpoint.
+        var split = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            var menu = ResolveOnce(candidates, env with { Hosting = false }, split);
+            var world = ResolveOnce(candidates, env with { Hosting = true }, split);
+            var selected = menu.Order.ToDictionary(c => c.Id, StringComparer.Ordinal);
+            var before = split.Count;
+            foreach (var c in world.Order)
+                if (selected.TryGetValue(c.Id, out var other) && other != c)
+                    split.Add(c.Id);
+            if (split.Count == before) return env.Hosting ? world : menu;
+        }
+    }
+
+    private static ResolveResult ResolveOnce(IReadOnlyList<ModCandidate> candidates, ResolveEnvironment env,
+        IReadOnlySet<string>? split)
+    {
         var result = new ResolveResult();
         var active = new Dictionary<string, ModCandidate>(StringComparer.Ordinal);
         var rejected = new Dictionary<string, Rejection>(StringComparer.Ordinal);
-        void Reject(ModCandidate c, ModState state, string reason)
+        void Reject(ModCandidate c, ModState state, string reason, string? blockedBy = null)
         {
-            var r = new Rejection(c, state, reason);
+            var r = new Rejection(c, state, reason) { BlockedBy = blockedBy };
             result.Rejected.Add(r);
             rejected.TryAdd(c.Id, r);
         }
@@ -101,6 +148,11 @@ internal static class Resolver
             if (c.Manifest is not { } m)
             {
                 Reject(c, ModState.Failed, c.Error ?? "unreadable manifest");
+                continue;
+            }
+            if (split?.Contains(m.Id) == true)
+            {
+                Reject(c, ModState.Failed, $"duplicate mod id '{m.Id}': client and hosted server select different sources. Keep one compatible copy for this process.");
                 continue;
             }
             if (active.TryGetValue(m.Id, out var first))
@@ -123,6 +175,12 @@ internal static class Resolver
                 Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
                 continue;
             }
+            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries) ??
+                LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries)) is { } refusal)
+            {
+                Reject(c, ModState.Failed, refusal);
+                continue;
+            }
             if (env.Capability is { } capability)
             {
                 if (FeatureProblems(m, capability) is { } problems)
@@ -143,6 +201,18 @@ internal static class Resolver
             active[m.Id] = c;
         }
 
+        if (env.Libraries is not null && env.Loaded.Count != 0)
+        {
+            // Reject after duplicate selection, before the dependency fixpoint.
+            // A later copy must not become the winner when the first conflicts.
+            foreach (var c in active.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToArray())
+                if (RunningLibraryConflict(c.Manifest!, env.Loaded) is { } conflict)
+                {
+                    active.Remove(c.Id);
+                    Reject(c, ModState.Failed, conflict);
+                }
+        }
+
         while (true)
         {
             // 2. dependencies and incompatibilities, to a fixpoint (a failure can break a dependent)
@@ -151,10 +221,10 @@ internal static class Resolver
                 changed = false;
                 foreach (var c in active.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray())
                 {
-                    var reason = CheckDependencies(c.Manifest!, active, rejected, env);
+                    var reason = CheckDependencies(c.Manifest!, active, rejected, env, out var blockedBy);
                     if (reason is null) continue;
                     active.Remove(c.Id);
-                    Reject(c, ModState.Failed, reason);
+                    Reject(c, ModState.Failed, reason, blockedBy);
                     changed = true;
                 }
             }
@@ -165,6 +235,11 @@ internal static class Resolver
             if (leftover.Count == 0)
             {
                 result.Order.AddRange(order.Select(id => active[id]));
+                foreach (var c in result.Order)
+                    if (c.Manifest!.Libraries is { } libraries)
+                        foreach (var use in libraries.Uses.Values.Where(u => u.Optional))
+                            if (use.Mismatch(c.Manifest, active.GetValueOrDefault(use.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(use.Owner)) is { } reason)
+                                result.OptionalLibraries.Add((c, use.Id, reason));
                 return result;
             }
             var cycles = Cycles(leftover, edges);
@@ -180,6 +255,50 @@ internal static class Resolver
                 }
             }
         }
+    }
+
+    // On an incremental load the existing mods are absent from the dependency
+    // fixpoint. Preserve their accepted package ranges and hard exclusions.
+    // A missing optional member is a separate, non-fatal binding diagnostic.
+    private static string? RunningLibraryConflict(Manifest candidate, IReadOnlyDictionary<string, Manifest> loaded)
+    {
+        List<string>? issues = null;
+        foreach (var running in loaded.Values)
+        {
+            if (running.Libraries is null && candidate.Libraries is null) continue;
+            foreach (var edge in running.Dependencies)
+                if (edge.Id == candidate.Id && !edge.Range.Satisfies(candidate.ParsedVersion))
+                    (issues ??= []).Add($"{running.Id} {running.Version} needs {edge.Id} {edge.RangeText}");
+            foreach (var edge in running.Incompatible)
+                if (edge.Id == candidate.Id && edge.Range.Satisfies(candidate.ParsedVersion))
+                    (issues ??= []).Add($"{running.Id} {running.Version} is incompatible with {edge.Id} {edge.RangeText}");
+        }
+        if (issues is null) return null;
+        issues.Sort(StringComparer.Ordinal);
+        return $"Cannot add {candidate.Id} {candidate.Version}. {string.Join(". ", issues)}. Choose a compatible package or unload the affected mods.";
+    }
+
+    // Check the full visible closure, including already loaded dependencies. Legacy-only imports retain
+    // their existing resolution. An opt-in importer can never depend on which conflicting export wins.
+    private static string? AmbiguousExport(Manifest root, Dictionary<string, ModCandidate> active, ResolveEnvironment env)
+    {
+        var seen = new SortedDictionary<string, Manifest>(StringComparer.Ordinal) { [root.Id] = root };
+        var pending = new Queue<Manifest>();
+        pending.Enqueue(root);
+        while (pending.TryDequeue(out var next))
+            foreach (var edge in next.Dependencies)
+                if ((active.GetValueOrDefault(edge.Id)?.Manifest ?? env.Loaded.GetValueOrDefault(edge.Id)) is { } dep
+                    && seen.TryAdd(dep.Id, dep)) pending.Enqueue(dep);
+
+        var exports = new Dictionary<string, Manifest>(StringComparer.OrdinalIgnoreCase);
+        foreach (var owner in seen.Values)
+        {
+            var files = owner == root && owner.HasCode ? owner.Exports.Append(owner.EntryAssembly) : owner.Exports;
+            foreach (var file in files)
+                if (!exports.TryAdd(file, owner) && exports[file] is { } other && other != owner)
+                    return $"AmbiguousExport: {root.Id} {root.Version} sees {file} from {other.Id} {other.Version} and {owner.Id} {owner.Version}. Remove the duplicate or use a separate adapter.";
+        }
+        return null;
     }
 
     private static string Lower(ManifestSide s) => s.ToString().ToLowerInvariant();
@@ -212,35 +331,73 @@ internal static class Resolver
     }
 
     private static string? CheckDependencies(Manifest m, Dictionary<string, ModCandidate> active,
-        Dictionary<string, Rejection> rejected, ResolveEnvironment env)
+        Dictionary<string, Rejection> rejected, ResolveEnvironment env, out string? blockedBy)
     {
+        blockedBy = null;
+        // Library authors can fix all incompatible imports in one edit. Keep
+        // ordinary manifests' first-error behavior and wording unchanged.
+        List<(string? Dependency, string Text)>? failures = null;
         foreach (var d in m.Dependencies)
         {
+            string problem;
             if (d.Id == Manifest.KilnId)
             {
-                if (!d.Range.SatisfiesKiln(env.KilnVersion))
-                    return $"needs Kiln {d.RangeText}; this is Kiln {env.KilnVersion}";
-                continue;
+                if (d.Range.SatisfiesKiln(env.KilnVersion)) continue;
+                problem = $"needs Kiln {d.RangeText}; this is Kiln {env.KilnVersion}";
             }
-            var provider = active.TryGetValue(d.Id, out var c) ? c.Manifest : env.Loaded.GetValueOrDefault(d.Id);
-            if (provider is null)
+            else if ((active.GetValueOrDefault(d.Id)?.Manifest ?? env.Loaded.GetValueOrDefault(d.Id)) is { } provider)
+            {
+                if (d.Range.Satisfies(provider.ParsedVersion)) continue;
+                problem = $"needs {d.Id} {d.RangeText}, found {provider.Id} {provider.Version}" +
+                    (d.Optional ? " (an optional dependency must match when present)" : "");
+            }
+            else
             {
                 if (d.Optional) continue;
-                return rejected.TryGetValue(d.Id, out var r)
-                    ? $"dependency {d.Id} {d.RangeText} did not load ({(r.State == ModState.Skipped ? "skipped" : "failed")}: {r.Reason})"
-                    : $"missing dependency {d.Id} {d.RangeText}";
+                // Retain each direct edge. Copying every dependency's entire
+                // explanation here would multiply the text across diamonds.
+                if (rejected.TryGetValue(d.Id, out var r))
+                {
+                    var state = r.State == ModState.Skipped ? "skipped" : "failed";
+                    problem = m.Libraries is null
+                        ? $"dependency {d.Id} {d.RangeText} did not load ({state}: {r.Reason})"
+                        : $"needs {d.Id} {d.RangeText}. Check the load report for {d.Id} ({state}).";
+                }
+                else problem = $"missing dependency {d.Id} {d.RangeText}";
             }
-            if (!d.Range.Satisfies(provider.ParsedVersion))
-                return $"needs {d.Id} {d.RangeText}, found {provider.Id} {provider.Version}" +
-                       (d.Optional ? " (an optional dependency must match when present)" : "");
+            var dependency = d.Id == Manifest.KilnId ? null : d.Id;
+            if (m.Libraries is null)
+            {
+                blockedBy = dependency;
+                return problem;
+            }
+            (failures ??= []).Add((dependency, $"{m.Id} {m.Version} {problem}"));
         }
         foreach (var x in m.Incompatible)
         {
             var other = active.TryGetValue(x.Id, out var c) ? c.Manifest : env.Loaded.GetValueOrDefault(x.Id);
-            if (other is not null && x.Range.Satisfies(other.ParsedVersion))
-                return $"incompatible with {other.Id} {other.Version} (declared in its incompatible list)";
+            if (other is null || !x.Range.Satisfies(other.ParsedVersion)) continue;
+            if (m.Libraries is null) return $"incompatible with {other.Id} {other.Version} (declared in its incompatible list)";
+            (failures ??= []).Add((null, $"{m.Id} {m.Version} is incompatible with {other.Id} {x.RangeText}, found {other.Version}"));
         }
-        return null;
+        if (m.Libraries is { } libraries)
+        {
+            if (AmbiguousExport(m, active, env) is { } conflict) (failures ??= []).Add((null, conflict));
+            foreach (var use in libraries.Uses.Values)
+            {
+                if (use.Optional) continue;
+                var provider = active.GetValueOrDefault(use.Owner)?.Manifest ?? env.Loaded.GetValueOrDefault(use.Owner);
+                if (provider is not null && use.Mismatch(m, provider) is { } reason)
+                    (failures ??= []).Add((use.Owner, reason));
+            }
+        }
+        if (failures is null) return null;
+        // The state report follows one actual edge. Choose it independently
+        // of manifest order, including when the failed edge is a contract.
+        var ordered = failures.OrderBy(f => f.Dependency, StringComparer.Ordinal)
+            .ThenBy(f => f.Text, StringComparer.Ordinal).ToArray();
+        blockedBy = ordered.FirstOrDefault(f => f.Dependency is not null).Dependency;
+        return string.Join(" | ", ordered.Select(f => f.Text));
     }
 
     /// <summary>before → after edges among the active mods: dependencies (required and optional), loadAfter, loadBefore.</summary>

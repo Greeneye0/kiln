@@ -561,6 +561,13 @@ def test_catalog_client_27093864_holds_its_game_builds_programs():
     assert rc == 1 and "815 programs, 0 with no update; the lab's directory counted 816 and 0" in so, so + se
 
 
+def test_catalog_hotfix_9_matches_server_directory_and_client_updates():
+    rc, so, se = catalog_run("check")
+    assert rc == 0, se
+    assert "server/8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427.json: 817 programs, 198 with flag 0x1, 198 with no update: ok" in so, so
+    assert "client/189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478.json: 817 programs, 198 with flag 0x1, 0 with no update: ok" in so, so
+
+
 def test_catalog_client_27234833_holds_its_game_builds_programs():
     # client 27234833 (598f0973..., game build 1321983) is server 27235125's game build: the 817 programs that server's
     # lab directory counted, every one with an update on a client; one fewer is refused

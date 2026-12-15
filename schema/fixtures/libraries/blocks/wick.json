@@ -1,0 +1,12 @@
+{
+  "id":"wick", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "side":"server", "clients":"none", "gate":1, "entryAssembly":"Wick.dll",
+  "libraries":{
+    "format":1, "binding":1,
+    "provides":[{
+      "name":"api.duration", "version":"1.0.0", "kind":"call", "effect":"query",
+      "role":"authority", "scope":"world", "thread":"serverTick", "units":"seconds",
+      "input":{"type":"i32","min":"1","max":"90"}, "output":{"type":"i32","min":"1"}
+    }]
+  }
+}

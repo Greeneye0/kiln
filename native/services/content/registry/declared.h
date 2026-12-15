@@ -22,6 +22,7 @@
 // registry's subscribers (its binder, any reader).
 // Plain data and one mutex: no game memory, no service table. Callbacks run outside the lock.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -103,8 +104,47 @@ struct Resolved {
 };
 json resolved_json(const std::string& registry, const Resolved& r);
 
+// A closed subset for applied library inputs. The host retains weak interest in the field.
+// No callback, editor request or matching value can advance its proof independently.
+struct NumberSnapshot {
+    uint64_t revision = 0;
+    uint64_t contributor = 0;  // exact live owner of the accepted edit, not just the package name
+    int64_t value = 0, minimum = 0, maximum = 0, fallback = 0;
+    bool accepted = false, effective = false;
+    std::string version;
+    FieldOps ops = FieldOps::None;
+    Applies applies = Applies::Restart;
+    bool operator==(const NumberSnapshot&) const = default;
+};
+
+class NumberView {
+   public:
+    NumberSnapshot read() const {
+        std::lock_guard guard(mu_);
+        return value_;
+    }
+    bool current(uint64_t revision) const {
+        return revision && revision_.load(std::memory_order_acquire) == revision;
+    }
+
+   private:
+    friend class Host;
+    mutable std::mutex mu_;
+    std::atomic<uint64_t> revision_{0};
+    NumberSnapshot value_;
+    FieldRef target_;
+    std::string mod_, key_;
+    void publish(NumberSnapshot next, uint64_t& revision);
+    void close();
+};
+
 class Host {
    public:
+    // A private witness on an admitted scalar field. Only opt-in bindings use it. A named
+    // required edit is a single set by the selected owner, at this exact entry and field.
+    std::shared_ptr<NumberView> watch_number(const FieldRef& target, const std::string& mod = {}, const std::string& key = {},
+                                             const std::string& source_digest = {});
+    ~Host();
     using Fn = std::function<void(const std::string& registry, const std::string& resolved_json, uint64_t generation)>;
 
     // ---- declarations ----
@@ -116,7 +156,7 @@ class Host {
     bool declare(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
                  const Schema& known, std::vector<std::string>* errors);
     bool declare_text(const std::string& text, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
-                      const Schema& known, std::vector<std::string>* errors);
+                      const Schema& known, std::vector<std::string>* errors, bool pin_numbers = false);
     // Every declaration of a source, gone (a mod folder's file removed before the stage; a revoked owner's code declarations).
     void forget_source(const std::string& source);
 
@@ -198,8 +238,11 @@ class Host {
     void reset();
 
    private:
+    bool declare_impl(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
+                      const Schema& known, std::vector<std::string>* errors, std::string source_digest);
     struct Decl {
         Declaration d;
+        std::string number_source_digest;  // SHA-256 of the actual admitted bytes, distinct from d.digest
         uint64_t owner = 0;
         bool kiln_own = false;
         std::vector<BaseModel::Entry> provided;  // a binder's entries
@@ -211,6 +254,7 @@ class Host {
         std::string mod;
         Batch batch;
         size_t bytes = 0;  // its IR's
+        std::string key;  // optional, unique within the owning mod
     };
     struct Sub {
         uint64_t owner = 0;
@@ -228,6 +272,12 @@ class Host {
     void shown_locked(const Result& r);  // the report's part of r (R8): the declared registries' fields, lines, composition refusals
     void told();                         // after a public member's recompose: on_recomposed's fn, outside the lock
     const Decl* decl_locked(const std::string& registry) const;
+    std::optional<NumberSnapshot> number_locked(const NumberView& input) const;
+    void refresh_numbers_locked();
+    void close_numbers_locked();
+    std::set<std::string> staged_names_;
+    std::vector<std::weak_ptr<NumberView>> numbers_;
+    uint64_t number_revision_ = 0;
 
     mutable std::mutex mu_;
     std::map<std::string, Decl> decls_;               // by name

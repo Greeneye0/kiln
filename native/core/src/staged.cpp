@@ -12,6 +12,7 @@
 // target, backup and source exist, so a crash while putting back is put back by the next start the same way). No step
 // copies or writes a file in place, so a crash or a power cut leaves the old or the new version of every unit.
 #include "staged.h"
+#include "staged_manifest.h"
 
 #include <algorithm>
 #include <atomic>
@@ -440,9 +441,15 @@ struct FileEntry {
     uint64_t size = 0;
 };
 
+struct LibraryHolds {
+    std::map<std::string, std::string> ids, folders;
+    bool scanned = false;
+};
+
 struct Ctx {
     const Env& env;
     Summary sum;
+    LibraryHolds libraries{};
     fs::path abs(const std::string& rel) const { return rel.empty() ? env.game : env.game / p8(rel); }
     void log(Level l, const std::string& text) const {
         if (env.log) env.log(l, "staged: " + text);
@@ -1292,6 +1299,87 @@ bool auto_rollback(Ctx& c, const Unit& u, const json& p) {
     return true;
 }
 
+// A unit journal recovers one change. It cannot establish a single health verdict across
+// a runtime and its library consumers. Check all units before the proxy's *first* switch,
+// then repeat in the core, after ordinary transaction recovery. Unrelated legacy units keep
+// their original transaction and probation policy.
+void collect_library(LibraryHolds& holds, const fs::path& entry, const std::string& folder) {
+    if (is_link(entry)) return;
+    json m;
+    std::string why;
+    if (is_dir(entry)) {
+        const auto path = entry / "kiln.mod.json";
+        if (!present(path) || is_link(path)) return;
+        if (!read_json(path, m, why, true)) m = nullptr;
+    } else {
+        if (!package_name(s8(entry.filename())) || !is_file(entry)) return;
+        std::string text;
+        const auto result = detail::package_manifest(entry, text);
+        if (result == detail::Probe::Opaque) return;
+        if (result == detail::Probe::Manifest && nesting_ok(text, kMaxJsonDepth))
+            m = json::parse(without_trailing_commas(text), nullptr, false, true);
+    }
+    if (m.is_object() && !m.contains("libraries")) return;
+    const auto id = m.is_object() ? str(m, "id") : std::string();
+    const auto owner = id.empty() ? folder : id;
+    holds.folders.emplace(lower(folder), owner);
+    if (!id.empty()) holds.ids.emplace(id, owner);
+    if (!m.is_object()) return;
+    if (auto deps = m.find("dependencies"); deps != m.end()) {
+        if (deps->is_object()) {
+            for (auto dep = deps->begin(); dep != deps->end(); ++dep)
+                holds.ids.emplace(dep.key(), owner);
+        } else if (deps->is_array()) {
+            for (const auto& dep : *deps)
+                if (dep.is_object() && !str(dep, "id").empty()) holds.ids.emplace(str(dep, "id"), owner);
+        }
+    }
+}
+
+void collect_library_dir(LibraryHolds& holds, const fs::path& dir, bool staged) {
+    if (!is_dir(dir) || is_link(dir)) return;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto path = it->path();
+        const auto folder = s8(path.filename());
+        if (is_link(path)) continue;
+        if (!staged) collect_library(holds, path, folder);
+        else if (is_dir(path) && present(path / "staged.json") && !is_link(path / "files"))
+            collect_library(holds, package_name(folder) ? path / "files" / path.filename() : path / "files", folder);
+    }
+    if (ec) holds.folders.emplace("", "unreadable mod inventory");
+}
+
+bool library_refusal(Ctx& c, const Unit& u, const std::string& id, bool rollback) {
+    auto& holds = c.libraries;
+    if (!holds.scanned) {
+        holds.scanned = true;
+        collect_library_dir(holds, c.abs("kiln/mods"), false);
+        collect_library_dir(holds, c.abs("kiln/disabled/kiln"), false);
+        collect_library_dir(holds, c.abs("kiln/staged/mods"), true);
+        collect_library_dir(holds, c.abs("kiln/staged/kiln/files/kiln/mods"), false);
+    }
+    if (rollback) {
+        const auto kept = c.abs(u.previous_dir());
+        if (u.kiln) collect_library_dir(holds, kept / "files/kiln/mods", false);
+        else {
+            collect_library(holds, kept / "files", u.folder);
+            collect_library_dir(holds, kept / "entries/kiln/mods", false);
+            collect_library_dir(holds, kept / "entries/kiln/disabled/kiln", false);
+        }
+    }
+    std::string owner;
+    if (u.kiln && !holds.folders.empty()) owner = holds.folders.begin()->second;
+    else if (holds.folders.count("")) owner = holds.folders.at("");
+    else if (auto it = holds.folders.find(lower(u.folder)); it != holds.folders.end()) owner = it->second;
+    else if (auto it = holds.ids.find(id); it != holds.ids.end()) owner = it->second;
+    if (owner.empty()) return false;
+    c.log(Level::Error, "LibraryUpdateUnsupported: " + u.name() + " affects " + owner +
+        ". Independent updates cannot recover the complete library set. No switch made. Verify the profile offline.");
+    ++c.sum.failed;
+    return true;
+}
+
 bool requested_rollback(Ctx& c, const Unit& u) {
     json req;
     std::string why;
@@ -1306,6 +1394,9 @@ bool requested_rollback(Ctx& c, const Unit& u) {
         ++c.sum.failed;
         return false;
     }
+    json kept;
+    read_json(c.abs(u.previous_dir()) / "kept.json", kept, why);
+    if (library_refusal(c, u, kept.is_object() ? str(kept, "id") : std::string(), true)) return false;
     tx.note = note;
     if (!run_tx(c, u, tx)) return false;
     c.log(Level::Info, u.name() + ": rolled back to " + version_text(tx.version) + " (from " + version_text(tx.from) + ", " + note + ")");
@@ -1379,6 +1470,7 @@ void staged_update(Ctx& c, const Unit& u) {
     Tx tx;
     std::string why;
     const bool loaded = load_staged(c, u, s, why);
+    if (loaded && library_refusal(c, u, s.id, false)) return;
     // a removal takes no room (it frees some), like a rollback: it never waits for free space
     if (loaded && !s.remove && !room_to_apply(c, u, s.version)) {
         ++c.sum.held;

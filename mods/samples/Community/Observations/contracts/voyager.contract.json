@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "voyager",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "60930913e384016080282ffca7c3b76c3c56a36de5eb029e92bb8587650c0416",
+      "shape": {
+        "capabilities": [
+          "depart"
+        ],
+        "effect": "query",
+        "id": "voyager:api.depart",
+        "input": "u32",
+        "kind": "function",
+        "major": 1,
+        "role": "authority",
+        "scope": "world",
+        "sides": [
+          "server"
+        ],
+        "stage": "observe",
+        "thread": "serverTick",
+        "units": "destination"
+      }
+    }
+  ]
+}

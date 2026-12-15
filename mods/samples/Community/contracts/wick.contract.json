@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "wick",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "c1323dacd07aa91ea5d0ef6cf272254ee919948d4c552942a74765165e0f36c4",
+      "shape": {
+        "effect": "query",
+        "id": "wick:api.duration",
+        "input": {
+          "max": "90",
+          "min": "1",
+          "type": "i32"
+        },
+        "kind": "call",
+        "major": 1,
+        "output": {
+          "min": "1",
+          "type": "i32"
+        },
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "seconds"
+      }
+    }
+  ]
+}

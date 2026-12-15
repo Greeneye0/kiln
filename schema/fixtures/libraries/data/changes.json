@@ -1,0 +1,22 @@
+[
+  {"replace":"market:prices","with":"other:prices","accept":false,"parserOnly":true},
+  {"replace":"market:torch","with":"../private","accept":false},
+  {"replace":"\"field\":\"price\"","with":"\"field\":\"price.value\"","accept":false},
+  {"replace":"0.3.2","with":"0.3","accept":false},
+  {"replace":"0.3.2","with":"0.3.3","accept":true},
+  {"replace":"\"type\":\"int\"","with":"\"type\":\"float\"","accept":false},
+  {"replace":"\"default\":\"100\"","with":"\"default\":\"0\"","accept":false,"parserOnly":true},
+  {"replace":"\"max\":\"1000\"","with":"\"max\":\"2147483648\"","accept":false,"parserOnly":true},
+  {"replace":"\"ops\":\"number\"","with":"\"ops\":\"raw\"","accept":false},
+  {"replace":"\"applies\":\"now\"","with":"\"applies\":\"worldLoad\"","accept":true},
+  {"replace":"\"applies\":\"now\"","with":"\"applies\":\"restart\"","accept":true},
+  {"replace":"\"applies\":\"now\"","with":"\"applies\":\"client\"","accept":false},
+  {"replace":"\"owner\":\"rates\"","with":"\"owner\":\"bonus\"","accept":false,"parserOnly":true},
+  {"replace":"\"key\":\"starter\"","with":"\"key\":\"bad/path\"","accept":false},
+  {"replace":"\"op\":\"set\"","with":"\"op\":\"append\"","accept":false},
+  {"replace":"\"proof\":\"effective\"","with":"\"proof\":\"accepted\"","accept":true},
+  {"replace":"\"proof\":\"effective\"","with":"\"proof\":\"accepted\",\"ready\":true","accept":false},
+  {"replace":"\"api.quote\":{","with":"\"api.discount\":{","accept":false,"parserOnly":true},
+  {"replace":"\"api.quote\":{","with":"\"api.other\":{","accept":false,"parserOnly":true},
+  {"replace":"\"api.quote\":{","with":"\"api.quote\":{}, \"api.quote\":{","accept":false,"parserOnly":true}
+]

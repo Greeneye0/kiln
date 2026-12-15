@@ -67,6 +67,18 @@ public sealed class TickEvents
     internal void RaisePre(in TickInfo tick) => _pre?.Invoke(in tick);
     internal void RaisePost(in TickInfo tick) => _post?.Invoke(in tick);
 
+    // Capture the current list, but recheck the package before each handler.
+    // A handler can synchronously start unloading its own generation.
+    internal void RaiseLibrary(in TickInfo tick, ModLibraries owner, bool post)
+    {
+        foreach (var handler in Delegate.EnumerateInvocationList(post ? _post : _pre))
+        {
+            using var admission = new ModLibraries.EventAdmission(owner);
+            if (admission.Refused) break;
+            handler(in tick);
+        }
+    }
+
     internal void Clear()
     {
         _pre = null;

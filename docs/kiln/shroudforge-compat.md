@@ -68,7 +68,8 @@ exports unchanged; every Kiln patch kept. The adapter accepts 1.8.2 beside 1.7.8
 (`src/contract.h`). Section 11a lists what 1.8.2 changes next to Kiln. The release after 0.2.0-dev.32.13 pins fork
 branch `kiln-dev32.13-server-27094742` (`a00c96b9`, on `808a4791`): Kiln's static port of the dedicated server hotfix
 27094742's profile (`sigdb/engine/README.md`); then `kiln-dev32.13-client-27093864` (`ef92637c`, on `a00c96b9`) adds the
-client hotfix 27093864's.
+client hotfix 27093864's. Kiln 0.2.0-dev.33.6 pins the fork's `kiln` branch at `6e5e56a6`. Its Hotfix 9
+profiles for client 27410447 and dedicated server 27410843 are identical to the copies in `sigdb/engine`.
 
 ## 1. How ShroudForge loads (source facts)
 

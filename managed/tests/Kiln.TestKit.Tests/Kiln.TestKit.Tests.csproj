@@ -72,6 +72,8 @@
     <!-- Kiln's sample mods: built folders for LoadFolder; SampleTests also referenced so a suite can name its class. -->
     <TkSample Include="../../../mods/samples/SampleLib/SampleLib.csproj" />
     <TkSample Include="../../../mods/samples/SampleConsumer/SampleConsumer.csproj" />
+    <TkSample Include="../../../mods/samples/Community/*/*.csproj" />
+    <TkSample Include="../LibraryFixtures/Compass/Compass.csproj" />
     <!-- Samples of the docs' table that the kit can run offline (SampleModsTests): building them here is also what
          makes the gate fail when one stops compiling. -->
     <TkSample Include="../../../mods/samples/SavedData/SavedData.csproj" />

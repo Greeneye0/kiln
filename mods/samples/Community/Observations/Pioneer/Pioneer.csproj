@@ -1,0 +1,17 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>pioneer</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnSigs>false</KilnSigs>
+    <KilnAdvanced>true</KilnAdvanced>
+    <Fixtures>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries/observation</Fixtures>
+    <KilnManifestSource>$(Fixtures)/pioneer.json</KilnManifestSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(Fixtures)/pioneer/gameFunctions.json" Link="gameFunctions.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(Fixtures)/pioneer/sigdb/server.json" Link="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

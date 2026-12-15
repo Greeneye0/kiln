@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "pid": 42,
+  "written": "2026-12-15T05:00:00Z",
+  "generation": 1,
+  "side": "server",
+  "api": "0.2.63-libraries.1",
+  "mods": [
+    {
+      "id": "market",
+      "version": "1",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "fixture",
+        "owner": "market",
+        "version": "1",
+        "side": "server",
+        "generation": 1,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.price",
+            "kind": "modifier",
+            "direction": "provides",
+            "stage": "compose",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "1",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "market",
+            "executionOwner": "market",
+            "lastResult": "Success",
+            "calls": 2,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [
+              {
+                "position": 1,
+                "owner": "shop",
+                "version": "1",
+                "generation": 2,
+                "member": "market:api.price",
+                "priority": 0,
+                "before": [],
+                "after": [],
+                "calls": 2,
+                "status": "Success"
+              }
+            ],
+            "remedy": "",
+            "summary": "market 1 provides market:api.price. authority/world Ready. Order shop."
+          },
+          {
+            "id": "market:api.quote",
+            "kind": "call",
+            "direction": "provides",
+            "stage": "invoke",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "1",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "shop",
+            "executionOwner": "market",
+            "lastResult": "Success",
+            "calls": 2,
+            "refusals": 2,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "",
+            "summary": "market 1 provides market:api.quote. authority/world Ready.",
+            "lastCallRefusal": {
+              "reason": "Reentrant",
+              "caller": "shop",
+              "omitted": 0,
+              "path": [
+                "market:api.quote",
+                "market:api.price",
+                "market:api.quote"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

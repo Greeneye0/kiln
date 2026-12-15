@@ -31,12 +31,20 @@ public sealed partial class KilnHarness
             if (_stopping) return;
             _stopping = true;
             Lifecycle.Phase = ServerPhase.Stopping;
+            CloseLibraryWorld();
             if (!_modsLoaded) return;
             var count = _mods.Mods.Count;
             TasksSessionStopping();
             _mods.UnloadAll("server killed");
             _host.Log(LogLevel.Info, $"lifecycle: server killed (step {_step}): no shutdown save; {count} mod(s) unloaded");
         });
+    }
+
+    private LibraryRole CurrentLibraryRole => _options.Side == HarnessSide.JoinedClient ? LibraryRole.Client : LibraryRole.Authority;
+
+    private void CloseLibraryWorld()
+    {
+        if (_options.CommunityLibraries) _mods.LibraryWorldChanged(CurrentLibraryRole, 0, null);
     }
 
     // ---- the fakes' life (KilnHarness.cs, KilnHarness.Steps.cs call these) ----
@@ -64,7 +72,10 @@ public sealed partial class KilnHarness
     {
         if (_stopping) return;
         EntitiesFake?.BeforeStep(step);  // the world's own step: the writes of the last step, then their answers
+        var loading = _options.CommunityLibraries && WorldFake is { Loaded: false };
         WorldFake?.BeforeStep(step, _started);
+        if (loading && WorldFake is { Loaded: true } world)
+            _mods.LibraryWorldChanged(CurrentLibraryRole, 1, world.Id.ToString("N"));
         if (PlayersFake?.Scan(step) is { } left) WorldFake?.PlayersLeft(left);
         WorldFake?.AfterScan();
         RecordingFakesBeforeStep(step);

@@ -1,1 +1,4 @@
 #nullable enable
+[KILNX036]Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!
+[KILNX036]Kiln.BlockPlan.QueryId.get -> string?
+[KILNX036]static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>

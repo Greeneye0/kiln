@@ -73,6 +73,11 @@ pub struct Rejection {
 pub struct Resolution {
     pub order: Vec<String>,
     pub rejected: Vec<Rejection>,
+    /// Exact source chosen for each member of an opt-in profile. Never rediscover a source by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub selected_sources: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional_libraries: Vec<String>,
 }
 
 impl Candidate {
@@ -134,6 +139,44 @@ struct Rejected {
 /// Which mods load, in which order, and why the others do not (Resolver.Resolve). `rejected` keeps Resolver.cs's
 /// order; tests compare it as a set.
 pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution> {
+    resolve_with_target(candidates, env, None)
+}
+
+/// The caller supplies evidence from the selected runtime, independently of the launcher's version.
+pub fn resolve_with_target(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>) -> Result<Resolution> {
+    resolve_once(candidates, env, target, None, false)
+}
+
+/// The offline companion check resolves both selections before checking the peer edges.
+/// A deserialized launcher target is never sufficient evidence to bypass admission.
+#[cfg(feature = "zip")]
+pub(crate) fn resolve_for_offer(candidates: &[Candidate], env: &Environment) -> Result<Resolution> {
+    resolve_once(candidates, env, Some(&crate::community_libraries::Target::fixture()), None, true)
+}
+
+/// The menu and a hosted world share a process-wide content index. Do the same two-role
+/// check as Resolver.Resolve before predicting which mods start with the world.
+pub fn resolve_process(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>, hosted: bool) -> Result<Resolution> {
+    let mut seen = BTreeSet::new();
+    if env.side != RunSide::Client || !hosted || !candidates.iter().filter_map(|c| c.manifest.as_ref()).any(|m| !seen.insert(&m.id)) {
+        return resolve_with_target(candidates, env, target);
+    }
+    let mut split = BTreeSet::new();
+    loop {
+        let menu = resolve_once(candidates, &Environment { hosting: false, ..env.clone() }, target, Some(&split), false)?;
+        let world = resolve_once(candidates, &Environment { hosting: true, ..env.clone() }, target, Some(&split), false)?;
+        let before = split.len();
+        for (id, source) in &world.selected_sources {
+            if menu.selected_sources.get(id).is_some_and(|other| other != source) {
+                split.insert(id.clone());
+            }
+        }
+        if split.len() == before { return Ok(if env.hosting { world } else { menu }); }
+    }
+}
+
+fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&crate::community_libraries::Target>,
+    split: Option<&BTreeSet<String>>, checking_offer: bool) -> Result<Resolution> {
     let kiln = SemVersion::parse(&env.kiln).map_err(|e| Error::invalid(format!("env.kiln: {}", e.message)))?;
     let api = SemVersion::parse(&env.api).map_err(|e| Error::invalid(format!("env.api: {}", e.message)))?;
     let has_feature = |f: &str| !env.unavailable_features.iter().any(|u| u == f);
@@ -149,7 +192,7 @@ pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution
         });
     }
 
-    let mut out = Resolution { order: Vec::new(), rejected: Vec::new() };
+    let mut out = Resolution { order: Vec::new(), rejected: Vec::new(), selected_sources: BTreeMap::new(), optional_libraries: Vec::new() };
     // id -> candidate index
     let mut active: BTreeMap<String, usize> = BTreeMap::new();
     // first rejection per id (Resolver.cs: rejected.TryAdd)
@@ -168,6 +211,11 @@ pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution
             continue;
         };
         let m = p.m;
+        if split.is_some_and(|ids| ids.contains(&m.id)) {
+            let why = format!("duplicate mod id '{}': client and hosted server select different sources. Keep one compatible copy for this process.", m.id);
+            reject(&mut out, &mut rejected, c, ModState::Failed, why);
+            continue;
+        }
         if let Some(&first) = active.get(&m.id) {
             let reason = format!("duplicate mod id '{}' (also in folder {}); only the first loads", m.id, candidates[first].folder());
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
@@ -184,6 +232,10 @@ pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution
         }
         if !p.api.satisfies(&api) {
             let reason = format!("needs Kiln API {}; this Kiln provides API {api}", m.api_version);
+            reject(&mut out, &mut rejected, c, ModState::Failed, reason);
+            continue;
+        }
+        if let Some(reason) = crate::community_libraries::Target::refusal(m, &api, target, checking_offer) {
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;
         }
@@ -216,6 +268,20 @@ pub fn resolve(candidates: &[Candidate], env: &Environment) -> Result<Resolution
         let edges = edges(&active, &parsed_of);
         let (order, leftover) = topological_order(&active, &edges);
         if leftover.is_empty() {
+            if split.is_some() || active.values().any(|&i| candidates[i].manifest.as_ref().is_some_and(|m| m.libraries.is_some())) {
+                for id in &order {
+                    let candidate = &candidates[active[id]];
+                    out.selected_sources.insert(id.clone(), candidate.dir.clone());
+                    let m = candidate.manifest.as_ref().expect("active mods have manifests");
+                    if let Some(libraries) = &m.libraries {
+                        for member in libraries.uses.values().filter(|u| u.optional) {
+                            let provider = active.get(&member.owner).and_then(|&i| candidates[i].manifest.as_ref())
+                                .or_else(|| loaded.get(member.owner.as_str()).map(|p| p.m));
+                            if let Some(reason) = member.mismatch(m, provider) { out.optional_libraries.push(reason); }
+                        }
+                    }
+                }
+            }
             out.order = order;
             return Ok(out);
         }
@@ -276,6 +342,32 @@ fn check_dependencies(p: &Parsed, active: &BTreeMap<String, usize>, parsed_of: &
             && range.satisfies(&other.version)
         {
             return Some(format!("incompatible with {} {} (declared in its incompatible list)", other.m.id, other.m.version));
+        }
+    }
+    if let Some(libraries) = &p.m.libraries {
+        let mut seen = BTreeMap::new();
+        let mut pending = vec![p.m];
+        while let Some(m) = pending.pop() {
+            if seen.insert(m.id.as_str(), m).is_some() { continue; }
+            for dep in &m.dependencies {
+                if let Some(found) = provider(&dep.id) { pending.push(found.m); }
+            }
+        }
+        let mut exports = BTreeMap::new();
+        for owner in seen.values() {
+            let entry = (owner.id == p.m.id && !owner.entry_assembly.is_empty()).then_some(&owner.entry_assembly);
+            for file in owner.exports.iter().chain(entry) {
+                if let Some(other) = exports.insert(file.to_ascii_lowercase(), *owner)
+                    && other.id != owner.id {
+                    return Some(format!("AmbiguousExport: {} {} sees {file} from {} {} and {} {}. Remove the duplicate or use a separate adapter.",
+                        p.m.id, p.m.version, other.id, other.version, owner.id, owner.version));
+                }
+            }
+        }
+        let failures: Vec<_> = libraries.uses.values().filter(|u| !u.optional)
+            .filter_map(|u| u.mismatch(p.m, provider(&u.owner).map(|v| v.m))).collect();
+        if !failures.is_empty() {
+            return Some(failures.join("; "));
         }
     }
     None

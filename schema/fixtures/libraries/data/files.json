@@ -1,0 +1,21 @@
+[
+  {"replace":"0.3.2","with":"0.3.4","accept":true},
+  {"replace":"0.3.2","with":"0.3.1","accept":false},
+  {"replace":"0.3.2","with":"0.4.0","accept":false},
+  {"replace":"0.3.2","with":"0.3.3-alpha","accept":false},
+  {"replace":"\"fields\":{","with":"\"fields\":{\"quantity\":{\"type\":\"int\",\"min\":1,\"max\":50,\"ops\":\"set\",\"default\":1},","accept":true},
+  {"replace":"\"price\"","with":"\"cost\"","accept":false},
+  {"replace":"\"price\":100","with":"\"price\":101","accept":true},
+  {"replace":"\"price\":100","with":"\"price\":1001","accept":false},
+  {"replace":"\"price\":100","with":"","accept":false},
+  {"replace":"\"price\":100","with":"\"price\":100,\"price\":100","accept":false},
+  {"replace":"\"market:torch\"","with":"\"market:other\"","accept":false},
+  {"replace":"\"registrySchema\":1","with":"\"registrySchema\":2","accept":false},
+  {"replace":"\"applies\":\"now\"","with":"\"applies\":\"restart\"","accept":false},
+  {"replace":"\"min\":1","with":"\"min\":0","accept":false},
+  {"replace":"\"default\":100","with":"\"default\":0","accept":false},
+  {"replace":"\"type\":\"int\"","with":"\"type\":\"float\"","accept":false},
+  {"replace":"\"type\":\"int\"","with":"\"type\":\"int\",\"applies\":\"worldLoad\"","accept":false},
+  {"replace":"\"number\"","with":"\"set\"","accept":false},
+  {"replace":"\"declaredBy\"","with":"\"backend\":\"binder\",\"declaredBy\"","accept":false}
+]

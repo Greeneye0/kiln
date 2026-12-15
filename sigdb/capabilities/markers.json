@@ -569,12 +569,12 @@
         {
           "symbol": "net/CreateTemplateMiss",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2272"
+          "at": "native/services/net/net.cpp:2287"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2273"
+          "at": "native/services/net/net.cpp:2288"
         }
       ],
       "writes": [
@@ -588,14 +588,14 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:2271 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp:2286 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:2271"
+          "at": "native/services/net/net.cpp:2286"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2259-2290",
-        "native/services/net/net.cpp:1430-1504",
+        "native/services/net/net.cpp:2274-2305",
+        "native/services/net/net.cpp:1431-1505",
         "native/services/net/create_guard.cpp:22-40"
       ],
       "confidence": "checked",
@@ -609,7 +609,7 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:2284-2291",
+        "native/services/net/net.cpp:2299-2306",
         "sigdb/symbols/client.d/net.json:290"
       ],
       "confidence": "checked",
@@ -687,8 +687,8 @@
         "MapGameMarkerRule.Show"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-native.json:236",
-        "native/core/tests/map_native_sigdb_test.py:139-155"
+        "sigdb/symbols/client.d/map-native.json:251",
+        "native/core/tests/map_native_sigdb_test.py:140-156"
       ],
       "confidence": "checked",
       "note": "A mid at replicate_map_markers_for_ui's hidden test, active only while a SHOW rule is set: a hidden marker goes down the game's own path for a marker without visibility, so the list gets it with visibility Hidden and markers.game_rows keeps only the SHOW types' rows. kiln-markers reports the row unavailable on a build the feature is not qualified for. Guided by Worst Map's patch site 1 (GreeneyeDS, worst-map-mod-enshrouded, MIT)."

@@ -12,9 +12,10 @@ internal static unsafe class PackageContentBootstrap
     internal static ModManager.PreparedPackages? TakePrepared() => Interlocked.Exchange(ref _prepared, null);
 
     [MethodImpl(MethodImplOptions.NoInlining)] // resolve host dependencies before this method's ModManager is JIT-compiled
-    internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile, bool pin = false)
+    internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile, bool pin = false,
+        ModManagerOptions? options = null)
     {
-        using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, new ModManagerOptions { Profile = profile });
+        using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
         manager.PreparePackageFiles();
         if (pin) _prepared = manager.TakePackages();
     }
@@ -33,14 +34,25 @@ internal static unsafe class PackageContentBootstrap
         context.Resolving += Resolve;
         try
         {
-            Prepare(new PreflightHost((nint)api), NativeCalls.Path(api, KilnAbi.PathMods),
-                NativeCalls.Path(api, KilnAbi.PathData), HostProfile.Read(api), pin: true);
+            var host = new PreflightHost((nint)api);
+            var profile = HostProfile.Read(api);
+            var config = HostConfig.Read(Path.Combine(NativeCalls.Path(api, KilnAbi.PathKiln), "kiln.json"), host.Log);
+            Prepare(host, NativeCalls.Path(api, KilnAbi.PathMods), NativeCalls.Path(api, KilnAbi.PathData), profile,
+                pin: true, new ModManagerOptions
+                {
+                    Profile = profile,
+                    Side = KilnAbi.SideName(api) == "client" ? ManifestSide.Client : ManifestSide.Server,
+                    HostedServerMods = config.Hosted,
+                    KilnVersion = api->Version().ToString(),
+                    HasFeature = host.HasFeature,
+                });
         }
         finally { context.Resolving -= Resolve; }
     }
 
     private sealed class PreflightHost(nint pointer) : IHostServices
     {
+        internal bool HasFeature(string name) => NativeCalls.WithUtf8(name, s => ((KilnApi*)pointer)->Feature(s) != 0);
         public ulong OwnerCreate(string id) => throw new InvalidOperationException("package preflight cannot create mod owners");
         public void OwnerRevoke(ulong owner) => throw new InvalidOperationException("package preflight cannot revoke mod owners");
         public void Log(LogLevel level, string text) => NativeCalls.WithUtf8(text, s =>

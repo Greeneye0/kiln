@@ -438,6 +438,14 @@ internal static class NetAdmission
         return false;
     }
 
+    internal static bool HasProtocol(string name, string version)
+    {
+        lock (Lock)
+            foreach (var protocol in Protocols)
+                if (protocol.Name == name && protocol.Version == version) return true;
+        return false;
+    }
+
     /// <summary>The reason a mandatory protocol refuses <paramref name="p"/>: the first one it does not declare at that
     /// exact version (its hello's channels); null when it has them all. The hosting player's own machine is never refused.</summary>
     internal static string? MissingProtocol(NetPeer p)
@@ -576,6 +584,7 @@ internal static class NetAdmission
     internal static void Step(DateTime now)
     {
         if (_stopping) return;
+        NetLibrarySession.Reserved?.Step(now);
         Expire(now);
         var holdAll = Gate.Read().Mode == GateHoldAll;
         foreach (var p in NetEngine.ServerPeers())
@@ -716,6 +725,7 @@ internal static class NetAdmission
     /// <summary>A peer left: its holds go.</summary>
     internal static void PeerLeft(NetPeer p)
     {
+        NetLibrarySession.Reserved?.Forget(p);
         lock (Lock)
         {
             foreach (var h in PeerHolds.Where(h => ReferenceEquals(h.Peer, p))) h.MarkEnded();
@@ -755,6 +765,7 @@ internal static class NetAdmission
     /// <summary>Tests: forget every requirement and the mode.</summary>
     internal static void ResetForTests()
     {
+        NetLibrarySession.Reserved?.ResetForTests();
         lock (Lock)
         {
             Protocols.Clear();

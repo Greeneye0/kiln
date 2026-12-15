@@ -1,0 +1,10 @@
+{
+  "format": 1, "side": "server",
+  "sigs": {
+    "voyager/depart": {
+      "conv": "win64", "ret": "void", "invoke": "none",
+      "args": [{"name": "destination", "type": "u32"}],
+      "abi": {"reads": ["rcx"], "stack": [], "ret": "none"}
+    }
+  }
+}

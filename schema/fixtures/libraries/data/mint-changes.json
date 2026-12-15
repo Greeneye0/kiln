@@ -1,0 +1,13 @@
+[
+  {"replace":"amber:coin","with":"amber:bar","accept":true},
+  {"replace":"\"dataPack\":\"amber\",","with":"","accept":false,"parserOnly":true},
+  {"replace":"\"dataPack\":\"amber\"","with":"\"dataPack\":\"unspecified\"","accept":false,"parserOnly":true},
+  {"replace":"\"dataPack\":\"amber\"","with":"\"dataPack\":null","accept":false},
+  {"replace":"amber:coin","with":"mint:coin","accept":false,"parserOnly":true},
+  {"replace":"amber:currencies","with":"market:currencies","accept":false,"parserOnly":true},
+  {"replace":"\"amber\":\"^1.0\",","with":"","accept":false,"parserOnly":true},
+  {"replace":"\"amber\":\"^1.0\"","with":"\"amber\":{\"version\":\"^1.0\",\"optional\":true}","accept":false,"parserOnly":true},
+  {"replace":"\"applies\":\"restart\"","with":"\"applies\":\"now\"","accept":false},
+  {"replace":"\"applies\":\"restart\"","with":"\"applies\":\"worldLoad\"","accept":false},
+  {"replace":"\"dataPack\":\"amber\"","with":"\"dataPack\":\"amber\",\"edit\":{\"owner\":\"market\",\"key\":\"fee\",\"op\":\"set\",\"proof\":\"effective\"}","accept":false}
+]

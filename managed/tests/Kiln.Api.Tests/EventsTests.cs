@@ -49,6 +49,187 @@ public sealed class BadHandlers
 
 public sealed class EventsTests : KilnTest
 {
+    private sealed class FilterProbe(Action onMatch) : KilnEvent, IEntityEvent
+    {
+        public bool Involves(EntityId entity)
+        {
+            onMatch();
+            return true;
+        }
+    }
+
+    private sealed class MultiProbe(Action check, bool match) : KilnEvent, IEntityEvent, IResultEvent
+    {
+        internal int Checks, Reads;
+        private EventResult _result;
+        public bool Involves(EntityId entity)
+        {
+            Checks++;
+            check();
+            return match;
+        }
+        public EventResult Result
+        {
+            get { Reads++; return _result; }
+            set => _result = value;
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void A_withdrawn_filter_stops_asking_about_other_entities_and_results(bool dispose, bool match)
+    {
+        int handled = 0;
+        using var first = Events.On<MultiProbe>(_ => handled++,
+            EventFilter.ForEntities([new EntityId(3), new EntityId(7)]));
+        var probe = new MultiProbe(() => { if (dispose) first.Dispose(); }, match);
+        Events.Post(probe);
+        Assert.Equal(dispose || match ? 1 : 2, probe.Checks);
+        Assert.Equal(!dispose && match ? 2 : 0, probe.Reads);
+        Assert.Equal(!dispose && match ? 1 : 0, handled);
+    }
+
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("filter")]
+    [InlineData("handler")]
+    public void Disposal_before_and_after_a_filtered_handler_starts(string when)
+    {
+        var seen = new List<string>();
+        EventSubscription? first = null;
+        first = Events.On<FilterProbe>(_ =>
+        {
+            seen.Add("start");
+            if (when == "handler")
+            {
+                first!.Dispose();
+                Events.Post(new FilterProbe(() => { }));
+            }
+            seen.Add("finish");
+        }, EventFilter.ForEntity(new EntityId(17)));
+        using var observer = Events.On<FilterProbe>(_ => seen.Add("other"));
+        Events.Post(new FilterProbe(() => { if (when == "filter") first.Dispose(); }));
+        if (when == "filter") Assert.Equal(["other"], seen);
+        else if (when == "handler") Assert.Equal(["start", "other", "finish", "other"], seen);
+        else Assert.Equal(["start", "finish", "other"], seen);
+        Assert.Equal(when == "filter" ? 0 : 1, first.Stats.Calls);
+        Assert.Equal(when == "handler" ? 2 : 1, observer.Stats.Calls);
+    }
+
+    private sealed class DecisionProbe : KilnEvent, IResultEvent
+    {
+        internal Action? BeforeRead;
+        private EventResult _result;
+        public EventResult Result
+        {
+            get
+            {
+                var before = BeforeRead;
+                BeforeRead = null;
+                before?.Invoke();
+                return _result;
+            }
+            set => _result = value;
+        }
+    }
+
+    [Theory]
+    [InlineData("filter", true)]
+    [InlineData("filter", false)]
+    [InlineData("decision", true)]
+    [InlineData("decision", false)]
+    public void Event_code_cannot_inherit_the_previous_listeners_registrations(string path, bool postedByMod)
+    {
+        var poster = postedByMod ? NewMod("publisher") : null;
+        var first = NewMod("first");
+        var next = NewMod("next");
+        var outerSync = SynchronizationContext.Current;
+        var seen = new List<string>();
+        EventSubscription? followUp = null;
+        ModContext? flowed = null;
+        SynchronizationContext? sync = null;
+        void Inspect()
+        {
+            seen.Add("inspect");
+            flowed = ModAttribution.FlowedMod;
+            sync = SynchronizationContext.Current;
+            followUp = Events.On<PingEvent>(_ => seen.Add("follow-up"));
+        }
+        if (path == "filter")
+        {
+            As(first, () => Events.On<FilterProbe>(_ => seen.Add("first")));
+            As(next, () => Events.On<FilterProbe>(_ => seen.Add("next"), EventFilter.ForEntity(new EntityId(17))));
+        }
+        else
+        {
+            As(first, () => Events.On<DecisionProbe>(ev =>
+            {
+                seen.Add("first");
+                ev.BeforeRead = Inspect;
+            }));
+            As(next, () => Events.On<DecisionProbe>(_ => seen.Add("next")));
+        }
+        var previous = ModAttribution.Enter(poster);
+        try
+        {
+            As(poster, () =>
+            {
+                if (path == "filter") Events.Post(new FilterProbe(Inspect));
+                else Events.Post(new DecisionProbe());
+            });
+        }
+        finally { ModAttribution.Restore(previous); }
+        first.Retire();
+        Events.Post(new PingEvent());
+        Assert.Equal(["first", "inspect", "next", "follow-up"], seen);
+        Assert.Equal(poster?.Info.Id ?? "kiln", followUp!.Owner);
+        Assert.Same(poster, flowed);
+        Assert.Same(outerSync, sync);
+        poster?.Retire();
+        Assert.Equal(!postedByMod, followUp.Active);
+        followUp.Dispose();
+    }
+
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("dispose")]
+    [InlineData("replace")]
+    [InlineData("retire")]
+    public void A_subscription_withdrawn_while_reading_the_current_decision_cannot_start(string change)
+    {
+        var mod = NewMod("pricing");
+        var seen = new List<string>();
+        EventSubscription? first = null;
+        As(mod, () => first = Events.On<DecisionProbe>(ev =>
+        {
+            seen.Add("first");
+            ev.Result = EventResult.Allow;
+        }, EventPriority.High));
+        using var observer = Events.On<DecisionProbe>(ev => seen.Add(ev.Result.ToString()), EventPriority.Monitor);
+        var decision = new DecisionProbe
+        {
+            BeforeRead = () =>
+            {
+                if (change == "keep") return;
+                if (change == "retire") mod.Retire();
+                else first!.Dispose();
+                if (change == "replace") Events.On<DecisionProbe>(_ => seen.Add("new"));
+            }
+        };
+        Events.Post(decision);
+        Assert.Equal(change == "keep" ? ["first", "Allow"] : ["Default"], seen);
+        Assert.Equal(change == "keep" ? 1 : 0, first!.Stats.Calls);
+        Assert.Equal(change == "keep", first.Active);
+        seen.Clear();
+        Events.Post(new DecisionProbe());
+        if (change == "replace") Assert.Equal(["new", "Default"], seen);
+        else Assert.Equal(change == "keep" ? ["first", "Allow"] : ["Default"], seen);
+        Assert.Equal(2, observer.Stats.Calls);
+    }
+
     private sealed class ServiceThreadEvent : KilnEvent
     {
         internal override bool TickDispatchAllowed => false;

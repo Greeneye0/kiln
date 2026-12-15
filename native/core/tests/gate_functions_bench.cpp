@@ -325,7 +325,14 @@ double run(uint32_t threads, uint64_t iters, Body body) {
 
 }  // namespace
 
+#if defined(KILN_LIBRARY_MEASURE)
+#include "community_bench.inc"
+#endif
+
 int main(int argc, char** argv) {
+#if defined(KILN_LIBRARY_MEASURE)
+    if (argc == 2 && std::string_view(argv[1]) == "--measure") return measure_libraries();
+#endif
     const uint64_t iters = argc > 1 ? std::stoull(argv[1]) : 2000000ull;
     const auto plain_cat = make_funcs("");
     const auto cap_cat = make_funcs("combat.hit");

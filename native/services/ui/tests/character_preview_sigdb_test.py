@@ -3,7 +3,7 @@
 """Static qualification of kiln.preview's engine sites, per client build; never launch or modify either executable.
 
 python3 -I native/services/ui/tests/character_preview_sigdb_test.py --client <client.exe> --server <server.exe>
-The client is one of the measured builds (BUILDS: 26430625, 27054636, 27063612, 27093864, 27234833), the server any dedicated server copy (SERVERS).
+The client is one of the measured builds (BUILDS: 26430625, 27054636, 27063612, 27093864, 27234833, 27410447), the server any dedicated server copy (SERVERS).
 Every address, offset and instruction below was measured on that client build; the feature's sigdb qualification names
 exactly these builds and the values measured on each (test_measured_build_qualification), which is what kiln.preview
 installs on (KilnApi.feature("qualified/ui.character_preview_backend")).
@@ -51,11 +51,13 @@ CLIENT_27054636 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af043984702
 CLIENT_27063612 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"
 CLIENT_27093864 = "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33"
 CLIENT_27234833 = "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6"
+CLIENT_27410447 = "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
 # Only used to show that no client definition resolves on a server: any of these dedicated server copies.
 SERVERS = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": 26430253,
            "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": 27054986,
            "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956": 27094742,
-           "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": 27235125}
+           "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": 27235125,
+           "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427": 27410843}
 # ---- client 26430625 (5d9ef2f1): the tables below; another build's differences are in BUILDS (after the tables). ----
 ENTRIES = {
     "Factory": 0x241CC0, "Destroy": 0x242440, "Update": 0x243ED0, "Render": 0x243100,
@@ -1452,9 +1454,141 @@ DELTA_27234833 = {
         0x101516A: ("call", "0x14102d880"),
     },
 }
+# Hotfix 9. Reuse 27234833's unchanged instruction, layout and store expectations. The renderer's
+# getter changed one field offset. The preview calls the getter, including in both StockTarget paths.
+DELTA_27410447 = {
+    **DELTA_27234833,
+    "steam": 27410447,
+    "entries": {
+        **DELTA_27234833["entries"],
+        "AppearancePrefix": 0x1250770, "ImageAllocate": 0x1054A10, "ImageRelease": 0x1056AF0,
+        "RenderGraphOwner": 0x90E6F0, "ImageFormat": 0x90B3F0,
+        "RecordFrame": 0x868410, "RecordHook": 0x8689FF, "StockTarget": 0x85F370,
+        "Description": 0xBB8510, "ViewConfig": 0xB79EA0,
+        "ClientCreate": 0x852860, "ClientTeardown": 0x854E50, "TeardownHook": 0x855336,
+        "VulkanCreateTexture": 0x100A020, "VulkanBackendInit": 0xFE7960,
+        "UiFrame": 0xBDC720, "UiSlotHook": 0xBDC767,
+    },
+    "captured": {
+        **DELTA_27234833["captured"],
+        "DegreesToRadians": 0x1406518, "UiContext": 0x287C4D8,
+        "AnimationGuidText": 0x1DC8FA0, "HashGuidText": 0x1DC8FC8,
+        "Gender0Guid": 0x1DC7F40, "Gender1Guid": 0x1DC7F30,
+        "FactorySize": 0x1DA5BF8, "ImagePending": 0x10592E0, "ImageSize": 0x1058A20, "ImageFormatOf": 0x10588C0,
+        "TextureCreate": 0x100ABE0, "BackendCreateTexture": 0x100A650, "VkFormatOf": 0x101ED00,
+        "VulkanBackendVtable": 0x1E04840,
+    },
+    "static_only": {
+        "TextureOf": 0x10586A0, "VulkanBackendCreate": 0x100BA50, "DeviceFunctions": 0x1021630,
+        "CreateTextureThunk": 0x100A010, "TextureDestroy": 0x1012AD0,
+    },
+    "at": {
+        "Memset": 0x13FAB80, "Iterator": 0x9C94B0, "PrefixInit": 0x460FF0, "Predicate": 0x12510B0,
+        "DestroyDuplicate": 0x855400, "DestroyOther": 0x85F061, "ClientCreateCases": 0x852E38,
+        "CreateTextureView": 0x100A700, "FormatCases": 0x101F300, "TextureTypeCases": 0x100A630,
+        "IsCube": 0x8A8530, "SampleIndex": 0x101CC80, "SampleCases": 0x101CC60,
+        "LayoutTranslate": 0x101BD20, "LayoutCases": 0x101BE08, "OwnerCreate": 0x1053650,
+    },
+    "instructions": {
+        **DELTA_27234833["instructions"],
+        "RenderGraphOwner": {0: (0, ("mov", "rax, qword ptr [rcx + 0xe50]"))},
+    },
+    "instructions_2c": {
+        **DELTA_27234833["instructions_2c"],
+        "RecordFrame": {
+            **DELTA_27234833["instructions_2c"]["RecordFrame"],
+            0x484: (0x484, ("jne", "0x1408689ff")),
+        },
+        "ClientCreate": {
+            **DELTA_27234833["instructions_2c"]["ClientCreate"],
+            0x186: (0x186, ("mov", "rcx, qword ptr [rip + 0x155320b]")),
+        },
+        "ViewConfig": {
+            **DELTA_27234833["instructions_2c"]["ViewConfig"],
+            0x203: (0x200, ("mov", "rax, qword ptr [rip + 0x1d02431]")),
+        },
+    },
+    "instructions_3": {
+        **DELTA_27234833["instructions_3"],
+        "VulkanCreateTexture": {
+            **DELTA_27234833["instructions_3"]["VulkanCreateTexture"],
+            0x510: (0x510, ("je", "0x14100a598")),
+        },
+        "VulkanBackendInit": {0x17: (0x17, ("lea", "rax, [rip + 0xe1cec2]"))},
+        "CreateTextureThunk": {0: (0, ("add", "rcx, 0x16a8")), 7: (7, ("jmp", "0x14100a020"))},
+        "VkFormatOf": {7: (7, ("ja", "0x14101f2de"))},
+    },
+    "calls": {
+        **DELTA_27234833["calls"],
+        "LocalProducer": {
+            0x79: (0x79, 0x3C0AA0), 0x92: (0x92, 0x12510B0), 0x2C9: (0x2C9, 0x388DC0), 0x2FE: (0x2FE, 0x1250770),
+        },
+        "StockTarget": {
+            0xF5: (0xF5, 0x90B3F0), 0x11D: (0x11D, 0x90E6F0), 0x12D: (0x12D, 0x1054A10),
+            0x1D5: (0x1D5, 0x90E6F0), 0x1E4: (0x1E4, 0x1056AF0),
+        },
+    },
+    "calls_2c": {
+        **DELTA_27234833["calls_2c"],
+        "RecordFrame": {0x47D: (0x47D, 0x10592E0), 0x499: (0x499, 0x1058A20)},
+        "InnerRender": {0x13D: (0x13F, 0x10588C0)},
+    },
+    "calls_3": {
+        "ImageAllocate": {0x8E: (0x8E, 0x100ABE0)},
+        "TextureCreate": {0x1B: (0x1B, 0x100A650)},
+        "VulkanCreateTexture": {0x1F: (0x1F, 0x101ED00)},
+        "ImageRelease": {0xD2: (0xD2, 0x1012AD0)},
+        "VulkanBackendCreate": {0x5C: (0x5C, 0xFE7960), 0x75: (0x75, 0xFF4E60)},
+    },
+    "values": {
+        **DELTA_27234833["values"],
+        "vtable.submit": (0x170, 0x10383F0),
+        "vtable.begin": (0x160, 0xFECB70),
+        "allocate.error_load": ("movups", "xmm0, xmmword ptr [rip + 0xdb70a6]"),
+    },
+    "queue": {
+        0xFFD306: ("mov", "eax, dword ptr [rdi + 0x15d0]"),
+        0xFFD31B: ("mov", "dword ptr [rdi + 0x15dc], eax"),
+        0x102E5D8: ("mov", "edi, dword ptr [rdx + rax*4 + 0xe30]"),
+        0x102E635: ("call", "r10"),
+        0x102E37E: ("movzx", "esi, byte ptr [r15 + 0x1548]"),
+        0x102E386: ("lea", "rdi, [r15 + 0xd48]"),
+        0x102E3BF: ("mov", "rcx, qword ptr [rdi + 8]"),
+        0x10153E6: ("lea", "rbx, [r12 + 0xd50]"),
+        0x1015421: ("mov", "rcx, qword ptr [rbx]"),
+        0x101561B: ("mov", "edi, dword ptr [rax + 0xe3c]"),
+        0x101563A: ("call", "rax"),
+        0x100A2FD: ("mov", "qword ptr [rbp - 0x14], r14"),
+        0x100A32F: ("je", "0x14100a355"),
+    },
+    "frames": {
+        0xFF54DC: ("mov", "dword ptr [rbp - 0x40], 2"),
+        0xFF54E3: ("call", "0x140ff63d0"),
+        0xFF6437: ("mov", "ebx, dword ptr [rdx + 0x30]"),
+        0xFF645C: ("imul", "rdx, rbx, 0x5dc8"),
+        0xFF647D: ("lea", "rsi, [rdi + 0x48]"),
+        0xFF648C: ("mov", "qword ptr [rsi], rbx"),
+        0xFECBBC: ("mov", "eax, dword ptr [r14 + 0x1640]"),
+        0xFECBC3: ("lea", "rcx, [r14 + 0x15f0]"),
+        0xFECBCC: ("div", "qword ptr [r14 + 0x1638]"),
+        0xFECBD3: ("imul", "rbx, rdx, 0x5dc8"),
+        0xFECBF2: ("call", "0x141044b00"),
+        0x1044B3D: ("lea", "rax, [rcx + 0xa0]"),
+        0x1044B6A: ("mov", "r9, qword ptr [rax + 0x1a0]"),
+        0x1044B71: ("call", "r9"),
+        0x9151A0: ("call", "0x140909d20"),
+        0x909D81: ("call", "0x140fed2e0"),
+        0xFED2F8: ("call", "qword ptr [rax + 0x160]"),
+        0x915481: ("call", "r8"),
+        0x915677: ("call", "0x1410384e0"),
+        0x10385FD: ("call", "qword ptr [rax + 0x170]"),
+        0x103842E: ("call", "0x1410149c0"),
+        0x101523A: ("call", "0x14102d950"),
+    },
+}
 # The client builds this test measured; the feature's sigdb qualification names exactly these.
 BUILDS = {CLIENT_26430625: {"steam": 26430625}, CLIENT_27054636: DELTA_27054636, CLIENT_27063612: DELTA_27063612,
-          CLIENT_27093864: DELTA_27093864, CLIENT_27234833: DELTA_27234833}
+          CLIENT_27093864: DELTA_27093864, CLIENT_27234833: DELTA_27234833, CLIENT_27410447: DELTA_27410447}
 
 
 def build_facts(sha):

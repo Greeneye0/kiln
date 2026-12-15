@@ -1,0 +1,33 @@
+{
+  "canonicalQuote":"{\"effect\":\"query\",\"id\":\"market:api.quote\",\"input\":{\"fields\":[{\"name\":\"currency\",\"type\":\"contentId\"},{\"min\":\"0\",\"name\":\"amount\",\"type\":\"i64\"}]},\"kind\":\"call\",\"major\":1,\"output\":{\"min\":\"0\",\"type\":\"i64\"},\"role\":\"authority\",\"scope\":\"world\",\"thread\":\"serverTick\",\"units\":\"goldMinor\"}",
+  "cases":[
+    {"replace":"2.3.1","with":"2.3.2","accept":true,"bind":true},
+    {"replace":"1.1.0","with":"1.2.0","accept":true,"bind":true},
+    {"replace":"1.1.0","with":"2.0.0","accept":true,"bind":false},
+    {"replace":"goldMinor","with":"silverMinor","accept":true,"bind":false},
+    {"replace":"currency","with":"token","accept":true,"bind":false},
+    {"replace":"\"name\":\"amount\"","with":"\"name\":\"amount\",\"optional\":true","accept":true,"bind":false},
+    {"replace":"\"name\":\"amount\"","with":"\"name\":\"amount\",\"nullable\":true","accept":true,"bind":false},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"enum\",\"values\":{\"Gold\":\"1\",\"Silver\":\"2\"}","accept":true,"bind":false},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"enum\",\"values\":{\"Gold\":\"1\",\"Silver\":\"1\"}","accept":false,"parserOnly":true},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"u64\",\"max\":\"18446744073709551615\"","accept":true,"bind":false},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"u64\",\"max\":\"18446744073709551616\"","accept":false,"parserOnly":true},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"bytes\",\"maxBytes\":65537","accept":false},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"text\"","accept":false},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"text\",\"maxBytes\":64","accept":true,"bind":false},
+    {"replace":"\"type\":\"contentId\"","with":"\"type\":\"record\",\"fields\":[]","accept":false},
+    {"replace":"contentId","with":"playerKey","accept":true,"bind":false},
+    {"replace":"api.quote","with":"api.discount","accept":false,"parserOnly":true},
+    {"replace":"api.quote","with":"foreign:api.quote","accept":false},
+    {"replace":"api.quote","with":"Quote","accept":false},
+    {"replace":"serverTick","with":"worker","accept":false},
+    {"replace":"i64","with":"pointer","accept":false},
+    {"replace":"\"min\":\"0\"","with":"\"min\":\"-0\"","accept":false},
+    {"replace":"\"format\": 1","with":"\"format\": 2","accept":false},
+    {"replace":"\"format\": 1","with":"\"format\":1,\"format\":1","accept":false,"parserOnly":true},
+    {"replace":"\"kind\":\"call\"","with":"\"kind\":\"call\",\"trusted\":true","accept":false},
+    {"replace":"\"libraries\":","with":"\"libraries\":null,\"libraries\":","accept":false,"parserOnly":true},
+    {"replace":"\"libraries\":","with":"\"librar\\u0069es\":{},\"libraries\":","accept":false,"parserOnly":true},
+    {"replace":"=0.2.63-libraries.1","with":"0.2.62 || >=1","accept":false}
+  ]
+}

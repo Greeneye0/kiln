@@ -1,0 +1,13 @@
+<Project>
+  <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>loyalty</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../schema/fixtures/libraries/loyalty.json</KilnManifestSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <KilnLibraryReference Include="../contracts/market.contract.json" />
+  </ItemGroup>
+  <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

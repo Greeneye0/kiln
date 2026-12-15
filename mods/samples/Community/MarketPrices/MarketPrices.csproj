@@ -1,0 +1,11 @@
+<Project>
+  <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>market</KilnModId>
+    <Version>2.5.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnDeclaredRegistries>false</KilnDeclaredRegistries>
+    <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../schema/fixtures/libraries/data/market.json</KilnManifestSource>
+  </PropertyGroup>
+  <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

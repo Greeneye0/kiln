@@ -4,6 +4,93 @@
   "title": "Managed mod state (<game>/kiln/state/mods.json), format 1",
   "description": "Written atomically by Kiln.Host after each resolve/load/unload/reload (the same data as the control command 'mods' and logs/mods.txt). 'generation' grows with every write while the process runs.",
   "type": "object",
+  "$defs": {
+    "version": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "optionalVersion": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/version" }] },
+    "count": { "type": "integer", "minimum": 0 },
+    "qualified": { "type": "string", "maxLength": 193, "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$" },
+    "ids": { "type": "array", "maxItems": 8, "items": { "$ref": "common.schema.json#/$defs/modId" } },
+    "library": {
+      "description": "A bounded, historical report. This grants neither runtime access nor authority to switch packages.",
+      "type": "object", "additionalProperties": false,
+      "required": ["format", "api", "build", "owner", "version", "side", "generation", "truncated", "members"],
+      "properties": {
+        "format": { "const": 1 },
+        "api": { "$ref": "#/$defs/version" },
+        "build": { "$ref": "#/$defs/version" },
+        "owner": { "$ref": "common.schema.json#/$defs/modId" },
+        "version": { "$ref": "#/$defs/version" },
+        "side": { "$ref": "common.schema.json#/$defs/runSide" },
+        "generation": { "$ref": "#/$defs/count" },
+        "truncated": { "type": "boolean" },
+        "members": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/member" } }
+      }
+    },
+    "member": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "direction", "stage", "role", "scope", "provider", "providerVersion", "packageRange",
+        "contractRange", "contractVersion", "optional", "chain", "generation", "status", "conflictField", "caller",
+        "executionOwner", "lastResult", "calls", "refusals", "cycle", "truncated", "aliases", "order", "remedy", "summary"],
+      "properties": {
+        "id": { "$ref": "#/$defs/qualified" },
+        "kind": { "enum": ["call", "modifier", "decision", "notice", "function"] },
+        "direction": { "enum": ["provides", "uses"] },
+        "stage": { "enum": ["invoke", "compose", "final", "observe"] },
+        "role": { "enum": ["authority", "client"] },
+        "scope": { "const": "world" },
+        "provider": { "$ref": "common.schema.json#/$defs/modId" },
+        "providerVersion": { "$ref": "#/$defs/optionalVersion" },
+        "packageRange": { "$ref": "#/$defs/optionalVersion" },
+        "contractRange": { "$ref": "#/$defs/optionalVersion" },
+        "contractVersion": { "$ref": "#/$defs/optionalVersion" },
+        "optional": { "type": "boolean" },
+        "chain": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "common.schema.json#/$defs/modId" } },
+        "generation": { "$ref": "#/$defs/count" },
+        "status": { "enum": ["Unsupported", "MissingDependency", "RangeMismatch", "ContractMismatch", "Failed", "Disabled",
+          "Inactive", "Unavailable", "Unbound", "Pending", "Ready", "Ambiguous"] },
+        "conflictField": { "type": ["string", "null"], "pattern": "^[a-zA-Z]+$", "maxLength": 32 },
+        "caller": { "anyOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/modId" }] },
+        "executionOwner": { "$ref": "common.schema.json#/$defs/modId" },
+        "lastResult": { "type": ["string", "null"], "pattern": "^[a-zA-Z]+$", "maxLength": 32 },
+        "lastCallRefusal": {
+          "description": "Latest synchronous depth or re-entry refusal. It can outlive a later successful return.",
+          "type": "object", "additionalProperties": false, "required": ["reason", "caller", "omitted", "path"],
+          "properties": {
+            "reason": { "enum": ["Reentrant", "DepthExceeded"] },
+            "caller": { "$ref": "common.schema.json#/$defs/modId" },
+            "omitted": { "type": "integer", "minimum": 0, "maximum": 17 },
+            "path": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/qualified" } }
+          }
+        },
+        "calls": { "$ref": "#/$defs/count" },
+        "refusals": { "$ref": "#/$defs/count" },
+        "cycle": { "type": "boolean" },
+        "truncated": { "type": "boolean" },
+        "aliases": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/qualified" } },
+        "order": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/listener" } },
+        "remedy": { "type": "string", "maxLength": 192 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 4096 }
+      }
+    },
+    "listener": {
+      "type": "object", "additionalProperties": false,
+      "required": ["position", "owner", "version", "generation", "member", "priority", "before", "after", "calls", "status"],
+      "properties": {
+        "position": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "owner": { "$ref": "common.schema.json#/$defs/modId" },
+        "version": { "$ref": "#/$defs/version" },
+        "generation": { "$ref": "#/$defs/count" },
+        "member": { "$ref": "#/$defs/qualified" },
+        "priority": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+        "before": { "$ref": "#/$defs/ids" },
+        "after": { "$ref": "#/$defs/ids" },
+        "unmatchedBefore": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "unmatchedAfter": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "calls": { "$ref": "#/$defs/count" },
+        "status": { "type": "string", "pattern": "^[a-zA-Z]+$", "maxLength": 32 }
+      }
+    }
+  },
   "required": ["format", "pid", "written", "generation", "mods"],
   "properties": {
     "$schema": { "type": "string" },
@@ -34,7 +121,8 @@
           "loadIndex": { "type": ["integer", "null"] },
           "side": { "$ref": "common.schema.json#/$defs/side" },
           "clients": { "$ref": "common.schema.json#/$defs/clients" },
-          "faults": { "type": "integer", "minimum": 0 }
+          "faults": { "type": "integer", "minimum": 0 },
+          "library": { "$ref": "#/$defs/library" }
         }
       }
     }

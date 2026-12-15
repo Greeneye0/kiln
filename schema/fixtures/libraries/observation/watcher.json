@@ -1,0 +1,30 @@
+{
+  "id":"watcher", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"Watcher.dll", "native":true,
+  "dependencies":{"voyager":"^1", "pioneer":"^1"},
+  "libraries":{
+    "format":1, "binding":1,
+    "observations":{"api.last":"voyager:api.depart"},
+    "provides":[
+      {
+        "name":"api.last", "version":"1.0.0", "kind":"call",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"bool", "output":"u32", "units":"destination"
+      }
+    ],
+    "uses":[
+      {
+        "id":"voyager:api.depart", "range":"^1", "major":1, "kind":"function",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"u32", "units":"destination", "stage":"observe", "sides":["server"],
+        "capabilities":["depart"]
+      },
+      {
+        "id":"pioneer:api.leave", "range":"^1", "major":1, "kind":"function",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"u32", "units":"destination", "stage":"observe", "sides":["server"],
+        "capabilities":["leave"]
+      }
+    ]
+  }
+}

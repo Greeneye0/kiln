@@ -50,13 +50,18 @@ public sealed record EventFilter
     }
 
     /// <summary>Whether <paramref name="ev"/> passes this filter.</summary>
-    public bool Passes(KilnEvent ev)
+    public bool Passes(KilnEvent ev) => Passes(ev, null);
+
+    internal bool Passes(KilnEvent ev, EventSubscription? subscription)
     {
         ArgumentNullException.ThrowIfNull(ev);
         if (Entities is not { } set) return true;
         if (ev is not IEntityEvent e) return false;
         foreach (var id in set)
+        {
+            if (subscription is not null && !subscription.MaySelect) return false;
             if (e.Involves(id)) return true;
+        }
         return false;
     }
 }

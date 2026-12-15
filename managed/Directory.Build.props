@@ -57,6 +57,7 @@
                    GameFunctions and its descriptor, call, tap, info and conflict types, Kiln.Registry's
                    Registries.GameFunctions view, and Kiln.TestKit's KilnHarness.GameFunctions
                    (docs/kiln/modding/registries/gameFunctions.md)
+         KILNX036  portable community library bindings on the private fixture host (docs/kiln/modding/libraries-contract.md)
        In use today: KILNX001 on lab and test members in Kiln.Creatures, Kiln.Items, Kiln.Players, Kiln.Quests,
        Kiln.Rules, Kiln.Saves, Kiln.Skills and Kiln.Vfx; KILNX002 on Kiln.Client's SteamGuard, Kiln.Network's
        SteamGuardRelay and Kiln.Taming's NativeTaming.PlaceBait and NativeTaming.PetStep; KILNX031 on Kiln.Registry's types and Kiln.RegistryApplies; KILNX032 on Kiln.Gate's types; KILNX033 on Kiln.ModInfo.Icon and

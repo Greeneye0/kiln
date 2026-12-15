@@ -1,0 +1,15 @@
+{
+  "id":"loyalty", "version":"1.0.0", "apiVersion":"=0.2.63-libraries.1",
+  "gate":1, "entryAssembly":"Loyalty.dll", "dependencies":{"market":"^2.3"},
+  "libraries":{
+    "format":1, "binding":1,
+    "uses":[
+      {
+        "id":"market:api.discount", "range":"^1", "major":1, "kind":"modifier",
+        "role":"authority", "thread":"serverTick", "scope":"world", "effect":"query",
+        "input":"contentId", "output":{"type":"i64","min":"0"}, "units":"goldMinor",
+        "order":"points", "refusal":"stop"
+      }
+    ]
+  }
+}

@@ -1,0 +1,281 @@
+{
+  "format": 1,
+  "pid": 42,
+  "written": "2026-12-15T05:00:00Z",
+  "generation": 1,
+  "side": "server",
+  "api": "0.2.63-libraries.1",
+  "mods": [
+    {
+      "id": "market",
+      "version": "2.5.0",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "0.0.0",
+        "owner": "market",
+        "version": "2.5.0",
+        "side": "server",
+        "generation": 1,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.discount",
+            "kind": "modifier",
+            "direction": "provides",
+            "stage": "compose",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.5.0",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "market",
+            "executionOwner": "market",
+            "lastResult": "Success",
+            "calls": 1,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [
+              {
+                "position": 1,
+                "owner": "guild",
+                "version": "1.0.0",
+                "generation": 2,
+                "member": "market:api.discount",
+                "priority": 0,
+                "before": [],
+                "after": [],
+                "calls": 1,
+                "status": "Success"
+              }
+            ],
+            "remedy": "",
+            "summary": "market 2.5.0 provides market:api.discount. authority/world Ready. Order guild."
+          },
+          {
+            "id": "market:api.quote",
+            "kind": "call",
+            "direction": "provides",
+            "stage": "invoke",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.5.0",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.1.0",
+            "optional": false,
+            "chain": [
+              "market",
+              "rates"
+            ],
+            "generation": 1,
+            "status": "Unavailable",
+            "conflictField": "requiredEdit",
+            "caller": "shop",
+            "executionOwner": "market",
+            "lastResult": "Unavailable",
+            "calls": 1,
+            "refusals": 2,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Restore the named edit from rates and check for later overrides.",
+            "summary": "market 2.5.0 provides market:api.quote. authority/world Unavailable. Check requiredEdit. Restore the named edit from rates and check for later overrides."
+          },
+          {
+            "id": "market:api.quoted",
+            "kind": "notice",
+            "direction": "provides",
+            "stage": "final",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.5.0",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "market",
+            "executionOwner": "market",
+            "lastResult": "Success",
+            "calls": 1,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [
+              {
+                "position": 1,
+                "owner": "guild",
+                "version": "1.0.0",
+                "generation": 2,
+                "member": "market:api.quoted",
+                "priority": 0,
+                "before": [],
+                "after": [],
+                "calls": 1,
+                "status": "Success"
+              }
+            ],
+            "remedy": "",
+            "summary": "market 2.5.0 provides market:api.quoted. authority/world Ready. Order guild."
+          }
+        ]
+      }
+    },
+    {
+      "id": "guild",
+      "version": "1.0.0",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "0.0.0",
+        "owner": "guild",
+        "version": "1.0.0",
+        "side": "server",
+        "generation": 2,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.discount",
+            "kind": "modifier",
+            "direction": "uses",
+            "stage": "compose",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.5.0",
+            "packageRange": "^2.3",
+            "contractRange": "^1",
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "guild",
+              "market"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "market",
+            "executionOwner": "guild",
+            "lastResult": "Success",
+            "calls": 1,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "",
+            "summary": "guild 1.0.0 uses market:api.discount (package ^2.3, contract ^1). Found 2.5.0, contract 1.0.0. authority/world Ready."
+          },
+          {
+            "id": "market:api.quoted",
+            "kind": "notice",
+            "direction": "uses",
+            "stage": "final",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.5.0",
+            "packageRange": "^2.3",
+            "contractRange": "^1",
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "guild",
+              "market"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "market",
+            "executionOwner": "guild",
+            "lastResult": "Success",
+            "calls": 1,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "",
+            "summary": "guild 1.0.0 uses market:api.quoted (package ^2.3, contract ^1). Found 2.5.0, contract 1.0.0. authority/world Ready."
+          }
+        ]
+      }
+    },
+    {
+      "id": "shop",
+      "version": "1.0.0",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "0.0.0",
+        "owner": "shop",
+        "version": "1.0.0",
+        "side": "server",
+        "generation": 3,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.quote",
+            "kind": "call",
+            "direction": "uses",
+            "stage": "invoke",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.5.0",
+            "packageRange": "^2.3",
+            "contractRange": "^1.0",
+            "contractVersion": "1.1.0",
+            "optional": false,
+            "chain": [
+              "shop",
+              "market",
+              "rates"
+            ],
+            "generation": 1,
+            "status": "Unavailable",
+            "conflictField": "requiredEdit",
+            "caller": "shop",
+            "executionOwner": "market",
+            "lastResult": "Unavailable",
+            "calls": 1,
+            "refusals": 2,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Restore the named edit from rates and check for later overrides.",
+            "summary": "shop 1.0.0 uses market:api.quote (package ^2.3, contract ^1.0). Found 2.5.0, contract 1.1.0. authority/world Unavailable. Check requiredEdit. Restore the named edit from rates and check for later overrides."
+          }
+        ]
+      }
+    }
+  ]
+}

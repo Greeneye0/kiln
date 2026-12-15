@@ -4948,3 +4948,155 @@ fn prefer_system32_status_appears_in_support_report_summary_and_findings() {
     let n_srv = finding(&r_srv, "not-loaded");
     assert!(n_srv.text.contains("enshrouded_server.exe") && !n_srv.text.contains("Steam > Exit"), "{}", n_srv.text);
 }
+
+#[test]
+fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields() {
+    let f = Fx::healthy("library-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/mismatch.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "shop").unwrap();
+    let note = snapshot["mods"][shop]["library"]["members"][0]["summary"].as_str().unwrap().to_string();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input())
+    };
+    let valid = read(&snapshot);
+    assert!(valid.summary.contains(&note), "{}", valid.summary);
+    assert!(valid.summary.contains("shop > market"));
+    snapshot["pid"] = 999.into();
+    assert!(!read(&snapshot).summary.contains(&note));
+    snapshot["pid"] = 412.into();
+    snapshot["mods"][shop]["library"]["members"][0]["summary"] = "unverified-private-payload".into();
+    let invalid = read(&snapshot);
+    assert!(!invalid.summary.contains("unverified-private-payload"));
+    let raw = file(&invalid, "game/kiln/state/mods.json").unwrap();
+    assert!(raw.contains("shop") && !raw.contains("unverified-private-payload"));
+}
+
+#[test]
+fn library_support_never_attaches_unparsed_or_misplaced_evidence() {
+    let f = Fx::healthy("library-partial");
+    for source in [
+        r#"{"mods":[{"id":"market","libr\u0061ry":{"opaque":"private-payload"}"#,
+        r#"{"mods":{"library":{"opaque":"private-payload"}}}"#,
+        r#"{"mods":[],"library":{"opaque":"private-payload"}}"#,
+        r#"{"mods":[{"id":"market","meta":{"library":{"opaque":"private-payload"}}}]}"#,
+    ] {
+        f.w("kiln/state/mods.json", source);
+        let report = build(&f.input());
+        let raw = file(&report, "game/kiln/state/mods.json").unwrap();
+        assert!(!raw.contains("private-payload"), "{raw}");
+        assert!(!report.summary.contains("private-payload"));
+    }
+}
+
+#[test]
+fn library_support_keeps_only_a_verified_bounded_call_refusal() {
+    let f = Fx::healthy("library-reentry");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/recursion.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input())
+    };
+    let initial = read(&snapshot);
+    assert!(initial.summary.contains("Reentrant from shop"), "{}", initial.summary);
+    assert!(initial.summary.contains("market:api.quote > market:api.price > market:api.quote"));
+    let quote = snapshot["mods"][0]["library"]["members"].as_array_mut().unwrap().iter_mut()
+        .find(|m| m["id"] == "market:api.quote").unwrap();
+    quote["lastCallRefusal"]["path"][0] = "bad/private/path".into();
+    let invalid = read(&snapshot);
+    assert!(!invalid.summary.contains("Reentrant"));
+    assert!(!file(&invalid, "game/kiln/state/mods.json").unwrap().contains("bad/private"));
+}
+
+#[test]
+fn library_support_shows_unmatched_order_requests_without_disclosing_input() {
+    let f = Fx::healthy("library-unmatched");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/unmatched.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input())
+    };
+    let initial = read(&snapshot);
+    assert!(initial.summary.contains("no matching listener"), "{}", initial.summary);
+    assert!(!initial.summary.contains("loyalty"));
+    let market = snapshot["mods"].as_array_mut().unwrap().iter_mut().find(|m| m["id"] == "market").unwrap();
+    let discount = market["library"]["members"].as_array_mut().unwrap().iter_mut()
+        .find(|m| m["id"] == "market:api.discount").unwrap();
+    discount["order"][0]["unmatchedAfter"] = "secret-listener".into();
+    let invalid = read(&snapshot);
+    assert!(!invalid.summary.contains("no matching listener"));
+    assert!(!file(&invalid, "game/kiln/state/mods.json").unwrap().contains("secret-listener"));
+}
+
+#[test]
+fn library_support_preserves_a_verified_transitive_path_and_excludes_modified_ones() {
+    let f = Fx::healthy("library-dependency-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/dependency.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "shop").unwrap();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input()).summary
+    };
+    let path = "shop > market > catalog > price-index";
+    let initial = read(&snapshot);
+    assert!(initial.contains(path), "{initial}");
+    assert!(!initial.contains("private-catalog-folder"));
+    for value in ["../unsafe", "catalog\n", "unknown", "shop", "private-catalog-folder"] {
+        snapshot["mods"][shop]["library"]["members"][0]["chain"][2] = value.into();
+        assert!(!read(&snapshot).contains("shop > market >"));
+    }
+    snapshot["mods"][shop]["library"]["members"][0]["chain"] = serde_json::json!(vec!["shop"; 17]);
+    assert!(!read(&snapshot).contains("shop > market >"));
+}
+
+#[test]
+fn library_diagnostic_chain_can_end_at_the_required_contributor() {
+    let f = Fx::healthy("library-data-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/overridden.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "shop").unwrap();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input()).summary
+    };
+    let valid = read(&snapshot);
+    assert!(valid.contains("shop > market > rates") && valid.contains("Restore the named edit from rates"), "{valid}");
+    assert!(!valid.contains("market:torch") && !valid.contains("starter"));
+    for id in ["../rates", "other", "bad\nid"] {
+        snapshot["mods"][shop]["library"]["members"][0]["chain"][2] = id.into();
+        assert!(!read(&snapshot).contains("shop > market >"));
+    }
+}
+
+#[test]
+fn library_diagnostic_chain_can_end_at_a_verified_cold_pack() {
+    let f = Fx::healthy("library-pack-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/repacked.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "mint-shop").unwrap();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input()).summary
+    };
+    let valid = read(&snapshot);
+    assert!(valid.contains("mint-shop > mint > amber") && valid.contains("Restore the verified data pack amber"), "{valid}");
+    assert!(!valid.contains("amber:coin") && !valid.contains("currencies.json"));
+    snapshot["mods"][shop]["library"]["members"][0]["chain"][2] = "../amber".into();
+    assert!(!read(&snapshot).contains("mint-shop > mint >"));
+}

@@ -11,7 +11,6 @@ native/services/ui/chat_offline.cpp, lane chat-offline); no game process.
    `cmp byte [rbp+..], 0` before `mov dl, 0x2b`, HudChatWindow's `call QueueChatMessage; test al, al`), the measured
    build's constant matches, and a changed pattern turns chat.ui.offline off without touching chat.ui.input.
 """
-import copy
 import hashlib
 import json
 import os
@@ -34,7 +33,13 @@ assert used, 'chat_offline.cpp names no chatui symbol'
 assert used <= gated, f'read but not gated by chat.ui.offline: {sorted(used - gated)}'
 assert '"qualified/chat.ui.offline"' in code, 'chat_offline.cpp must ask for the measured-build qualification'
 qual = feature.get('qualification') or {}
-assert qual.get('side') == 'client' and qual.get('builds'), 'chat.ui.offline names no measured build'
+assert qual.get('side') == 'client' and qual.get('level') == 'static' and qual.get('builds')
+for build in (27234833, 27410447):
+    rows = [b for b in qual['builds'] if b['steam_build'] == build]
+    assert len(rows) == 1, f'chat.ui.offline must qualify client {build} exactly once'
+    sha = rows[0]['exe_sha256']
+    record = json.loads((root / f'sigdb/builds/client/{sha}.json').read_text())
+    assert (record['sha256'], record['steam_build']) == (sha, build)
 for b in qual['builds']:
     assert re.fullmatch(r'[0-9a-f]{64}', b['exe_sha256']), b
     assert set(b.get('constants', {})) == set(feature['constants']), f'{b["exe_sha256"][:8]}: every constant measured'

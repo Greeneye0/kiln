@@ -1158,7 +1158,7 @@
       ],
       "evidence": [
         "native/services/tools/ammo_runtime.inl:475-485",
-        "sigdb/symbols/client.d/tools-presentation.json:527-544"
+        "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1183,7 +1183,7 @@
       ],
       "evidence": [
         "native/services/tools/ammo_runtime.inl:475-485",
-        "sigdb/symbols/client.d/tools-presentation.json:527-544"
+        "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1208,7 +1208,7 @@
       ],
       "evidence": [
         "native/services/tools/ammo_runtime.inl:475-485",
-        "sigdb/symbols/client.d/tools-presentation.json:527-544"
+        "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"

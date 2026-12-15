@@ -6,13 +6,13 @@ client exes; nothing is run and no file is changed.
     python3 -I native/services/skills/tests/page_overflow_sigdb_test.py [client.exe ...]
 
 Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612, 27093864, 27234833) when present; missing exes are skipped. Per exe:
+(26430625, 27054636, 27063612, 27093864, 27234833, 27410447) when present; missing exes are skipped. Per exe:
   1. every pattern in skills-page.json matches exactly once in its scope;
-  2. on 27054636, 27063612, 27093864 and 27234833 the composed client sigdb resolves skills.page_overflow with all
+  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client sigdb resolves skills.page_overflow with all
      symbols and instruction-captured constants (zero fixed offsets); on 26430625 the feature stays off;
   3. every captured offset matches skills-canvas.json and skills.json where they overlap;
   4. skills/TreePageHoverRadius points to 90.0f and the captured inline caps are 256 / 512 / 32 / 8 (sentinel 0xffff);
-  5. 27054636, 27063612, 27093864 and 27234833 are the feature's qualification, each row's constants this exe's;
+  5. 27054636, 27063612, 27093864, 27234833 and 27410447 are the feature's qualification, each row's constants this exe's;
   6. with 27093864 (where the hooks were measured) and another qualified build both given: the hooked page functions
      and every function they call are the same instructions on both, relocations aside (canvas_sigdb_test.same_code).
 """
@@ -39,8 +39,9 @@ KNOWN = {
     '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612,
     '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864,
     '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
+    '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447,
 }
-QUALIFIED = (27054636, 27063612, 27093864, 27234833)
+QUALIFIED = (27054636, 27063612, 27093864, 27234833, 27410447)
 MEASURED = 27093864  # the build the hooks' behaviour was read on (docs/kiln/services/skills.md, kiln#274)
 SEEN = {}
 checks = 0
@@ -162,7 +163,7 @@ def main(argv):
         env = os.environ.get('KILN_CLIENT_EXE')
         if env:
             exes.append(Path(env))
-        for b in (26430625, 27054636, 27063612, 27093864, 27234833):
+        for b in (26430625, 27054636, 27063612, 27093864, 27234833, 27410447):
             p = BIN / f'client-{b}' / 'enshrouded.exe'
             if p.is_file() and p not in exes:
                 exes.append(p)

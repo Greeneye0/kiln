@@ -90,7 +90,13 @@ public sealed partial class KilnHarness : IDisposable
             _subscriptionsBefore = new HashSet<EventSubscription>(Events.Subscriptions, ReferenceEqualityComparer.Instance);
             _mods = new ModManager(_host, ModsDirectory, DataDirectory, new ModManagerOptions
             {
-                Side = ManifestSide.Server,
+                Side = _options.CommunityLibraries && _options.Side != HarnessSide.DedicatedServer
+                    ? ManifestSide.Client : ManifestSide.Server,
+                Libraries = _options.CommunityLibraries ? LibraryTarget.Fixture with
+                {
+                    AllowTestProviders = true,
+                    BlockService = _options.CommunityBlockQueries ? typeof(IBlock).Assembly : null,
+                } : null,
                 KilnVersion = KitBackend.KilnVersion,
                 KilnBuild = KilnBuild.Of(typeof(Mod).Assembly),
                 HasFeature = Game.HasFeature,
@@ -306,9 +312,9 @@ public sealed partial class KilnHarness : IDisposable
     /// <inheritdoc cref="As(ModHandle, Action)"/>
     public T As<T>(ModHandle mod, Func<T> func)
     {
-        ArgumentNullException.ThrowIfNull(mod);
+        var id = RequireModId(mod);
         ArgumentNullException.ThrowIfNull(func);
-        return Call(() => AsCore(mod.Id, func));
+        return Call(() => AsCore(id, func));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

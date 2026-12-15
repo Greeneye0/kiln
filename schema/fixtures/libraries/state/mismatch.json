@@ -1,0 +1,171 @@
+{
+  "format": 1,
+  "pid": 42,
+  "written": "2026-12-15T05:00:00Z",
+  "generation": 1,
+  "side": "server",
+  "api": "0.2.63-libraries.1",
+  "mods": [
+    {
+      "id": "market",
+      "version": "2.4.1",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "0.0.0",
+        "owner": "market",
+        "version": "2.4.1",
+        "side": "server",
+        "generation": 1,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.discount",
+            "kind": "modifier",
+            "direction": "provides",
+            "stage": "compose",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.4.1",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Pending",
+            "conflictField": null,
+            "caller": null,
+            "executionOwner": "market",
+            "lastResult": null,
+            "calls": 0,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Wait for installation and verified world readiness.",
+            "summary": "market 2.4.1 provides market:api.discount. authority/world Pending. Wait for installation and verified world readiness."
+          },
+          {
+            "id": "market:api.quote",
+            "kind": "call",
+            "direction": "provides",
+            "stage": "invoke",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.4.1",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.1.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Pending",
+            "conflictField": null,
+            "caller": null,
+            "executionOwner": "market",
+            "lastResult": null,
+            "calls": 0,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Wait for installation and verified world readiness.",
+            "summary": "market 2.4.1 provides market:api.quote. authority/world Pending. Wait for installation and verified world readiness."
+          },
+          {
+            "id": "market:api.quoted",
+            "kind": "notice",
+            "direction": "provides",
+            "stage": "final",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.4.1",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "market"
+            ],
+            "generation": 1,
+            "status": "Pending",
+            "conflictField": null,
+            "caller": null,
+            "executionOwner": "market",
+            "lastResult": null,
+            "calls": 0,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Wait for installation and verified world readiness.",
+            "summary": "market 2.4.1 provides market:api.quoted. authority/world Pending. Wait for installation and verified world readiness."
+          }
+        ]
+      }
+    },
+    {
+      "id": "shop",
+      "version": "1.0.0",
+      "state": "failed",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "0.0.0",
+        "owner": "shop",
+        "version": "1.0.0",
+        "side": "server",
+        "generation": 0,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.quote",
+            "kind": "call",
+            "direction": "uses",
+            "stage": "invoke",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.4.1",
+            "packageRange": "^2.3",
+            "contractRange": "^1.0",
+            "contractVersion": "1.1.0",
+            "optional": false,
+            "chain": [
+              "shop",
+              "market"
+            ],
+            "generation": 1,
+            "status": "ContractMismatch",
+            "conflictField": "units",
+            "caller": null,
+            "executionOwner": "market",
+            "lastResult": null,
+            "calls": 0,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Update the consumer or choose a compatible provider.",
+            "summary": "shop 1.0.0 uses market:api.quote (package ^2.3, contract ^1.0). Found 2.4.1, contract 1.1.0. authority/world ContractMismatch. Check units. Update the consumer or choose a compatible provider."
+          }
+        ]
+      }
+    }
+  ]
+}

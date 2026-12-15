@@ -773,8 +773,8 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
   rebuilt by the game's own `Init`, so it shows the first 256 nodes again, and kiln.log says so.
 
 `SkillTreeCanvas.Nodes` lists every node while it is on (`KILN_SKILLS_CANVAS_MAX_NODES` is 4096). Capability
-`skills.page_overflow` (class 4, client only) is qualified (static) on clients 27054636, 27063612, 27093864 and
-27234833: the hooks' behaviour was read on 27093864, and on the other three the hooked functions and every function they
+`skills.page_overflow` (class 4, client only) is qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and
+27410447. We measured hook behaviour on 27093864. On the other four builds the hooked functions and every function they
 call are the same instructions (`native/services/skills/tests/page_overflow_sigdb_test.py`); 26430625 stays off.
 The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compares frames under the caps, checks all
 264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
@@ -847,7 +847,7 @@ zoom × position (game UI units), mapped to client pixels with the game's UI sca
 Reads answer from that copy on any thread (`View.AgeMilliseconds`).
 
 Capability `skills.canvas` (sigdb, `client.d/skills-canvas.json`): qualified on client 27063612, the build Find's
-offsets are for, and on 27054636, 27093864 and 27234833, where every name resolves to the same value and the page's code (its draw
+offsets are for, and on 27054636, 27093864, 27234833 and 27410447, where every name resolves to the same value and the page's code (its draw
 function, the probe's functions, the state store's lookup and what they call) is the same instructions (checked statically);
 26430625 has another layout and stays off. Off on a dedicated server and after a fault (until the game restarts). Not
 yet tried in a real game: the probe, the walk, the copy, the glide and the highlights' place on the screen are proven
@@ -960,8 +960,8 @@ not the page is open. It is empty while the game has not loaded its UI data yet.
 C: `kiln.skills.canvas` v2 `labels(out, capacity, out_count)` (`KilnSkillsCanvasLabel`, 120 bytes).
 
 Capabilities `skills.labels` and `skills.node_colors` (class 4, client only; sigdb `client.d/skills-look.json`):
-qualified (static) on clients 27054636, 27063612, 27093864 and 27234833. Their layout was read on 27093864. On the
-other three, every constant matches, and the hooked functions and what they call are the same instructions
+qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447. Their layout was read on 27093864. On the
+other four, every constant matches, and the hooked functions and what they call are the same instructions
 (`native/services/skills/tests/look_sigdb_test.py`). 26430625 stays off. A row is lowered on an unqualified build, a
 missing name, a hook that does not install, or a fault (a read or write Kiln could not make, until the game restarts:
 the page draws the game's own). Host tests: `native/services/skills/tests/test_look.cpp` (the game's twelve labels:

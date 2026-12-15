@@ -4,6 +4,7 @@
 #include "declared.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <limits>
@@ -56,6 +57,32 @@ bool version_ok(const std::string& v) {
         i = j + 1;
     }
     return parts == 3;
+}
+
+// A library contributor explicitly pins its input, independently of any provider's reader.
+// Only an additive version within the same breaking line can satisfy the contributor.
+bool number_pin(const json& pin, const NumberSnapshot& active) {
+    if (!pin.is_object() || pin.size() != 7 || !pin.contains("version") || !pin["version"].is_string()) return false;
+    const auto& floor = pin["version"].get_ref<const std::string&>();
+    if (!version_ok(floor) || !version_ok(active.version)) return false;
+    auto parts = [](const std::string& text) {
+        std::array<uint32_t, 3> digits{};
+        size_t at = 0;
+        for (char c : text) {
+            if (c == '.') ++at;
+            else digits[at] = 10 * digits[at] + unsigned(c - '0');
+        }
+        return digits;
+    };
+    const auto want = parts(floor), have = parts(active.version);
+    if (want[0] != have[0] || (!want[0] && want[1] != have[1]) || have < want) return false;
+    const auto phase = active.applies == Applies::Now ? "now" : active.applies == Applies::WorldLoad ? "worldLoad" : "restart";
+    return pin.contains("type") && pin["type"] == "int" &&
+           pin.contains("min") && pin["min"].is_number_integer() && pin["min"] == active.minimum &&
+           pin.contains("max") && pin["max"].is_number_integer() && pin["max"] == active.maximum &&
+           pin.contains("default") && pin["default"].is_number_integer() && pin["default"] == active.fallback &&
+           pin.contains("ops") && pin["ops"] == (active.ops == FieldOps::Number ? "number" : "set") &&
+           pin.contains("applies") && pin["applies"] == phase;
 }
 
 // A Kiln entry id: "<mod or game>:<name>", lower case (registrygen KILN_ID without the clash suffix).
@@ -612,8 +639,130 @@ json resolved_json(const std::string& registry, const Resolved& r) {
 
 // ---------------------------------------------------------------- the Host
 
+// NumberView is read by a compiled binding without re-parsing the schema or looking up
+// a field by name on a call. Revision zero is permanently unavailable until a valid stage.
+void NumberView::publish(NumberSnapshot next, uint64_t& revision) {
+    std::lock_guard lk(mu_);
+    next.revision = value_.revision;
+    if (value_ == next && value_.revision) return;
+    next.revision = ++revision;
+    value_ = std::move(next);
+    revision_.store(value_.revision, std::memory_order_release);
+}
+
+void NumberView::close() {
+    std::lock_guard lk(mu_);
+    value_ = {};
+    revision_.store(0, std::memory_order_release);
+}
+
+Host::~Host() { close_numbers_locked(); }
+
+void Host::close_numbers_locked() {
+    for (const auto& weak : numbers_)
+        if (auto number = weak.lock()) number->close();
+    numbers_.clear();
+}
+
+std::shared_ptr<NumberView> Host::watch_number(const FieldRef& target, const std::string& mod, const std::string& key,
+                                               const std::string& source_digest) {
+    if (!kiln_name(target.field) || !entry_id_ok(target.id) || target.registry.size() > 129 ||
+        (mod.empty() != key.empty()) || (!key.empty() && (mod.size() > 64 || !kiln_name(key)))) return {};
+    std::lock_guard lk(mu_);
+    if (!staged_ || !staged_names_.count(target.registry)) return {};
+    if (!source_digest.empty()) {
+        const auto* source = decl_locked(target.registry);
+        if (!source || source->number_source_digest != source_digest) return {};
+    }
+    std::erase_if(numbers_, [](const auto& w) { return w.expired(); });
+    if (numbers_.size() >= 1024) return {};
+    auto view = std::make_shared<NumberView>();
+    view->target_ = target;
+    view->mod_ = mod;
+    view->key_ = key;
+    const auto state = number_locked(*view);
+    if (!state) return {};
+    view->publish(*state, number_revision_);
+    numbers_.push_back(view);
+    return view;
+}
+
+void Host::refresh_numbers_locked() {
+    std::erase_if(numbers_, [this](const auto& weak) {
+        auto view = weak.lock();
+        if (!view) return true;
+        if (auto state = number_locked(*view)) view->publish(std::move(*state), number_revision_);
+        else view->close();
+        return false;
+    });
+}
+
+std::optional<NumberSnapshot> Host::number_locked(const NumberView& input) const {
+    const FieldRef& target = input.target_;
+    auto reg = resolved_.find(target.registry);
+    const auto* decl = decl_locked(target.registry);
+    if (!decl || reg == resolved_.end() || decl->d.backend != Backend::Kiln || left_out_.count(target.registry)) return {};
+    const Declaration& d = decl->d;
+    const auto& resolved = reg->second;
+    const auto spec = d.spec.fields.find(target.field);
+    const auto fallback = d.defaults.find(target.field);
+    const auto entry = resolved.index.find(target.id);
+    if (spec == d.spec.fields.end() || fallback == d.defaults.end() || entry == resolved.index.end()) return {};
+    const auto& f = spec->second;
+    auto whole = [](std::optional<double> v) {
+        return v && *v >= INT32_MIN && *v <= INT32_MAX && *v == static_cast<int32_t>(*v);
+    };
+    if (f.type != FieldType::Int || !whole(f.min) || !whole(f.max) || f.read_only || f.optional ||
+        (f.ops != FieldOps::Number && f.ops != FieldOps::Set) || fallback->second.kind != Value::Int ||
+        f.side == "client" || f.raw_tier) return {};
+    const auto& fields = resolved.entries[entry->second].second;
+    auto value = fields.find(target.field);
+    if (value == fields.end() || value->second.kind != Value::Int) return {};
+    NumberSnapshot snapshot;
+    snapshot.version = d.version;
+    snapshot.minimum = int64_t(*f.min);
+    snapshot.maximum = int64_t(*f.max);
+    snapshot.fallback = fallback->second.i;
+    snapshot.value = value->second.i;
+    snapshot.ops = f.ops;
+    snapshot.applies = f.applies;
+    if (input.key_.empty()) return snapshot;
+    auto match = std::find_if(live_.begin(), live_.end(), [&](const auto& pair) {
+        return pair.second.mod == input.mod_ && pair.second.key == input.key_;
+    });
+    if (match == live_.end()) return snapshot;
+    const auto& batch = match->second.batch;
+    // Live source names are assigned by this host. A same-named recorded batch is ambiguous.
+    for (const auto& m : kept_)
+        if (m.id == input.mod_)
+            for (const Batch& recorded : m.batches)
+                if (recorded.source == batch.source) return snapshot;
+    if (batch.edits.size() != 1) return snapshot;
+    const Edit& e = batch.edits.front();
+    if (e.registry != target.registry || e.select.id != target.id || e.field != target.field) return snapshot;
+    const auto found = shown_.fields.find(target);
+    if (found == shown_.fields.end()) return snapshot;
+    for (const ChainRow& row : found->second.chain) {
+        if (row.kind == WriterKind::Registry && !row.stand_in && row.mod == input.mod_ &&
+            row.source == batch.source && row.n == e.n && row.op.set) {
+            snapshot.effective = snapshot.accepted = true;
+            snapshot.contributor = match->second.owner;
+        } else if (row.op.set || row.op.base_game || row.kind != WriterKind::Registry || row.list != ListOp::None) {
+            // A subsequent relative addition composes over the set. A later absolute
+            // assignment or operation from the game base discards its contribution.
+            snapshot.effective = false;
+        }
+    }
+    return snapshot;
+}
+
 bool Host::declare(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own, const Schema& known,
                    std::vector<std::string>* errors) {
+    return declare_impl(doc, mod, source, owner, kiln_own, known, errors, {});
+}
+
+bool Host::declare_impl(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
+                        const Schema& known, std::vector<std::string>* errors, std::string source_digest) {
     Declaration d;
     std::vector<std::string> errs;
     const bool ok = parse(doc, mod, source, kiln_own, known, &d, &errs);
@@ -638,6 +787,7 @@ bool Host::declare(const json& doc, const std::string& mod, const std::string& s
         Decl& x = decls_[d.name];
         const bool fresh = x.d.name.empty();
         x.d = std::move(d);
+        x.number_source_digest = std::move(source_digest);
         x.owner = owner;
         x.kiln_own = kiln_own;
         ++generation_;
@@ -653,7 +803,7 @@ bool Host::declare(const json& doc, const std::string& mod, const std::string& s
 }
 
 bool Host::declare_text(const std::string& text, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
-                        const Schema& known, std::vector<std::string>* errors) {
+                        const Schema& known, std::vector<std::string>* errors, bool pin_numbers) {
     if (text.size() > kMaxSchemaBytes) {
         errors->push_back(source + ": a declaration is at most 1 MiB");
         std::lock_guard lk(mu_);
@@ -667,7 +817,8 @@ bool Host::declare_text(const std::string& text, const std::string& mod, const s
         refused_[{mod, source}] = {source + ": not JSON"};
         return false;
     }
-    return declare(doc, mod, source, owner, kiln_own, known, errors);
+    return declare_impl(doc, mod, source, owner, kiln_own, known, errors,
+                        pin_numbers && !owner && !kiln_own ? sha_hex(text) : std::string{});
 }
 
 void Host::forget_source(const std::string& source) {
@@ -897,6 +1048,10 @@ void Host::take(const Result& r, const std::vector<ModInput>& inputs) {
         pushes = resolve_locked(r, &next);
         resolved_ = std::move(next);
         staged_ = true;
+        staged_names_.clear();
+        for (const auto& [name, decl] : decls_)
+            if (unresolved_locked(decl).empty()) staged_names_.insert(name);
+        refresh_numbers_locked();
     }
     push(pushes);
 }
@@ -974,6 +1129,8 @@ bool Host::recompose_locked(std::string* why, std::vector<std::pair<std::string,
     try {
         r = compose(s, b, {}, in);
     } catch (const std::exception& e) {
+        // In particular, owner withdrawal must never leave its previous witnesses usable.
+        close_numbers_locked();
         return *why = std::string("the declared registries could not be composed: ") + e.what(), false;
     }
     std::map<std::string, Resolved> next;
@@ -981,6 +1138,7 @@ bool Host::recompose_locked(std::string* why, std::vector<std::pair<std::string,
     resolved_ = std::move(next);
     last_refused_ = r.refused;
     shown_locked(r);  // R8: registry.json's part, written again (told)
+    refresh_numbers_locked();  // before releasing the lock and before any queued value watcher
     tell_ = true;
     return true;
 }
@@ -997,6 +1155,7 @@ bool Host::recompose(std::string* why) {
 }
 
 int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, uint64_t* handle, std::string* report) {
+    *handle = 0;
     std::vector<std::pair<std::string, std::string>> pushes;
     json rep = {{"accepted", 0}, {"refused", json::array()}};
     {
@@ -1019,7 +1178,26 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
         Batch b;
         std::vector<Refusal> refused;
         std::string err;
-        if (!parse_batch(ir, s, &b, &refused, &err)) {
+        if (ir.size() > (16u << 20)) {
+            rep["error"] = "the IR document is larger than 16 MiB";
+            *report = dump(rep);
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
+        const auto doc = json::parse(ir, nullptr, false, true);
+        // The envelope deliberately has no root "ir". An older v1 table therefore
+        // rejects it before applying anything. Ordinary v1 batches keep their semantics.
+        const bool named = doc.contains("libraryEdit") && !doc.contains("ir");
+        auto reject = [&](const char* why) {
+            rep["error"] = why;
+            *report = dump(rep);
+            return KILN_ERR_INVALID_ARGUMENT;
+        };
+        if (named && (doc.size() != 4 || !doc["libraryEdit"].is_number_integer() || doc["libraryEdit"] != 1 ||
+                      !doc.contains("batch") || !doc.contains("key") || !doc.contains("requires")))
+            return reject("libraryEdit needs a key, a schema requirement and a single IR batch");
+        const auto& payload = named ? doc["batch"] : doc;
+        if (doc.is_discarded() || !parse_batch(payload, s, &b, &refused, &err)) {
+            if (doc.is_discarded()) err = "the IR document is not JSON";
             rep["error"] = err;
             *report = dump(rep);
             return KILN_ERR_INVALID_ARGUMENT;
@@ -1028,6 +1206,33 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
             rep["error"] = "the batch names mod \"" + b.mod + "\"; this owner is " + mod + "'s";
             *report = dump(rep);
             return KILN_ERR_INVALID_ARGUMENT;
+        }
+        // Opt-in exact scalar edits use the same owner, IR permission checks and merge
+        // rules. A caller-supplied source label or an ordinary edit cannot certify a key.
+        std::string key;
+        if (named) {
+            const auto& k = doc["key"];
+            if (!owner || !k.is_string() || !kiln_name(key = k.get<std::string>()) ||
+                b.stage != Stage::Alter || !refused.empty() || b.edits.size() != 1 ||
+                !payload.contains("edits") || !payload["edits"].is_array() || payload["edits"].size() != 1 ||
+                !payload["edits"][0].contains("op") || !payload["edits"][0]["op"].is_number_integer())
+                return reject("libraryEdit requires one named live set by a mod owner");
+            const auto& edit = b.edits.front();
+            const auto reg = s.registry(edit.registry);
+            const auto field = reg ? reg->field(edit.field) : nullptr;
+            if (!field || field->type != FieldType::Int || !kiln_name(edit.field) || !edit.op.set ||
+                !entry_id_ok(edit.select.id) || !edit.select.where.empty() ||
+                !edit.select.has.empty() || !edit.select.has_not.empty() || edit.entry != EntryOp::None ||
+                edit.list != ListOp::None || !edit.raw.empty() || edit.map_key || !edit.texts.empty())
+                return reject("libraryEdit supports only one whole-number set on an exact entry and field");
+            NumberView input;
+            input.target_ = {edit.registry, edit.select.id, edit.field};
+            const auto state = number_locked(input);
+            if (!state || !number_pin(doc["requires"], *state))
+                return reject("libraryEdit needs the matching applied registry, entry, field, breaking version and constraints");
+            for (const auto& [_, layer] : live_)
+                if (layer.mod == mod && layer.key == key)
+                    return reject("that libraryEdit key is already active for this mod");
         }
         std::vector<Edit> kept;
         for (Edit& e : b.edits) {
@@ -1042,7 +1247,7 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
         const uint64_t h = next_handle_++;
         b.source = "live:" + std::to_string(h);
         if (!b.edits.empty()) {
-            live_[h] = Live{owner, mod, b, ir.size()};
+            live_[h] = Live{owner, mod, b, ir.size(), std::move(key)};
             std::vector<Refusal> before = last_refused_;
             if (!recompose_locked(&err, &pushes)) {
                 live_.erase(h);
@@ -1254,6 +1459,8 @@ void Host::push(const std::vector<std::pair<std::string, std::string>>& pushes) 
 
 void Host::reset() {
     std::lock_guard lk(mu_);
+    close_numbers_locked();
+    staged_names_.clear();
     decls_.clear(), refused_.clear(), resolved_.clear(), kept_.clear(), stub_ids_.clear(), live_.clear(), subs_.clear(), left_out_.clear();
     last_refused_.clear();
     staged_ = false;

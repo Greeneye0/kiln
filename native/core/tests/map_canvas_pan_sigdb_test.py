@@ -9,7 +9,7 @@ Without arguments it takes KILN_CLIENT_EXE and the measured client under /mnt/Do
 exists (a missing exe is skipped). Always (no exe needed): every sigdb name ui_map_canvas.cpp / ui_map_pan.cpp reads is
 gated by map.canvas / map.pan_bounds; neither file declares a name another file declares (shared names are matched as
 literal bytes, never captured, so a stray match cannot vote on map.view's values); both features are qualified (static)
-on client 27234833 only, with the measured values; both have their capability rows in sigdb/capabilities/map.json.
+on clients 27234833 and 27410447, with the measured values; both have their capability rows in sigdb/capabilities/map.json.
 Per exe (the whole client sigdb is resolved: a minute or two):
   1. both features resolve; each of their patterns matches exactly once (in its scope); the qualification's values are
      this exe's;
@@ -43,7 +43,8 @@ from sides import compose  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
-KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
+KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
+         '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447}
 CANVAS = {'map/canvas.active_command': 0x35214, 'map/canvas.layer_depth': 0x20, 'map/canvas.layer': 0x6ce8, 'ui/owner.ctx': 0x18,
           'map/canvas.commands': 0x18, 'map/canvas.command_count': 0x20, 'map/layer.terrain': 0x80,
           'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/canvas.window_node': 0x50, 'map/canvas.terrain': 0x8, 'map/canvas.fog': 0x18,
@@ -96,9 +97,9 @@ for fname, (fname_feature, measured, src) in mine.items():
     twice = sorted(n for n in declared for d in others.values() if n in d.get('symbols', {}) or n in d.get('constants', {}))
     check(not twice, f'no name of {fname} is declared by another file ({twice})')
     q = feat['qualification']
-    check(q['level'] == 'static' and q['side'] == 'client' and [b['steam_build'] for b in q['builds']] == [27234833] and
+    check(q['level'] == 'static' and q['side'] == 'client' and [b['steam_build'] for b in q['builds']] == [27234833, 27410447] and
           all(b['exe_sha256'] in KNOWN and b['constants'] == measured for b in q['builds']),
-          f'{fname_feature} is qualified (static) on client 27234833 only, with the measured values')
+          f'{fname_feature} is qualified (static) on clients 27234833 and 27410447, with the measured values')
     row = caps.get(fname_feature, {})
     check(row.get('kind') == 'sigdb-feature' and row.get('sides') == ['client'] and row.get('api'),
           f'{fname_feature} has its capability row (sigdb/capabilities/map.json)')
@@ -494,7 +495,7 @@ def run(exe, h):
 
 
 exes = sys.argv[1:] or [p for p in [os.environ.get('KILN_CLIENT_EXE')] +
-                        [str(BIN / f'client-{b}/enshrouded.exe') for b in (27234833,)]
+                        [str(BIN / f'client-{b}/enshrouded.exe') for b in (27234833, 27410447)]
                         if p and Path(p).is_file()]
 if not exes:
     print(f'map canvas/pan sigdb: {checks} passed; no client exe, the per-build checks skipped')

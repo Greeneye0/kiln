@@ -1,0 +1,17 @@
+<Project>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>voyager</KilnModId>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);KILNX036</NoWarn>
+    <KilnSigs>false</KilnSigs>
+    <KilnAdvanced>true</KilnAdvanced>
+    <Fixtures>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries</Fixtures>
+    <KilnManifestSource>$(Fixtures)/voyager.json</KilnManifestSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(Fixtures)/observation/gameFunctions.json" Link="gameFunctions.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(Fixtures)/observation/sigdb/server.json" Link="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

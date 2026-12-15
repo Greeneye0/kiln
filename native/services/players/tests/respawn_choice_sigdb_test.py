@@ -4,7 +4,7 @@
 
     python3 -I native/services/players/tests/respawn_choice_sigdb_test.py [--server <server.exe> --client <client.exe>]
 
-Offline (always): the committed reflection and program dumps of the baseline builds (server 27235125, client 27234833)
+Offline (always): the committed reflection and program dumps for each pinned build, including Hotfix 9,
 agree with the evidence in docs/kiln/services/villager-walk-and-travel.md:
   1. FlameAltarActionType.SetAsPreferredSpawnAltar is 3; BaseIdComponent.baseId is a 16-byte BaseId at offset 0;
      PlayerSpawnPoint.target is one byte of PlayerSpawnType with Base = 2; ClientBaseIdComponent has isPreferredSpawnAltar.
@@ -29,21 +29,19 @@ sys.path.insert(0, str(ROOT / "tools" / "sigport"))
 
 SITE = "@players/PreferredSpawnAltarWrite"
 FEATURE = "players.preferred_altar"
+# Steam build and measured write RVA for each executable. The RVA is evidence only.
 PINNED = {
-    "server": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
-    "client": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+    "server": {
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": (27235125, 0xC2648),
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427": (27410843, 0xC2698),
+    },
+    "client": {
+        "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (27234833, 0x2D7CF8),
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": (27410447, 0x2D7CF8),
+    },
 }
-EXES = {}
-
-
-def types_of(side):
-    record = json.loads((ROOT / "sigdb" / "types" / side / (PINNED[side] + ".json")).read_text())
-    return {t["qualifiedName"]: t for t in record["types"]}
-
-
-def programs_of(side):
-    record = json.loads((ROOT / "sigdb" / "programs" / side / (PINNED[side] + ".json")).read_text())
-    return {p["name"]: p for p in record["programs"]}
+BUILDS = [(side, sha) for side, entries in PINNED.items() for sha in entries]
+CONSTANTS = {"players/progress.preferred_base.size": 16, "players/progress.entity": 16}
 
 
 def field(t, name):
@@ -51,10 +49,15 @@ def field(t, name):
 
 
 class OfflineRecords(unittest.TestCase):
+    def record(self, kind, side, sha):
+        data = json.loads((ROOT / "sigdb" / kind / side / (sha + ".json")).read_text())
+        self.assertEqual((data["side"], data["exe_sha256"]), (side, sha))
+        return data[kind]
+
     def test_types(self):
-        for side in PINNED:
-            with self.subTest(side=side):
-                ty = types_of(side)
+        for side, sha in BUILDS:
+            with self.subTest(side=side, build=PINNED[side][sha][0]):
+                ty = {t["qualifiedName"]: t for t in self.record("types", side, sha)}
                 kinds = {v["name"]: v["value"] for v in ty["keen::ecs::FlameAltarActionType"]["values"]}
                 self.assertEqual(kinds["SetAsPreferredSpawnAltar"], 3)
                 base = ty["keen::ecs::BaseIdComponent"]
@@ -69,9 +72,9 @@ class OfflineRecords(unittest.TestCase):
                 self.assertNotIn("keen::ecs::DynamicServerProgress", ty, "a reflected layout would replace the static evidence")
 
     def test_programs(self):
-        for side in PINNED:
-            with self.subTest(side=side):
-                pr = programs_of(side)
+        for side, sha in BUILDS:
+            with self.subTest(side=side, build=PINNED[side][sha][0]):
+                pr = {p["name"]: p for p in self.record("programs", side, sha)}
                 bpa = pr["base_player_action"]["lists"]
                 self.assertEqual(bpa["other_write_unser"], ["BaseIdComponent", "DynamicServerProgress"])
                 self.assertIn("ecs::ServerProgressSystem", bpa["sys_write"])
@@ -92,9 +95,11 @@ class OfflineRecords(unittest.TestCase):
             self.assertEqual(feat["symbols"], [SITE])
             q = feat["qualification"]
             self.assertEqual((q["side"], q["level"]), (side, "static"))
-            self.assertEqual([b["exe_sha256"] for b in q["builds"]], [PINNED[side]])
-            self.assertEqual(q["builds"][0]["constants"],
-                             {"players/progress.preferred_base.size": 16, "players/progress.entity": 16})
+            self.assertCountEqual(feat["constants"], CONSTANTS)
+            self.assertEqual(q["builds"], [
+                {"exe_sha256": sha, "steam_build": build, "constants": CONSTANTS}
+                for sha, (build, _) in PINNED[side].items()
+            ])
         self.assertEqual(server["constants"], {"players/progress.preferred_base.size": {"value": 16},
                                                "players/progress.entity": {"value": 16}})
         from sigdb_check import parse  # noqa: E402
@@ -131,6 +136,8 @@ def exe_cases(side, path):
             from defs import Tree  # noqa: E402
             from peimg import Image  # noqa: E402
             from sigdb_check import Resolver  # noqa: E402
+            with open(path, "rb") as stream:
+                cls.sha = hashlib.file_digest(stream, "sha256").hexdigest()
             cls.Resolver = Resolver
             cls.image = Image(path)
             tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
@@ -147,9 +154,13 @@ def exe_cases(side, path):
             cls.hits = Resolver(cls.image, {}).scan(parse(cls.doc["symbols"][SITE]["find"][0]["pattern"])[0], lo, hi)
 
         def test_pinned(self):
-            with open(path, "rb") as stream:
-                self.assertEqual(hashlib.file_digest(stream, "sha256").hexdigest(), PINNED[side])
+            self.assertIn(self.sha, PINNED[side])
             self.assertFalse(self.problems, self.problems)
+            build, rva = PINNED[side][self.sha]
+            self.assertEqual(self.hits, [rva])
+            gate = self.doc["features"][FEATURE]["qualification"]
+            self.assertIn({"exe_sha256": self.sha, "steam_build": build, "constants": CONSTANTS}, gate["builds"])
+            print(f"PINNED {side} {build} {self.sha}", flush=True)
 
         def test_resolves_once(self):
             site = self.symbols.get(SITE, {})
@@ -206,7 +217,7 @@ def main():
     loader = unittest.TestLoader()
     suite.addTests(loader.loadTestsFromTestCase(OfflineRecords))
     for side, path in (("server", args.server), ("client", args.client)):
-        if path and Path(path).is_file():
+        if path:
             suite.addTests(loader.loadTestsFromTestCase(exe_cases(side, path)))
         else:
             print(f"SKIP {side} executable checks: no static copy given ({path})", flush=True)

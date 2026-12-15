@@ -1,1 +1,4 @@
 #nullable enable
+[KILNX036]Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
+[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
+[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void

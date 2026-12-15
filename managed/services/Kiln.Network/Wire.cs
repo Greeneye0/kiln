@@ -369,12 +369,17 @@ internal static class Wire
         foreach (var (k, v) in p) w.String(k).String(v);
     }
 
-    private static Dictionary<string, string> ReadProps(ref NetReader r)
+    private static Dictionary<string, string> ReadProps(ref NetReader r, bool strict = false)
     {
         var n = (int)Math.Min(r.VarUInt(), (ulong)MaxProperties + 1);
         if (n > MaxProperties) throw new NetFormatException("too many properties");
         var d = new Dictionary<string, string>(n, StringComparer.Ordinal);
-        for (var i = 0; i < n; i++) d[r.String(128)] = r.String(4096);
+        for (var i = 0; i < n; i++)
+        {
+            var key = r.String(128);
+            if (strict && d.ContainsKey(key)) throw new NetFormatException("duplicate handshake property");
+            d[key] = r.String(4096);
+        }
         return d;
     }
 
@@ -388,7 +393,7 @@ internal static class Wire
         return w.ToArray();
     }
 
-    public static Hello DecodeHello(ReadOnlySpan<byte> frame)
+    public static Hello DecodeHello(ReadOnlySpan<byte> frame, bool strict = false)
     {
         var r = new NetReader(frame[HeaderSize..]);
         var proto = r.UInt16();
@@ -396,7 +401,10 @@ internal static class Wire
         var nonce = r.UInt32();
         var mods = ReadMods(ref r);
         var chans = ReadChannels(ref r);
-        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r);
+        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, strict);
+        if (strict && (chans.DistinctBy(c => c.Name, StringComparer.Ordinal).Count() != chans.Count ||
+            r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0))
+            throw new NetFormatException("ambiguous channel table or trailing handshake data");
         return new Hello(proto, ver, nonce, mods, chans, props);
     }
 

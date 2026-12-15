@@ -165,7 +165,7 @@ static void stage_removal(const fs::path& game, const std::string& folder, const
     put(staged(game) / "mods" / folder / "staged.json", doc.dump(2));
 }
 
-// ---- a package (0.2.0-dev.32.25): one file the start never opens, so any bytes stand for one ----
+// ---- legacy unit transactions can operate on an opaque file. Library tests use real archives. ----
 static std::string pkg(const std::string& id, const std::string& version) { return "PK kiln " + id + " " + version; }
 // What Kiln.Admin's update_stage writes for a .kiln: files/<name>, then staged.json with the copies it replaces.
 static void stage_package(const fs::path& game, const std::string& name, const std::string& id, const std::string& version,
@@ -634,6 +634,79 @@ static void request_rollback(const fs::path& g, const std::string& unit) { put_j
 
 // A package replaced by a package: the kept copy, the probation Kiln.Host reads for kiln/mods/p.kiln, the automatic
 // rollback, and a package switched off since it was staged.
+// One stored or deflated root manifest. For deflate use an uncompressed final block.
+static std::string root_package(std::string text, bool deflate) {
+    const std::string name = "kiln.mod.json";
+    std::string bytes;
+    auto put16 = [&](uint16_t n) { bytes += char(n); bytes += char(n >> 8); };
+    auto put32 = [&](uint32_t n) { put16(uint16_t(n)); put16(uint16_t(n >> 16)); };
+    uint32_t crc = ~0u;
+    for (unsigned char c : text) {
+        crc ^= c;
+        for (int i = 0; i < 8; ++i) crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    auto common = [&] {
+        put16(20); put16(0); put16(deflate ? 8 : 0); put32(0); put32(~crc);
+        put32(uint32_t(text.size() + (deflate ? 5 : 0))); put32(uint32_t(text.size())); put16(uint16_t(name.size())); put16(0);
+    };
+    put32(0x04034b50); common(); bytes += name;
+    if (deflate) { bytes += char(1); put16(uint16_t(text.size())); put16(uint16_t(~text.size())); }
+    bytes += text;
+    const auto offset = uint32_t(bytes.size());
+    put32(0x02014b50); put16(20); common(); put16(0); put32(0); put32(0); put32(0); bytes += name;
+    const auto size = uint32_t(bytes.size()) - offset;
+    put32(0x06054b50); put32(0); put16(1); put16(1); put32(size); put32(offset); put16(0);
+    return bytes;
+}
+
+static void test_library_refusal() {
+    const std::string manifest = R"({/*probe*/"id":"market","version":"2","libraries":{"format":1},})";
+    for (int kind = 0; kind != 3; ++kind) {
+        auto g = fresh("coupled-" + std::to_string(kind));
+        setup_kiln(g);
+        if (kind == 0) stage_mod(g, "market", "market", "2", {{"kiln.mod.json", manifest}});
+        else {
+            const auto package = root_package(manifest, kind == 2);
+            stage_package(g, "market.kiln", "market", "2", "", json::array(), [&](json& doc) {
+                doc["files"] = manifest_of({{"market.kiln", package}});
+            });
+            put(staged(g) / "mods/market.kiln/files/market.kiln", package);
+        }
+        stage_mod(g, "safe", "safe", "1", mod_files("safe", "1"));
+        for (int restart = 0; restart != 2; ++restart) {
+            Log log;
+            const auto proxy = boot(Kind::Kiln, g, &log);
+            CHECK_MSG(proxy.applied == 0 && proxy.failed > 0 && log.has("LibraryUpdateUnsupported"), log.all());
+            CHECK(read(g / "kiln/.install.json") == kReceipt1);
+            const auto core = boot(Kind::Mods, g, &log);
+            CHECK_MSG(core.applied == (restart ? 0 : 1) && core.failed > 0, log.all());
+            CHECK(!there(g / "kiln/mods/market") && !there(g / "kiln/mods/market.kiln"));
+            CHECK(!there(staged(g) / "probation/kiln.json"));
+            CHECK(there(g / "kiln/mods/safe/kiln.mod.json"));
+        }
+    }
+    auto g = fresh("installed-library");
+    setup_kiln(g);
+    put(g / "kiln/mods/market.kiln", root_package(manifest, true));
+    Log log;
+    CHECK(boot(Kind::Kiln, g, &log).applied == 0);
+    CHECK_MSG(log.has("LibraryUpdateUnsupported"), log.all());
+    CHECK(read(g / "kiln/.install.json") == kReceipt1);
+
+    if (const auto* packages = std::getenv("KILN_STAGED_PACKAGES")) {
+        for (const std::string name : {"library", "legacy", "library-zip64", "legacy-zip64", "legacy-offset", "legacy-incomplete"}) {
+            const bool refuse = name.starts_with("library") || name == "legacy-incomplete";
+            auto fixture = fresh(name + "-deflated");
+            setup_kiln(fixture);
+            put(fixture / "kiln/mods/market.kiln", read(fs::path(packages) / (name + ".kiln")));
+            Log messages;
+            const auto result = boot(Kind::Kiln, fixture, &messages);
+            CHECK_MSG(result.applied == (refuse ? 0 : 1), messages.all());
+            CHECK_MSG(messages.has("LibraryUpdateUnsupported") == refuse, messages.all());
+        }
+    }
+}
+
 static void test_package_update() {
     const fs::path g = fresh("pkg-update");
     put(g / "kiln/mods/p.kiln", pkg("p", "1.0.0"));
@@ -1776,6 +1849,7 @@ int main(int argc, char** argv) {
     test_mod_loading_state_and_new_mod();
     test_disabled_carried_over();
     test_mod_removal();
+    test_library_refusal();
     test_package_update();
     test_folder_package_switch();
     test_lenient_manifests();

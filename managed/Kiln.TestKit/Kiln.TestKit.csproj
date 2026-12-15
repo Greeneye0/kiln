@@ -10,7 +10,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
     <!-- its capacity fake uses 17b's groundwork types ([Experimental("KILNX028")]) -->
-    <NoWarn>$(NoWarn);KILNX028</NoWarn>
+    <NoWarn>$(NoWarn);KILNX028;KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Kiln.Api/Kiln.Api.csproj" />
@@ -68,6 +68,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" Condition="'$(KilnProductTests)' == 'true'" />
     <!-- Kiln's own unit tests build their KilnTest fixture on the shared fakes (Shared/UnitTestFakes.cs). -->
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
   </ItemGroup>

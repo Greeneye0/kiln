@@ -178,6 +178,10 @@ public sealed class ModContext
     /// <summary>Inter-mod messages sent to this mod with <see cref="Mods.Send"/> (Forge's InterModComms).</summary>
     public ModMessages Messages { get; }
 
+    /// <summary>Typed community contracts. The fixture host assigns grants for this mod instance only.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    public ModLibraries Libraries { get; internal set; } = ModLibraries.None;
+
     /// <summary>Run heavy work off the tick, on Kiln's own worker threads, attributed to this mod
     /// (<see cref="KilnTasks"/>).</summary>
     public KilnTasks Tasks { get; }
@@ -373,6 +377,10 @@ public sealed class ModContext
             foreach (Action cleanup in retiring.GetInvocationList())
                 try { cleanup(); } catch { /* one service's cleanup must not stop the others or the unload */ }
         Retiring = null;
+        // Retirement finishes polling. A completed step can capture a participant, its assembly
+        // and the entire collectible load context even when only a stale ModContext is retained.
+        _unloadSteps = [];
+        UnloadStarting = null;
         Tick.Clear();
         GameLog.Clear();
         Messages.Clear();

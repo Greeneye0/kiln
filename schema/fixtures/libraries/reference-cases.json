@@ -1,0 +1,17 @@
+[
+  {"id":"object-order","replace":"\"kind\": \"call\",\n        \"major\": 1","with":"\"major\": 1,\n        \"kind\": \"call\"","accept":true},
+  {"id":"whitespace-comment","replace":"\"binding\": 1","with":"/* generated */ \"binding\": 1","accept":true},
+  {"id":"other-patch","replace":"\"version\": \"1.0.0\"","with":"\"version\": \"1.0.9\"","accept":true},
+  {"id":"minor-in-range","replace":"\"version\": \"1.1.0\"","with":"\"version\": \"1.3.0\"","accept":true},
+  {"id":"unused-hash","replace":"51bdd4db57d6c4676b4abf8adb5200569e2e4d84dc63393372ba96bba619479f","with":"01bdd4db57d6c4676b4abf8adb5200569e2e4d84dc63393372ba96bba619479f","accept":false},
+  {"id":"unused-major","replace":"\"version\": \"1.0.0\"","with":"\"version\": \"2.0.0\"","accept":false},
+  {"id":"unused-ownership","replace":"market:api.quoted","with":"borrowed:api.quoted","accept":false},
+  {"id":"unused-type","replace":"\"kind\": \"notice\"","with":"\"kind\": \"decision\"","accept":false},
+  {"id":"unused-row","replace":"\"version\": \"1.0.0\"","with":"\"source\": \"/private\", \"version\": \"1.0.0\"","accept":false},
+  {"id":"unknown-root","replace":"\"format\": 1","with":"\"entryAssembly\":\"Other.dll\", \"format\": 1","accept":false},
+  {"id":"duplicate-key","replace":"\"binding\": 1","with":"\"binding\": 2, \"binding\": 1","accept":false},
+  {"id":"private-mapping","replace":"\"kind\": \"call\"","with":"\"mapping\":\"invisible\", \"kind\": \"call\"","accept":false},
+  {"id":"changed-member","replace":"\"name\": \"amount\"","with":"\"name\": \"quantity\"","accept":false},
+  {"id":"duplicate-id","replace":"market:api.quoted","with":"market:api.quote","accept":false},
+  {"id":"invalid-version","replace":"\"version\": \"1.0.0\"","with":"\"version\": \"bad-version\"","accept":false}
+]

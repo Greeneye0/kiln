@@ -72,8 +72,8 @@ late, like `wait`'s and `screenshot`'s; other commands are answered meanwhile.
 
 - **Availability.** The bridge requires both developer switches, a game client with a local player state source
   (`kiln.client`), and `KilnApi::feature("qualified/devbridge.load_world")`. The qualification in
-  `sigdb/symbols/client.d/menu-start.json` pins the executable and captured constants for client 27234833
-  (`598f0973...`) only. The evidence for this build is static. A live offline start still needs a client check.
+  `sigdb/symbols/client.d/menu-start.json` pins the executable and captured constants for clients 27234833
+  (`598f0973...`) and 27410447 (`189a2b13...`). Both checks are static. A live offline start still needs a client check.
   On other builds the bridge skips the menu hooks and reads, and `hello` omits `load_world`. A valid request then gets
   `{"ok":false,"code":"unavailable","error":"load_world is off on this build"}`.
 - **Request.** Use a local world `slot` from 1 to 10 and a local `character` slot from 1 to 16. An optional nonempty
@@ -88,7 +88,7 @@ late, like `wait`'s and `screenshot`'s; other commands are answered meanwhile.
   and Start together. An unreadable queue counts as occupied. If only Offline fits, the next attempt waits for the
   queue to drain and retries both commands. Leaving the menu before Start ends the request.
 - **Command checks.** At startup the bridge checks the live command IDs of `emf/PostSelectCharacter`, `emf/PostSelectWorld`,
-  `emf/PostSessionArea` and `emf/PostStart` against sigdb (0x11, 0x17, 0x2B, 0x2C on 27234833). All four must differ
+  `emf/PostSessionArea` and `emf/PostStart` against sigdb (0x11, 0x17, 0x2B, 0x2C on both clients). All four must differ
   and none may equal the delete command (`menu/cmd.delete_world`, 0x1A). Missing data or a mismatch leaves the
   menu bridge off. Each poster gets another ID check just before its call. A failed check or a fault during a call
   ends the request with `unavailable`.
@@ -273,8 +273,8 @@ the edits. A core whose `kiln.ui.playerbars` table is shorter than the edits' (`
   outside the poster). The host also checks startup against short, server, unqualified and incomplete client API tables,
   partial queue retries, changed selections, delayed Start after timeout and pipe shutdown.
 - `tools/sigport/tests/test_devbridge_load_world.py`: the C++ asks for exactly the constants the sigdb file declares and the
-  qualification pins (27234833 only), no command id or offset is written in the C++, the four posters carry their id byte; with
-  `KILN_LOADWORLD_CLIENT_EXE` set to that exe, every number is what its code says, the posters are unique at their addresses
+  qualification pins for both builds. The C++ contains no command ID or offset. With `KILN_LOADWORLD_CLIENT_EXE`
+  set to either client, it checks that the values and dispatch targets match, each poster with its ID byte is unique
   (a loose id is not), and the delete poster is not one of them.
 - `devbridge-pipe-test.exe` (`--target devbridge-pipe-test`, Windows): the pipe server with a stub service: hello, one
   owner per pipe name, over-long lines and five bad lines, 8 clients, the security descriptor as text and as read back from the

@@ -1,0 +1,19 @@
+{
+  "id": "stall", "version": "1.1.2", "apiVersion": "=0.2.63-libraries.1",
+  "side": "client", "gate": 1, "entryAssembly": "Stall.dll",
+  "dependencies": {"signs":"^1"},
+  "libraries": {
+    "format": 1, "binding": 1,
+    "protocols":{"orchard:stall.prices":1},
+    "provides": [{
+      "name":"api.display", "version":"1.1.0", "kind":"call",
+      "role":"client", "thread":"clientTick", "scope":"world", "effect":"query",
+      "input":"u32", "output":{"type":"text","maxBytes":32}, "units":"priceLabel"
+    }],
+    "uses": [{
+      "id":"signs:api.amount", "range":"^1", "major":1, "kind":"call",
+      "role":"client", "thread":"clientTick", "scope":"world", "effect":"query",
+      "input":"u32", "output":{"type":"text","maxBytes":16}, "units":"decimal"
+    }]
+  }
+}

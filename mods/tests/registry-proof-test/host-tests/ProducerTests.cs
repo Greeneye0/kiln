@@ -523,6 +523,47 @@ public class ProducerTests
         Assert.Equal(1.0, el["chance"]!.GetValue<double>());
     }
 
+    [Fact]
+    public void Drop_list_probe_writes_only_the_first_stacks_maximum_and_preserves_the_expected_list()
+    {
+        var list = JsonNode.Parse("""[{"chance":1,"count.min":1,"count.max":3,"item":"game:a"},{"item":"game:b","count.max":5}]""")!;
+        var probe = (JsonArray)Call("Probe", list, new JsonObject { ["conv"] = "inventoryWalk" }, Array.Empty<string>())!;
+        var edits = (JsonArray)Call("SampleEdits", "drops", "game:table", "entries", list, probe)!;
+        var edit = Assert.Single(edits)!;
+        Assert.Equal("drops", (string?)edit["registry"]);
+        Assert.Equal("game:table", (string?)edit["select"]);
+        Assert.Equal("entries[0].count.max", (string?)edit["field"]);
+        Assert.Equal(4, edit["op"]!.GetValue<long>());
+        Assert.Equal(3, list[0]!["count.max"]!.GetValue<int>());
+        Assert.Equal(4, probe[0]!["count.max"]!.GetValue<long>());
+        Assert.True(JsonNode.DeepEquals(list[1], probe[1]));
+    }
+
+    [Theory]
+    [InlineData("count.min", "2")]
+    [InlineData("count.max", "4")]
+    [InlineData("weight", "1.25")]
+    [InlineData("chance", "0.75")] // lower retry after a range refusal
+    public void Drop_leaf_probe_edits_the_indexed_field(string leaf, string number)
+    {
+        var list = JsonNode.Parse("""[{"chance":1,"count.min":1,"count.max":3,"weight":1,"item":"game:a"}]""")!;
+        var edits = (JsonArray)Call("SampleEdits", "drops", "game:table", $"entries[].{leaf}", list, JsonNode.Parse(number))!;
+        var edit = Assert.Single(edits)!;
+        Assert.Equal($"entries[0].{leaf}", (string?)edit["field"]);
+        Assert.Equal(number, edit["op"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void Recipe_probe_still_submits_the_changed_list()
+    {
+        var list = JsonNode.Parse("""[{"count":2,"item":"game:a"}]""")!;
+        var edits = (JsonArray)Call("SampleEdits", "recipes", "game:recipe", "outputs[].count", list, JsonNode.Parse("3"))!;
+        var edit = Assert.Single(edits)!;
+        Assert.Equal("outputs", (string?)edit["field"]);
+        Assert.Equal(3, edit["op"]![0]!["count"]!.GetValue<int>());
+        Assert.Equal(2, list[0]!["count"]!.GetValue<int>());
+    }
+
     // After a range refusal of a float probe (1.25 x), the producer tries 0.75 x on the same entry; whole-number and other
     // kinds have no second probe.
     [Theory]

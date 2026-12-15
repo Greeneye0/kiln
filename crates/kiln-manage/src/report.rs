@@ -2298,6 +2298,37 @@ struct Ctx<'a> {
     findings: Vec<Finding>,
 }
 
+// Only a verified mods[i].library can be copied to the support attachment. JSON
+// keys may be escaped, and an unrecognized parent may itself contain a library.
+fn filter_library_state(state: &mut serde_json::Value) {
+    use serde_json::Value;
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                o.remove("library");
+                o.values_mut().for_each(strip);
+            }
+            Value::Array(rows) => rows.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let Some(root) = state.as_object_mut() else { return strip(state) };
+    root.remove("library");
+    for (key, value) in root {
+        if key == "mods" && let Some(rows) = value.as_array_mut() {
+            for row in rows {
+                let valid = row.get("library").is_some() && serde_json::from_value::<crate::state::ManagedMod>(row.clone())
+                    .is_ok_and(|m| m.library_report().is_some());
+                let report = row.as_object_mut().and_then(|o| o.remove("library"));
+                strip(row);
+                if valid && let Some(report) = report { row["library"] = report; }
+            }
+        } else {
+            strip(value);
+        }
+    }
+}
+
 impl Ctx<'_> {
     fn err(&mut self, what: &str, why: impl std::fmt::Display) {
         self.errors.push(redact(&format!("{what}: {why}"), self.red));
@@ -2468,9 +2499,12 @@ impl Ctx<'_> {
                 let parsed = (json && !cut).then(|| serde_json::from_str::<serde_json::Value>(&text).ok()).flatten();
                 let body = match parsed {
                     Some(mut v) => {
+                        if name == "game/kiln/state/mods.json" { filter_library_state(&mut v); }
                         redact_json(&mut v);
                         serde_json::to_string_pretty(&v).unwrap_or_default()
                     }
+                    None if name == "game/kiln/state/mods.json" =>
+                        "Incomplete managed state omitted.".to_string(),
                     None if json => redact_json_lines(&text),
                     None => text,
                 };
@@ -2994,6 +3028,16 @@ pub fn build(input: &ReportInput) -> Report {
             for x in &m.mods {
                 let st = format!("{:?}", x.state).to_lowercase();
                 let _ = writeln!(ls, "  {:<32} {:<16} {:<9}{}", x.id, x.version.as_deref().unwrap_or("-"), st, x.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
+                if let Some(report) = x.library_report() {
+                    for fact in &report.members {
+                        let _ = writeln!(ls, "    {} [{} {}]  {}", fact.chain.join(" > "), report.side,
+                            if fact.optional { "optional" } else { fact.direction.as_str() }, fact.summary);
+                        if let Some(denied) = &fact.last_call_refusal {
+                            let _ = writeln!(ls, "      {}", denied.explanation());
+                        }
+                    }
+                    if report.truncated { let _ = writeln!(ls, "    Additional library members omitted."); }
+                }
                 if x.state == crate::state::ManagedState::Skipped {
                     match x.reason.as_deref() {
                         Some(crate::profile::GAME_HOSTED_WAITING) => hosted.push(&x.id),

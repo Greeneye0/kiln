@@ -8,7 +8,7 @@ out of the storage's entity map. This pins, on each listed build:
     emplace uses (3 callers: the emplace, its unreferenced twin, the rehash copy);
   - that damaging either point, or the result capture, turns the feature off (no partial ledger).
 It never runs a binary: it reads the files. KILN_LIFETIME_SERVER_EXE / KILN_LIFETIME_CLIENT_EXE name them; without one
-the check of that side is skipped. The exact 27234833 client has static grants for its hosted server world.
+the check of that side is skipped. The exact 27234833 and 27410447 clients have static grants for hosted server worlds.
     python3 -I native/services/world/tests/entity_lifetime_sigdb_test.py
 """
 
@@ -29,17 +29,22 @@ from sigdb_check import Resolver  # noqa: E402
 FRAGMENT = ROOT / "sigdb/symbols/server.d/entity-lifetime.json"
 FEATURE = "world.entity_incarnation"
 RETIRE, EMPLACE = "world/EntityRetire", "world/EntityMapEmplace"
+PINS = {"storage.kind": 8, "spawn/storage.entity_map": 328, "spawn/record.id": 16, "world/lifetime.emplace_inserted": 8}
 
 # side -> {sha256: (retire, emplace, slot claimer, retire callers, emplace callers, claimer callers, qualified)}
 BUILDS = {
     "server": {
         "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (
             0x65ACA0, 0x66EF30, 0x678430,
-            (0x617BB3, 0x642709, 0x6435AE, 0x6C8400, 0x6C86F2), (0x628A19, 0x63300F), 3, True,
+            (0x617BB3, 0x642709, 0x6435AE, 0x6C8400, 0x6C86F2), (0x628A19, 0x63300F), (0x66E53B, 0x66EF56, 0x684C0E), True,
         ),
         "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": (
             0x65ADC0, 0x66EF60, 0x678460,
-            (0x617AE3, 0x642639, 0x6434DE, 0x6C8640, 0x6C8932), (0x628949, 0x632F3F), 3, True,
+            (0x617AE3, 0x642639, 0x6434DE, 0x6C8640, 0x6C8932), (0x628949, 0x632F3F), (0x66E56B, 0x66EF86, 0x684C3E), True,
+        ),
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427": (
+            0x65AE20, 0x66EFC0, 0x6784C0,
+            (0x617B43, 0x642699, 0x64353E, 0x6C86A0, 0x6C8992), (0x6289A9, 0x632F9F), (0x66E5CB, 0x66EFE6, 0x684C9E), True,
         ),
     },
     "client": {
@@ -48,7 +53,11 @@ BUILDS = {
         ),
         "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (
             0x9C1F50, 0x9D5FD0, 0x9DF590,
-            (0x97EC73, 0x9A97C9, 0x9AA66E, 0xA2EDB0, 0xA2F0A2), (0x98FAD9, 0x99A0CF), 3, True,
+            (0x97EC73, 0x9A97C9, 0x9AA66E, 0xA2EDB0, 0xA2F0A2), (0x98FAD9, 0x99A0CF), (0x9D55DB, 0x9D5FF6, 0x9EBCBE), True,
+        ),
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": (
+            0x9C2020, 0x9D60A0, 0x9DF660,
+            (0x97ED43, 0x9A9899, 0x9AA73E, 0xA2EE80, 0xA2F172), (0x98FBA9, 0x99A19F), (0x9D56AB, 0x9D60C6, 0x9EBD8E), True,
         ),
     },
 }
@@ -90,29 +99,34 @@ class Definitions(unittest.TestCase):
         self.assertEqual({FEATURE}, data["features"].keys())
         feature = data["features"][FEATURE]
         self.assertTrue({RETIRE, EMPLACE} <= set(feature["symbols"]))
-        self.assertIn("world/lifetime.emplace_inserted", feature["constants"])
+        self.assertEqual(set(PINS), set(feature["constants"]))
         q = feature["qualification"]
+        self.assertEqual(set(BUILDS["server"]), {b["exe_sha256"] for b in q["builds"]})
+        self.assertEqual(len(BUILDS["server"]), len(q["builds"]))
         for steam_build, sha in (
             (27054986, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"),
             (27235125, "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3"),
+            (27410843, "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"),
         ):
             builds = [b for b in q["builds"] if b.get("steam_build") == steam_build]
             self.assertEqual(1, len(builds))
             self.assertEqual(sha, builds[0]["exe_sha256"])
-        self.assertFalse(any(b.get("steam_build") in (27063612, 27234833) for b in q["builds"]), "host grants belong on exact binary records")
-
+            self.assertEqual(PINS, builds[0]["constants"])
 
     def test_hosted_profile(self):
         def record(side, sha):
             return json.loads((ROOT / f"sigdb/builds/{side}/{sha}.json").read_text())
 
-        server = record("server", next(sha for sha in BUILDS["server"] if sha.startswith("41bef")))
+        servers = {r["steam_build"]: r for r in (record("server", sha) for sha in BUILDS["server"])}
+        pairs = {27234833: 27235125, 27410447: 27410843}
         for sha, expected in BUILDS["client"].items():
             client = record("client", sha)
             grants = client.get("qualified", {})
             self.assertEqual(expected[-1], FEATURE in grants)
             if not expected[-1]:
                 continue
+            server = servers[pairs[client["steam_build"]]]
+            self.assertEqual(server["svn"], client["svn"])
             self.assertNotIn("queries.collider_registration", grants)
             definitions = merged(str(ROOT / "sigdb/symbols/client.json"))["features"]
             for key in (FEATURE, "world.rider_realm", "world.rider_teleport", "world.rider_fall_guard",
@@ -190,15 +204,16 @@ class Builds(unittest.TestCase):
         self.assertTrue(features[FEATURE], f"{FEATURE} is off on the {side} build")
         self.assertEqual(retire, symbols[RETIRE]["rva"])
         self.assertEqual(emplace, symbols[EMPLACE]["rva"])
-        self.assertEqual(8, constants["world/lifetime.emplace_inserted"]["value"])
-        self.assertEqual(0x148, constants["spawn/storage.entity_map"]["value"])
-        self.assertEqual(0x10, constants["spawn/record.id"]["value"])
+        for name, value in PINS.items():
+            self.assertEqual(value, constants[name]["value"], name)
         # the census: every direct call (and no tail jump) to each point
         found_retire, found_emplace = calls_to(image, retire), calls_to(image, emplace)
         if retire_calls is not None:
             self.assertEqual(sorted(retire_calls), found_retire)
             self.assertEqual(sorted(emplace_calls), found_emplace)
-            self.assertEqual(claimer_calls, len(calls_to(image, claimer)))
+            self.assertEqual(sorted(claimer_calls), calls_to(image, claimer))
+            self.assertIn(emplace + 0x26, claimer_calls)
+            self.assertEqual([], jumps_to(image, claimer))
         else:
             self.assertEqual(5, len(found_retire), [hex(a) for a in found_retire])
             self.assertEqual(2, len(found_emplace), [hex(a) for a in found_emplace])

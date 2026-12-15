@@ -179,7 +179,7 @@
 
   <!-- kiln.mod.json: generated from the properties above, or validated when the project has its own. -->
   <Target Name="KilnManifest" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(KilnManifest)' != 'false'">
-    <KilnManifest Source="$(KilnManifestSource)" Output="$(IntermediateOutputPath)kiln.mod.json"
+    <KilnManifest Source="$(KilnManifestSource)" Output="$(IntermediateOutputPath)kiln.mod.json" TestProvider="$(_KilnTestProvider)"
                   Id="$(KilnModId)" Name="$(KilnModName)" Version="$(Version)" ApiVersion="$(KilnApiVersion)" Side="$(KilnSide)" Clients="$(KilnClients)" ClientsFallback="$(_KilnClientsFallback)" AssemblyPath="$(TargetPath)" BlocksDirectory="$(MSBuildProjectDirectory)/blocks"
                   Authors="$(_KilnAuthors)" Description="$(Description)" License="$(PackageLicenseExpression)" Url="$(PackageProjectUrl)"
                   Icon="$(KilnIcon)" ProjectDirectory="$(MSBuildProjectDirectory)"
@@ -227,6 +227,13 @@
     <ItemGroup>
       <_KilnModFile Include="$(OutDir)**/*"
                     Exclude="$(OutDir)**/*.deps.json;$(OutDir)**/*.runtimeconfig.json;$(OutDir)Kiln.Api.*;$(OutDir)Kiln.Host.*;$(OutDir)Kiln.Testing.*;$(OutDir)Kiln.Game.*;@(_KilnService->'$(OutDir)Kiln.%(Identity).*')" />
+      <!-- In a source checkout MSBuild may copy indirect service references
+           beside the mod even for a compile-only project reference. The host
+           already supplies these assemblies. Match exact service output names
+           at the root so an author's other Kiln.* files and assets survive. -->
+      <_KilnSharedService Include="$(KilnRepoRoot)managed/services/Kiln.*/Kiln.*.csproj"
+                          Condition="'$(KilnRepoMode)' == 'true' and '$(KilnRepoRoot)' != '' and '@(_KilnRepoService)' != ''" />
+      <_KilnModFile Remove="@(_KilnSharedService->'$(OutDir)%(Filename).dll');@(_KilnSharedService->'$(OutDir)%(Filename).pdb');@(_KilnSharedService->'$(OutDir)%(Filename).xml')" />
     </ItemGroup>
   </Target>
 
@@ -306,6 +313,8 @@
     </ItemGroup>
     <RemoveDir Directories="$(_KilnPackStage)" />
     <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <!-- Exclusions and generated output can change the package after compilation. Recheck the final files. -->
+    <KilnLibraryPackage Condition="'$(_KilnLibraryGenerated)' != ''" Root="$(_KilnPackStage)" Source="$(KilnManifestSource)" />
     <MakeDir Directories="$(_KilnPackDir)" />
     <ZipDirectory SourceDirectory="$(_KilnPackStage)" DestinationFile="$(_KilnPackFile)" Overwrite="true" />
     <RemoveDir Directories="$(_KilnReleaseStage)" />

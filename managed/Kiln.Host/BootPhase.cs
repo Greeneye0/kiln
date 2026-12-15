@@ -219,7 +219,8 @@ internal static unsafe class BootPhase
             {
                 var roles = mods.BootRoles(m);
                 if (roles == 0) continue;
-                if (_authors.ContainsKey(m.Id)) continue;  // the resolver keeps the first folder for an id, as runtime loading does
+                if (ids.Contains(m.Id) && !validRoles.ContainsKey(dir)) continue;
+                if (_authors.ContainsKey(m.Id)) continue;  // at most one closed frame for an entirely rejected id
                 var a = new Author { Manifest = m, Directory = dir, Roles = validRoles.GetValueOrDefault(dir, roles), Inputs = mods.ReadBootInputs(dir) };
                 _authors[m.Id] = a;
                 if (!validRoles.ContainsKey(dir))
@@ -529,11 +530,11 @@ internal sealed partial class ModManager
 
     internal IHostServices Host => _host;
 
-    /// <summary>Every Kiln mod folder this start would load, as LoadAll finds them (profile entries that are enabled, then drop-ins without
-    /// .disabled whose id the profile does not list), with a readable manifest.</summary>
-    internal List<(Manifest Manifest, string Directory)> BootCandidates()
+    // Keep discovery side-effect-free. Looking at a rejected package must never register its files
+    // under the process-wide id or publish its hash to a native reader.
+    private List<ModCandidate> EnabledCandidates()
     {
-        var list = new List<(Manifest, string)>();
+        var list = new List<ModCandidate>();
         var profile = _options.Profile;
         if (profile.LoadsNothing) return list;
         var dropins = DropinSources().Select(ReadCandidate).ToList();
@@ -543,14 +544,25 @@ internal sealed partial class ModManager
         bool Conflict(ModCandidate c) => c.Package is not null && folderIds.Contains(c.Id);
         var listed = profiles.Where(p => p.Folder.Id != p.Candidate.Id || !Conflict(p.Candidate)).Select(p => p.Folder.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (f, c) in profiles)
-            if (f.Enabled && c.Manifest is { } m && m.Id == f.Id && !Conflict(c)) Add(c);
+            if (f.Enabled && (c.Manifest is null || c.Id == f.Id) && !Conflict(c)) list.Add(c);
         foreach (var c in dropins)
-            if (c.Manifest is not null && !listed.Contains(c.Id) && !Conflict(c) && !File.Exists(Path.Combine(c.Directory, ".disabled"))) Add(c);
-        void Add(ModCandidate c)
+            if (!listed.Contains(c.Id) && !Conflict(c) && !File.Exists(Path.Combine(c.Directory, ".disabled"))) list.Add(c);
+        return list;
+    }
+
+    internal List<(Manifest Manifest, string Directory)> BootCandidates()
+    {
+        var input = EnabledCandidates();
+        var selected = ResolveProcess(input).Order.ToHashSet();
+        if (_options.Side == ManifestSide.Client && _options.HostedServerMods)
+            selected.UnionWith(Resolver.Resolve(input, EnvironmentFor(false)).Order);
+        var list = new List<(Manifest, string)>();
+        foreach (var c in input.Where(c => c.Manifest is not null))
         {
-            try { list.Add((c.Manifest!, ContentFiles(c).PhysicalDirectory)); }
+            // Rejected boot declarations still need a closed frame. Leave their source unregistered.
+            try { list.Add((c.Manifest!, selected.Contains(c) ? ContentFiles(c).PhysicalDirectory : c.Directory)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            { _host.Log(LogLevel.Error, $"mod {c.Id}: package cache: {e.Message}"); }
+            { throw new IOException($"mod {c.Id}: cannot prepare selected boot content: {e.Message}", e); }
         }
         return list;
     }
@@ -575,9 +587,7 @@ internal sealed partial class ModManager
         var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
         void Resolve(bool hosting)
         {
-            var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
-                { Hosting = hosting, Capability = _options.Capability };
-            var result = Resolver.Resolve(input, env);
+            var result = Resolver.Resolve(input, EnvironmentFor(hosting));
             foreach (var c in result.Order)
             {
                 var role = _options.Side != ManifestSide.Client ? Kiln.BootRoles.DedicatedServer
