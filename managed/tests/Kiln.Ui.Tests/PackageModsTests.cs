@@ -28,7 +28,7 @@ public sealed class PackageModsTests
             Assert.Equal("Maker One", about.Get(mod)!.Authors);
             Assert.Equal(("First", "1.0.0"), ModCatalog.Manifest(source));
             var next = View("Next", "1.1.0", "Maker Two");
-            about.Want([mod]); about.WaitForReads();
+            about.Refresh(); about.WaitForReads();
             Assert.Equal("Maker Two", about.Get(mod)!.Authors);
             Assert.Equal(("Next", "1.1.0"), ModCatalog.Manifest(source));
             GC.KeepAlive(first); GC.KeepAlive(next);

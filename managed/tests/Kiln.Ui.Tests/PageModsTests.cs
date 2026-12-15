@@ -440,6 +440,55 @@ public sealed class DetailTests
         return ModDetail.For(row, facts.About(m), new ModDetailFacts("client", s, entries ?? [], settings, switchOn, raw));
     }
 
+    /// <summary>"Copy path" puts the mod's whole place on the clipboard (a folder; the file of a mod that is one DLL),
+    /// says "Copied" for a moment for that mod only, "Could not copy" when the clipboard refused, and nothing when no
+    /// place is known.</summary>
+    [Fact]
+    public void CopyPathPutsTheWholePathOnTheClipboard()
+    {
+        var folder = @"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\kiln\mods\a-mod-with-a-long-folder-name-that-wraps";
+        var m = Fixture.Mod("kiln", "flame-altars", "Flame Altars", folder: folder);
+        var dll = Fixture.Mod("xhl", "orchard", "Orchard", folder: @"C:\game\xhl\mods\Orchard.dll");
+        var none = Fixture.Mod("kiln", "nowhere", "Nowhere");
+        var lib = new ModsLibrary();
+        lib.Update(Fixture.Snap(m, dll, none), new FakeFacts());
+        ModsRow row = lib.Rows.First(r => r.Mod.Id == m.Id), dllRow = lib.Rows.First(r => r.Mod.Id == dll.Id), noneRow = lib.Rows.First(r => r.Mod.Id == none.Id);
+        var copied = new List<string>();
+        var ok = true;
+        long now = 10_000;
+        var page = new PageMods { CopyText = t => { copied.Add(t); return ok; }, NowMs = () => now };
+
+        Assert.Equal(folder, For(m).Path);
+        Assert.False(page.CopiedLately(row));
+        Assert.True(page.CopyPath(row, For(m)));
+        Assert.Equal([folder], copied);
+        Assert.True(page.CopiedLately(row));
+        Assert.False(page.CopiedLately(dllRow));  // the other mod's line still offers the copy
+        now += PageMods.CopiedMs;
+        Assert.False(page.CopiedLately(row));
+
+        Assert.True(page.CopyPath(dllRow, For(dll)));  // one DLL: the file's name with it
+        Assert.EndsWith("Orchard.dll", copied[^1]);
+
+        Assert.Null(For(none).Path);
+        Assert.False(page.CopyPath(noneRow, For(none)));
+        Assert.Equal(2, copied.Count);
+
+        ok = false;  // the clipboard refused: the line says so for a moment, and never "Copied"
+        now += 60_000;
+        Assert.False(page.CopyFailedLately(row));
+        Assert.False(page.CopyPath(row, For(m)));
+        Assert.False(page.CopiedLately(row));
+        Assert.True(page.CopyFailedLately(row));
+        Assert.False(page.CopyFailedLately(dllRow));
+        now += PageMods.CopiedMs;
+        Assert.False(page.CopyFailedLately(row));
+        ok = true;  // and a copy that works after it says "Copied" again
+        Assert.True(page.CopyPath(row, For(m)));
+        Assert.True(page.CopiedLately(row));
+        Assert.False(page.CopyFailedLately(row));
+    }
+
     [Fact]
     public void AKilnModWithItsAuthorDescriptionAndLoadOrder()
     {
@@ -723,6 +772,65 @@ public sealed class AboutTests
             cache.WaitForReads();
             Assert.Equal(2, reads);
             Assert.Same(ModAbout.None, ModAboutCache.Read("eml", Path.Combine(root, "missing")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>A manifest written again while the game runs (a mod reload, an author editing it) is read again at the
+    /// next refresh, and only that one: the page shows the new authors and description without a game restart.</summary>
+    [Fact]
+    public void ARefreshReadsAManifestAgainWhenTheFileChanged()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kiln-modabout-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var kiln = Directory.CreateDirectory(Path.Combine(root, "altars")).FullName;
+            var manifest = Path.Combine(kiln, "kiln.mod.json");
+            File.WriteAllText(manifest, """{"id": "altars", "authors": ["Iona Vale"], "description": "Ledger."}""");
+            var sf = Directory.CreateDirectory(Path.Combine(root, "satchel")).FullName;
+            File.WriteAllText(Path.Combine(sf, "mod.json"), """{"id": "satchel", "author": "Fern & Flint"}""");
+            var late = Directory.CreateDirectory(Path.Combine(root, "late")).FullName;
+            var reads = 0;
+            var cache = new ModAboutCache((e, f) =>
+            {
+                Interlocked.Increment(ref reads);
+                return ModAboutCache.Read(e, f);
+            });
+            CatalogMod a = Fixture.Mod("kiln", "altars", "Altars", folder: kiln), s = Fixture.Mod("shroudforge", "satchel", "Satchel", folder: sf),
+                l = Fixture.Mod("eml", "late", "Late", folder: late);
+            cache.Refresh();  // nothing known yet: a refresh reads nothing (Want does)
+            cache.WaitForReads();
+            Assert.Equal(0, reads);
+            cache.Want([a, s, l]);
+            cache.WaitForReads();
+            Assert.Equal(3, reads);
+            Assert.Same(ModAbout.None, cache.Get(l));
+            var stamp = cache.Stamp;
+            cache.Refresh();  // no file changed: nothing read, nothing rebuilt
+            cache.WaitForReads();
+            Assert.Equal(3, reads);
+            Assert.Equal(stamp, cache.Stamp);
+
+            File.WriteAllText(manifest, """{"id": "altars", "authors": ["Iona Vale"], "description": "A ledger of every altar."}""");
+            File.WriteAllText(Path.Combine(late, "mod.json"), """{"id": "late", "author": "Wren"}""");  // a manifest that came later
+            cache.Refresh();
+            cache.WaitForReads();
+            Assert.Equal(new ModAbout("Iona Vale", "A ledger of every altar."), cache.Get(a));
+            Assert.Equal(new ModAbout("Wren", ""), cache.Get(l));
+            Assert.Equal(new ModAbout("Fern & Flint", ""), cache.Get(s));
+            Assert.Equal(5, reads);
+            Assert.NotEqual(stamp, cache.Stamp);
+
+            stamp = cache.Stamp;
+            File.Delete(manifest);  // gone: the last readable words stay, and the detail says the file is missing
+            cache.Refresh();
+            cache.WaitForReads();
+            Assert.Equal(new ModAbout("Iona Vale", "A ledger of every altar."), cache.Get(a));
+            Assert.Equal(ModAboutFailureKind.Missing, cache.Failure(a)?.Kind);
+            Assert.NotEqual(stamp, cache.Stamp);
         }
         finally
         {

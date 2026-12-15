@@ -86,7 +86,9 @@ internal sealed partial class PageMods : IKilnPage
     private IReadOnlyList<GameMenuRow> _menuRows = [];
     private ulong _menuFrame;
     private long _wantedVersion = long.MinValue;
-    private long _wantedInvalidation = long.MinValue;
+    // how often the open page looks whether a manifest changed, as the mods' pictures are looked at
+    private const long AboutLookMs = 2000;
+    private long _aboutLookedMs = long.MinValue;
     private UiTokens _t = UiGameLook.Tokens;
     private float _s = 1;
 
@@ -161,12 +163,19 @@ internal sealed partial class PageMods : IKilnPage
         _t = UiGameLook.Tokens;
         _s = ctx.Scale > 0 ? ctx.Scale : 1;
         var snap = Source();
-        var invalidation = AboutCache.InvalidationStamp;
-        if (snap.Version != _wantedVersion || invalidation != _wantedInvalidation)
+        // Authors and descriptions, read on a worker: every manifest by its content when the page opens (the engines without
+        // a reload event have no other moment for it), a new mod's as it comes, and every two seconds those that changed.
+        if (ctx.Entry is ShellEntry.Opened or ShellEntry.Switched or ShellEntry.Requested) AboutCache.InvalidateAll();
+        if (snap.Version != _wantedVersion)
         {
             _wantedVersion = snap.Version;
-            _wantedInvalidation = invalidation;
-            AboutCache.Want(snap.Mods);  // authors and descriptions, read on a worker
+            AboutCache.Want(snap.Mods);
+        }
+        var now = NowMs();
+        if (now - _aboutLookedMs is < 0 or >= AboutLookMs)
+        {
+            _aboutLookedMs = now;
+            AboutCache.Refresh();
         }
         _facts.Refresh(ui.FrameNumber);
         if (_menuFrame == 0 || ui.FrameNumber - _menuFrame >= 15 || ui.FrameNumber < _menuFrame)
@@ -198,7 +207,11 @@ internal sealed partial class PageMods : IKilnPage
     // UiWidgets.HeldBack); X / Square clears a term from the focused box.
     public bool Back(ShellPageContext ctx) => !UiWidgets.Available && Legacy.Back(ctx);
 
-    public void Hidden() => ClearClick();
+    public void Hidden()
+    {
+        ClearClick();
+        _copiedKey = null;
+    }
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {

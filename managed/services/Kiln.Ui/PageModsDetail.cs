@@ -34,6 +34,35 @@ internal sealed partial class PageMods
 
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
+    /// <summary>The clipboard ("Copy path"; tests give their own).</summary>
+    internal Func<string, bool> CopyText = ClipboardText.Set;
+    /// <summary>The page's clock in milliseconds: "Copied", and the looks at the manifests (tests give their own).</summary>
+    internal Func<long> NowMs = () => Environment.TickCount64;
+    /// <summary>How long the action says "Copied" after a copy.</summary>
+    internal const long CopiedMs = 1500;
+    private string? _copiedKey;  // the mod whose path was asked for last
+    private long _copiedAtMs;
+    private bool _copyFailed;  // that copy did not reach the clipboard
+    private ulong _copyFrame;  // the last frame that drew the action
+
+    /// <summary>Puts the mod's whole path on the clipboard (the "Copy path" action); false when it has none or the
+    /// clipboard refused. The line then says "Could not copy" for a moment where it would say "Copied".</summary>
+    internal bool CopyPath(ModsRow row, ModDetail d)
+    {
+        if (d.Path is not { Length: > 0 } path) return false;
+        var copied = CopyText(path);
+        (_copiedKey, _copiedAtMs, _copyFailed) = (row.Key, NowMs(), !copied);
+        return copied;
+    }
+
+    /// <summary>The path of <paramref name="row"/>'s mod was copied a moment ago (the action says "Copied").</summary>
+    internal bool CopiedLately(ModsRow row) => !_copyFailed && AskedLately(row);
+
+    /// <summary>A copy of <paramref name="row"/>'s path was refused a moment ago (the action says "Could not copy").</summary>
+    internal bool CopyFailedLately(ModsRow row) => _copyFailed && AskedLately(row);
+
+    private bool AskedLately(ModsRow row) => _copiedKey == row.Key && NowMs() - _copiedAtMs is >= 0 and < CopiedMs;
+
     private void DrawDetail(UiDraw ui, ShellPageContext ctx, PageRect r, CatalogSnapshot snap)
     {
         Place(ui, r.X, r.Y);
@@ -256,7 +285,7 @@ internal sealed partial class PageMods
             ui.SectionDivider(KilnText.T("modspage.detail.installation"));
             foreach (var (key, value) in d.Pairs) ui.ValueRow(key, value);
             if (d.InstallationAction) DetailsToggle(ui, ctx, row, w);
-            if (_rawKey == row.Key) Raw(ui, d, w);
+            if (_rawKey == row.Key) Raw(ui, ctx, row, d, w);
             if (d.MoreEntries.Count > 0)
             {
                 Gap(ui, 16);
@@ -370,6 +399,28 @@ internal sealed partial class PageMods
         Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
     }
 
+    // "Copy path" under the folder: a quiet line like the details' own (a selectable: the pointer, A / Enter), "Copied"
+    // for a moment after it, "Could not copy" when the clipboard refused. The moment ends when the line is gone for a frame
+    // (another mod, closed details) or the page is (Hidden): what shows when the player comes back offers the copy again.
+    private void CopyPathAction(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d, float width)
+    {
+        if (ui.FrameNumber - _copyFrame > 1) _copiedKey = null;
+        _copyFrame = ui.FrameNumber;
+        var failed = CopyFailedLately(row);
+        var words = Fit(ui, KilnText.T(failed ? "modspage.detail.path_not_copied" : CopiedLately(row) ? "modspage.detail.path_copied" : "modspage.detail.copy_path"),
+            GameTextStyle.UiSecondary, 17, width - U(8));
+        var (tw, th) = Measure(ui, words, GameTextStyle.UiSecondary, 17);
+        var h = th + U(16);
+        using (ui.PushColor(UiColorSlot.Header, Color.Black.WithAlpha(0)))
+        using (ui.PushColor(UiColorSlot.HeaderHovered, _t[UiToken.Hover]))
+        using (ui.PushColor(UiColorSlot.HeaderActive, _t[UiToken.Selected]))
+            if (ui.Selectable("##kiln.mods.copypath", false, width, h)) CopyPath(row, d);
+        var it = ui.LastItem;
+        if (it.Focused) ctx.Focused(FocusPrimary);
+        Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17,
+            failed ? UiToken.Bad : it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
+    }
+
     // The cursor of the body to `y` (screen pixels): what was drawn by hand above it takes its room.
     private static void Advance(UiDraw ui, in UiCursor from, float y)
     {
@@ -447,15 +498,17 @@ internal sealed partial class PageMods
 
     // The ids and paths, shown on demand (the installation action): the id and engine as pairs, the folder wrapped, the
     // dependencies with their state.
-    private void Raw(UiDraw ui, ModDetail d, float width)
+    private void Raw(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d, float width)
     {
-        foreach (var (key, value) in d.Raw)
+        for (var i = 0; i < d.Raw.Count; i++)
         {
+            var (key, value) = d.Raw[i];
             var c = ui.Cursor;
             var kw = Measure(ui, key, GameTextStyle.UiControl).W;
             if (Measure(ui, value, GameTextStyle.UiControl).W <= width - kw - U(18))
             {
                 ui.ValueRow(key, value);
+                if (i == d.PathRow) CopyPathAction(ui, ctx, row, d, width);
                 continue;
             }
             // a long value (a folder): the key, then the value wrapped under it
@@ -464,6 +517,7 @@ internal sealed partial class PageMods
             y += Paragraph(ui, c.ScreenX, y, width, value, GameTextStyle.UiSecondary, 17, UiToken.Ink) + U(10);
             ui.DrawRect(UiLayer.Window, c.ScreenX, y - MathF.Max(1, U(1)), c.ScreenX + width, y, _t[UiToken.Rule]);
             Advance(ui, c, y);
+            if (i == d.PathRow) CopyPathAction(ui, ctx, row, d, width);
         }
         if (d.EngineNotes.Length > 0)
         {
