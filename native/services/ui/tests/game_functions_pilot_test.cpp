@@ -2689,6 +2689,462 @@ void test_playerbars_gf() {
     gf::bind(nullptr);
 }
 
+// =====================================================================================================================
+// Test: the bar edits of ui_native_playerbars on GameFunctionsCore (production path, no legacy hooks): the scope taps
+// (ui.uiScopeOpen after, ui.uiScopeClose before and after), a translation pushed on the layer around each ResourceBar call and
+// popped after it, the rectangle shifted, a private style with the player's colours, the panel's tint at the mid tap, the status
+// list pushed at its open and popped after its close, and a close that never comes.
+// =====================================================================================================================
+namespace edits_gf {
+
+struct FScope {
+    alignas(16) uint8_t scope[0x28]{};
+    alignas(16) uint8_t node[0x170]{};
+    void link() {
+        const uint8_t* n = node;
+        std::memcpy(scope + 0x08, &n, 8);
+    }
+    void rect(float x, float y, float w, float h) {
+        const float r[4] = {x, y, w, h};
+        std::memcpy(node + 0x114, r, sizeof r);
+    }
+};
+
+struct FLayer {
+    uint8_t owner[0x20]{};
+    uint8_t ctx[0x6ce8]{};
+    uint8_t dl[0x352d8]{};
+    float table[16 * 4]{};
+    uint16_t index[16]{};
+    int pops = 0;
+    std::vector<std::array<float, 3>> pushed;  // every push, in order
+    uint64_t count() const {
+        uint64_t c;
+        std::memcpy(&c, ctx + 0x4210, 8);
+        return c;
+    }
+    void set_count(uint64_t c) { std::memcpy(ctx + 0x4210, &c, 8); }
+    void top(float* out) const {
+        const uint64_t c = count();
+        for (uint64_t i = 0; i < 3; ++i) out[i] = c ? table[(c - 1) * 4 + i] : (i == 0 ? 1.0f : 0.0f);
+    }
+    void init() {
+        const uint8_t* ctxp = ctx;
+        const uint8_t* dlp = dl;
+        const uint8_t* tp = reinterpret_cast<const uint8_t*>(table);
+        const uint8_t* ip = reinterpret_cast<const uint8_t*>(index);
+        std::memcpy(owner + 0x18, &ctxp, 8);
+        const int kind = 4;
+        std::memcpy(ctx + 0x08, &kind, 4);
+        std::memcpy(ctx + 0x6ce0, &dlp, 8);
+        std::memcpy(ctx + 0x21e0, &tp, 8);
+        std::memcpy(ctx + 0x4208, &ip, 8);
+        set_count(0);
+    }
+    void attach(FScope& n) {
+        const uint8_t* o = owner;
+        std::memcpy(n.node + 0x50, &o, 8);
+    }
+};
+
+struct Seen {  // what the game's ResourceBar saw when it drew a bar
+    float top[3];
+    uint64_t depth;
+    uint8_t style[48];
+    bool private_style;
+    bool drawn;
+};
+
+alignas(16) uint8_t g_sys[0x120];
+alignas(16) uint8_t g_app[0x200];
+alignas(16) uint8_t g_bundle[0x400];
+alignas(16) uint8_t g_bars[4][0xd8];
+uint64_t g_app_ptr = 0;
+FScope g_space, g_food, g_list, g_vitals;
+FLayer g_layer;
+Seen g_seen[4];
+int g_op = 0;  // what the fake game's original does: 0 the HUD, 1 a resource bar, 2 nothing
+int g_style_writes = 0;
+bool g_mana_drawn = true, g_list_closes = true, g_panel_feature = true;
+uint64_t g_panel_in = 0, g_panel_out = 0;
+uint8_t g_stack[0x60];
+kiln::uivalues::gamehud::TextView g_name;
+const HookInstallLog::EntryInstall *g_open, *g_close, *g_bar;
+const HookInstallLog::TapInstall* g_panel;
+constexpr int64_t kStyles[4] = {0x100, 0x180, 0x140, 0x1c0};
+
+void scope_open(FScope& n, const char* text) {
+    g_name = {text, std::strlen(text), kiln::uivalues::gamehud::parts::fnv1a64(text)};
+    KilnCallFrame f{};
+    f.gpr[0] = reinterpret_cast<uintptr_t>(n.scope);
+    f.gpr[1] = reinterpret_cast<uintptr_t>(&g_name);
+    g_op = 2;
+    g_open->trampoline(&f, g_open->user);
+}
+void scope_close(FScope& n) {
+    KilnCallFrame f{};
+    f.gpr[0] = reinterpret_cast<uintptr_t>(n.scope);
+    g_op = 2;
+    g_close->trampoline(&f, g_close->user);
+}
+void draw_bar(int i) {
+    float rect[4]{};
+    KilnCallFrame f{};
+    f.gpr[0] = reinterpret_cast<uintptr_t>(rect);
+    f.gpr[1] = reinterpret_cast<uintptr_t>(g_bars[i]);
+    f.gpr[2] = reinterpret_cast<uintptr_t>(g_bundle) + static_cast<uintptr_t>(kStyles[i]);
+    g_op = 1;
+    g_bar->trampoline(&f, g_bar->user);
+}
+// the panel's call: r9 is health's frame colour, the enable byte and the rectangle pointer are on the stack
+void panel_call() {
+    std::memset(g_stack, 0, sizeof g_stack);
+    g_stack[0x20] = 1;
+    KilnRegisters regs{};
+    regs.rsp = reinterpret_cast<uintptr_t>(g_stack);
+    std::memcpy(&g_panel_in, g_bundle + kStyles[0], 8);
+    regs.r9 = g_panel_in;
+    g_panel->trampoline(&regs, g_panel->user);
+    g_panel_out = regs.r9;
+}
+
+// The HUD: the UI space, the food column, the status list (its close is left out once), the three bars and the panel's call.
+void hud() {
+    scope_open(g_space, "doPlayStateUi()");
+    scope_open(g_food, "foodIconParent");
+    scope_close(g_food);
+    scope_open(g_list, "buffDebuffParent");
+    if (g_list_closes) scope_close(g_list);
+    scope_open(g_vitals, "vitalBars");
+    draw_bar(0);
+    if (g_mana_drawn) draw_bar(1);
+    draw_bar(2);
+    scope_close(g_vitals);
+    panel_call();
+    scope_close(g_space);
+}
+
+KilnResult original(KilnCallFrame* f) {
+    if (g_op == 1) {  // ResourceBar(out, bar, style): lays the bar out and notes what it was given
+        const int i = static_cast<int>((reinterpret_cast<uint8_t*>(f->gpr[1]) - &g_bars[0][0]) / 0xd8);
+        const auto* style = reinterpret_cast<const uint8_t*>(f->gpr[2]);
+        Seen& s = g_seen[i];
+        g_layer.top(s.top);
+        s.depth = g_layer.count();
+        std::memcpy(s.style, style, 48);
+        s.private_style = style < g_bundle || style >= g_bundle + sizeof g_bundle;
+        s.drawn = true;
+        const float rect[4] = {24.4f, 33.4f + 24.0f * static_cast<float>(i), 320.0f, 18.0f};
+        std::memcpy(reinterpret_cast<void*>(f->gpr[0]), rect, sizeof rect);
+        f->rax = f->gpr[0];
+    } else if (g_op == 0) {  // the UI frame
+        hud();
+    }
+    return KILN_OK;
+}
+
+}  // namespace edits_gf
+
+void test_playerbars_edits_gf() {
+    using namespace edits_gf;
+    static std::map<std::string, uintptr_t> s_syms;
+    static std::map<std::string, int64_t> s_csts;
+    constexpr uintptr_t kFrame = 0x140d21000ull, kBar = 0x140d22000ull, kOpen = 0x140d23000ull, kClose = 0x140d24000ull,
+                        kPush = 0x140d25000ull, kPop = 0x140d26000ull, kPanel = 0x140d27000ull, kStatus = 0x140d28000ull;
+    s_syms = {{"ui/GameUiFrame", kFrame},    {"ui/ResourceBar", kBar}, {"ui/UiScopeOpen", kOpen},
+              {"ui/UiScopeClose", kClose},   {"ui/UiPushTransform", kPush}, {"ui/UiPopTransform", kPop},
+              {"ui/VitalPanelCall", kPanel}, {"ui/HudStatus", kStatus},
+              {"ui/UiApp", reinterpret_cast<uintptr_t>(&g_app_ptr)}};
+    s_csts = {{"ui/pb.bundle", 0xc8},         {"ui/pb.style_health", 0x100}, {"ui/pb.style_mana", 0x180},
+              {"ui/pb.style_stamina", 0x140}, {"ui/pb.style_focus", 0x1c0},  {"ui/pb.bar_tick", 0x54},
+              {"ui/pb.bar_values", 0x18},     {"ui/sys.frame_arg", 0x10},    {"ui/sys.viewport", 0x40},
+              {"ui/sys.px_per_unit", 0x50},   {"ui/scope.node", 0x08},       {"ui/scope.outline", 0x20},
+              {"ui/node.pos", 0x70},          {"ui/node.rect", 0x114},       {"ui/node.owner", 0x50},
+              {"ui/owner.ctx", 0x18},         {"ui/ctx.kind", 0x08},         {"ui/ctx.kind_draw", 4},
+              {"ui/ctx.draw_list", 0x6ce0},   {"ui/ctx.clip", 0x21d0},       {"ui/ctx.xforms", 0x21e0},
+              {"ui/ctx.xform_index", 0x4208}, {"ui/ctx.xform_count", 0x4210}, {"ui/xform.entry_size", 16},
+              {"ui/dl.xform_index", 0x3522c}, {"ui/dl.xform_flag", 0x352d2}, {"ui/pb.bar_scale", 4},
+              {"ui/pb.bar_fill", 0x34},       {"ui/pb.bar_trail", 0x7c},     {"ui/pb.bar_falling", 0x50},
+              {"ui/pb.bar_rising", 0xd5},     {"ui/pb.style_rising", 0x28}};
+    std::memset(g_sys, 0, sizeof g_sys);
+    std::memset(g_app, 0, sizeof g_app);
+    std::memset(g_bundle, 0, sizeof g_bundle);
+    std::memset(g_bars, 0, sizeof g_bars);
+    const float vp[4] = {0.0f, 0.0f, 2560.0f, 1440.0f};
+    std::memcpy(g_sys + 0x40, vp, sizeof vp);
+    const float ppu = 2.0f;
+    std::memcpy(g_sys + 0x50, &ppu, 4);
+    g_app_ptr = reinterpret_cast<uintptr_t>(g_app);
+    const uintptr_t bundle = reinterpret_cast<uintptr_t>(g_bundle);
+    std::memcpy(g_app + 0xc8, &bundle, 8);
+    // the game's colour blocks (frame, empty, fill, end, damage, heal): ABGR with the intensities 1, 1.25, 1.5, 1.75, 2, 2.25
+    for (int i = 0; i < 4; ++i) {
+        const uint32_t abgr[6] = {0xff202020u + static_cast<uint32_t>(i), 0xff303030u, 0xffd0d0d0u, 0xff909090u, 0xff0000a0u, 0xff00c000u};
+        for (int c = 0; c < 6; ++c) {
+            const float intensity = 1.0f + static_cast<float>(c) * 0.25f;
+            std::memcpy(g_bundle + kStyles[i] + c * 8, &abgr[c], 4);
+            std::memcpy(g_bundle + kStyles[i] + c * 8 + 4, &intensity, 4);
+        }
+        const int32_t v[2] = {80, 100};
+        std::memcpy(g_bars[i] + 0x18, v, sizeof v);
+    }
+    g_layer = FLayer{};
+    g_layer.init();
+    g_space = FScope{};
+    g_food = FScope{};
+    g_list = FScope{};
+    g_vitals = FScope{};
+    for (FScope* n : {&g_space, &g_food, &g_list, &g_vitals}) {
+        n->link();
+        g_layer.attach(*n);
+    }
+    g_space.rect(0, 0, 2084.2f, 1080);
+    g_food.rect(10, 20, 60, 120);
+    g_list.rect(90, 20, 200, 21.6f);
+    g_style_writes = 0;
+    g_mana_drawn = true;
+    g_list_closes = true;
+    g_panel_feature = true;
+
+    HookInstallLog log;
+    log.symbols = s_syms;
+    log.features = {"ui.player_bars", "ui.player_bar_edits", "ui.player_bar_panel", "ui.game_hud_parts", "ui.game_hud_scale", "ui.shield_bars"};
+    kiln::gate::GameFunctionsCore core(make_gf_env(&log));
+    const KilnGateFunctionsApi* api = core.table();
+    gf::bind(api);
+    auto push_fake = gf::ui::uiPushTransform::set_fake(api, [](void*, const void* xf) {
+        const float* f = static_cast<const float*>(xf);
+        const uint64_t c = g_layer.count();
+        g_layer.table[c * 4] = f[0], g_layer.table[c * 4 + 1] = f[1], g_layer.table[c * 4 + 2] = f[2];
+        g_layer.index[c] = static_cast<uint16_t>(c);
+        g_layer.set_count(c + 1);
+        g_layer.pushed.push_back({f[0], f[1], f[2]});
+    });
+    auto pop_fake = gf::ui::uiPopTransform::set_fake(api, [](void*) {
+        g_layer.set_count(g_layer.count() - 1);
+        ++g_layer.pops;
+    });
+
+    playerbars_reset_for_tests();
+    kiln::uivalues::env() = kiln::uivalues::Env{};
+    kiln::uivalues::env().client_side = [] { return true; };
+    kiln::uivalues::env().layout_supported = [] { return true; };
+    kiln::uivalues::env().owner_alive = [](KilnOwner o) { return o != 9; };  // owner 9 is gone
+    kiln::uivalues::env().feature_open = [](const char* n) {
+        return n && (g_panel_feature || std::strcmp(n, "ui.player_bar_panel") != 0) && (std::strcmp(n, "ui.player_bars") == 0 || std::strcmp(n, "ui.player_bar_edits") == 0 ||
+                     std::strcmp(n, "ui.player_bar_panel") == 0 || std::strcmp(n, "ui.shield_bars") == 0);
+    };
+    kiln::uivalues::env().symbol = [](const char* n, uintptr_t* out) {
+        auto it = s_syms.find(n);
+        if (it == s_syms.end()) return false;
+        *out = it->second;
+        return true;
+    };
+    kiln::uivalues::env().constant = [](const char* n, int64_t* out) {
+        auto it = s_csts.find(n);
+        if (it == s_csts.end()) return false;
+        *out = it->second;
+        return true;
+    };
+    kiln::uivalues::env().read = [](void* dst, uintptr_t src, size_t n) {
+        if (src < 0x10000) return false;
+        std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+        return true;
+    };
+    kiln::uivalues::env().write = [](uintptr_t dst, const void* src, size_t n) {
+        if (dst < 0x10000) return false;
+        if (dst - reinterpret_cast<uintptr_t>(g_bundle) < sizeof g_bundle) {
+            ++g_style_writes;
+            return false;  // a read-only UI bundle
+        }
+        std::memcpy(reinterpret_cast<void*>(dst), src, n);
+        return true;
+    };
+    kiln::uivalues::env().hook_raw = nullptr;  // no legacy fallback
+    kiln::uivalues::env().hook_mid = nullptr;
+    kiln::uivalues::env().call_game = nullptr;
+    log.original_handler = &original;
+
+    const auto* T = playerbars_table();
+    CHECK(T->header.size == sizeof(KilnUiPlayerBarsApi) && T->set_bar_edits, "playerbars edits: the table has set_bar_edits");
+    KilnUiPlayerBarsStatus st{};
+    st.size = sizeof st;
+    CHECK(T->prepare(&st) == KILN_OK && st.ready == 1 && st.edits == 0, "playerbars edits: prepare installs nothing of the edits (edits %u)", st.edits);
+    CHECK(log.entry_for(kOpen) == nullptr && log.tap_for(kPanel) == nullptr, "playerbars edits: no scope tap before the first edit");
+
+    // a bad edit set is refused whatever the state; clearing before the install installs nothing
+    KilnUiPlayerBarEdit bad{};
+    bad.bar = KILN_UI_PLAYERBAR_FOCUS;
+    CHECK(T->set_bar_edits(0, &bad, 1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "playerbars edits: the focus bar cannot be edited");
+    CHECK(T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK && log.entry_for(kOpen) == nullptr, "playerbars edits: clearing installs nothing");
+
+    // health moved and recoloured, mana hidden, the panel tinted, the status list grown upward
+    KilnUiPlayerBarEdit e[2]{};
+    e[0].bar = KILN_UI_PLAYERBAR_HEALTH;
+    e[0].dx = 30.0f;
+    e[0].dy = 10.0f;
+    e[0].flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_FILL_SET;
+    e[0].fill = 0x2040a000u;
+    e[1].bar = KILN_UI_PLAYERBAR_MANA;
+    e[1].flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_HIDDEN;
+    const KilnUiPlayerBarsLayout lay{{0, 1, 2}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET |
+                                       KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0x336699ffu};
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: set_bar_edits installs on its first call");
+    CHECK(T->prepare(&st) == KILN_OK && (st.edits & 0xffu) == (KILN_UI_PLAYERBARS_EDITS_BARS | KILN_UI_PLAYERBARS_EDITS_PANEL),
+          "playerbars edits: prepare reports both kinds (edits %u, why %s)", st.edits, st.reason);
+    g_open = log.entry_for(kOpen);
+    g_close = log.entry_for(kClose);
+    g_bar = log.entry_for(kBar);
+    g_panel = log.tap_for(kPanel);
+    const auto* frame = log.entry_for(kFrame);
+    CHECK(g_open && g_open->trampoline && g_close && g_close->trampoline && g_bar && frame && g_panel && g_panel->trampoline,
+          "playerbars edits: the scope open and close taps and the panel tap are installed");
+    if (!(g_open && g_close && g_bar && frame && g_panel)) {
+        playerbars_reset_for_tests();
+        gf::bind(nullptr);
+        return;
+    }
+    const size_t installs = log.entry_installs.size() + log.tap_installs.size();
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK && log.entry_installs.size() + log.tap_installs.size() == installs,
+          "playerbars edits: a second call installs nothing more");
+
+    auto run_frame = [&]() {
+        for (Seen& s : g_seen) s = Seen{};
+        g_layer.pushed.clear();
+        KilnCallFrame f{};
+        f.gpr[0] = reinterpret_cast<uintptr_t>(g_sys + 0x10);
+        g_op = 0;
+        frame->trampoline(&f, frame->user);
+    };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+    KilnUiPlayerBarSnapshot rows[4]{};
+    uint32_t n = 0;
+    uint64_t fr = 0;
+
+    // frame 1: no rectangles from a frame before, so the bars stack where the game has them; health is moved, mana is hidden
+    run_frame();
+    CHECK(g_seen[0].drawn && g_seen[0].depth == 1 && near(g_seen[0].top[0], 1) && near(g_seen[0].top[1], 30) && near(g_seen[0].top[2], 10),
+          "playerbars edits: health is drawn under a translation of (30, 10)");
+    CHECK(g_seen[1].depth == 1 && near(g_seen[1].top[1], -20000) && near(g_seen[1].top[2], -20000),
+          "playerbars edits: mana is drawn 20000 units up and left");
+    CHECK(g_seen[2].depth == 0, "playerbars edits: stamina is not translated in the first frame");
+    CHECK(g_layer.count() == 0 && g_layer.pushed.size() == 3 && static_cast<size_t>(g_layer.pops) == g_layer.pushed.size(),
+          "playerbars edits: every translation is popped (%zu pushed, %d popped)", g_layer.pushed.size(), g_layer.pops);
+    CHECK(near(g_layer.pushed[0][2], 98.4f) && g_layer.pushed[0][1] == 0,
+          "playerbars edits: the status list moved 98.4 units down, to the food column's bottom");
+    // the game's colour block, with the player's fill and the end that follows it: a private copy, the bundle untouched
+    CHECK(g_seen[0].private_style && !g_seen[1].private_style && !g_seen[2].private_style, "playerbars edits: only health has a private style");
+    uint32_t fill, fill_end, empty;
+    float fill_intensity, end_intensity;
+    std::memcpy(&fill, g_seen[0].style + 16, 4);
+    std::memcpy(&fill_intensity, g_seen[0].style + 20, 4);
+    std::memcpy(&fill_end, g_seen[0].style + 24, 4);
+    std::memcpy(&end_intensity, g_seen[0].style + 28, 4);
+    std::memcpy(&empty, g_seen[0].style + 8, 4);
+    CHECK(fill == 0xffa04020u && fill_intensity == 1.5f && fill_end == 0xffc68c79u && end_intensity == 1.75f && empty == 0xff303030u,
+          "playerbars edits: health's fill 0xffa04020 (the game's alpha and intensity), its end lightened, the rest the game's (%08x %08x)", fill, fill_end);
+    CHECK(g_style_writes == 0, "playerbars edits: the UI bundle is never written");
+    CHECK(g_panel_out != g_panel_in, "playerbars edits: the panel's tint was replaced");
+    uint32_t panel_abgr;
+    float panel_intensity;
+    std::memcpy(&panel_abgr, &g_panel_out, 4);
+    std::memcpy(&panel_intensity, reinterpret_cast<const uint8_t*>(&g_panel_out) + 4, 4);
+    CHECK(panel_abgr == 0xff996633u && panel_intensity == 1.0f, "playerbars edits: the panel is 0x336699 with the game's alpha and intensity (%08x)", panel_abgr);
+
+    // frame 2: stacked from the first frame's rectangles; mana is hidden, so stamina closes up under health
+    run_frame();
+    CHECK(g_seen[2].depth == 1 && near(g_seen[2].top[1], 0) && near(g_seen[2].top[2], -24.0f), "playerbars edits: stamina closes up under health (dy %g)", g_seen[2].top[2]);
+    CHECK(g_layer.count() == 0 && g_layer.pushed.size() == 4 && static_cast<size_t>(g_layer.pops) == 7, "playerbars edits: four translations in the frame, all popped");
+    T->copy(rows, 4, &n, &fr);
+    CHECK(rows[KILN_UI_PLAYERBAR_HEALTH].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE, "playerbars edits: health is reported");
+    CHECK(near(rows[KILN_UI_PLAYERBAR_HEALTH].canvas_x, 54.4f) && near(rows[KILN_UI_PLAYERBAR_HEALTH].canvas_y, 43.4f) &&
+              near(rows[KILN_UI_PLAYERBAR_HEALTH].canvas_w, 320.0f),
+          "playerbars edits: health's reported rectangle is where it is drawn (%g, %g)", rows[0].canvas_x, rows[0].canvas_y);
+    CHECK(!(rows[KILN_UI_PLAYERBAR_MANA].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE), "playerbars edits: a hidden bar is not reported as visible");
+    CHECK(near(rows[KILN_UI_PLAYERBAR_STAMINA].canvas_y, 57.4f), "playerbars edits: stamina is reported in its new place (%g)", rows[2].canvas_y);
+
+    // a second owner: Kiln's own word (owner 0) wins where it has the field, the mod's stands where Kiln said nothing
+    KilnUiPlayerBarEdit mod[1]{};
+    mod[0].bar = KILN_UI_PLAYERBAR_HEALTH;
+    mod[0].dx = 200.0f;
+    mod[0].flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_HEAL_SET;
+    mod[0].heal = 0x00ff0000u;
+    CHECK(T->set_bar_edits(9, mod, 1, nullptr) == KILN_ERR_REVOKED, "playerbars edits: a dead owner is refused");
+    CHECK(T->set_bar_edits(5, mod, 1, nullptr) == KILN_OK, "playerbars edits: a mod's set is accepted");
+    CHECK(T->prepare(&st) == KILN_OK && ((st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK) == 2,
+          "playerbars edits: status reports two owners with a set (edits %x)", st.edits);
+    run_frame();
+    uint32_t heal;
+    std::memcpy(&heal, g_seen[0].style + 40, 4);
+    CHECK(near(g_seen[0].top[1], 30) && heal == 0xff00ff00u, "playerbars edits: owner 0's placement wins, the mod's heal colour stands (x %g, heal %08x)", g_seen[0].top[1], heal);
+    T->copy(rows, 4, &n, &fr);
+    CHECK((rows[KILN_UI_PLAYERBAR_HEALTH].flags & KILN_UI_PLAYERBAR_SNAP_EDITED) && (rows[KILN_UI_PLAYERBAR_STAMINA].flags & KILN_UI_PLAYERBAR_SNAP_EDITED),
+          "playerbars edits: the moved and recoloured bars are EDITED");
+    playerbars_owner_retired(5);
+    run_frame();
+    std::memcpy(&heal, g_seen[0].style + 40, 4);
+    CHECK(near(g_seen[0].top[1], 30) && heal == 0xff00c000u, "playerbars edits: when the owner unloads its colour is gone");
+    CHECK(T->prepare(&st) == KILN_OK && ((st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK) == 1, "playerbars edits: one owner left");
+    CHECK(T->set_bar_edits(5, mod, 1, nullptr) == KILN_OK && T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK, "playerbars edits: Kiln drops its own set");
+    run_frame();
+    CHECK(near(g_seen[0].top[1], 200), "playerbars edits: the mod's placement takes over when Kiln clears its own (x %g)", g_seen[0].top[1]);
+    T->copy(rows, 4, &n, &fr);
+    CHECK(!(rows[KILN_UI_PLAYERBAR_MANA].flags & KILN_UI_PLAYERBAR_SNAP_EDITED), "playerbars edits: a bar nobody edited is not EDITED");
+    playerbars_owner_retired(5);
+
+    // clearing: the next frame is the game's own
+    CHECK(T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK, "playerbars edits: edits cleared");
+    run_frame();
+    CHECK(g_layer.pushed.empty() && !g_seen[0].private_style && g_panel_out == g_panel_in && g_seen[0].depth == 0,
+          "playerbars edits: with no edits the frame is the game's own");
+
+    // a shield on the health bar and a colour edit: one private copy of the style carries both (the shield's colour in the heal slot)
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: edits set for the shield");
+    const float whole = 1.0f, half = 0.5f;
+    std::memcpy(g_bars[0] + 4, &whole, 4);   // the bar's full width, in fill units
+    std::memcpy(g_bars[0] + 0x34, &half, 4);  // half full
+    CHECK(T->set_own_shield(10, 0xf4eedcff) == KILN_OK, "playerbars edits: the shield is accepted");
+    run_frame();
+    uint32_t shield_abgr;
+    float shield_strength;
+    std::memcpy(&fill, g_seen[0].style + 16, 4);
+    std::memcpy(&shield_abgr, g_seen[0].style + 40, 4);
+    std::memcpy(&shield_strength, g_seen[0].style + 44, 4);
+    CHECK(g_seen[0].private_style && fill == 0xffa04020u && shield_abgr == 0xffdceef4u && shield_strength == 1.0f,
+          "playerbars edits: the health style is one private copy with the player's fill and the shield's colour (%08x, %08x)", fill, shield_abgr);
+    CHECK(g_style_writes == 0, "playerbars edits: the shield and the edit leave the UI bundle alone");
+    T->set_own_shield(0, 0);
+
+    // the status list's close never comes: dropped at the frame's end, moving turns off, colours and the panel go on
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: edits set again");
+    g_list_closes = false;
+    run_frame();
+    CHECK(g_layer.pushed.size() >= 1 && g_layer.count() != 0, "playerbars edits: the unclosed status list's translation is left on the stack, not popped by guesswork");
+    g_layer.set_count(0);  // (the game's own frame end resets the stack)
+    g_list_closes = true;
+    g_layer.pushed.clear();
+    run_frame();
+    CHECK(g_layer.pushed.empty() && g_seen[0].private_style && g_panel_out != g_panel_in,
+          "playerbars edits: after the lost close nothing is moved but the colours and the panel's tint go on");
+    CHECK(T->prepare(&st) == KILN_OK && (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) && (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL),
+          "playerbars edits: both kinds still reported");
+    CHECK(g_style_writes == 0, "playerbars edits: the UI bundle was never written");
+
+    // the panel's call does not resolve on this build (its feature is off): the bars still work, and status.reason says why
+    playerbars_reset_for_tests();
+    g_panel_feature = false;
+    log.features.erase("ui.player_bar_panel");
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: set_bar_edits works with the panel's feature off");
+    CHECK(T->prepare(&st) == KILN_OK && st.edits == ((1u << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) | KILN_UI_PLAYERBARS_EDITS_BARS) &&
+              std::string(st.reason).find("ui.player_bar_panel is off") != std::string::npos,
+          "playerbars edits: only the bars are on, and status.reason names the panel (edits %x, reason '%s')", st.edits, st.reason);
+
+    playerbars_reset_for_tests();
+    (void)push_fake;
+    (void)pop_fake;
+    gf::bind(nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -2697,6 +3153,7 @@ int main() {
     test_preview_taps_and_isolation();
     test_enemybars_and_damagenumbers_gf();
     test_playerbars_gf();
+    test_playerbars_edits_gf();
     test_tints_lazy_sub_and_noop_skip_gf();
     test_tints_add_remove_threads_gf();
     std::printf("game_functions_pilot_test: %d passed, %d failed\n", g_pass, g_fail);

@@ -19,13 +19,17 @@
 
 namespace kiln::devbridge {
 
-std::vector<std::string> command_names(bool with_screenshot, bool with_load_world, bool with_hud) {
+std::vector<std::string> command_names(bool with_screenshot, bool with_load_world, bool with_hud, bool with_bars) {
     std::vector<std::string> k = {"hello", "console", "state", "mods", "log", "wait"};
     if (with_screenshot) k.push_back("screenshot");
     if (with_load_world) k.push_back("load_world");
     if (with_hud) {
         k.push_back("hud_parts");
         k.push_back("hud_edit");
+    }
+    if (with_bars) {
+        k.push_back("bars_state");
+        k.push_back("bars_edit");
     }
     k.push_back("quit");
     return k;
@@ -272,7 +276,7 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (!h.exe_sha256.empty()) o.str("exe_sha256", h.exe_sha256);
         o.boolean("verified", h.verified).boolean("hooks_enabled", h.hooks_enabled);
         o.str("process", h.dedicated ? "dedicated server" : "client").num("pid", h.pid);
-        o.num("protocol", kProtocolVersion).raw("commands", strings_json(command_names(shot_listed(), load_world_listed(), hud_listed())));
+        o.num("protocol", kProtocolVersion).raw("commands", strings_json(command_names(shot_listed(), load_world_listed(), hud_listed(), bars_listed())));
         o.raw("events", "[]").num("max_clients", kMaxClients);
         reply_ok(c, r.id, o.members());
     }
@@ -294,6 +298,19 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (!parse_hud_edits(*list, &edits, &err)) return bad(c, r.id, err);
         if (!src.hud_edit) return reply_error(c, r.id, code::kUnavailable, "hud_edit is not available");
         hud_reply(c, r, src.hud_edit(edits));
+    }
+    // ---- bars_state, bars_edit ----
+    bool bars_listed() const { return src.bars_state && src.bars_edit; }
+    void do_bars_state(ClientId c, const Request& r) {
+        if (!src.bars_state) return reply_error(c, r.id, code::kUnavailable, "bars_state is not available");
+        hud_reply(c, r, src.bars_state());
+    }
+    void do_bars_edit(ClientId c, const Request& r) {
+        BarsRequest request;
+        std::string err;
+        if (!parse_bars_request(r.body, &request, &err)) return bad(c, r.id, err);
+        if (!src.bars_edit) return reply_error(c, r.id, code::kUnavailable, "bars_edit is not available");
+        hud_reply(c, r, src.bars_edit(request));
     }
     void do_quit(ClientId c, const Request& r) {
         if (!src.quit) return reply_error(c, r.id, code::kUnavailable, "quit is not available");
@@ -594,9 +611,11 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (cmd == "load_world") return do_load_world(c, r);
         if (cmd == "hud_parts") return do_hud_parts(c, r);
         if (cmd == "hud_edit") return do_hud_edit(c, r);
+        if (cmd == "bars_state") return do_bars_state(c, r);
+        if (cmd == "bars_edit") return do_bars_edit(c, r);
         if (cmd == "quit") return do_quit(c, r);
         reply_error(c, r.id, code::kUnknownCommand,
-                    "unknown command '" + cmd + "' (commands: " + joined(command_names(shot_listed(), load_world_listed(), hud_listed())) + ")");
+                    "unknown command '" + cmd + "' (commands: " + joined(command_names(shot_listed(), load_world_listed(), hud_listed(), bars_listed())) + ")");
     }
 };
 
