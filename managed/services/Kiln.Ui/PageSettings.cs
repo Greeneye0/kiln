@@ -4,7 +4,8 @@
 //  - the directory (route ""): the SETTINGS title, the search box with its clear X (Ctrl+F, Y / Triangle), "Kiln preferences"
 //    (Kiln, Graphics side by side on one compact line) and "Mod settings" (each mod with settings, by name, in the scroll list
 //    of one-line rows), each with its icon, name, setting count and its Modified / Needs restart badge; one opens the owner's
-//    form;
+//    form; the search finds an owner by its name, mod id or one of its settings (a row found only through settings has a
+//    second line naming them);
 //  - an owner's form (route "owner:<id>"): "‹ Settings" back, the owner's name, its fields by section as visual pickers
 //    (toggle, slider with wheel steps and a typed value, drop-down, swatches, item slots, text), applied as they change (no
 //    Apply button), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo
@@ -496,7 +497,9 @@ internal sealed partial class PageSettings : IKilnPage
                 }
             }
             SettingsDraw.MoveTo(ui, x0, y);
-            var rowUnits = ModRow * g;
+            // a row that says which settings it was found by has a second line: the taller row of the Mods page while any does
+            var found = SettingsDirectory.Term(_query).Length > 0 && mods.Any(o => SettingsDirectory.FoundBy(o, _query).Count > 0);
+            var rowUnits = found ? Math.Max(ModRow * g, t.Metric(UiMetric.LibraryRow)) : ModRow * g;
             if (!ui.BeginChild("kiln.settings.mods", x1 - x0, Math.Max(rowUnits * s, pb - 20 * s - y), UiChildFlags.NavFlattened,
                     UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
             {
@@ -548,6 +551,17 @@ internal sealed partial class PageSettings : IKilnPage
     internal const float LinePad = 13, TileIcon = 22, TileIconGap = 12, RowIconGap = 15, ChevronColumn = 24, ColumnGap = 12,
         BadgeColumn = 147, CountColumn = 54, BadgeChrome = 2 * 9 + 11 + 7, BadgeText = 17, TileText = 21;
 
+    /// <summary>The second line of a row found through its settings (<see cref="SettingsDirectory.FoundBy"/>): their labels in
+    /// <paramref name="width"/> pixels, as many as fit and then "…", measured as <see cref="FitLine"/> does (the row's room
+    /// less the columns on its right, whether or not they are drawn: the line is the smaller one and never reaches them).</summary>
+    internal static string FitFound(IReadOnlyList<string> labels, float width, float s,
+        Func<string, GameTextStyle, float, float> measure)
+    {
+        var line = KilnText.T("settingspage.found", ("settings", string.Join(", ", labels)));
+        var room = width - (LinePad + ModIcon + 4 + RowIconGap + LinePad + ChevronColumn + ColumnGap + 2 + CountColumn + ColumnGap + BadgeColumn + ColumnGap) * s;
+        return TextFit.Ellipsize(line, Math.Max(0, room), text => measure(text, GameTextStyle.UiSecondary, 0));
+    }
+
     /// <summary>What an owner's one line shows in <paramref name="width"/> pixels at <paramref name="s"/> pixels per unit and the
     /// player's <paramref name="textScale"/> (kiln.ui.widgets' row cuts its name off where the columns on its right begin): the
     /// name whole with its setting count when both fit; else the count goes (the form shows it) and a name still too long ends
@@ -591,9 +605,11 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         var t = UiGameLook.Tokens;
         var (title, count) = _measure is { } m ? FitLine(o.Name, CountOf(o), badge, tile, icon is not null, width, s, t.TextScale, m) : (o.Name, CountOf(o));
+        var found = !tile && _measure is not null ? SettingsDirectory.FoundBy(o, _query) : [];
         var row = new UiRowContent
         {
             Title = title,
+            Subtitle = found.Count > 0 ? FitFound(found, width, s, _measure!) : null,
             Trailing = count,
             SmallIcon = tile,
             Badge = badge,

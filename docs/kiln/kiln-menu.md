@@ -99,7 +99,10 @@ in `kiln/state/mod-changelog.json`, one for the game and not per launcher profil
 
 A list of what has settings: **Kiln** and **Graphics** first, then your mods. A mod marked **Modified** has a value
 that is not its default; **Needs restart** has a saved value that only applies at the next launch. Search the list by
-name.
+name or mod id, and (since the next release) by the names of a mod's settings too: "chest" lists Treasure Tweaks if one of
+its settings is "Hide world chests", and its row says which settings matched ("Settings: Hide world chests, Hide dungeon
+chests"). The name of a setting, the heading it sits under and its raw name in the mod's file count; its description does
+not.
 
 Open one to change its settings:
 

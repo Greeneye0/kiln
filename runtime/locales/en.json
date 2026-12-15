@@ -780,7 +780,7 @@
   "settingspage": {
     "title": "Settings",
     "title_short": "Settings",
-    "search": "Search Kiln or a mod",
+    "search": "Search Kiln, a mod or a setting",
     "group": {
       "kiln": "Kiln preferences",
       "mods": "Mod settings"
@@ -791,13 +791,14 @@
     },
     "count_page": "Its own settings page",
     "count_actions": "Actions",
+    "found": "Settings: {settings}",
     "marker": {
       "restart": "Needs restart",
       "modified": "Modified"
     },
     "empty": {
       "title": "No matching settings",
-      "hint": "Try another mod name.",
+      "hint": "Try another mod or setting name.",
       "clear": "Clear search"
     },
     "on": "On",

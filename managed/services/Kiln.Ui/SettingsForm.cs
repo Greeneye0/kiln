@@ -6,7 +6,8 @@
 //    key: a config's "trackingRadius" is "Tracking radius"; the raw id only in the inspector's "# Show raw ID"), its value,
 //    default, range or choices, who may change it, whether it applies at the next launch and what runs until then;
 //  - SettingsOwner: Kiln, Graphics, or a mod, with its fields; its marker in the directory (Needs restart before Modified);
-//  - SettingsDirectory: the directory's search and order (Kiln's own entries first, then the mods by name);
+//  - SettingsDirectory: the directory's search (an owner's name, mod id or settings) and order (Kiln's own entries first, then the
+//    mods by name), and the form's search over one owner's settings;
 //  - SettingsEditor / SettingsHistory: live apply (no Apply button), one Undo step per gesture (a slider drag, typing a text),
 //    per-owner Undo of the last change, Reset to defaults as one step that keeps locked values;
 //  - ConfigFields: a mod's typed configs (Kiln.Api's registry, ConfigScreens' model) as fields, and a field's value back;
@@ -202,17 +203,57 @@ internal static class SettingValues
     };
 }
 
-/// <summary>The directory's search and order.</summary>
+/// <summary>The directory's search and order, and the form's search over one owner's settings.</summary>
 internal static class SettingsDirectory
 {
-    /// <summary>The owner matches the search term (its name or its mod id, any case; a blank term matches all).</summary>
-    public static bool Matches(SettingsOwner o, string? query)
+    // a term is matched as typed: trimmed, partial, any case; a blank one matches all
+    internal static string Term(string? query) => query?.Trim() ?? "";
+
+    /// <summary>The owner's name or its mod id has the term (any case; a blank term matches all).</summary>
+    public static bool NameMatches(SettingsOwner o, string? query)
     {
-        var q = query?.Trim() ?? "";
+        var q = Term(query);
         if (q.Length == 0) return true;
         return o.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
                o.ModId is { } id && id.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The setting has the term (any case; a blank term matches all) in its label as the player sees it, in the caption
+    /// of the group it is under, or in its key or raw id (what the mod's file calls it, for the player who has read that). Its
+    /// description, hint and values are not searched: a long sentence would list nearly every owner for a common word.</summary>
+    public static bool FieldMatches(SettingField f, string? query)
+    {
+        var q = Term(query);
+        if (q.Length == 0) return true;
+        return f.Label.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
+               f.Section is { } section && section.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
+               f.Key.Contains(q, StringComparison.OrdinalIgnoreCase) || f.RawId.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The fields that have the term, in their order and each still under its own group (a blank term: all of them).
+    /// A term that is a group's caption keeps the whole group.</summary>
+    public static IReadOnlyList<SettingField> MatchingFields(IReadOnlyList<SettingField> fields, string? query) =>
+        Term(query).Length == 0 ? fields : fields.Where(f => FieldMatches(f, query)).ToArray();
+
+    /// <summary>The owner matches the search term: its name or mod id (<see cref="NameMatches"/>), or one of its settings
+    /// (<see cref="FieldMatches"/>).</summary>
+    public static bool Matches(SettingsOwner o, string? query) =>
+        NameMatches(o, query) || o.Fields.Any(f => FieldMatches(f, query));
+
+    /// <summary>The labels of the settings that made the owner match, for its row to say why it is listed: none when its name or
+    /// mod id has the term (the row says nothing more than it does without a search), else the first <paramref name="max"/>
+    /// labels in the form's order.</summary>
+    public static IReadOnlyList<string> FoundBy(SettingsOwner o, string? query, int max = 4)
+    {
+        if (Term(query).Length == 0 || NameMatches(o, query)) return [];
+        return o.Fields.Where(f => FieldMatches(f, query)).Select(f => f.Label).Take(max).ToArray();
+    }
+
+    /// <summary>Opening the owner from a search lands on its matches (the form's search starts with the term): when the term is
+    /// in its settings and not in its name. A name that has the term too would open a form of the few settings that happen to
+    /// have it, or of none, while the player looked for the mod.</summary>
+    public static bool CarriesTerm(SettingsOwner o, string? query) =>
+        Term(query).Length > 0 && !NameMatches(o, query) && o.Fields.Any(f => FieldMatches(f, query));
 
     /// <summary>The matches in the directory's two groups: Kiln's own (Kiln, then Graphics) and the mods' (in load order as the
     /// Mods page lists them, then by name).</summary>

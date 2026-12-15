@@ -202,6 +202,103 @@ public sealed class ModelTests
         Assert.Empty(mods);
     }
 
+    private static SettingField L(string key, string label, string? section = null, string raw = "") =>
+        new() { Key = key, Label = label, Section = section, RawId = raw, Kind = SettingControl.Toggle, Value = true, Default = true };
+
+    private static SettingsOwner Chests() => new("chests", "Treasure Tweaks", SettingsOwnerKind.Mod,
+    [
+        L("loot/hideWorld", "Hide world chests", "Loot", "hideWorldChests"),
+        L("loot/hideDungeon", "Hide dungeon chests", "Loot"),
+        L("map/radius", "Marker radius", "Map"),
+        L("map/Pins", "Show pins", "Map"),
+    ], "ttweaks");
+
+    [Fact]
+    public void A_setting_matches_by_its_label_its_group_caption_and_its_keys_in_any_case_and_never_by_its_description()
+    {
+        var f = L("loot/hideWorld", "Hide world chests", "Loot Rules", "hideWorldChests") with { Description = "Hides every treasure box" };
+        Assert.True(SettingsDirectory.FieldMatches(f, ""));
+        Assert.True(SettingsDirectory.FieldMatches(f, "  "));
+        Assert.True(SettingsDirectory.FieldMatches(f, "WORLD CH"));
+        Assert.True(SettingsDirectory.FieldMatches(f, "loot rules"));
+        Assert.True(SettingsDirectory.FieldMatches(f, "loot/hide"));
+        Assert.True(SettingsDirectory.FieldMatches(f, "hideworldchests"));
+        Assert.False(SettingsDirectory.FieldMatches(f, "treasure"));
+        Assert.False(SettingsDirectory.FieldMatches(f, "radius"));
+    }
+
+    [Fact]
+    public void An_owner_matches_through_a_setting_and_keeps_the_directorys_order()
+    {
+        SettingsOwner[] owners =
+        [
+            Chests(),
+            new("chest-finder", "Chest Finder", SettingsOwnerKind.Mod, [L("a", "Show finder")], "chest-finder", Order: 5),
+            new("kiln", "Kiln", SettingsOwnerKind.Kiln, [L("menus", "Show menus")], "kiln"),
+            new("ashen", "Ashen Routes", SettingsOwnerKind.Mod, [L("b", "Draw routes")], "ashen", Order: 1),
+        ];
+        var (kiln, mods) = SettingsDirectory.Filter(owners, "chest");
+        Assert.Empty(kiln);
+        // the load order decides as without a search; the one found only through its settings has none, so it comes last
+        Assert.Equal(["chest-finder", "chests"], mods.Select(o => o.Id));
+        (kiln, mods) = SettingsDirectory.Filter(owners, "SHOW");
+        Assert.Equal(["kiln"], kiln.Select(o => o.Id));
+        Assert.Equal(["chest-finder", "chests"], mods.Select(o => o.Id));  // "Show finder", "Show pins"
+        (_, mods) = SettingsDirectory.Filter(owners, "zzz");
+        Assert.Empty(mods);
+    }
+
+    [Fact]
+    public void A_row_names_the_settings_that_found_it_only_when_its_name_did_not()
+    {
+        var o = Chests();
+        Assert.Equal(["Hide world chests", "Hide dungeon chests"], SettingsDirectory.FoundBy(o, "chests"));
+        Assert.Equal(["Hide world chests"], SettingsDirectory.FoundBy(o, " world "));
+        Assert.Equal(["Hide world chests", "Hide dungeon chests"], SettingsDirectory.FoundBy(o, "loot"));  // the group caption
+        Assert.Equal(["Hide world chests"], SettingsDirectory.FoundBy(o, "hide", max: 1));
+        Assert.Empty(SettingsDirectory.FoundBy(o, "treasure"));  // its name has it
+        Assert.Empty(SettingsDirectory.FoundBy(o, "TTWEAK"));  // its mod id has it
+        Assert.Empty(SettingsDirectory.FoundBy(o, ""));
+        Assert.Empty(SettingsDirectory.FoundBy(o, "zzz"));
+    }
+
+    [Fact]
+    public void The_found_line_ends_in_an_ellipsis_where_the_row_has_no_more_room()
+    {
+        static float W(string text, GameTextStyle style, float size) => text.Length * 10;
+        var labels = new[] { "Hide world chests", "Hide dungeon chests", "Hide ship chests" };
+        var whole = PageSettings.FitFound(labels, 4000, 1, W);
+        Assert.Contains("Hide world chests, Hide dungeon chests, Hide ship chests", whole);
+        var cut = PageSettings.FitFound(labels, 700, 1, W);
+        Assert.EndsWith("…", cut);
+        Assert.True(W(cut, GameTextStyle.UiSecondary, 0) <= 700 - 342);  // the icon, chevron, count and badge columns stay free
+        Assert.Equal("…", PageSettings.FitFound(labels, 10, 1, W));
+    }
+
+    [Fact]
+    public void A_term_in_the_settings_and_not_the_name_is_carried_into_the_form()
+    {
+        var o = Chests();
+        Assert.True(SettingsDirectory.CarriesTerm(o, "chests"));
+        Assert.True(SettingsDirectory.CarriesTerm(o, " loot "));
+        Assert.False(SettingsDirectory.CarriesTerm(o, "tweaks"));  // its name: the form shows everything
+        Assert.False(SettingsDirectory.CarriesTerm(o, "treasure"));
+        Assert.False(SettingsDirectory.CarriesTerm(o, ""));
+        Assert.False(SettingsDirectory.CarriesTerm(o, "zzz"));
+    }
+
+    [Fact]
+    public void The_forms_search_keeps_the_matching_settings_in_their_order_and_everything_for_a_blank_term()
+    {
+        var o = Chests();
+        Assert.Same(o.Fields, SettingsDirectory.MatchingFields(o.Fields, ""));
+        Assert.Equal(["loot/hideWorld", "loot/hideDungeon"], SettingsDirectory.MatchingFields(o.Fields, "CHEST").Select(f => f.Key));
+        // a group's caption keeps its whole group
+        Assert.Equal(["map/radius", "map/Pins"], SettingsDirectory.MatchingFields(o.Fields, "map").Select(f => f.Key));
+        Assert.Equal(["map/Pins"], SettingsDirectory.MatchingFields(o.Fields, "pin").Select(f => f.Key));
+        Assert.Empty(SettingsDirectory.MatchingFields(o.Fields, "zzz"));
+    }
+
     [Fact]
     public void A_mod_named_like_one_of_Kilns_own_owners_keeps_its_own_id()
     {
