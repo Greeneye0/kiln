@@ -137,6 +137,7 @@ pub fn install_into(g: &GameInstall, bundle: &Path, components: Option<Vec<Strin
     let r = install::install(&dirs, g, bundle, &InstallOptions {
         components,
         without,
+        greeneye: None,
         add: Vec::new(),  // the launcher's added parts (kiln-manage 0.2.0-dev.32.37); kilnctl adds none
         switch_from_shroudforge: sf,
         installer: Some(format!("kilnctl {}", env!("CARGO_PKG_VERSION"))),

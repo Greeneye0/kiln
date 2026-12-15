@@ -105,6 +105,7 @@ pub fn add(profile: &str, mods: &[String], disabled: bool) -> Result<i32> {
     let dirs = data_dirs()?;
     let mut p = kiln_manage::profile::get(&dirs, profile).km()?;
     let before = p.clone();
+    let mut refs = Vec::new();
     for spec in mods {
         let Some((kind, rest)) = spec.split_once(':') else { bail!("{spec:?}: use kind:id[@version]") };
         let kind = parse_kind(kind)?;
@@ -112,10 +113,18 @@ pub fn add(profile: &str, mods: &[String], disabled: bool) -> Result<i32> {
         let entries = kiln_manage::library::list(&dirs, Some(kind)).km()?;
         let Some(e) = entries.iter().find(|e| e.id == id) else { bail!("{} {id} is not in the library (kilnctl library import)", kind.as_str()) };
         let Some(v) = e.versions.iter().find(|v| version.map_or(v.kept.is_none(), |w| v.version == w)) else { bail!("{id}: no version {}", version.unwrap_or("?")) };
-        let m = ProfileMod { id: id.into(), version: v.version.clone(), hash: v.hash.clone(), enabled: !disabled };
+        refs.push(kiln_manage::library::LibraryRef { kind, id: id.into(), version: v.version.clone(), hash: v.hash.clone() });
+    }
+    let explicit = refs.len();
+    let exp = if disabled { Default::default() } else { kiln_manage::companions::expand(&dirs, &before.mods, &mut refs) };
+    for r in &refs {
+        let kind = r.kind;
         let list = p.mods.list_mut(kind);
-        list.retain(|x| x.id != m.id);
-        list.push(m);
+        // Paired updates keep opt-outs; an explicit add of a single entry switches it on.
+        let current = list.iter_mut().find(|m| m.id == r.id);
+        let keep_off = exp.keep_off.contains(&(kind, r.id.clone())) && current.as_ref().is_some_and(|m| !m.enabled);
+        let m = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !disabled && !keep_off };
+        if let Some(slot) = current { *slot = m; } else { list.push(m); }
     }
     // another version of a mod already in the profile: the one it replaced is kept for a roll back (kiln_manage::kept),
     // one transaction with the save
@@ -128,6 +137,12 @@ pub fn add(profile: &str, mods: &[String], disabled: bool) -> Result<i32> {
         }
     };
     println!("profile {} saved (generation {}, fingerprint {})", p.id, p.generation, kiln_manage::profile::fingerprint(&p));
+    for r in &refs[explicit..] {
+        println!("  paired {}:{} {}", r.kind.as_str(), r.id, r.version);
+    }
+    for note in kiln_manage::companions::warnings(&dirs, &p.mods) {
+        println!("  warning: {note}");
+    }
     for line in kept.commit() {
         println!("  {line}");
     }

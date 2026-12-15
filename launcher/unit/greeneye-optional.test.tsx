@@ -1,6 +1,6 @@
 // GreenEye support as an optional runtime part (kiln_manage::install::GREENEYE_PART): "Install without GreenEye support"
 // when an antivirus blocks or removes kiln-greeneye.dll, and Greeneye mods while the part is off (a note, never a block).
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -135,4 +135,157 @@ test("Logs > Engines: the Greeneye row's \"Turned off in Runtime\" has a link to
   const xhl = renderToStaticMarkup(<MemoryRouter><EngineRow s={{ kind: "xhl", plugin: "", file: "", state: null, prerequisite: { available: false, text: "Requires XHL-Core" } }} /></MemoryRouter>);
   expect(xhl).toContain("Requires XHL-Core");
   expect(xhl).not.toContain("href=");
+});
+
+import type { GameStatus, GreeneyeIssue } from "../src/api/commands";
+import * as api from "../src/api/commands";
+import * as runtimeChange from "../src/shell/runtimeChange";
+import { useToasts } from "../src/ui/Toast";
+import { greeneyeBatch, greeneyeOffer, offerGreeneye } from "../src/shell/greeneye";
+import { applyBulk, bulkPlan, groupMods, revertBulk } from "../src/shell/mods";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
+import { doctorWords } from "../src/pages/doctor/words";
+import de from "../src/i18n/de.json";
+
+const status = (greeneye?: GreeneyeIssue, running = false, greeneyeCanApply = !!greeneye && greeneye !== "unverified") => ({
+  running, runtime: { greeneye, greeneyeCanApply, receipt: receipt(["core", "sigdb-client"]) },
+}) as GameStatus;
+
+test("one offer per batch, only with matching runtime evidence, and no scheduled repair", () => {
+  const names = greeneyeBatch([{ kind: "greeneye", id: "radiance" }, { kind: "kiln", id: "radiance" },
+    { kind: "greeneye", id: "radiance" }, { kind: "greeneye", id: "zoom" }]);
+  expect(names).toEqual(["radiance", "zoom"]);
+  expect(greeneyeOffer(status(), names)).toBeNull();
+  expect(greeneyeOffer(status("off"), [])).toBeNull();
+  expect(greeneyeOffer(status("off"), names)).toMatchObject({ action: "Install GreenEye support", canApply: true, version: bundle.version });
+  expect(greeneyeOffer(status("modified"), names)).toMatchObject({ action: "Repair GreenEye support", canApply: true });
+  expect(greeneyeOffer(status("unverified"), names)?.canApply).toBe(false);
+  expect(greeneyeOffer(status("missing", false, false), names)).toMatchObject({ canApply: false });
+  expect(greeneyeOffer(status("missing", false, false), names)?.detail).toContain("kiln-greeneye.dll is missing");
+  expect(greeneyeOffer(status("missing", false, false), names)?.detail).toContain("quarantined");
+  expect(greeneyeOffer(status("missing", false, false), names)?.detail).toContain("Runtime");
+  expect(greeneyeOffer(status("missing", true), names)?.canApply).toBe(false);
+  expect(greeneyeOffer(status("missing", true), names)?.detail).toContain("next start");
+  const retry = greeneyeOffer(status("missing"), names)!;
+  expect(retry.detail).toContain("radiance, zoom");
+  expect(retry.detail).toContain("quarantined");
+  expect(retry.canApply).toBe(true);
+  try {
+    registerLocale("de", de);
+    setLanguage("de");
+    expect(greeneyeOffer(status("missing"), names)?.action).toBe("GreenEye-Unterstützung reparieren");
+  } finally { resetLocalesForTests(); }
+});
+
+test("two Map packages form one group, one save and one runtime offer while HD stays independent", () => {
+  const game = lib("greeneye", "unlock-map-markers", "Map");
+  const controls = lib("kiln", "worst-map-controls", "Map");
+  const hd = lib("kiln", "worst-map-hd", "Map");
+  controls.versions[0].settingsFor = { engine: game.kind, id: game.id };
+  const ref = (e: LibraryEntry) => ({ kind: e.kind, id: e.id, version: e.versions[0].version, hash: e.versions[0].hash });
+  controls.versions[0].companion = ref(game);
+  game.versions[0].companion = ref(controls);
+  const p = profile({});
+  const library = [controls, game, hd];
+  const rows = (greeneye?: GreeneyeIssue) => buildRows(inputs({ library, profile: p, greeneye }));
+  const groups = groupMods(rows());
+  expect(groups.map((g) => g.map((r) => r.id))).toEqual([[game.id, controls.id], [hd.id]]);
+  for (const selection of [[groups[0][0]], [groups[0][1]], groups[0]]) {
+    const changes = bulkPlan(selection, true).change;
+    expect(changes.length).toBe(2);
+    expect(greeneyeBatch(changes.map((c) => ({ kind: c.kind, id: c.after.id })))).toEqual([game.id]);
+    applyBulk(p, changes);
+    expect(p.mods.kiln.map((m) => m.id)).toEqual([controls.id]);
+    for (const issue of ["off", "missing", "modified", "unverified"] as const) {
+      expect(rows(issue)[0].greeneye).toBe(issue);
+      expect(rows(issue)[1].wontRun).toContain("greeneye:unlock-map-markers");
+    }
+    expect(rows()[1].wontRun).toBeNull();
+    revertBulk(p, changes);
+    expect(p.mods.greeneye).toEqual([]);
+    expect(p.mods.kiln).toEqual([]);
+  }
+  p.mods.greeneye = [{ ...pm(game.id), enabled: false }];
+  const plan = bulkPlan([rows().find((r) => r.id === controls.id)!], true);
+  expect(plan.change).toHaveLength(1);
+  applyBulk(p, plan.change);
+  expect(rows()[1].wontRun).toContain("Settings only");
+  expect(p.mods.greeneye[0].enabled).toBe(false);
+  const missing = buildRows(inputs({ library: [controls, hd], profile: p }));
+  expect(missing.find((r) => r.id === controls.id)!.note?.text).toContain("greeneye:unlock-map-markers");
+});
+
+test("one confirmed action per batch, cancel writes nothing and retry rechecks the current receipt", async () => {
+  const qc = new QueryClient();
+  const read = spyOn(api, "gameStatus").mockResolvedValue(status("off"));
+  const install = spyOn(api, "runtimeInstall").mockResolvedValue("test-task");
+  const change = spyOn(runtimeChange, "runRuntimeChange").mockImplementation(async (_qc, _game, _action, _v, _done, start) => {
+    await start();
+    return false; // a failed repair cannot clear the warning
+  });
+  useToasts.setState({ items: [] });
+  try {
+    const batch = () => offerGreeneye(qc, game, [{ kind: "kiln", id: "radiance-controls" }, { kind: "greeneye", id: "radiance" },
+      { kind: "greeneye", id: "more" }]);
+    await batch();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(useToasts.getState().items).toHaveLength(1);
+    const offer = useToasts.getState().items[0];
+    expect(offer.actions?.map((a) => a.label)).toEqual(["Install GreenEye support", "Cancel"]);
+    offer.actions![1].onClick();
+    useToasts.getState().close(offer.id);
+    expect(change).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    read.mockResolvedValue(status("missing"));
+    await batch();
+    const retry = useToasts.getState().items[0];
+    expect(retry.actions?.[0].label).toBe("Repair GreenEye support");
+    retry.actions![0].onClick();
+    expect(install).toHaveBeenCalledWith(game.id, bundle.version, { greeneye: "missing" });
+    expect(qc.getQueryData<GameStatus>(qk.gameStatus(game.id))?.runtime.greeneye).toBe("missing");
+    useToasts.getState().close(retry.id);
+    read.mockResolvedValue(status("missing", true));
+    await batch();
+    expect(useToasts.getState().items[0].actions).toHaveLength(0);
+    expect(install).toHaveBeenCalledTimes(1);
+    read.mockResolvedValue(status());
+    useToasts.setState({ items: [] });
+    await batch();
+    expect(useToasts.getState().items).toHaveLength(0);
+  } finally {
+    read.mockRestore();
+    install.mockRestore();
+    change.mockRestore();
+    useToasts.setState({ items: [] });
+    qc.clear();
+  }
+});
+
+test("chains stay ungrouped, companion errors stay visible and Doctor words separate mod names cleanly", () => {
+  const a = lib("kiln", "chain-a", "A");
+  const b = lib("kiln", "chain-b", "B");
+  const c = lib("greeneye", "gameplay-c", "C");
+  a.versions[0].settingsFor = { engine: "kiln", id: "chain-b" };
+  b.versions[0].settingsFor = { engine: "greeneye", id: "gameplay-c" };
+  const chainRows = buildRows(inputs({ library: [a, b, c], profile: profile({}) }));
+  expect(groupMods(chainRows).map((g) => g.map((r) => r.id))).toEqual([["chain-a"], ["chain-b"], ["gameplay-c"]]);
+
+  const controls = lib("kiln", "radiance-controls", "Radiance");
+  controls.versions[0].settingsFor = { engine: "greeneye", id: "radiance" };
+  const failed = buildRows(inputs({
+    library: [controls],
+    profile: profile({ kiln: [pm("radiance-controls")] }),
+    launch: {
+      boot: { pid: 1, written: "2026-12-15T12:00:00Z", side: "client", bootId: "b1" } as never,
+      mods: { pid: 1, written: "2026-12-15T12:00:01Z", side: "client", bootId: "b1", mods: [{ id: "radiance-controls", state: "failed", reason: "boom" }] } as never,
+    } as never,
+  }));
+  expect(failed[0].note?.tone).toBe("err");
+  expect(failed[0].note?.title).toBe("boom");
+
+  const offWords = doctorWords(t, { id: "greeneye-support", check: "kiln-files", level: "warning", title: "", text: "", args: { mods: "radiance", support: "off" }, fix: null });
+  expect(offWords.text).toContain("radiance · ");
+  const missingWords = doctorWords(t, { id: "kiln-files", check: "kiln-files", level: "problem", title: "", text: "", args: { version: "0.2.0", missing: "1", changed: "0", files: GREENEYE_DLL, greeneye: "radiance", greeneyeMissing: "true" }, fix: null });
+  expect(missingWords.text).toContain("radiance · ");
+  expect(missingWords.text).toContain("quarantined");
 });

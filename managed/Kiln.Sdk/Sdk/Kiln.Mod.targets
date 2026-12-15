@@ -13,6 +13,7 @@
       KilnEntryType      full name of the Mod subclass (default: the only public one)
       KilnBoot           true | required: the mod has boot content (Mod.OnBoot; "boot" in kiln.mod.json); required: a failure of
                          it stops the start (default: none)
+      KilnSettingsFor    qualified gameplay mod ID (e.g. greeneye:radiance) for a settings companion
       KilnSteamMessages  true: the mod opens its own Steam peer message leases ("steamMessages", since 0.2.0-dev.30.3)
       KilnFeatures       ;-list of required Kiln features (Game.HasFeature), e.g. tick;log.mirror
       KilnExports        ;-list of assembly file names other mods compile against (e.g. MyMod.Api.dll)
@@ -181,7 +182,7 @@
                   Id="$(KilnModId)" Name="$(KilnModName)" Version="$(Version)" ApiVersion="$(KilnApiVersion)" Side="$(KilnSide)" Clients="$(KilnClients)" ClientsFallback="$(_KilnClientsFallback)" AssemblyPath="$(TargetPath)" BlocksDirectory="$(MSBuildProjectDirectory)/blocks"
                   Authors="$(_KilnAuthors)" Description="$(Description)" License="$(PackageLicenseExpression)" Url="$(PackageProjectUrl)"
                   Icon="$(KilnIcon)" ProjectDirectory="$(MSBuildProjectDirectory)"
-                  EntryAssembly="$(TargetFileName)" EntryType="$(KilnEntryType)" Boot="$(KilnBoot)" SteamMessages="$(KilnSteamMessages)"
+                  EntryAssembly="$(TargetFileName)" EntryType="$(KilnEntryType)" Boot="$(KilnBoot)" SteamMessages="$(KilnSteamMessages)" SettingsFor="$(KilnSettingsFor)"
                   Features="$(KilnFeatures)" Exports="$(KilnExports)" Dependencies="@(KilnDependency)"
                   LoadBefore="@(KilnLoadBefore)" LoadAfter="@(KilnLoadAfter)" Incompatible="@(KilnIncompatible)"
                   TestsAutoRun="$(KilnTestsAutoRun)" TestTimeoutSeconds="$(KilnTestTimeoutSeconds)"

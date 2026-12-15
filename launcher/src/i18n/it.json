@@ -1,4 +1,20 @@
 {
+  "companions": {
+    "off": "Il supporto GreenEye è disattivato in Runtime",
+    "missing": "Manca kiln-greeneye.dll",
+    "modified": "kiln-greeneye.dll è stato modificato",
+    "unverified": "Controlla la versione di Kiln in Runtime",
+    "install": "Installa il supporto GreenEye",
+    "repair": "Ripara il supporto GreenEye",
+    "affected": "Queste mod richiedono il supporto GreenEye. {mods}",
+    "quarantine": "Se il file scompare di nuovo, controlla la quarantena dell’antivirus.",
+    "wait": "Chiudi il gioco e attendi che Steam completi gli aggiornamenti. Riprova in Mod. La modifica si applicherà al prossimo avvio.",
+    "done": "GreenEye sarà disponibile al prossimo avvio",
+    "retry": "Riprova",
+    "inactive": "Solo impostazioni. Importa o attiva {id} per usare la mod nel gioco.",
+    "controls": "Impostazioni per {id}",
+    "label": "Impostazioni · {name}"
+  },
   "updates": {
     "crucible": {
       "from": "dal pack di Crucible {pack}",

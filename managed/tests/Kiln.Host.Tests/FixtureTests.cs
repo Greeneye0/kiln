@@ -66,6 +66,8 @@ public sealed class FixtureTests
         if (m.Views == ManifestViews.Advanced) o["views"] = "advanced";
         if (m.Icon is { } icon) o["icon"] = icon;
         if (m.Built is { } built) o["built"] = built;
+        if (m.SettingsFor is { } pair)
+            o["settingsFor"] = new JsonObject { ["engine"] = pair.Engine, ["id"] = pair.Id };
         if (m.JoinEffects is { } join)
         {
             var description = new JsonObject();

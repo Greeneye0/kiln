@@ -255,6 +255,10 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-srv-lib .k-side-chips { padding: 2px 0 6px; gap: 4px 10px; border-bottom: 0; }
 .k-mods-list { list-style: none; margin: 0; padding: 4px 0; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   scrollbar-color: var(--k-line-strong) transparent; }
+.k-mod-pair { margin: 3px 0; border-inline-start: 2px solid var(--k-gold-400); background: rgba(255, 190, 90, .04); }
+.k-mod-pair > ul { margin: 0; padding: 0; list-style: none; }
+.k-mod-pair .k-mod + .k-mod { padding-inline-start: 22px; }
+.k-mod-pair .k-mod + .k-mod .k-mod-name { font-size: 15px; }
 .k-mod { display: grid; grid-template-columns: 22px 40px minmax(0, 1fr) 104px 74px 30px; align-items: center; gap: 0 8px; min-height: 42px; padding: 2px 8px 2px 4px; }
 /* the selection box: seen on hover and on focus, always once a row is selected (.k-mods.selecting) */
 .k-mod-check { width: 20px; height: 20px; padding: 0; border: 1.6px solid var(--k-text-3); border-radius: 4px; background: transparent; color: var(--k-ink, #1a0f08);

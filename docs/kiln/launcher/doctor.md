@@ -17,12 +17,16 @@ protection only when the player chooses that item on its own.
 | `game-data-not-steam` | The Steam client's data files and clean backups, as described below | Restore a verified file after an update, or ask Steam to verify the game |
 | `outside-loader-<engine>` | A recognized loader on disk or in Kiln's chain list, with enabled mods of that kind in the active profile | Set aside the listed files or switch off the listed lines |
 | `chain-missing` | Kiln's chain list refers to missing DLLs | Comment out the affected lines |
+| `greeneye-support` | Enabled Greeneye mods in the active profile need support that is off or cannot be verified | Review the named mods. Retry in Mods or check the matching installation in Runtime. A general repair preserves a deliberate opt-out. |
 | `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` | Open Runtime for Repair or Switch from ShroudForge |
 | `incomplete-emf-mods` | A full scan finds EMF mod folders missing required files. The quick check skips this folder scan. | Add the complete download in Library. Doctor leaves the original files in place. |
 | `startup-loader-ual` | A full client scan sees an early pre-device startup stop while a PE-identified Ultimate ASI Loader DLL is present (skipped in quick checks, healthy starts, and post-device failures such as later Vulkan device loss) | Temporarily move the listed DLL aside to test one start (noting this also stops its `.asi` plugins, so it does not isolate loader vs plugin). Doctor never removes it automatically. |
 | `unlisted-mods` | Mods in the game folder that the profile does not load | Open Play to review and add them |
 | `kiln-update-needed` | Profile mods need a newer Kiln | Open Runtime to review the update, or follow the launcher update instructions |
 | `steam-prefers-system32` | Steam on Windows runs with “prefer System32 images” enabled | Exit Steam, restart it and try Play again |
+
+When the selected `kiln-greeneye.dll` is missing, `kiln-files` names affected mods. The quick check looks
+for the file and the full scan also checks its hash. If it disappears again, check whether antivirus quarantined it.
 
 ### Steam file check
 

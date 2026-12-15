@@ -38,6 +38,12 @@ pub struct ImportSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryVersion {
+    /// Validated declaration on this exact version. Never infer a match from a package or a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_for: Option<crate::manifest::SettingsFor>,
+    /// In an all-kinds list, the eligible other half of a first add. Never replaces a profile choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion: Option<LibraryRef>,
     pub version: String,
     pub hash: String,
     /// Packaged mods: the logical identity advertised by the runtime, not the Library storage hash.
@@ -2943,26 +2949,39 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
             let kept_of = |hash: &str| kept.get(&crate::kept::info_key(k, &id, hash)).cloned();
             let versions = versions
                 .into_iter()
-                .map(|(folder, r)| LibraryVersion {
-                    kept: kept_of(&r.hash),
-                    changed: changed_on_disk(&folder, &r),
-                    manifest: read_manifest_json(k, &folder),
-                    manifest_id: r.manifest_id,
-                    version: r.version,
-                    hash: r.hash,
-                    content_hash: r.content_hash,
-                    folder,
-                    imported: r.imported,
-                    side: r.side,
-                    clients: r.clients,
-                    size: r.size,
-                    source: r.source,
-                    loader_part: r.loader_part,
-                    addon_for: r.addon_for,
+                .map(|(folder, r)| {
+                    let manifest = read_manifest_json(k, &folder);
+                    // Only re-open a manifest with a declaration. The reader also validates packaged library mirrors
+                    // and rejects duplicate settingsFor keys that the display JSON could no longer distinguish.
+                    let settings_for = if k == ModKind::Kiln && manifest.as_ref().is_some_and(|m| m.get("settingsFor").is_some()) {
+                        crate::manifest::read_kiln(&folder).ok().filter(|m| m.id == id).and_then(|m| m.settings_for)
+                    } else { None };
+                    LibraryVersion {
+                        settings_for,
+                        companion: None,
+                        kept: kept_of(&r.hash),
+                        changed: changed_on_disk(&folder, &r),
+                        manifest,
+                        manifest_id: r.manifest_id,
+                        version: r.version,
+                        hash: r.hash,
+                        content_hash: r.content_hash,
+                        folder,
+                        imported: r.imported,
+                        side: r.side,
+                        clients: r.clients,
+                        size: r.size,
+                        source: r.source,
+                        loader_part: r.loader_part,
+                        addon_for: r.addon_for,
+                    }
                 })
                 .collect();
             out.push(LibraryEntry { kind: k, id, name, versions });
         }
+    }
+    if kind.is_none() {
+        crate::companions::link(&mut out);
     }
     Ok(out)
 }

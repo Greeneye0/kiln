@@ -167,7 +167,7 @@ pub struct Fix {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DoctorFinding {
-    /// Stable: `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `unlisted-mods`,
+    /// Stable: `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`.
     pub id: String,
     pub check: Check,
@@ -325,7 +325,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
         None => crate::install::status(input.dirs, install).ok(),
     };
     if let Some(st) = &state {
-        findings.extend(check_kiln_files(st));
+        findings.extend(check_kiln_files(st, profile_file.as_ref()));
         findings.extend(check_kiln_update(input, st, profile_file.as_ref()));
     } else {
         skipped.push("Kiln could not check the installed runtime.".into());
@@ -999,15 +999,25 @@ pub fn switch_off_lines(text: &str, entries: &[String]) -> String {
 
 // ---------------------------------------------------------------- registered repairs (the launcher's own)
 
-fn check_kiln_files(st: &InstallState) -> Option<DoctorFinding> {
+fn check_kiln_files(st: &InstallState, profile: Option<&crate::profile::ProfileFile>) -> Option<DoctorFinding> {
     let receipt = st.receipt.as_ref()?;
     let version = receipt.runtime.version.clone();
     let proxy = st.proxy.as_ref().map(|p| p.kind);
     let foreign = proxy.is_some_and(|k| !matches!(k, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
     let missing = &st.missing_files;
     let changed: Vec<&String> = st.modified.iter().filter(|m| !missing.contains(m)).collect();
+    let affected = profile.into_iter().flat_map(|p| &p.mods.greeneye).filter(|m| m.enabled)
+        .map(|m| m.id.as_str()).take(12).collect::<Vec<_>>().join(", ");
+    let support = st.greeneye.filter(|_| !affected.is_empty());
     if !foreign && missing.is_empty() && changed.is_empty() {
-        return None;
+        let issue = support?;
+        // An intentional opt-out is advice for this profile. Runtime's generic Repair preserves the opt-out.
+        return Some(DoctorFinding {
+            id: "greeneye-support".into(), check: Check::KilnFiles, level: Level::Warning,
+            title: "Check GreenEye support".into(), text: format!("{affected}. {}", issue.advice()),
+            args: BTreeMap::from([("mods".into(), affected), ("support".into(), if issue == crate::install::GreeneyeIssue::Off { "off" } else { "unverified" }.into())]),
+            fix: None,
+        });
     }
     let sf = proxy == Some(crate::pe::ProxyKind::ShroudForge);
     let mut args = BTreeMap::new();
@@ -1035,6 +1045,13 @@ fn check_kiln_files(st: &InstallState) -> Option<DoctorFinding> {
          format!("Changed: {}. Another installer or a manual copy changed them. Repair puts Kiln {version}'s files back; the changed ones are kept in a backup.",
             files.join(", ")))
     };
+    let text = if let Some(issue) = support {
+        args.insert("greeneye".into(), affected.clone());
+        if issue == crate::install::GreeneyeIssue::Missing {
+            args.insert("greeneyeMissing".into(), "true".into());
+        }
+        format!("{text} Greeneye mods affected: {affected}. {}", issue.advice())
+    } else { text };
     let kind = if sf { FixKind::SwitchFromShroudforge } else { FixKind::RuntimeRepair };
     Some(DoctorFinding {
         id: "kiln-files".into(),

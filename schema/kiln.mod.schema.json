@@ -357,6 +357,17 @@
       "x-kiln-severity": "warning",
       "description": "Written by Kiln.Sdk into the output manifest (since 0.2.0-dev.32.17): the newest UTC artifact time of the assembly and the project's own sigdb/client.json and sigdb/server.json, yyyy-MM-ddTHH:mm:ssZ. No-op builds keep the value; without inputs it is omitted. This dates artifacts, not game compatibility, and never triggers a launcher warning by itself. Leave it out of a hand-written manifest: the build adds it. Invalid values are ignored with a warning (KL103), never a reason to refuse a mod. Docs: docs/kiln/modding/manifest.md, \"built\"."
     },
+    "settingsFor": {
+      "type": "object",
+      "x-kiln-severity": "warning",
+      "additionalProperties": false,
+      "required": ["engine", "id"],
+      "properties": {
+        "engine": { "enum": ["kiln", "native", "plugin", "emf", "eml", "xhl", "shroudforge", "set", "greeneye", "flame", "shroudtopia", "enshwick", "shroudlink", "ember", "dllmod"] },
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" }
+      },
+      "description": "The gameplay mod this settings companion controls, by profile engine and id. A first add can include the other installed package. Gameplay works without the settings mod. See docs/kiln/modding/manifest.md."
+    },
     "joinEffects": {
       "type": ["object", "null"],
       "x-kiln-severity": "warning",

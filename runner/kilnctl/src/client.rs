@@ -58,6 +58,14 @@ pub fn status(dir: Option<PathBuf>) -> Result<i32> {
     if let Some(off) = st.runtime.receipt.as_ref().and_then(|r| r.runtime.deselected.as_ref()).filter(|d| !d.is_empty()) {
         println!("off       {} (opt-outs; updates keep them off unless required)", off.join(", "));
     }
+    if let Some(issue) = st.runtime.greeneye
+        && let Ok(Some(file)) = kiln_manage::profile::read_game_profile(&g.path)
+    {
+        let affected: Vec<_> = file.mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
+        if !affected.is_empty() {
+            println!("greeneye  {}. {}", affected.join(", "), issue.advice());
+        }
+    }
     if !st.runtime.missing_parts.is_empty() {
         println!("missing   {} (defaults or requirements of the installed bundle; `kilnctl client install` adds them)", st.runtime.missing_parts.join(", "));
     }

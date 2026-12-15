@@ -99,7 +99,7 @@ internal sealed class Manifest
         "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
         "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
         "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates",
-        "libraries",
+        "libraries", "settingsFor",
         "gate",  // 0.2.0-dev.32 round 3: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1; GateGeneration.cs)
         "steamMessages",  // 0.2.0-dev.30.3: the mod opens its own Steam peer message leases (Kiln.Network's SteamMessages)
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
@@ -147,6 +147,23 @@ internal sealed class Manifest
     public string? Url { get; init; }
     public IReadOnlyList<ManifestDependency> Dependencies { get; init; } = [];
     public LibraryManifest? Libraries { get; init; }
+    public (string Engine, string Id)? SettingsFor { get; init; }
+
+    // Same qualified identity as kiln-manage's profile. Ignore ambiguity even when a JSON parser accepts duplicate keys.
+    private static (string, string)? ParseSettingsFor(JsonElement root, string owner)
+    {
+        if (!root.TryGetProperty("settingsFor", out var target) || target.ValueKind != JsonValueKind.Object ||
+            root.EnumerateObject().Count(p => p.NameEquals("settingsFor")) != 1 || target.EnumerateObject().Count() != 2 ||
+            !target.TryGetProperty("engine", out var e) || e.ValueKind != JsonValueKind.String ||
+            !target.TryGetProperty("id", out var i) || i.ValueKind != JsonValueKind.String) return null;
+        var engine = e.GetString()!;
+        var id = i.GetString()!;
+        if (engine is not ("kiln" or "native" or "plugin" or "emf" or "eml" or "xhl" or "shroudforge" or "set" or
+            "greeneye" or "flame" or "shroudtopia" or "enshwick" or "shroudlink" or "ember" or "dllmod") ||
+            !IdPattern.IsMatch(id) || id.EndsWith('\n') ||
+            (engine == "kiln" && (id == owner || Reserved.Contains(id) || id.StartsWith(NativeNamespacePrefix, StringComparison.Ordinal)))) return null;
+        return (engine, id);
+    }
     public IReadOnlyList<string> LoadBefore { get; init; } = [];
     public IReadOnlyList<string> LoadAfter { get; init; } = [];
     public IReadOnlyList<ManifestIncompatibility> Incompatible { get; init; } = [];
@@ -369,6 +386,9 @@ internal sealed class Manifest
             if (iconError is not null)
                 warnings.Add(IconWarning(iconError));
 
+            var settingsFor = ParseSettingsFor(root, id);
+            if (settingsFor is null && root.TryGetProperty("settingsFor", out _))
+                warnings.Add("\"settingsFor\" must name one other profile entry by engine and id (ignored)");
             // nor is "joinEffects": what the mod says it changes when players join is read by the launcher's asks only
             var (joinEffects, joinWarnings) = ParseJoinEffects(root);
             warnings.AddRange(joinWarnings);
@@ -380,6 +400,7 @@ internal sealed class Manifest
             return new Manifest
             {
                 Id = id,
+                SettingsFor = settingsFor,
                 Boot = boot,
                 Name = Str(root, "name") ?? id,
                 Version = version,

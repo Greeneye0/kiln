@@ -5908,6 +5908,8 @@ pub fn place_xhl_core_for_once_routed(dirs: &DataDirs, profile: &crate::profile:
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPrerequisite {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeneye: Option<crate::install::GreeneyeIssue>,
     pub available: bool,
     pub text: String,
 }
@@ -5939,17 +5941,16 @@ pub fn xhl_host(game_dir: &Path) -> HostPrerequisite {
         crate::pe::is_pe64_dll(&b) && crate::pe::parse(&b).is_ok_and(|p| p.exports.iter().any(|s| s == "DirectInput8Create"))
             && ["XHL-Native-Plugin-Host.log", "native-plugin.ini"].iter().all(|s| crate::pe::contains_text(&b, s))
     });
-    HostPrerequisite { available, text: if available {
+    HostPrerequisite { greeneye: None, available, text: if available {
         "XHL-Core is recognized on an active proxy/chain path. Only that external host loads XHL companions; placement does not verify gameplay. On Wine/Proton, proxy loading also needs its DLL override."
     } else {
         "Requires XHL-Core: no recognized host was found on this game's active proxy/chain paths. Import XHL-Core separately as a Native mod and enable it, or install it using its author's instructions. Kiln never loads companion plugin DLLs itself; unknown Wine drive mappings cannot be verified here."
     }.into() }
 }
 
-/// The Greeneye row's prerequisite while GreenEye support is turned off in Runtime ([`crate::install::greeneye_off`]):
-/// its mods do not run, which is a note and no error (nothing else of Kiln needs the part). None while it is there.
+/// Show the actual prerequisite on the Greeneye row, including a selected DLL that has since disappeared.
 pub fn greeneye_part(game_dir: &Path) -> Option<HostPrerequisite> {
-    crate::install::greeneye_off(game_dir).then(|| HostPrerequisite { available: false, text: greeneye_off_text() })
+    crate::install::greeneye_issue(game_dir).map(|issue| HostPrerequisite { greeneye: Some(issue), available: false, text: issue.advice() })
 }
 
 /// The sentence for a game whose GreenEye support is turned off: [`crate::install::GREENEYE_OFF`], and what to do.

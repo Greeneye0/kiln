@@ -134,6 +134,7 @@ pub mod mod_age;
 pub mod mod_icons;
 pub mod playonce;
 pub mod prestart;
+pub mod companions;
 pub mod profile;
 pub mod notices;
 pub mod quick;

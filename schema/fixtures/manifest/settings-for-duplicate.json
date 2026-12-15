@@ -1,0 +1,33 @@
+{
+  "raw": "{\"id\":\"radiance-controls\",\"version\":\"1.0.0\",\"apiVersion\":\"0.2\",\"entryAssembly\":\"C.dll\",\"side\":\"client\",\"settingsFor\":{\"engine\":\"greeneye\",\"id\":\"map\",\"id\":\"radiance\"}}",
+  "expect": {
+    "ok": true,
+    "manifest": {
+      "id": "radiance-controls",
+      "name": "radiance-controls",
+      "version": "1.0.0",
+      "parsedVersion": "1.0.0",
+      "apiVersion": "0.2",
+      "entryAssembly": "C.dll",
+      "entryType": null,
+      "side": "client",
+      "clients": "mod",
+      "authors": [],
+      "description": "",
+      "license": null,
+      "url": null,
+      "dependencies": [],
+      "loadBefore": [],
+      "loadAfter": [],
+      "incompatible": [],
+      "features": [],
+      "exports": [],
+      "advanced": false,
+      "tests": null,
+      "kilnBuild": null,
+      "warnings": [
+        "\"settingsFor\" must name one other profile entry by engine and id (ignored)"
+      ]
+    }
+  }
+}

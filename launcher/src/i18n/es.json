@@ -1,4 +1,20 @@
 {
+  "companions": {
+    "off": "La compatibilidad con GreenEye está desactivada en Entorno de ejecución",
+    "missing": "Falta kiln-greeneye.dll",
+    "modified": "kiln-greeneye.dll ha cambiado",
+    "unverified": "Comprueba la versión de Kiln en Entorno de ejecución",
+    "install": "Instalar compatibilidad con GreenEye",
+    "repair": "Reparar compatibilidad con GreenEye",
+    "affected": "Estos mods necesitan compatibilidad con GreenEye para funcionar. {mods}",
+    "quarantine": "Si el archivo vuelve a desaparecer, revisa la cuarentena del antivirus.",
+    "wait": "Cuando se cierre el juego y Steam termine de actualizar, reinténtalo en Mods. El cambio se aplicará en el siguiente inicio.",
+    "done": "GreenEye estará disponible en el siguiente inicio",
+    "retry": "Reintentar",
+    "inactive": "Solo ajustes. Importa o activa {id} para usar las funciones en el juego.",
+    "controls": "Ajustes de {id}",
+    "label": "Ajustes · {name}"
+  },
   "updates": {
     "crucible": {
       "from": "del pack de Crucible {pack}",

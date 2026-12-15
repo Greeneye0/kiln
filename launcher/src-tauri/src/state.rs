@@ -154,6 +154,8 @@ struct StatusKey {
     proxy: Option<(std::time::SystemTime, u64)>,
     game: Option<std::time::SystemTime>,
     kiln: Option<std::time::SystemTime>,
+    plugins: Option<std::time::SystemTime>,
+    greeneye: Option<(std::time::SystemTime, u64, bool)>,
     bundles: Option<std::time::SystemTime>,
 }
 
@@ -161,11 +163,16 @@ impl StatusKey {
     fn of(d: &DataDirs, install: &GameInstall) -> StatusKey {
         let file = |p: std::path::PathBuf| std::fs::metadata(p).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
         let dir = |p: std::path::PathBuf| std::fs::metadata(p).ok().and_then(|m| m.modified().ok());
+        let greeneye = std::fs::symlink_metadata(install.path.join(kiln_manage::install::GREENEYE_DLL))
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len(), m.is_file())));
         StatusKey {
             receipt: file(install.path.join(kiln_manage::paths::game::RECEIPT)),
             proxy: file(install.path.join(kiln_manage::install::PROXY)),
             game: dir(install.path.clone()),
             kiln: dir(install.path.join("kiln")),
+            plugins: dir(install.path.join("kiln/plugins")),
+            greeneye,
             bundles: dir(d.runtime()),
         }
     }
@@ -537,6 +544,31 @@ mod tests {
         let fresh = kiln_manage::game::launch_options_info(&g, &roots);
         assert_eq!(fresh.as_ref().unwrap().last_start, Some(kiln_manage::game::LastStart::NotLoaded));
         assert_eq!(launch_options(&g, &roots), fresh, "the window passed with no file changed");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn status_key_changes_when_greeneye_dll_disappears_or_changes() {
+        let t = std::env::temp_dir().join(format!("kl-statuskey-ge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let dirs = DataDirs::at(t.join("data"));
+        std::fs::create_dir_all(dirs.runtime()).unwrap();
+        let g = GameInstall {
+            id: "g-statuskey-ge".into(), kind: GameKind::Client, path: t.join("game"), exe: "enshrouded.exe".into(),
+            app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Windows, prefix: None, build_id: None,
+            exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+        };
+        let dll = g.path.join(kiln_manage::install::GREENEYE_DLL);
+        put(&g.path.join(kiln_manage::paths::game::RECEIPT), "{}");
+        put(&dll, "greeneye plugin");
+        let k1 = StatusKey::of(&dirs, &g);
+        std::fs::remove_file(&dll).unwrap();
+        let k2 = StatusKey::of(&dirs, &g);
+        assert_ne!(k1, k2, "deleting kiln-greeneye.dll must invalidate cached install status");
+        put(&dll, "tampered greeneye plugin");
+        let k3 = StatusKey::of(&dirs, &g);
+        assert_ne!(k2, k3, "restoring or replacing kiln-greeneye.dll must invalidate cached install status");
+        assert_ne!(k1, k3, "different size kiln-greeneye.dll must invalidate cached install status");
         let _ = std::fs::remove_dir_all(&t);
     }
 }

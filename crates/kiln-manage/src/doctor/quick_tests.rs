@@ -332,3 +332,24 @@ fn quick_check_budget_for_standalone_eml_and_ual_at_hotfix9_sizes() {
     let gd2 = q_inplace.findings.iter().find(|f| f.id == "game-data-not-steam").expect("in-place standaloneEml");
     assert_eq!(gd2.args.get("reason").map(String::as_str), Some("standaloneEml"));
 }
+
+#[test]
+fn greeneye_advice_uses_only_enabled_mods_and_never_repairs_an_opt_out() {
+    use crate::install::GREENEYE_DLL;
+    let fx = Fx::new("greeneye");
+    fx.kiln_installed(&[], &[]);
+    assert!(fx.quick().findings.is_empty());
+    fx.write(crate::paths::game::PROFILE, br#"{"format":1,"id":"p","generation":1,"dropins":false,"mods":{"greeneye":[
+        {"id":"radiance","path":"lib/light"},{"id":"hidden","path":"lib/hidden","enabled":false}]}}"#);
+    let quick = fx.quick();
+    assert_eq!(ids(&quick), ["greeneye-support"]);
+    assert_eq!(quick.findings[0].args["mods"], "radiance");
+    assert!(quick.findings[0].fix.is_none());
+    fx.kiln_installed(&[GREENEYE_DLL], &[GREENEYE_DLL]);
+    let quick = fx.quick();
+    assert_eq!(ids(&quick), ["kiln-files"]);
+    assert_eq!(quick.findings[0].args["greeneye"], "radiance");
+    assert!(quick.findings[0].text.contains("quarantined"));
+    fx.write(GREENEYE_DLL, b"present");
+    assert!(fx.quick().findings.is_empty());
+}
