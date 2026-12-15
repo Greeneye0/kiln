@@ -114,7 +114,8 @@ RELEASE_ONLY = (
     "tools/release/publish.sh", "tools/release/github-draft.sh", "tools/release/e2e-update.sh",
     "tools/release/roadmap.py", "tools/release/api-gate.sh", "tools/release/lib/apigate.py",
     "tools/release/lib/apihistory.py", "tools/release/lib/feed.py", "tools/release/lib/serverpack.py",
-    "tools/release/lib/debug-inspect.sh", "tools/release/lib/beta_guard.py", "tools/release/lib/compare_samples.py",
+    "tools/release/lib/debug-inspect.sh", "tools/release/lib/beta_guard.py", "tools/release/lib/mcp_health.py",
+    "tools/release/lib/compare_samples.py",
     "tools/release/lib/pe_equiv.py", "tools/release/test_*.py", "tools/release/testdata/**",
     "tools/test-nexus-disabled.sh",
 )

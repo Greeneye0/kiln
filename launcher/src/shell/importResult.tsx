@@ -1,7 +1,8 @@
 // What a drop (or an import) did, in words a player reads: the names that were added, what was left out and why, and
-// what was not needed. The toast stays one short line; "Details" opens the whole list. kiln_manage::library::ImportReport
-// has `skipped` (a reason, no final period: what happened and, when the player has to do something, what) and `notes`
-// (information: a loader the package carries, which Kiln does not need).
+// what was not needed. The toast keeps a single left-out reason inline (Toast clamps tall details with "Show all"), and
+// "Details" opens the whole list. kiln_manage::library::ImportReport has `skipped` (a reason, no final period: what
+// happened and, when the player has to do something, what) and `notes` (information: a loader the package carries,
+// which Kiln does not need).
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { create } from "zustand";
@@ -14,7 +15,7 @@ import { formatLocale, t, useT } from "../i18n";
 /** A reason or note as a sentence: one final period (the backend writes none). */
 export function sentence(s: string): string {
   const x = s.trim();
-  return !x || /[.!?]$/.test(x) ? x : `${x}.`;
+  return !x || /[.!?。！？…]$/.test(x) ? x : `${x}.`;
 }
 
 /** The file or folder name of a path (a zip entry shows as `<zip>/<entry>`). */
@@ -45,15 +46,18 @@ export function summarize(r: ImportReport): ImportSummary {
   };
 }
 
-/** One short line for a toast: what was left out or not needed, or undefined when nothing was. Long reasons stay for
- *  the details. */
+/** Toast detail for what was left out or not needed, or undefined when nothing was. Keeps a single left-out item's full
+ *  reason inline so long remedies are never hidden behind "X was left out." (Toast clamps long details with "Show all",
+ *  and "Details" opens the whole list). */
 export function leftOutLine(s: ImportSummary): string | undefined {
   if (s.left.length === 1) {
-    const line = t("shell.importResult.fileWhy", { file: s.left[0].file, why: s.left[0].why });
-    return line.length <= 110 ? line : t("shell.importResult.fileLeftOut", { file: s.left[0].file });
+    const file = s.left[0].file.trim();
+    const why = s.left[0].why.trim();
+    if (why) return file ? t("shell.importResult.fileWhy", { file, why }) : why;
+    if (file) return t("shell.importResult.fileLeftOut", { file });
   }
   if (s.left.length > 1) return t("shell.importResult.filesLeftOut", { count: s.left.length });
-  if (s.notes.length === 1) return s.notes[0];
+  if (s.notes.length === 1) return s.notes[0].trim() || undefined;
   if (s.notes.length > 1) return t("shell.importResult.notNeededCount", { count: s.notes.length });
   return undefined;
 }
@@ -171,9 +175,9 @@ export function ImportDetailsModal({ data, onClose }: { data: DetailsData | null
             <div className="k-stack" style={{ gap: 4 }}>
               <div className="k-hint">{t("shell.importResult.leftOut")}</div>
               {data.summary.left.map((l, i) => (
-                <div key={l.file + i} className="k-list-item" style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 0 }}>
-                  <span className="k-mono k-ellipsis">{l.file}</span>
-                  <span className="k-muted" style={{ flexBasis: "100%" }}>{l.why}</span>
+                <div key={`${l.file}-${i}`} className="k-list-item" style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 0 }}>
+                  <span className="k-mono k-ellipsis" title={l.file}>{l.file}</span>
+                  {l.why.trim() && <span className="k-muted" style={{ flexBasis: "100%", overflowWrap: "anywhere" }}>{l.why}</span>}
                 </div>
               ))}
             </div>
@@ -181,7 +185,7 @@ export function ImportDetailsModal({ data, onClose }: { data: DetailsData | null
           {data.summary.notes.length > 0 && (
             <div className="k-stack" style={{ gap: 4 }}>
               <div className="k-hint">{t("shell.importResult.notNeeded")}</div>
-              {data.summary.notes.map((n) => <span key={n} className="k-muted">{n}</span>)}
+              {data.summary.notes.map((n, i) => <span key={`${n}-${i}`} className="k-muted" style={{ overflowWrap: "anywhere" }}>{n}</span>)}
             </div>
           )}
         </div>
