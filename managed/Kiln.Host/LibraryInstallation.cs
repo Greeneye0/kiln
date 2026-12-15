@@ -10,9 +10,15 @@ namespace Kiln.Host;
 internal static class LibraryInstallation
 {
     internal static LibraryTarget? Installed { get; } = Match(Kiln.Mods.RuntimeApiVersion,
-        Read(typeof(LibraryInstallation).Assembly), Read(typeof(Kiln.Mods).Assembly));
+        ReadPin(typeof(LibraryInstallation).Assembly), ReadPin(typeof(Kiln.Mods).Assembly));
 
     internal static LibraryTarget? Select(HostConfig config) => config.CommunityLibraries ? Installed : null;
+
+    internal static unsafe LibraryTarget? Select(HostConfig config, KilnApi* api, in KilnBuildInfo build) =>
+        Select(config) is { } target ? LibraryBlocksService.Attach(target, api, in build) : null;
+
+    internal static unsafe LibraryTarget? SelectForPreflight(HostConfig config, KilnApi* api) =>
+        Select(config) is { } target ? LibraryBlocksService.AttachForPreflight(target, api) : null;
 
     internal static LibraryTarget? Match(string api, string? host, string? projection)
     {
@@ -22,7 +28,7 @@ internal static class LibraryInstallation
         return new(version, 1, 1) { BindingPin = host };
     }
 
-    private static string? Read(Assembly component)
+    internal static string? ReadPin(Assembly component)
     {
         var rows = component.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Where(row => row.Key == "Kiln.Library.Runtime.v1").Take(2).ToArray();

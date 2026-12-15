@@ -1,0 +1,13 @@
+{
+  "id": "camp-lights", "version": "1.0.0", "apiVersion": "0.2.63",
+  "side": "server", "clients": "kiln", "gate": 1, "entryAssembly": "CampLights.dll",
+  "dependencies": { "wick": "^1.0" },
+  "libraries": {
+    "format": 1, "binding": 1,
+    "uses": [{
+      "id": "wick:api.duration", "range": "^1.0", "major": 1, "kind": "call", "effect": "query",
+      "role": "authority", "scope": "world", "thread": "serverTick", "units": "seconds",
+      "input": { "type": "i32", "min": "1", "max": "90" }, "output": { "type": "i32", "min": "1" }
+    }]
+  }
+}

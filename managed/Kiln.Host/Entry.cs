@@ -290,7 +290,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         var modsDir = NativeCalls.Path(api, KilnAbi.PathMods);
         // kiln/staged (docs/kiln/staged-updates.md): the updates applied at this start wait for their verdict here
         _staged = _client ? null : new StagedProbation(Path.Combine(kiln, "staged"), modsDir, Log);
-        var libraries = LibraryInstallation.Select(_config);
+        var libraries = LibraryInstallation.Select(_config, api, in _build);
         if (libraries is not null) _libraryNumbers = NativeLibraryNumbers.FromHost(api, in _build);
         if (_config.CommunityLibraries && libraries is null)
             Log(LogLevel.Warn, "Community libraries unavailable. Restore matching Kiln.Host and Kiln.Api components and restart.");
@@ -305,6 +305,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             HostedServerMods = _config.Hosted,
             Libraries = libraries,
             Numbers = _libraryNumbers,
+            Observations = libraries is null || _client ? null :
+                NativeLibraryObservations.FromHost(api, in _build, () => _libraryWorld?.InDedicatedWorld(_api) == true),
             KilnVersion = _version,
             KilnBuild = KilnBuild.Of(typeof(Kiln.Mod).Assembly),
             HasFeature = HasFeature,
