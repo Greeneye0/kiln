@@ -7420,7 +7420,54 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.7",
+      "status": "next",
+      "title": "Community libraries and the HUD editor",
+      "summary": "Arrange the HUD as you play. Mod authors can share features between C# mods and make selected functions and notifications available to EMF Lua scripts.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Community libraries",
+          "text": "C# mods can publish named functions, let other mods adjust values in order and notify listeners of the result. The SDK checks whether the provider and consumer agree on the version and data.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "C# and Lua together",
+          "text": "A C# author can offer a function or notification to scripts in Kiln’s bundled EMF Lua host. Scripts receive a copy of the result in the same world.",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "HUD editor",
+          "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Thanks to Maskinen for the editor and player bar controls.",
+          "area": "content"
+        },
+        {
+          "title": "World saves and custom buffs",
+          "text": "EMF mods receive completed saves as a world closes. Windows dedicated servers reserve space earlier for custom buffs and report when space runs out.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Controller feedback",
+          "text": "Repeated sounds after an attack or a landing no longer keep the controller vibrating. Adjust Rumble repeat delay in Kiln settings.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets and farm animals",
+          "text": "Schematic capture and prop clearing now leave animals in place, including those placed from an item.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",

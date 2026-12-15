@@ -6,7 +6,7 @@ runtime only" keeps the SDK of the patch before it. The release notes are in the
 `docs/kiln/release-notes/`; the dated wiki page https://frostdev.io/kiln/wiki/status is the source for what has
 been seen in a game.
 
-**Current:** Kiln 0.2.0-dev.33.6, mod API 0.2.62, MDK packs 0.2.0-dev.33.5.
+**Current:** Kiln 0.2.0-dev.33.7, mod API 0.2.63, MDK packs 0.2.0-dev.33.7.
 The native checks are measured on client builds 27063612 and 27054636 and dedicated-server builds 27054986 and 26430253.
 Availability still depends on the capability row for the API you use.
 
@@ -117,6 +117,7 @@ Availability still depends on the capability row for the API you use.
 | dev.33.4 | 0.2.62 | dev.33.4 | SKILLS page labels and node colours (`gameTree.labels`, `SkillTreeCanvas.Labels`, `"color"`, `GameNodeDefinition.Color`, `GameNodeEdit.Color`); giving a held gear slot back (`PlayerStates.ReleaseGear`, `Player.ReleaseGear`); `GameAction.Sprint`; a bare modifier key (Left Shift) works as a key binding. |
 | dev.33.5 | 0.2.62 | dev.33.4 or dev.33.5 | runtime fix only, no API change (mod items no longer arrive as empty bag slots after a slow server join) |
 | dev.33.6 | 0.2.62 | dev.33.5 | Enshrouded Hotfix 9 game support for client 27410447 and server 27410843. The SDK stays at dev.33.5. |
+| dev.33.7 | 0.2.63 | dev.33.7 | Community library contracts for C# mods, explicit C# functions and notifications for EMF Lua, menu tab selection, survivor summoning events and skill link colours. |
 | dev.32.10 | 0.2.38 | dev.32.10 | Skill-point rewards for Shroud Roots, Elixir Wells and level-ups, by data pack; `RegistryStage.Knowledge`, `KnowledgeRewardEntry` and `BalanceEntry.SkillPoints` are experimental registry APIs. Also: generator links open a launcher review, spell/ammo hooks on the updated client, and `MapActionRequest.FindGround` returns a real surface crossing. |
 
 Every API bump since dev.27 was additive: no public member was removed or changed.
