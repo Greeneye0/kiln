@@ -139,6 +139,9 @@ internal static unsafe class PlayerBarEdits
     /// <summary>The layout in effect: the editor's unsaved one while it has one, else the profile's.</summary>
     internal static BarsLayout Desired => Volatile.Read(ref _preview) ?? HudLayouts.ReadBars();
 
+    /// <summary>Whether an editor currently holds an unsaved player-bars preview draft.</summary>
+    internal static bool HasPreview => Volatile.Read(ref _preview) is not null;
+
     /// <summary>Every game UI frame on the game's UI thread: pushes Kiln's layout when it changed (the editor's change, a profile that
     /// was switched, the saved layout) or a world started. Nothing is called for a player who has no bars and never had.</summary>
     internal static void Tick()

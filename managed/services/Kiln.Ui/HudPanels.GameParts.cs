@@ -82,21 +82,54 @@ internal static partial class HudPanels
         lock (Gate) return Entries.TryGetValue(LineKeys[(int)anchor], out var p) && p.Live ? p.Options : null;
     }
 
-    /// <summary>Saves a scale and a hidden flag for a line box that has been drawn, at the box's own default place; false when the
-    /// box is not known yet (nothing was written).</summary>
-    internal static bool SaveLineBoxLook(HudAnchor anchor, float scale, bool hidden)
+    /// <summary>Outcome of saving an imported scale and hidden flag onto a shared line box.</summary>
+    internal enum LineBoxLookResult
     {
-        if (!Enum.IsDefined(anchor)) return false;
+        Saved = 0,
+        NotDrawn = 1,
+        HasOverride = 2,
+        HasDraft = 3,
+        Unavailable = 4,
+    }
+
+    /// <summary>Whether an active arrangement currently holds an unsaved draft on any game HUD part.</summary>
+    internal static bool HasGamePartDraft
+    {
+        get
+        {
+            lock (Gate)
+                return Changes.Keys.Any(p => p.GamePart != null && p.Live);
+        }
+    }
+
+    /// <summary>Saves a scale and a hidden flag for a line box that has been drawn, at the box's own default place, only
+    /// when the active profile has no saved override and no active arrangement draft for that box.</summary>
+    internal static LineBoxLookResult TrySaveLineBoxLook(HudAnchor anchor, float scale, bool hidden, string? expectedProfile = null)
+    {
+        if (!Enum.IsDefined(anchor)) return LineBoxLookResult.Unavailable;
         lock (Gate)
         {
             var key = LineKeys[(int)anchor];
-            if (!Entries.TryGetValue(key, out var p) || !p.Live) return false;
+            if (!Entries.TryGetValue(key, out var p) || !p.Live) return LineBoxLookResult.NotDrawn;
+            if (Changes.ContainsKey(p)) return LineBoxLookResult.HasDraft;
             var layout = HudLayout.Normalize(p.Options, new HudPanelLayout(anchor, p.Options.OffsetX, p.Options.OffsetY, scale, hidden));
-            HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [key] = layout });
-            p.Saved = layout;
-            return true;
+            switch (HudLayouts.TryWritePanelIfAbsent(expectedProfile, key, layout))
+            {
+                case HudLayouts.ImportWriteResult.Written:
+                    p.Saved = layout;
+                    return LineBoxLookResult.Saved;
+                case HudLayouts.ImportWriteResult.ExistingLayout:
+                    return LineBoxLookResult.HasOverride;
+                default:
+                    return LineBoxLookResult.Unavailable;
+            }
         }
     }
+
+    /// <summary>Saves a scale and a hidden flag for a line box that has been drawn, at the box's own default place; false when the
+    /// box is not known yet, already has a saved override or arrangement draft, or the profile cannot be written.</summary>
+    internal static bool SaveLineBoxLook(HudAnchor anchor, float scale, bool hidden) =>
+        TrySaveLineBoxLook(anchor, scale, hidden) == LineBoxLookResult.Saved;
 
     /// <summary>Forgets every game entry and its draft: the profile changed, or Kiln.Ui starts again.</summary>
     internal static void ResetGameParts()

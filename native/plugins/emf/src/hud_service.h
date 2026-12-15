@@ -57,5 +57,6 @@ typedef struct KilnEmfHudApi {
 } KilnEmfHudApi;
 
 namespace kemf {
+static_assert(sizeof(KilnEmfHudLine) == 224, "KilnEmfHudLine ABI size");
 const KilnEmfHudApi* hud_service();  // api_game.cpp
 }

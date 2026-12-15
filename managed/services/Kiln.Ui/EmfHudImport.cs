@@ -88,7 +88,7 @@ internal static class EmfHudImport
     private static EmfHudImported Read(JsonElement root, float width, List<string> notes)
     {
         if (!Field(root, "format", out var format)) return Refused("no \"format\"");
-        if (format.ValueKind != JsonValueKind.Number || !format.TryGetDouble(out var f)) return Refused("\"format\" is not a number");
+        if (format.ValueKind != JsonValueKind.Number || !format.TryGetDouble(out var f) || !double.IsFinite(f)) return Refused("\"format\" is not a number");
         if (f > 1) return Refused($"made by a newer EMF (format {f.ToString("0.###", CultureInfo.InvariantCulture)}): nothing was imported");
         if (f != 1) return Refused($"format {f.ToString("0.###", CultureInfo.InvariantCulture)} is not a HUD layout format");
 
@@ -121,14 +121,18 @@ internal static class EmfHudImport
                     if (part >= 0)
                     {
                         var scale = Scale(prop.Value, name, notes);
-                        var layout = new HudPanelLayout(HudAnchor.TopLeft,
-                            Math.Clamp(x / 100 * width, -GameHudPartsPlan.MoveMax, GameHudPartsPlan.MoveMax),
-                            Math.Clamp(y / 100 * Height, -GameHudPartsPlan.MoveMax, GameHudPartsPlan.MoveMax), scale, hidden);
-                        if (layout != new HudPanelLayout(HudAnchor.TopLeft, 0, 0)) parts[new HudPanelKey("@kiln", GameHudPartsPlan.Id((GameHudPart)part))] = layout;
+                        var ox = Math.Clamp(x / 100 * width, -GameHudPartsPlan.MoveMax, GameHudPartsPlan.MoveMax);
+                        var oy = Math.Clamp(y / 100 * Height, -GameHudPartsPlan.MoveMax, GameHudPartsPlan.MoveMax);
+                        if (ox == 0) ox = 0;
+                        if (oy == 0) oy = 0;
+                        var layout = new HudPanelLayout(HudAnchor.TopLeft, ox, oy, scale, hidden);
+                        var key = new HudPanelKey("@kiln", GameHudPartsPlan.Id((GameHudPart)part));
+                        if (layout != new HudPanelLayout(HudAnchor.TopLeft, 0, 0)) parts[key] = layout;
+                        else parts.Remove(key);
                     }
                     else if (bar >= 0)
                     {
-                        if (prop.Value.TryGetProperty("scale", out var s) && !(s.ValueKind == JsonValueKind.Number && s.TryGetDouble(out var one) && one == 1))
+                        if (Field(prop.Value, "scale", out var s) && !(s.ValueKind == JsonValueKind.Number && s.TryGetDouble(out var one) && one == 1))
                             notes.Add($"{name}.scale: a bar has no scale of its own, left out");
                         bars = BarsOps.Move(bars, (HudBar)bar, x / 100 * width, y / 100 * Height);  // rounded and clamped there
                         bars = BarsOps.SetHidden(bars, (HudBar)bar, hidden);
@@ -138,6 +142,7 @@ internal static class EmfHudImport
                         // a stack's place is not taken: Kiln's boxes start elsewhere (a saved box is absolute)
                         var scale = Scale(prop.Value, name, notes);
                         if (scale != 1 || hidden) stacks[StackAnchors[stack]] = new EmfHudStack(scale, hidden);
+                        else stacks.Remove(StackAnchors[stack]);
                         if (x != 0 || y != 0) notes.Add($"{name}: its place is not imported (Kiln's boxes start elsewhere)");
                     }
                 }
@@ -164,7 +169,9 @@ internal static class EmfHudImport
                 {
                     if (Same(prop.Name, "panel"))
                     {
-                        if (Colour(prop.Value, "colours.panel", notes, out var panel)) bars = BarsOps.SetPanel(bars, panel);
+                        // "game" and a bad value both leave the game's own (a later spelling of "panel" wins)
+                        Colour(prop.Value, "colours.panel", notes, out var panel);
+                        bars = BarsOps.SetPanel(bars, panel);
                         continue;
                     }
                     var bar = Array.FindIndex(BarNames, s => Same(s, prop.Name));
@@ -212,34 +219,44 @@ internal static class EmfHudImport
     // a percent of the UI space: -100 to 100 in hundredths; a field that is not a number is the default 0
     private static float Offset(JsonElement obj, string field, string where, List<string> notes)
     {
-        if (!obj.TryGetProperty(field, out var v)) return 0;
+        if (!Field(obj, field, out var v)) return 0;
         if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out var d))
         {
             notes.Add($"{where}.{field} is not a number, left at 0");
             return 0;
         }
-        if (!double.IsFinite(d)) return 0;
-        if (d is < -100 or > 100) notes.Add($"{where}.{field}: {d.ToString("0.###", CultureInfo.InvariantCulture)} is outside -100 to 100, kept at {Math.Clamp(d, -100, 100)}");
-        return Round(Math.Clamp(d, -100, 100));
+        if (!double.IsFinite(d))
+        {
+            notes.Add($"{where}.{field}: {d.ToString("0.###", CultureInfo.InvariantCulture)} is outside -100 to 100, left at 0");
+            return 0;
+        }
+        var clamped = Math.Clamp(d, -100, 100);
+        if (d is < -100 or > 100) notes.Add($"{where}.{field}: {d.ToString("0.###", CultureInfo.InvariantCulture)} is outside -100 to 100, kept at {clamped.ToString("0.##", CultureInfo.InvariantCulture)}");
+        return Round(clamped);
     }
 
     private static float Scale(JsonElement obj, string where, List<string> notes)
     {
-        if (!obj.TryGetProperty("scale", out var v)) return 1;
+        if (!Field(obj, "scale", out var v)) return 1;
         if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out var d))
         {
             notes.Add($"{where}.scale is not a number, left at 1");
             return 1;
         }
-        if (!double.IsFinite(d)) return 1;
+        if (!double.IsFinite(d))
+        {
+            notes.Add($"{where}.scale: {d.ToString("0.###", CultureInfo.InvariantCulture)} is outside 0.5 to 2, left at 1");
+            return 1;
+        }
+        var clamped = Math.Clamp(d, GameHudPartsPlan.ScaleMin, GameHudPartsPlan.ScaleMax);
         if (d is < GameHudPartsPlan.ScaleMin or > GameHudPartsPlan.ScaleMax)
-            notes.Add($"{where}.scale: {d.ToString("0.###", CultureInfo.InvariantCulture)} is outside 0.5 to 2, kept at {Math.Clamp(d, 0.5, 2)}");
-        return Round(Math.Clamp(d, GameHudPartsPlan.ScaleMin, GameHudPartsPlan.ScaleMax));
+            notes.Add($"{where}.scale: {d.ToString("0.###", CultureInfo.InvariantCulture)} is outside 0.5 to 2, kept at {clamped.ToString("0.##", CultureInfo.InvariantCulture)}");
+        return Round(clamped);
     }
 
     private static bool Hidden(JsonElement obj, string where, List<string> notes)
     {
-        if (!obj.TryGetProperty("hidden", out var v)) return false;
+        if (!Field(obj, "hidden", out var v)) return false;
         if (v.ValueKind is JsonValueKind.True or JsonValueKind.False) return v.GetBoolean();
         notes.Add($"{where}.hidden is not true or false, left at false");
         return false;
@@ -362,10 +379,13 @@ internal interface IEmfHudImportHost
     /// <summary>The profile has a layout of a game part or of the bars.</summary>
     bool HasPartsOrBars { get; }
 
-    bool MarkerExists();
+    /// <summary>An editor holds an unsaved arrangement draft on game parts or player bars.</summary>
+    bool HasPartsOrBarsDraft { get; }
 
-    /// <summary>Writes the marker whole (false when it could not).</summary>
-    bool WriteMarker(string json);
+    bool MarkerExists(string profile);
+
+    /// <summary>Writes the marker whole into <paramref name="profile"/> (false when it could not or the profile switched).</summary>
+    bool WriteMarker(string profile, string json);
 
     /// <summary>The active layout's name from EMF's ini, or null.</summary>
     string? ActiveLayoutName();
@@ -379,10 +399,11 @@ internal interface IEmfHudImportHost
     /// <summary>Asks for the measurement to be made (the game's HUD parts are read for a few seconds).</summary>
     void WantMeasurement();
 
-    void ApplyParts(IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts, BarsLayout bars);
+    /// <summary>Writes imported game parts and player bars into <paramref name="profile"/> after verifying ownership at the point of application.</summary>
+    HudLayouts.ImportWriteResult ApplyParts(string profile, IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts, BarsLayout bars);
 
-    /// <summary>Scale and hide for a line box; false when the box's default place is not known yet (nothing was written).</summary>
-    bool ApplyStack(HudAnchor anchor, float scale, bool hidden);
+    /// <summary>Scale and hide for a line box in <paramref name="profile"/>; only succeeds when measured and without a saved override or arrangement draft.</summary>
+    HudPanels.LineBoxLookResult ApplyStack(string profile, HudAnchor anchor, float scale, bool hidden);
 
     void Log(string line);
 }
@@ -404,19 +425,20 @@ internal sealed class EmfHudImportRun(IEmfHudImportHost host)
     {
         host.LoadProfile();
         var profile = host.Profile;
-        if (_doneFor == profile) return;
         if (_profile != profile)
         {
             _profile = profile;
             _text = _path = _layoutName = null;
         }
+        if (_doneFor == profile) return;
         if (host.LayoutReadOnly) { _doneFor = profile; return; }
-        if (host.MarkerExists()) { _doneFor = profile; return; }
+        if (host.MarkerExists(profile)) { _doneFor = profile; return; }
         if (host.HasPartsOrBars)
         {
             Finish(profile, "existing-layout", null, null, null, null, "the profile already had a HUD layout of its own");
             return;
         }
+        if (host.HasPartsOrBarsDraft) return;  // wait until the player applies or discards the active game-part or bar draft
         if (_text is null)
         {
             var name = host.ActiveLayoutName() ?? "Default";
@@ -446,30 +468,72 @@ internal sealed class EmfHudImportRun(IEmfHudImportHost host)
             Finish(profile, "refused", _path, _layoutName, width, imported, refusal);
             return;
         }
-        host.ApplyParts(imported.Parts, imported.Bars);
+        var partsWrite = host.ApplyParts(profile, imported.Parts, imported.Bars);
+        if (partsWrite == HudLayouts.ImportWriteResult.ExistingLayout)
+        {
+            Finish(profile, "existing-layout", null, null, null, null, "the profile already had a HUD layout of its own");
+            return;
+        }
+        if (partsWrite != HudLayouts.ImportWriteResult.Written)
+        {
+            _text = _path = _layoutName = null;  // profile switched or became read-only mid-tick: do not mark or write
+            return;
+        }
         var stacks = new List<string>();
         var skipped = new List<string>();
-        foreach (var (anchor, look) in imported.Stacks)
-            (host.ApplyStack(anchor, look.Scale, look.Hidden) ? stacks : skipped).Add(anchor.ToString());
+        var extraNotes = new List<string>();
+        var notDrawn = 0;
+        var keptExisting = 0;
+        foreach (var (anchor, look) in imported.Stacks.OrderBy(s => s.Key))
+        {
+            switch (host.ApplyStack(profile, anchor, look.Scale, look.Hidden))
+            {
+                case HudPanels.LineBoxLookResult.Saved:
+                    stacks.Add(anchor.ToString());
+                    break;
+                case HudPanels.LineBoxLookResult.NotDrawn:
+                    skipped.Add(anchor.ToString());
+                    notDrawn++;
+                    break;
+                case HudPanels.LineBoxLookResult.HasOverride:
+                    skipped.Add(anchor.ToString());
+                    keptExisting++;
+                    extraNotes.Add($"{anchor}: already has a saved layout in this profile, kept");
+                    break;
+                case HudPanels.LineBoxLookResult.HasDraft:
+                    skipped.Add(anchor.ToString());
+                    keptExisting++;
+                    extraNotes.Add($"{anchor}: has an unsaved arrangement draft, kept");
+                    break;
+                default:
+                    _text = _path = _layoutName = null;  // profile switched or became read-only mid-apply: do not mark
+                    return;
+            }
+        }
+        var skippedDetail = skipped.Count == 0 ? ""
+            : notDrawn > 0 && keptExisting > 0 ? $" ({skipped.Count} left out: {notDrawn} not drawn yet, {keptExisting} already customised or being arranged)"
+            : keptExisting > 0 ? $" ({skipped.Count} left out: already customised or being arranged)"
+            : $" ({skipped.Count} left out: not drawn yet)";
         var what = $"{imported.Parts.Count} game part(s), {(imported.Bars.IsEmpty ? "no" : "the")} player's bars, " +
-                   $"{stacks.Count} line box(es) scaled or hidden" + (skipped.Count > 0 ? $" ({skipped.Count} left out: not drawn yet)" : "");
+                   $"{stacks.Count} line box(es) scaled or hidden{skippedDetail}";
         host.Log($"EMF HUD layout '{_layoutName}' ({_path}) read once into this profile: {what}" +
                  (imported.Notes.Count > 0 ? $"; {imported.Notes.Count} field(s) dropped" : ""));
-        Finish(profile, imported.IsEmpty ? "nothing" : "imported", _path, _layoutName, width, imported, null, stacks, skipped);
+        var appliedAny = imported.Parts.Count > 0 || !imported.Bars.IsEmpty || stacks.Count > 0;
+        Finish(profile, appliedAny ? "imported" : "nothing", _path, _layoutName, width, imported, null, stacks, skipped, extraNotes);
     }
 
     private void Finish(string profile, string result, string? path, string? layout, float? width, EmfHudImported? imported, string? reason,
-        List<string>? stacks = null, List<string>? stacksLeftOut = null)
+        List<string>? stacks = null, List<string>? stacksLeftOut = null, List<string>? extraNotes = null)
     {
-        var json = Marker(result, path, layout, width, imported, reason, stacks, stacksLeftOut, host);
-        if (!host.WriteMarker(json))
+        var json = Marker(result, path, layout, width, imported, reason, stacks, stacksLeftOut, extraNotes);
+        if (!host.WriteMarker(profile, json))
             host.Log("could not write the EMF HUD import marker (emf/" + MarkerName + "); the layout stays as it is");
         _doneFor = profile;
         _text = null;
     }
 
     private static string Marker(string result, string? path, string? layout, float? width, EmfHudImported? imported, string? reason,
-        List<string>? stacks, List<string>? stacksLeftOut, IEmfHudImportHost host)
+        List<string>? stacks, List<string>? stacksLeftOut, List<string>? extraNotes)
     {
         using var stream = new MemoryStream();
         using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
@@ -496,6 +560,7 @@ internal sealed class EmfHudImportRun(IEmfHudImportHost host)
                 json.WriteEndArray();
                 json.WriteStartArray("notes");
                 foreach (var n in imported.Notes) json.WriteStringValue(n);
+                foreach (var n in extraNotes ?? []) json.WriteStringValue(n);
                 json.WriteEndArray();
             }
             json.WriteEndObject();
@@ -518,20 +583,22 @@ internal sealed class EmfHudImportRun(IEmfHudImportHost host)
         public void LoadProfile() => HudLayouts.Load();
         public bool LayoutReadOnly => HudLayouts.IsReadOnly;
         public bool HasPartsOrBars => HudLayouts.Any(HudPanels.IsGameKey) || !HudLayouts.ReadBars().IsEmpty;
+        public bool HasPartsOrBarsDraft => HudPanels.HasGamePartDraft || PlayerBarEdits.HasPreview;
 
-        private string MarkerPath => Path.Combine(KilnPaths.Config, "emf", MarkerName);
+        private static string MarkerPath(string profile) => Path.Combine(profile, "emf", MarkerName);
 
-        public bool MarkerExists()
+        public bool MarkerExists(string profile)
         {
-            try { return File.Exists(MarkerPath); }
+            try { return File.Exists(MarkerPath(profile)); }
             catch (Exception) { return false; }
         }
 
-        public bool WriteMarker(string json)
+        public bool WriteMarker(string profile, string json)
         {
+            if (KilnPaths.Config != profile) return false;
             try
             {
-                var path = MarkerPath;
+                var path = MarkerPath(profile);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
@@ -577,13 +644,11 @@ internal sealed class EmfHudImportRun(IEmfHudImportHost host)
 
         public void WantMeasurement() => GameHudParts.Available(out _, wantRead: true);
 
-        public void ApplyParts(IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts, BarsLayout bars)
-        {
-            if (parts.Count > 0) HudLayouts.Write(parts.ToDictionary(p => p.Key, p => (HudPanelLayout?)p.Value));
-            if (!bars.IsEmpty) HudLayouts.WriteBars(bars);
-        }
+        public HudLayouts.ImportWriteResult ApplyParts(string profile, IReadOnlyDictionary<HudPanelKey, HudPanelLayout> parts, BarsLayout bars) =>
+            HudLayouts.TryWriteImportPartsAndBars(profile, parts, bars);
 
-        public bool ApplyStack(HudAnchor anchor, float scale, bool hidden) => HudPanels.SaveLineBoxLook(anchor, scale, hidden);
+        public HudPanels.LineBoxLookResult ApplyStack(string profile, HudAnchor anchor, float scale, bool hidden) =>
+            HudPanels.TrySaveLineBoxLook(anchor, scale, hidden, profile);
 
         public void Log(string line) => UiEngine.Log(LogLevel.Info, line);
     }

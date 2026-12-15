@@ -128,6 +128,9 @@ conf test_api_core_events -I"$here/../../../core/src" -I"$here/../../../third_pa
 conf test_api_core_items "$here/../src/api_game.cpp" "$here/../src/api_text.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"
 conf test_api_core_spawn "$here/../src/api_game.cpp" "$here/../src/api_spawn.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"
 conf test_api_core_ui "$here/../src/api_game.cpp" "$here/../src/api_wheel.cpp" "$here/../src/commands.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"
+# kiln.emf.hud under TSan (concurrent hud_set, generation, snapshot, claim and hud_frame)
+g++ "${tsan_flags[@]}" "${conf_inc[@]}" "$here/conformance/test_api_core_ui.cpp" "$here/../src/api_game.cpp" "$here/../src/api_wheel.cpp" "$here/../src/commands.cpp" "$here/../src/v26_model.cpp" "$out/tsan_util_text.o" "$out/tsan_doctest_main.o" -Wl,--gc-sections -o "$out/conformance_test_api_core_ui_tsan"
+if command -v setarch >/dev/null; then setarch "$(uname -m)" -R "$out/conformance_test_api_core_ui_tsan"; else "$out/conformance_test_api_core_ui_tsan"; fi
 g++ "${conf_flags[@]}" -D__fastcall= -I"$here/conformance/host_pe" "${conf_inc[@]}" -I"$here/../../../third_party"     -I"$here/../../../core/src" "$here/conformance/test_api_core.cpp" "$here/../src/api_hooks.cpp" "$here/../src/api_core.cpp" "$here/../../../core/src/services/game_functions_core.cpp" "$out/conformance_util_text.o"     "$out/conformance_doctest_main.o" -Wl,--gc-sections -o "$out/conformance_test_api_core"
 "$out/conformance_test_api_core"
 # on_chat's waiting lines through the production commands.cpp: the overflow warning is logged once per burst.
