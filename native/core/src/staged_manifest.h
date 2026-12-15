@@ -40,6 +40,28 @@ inline uint64_t qword(std::string_view b, size_t off) {
     return dword(b, off) | (uint64_t(dword(b, off + 4)) << 32);
 }
 
+// Match ModPackage.Zip64. Only sentinel fields consume a value, in this
+// order. The root entry can use these even with a conventional end record.
+inline bool zip64_entry(std::string_view extra, uint64_t& bytes, uint64_t& packed, uint64_t& at) {
+    while (extra.size() >= 4) {
+        const auto tag = word(extra, 0), size = word(extra, 2);
+        extra.remove_prefix(4);
+        if (size > extra.size()) return false;
+        if (tag == 1) {
+            auto fields = extra.substr(0, size);
+            for (auto* field : {&bytes, &packed, &at}) {
+                if (*field != 0xffffffffu) continue;
+                if (fields.size() < 8) return false;
+                *field = qword(fields, 0);
+                fields.remove_prefix(8);
+            }
+            return true;
+        }
+        extra.remove_prefix(size);
+    }
+    return false;
+}
+
 inline Probe package_manifest(const std::filesystem::path& path, std::string& text) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file || file.tellg() < 0) return Probe::Unknown;
@@ -88,8 +110,13 @@ inline Probe package_manifest(const std::filesystem::path& path, std::string& te
         if (names != root.size()) continue;
         if (!read(pos - step + 46, names, name)) return Probe::Unknown;
         if (name != root) continue;
-        const auto method = word(header, 10), packed = dword(header, 20), bytes = dword(header, 24);
-        const uint64_t at = dword(header, 42);
+        const auto method = word(header, 10);
+        uint64_t packed = dword(header, 20), bytes = dword(header, 24), at = dword(header, 42);
+        if (bytes == 0xffffffffu || packed == 0xffffffffu || at == 0xffffffffu) {
+            std::string extra;
+            if (!read(pos - step + 46 + names, word(header, 30), extra) ||
+                !zip64_entry(extra, bytes, packed, at)) return Probe::Unknown;
+        }
         if (!bytes || bytes > kMaxManifest || !packed || packed > 2 * kMaxManifest || at >= end
             || !read(at, 30, local) || dword(local, 0) != 0x04034b50 || word(local, 8) != method)
             return Probe::Unknown;

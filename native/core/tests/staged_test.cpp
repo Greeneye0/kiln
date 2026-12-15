@@ -694,14 +694,15 @@ static void test_library_refusal() {
     CHECK(read(g / "kiln/.install.json") == kReceipt1);
 
     if (const auto* packages = std::getenv("KILN_STAGED_PACKAGES")) {
-        for (const bool library : {true, false}) {
-            auto fixture = fresh(library ? "library-deflated" : "legacy-deflated");
+        for (const std::string name : {"library", "legacy", "library-zip64", "legacy-zip64", "legacy-offset", "legacy-incomplete"}) {
+            const bool refuse = name.starts_with("library") || name == "legacy-incomplete";
+            auto fixture = fresh(name + "-deflated");
             setup_kiln(fixture);
-            put(fixture / "kiln/mods/market.kiln", read(fs::path(packages) / (library ? "library.kiln" : "legacy.kiln")));
+            put(fixture / "kiln/mods/market.kiln", read(fs::path(packages) / (name + ".kiln")));
             Log messages;
             const auto result = boot(Kind::Kiln, fixture, &messages);
-            CHECK_MSG(result.applied == (library ? 0 : 1), messages.all());
-            CHECK_MSG(messages.has("LibraryUpdateUnsupported") == library, messages.all());
+            CHECK_MSG(result.applied == (refuse ? 0 : 1), messages.all());
+            CHECK_MSG(messages.has("LibraryUpdateUnsupported") == refuse, messages.all());
         }
     }
 }
