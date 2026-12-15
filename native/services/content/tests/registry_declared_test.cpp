@@ -13,6 +13,7 @@
 
 #include "../registry/declared.h"
 #include "../registry/declared_table.h"
+#include "../../../core/src/services/boot_gamedata.h"
 #include "../registry/report.h"
 #include "kiln_api.h"
 
@@ -921,7 +922,8 @@ static void library_inputs() {
         "fields":{"price":{"type":"int","min":1,"max":1000,"ops":"number","default":100},
                   "quantity":{"type":"int","min":1,"max":100,"ops":"set","default":1}},
         "entries":{"market:torch":{"price":100}}})";
-    CHECK(h.declare_text(schema, "market", "registries/prices.json", 0, false, builtin(), &errors),
+    const auto digest = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(schema));
+    CHECK(h.declare_text(schema, "market", "registries/prices.json", 0, false, builtin(), &errors, true),
           errors.empty() ? "declare prices" : errors.front().c_str());
     CHECK(!h.watch_number(price, "rates", "starter"), "an unstaged declaration has no application evidence");
     Schema s = builtin();
@@ -929,7 +931,9 @@ static void library_inputs() {
     BaseModel base;
     h.base_into(&base);
     h.take(compose(s, base, {}, {}), {});
-    auto use = h.watch_number(price, "rates", "starter");
+    CHECK(!h.watch_number(price, "rates", "starter", kiln::boot_gd::hex_of(kiln::boot_gd::sha256(std::string(schema) + " "))),
+          "equivalent JSON from a different image cannot prove an input");
+    auto use = h.watch_number(price, "rates", "starter", digest);
     auto unrelated = h.watch_number({"market:prices", "market:torch", "quantity"});
     CHECK(use && unrelated && !h.watch_number({"market:prices", "market:torch", "cost"}), "staged schema and exact field required");
     if (!use || !unrelated) return;
@@ -1010,6 +1014,17 @@ static void library_inputs() {
     CHECK(unrelated->current(other.revision), "an untouched field stays current");
     h.reset();
     CHECK(!unrelated->current(other.revision) && !use->read().revision, "retained records do not authorize the next stage");
+    CHECK(h.declare_text(schema, "market", "registries/prices.json", 0, false, builtin(), &errors, true) &&
+              h.declare(json::parse(schema), "market", "registries/prices.json", 0, false, builtin(), &errors),
+          "pre-stage replacement can come from another source of bytes");
+    s = builtin();
+    h.merge_into(&s);
+    base = {};
+    h.base_into(&base);
+    h.take(compose(s, base, {}, {}), {});
+    auto replacement = h.watch_number(price);
+    CHECK(replacement && replacement->read().revision != first.revision && !h.watch_number(price, {}, {}, digest) &&
+              !use->current(first.revision), "replacement cannot inherit a receipt or revive a retained reader");
 }
 
 int main(int argc, char** argv) {

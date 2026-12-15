@@ -142,7 +142,8 @@ class Host {
    public:
     // A private witness on an admitted scalar field. Only opt-in bindings use it. A named
     // required edit is a single set by the selected owner, at this exact entry and field.
-    std::shared_ptr<NumberView> watch_number(const FieldRef& target, const std::string& mod = {}, const std::string& key = {});
+    std::shared_ptr<NumberView> watch_number(const FieldRef& target, const std::string& mod = {}, const std::string& key = {},
+                                             const std::string& source_digest = {});
     ~Host();
     using Fn = std::function<void(const std::string& registry, const std::string& resolved_json, uint64_t generation)>;
 
@@ -155,7 +156,7 @@ class Host {
     bool declare(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
                  const Schema& known, std::vector<std::string>* errors);
     bool declare_text(const std::string& text, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
-                      const Schema& known, std::vector<std::string>* errors);
+                      const Schema& known, std::vector<std::string>* errors, bool pin_numbers = false);
     // Every declaration of a source, gone (a mod folder's file removed before the stage; a revoked owner's code declarations).
     void forget_source(const std::string& source);
 
@@ -237,8 +238,11 @@ class Host {
     void reset();
 
    private:
+    bool declare_impl(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
+                      const Schema& known, std::vector<std::string>* errors, std::string source_digest);
     struct Decl {
         Declaration d;
+        std::string number_source_digest;  // SHA-256 of the actual admitted bytes, distinct from d.digest
         uint64_t owner = 0;
         bool kiln_own = false;
         std::vector<BaseModel::Entry> provided;  // a binder's entries

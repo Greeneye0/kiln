@@ -664,11 +664,16 @@ void Host::close_numbers_locked() {
     numbers_.clear();
 }
 
-std::shared_ptr<NumberView> Host::watch_number(const FieldRef& target, const std::string& mod, const std::string& key) {
+std::shared_ptr<NumberView> Host::watch_number(const FieldRef& target, const std::string& mod, const std::string& key,
+                                               const std::string& source_digest) {
     if (!kiln_name(target.field) || !entry_id_ok(target.id) || target.registry.size() > 129 ||
         (mod.empty() != key.empty()) || (!key.empty() && (mod.size() > 64 || !kiln_name(key)))) return {};
     std::lock_guard lk(mu_);
     if (!staged_ || !staged_names_.count(target.registry)) return {};
+    if (!source_digest.empty()) {
+        const auto* source = decl_locked(target.registry);
+        if (!source || source->number_source_digest != source_digest) return {};
+    }
     std::erase_if(numbers_, [](const auto& w) { return w.expired(); });
     if (numbers_.size() >= 1024) return {};
     auto view = std::make_shared<NumberView>();
@@ -753,6 +758,11 @@ std::optional<NumberSnapshot> Host::number_locked(const NumberView& input) const
 
 bool Host::declare(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own, const Schema& known,
                    std::vector<std::string>* errors) {
+    return declare_impl(doc, mod, source, owner, kiln_own, known, errors, {});
+}
+
+bool Host::declare_impl(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
+                        const Schema& known, std::vector<std::string>* errors, std::string source_digest) {
     Declaration d;
     std::vector<std::string> errs;
     const bool ok = parse(doc, mod, source, kiln_own, known, &d, &errs);
@@ -777,6 +787,7 @@ bool Host::declare(const json& doc, const std::string& mod, const std::string& s
         Decl& x = decls_[d.name];
         const bool fresh = x.d.name.empty();
         x.d = std::move(d);
+        x.number_source_digest = std::move(source_digest);
         x.owner = owner;
         x.kiln_own = kiln_own;
         ++generation_;
@@ -792,7 +803,7 @@ bool Host::declare(const json& doc, const std::string& mod, const std::string& s
 }
 
 bool Host::declare_text(const std::string& text, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
-                        const Schema& known, std::vector<std::string>* errors) {
+                        const Schema& known, std::vector<std::string>* errors, bool pin_numbers) {
     if (text.size() > kMaxSchemaBytes) {
         errors->push_back(source + ": a declaration is at most 1 MiB");
         std::lock_guard lk(mu_);
@@ -806,7 +817,8 @@ bool Host::declare_text(const std::string& text, const std::string& mod, const s
         refused_[{mod, source}] = {source + ": not JSON"};
         return false;
     }
-    return declare(doc, mod, source, owner, kiln_own, known, errors);
+    return declare_impl(doc, mod, source, owner, kiln_own, known, errors,
+                        pin_numbers && !owner && !kiln_own ? sha_hex(text) : std::string{});
 }
 
 void Host::forget_source(const std::string& source) {
