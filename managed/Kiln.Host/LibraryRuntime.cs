@@ -6,12 +6,14 @@ namespace Kiln.Host;
 /// <summary>One broker for the resolved mod set. The gate protects membership, admission counts and world
 /// epochs. No delegate supplied by a mod runs under it. Resolution, activation and dispatch have separate lifetimes.</summary>
 internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibraryStatus> fault,
-    LibraryObservationHost? observations = null, ILibraryNumberSource? numbers = null, Func<string, LoadedMod?>? find = null)
+    LibraryObservationHost? observations = null, ILibraryNumberSource? numbers = null, Func<string, LoadedMod?>? find = null,
+    LibraryPeerHost? peers = null)
 {
     private readonly object _gate = new();
     private readonly LibraryObservationHost? _observations = observations;
     private readonly ILibraryNumberSource? _numberSource = numbers;
     private readonly Func<string, LoadedMod?>? _find = find;
+    private readonly LibraryPeerHost? _peerHost = peers;
     private readonly Dictionary<string, Participant> _owners = new(StringComparer.Ordinal);
     private long _generation;
     private long _serial;
@@ -53,6 +55,9 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
     {
         var sets = PrepareObservations(order, joint);
         PrepareNumbers(order, sets);
+        foreach (var candidate in order)
+            if (candidate.Manifest?.Libraries is { Peers.Count: > 0 } && _peerHost?.Matches(candidate) != true)
+                sets[candidate.Id].Refusal ??= $"Unavailable: {candidate.Id} needs the exact reserved peer selection. Review the server offer.";
         return sets;
     }
 
@@ -124,6 +129,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal readonly Publication Set = set;
         internal readonly long Generation = generation;
         internal readonly object Stamp = new();
+        private readonly bool _needsPeer = mod.Manifest.Libraries?.Peers.Count > 0;
         internal readonly Dictionary<string, Member> Members = new(StringComparer.Ordinal);
         internal readonly HashSet<Right> Rights = [];
         internal readonly Queue<Deferred> Pending = new();
@@ -132,7 +138,8 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         internal LibraryManifest Declarations => Mod.Manifest.Libraries!;
         internal bool Configured, Closing;
         internal int Inside, Outstanding;
-        internal bool Ready => !Closing && Set.Open && Configured && !Mod.Disabled && Mod.ModContext.Alive && !Mod.ModContext.Unloading;
+        internal bool Published => !Closing && Set.Open && Configured && !Mod.Disabled && Mod.ModContext.Alive && !Mod.ModContext.Unloading;
+        internal bool Ready => Published && (!_needsPeer || runtime.PeerActive);
 
         internal void Configure()
         {

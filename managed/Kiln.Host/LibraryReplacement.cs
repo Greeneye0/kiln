@@ -12,6 +12,8 @@ internal sealed partial class ModManager
     {
         plan = null;
         LoadedMod[] closure = [root, .. dependents];
+        if (_libraries is not null && closure.FirstOrDefault(m => _libraries.ProtectsPackage(m.Id)) is { } protectedMod)
+            return $"RestartRequired: {protectedMod.Id} is in the active peer agreement. Stop the world before replacing the selected packages.";
         if (!closure.Any(m => m.Library is not null) && !snapshots.Values.Any(c => c.Manifest?.Libraries is not null)
             && !directories.Any(d => Directory.Exists(d) && ReadCandidate(d).Manifest?.Libraries is not null)) return null;
 

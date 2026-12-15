@@ -33,6 +33,7 @@ internal sealed class ModManagerOptions
     internal LibraryTarget? Libraries { get; init; }
     internal LibraryObservationHost? Observations { get; init; }
     internal ILibraryNumberSource? Numbers { get; init; }
+    internal LibraryPeerHost? PeerHost { get; init; }
     public ManifestSide Side { get; init; } = ManifestSide.Server;
 
     /// <summary>Client: load <c>side: "server"</c> mods while this client hosts a world (kiln.json
@@ -248,7 +249,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (_options.Libraries is not null)
             _libraries = new LibraryRuntime((mod, id, status) =>
                 Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status))),
-                _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find);
+                _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost);
         Events.HandlerFaulted += OnHandlerFaulted;
     }
 
@@ -504,7 +505,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 AllowTestObservations = _options.Side == ManifestSide.Server && _options.Observations is not null,
                 AllowTestNumbers = _options.Numbers is not null,
                 // A plan may resolve peer requirements offline. It is never itself a live admission lease.
-                AllowTestPeers = false,
+                AllowTestPeers = _options.PeerHost is { Reserved: true },
             } : null,
         };
 

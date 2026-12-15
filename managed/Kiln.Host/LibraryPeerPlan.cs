@@ -18,6 +18,7 @@ internal sealed class LibraryPeerPlan
     internal FrozenDictionary<string, int> Protocols { get; }
     internal string Revision { get; }
     internal string ClientDigest { get; }
+    internal LibraryPeerAgreement Agreement { get; }
 
     private LibraryPeerPlan(Dictionary<string, ModCandidate> server, Dictionary<string, ModCandidate> client,
         Dictionary<string, int> protocols)
@@ -27,13 +28,18 @@ internal sealed class LibraryPeerPlan
         Protocols = protocols.ToFrozenDictionary(StringComparer.Ordinal);
         ClientDigest = Digest([], Client);
         Revision = Digest(Server, Client);
+        var clients = client.ToFrozenDictionary(p => p.Key, p => new LibraryPeerPackage(p.Value.Manifest!.Version,
+            p.Value.Manifest.Side == ManifestSide.Client ? ModSide.Client : ModSide.Both, p.Value.Package!.Hash), StringComparer.Ordinal);
+        var peer = server.Values.SelectMany(p => p.Manifest!.Libraries!.Peers.Values).OrderBy(p => p.Protocol, StringComparer.Ordinal).First();
+        Agreement = new(Revision, ClientDigest, clients, Protocols,
+            $"Install the selected client pack with {peer.Id} {clients[peer.Id].Version} and {peer.Members[0].Id} for {peer.Protocol} wire {peer.Wire}.");
     }
 
     private static FrozenDictionary<string, string> Pins(Dictionary<string, ModCandidate> selection) =>
         selection.ToFrozenDictionary(p => p.Key, p => p.Value.Package!.Hash, StringComparer.Ordinal);
 
     // The same bytes are produced by kiln-manage. Validated IDs are ASCII, hashes lowercase hex.
-    private static string Digest(IEnumerable<KeyValuePair<string, string>> server, IEnumerable<KeyValuePair<string, string>> client)
+    internal static string Digest(IEnumerable<KeyValuePair<string, string>> server, IEnumerable<KeyValuePair<string, string>> client)
     {
         var text = new StringBuilder("kiln/peers/1\n");
         Add("s", server);
