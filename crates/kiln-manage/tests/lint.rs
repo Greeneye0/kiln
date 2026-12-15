@@ -1064,26 +1064,33 @@ fn nuget_publish_workflow_defaults_release_to_listed_and_unlists_placeholders() 
     use std::process::{Command, Stdio};
 
     let wf = std::fs::read_to_string(repo().join(".github/workflows/nuget-publish.yml")).unwrap().replace("\r\n", "\n");
-    let unlist_idx = wf.find("\n      unlist:\n").expect("unlist workflow input");
-    let unlist_block = &wf[unlist_idx..wf.len().min(unlist_idx + 400)];
-    let after_unlist = unlist_block.split("\npermissions:").next().unwrap_or(unlist_block);
-    assert!(after_unlist.contains("default: false"), "unlist input must default to false:\n{after_unlist}");
-    assert!(!after_unlist.contains("default: true"), "unlist input must not default to true:\n{after_unlist}");
-    // Effective unlist decision must force true for placeholders and respect inputs.unlist for release,
-    // and both Push and Summary must read that resolved value rather than raw inputs.unlist.
-    assert!(wf.contains("SOURCE == placeholders") || wf.contains("inputs.source == 'placeholders'"),
-        "workflow must unlist placeholders automatically");
+    let (_, unlist) = wf.split_once("\n      unlist:\n").expect("unlist workflow input");
+    let block = unlist.lines().take_while(|line| line.trim().is_empty() || line.starts_with("        "));
+    let defaults: Vec<_> = block.map(str::trim).filter(|line| line.starts_with("default:")).collect();
+    assert_eq!(defaults, ["default: false"], "unlist input must default to false");
+    // The matrix only exercises the shell branch. Check its real inputs and both consumers separately.
+    let step = |name: &str| {
+        wf.split("\n      - name: ").find(|step| step.starts_with(name)).expect("NuGet workflow step")
+    };
+    let has_line = |part: &str, expected: &str| part.lines().any(|line| line.trim() == expected);
+    let check = step("Check the packages");
+    assert!(has_line(check, "id: check"));
+    assert!(has_line(check, "SOURCE: ${{ inputs.source }}"));
+    assert!(has_line(check, "UNLIST_INPUT: ${{ inputs.unlist }}"));
     assert!(!wf.contains("UNLIST: ${{ inputs.unlist }}"),
         "push/summary must use the resolved unlist decision, not raw inputs.unlist");
-    assert!(wf.contains("UNLIST: ${{ steps.check.outputs.unlist }}"),
-        "push/summary must pass steps.check.outputs.unlist");
-    // Verify the check step shell matrix across all 4 (source, unlist) combinations
-    let script_start = wf.find("if [[ $SOURCE == placeholders").expect("unlist matrix branch");
-    let script_end = script_start + wf[script_start..].find("fi").expect("closing fi") + 2;
-    let branch = &wf[script_start..script_end];
+    for name in ["Push to nuget.org", "Summary"] {
+        assert!(has_line(step(name), "UNLIST: ${{ steps.check.outputs.unlist }}"),
+            "{name} must pass steps.check.outputs.unlist");
+    }
+    let start = check.find("if [[ $SOURCE == placeholders").expect("unlist matrix branch");
+    let branch_lines: Vec<&str> = check[start..].lines().collect();
+    let fi_idx = branch_lines.iter().position(|line| line.trim() == "fi").expect("closing fi");
+    let branch = branch_lines[..=fi_idx].join("\n");
     for (src, inp, want) in [
         ("placeholders", "false", "unlist=true"),
         ("placeholders", "true", "unlist=true"),
+        ("placeholders", "", "unlist=true"),
         ("release", "false", "unlist=false"),
         ("release", "true", "unlist=true"),
         ("release", "True", "unlist=true"),
@@ -1092,15 +1099,27 @@ fn nuget_publish_workflow_defaults_release_to_listed_and_unlists_placeholders() 
         // On Windows bash can be the WSL launcher. It can lose environment variables and expand
         // a -c argument before the test shell sees it. Feed the fixed matrix and actual branch together.
         let mut shell = Command::new("bash")
+            .env_remove("BASH_ENV")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        writeln!(shell.stdin.take().unwrap(), "set -euo pipefail\nSOURCE='{src}'\nUNLIST_INPUT='{inp}'\n\
-            GITHUB_OUTPUT=$(mktemp)\ntrap 'rm -f \"$GITHUB_OUTPUT\"' EXIT\n{branch}\ncat \"$GITHUB_OUTPUT\"").unwrap();
+        let write_err = {
+            let mut stdin = shell.stdin.take().unwrap();
+            writeln!(
+                stdin,
+                "set -euo pipefail\nSOURCE='{src}'\nUNLIST_INPUT='{inp}'\n\
+                 GITHUB_OUTPUT=$(mktemp)\ntrap 'rm -f \"$GITHUB_OUTPUT\"' EXIT\n{branch}\ncat \"$GITHUB_OUTPUT\""
+            )
+            .err()
+        };
         let out = shell.wait_with_output().unwrap();
-        assert!(out.status.success(), "bash failed for ({src}, {inp}): {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            write_err.is_none() && out.status.success(),
+            "bash failed for ({src}, {inp}): write_err={write_err:?}, stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want, "({src}, {inp})");
     }
 }
