@@ -4375,6 +4375,7 @@ fn a_real_report_passes_the_relays_zip_check() {
     }]}).to_string());
     f.w("kiln/logs/kiln.log", format!("{}{}", std::fs::read_to_string(f.game.join("kiln/logs/kiln.log")).unwrap(), busy_log("kiln", 3000)));
     f.w("kiln/logs/eml.log", busy_log("eml", 300));
+    f.w("shroudforge/logs/shroudforge-client.log", "[INFO] ShroudForge bootstrap 1.8.2 starting\n");
     f.w("kiln/logs/tick-stats.jsonl", (0..200).map(|n| format!("{{\"world\":\"w1\",\"minute\":{n},\"preUs\":{},\"postUs\":{}}}\n", n * 7 % 90, n * 13 % 120)).collect::<String>());
     f.w("kiln/logs/greeneye-loader.log", "[10:00:00.000] kiln-greeneye 1.0.0 (GreeneyeHost API 2) on the client\n");
     f.w("kiln/crash-reports/crash-20261206T230500Z.txt", "Kiln crash report\nthread 'tick' panicked\n");
@@ -4420,7 +4421,7 @@ fn a_real_report_passes_the_relays_zip_check() {
     let names: Vec<&str> = r.files.iter().map(|(n, _)| n.as_str()).collect();
     for needed in ["mod-data/kiln-auto-loot/kiln-auto-loot.log", "mod-data/kiln-auto-loot/kiln-auto-loot.log.old", "game/kiln/state/overlay-start.guard",
         "game/enshrouded-startup-graphics.txt", "game/XHL-Native-Plugin-Host.log", "greeneye-mods/unlock-map-markers/game/UnlockMapMarkers.status",
-        "launcher/launcher.log", "listings/game-folder.txt", "game/kiln/doctor/history.json"] {
+        "launcher/launcher.log", "listings/game-folder.txt", "game/kiln/doctor/history.json", SF_CLIENT_LOG_FILE] {
         assert!(names.contains(&needed), "{needed} is not in the report: {names:?}");
     }
     let mut a = zip::ZipArchive::new(std::io::Cursor::new(&zip)).unwrap();
