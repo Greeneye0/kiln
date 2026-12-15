@@ -126,3 +126,29 @@ inside its zone was `removed` (game result 0, done), an Add `game stopped` (the 
 selected building material), a dig 75 m away `outside base`. On 27054986 a spawned Flame Altar (`Home_Base_FlameAltar`,
 transient or kept, near the bot or 280 m away, with or without this change) ends the server ~50 ms after its zone
 appears (`SmallDynamicArray is out of elements 16`), so the in-base strokes there still need a save with a base.
+
+## Client 27410447 and server 27410843 (Hotfix 9, 2026-12-15)
+
+Static, read-only qualification on client Steam 27410447
+(`189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478`) alongside dedicated server Steam 27410843
+(`8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427`). Neither binary was executed; no client run has
+happened yet.
+
+| Function | Client 27410447 RVA | Server 27410843 RVA | Static verification |
+|---|---:|---:|---|
+| `gameplay/TerraformImpact` | `0x3f2840` | `0x192320` | Matches `impact_entry.h` (`r12 r13 r15`, unique across `.pdata`); identical ABI, `{0x18, 0, 0}` refusal, and synchronous direct-call reachability to all 7 hooked functions. |
+| `tools/TerrainCarveKernel` | `0xa96740` | `0xa3fa90` | Guarded prologue matches; 671 instructions match client 26430625 and server 27410843 apart from relocations; `@tools/TerrainCarveKernel.report` captures `0x80` / `0x18` (2 captures agree each). |
+| `tools/TerrainCarveDispatch` | `0xa8f210` | `0xa38500` | Guarded prologue matches; 519 instructions across 3 chained `.pdata` ranges match client 26430625 and server 27410843 apart from relocations; directly calls `TerrainCarveKernel` at `0xa8f6f3`. |
+| `tools/RemoveBuildingVoxels` | `0x496760` | `0x22c8e0` | Guarded prologue matches; 205 instructions match server 27410843 apart from relocations (and differ from client 26430625 only in 5 untouched operation offsets `-0x10`). |
+| `tools/TerrainCostBuild` / `Scale` / `MaterialListAppend` | `0x497a20` / `0x4980a0` / `0x49d360` | `0x22dba0` / `0x22e220` / `0x233380` | Guarded prologues match; `tools/cost.cell = 0x28`; builder has exact 2 callers at `Scale+0x34` and `Scale+0x8d`. |
+| `tools/HistoryBegin` / `Discard` | `0x49eb70` / `0x49f510` | `0x234dc0` / `0x235760` | Guarded prologues match; bodies match apart from relocations; `tools/history.materials = 0x110`. |
+| `tools/TerrainConfigLookup` | `0xec02d0` | `0x957ec0` | Leaf function (70 bytes, 24 instructions) byte-for-byte identical to client 26430625. |
+| `tools/MaterialSelector` (`Body` / `Done`) | `0x413a10` (`+0x23` / `+0xa8a`) | — | Inline array capacity expanded `64 -> 105` (`stride = 0xa20`, `selected = +0xa00`, `valid = +0xa08`, `active = +0x46e0`, `held_info = +0x78`); halves and `kiln-fptool` site contracts verified. |
+| `tools/MaterialPreview` | `0xb20e90` | — | Same 449 instructions and `PreviewOwner` header offsets (`+0x20..+0x68`), inline capacity expanded `64 -> 105` (`0xb30` stack frame; guarded by `kPreviewPatternExpanded`). |
+| `tools/RootIdentity` | `0xd57090` | — | Same 77 instructions and 16-byte `RootIdentity` return contract; internal field read shifted `+0x5d8 -> +0x5dc` (guarded by `kIdentityPatternExpanded`). |
+| `tools/BrushQueryFrame` / `BrushQuery` | `0xc4db4c` (caller `0xc4cf30`) / `0xd3e6e0` | — | `BrushQuery` unchanged (220 insns, 72-byte `BrushRow`); caller frame expanded (`0x2f28` stack, `rbp = rsp+0x100`, `output = rbp+0x6b0`, `inline_rows = rbp+0x6d8`, `capacity = 16`, `include = rsp+0x30`, `ratio = rbp+0x110`, `exclude = rsp+0x50`, `selected = rbp+0x128`, `info = rbp+0xf0`, same Overgrowth GUID at `0x1dc7e88`, Decay branch distinct, 3 other callers unreachable; guarded by `kBrushSitePatternExpanded` and `kBrushFrameExpanded`). |
+
+Verified offline by `presentation_sigdb_test.py`, `ammo_builds_test.py`, `terrain_report_sigdb_test.py`,
+`terrain_payment_sigdb_test.py`, `impact_entry_sigdb_test.py`, `sigdb_check.py --fptool`, and `build_record.py check`.
+Historical intermediate clients (`27054636`, `27063612`, `27093864`, `27234833`) share the expanded layout in static
+inspection but remain intentionally unqualified.

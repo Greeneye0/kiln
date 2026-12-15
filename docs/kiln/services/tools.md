@@ -101,8 +101,16 @@ Which game builds: the presentation hooks (lookup, picker, preview, brush famili
 build with hooks on whose build record qualifies `tools.presentation` (a server installs only the lookup); the terrain
 carve's removal filter needs `build.filtered_terrain` the same way ([terrain-tool-carving.md](terrain-tool-carving.md)).
 Both are the records' `qualified` entries ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build),
-since 0.2.0-dev.32.15; before, exe hash lists in `presentation.cpp` and `terrain_carve.cpp`): today client 26430625 and
-servers 26430253, 27054986 and 27094742. A new build is a record entry after the static read, no code change.
+since 0.2.0-dev.32.15; before, exe hash lists in `presentation.cpp` and `terrain_carve.cpp`): today clients 26430625
+and 27410447 (static qualification; no client run on 27410447 yet) and servers 26430253, 27054986, 27094742, 27235125
+and 27410843. Historical intermediate clients (27054636, 27063612, 27093864, 27234833) remain unqualified. On client
+27410447 the native adapters support the expanded 105-row `SelectorGroup` (`0xa20` stride, selection at `+0xa00`/`+0xa08`)
+and `PreviewOwner` layouts, the `+0x5dc` root-identity offset, and the `0x2f28` `BrushQueryFrame` stack frame (`output`
+at `rbp+0x6b0`, `inline_rows` at `rbp+0x6d8`, `ratio` at `rbp+0x110`, `exclude` at `rsp+0x50`, `selected` at `rbp+0x128`,
+`info` at `rbp+0xf0`). When a build is unqualified, hooks are disabled, another mod conflicts on a hook, a hook
+subscription is refused/faulted, or symbols fail to qualify, both the capability rows (`tools.actions.*`,
+`build.filtered_terrain`, `tools.*`) and `Kiln.Blocks` tool-publish diagnostics report the specific reason rather than
+collapsing all failures into one generic refusal.
 
 The native client-Post observer copies the actual main-hand/action selection into an owned scalar snapshot tagged by
 actor, owner, generation, session and step. A missing, changed or older-than-one-step sample does not admit a tool.
@@ -110,8 +118,8 @@ Since 0.2.0-dev.32.16 its actionbar index is read by the reflected names
 `keen::ecs::SlotSelection.actionbarSlotSelection` and `keen::ActionbarSlotSelection.index`. A missing field,
 wrong width or field outside the copied component refuses the held-tool observer, with a log reason; there is no
 old-offset fallback. As with any other observer refusal, the selector and brush-frame hooks that need it then stay
-off on the client build where Kiln starts the observer, today 26430625 (`tools.material_picker`,
-`tools.brush_families`, `ui.ammo.list`, `ui.ammo.pick`). Hook-site register and stack contracts are unchanged.
+off on qualified clients (`tools.material_picker`, `tools.brush_families`, `ui.ammo.list`, `ui.ammo.pick`). Hook-site
+register and stack contracts are unchanged.
 Admission also checks the current selector call's resolved held item with guarded reads: a switch to a vanilla item
 within that step, a missing pointer, a failed read or a root mismatch leaves every group untouched. It filters only
 terrain group2, leaving all six other categories unchanged. The qualified preview uses each call's explicit item,
@@ -132,8 +140,9 @@ brushes (runtime items) are never in it, whatever their tags. On admission the a
 (item, ratio i+1 over 1) into that call's fresh, empty output and replaces its include/ratio GUID values with the family
 identity, which no listed item carries: the native query appends nothing and sorts the rows by ratio, which keeps the
 declared order. Brushes carry no family tag. Other query sites, vanilla tools, callbacks and nested unrelated frames
-inherit no admission. The query's three other call sites (`0xd180a0`, `0xd20190`, `0xd6aa05`) sit in functions that no
-code reaches on client 26430625, so the frame drawer's list is the only list of brushes the player sees or picks from.
+inherit no admission. The query's three other call sites (`0xd180a0`, `0xd20190`, `0xd6aa05` on client 26430625; `0xd306a0`, `0xd389b0`,
+`0xd83fe0` on client 27410447) sit in functions that no code reaches, so the frame drawer's list is the only list of
+brushes the player sees or picks from.
 If this capability is unavailable, the ordinary picker has no established route to the tool's own brushes; do not assume
 that Add/Remove is usable through the normal menu.
 

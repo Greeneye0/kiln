@@ -3,6 +3,7 @@
 """Read-only tests of tool payment seams on explicitly supplied game copies. Never executes either binary."""
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -29,16 +30,19 @@ def main():
     parser.add_argument("--client", required=True)
     args = parser.parse_args()
     doc = json.loads((ROOT / "sigdb/symbols/server.d/tool-payment.json").read_text())
-    for side, path, expected in [
-        ("server", args.server, [0x228e80, 0x229500, 0x22e630]),
-        ("client", args.client, [0x491960, 0x491fe0, 0x4970d0]),
-    ]:
+    for side, path in [("server", args.server), ("client", args.client)]:
+        sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        record_path = ROOT / f"sigdb/builds/{side}/{sha}.json"
+        check(record_path.is_file(), f"{side} {sha[:8]} has build record")
+        record = json.loads(record_path.read_text())
+        build = record.get("steam_build", "?")
+        expected = [int(record["symbols"][n], 16) for n in ("tools/TerrainCostBuild", "tools/TerrainCostScale", "tools/MaterialListAppend")]
         image = Image(path)
         symbols, constants, features = Resolver(image, doc).run()
-        check(features["tools.paid_terrain"], side + " complete cost feature resolves")
+        check(features["tools.paid_terrain"], f"{side} {build} complete cost feature resolves")
         for name, address in zip(["tools/TerrainCostBuild", "tools/TerrainCostScale", "tools/MaterialListAppend"], expected):
-            check(symbols[name]["rva"] == address, f"{side} {name} exact entry {address:#x}")
-        check(constants["tools/cost.cell"]["value"] == 0x28, side + " independent cell captures agree")
+            check(symbols[name]["rva"] == address, f"{side} {build} {name} exact entry {address:#x}")
+        check(constants["tools/cost.cell"]["value"] == 0x28, f"{side} {build} independent cell captures agree")
         # Both direct cost callers belong to the qualified affordability wrapper (initial and reduced-volume rebuild).
         target, wrapper = expected[:2]
         calls = []

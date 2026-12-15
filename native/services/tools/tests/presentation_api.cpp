@@ -341,13 +341,26 @@ int main() {
     qualification_state=KILN_CODE_MANAGED;
     CHECK(qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",image+0xeb52f0,"55 48 ?? E5")&&conflict_of(KILN_TOOL_HOOK_PREVIEW).empty());
     // the rows of the refused hook, and only those, say conflict with that text; the others keep their own reason
-    fake.build_info=&client_build;parent_owner=66;fake_caps.report=&report_cap;reported_online=true;reported_side=KILN_SIDE_CLIENT;reported_hooks=true;
+    fake.build_info=&client_build;fake.feature=&record_feature;parent_owner=66;fake_caps.report=&report_cap;reported_online=true;reported_side=KILN_SIDE_CLIENT;reported_hooks=true;
     for(uint32_t i=0;i<KILN_TOOL_HOOK_COUNT;++i)kiln_tools_report_hook(i,1);
     kiln_tools_report_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,0);report_caps();
     CHECK(capabilities["tools.material_lookup"].state==KILN_CAP_UNAVAILABLE&&capabilities["tools.material_lookup"].reason==KILN_CAP_REASON_CONFLICT);
     CHECK(capabilities["tools.material_lookup"].text==conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP)&&capabilities["tools.preview"].state==KILN_CAP_AVAILABLE);
     kiln_tools_report_hook(KILN_TOOL_HOOK_PREVIEW,0);report_caps();
-    CHECK(capabilities["tools.preview"].reason==KILN_CAP_REASON_SYMBOL_MISSING&&capabilities["tools.preview"].text.find("hook was refused")!=std::string::npos);
+    CHECK(capabilities["tools.preview"].reason==KILN_CAP_REASON_SYMBOL_MISSING&&capabilities["tools.preview"].text.find("did not qualify")!=std::string::npos);
+    // Hook refused/faulted after qualification is FAULTED, distinct from missing symbols.
+    mark_refused(KILN_TOOL_HOOK_PREVIEW);report_caps();
+    CHECK(capabilities["tools.preview"].reason==KILN_CAP_REASON_FAULTED&&capabilities["tools.preview"].text.find("hook was refused")!=std::string::npos);
+    KilnToolPresentationStatus refused_status{};refused_status.size=sizeof refused_status;
+    CHECK(kiln_tools_presentation_status(&refused_status)==KILN_OK&&refused_status.reason==KILN_CAP_REASON_FAULTED&&!refused_status.preview);
+    // Unqualified build reports POLICY naming tools.presentation, distinct from SYMBOL_MISSING and FAULTED.
+    fake.feature=&catalog_fixture_feature;report_caps();
+    for(const char* name:{"tools.material_lookup","tools.preview"}) {
+        CHECK(capabilities[name].reason==KILN_CAP_REASON_POLICY&&capabilities[name].text.find("not qualified for tools.presentation")!=std::string::npos);
+    }
+    KilnToolPresentationStatus unqual_status{};unqual_status.size=sizeof unqual_status;
+    CHECK(kiln_tools_presentation_status(&unqual_status)==KILN_OK&&unqual_status.reason==KILN_CAP_REASON_POLICY);
+    fake.feature=&record_feature;
     // a service that is off for another reason says that reason first: no hooks, no game, wrong side
     reported_hooks=false;report_caps();CHECK(capabilities["tools.material_lookup"].reason==KILN_CAP_REASON_POLICY);reported_hooks=true;
     reported_side=KILN_SIDE_SERVER;report_caps();CHECK(capabilities["tools.preview"].reason==KILN_CAP_REASON_WRONG_SIDE);reported_side=KILN_SIDE_CLIENT;
@@ -360,7 +373,7 @@ int main() {
     report_caps();CHECK(capabilities["tools.identity"].reason==KILN_CAP_REASON_CONFLICT&&capabilities["tools.identity"].text.find("tools/RootIdentity")!=std::string::npos);
     clear_conflicts();CHECK(conflict_of(KILN_TOOL_HOOK_IDENTITY).empty()&&conflict_of(KILN_TOOL_HOOK_COUNT).empty());
     report_caps();CHECK(capabilities["tools.identity"].reason==KILN_CAP_REASON_SYMBOL_MISSING);
-    fake_caps.report=nullptr;qualification_state=KILN_CODE_ORIGINAL;
+    fake.feature=&catalog_fixture_feature;fake_caps.report=nullptr;qualification_state=KILN_CODE_ORIGINAL;
     std::cout<<"presentation API: "<<checks<<" checks passed\n";
     return 0;
 }

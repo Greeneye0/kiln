@@ -96,13 +96,17 @@ uint8_t vanilla_buildings(void*, void*, uint32_t item) { ++building_calls; CHECK
 KilnResult KILN_CALL build_info(KilnBuildInfo* out) {
     out->verified = scenario != "unverified";
     out->hooks_enabled = scenario != "safe-idle";
-    out->side = scenario == "server" || scenario == "server-27054986" || scenario == "server-27094742" ?
+    out->side = scenario == "server" || scenario == "server-27054986" || scenario == "server-27094742" || scenario == "server-27410843" ?
         KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
-    // servers 27054986 (d6037fd6) and 27094742 (3eda8e4e) are qualified too; their hashes on a client are not
+    // servers 27054986, 27094742, 27410843 and clients 26430625, 27410447 are qualified; server hashes on a client are not
     const char* hash = scenario == "server-27054986" || scenario == "client-27054986-hash" ?
         "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" :
         scenario == "server-27094742" || scenario == "client-27094742-hash" ?
-        "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956" : out->side == KILN_SIDE_SERVER ?
+        "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956" :
+        scenario == "server-27410843" || scenario == "client-27410843-hash" ?
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427" :
+        scenario == "client-27410447" ?
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478" : out->side == KILN_SIDE_SERVER ?
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2" :
         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
     std::memcpy(out->exe_sha256, hash, 65);
@@ -118,10 +122,13 @@ bool KILN_CALL feature(KilnStr name) {
     b.size = sizeof b;
     build_info(&b);
     const std::string sha = b.exe_sha256;
-    return b.side == KILN_SIDE_CLIENT ? sha == "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77" :
+    return b.side == KILN_SIDE_CLIENT ?
+           sha == "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77" ||
+           sha == "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478" :
            sha == "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2" ||
            sha == "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" ||
-           sha == "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956";
+           sha == "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956" ||
+           sha == "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427";
 }
 KilnResult KILN_CALL gf_info(uint32_t id, KilnGameFuncInfo* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
@@ -418,8 +425,8 @@ int main(int argc, char** argv) {
         std::printf("terrain hooks %s: %d checks passed\n", scenario.c_str(), checks.load());
         return 0;
     }
-    if (scenario != "client" && scenario != "server" && scenario != "server-27054986" && scenario != "server-27094742" &&
-        scenario != "managed-code" && !report_layout_scenario()) {
+    if (scenario != "client" && scenario != "client-27410447" && scenario != "server" && scenario != "server-27054986" &&
+        scenario != "server-27094742" && scenario != "server-27410843" && scenario != "managed-code" && !report_layout_scenario()) {
         CHECK(reported_kernel == 0 && reported_buildings == 0);
         CHECK(installs == (refuse_kernel ? 1 : refuse_dispatch ? 2 : refuse_buildings ? 3 : 0));
         CHECK(revoked == (refuse_buildings ? 2 : refuse_dispatch ? 1 : 0));
@@ -430,6 +437,13 @@ int main(int argc, char** argv) {
                                  scenario == "foreign-dispatch" ? "tools/TerrainCarveDispatch" : "tools/RemoveBuildingVoxels";
             CHECK(cap_text.starts_with(std::string("symbol ") + symbol + ": changed by another module "));
         }
+        if (scenario == "unverified" || scenario == "safe-idle")
+            CHECK(cap_reason == KILN_CAP_REASON_POLICY && cap_text.find("verified executable") != std::string::npos);
+        if (scenario == "unqualified" || scenario == "unknown-build" || scenario == "no-feature" ||
+            scenario == "client-27054986-hash" || scenario == "client-27094742-hash" || scenario == "client-27410843-hash")
+            CHECK(cap_reason == KILN_CAP_REASON_POLICY && cap_text.find("not qualified for build.filtered_terrain") != std::string::npos);
+        if (scenario.starts_with("missing-") || scenario.starts_with("bad-"))
+            CHECK(cap_reason == KILN_CAP_REASON_SYMBOL_MISSING);
         CHECK(owner_revoke_calls == (refuse_kernel || refuse_dispatch || refuse_buildings ? 1 : 0));
         if (refuse_kernel || refuse_dispatch || refuse_buildings || scenario == "owner-failure" || scenario == "parent-owner")
             CHECK(cap_reason == KILN_CAP_REASON_FAULTED);

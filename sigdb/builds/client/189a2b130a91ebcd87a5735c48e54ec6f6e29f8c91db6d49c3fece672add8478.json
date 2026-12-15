@@ -9,6 +9,11 @@
   "verified": true,
   "note": "Signed Steam client 27410447, game build 1326332. Offline port from 27234833 for dev.33.5, with 11 additional confirmation and entity-screen strategies. No client lab. KR-CZUT records startup with the original signed image. The pre-existing SET Hit entry remains off.",
   "qualified": {
+    "build.filtered_terrain": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "Client 27410447 vs 26430625 and server 27410843. TerrainCarveKernel (671 insns), TerrainCarveDispatch (519 insns) and RemoveBuildingVoxels (205 insns vs server 27410843) match apart from relocations; same guarded prologues, carve.report 0x80/0x18, TerraformImpact entry/ABI/call reachability, payment and history contracts. No client run."
+    },
     "items.gear.perks": {
       "level": "static",
       "date": "2026-12-15",
@@ -31,6 +36,11 @@
       "level": "static",
       "date": "2026-12-15",
       "evidence": "27410447 hosted world vs 27234833 and dedicated 27410843. ColliderVolume, Jolt and fallback paths and box constructor match apart from relocations. Physics +416, stride 104, skin cap 0.02 m. No clearance guarantee or live test."
+    },
+    "tools.presentation": {
+      "level": "static",
+      "date": "2026-12-15",
+      "evidence": "Client 27410447 read as data. TerrainConfigLookup byte-identical (70 B); MaterialPreview (0xb30 frame, 105 inline rows, unchanged PreviewOwner offsets), RootIdentity (+0x5dc), MaterialSelector halves/group2 (0xa20 stride, +0xa00/+0xa08), BrushQueryFrame (0x2f28 frame, output +0x6b0, inline +0x6d8, cap 16, ratio +0x110, exclude +0x50, sel +0x128, info +0xf0, same Overgrowth GUID), BrushQuery, GetComponent and SlotSelection/Inventory reflection verified with fptool and sigdb contract tests. No client run."
     },
     "world.entity_incarnation": {
       "level": "static",

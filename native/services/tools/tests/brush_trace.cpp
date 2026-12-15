@@ -86,8 +86,52 @@ void trace() {
         CHECK(std::string(brush_exit_name(BrushFrameExit(i)))!="unknown");CHECK(std::string(brush_exit_meaning(BrushFrameExit(i)))!="unknown");}
     t.reset();CHECK(!t.any()&&t.count(BrushFrameExit::Patched)==0&&!t.take(&state,&covered));
 }
+struct ExpandedFrame {
+    alignas(16) std::array<uint8_t,0x2f28> bytes{};
+    uint32_t info{root};
+    BrushFrame f{};
+    ExpandedFrame() {
+        f.stack=reinterpret_cast<uintptr_t>(bytes.data());f.frame=f.stack+0x100;f.output=f.frame+0x6b0;
+        f.exclude=f.stack+0x50;f.ratio=f.frame+0x110;f.include=f.stack+0x30;
+        const uintptr_t ptr=reinterpret_cast<uintptr_t>(&info),data=f.frame+0x6d8;const uint64_t cap=16;
+        std::memcpy(at(f.frame+0x128),&root,4);std::memcpy(at(f.frame+0xf0),&ptr,sizeof ptr);
+        std::memcpy(at(f.output),&data,sizeof data);std::memcpy(at(f.output+16),&cap,8);
+        std::memcpy(at(f.include),overgrowth_brush_tag.data(),16);std::memcpy(at(f.ratio),overgrowth_brush_tag.data(),16);
+    }
+    static void* at(uintptr_t p) {return reinterpret_cast<void*>(p);}
+    uint64_t count() const {uint64_t c;std::memcpy(&c,reinterpret_cast<const void*>(f.output+8),8);return c;}
+    BrushRow row(size_t i) const {BrushRow r;std::memcpy(&r,reinterpret_cast<const void*>(f.frame+0x6d8+i*sizeof r),sizeof r);return r;}
+    bool tags(const std::array<uint8_t,16>& t) const {return !std::memcmp(reinterpret_cast<const void*>(f.include),t.data(),16)&&!std::memcmp(reinterpret_cast<const void*>(f.ratio),t.data(),16);}
+};
+void exits_expanded() {
+    auto run_exp=[](ExpandedFrame& frame,const std::vector<uint32_t>& brushes=three,uint32_t id=root) {
+        return patch_brush_frame(frame.f,id,family_tag,{brushes.data(),brushes.size()},kBrushFrameExpanded);
+    };
+    {ExpandedFrame a;const auto before=a.bytes;const auto o=run_exp(a);
+     CHECK(o.result==BrushFrameResult::Patched&&o.exit==BrushFrameExit::Patched&&o.rows==3&&!o.truncated);
+     CHECK(a.count()==3&&a.tags(family_tag));
+     for(size_t i=0;i<3;++i){const auto r=a.row(i);CHECK(r.lead==0&&r.item==three[i]&&r.nominator==i+1&&r.denominator==1);}
+     size_t changed=0;for(size_t i=0;i<a.bytes.size();++i)if(a.bytes[i]!=before[i])++changed;CHECK(changed<=16+16+3*72+8);}
+    for(const auto brush:three) {
+        ExpandedFrame a;std::memcpy(ExpandedFrame::at(a.f.frame+0x128),&brush,4);a.info=brush;
+        const auto o=run_exp(a);
+        CHECK(o.exit==BrushFrameExit::Patched&&a.count()==3&&a.tags(family_tag)&&a.row(0).item==three[0]);
+    }
+    {ExpandedFrame a;std::vector<uint32_t> many;for(uint32_t i=1;i<=20;++i)many.push_back(0xc0000000+i);
+     const auto o=run_exp(a,many);
+     CHECK(o.exit==BrushFrameExit::Patched&&o.rows==16&&o.truncated&&a.count()==16&&a.row(15).item==0xc0000010);}
+    // Decay branch and cross-layout mismatches refuse without modifying the frame.
+    {ExpandedFrame a;const auto before=a.bytes;std::swap(a.f.include,a.f.exclude);
+     const auto o=run_exp(a);CHECK(o.exit==BrushFrameExit::FrameMismatch&&a.bytes==before);}
+    {ExpandedFrame a;const auto before=a.bytes;
+     const auto o=patch_brush_frame(a.f,root,family_tag,{three.data(),three.size()},kBrushFrameLegacy);
+     CHECK(o.exit==BrushFrameExit::FrameMismatch&&a.bytes==before);}
+    {Frame legacy;const auto before=legacy.bytes;
+     const auto o=patch_brush_frame(legacy.f,root,family_tag,{three.data(),three.size()},kBrushFrameExpanded);
+     CHECK(o.exit==BrushFrameExit::FrameMismatch&&legacy.bytes==before);}
+}
 }
 int main() {
-    exits();trace();
+    exits();exits_expanded();trace();
     std::cout<<"brush trace: "<<checks<<" checks passed\n";
 }

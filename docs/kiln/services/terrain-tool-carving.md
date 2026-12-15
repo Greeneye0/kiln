@@ -20,17 +20,14 @@ unrestricted dig. Vanilla tools and Add actions do not use this removal filter.
 
 The hooks install only on a verified build record of a qualified exe: one whose build record qualifies
 `build.filtered_terrain` (its `qualified` entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build);
-since 0.2.0-dev.32.15, before an exact-build list in `terrain_carve.cpp`; a new build is a record entry, no code change).
-Today: client 26430625, server 26430253 and, since
-0.2.0-dev.32.4, server 27054986 (re-qualified statically: the kernel and the dispatch are the same code but for
-addresses, `RemoveBuildingVoxels` differs only in its operation's own offsets, which the hook never reads; the in-game
-check below is still to be done on that build) and server hotfix 27094742 (statically 27054986's kernel, dispatch and
-`RemoveBuildingVoxels`, the first two moved; the in-game check is still to be done there too). Client 27054636 (27054986's
-game build) compares the same way, statically: the kernel and the dispatch are the same code but for addresses,
-`RemoveBuildingVoxels` differs only in its operation's own offsets (-0x10), the three guarded entries are byte-equal and the report constants equal. Its gate stays closed: a
-client's carve policy comes with the tool presentation's client hooks, which do not qualify on that client yet (their
-sigdb names and checked bytes moved), so its record does not qualify `build.filtered_terrain` (owner, 2026-12-01: a
-game build's qualification belongs in its build record, not in a list in the code; done in 0.2.0-dev.32.15).
+since 0.2.0-dev.32.15, before an exact-build list in `terrain_carve.cpp`; a new build is a record entry after the
+static read, unless layouts moved). Today: clients 26430625 and 27410447 (static qualification; no client run on
+27410447 yet), and servers 26430253, 27054986, 27094742, 27235125 and 27410843. On client 27410447 (`189a2b13…`,
+Hotfix 9), `TerrainCarveKernel` (671 insns), `TerrainCarveDispatch` (519 insns) and `RemoveBuildingVoxels` (205 insns
+vs server 27410843) match apart from relocations, the guarded prologues and `tools/carve.report` (`0x80`/`0x18`)
+constants agree, and the client presentation adapters were updated for the expanded 105-row selector/preview and
+`BrushQueryFrame` layouts so both `build.filtered_terrain` and `tools.presentation` are qualified statically.
+Historical intermediate clients (27054636, 27063612, 27093864, 27234833) remain unqualified.
 
 ## Check a tool in the game
 

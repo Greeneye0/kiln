@@ -10,6 +10,7 @@ descriptor and its float total. Both offsets are captured from the kernel's own 
 """
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -41,15 +42,21 @@ def main():
     client = overlay(server, json.loads((base / "client.d/tools_terrain.json").read_text()),
                      "server.d/tools_terrain.json", "client.d/tools_terrain.json")
     probe = "@tools/TerrainCarveKernel.report"
-    for side, path, doc, kernel in [("server", args.server, server, 0xa3a180), ("client", args.client, client, 0xa8f880)]:
+    for side, path, doc in [("server", args.server, server), ("client", args.client, client)]:
+        sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        record_path = ROOT / f"sigdb/builds/{side}/{sha}.json"
+        check(record_path.is_file(), f"{side} {sha[:8]} has build record")
+        record = json.loads(record_path.read_text())
+        kernel = int(record["symbols"]["tools/TerrainCarveKernel"], 16)
+        build = record.get("steam_build", "?")
         image = Image(path)
         symbols, constants, _ = Resolver(image, doc).run()
-        check(symbols["tools/TerrainCarveKernel"].get("rva") == kernel, f"{side} kernel at {kernel:#x}")
-        check(symbols.get(probe, {}).get("ok", False), f"{side} {probe} matches once inside the kernel")
+        check(symbols["tools/TerrainCarveKernel"].get("rva") == kernel, f"{side} {build} kernel at {kernel:#x}")
+        check(symbols.get(probe, {}).get("ok", False), f"{side} {build} {probe} matches once inside the kernel")
         for name, value in [("tools/carve.report", 0x80), ("tools/carve.report_total", 0x18)]:
             r = constants.get(name, {})
             check(r.get("ok") and r.get("value") == value and r.get("source") == "2 captures agree",
-                  f"{side} {name} = {value:#x}, both captures agree")
+                  f"{side} {build} {name} = {value:#x}, both captures agree")
         # The probe is the kernel's own accumulation: report = [descriptor + report], total += carved at report + total.
         spec = doc["symbols"][probe]["find"][0]
         rx, holes, _ = parse(spec["pattern"])

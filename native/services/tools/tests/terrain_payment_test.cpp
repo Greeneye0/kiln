@@ -362,7 +362,7 @@ int main() {
     bad_state_target = 0; bad_original_target = reinterpret_cast<uintptr_t>(&vanilla_wrapper);
     check(!kiln_tools_payment_install(&api, 1) && !reported, "wrapper original prologue mismatch refuses");
     bad_original_target = 0; fail_owner_create = true;
-    check(!kiln_tools_payment_install(&api, 1) && !reported, "failed child owner creation refuses");
+    check(!kiln_tools_payment_install(&api, 1) && !reported && cap_reason == KILN_CAP_REASON_FAULTED, "failed child owner creation refuses as FAULTED");
     fail_owner_create = false; api.owner_revoke = nullptr;
     check(!kiln_tools_payment_install(&api, 1) && !reported, "missing owner retirement refuses");
     api.owner_revoke = &owner_revoke; hooks.revoke_owner = nullptr;
@@ -377,8 +377,8 @@ int main() {
     check(!kiln_tools_payment_install(&api, 1) && !reported && !cost_slot.fn && !wrapper_slot.fn,
           "failed requalification removes both old links");
     mapped = true; fail_wrapper_install = true;
-    check(!kiln_tools_payment_install(&api, 1) && !reported && !cost_slot.fn && !wrapper_slot.fn,
-          "second hook failure rolls back the first hook");
+    check(!kiln_tools_payment_install(&api, 1) && !reported && !cost_slot.fn && !wrapper_slot.fn && cap_reason == KILN_CAP_REASON_FAULTED,
+          "second hook failure rolls back the first hook and reports FAULTED");
     fail_wrapper_install = false; live_state = KILN_CODE_MANAGED;
     check(kiln_tools_payment_install(&api, 1) && reported, "retry accepts retained managed detours");
 

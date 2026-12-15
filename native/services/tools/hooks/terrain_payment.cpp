@@ -252,7 +252,7 @@ extern "C" bool kiln_tools_payment_install(const KilnApi* api, KilnOwner owner) 
     hook_owner = api->owner_create(text("kiln.tools.payment"));
     if (!hook_owner || hook_owner == owner) {
         hook_owner = 0; // A bad owner factory must never let this package hook or retire the parent.
-        report(api, owner, false, "terrain payment hook owner could not be created");
+        report(api, owner, false, "terrain payment hook owner could not be created", KILN_CAP_REASON_FAULTED);
         return false;
     }
     lifecycle_api = api; lifecycle_hooks = hooks; lifecycle_gf = gf_api; capability_owner = owner;
@@ -261,7 +261,7 @@ extern "C" bool kiln_tools_payment_install(const KilnApi* api, KilnOwner owner) 
         wrapper_sub.assign(gf_api, gf::tools::terrainCostScale::override_fn(gf_api, hook_owner, &on_wrapper_override, 0, 0, "tools/TerrainCostScale"));
     if (!cost_sub || !wrapper_sub) {
         kiln_tools_payment_uninstall();
-        report(api, owner, false, "terrain cost hooks could not both be installed; paid tool actions refuse");
+        report(api, owner, false, "terrain cost hooks could not both be installed; paid tool actions refuse", KILN_CAP_REASON_FAULTED);
         return false;
     }
     report(api, owner, true, "tool pool item/rate shapes the game's paid and history-recorded material list; bag then connected magic stock");
@@ -270,7 +270,7 @@ extern "C" bool kiln_tools_payment_install(const KilnApi* api, KilnOwner owner) 
 
 extern "C" void kiln_tools_payment_uninstall() {
     using namespace kiln_tools_payment;
-    report(lifecycle_api, capability_owner, false, "terrain payment hooks stopped; paid tool actions refuse");
+    report(lifecycle_api, capability_owner, false, "terrain payment hooks stopped; paid tool actions refuse", KILN_CAP_REASON_POLICY);
     wrapper_sub.reset();
     cost_sub.reset();
     if (hook_owner) {

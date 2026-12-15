@@ -131,13 +131,18 @@ template<size_t N> bool prologue(const KilnHooksApi* hooks, uintptr_t address, c
 }
 // Layout qualification is per build, not merely a coincidentally matching function prologue: the running exe's build
 // record qualifies build.filtered_terrain (docs/kiln/sigport.md "Qualified on this build"; no hash list compiled in).
-bool qualified_build(const KilnApi* api) {
+enum class BuildQualification { Qualified, Offline, PolicyDisabled, Unqualified };
+BuildQualification check_build_qualification(const KilnApi* api) {
     KilnBuildInfo build{};
     build.size = sizeof build;
-    if (!api || !api->build_info || api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled)
-        return false;
+    if (!api || !api->build_info || api->build_info(&build) != KILN_OK)
+        return BuildQualification::Offline;
+    if (!build.verified || !build.hooks_enabled)
+        return BuildQualification::PolicyDisabled;
     static constexpr char qualification[] = "qualified/build.filtered_terrain";
-    return api->feature && api->feature({qualification, sizeof qualification - 1});
+    return api->feature && api->feature({qualification, sizeof qualification - 1})
+        ? BuildQualification::Qualified
+        : BuildQualification::Unqualified;
 }
 } // namespace
 
@@ -170,9 +175,22 @@ void kiln_tools_carve_install(const KilnApi* api, KilnOwner owner) {
                                                                  KILN_CAPS_VERSION));
     if (caps && caps->header.version >= KILN_CAPS_VERSION &&
         caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report) carve_caps = caps;
-    report_capability(carve_caps, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
-                      "terrain removal requires a qualified executable and enabled game hooks");
-    if (!qualified_build(api)) return;
+    const auto qual = check_build_qualification(api);
+    if (qual == BuildQualification::Offline) {
+        report_capability(carve_caps, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_OFFLINE,
+                          "no game build information is available for terrain removal");
+        return;
+    }
+    if (qual == BuildQualification::PolicyDisabled) {
+        report_capability(carve_caps, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
+                          "terrain removal requires a verified executable with game hooks enabled");
+        return;
+    }
+    if (qual == BuildQualification::Unqualified) {
+        report_capability(carve_caps, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
+                          "this game build is not qualified for build.filtered_terrain");
+        return;
+    }
     const auto* hooks = kiln::hooks_v2(api);
     const auto* gf_api = static_cast<const KilnGateFunctionsApi*>(
         api->service({KILN_GATE_FUNCTIONS_SERVICE, sizeof(KILN_GATE_FUNCTIONS_SERVICE) - 1}, KILN_GATE_FUNCTIONS_VERSION));
