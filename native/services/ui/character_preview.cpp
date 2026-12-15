@@ -33,12 +33,14 @@
 #include "game_functions/ui.g.h"
 #include "game_functions/visuals.g.h"
 #include "game_functions/world.g.h"
+#include "kiln_game_enum.hpp"
 #include "character_preview_subjects.h"
 #include "character_preview.h"
 #include "character_preview_backend.h"
 #include "character_preview_core.h"
 #include "gpu_frames.h"
 #include "native_images.h"
+#include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
@@ -53,6 +55,7 @@ const KilnClientApi* g_preview_client = nullptr;
 const KilnApi* g_preview_api = nullptr;
 KilnOwner g_preview_owner = 0;
 std::atomic<uint32_t> g_preview_live{0};
+std::atomic<uint32_t> g_preview_local_live{0}; // live local-player previews only (drives LocalProducer force)
 std::atomic<bool> g_preview_work{false};       // live handles or queued retirement: the recording hooks do anything
 std::atomic<uint64_t> g_preview_refreshes{0};  // forced producer refreshes (2b's result site)
 uint64_t g_preview_refresh_floor = 0;          // refreshes when demand last rose from zero (g_preview_mu)
@@ -89,9 +92,12 @@ void sync_draw_locked() {
 void update_preview_demand() {
     g_subjects.prune([](KilnHandle h) { return g_previews.is_live(h); });
     const uint32_t live = g_previews.demand();
-    if (live && !g_preview_live.load(std::memory_order_relaxed))
+    const size_t subjects = g_subjects.count();
+    const uint32_t local_live = live > subjects ? static_cast<uint32_t>(live - subjects) : 0;
+    if (local_live && !g_preview_local_live.load(std::memory_order_relaxed))
         g_preview_refresh_floor = g_preview_refreshes.load(std::memory_order_acquire);  // older UI play data is not fresh
     g_preview_live.store(live, std::memory_order_release);
+    g_preview_local_live.store(local_live, std::memory_order_release);
     g_preview_work.store(g_previews.busy(), std::memory_order_release);
     sync_draw_locked();
 }
@@ -102,6 +108,8 @@ const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
 bool g_cap_client = true, g_cap_sites = false, g_cap_installed = false;
 char g_cap_sites_why[160] = "", g_cap_build_why[160] = "";
+uint32_t g_cap_subject_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+char g_cap_subject_why[160] = "";
 std::atomic<bool> g_cap_dirty{false};  // a fault turned the backend off: report at the next point outside g_preview_mu
 
 // The first name that did not resolve (on_ready).
@@ -111,7 +119,7 @@ bool site_missing(const char* name) {
 }
 
 struct PreviewGfSubs {
-    kiln::gate::functions::Subscription subject;
+    kiln::gate::functions::Subscription subject, retire, insert;
     kiln::gate::functions::Subscription predicate;
     kiln::gate::functions::Subscription teardown;
     kiln::gate::functions::Subscription record_entry;
@@ -135,7 +143,7 @@ const KilnGateFunctionsApi* preview_gf_api() noexcept {
 // patch the shared predicate, any other caller, HUD-screen selection or stock options/target. With zero demand this
 // is one atomic load and no register write. The game's following test instruction sets flags as it always did.
 void on_preview_predicate(kiln::gate::functions::preview::localProducer::tap_predicateResult::ModifyEvent& ev) {
-    const uint32_t demand = g_preview_live.load(std::memory_order_acquire);
+    const uint32_t demand = g_preview_local_live.load(std::memory_order_acquire);
     if (demand) {
         ev.active = static_cast<uint8_t>(kpreview::force_result(demand, ev.active));
         g_preview_refreshes.fetch_add(1, std::memory_order_release);  // the producer refreshes UI play data next
@@ -248,16 +256,139 @@ bool preview_inputs_install(const KilnApi* api, const KilnGateFunctionsApi* gf_a
     return true;
 }
 
+bool seh_copy(void* to, uintptr_t from, size_t bytes);
+
 // Only the return site of render_equipment_models_ag2 carries this exact context and a 24-selection array.
 // Borrow everything synchronously on the ECS worker that resolved it. The caller's buffers remain untouched.
 namespace subject {
 namespace gf = kiln::gate::functions;
 using Event = gf::visuals::resolveEquipmentVisuals::AfterEvent;
+struct HierarchyField {
+    uint32_t type = 0;
+    uint64_t offset = 0;
+    bool resolve(const KilnTypesApi* types, std::string_view name) {
+        uint32_t size = 0;
+        if (!kiln::game_enum::field(types, name, "hierarchy", &offset, &size) || size != sizeof(kpreview::Guid)) return false;
+        const auto* ty = types->type_by_name({name.data(), name.size()});
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        if (!ty || types->type_info(ty, &info) != KILN_OK || !info.hash ||
+            info.type_size < size || offset > info.type_size - size) return false;
+        type = info.hash;
+        return true;
+    }
+};
 struct Layout {
     uintptr_t caller = 0;
-    uint32_t setup = 0, items = 0, presets = 0, hair = 0, beard = 0, count = 0;
+    uint32_t setup = 0, items = 0, presets = 0, hair = 0, beard = 0, count = 0, stride = 0, color_flag = 0;
+    uint32_t storage_kind = 0, entity_map = 0, record_id = 0;
+    uint32_t h_render_equipment = 0, h_character_setup = 0, h_slot_selection = 0;
+    const KilnAssetsApi* assets = nullptr;
+    HierarchyField model, graph;
 } layout;
+kpreview::Guid animation{};
 const KilnWorldApi* world = nullptr;  // recording side only, under g_preview_mu
+std::atomic<bool> observer_lost{false};
+
+enum class Equipped : uint8_t { Yes, No, Gone, Unknown };
+
+// Read only the resident resource's reflected hierarchy GUID on the recording thread. Do not
+// retain asset pointers or assume every modded selection uses the stock character skeleton.
+bool hierarchy(const HierarchyField& field, const kpreview::Guid& id, kpreview::Guid& out) {
+    KilnAssetKey key{};
+    std::memcpy(key.guid, id.data(), sizeof key.guid);
+    key.type = field.type;
+    const void* data = nullptr;
+    size_t len = 0;
+    if (layout.assets->resource_data(&key, &data, &len) != KILN_OK || !data ||
+        !kpreview::input_range(len, field.offset, out.size())) return false;
+    return seh_copy(out.data(), reinterpret_cast<uintptr_t>(data) + field.offset, out.size());
+}
+
+kpreview::Core::Source check_models(const kpreview::Inputs& in, kpreview::ModelState& models) {
+    using Source = kpreview::Core::Source;
+    kpreview::Guid rig{};
+    if (!hierarchy(layout.graph, animation, rig) || !kpreview::initialized(rig)) return Source::Missing;
+    models.hair = in.hair_color != 0;
+    models.beard = in.beard_color != 0;
+    for (uint32_t i = 0; i < layout.count; ++i) {
+        if (in.selection_mask & (uint32_t{1} << i)) continue;
+        // Update loads the primary and optional second model from the first two GUIDs of a slot.
+        const auto* slot = in.prefix.data() + i * layout.stride;
+        if (slot[layout.color_flag]) models.colors |= uint32_t{1} << i;
+        for (size_t n = 0; n < 2; ++n) {
+            kpreview::Guid id{}, model_rig{};
+            std::memcpy(id.data(), slot + n * id.size(), id.size());
+            if (!kpreview::initialized(id)) break;
+            if (n) models.secondary[i] = id;
+            if (!hierarchy(layout.model, id, model_rig)) return Source::Missing;
+            if (kpreview::initialized(model_rig) && model_rig != rig) return Source::Incompatible;
+        }
+    }
+    return Source::Ready;
+}
+
+bool set_subject_why(uint32_t reason, const char* text) {
+    g_cap_subject_reason = reason;
+    std::snprintf(g_cap_subject_why, sizeof g_cap_subject_why, "%s", text ? text : "");
+    return false;
+}
+
+// A zero-capacity request verifies the ref and returns per-component presence even on BUFFER_TOO_SMALL.
+// The component set is immutable for a layout stamp, so pay for this only on open or a layout change.
+Equipped check_equipped(const KilnObjectRef& ref) {
+    const KilnEcsSnapshotSpec specs[3] = {
+        {layout.h_render_equipment, 0},
+        {layout.h_character_setup, 0},
+        {layout.h_slot_selection, 0},
+    };
+    uint32_t required = 0;
+    uint32_t presence[3] = {};
+    const auto rc = world->ecs_snapshot_many(g_preview_owner, &ref, specs, 3, nullptr, 0, &required, presence);
+    if (rc == KILN_ERR_NOT_FOUND) return Equipped::Gone;
+    if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return Equipped::Unknown;
+    for (uint32_t p : presence) {
+        if (p == KILN_ECS_ABSENT) return Equipped::No;
+        if (p != KILN_ECS_OK) return Equipped::Unknown;
+    }
+    return Equipped::Yes;
+}
+
+KilnResult read_template(const KilnObjectRef& ref, const KilnObjectInfo& info, kpreview::TemplateIdentity& out) {
+    out = {};
+    out.has_template = (info.flags & KILN_OBJECT_HAS_TEMPLATE) != 0;
+    return out.has_template ? world->ecs_template_uuid(g_preview_owner, &ref, out.uuid.data()) : KILN_OK;
+}
+
+// The client's record generation is a parent id. Two occupants can have the same parent AND template
+// between recording stages. Observe the two map boundaries used by kiln.world, but for client storage
+// only. The callbacks invalidate matching requests without calling the renderer or touching the server ledger.
+void invalidate_subject(uintptr_t storage, uintptr_t key) {
+    uint8_t kind = 0;
+    if (!storage || !seh_copy(&kind, storage + layout.storage_kind, sizeof kind)) {
+        g_subjects.invalidate(0);
+        return;
+    }
+    if (kind != KILN_WORLD_CLIENT) return;
+    KilnEntity id = 0;
+    if (!key || !seh_copy(&id, key, sizeof id)) id = 0;
+    g_subjects.invalidate(id);
+}
+void before_retire(const gf::world::entityRetire::BeforeEvent& ev) {
+    if (!g_subjects.watching()) return;
+    const auto record = reinterpret_cast<uintptr_t>(ev.record);
+    invalidate_subject(reinterpret_cast<uintptr_t>(ev.storage), record ? record + layout.record_id : 0);
+}
+void before_insert(const gf::world::entityMapEmplace::BeforeEvent& ev) {
+    if (!g_subjects.watching()) return;
+    const auto map = reinterpret_cast<uintptr_t>(ev.map);
+    invalidate_subject(map > layout.entity_map ? map - layout.entity_map : 0, reinterpret_cast<uintptr_t>(ev.key));
+}
+void observer_disabled(KilnHandle) {
+    observer_lost.store(true, std::memory_order_release);
+    g_subjects.invalidate(0);
+    g_cap_dirty.store(true, std::memory_order_release);
+}
 
 bool current(const Event& ev, KilnEntity& id) {
     __try {
@@ -283,16 +414,16 @@ bool snapshot(const Event& ev, kpreview::Inputs& out) {
         std::memcpy(&presets, params + layout.presets, sizeof presets);
         if (!setup || !items || !presets) return false;
         out.gender = *setup;
+        if (out.gender > 1) return false; // no stock character rig for this setup
         std::memcpy(&out.hair_color, setup + layout.hair, sizeof out.hair_color);
         std::memcpy(&out.beard_color, setup + layout.beard, sizeof out.beard_color);
         std::memcpy(&out.prefix_mask, ev.optOutBlendMask, sizeof out.prefix_mask);
         std::memcpy(&out.selection_mask, ev.inOutHideMask, sizeof out.selection_mask);
         // Like LocalProducer, consume the filled records even if individual item lookups missed. A call
-        // failure, or no populated appearance at all, cannot publish a frame.
+        // failure, or no populated primary model GUID in any slot (PrefixInit writes 1.0f defaults), cannot publish.
         const auto r = gf::preview::appearancePrefix::call(g_preview_owner, out.prefix.data(), &out.prefix_mask,
                                                              setup, span.selections, items, presets);
-        if (r.ok()) for (auto byte : out.prefix) if (byte) return true;
-        return false;
+        return r.ok() && kpreview::prefix_has_model(out.prefix, layout.count, layout.stride, out.selection_mask);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
@@ -303,38 +434,96 @@ void after(Event& ev) {
     KilnEntity id = 0;
     if (!current(ev, id) || !g_subjects.wanted(through, id)) return;
     alignas(16) kpreview::Inputs out{};
-    if (snapshot(ev, out)) g_subjects.publish(through, id, out);
+    // A missing program tick is tolerable. A completed resolve with no visible models supersedes the old picture.
+    g_subjects.publish(through, id, snapshot(ev, out) ? &out : nullptr);
 }
 
 bool install(const KilnApi* api, const KilnGateFunctionsApi* gf_api, KilnOwner owner) {
     constexpr char equipment[] = "ui.character_preview_subject_inputs";
     constexpr char qualified[] = "qualified/ui.character_preview_subject_inputs";
-    if (!api->feature || !api->feature(KilnStr{equipment, sizeof equipment - 1}) ||
-        !api->feature(KilnStr{qualified, sizeof qualified - 1})) return false;
+    g_cap_subject_reason = KILN_CAP_REASON_NONE;
+    g_cap_subject_why[0] = 0;
+    if (!api->feature || !api->feature(KilnStr{equipment, sizeof equipment - 1})) {
+        KilnCapRow row{};
+        row.size = sizeof row;
+        if (g_caps && g_caps->find && g_caps->find(KilnStr{equipment, sizeof equipment - 1}, &row) == KILN_OK &&
+            row.text.ptr && row.text.len) {
+            g_cap_subject_reason = row.reason ? row.reason : static_cast<uint32_t>(KILN_CAP_REASON_SYMBOL_MISSING);
+            std::snprintf(g_cap_subject_why, sizeof g_cap_subject_why, "%.*s", static_cast<int>(row.text.len), row.text.ptr);
+            return false;
+        }
+        return set_subject_why(KILN_CAP_REASON_SYMBOL_MISSING, "ui.character_preview_subject_inputs is off on this client build");
+    }
+    if (!api->feature(KilnStr{qualified, sizeof qualified - 1}))
+        return set_subject_why(KILN_CAP_REASON_POLICY,
+                               "equipped character previews are measured only on the client builds ui.character_preview_subject_inputs names");
     const auto* w = static_cast<const KilnWorldApi*>(api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1},
                                                                   KILN_WORLD_VERSION));
     if (!w || w->header.size < offsetof(KilnWorldApi, entity_validate) + sizeof(w->entity_validate) ||
-        !w->game_world_session || !w->capabilities || !w->entity_open || !w->entity_validate ||
-        !gf::preview::appearancePrefix::is_resolved(gf_api) ||
-        !gf::world::currentEntityId::is_resolved(gf_api) || !gf::visuals::resolveEquipmentVisuals::is_resolved(gf_api)) return false;
-    auto& sub = preview_gf_subs().subject;
-    if (sub) return world == w;
+        !w->game_world_session || !w->capabilities || !w->entity_open || !w->entity_validate)
+        return set_subject_why(KILN_CAP_REASON_SERVICE_MISSING, "kiln.world client entity reads are unavailable");
+    if (w->header.size < offsetof(KilnWorldApi, ecs_template_uuid) + sizeof(w->ecs_template_uuid) ||
+        !w->component_hash || !w->ecs_snapshot_many || !w->ecs_template_uuid)
+        return set_subject_why(KILN_CAP_REASON_SERVICE_OLDER, "kiln.world lacks equipment or template reads");
+    if (!gf::world::entityRetire::is_resolved(gf_api) || !gf::world::entityMapEmplace::is_resolved(gf_api))
+        return set_subject_why(KILN_CAP_REASON_SYMBOL_MISSING, "the client entity lifetime sites did not resolve");
+    if (!gf::preview::appearancePrefix::is_resolved(gf_api) ||
+        !gf::world::currentEntityId::is_resolved(gf_api) || !gf::visuals::resolveEquipmentVisuals::is_resolved(gf_api))
+        return set_subject_why(KILN_CAP_REASON_SYMBOL_MISSING, "the equipped character resolver symbols did not resolve");
+    auto& subs = preview_gf_subs();
+    if (subs.subject) return world == w && !observer_lost.load(std::memory_order_acquire);
     Layout k{};
-    uint32_t base = 0;
+    k.assets = static_cast<const KilnAssetsApi*>(api->service({KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1},
+                                                              KILN_ASSETS_VERSION));
+    if (!k.assets || k.assets->header.size < offsetof(KilnAssetsApi, resource_data) + sizeof(k.assets->resource_data) ||
+        !k.assets->resource_data)
+        return set_subject_why(KILN_CAP_REASON_SERVICE_MISSING, "kiln.assets cannot read preview models");
+    const auto* types = kiln::game_enum::types(api);
+    if (!k.model.resolve(types, "keen::RenderModel") ||
+        !k.graph.resolve(types, "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"))
+        return set_subject_why(KILN_CAP_REASON_SYMBOL_MISSING, "kiln.types could not verify the preview skeleton fields");
+    uint32_t base = 0, cursor = 0, flag = 0;
     if (!preview_symbol(api, "preview/SubjectResolveReturn", &k.caller) ||
         !preview_constant(api, "preview/subject.params", &base) || !preview_constant(api, "preview/subject.setup", &k.setup) ||
         !preview_constant(api, "preview/subject.items", &k.items) || !preview_constant(api, "preview/subject.presets", &k.presets) ||
-        !preview_constant(api, "preview/selection.count", &k.count) || !k.count ||
+        !preview_constant(api, "storage.kind", &k.storage_kind) ||
+        !preview_constant(api, "spawn/storage.entity_map", &k.entity_map) || !k.entity_map ||
+        !preview_constant(api, "spawn/record.id", &k.record_id) ||
+        !preview_constant(api, "preview/selection.count", &k.count) ||
+        !preview_constant(api, "preview/prefix.stride", &k.stride) || !k.count || k.count > 32 || k.stride < 2 * sizeof(kpreview::Guid) ||
+        !preview_constant(api, "preview/prefix.base", &cursor) || !preview_constant(api, "preview/prefix.flag_disp", &flag) ||
+        flag > INT8_MAX || uint64_t{cursor} + flag >= k.stride ||
+        uint64_t{k.count} * k.stride != kpreview::kPrefixBytes ||
         k.setup <= base || k.items <= k.setup || k.presets <= k.items ||
-        g_preview_inputs.hair_color < g_preview_inputs.setup || g_preview_inputs.beard_color < g_preview_inputs.setup) return false;
+        g_preview_inputs.hair_color < g_preview_inputs.setup || g_preview_inputs.beard_color < g_preview_inputs.setup)
+        return set_subject_why(KILN_CAP_REASON_SYMBOL_MISSING, "the equipped character resolver layout did not match");
     k.setup -= base; k.items -= base; k.presets -= base;
+    k.color_flag = cursor + flag;
     k.hair = g_preview_inputs.hair_color - g_preview_inputs.setup;
     k.beard = g_preview_inputs.beard_color - g_preview_inputs.setup;
+    constexpr char render[] = "RenderEquipment", setup[] = "CharacterSetup", slots[] = "SlotSelection";
+    k.h_render_equipment = w->component_hash({render, sizeof render - 1});
+    k.h_character_setup = w->component_hash({setup, sizeof setup - 1});
+    k.h_slot_selection = w->component_hash({slots, sizeof slots - 1});
+    if (!k.h_render_equipment || !k.h_character_setup || !k.h_slot_selection)
+        return set_subject_why(KILN_CAP_REASON_SERVICE_MISSING, "kiln.world could not identify the equipment components");
     layout = k;
+    observer_lost.store(false, std::memory_order_release);
+    auto retire = gf::world::entityRetire::before<&before_retire>(
+        gf_api, owner, INT32_MIN, KILN_GF_SUB_CHECKED, "world/EntityRetire", &observer_disabled);
+    auto insert = gf::world::entityMapEmplace::before<&before_insert>(
+        gf_api, owner, INT32_MIN, KILN_GF_SUB_CHECKED, "world/EntityMapEmplace", &observer_disabled);
+    if (!retire || !insert)
+        return set_subject_why(KILN_CAP_REASON_FAULTED, "the client entity lifetime observers could not be installed");
     // After kiln.visuals finished any permitted equipment replacements in the very same selection array.
-    sub = gf::visuals::resolveEquipmentVisuals::after<&after>(gf_api, owner, 100, 0, "preview/SubjectResolveReturn");
-    if (sub) world = w;
-    return static_cast<bool>(sub);
+    auto sub = gf::visuals::resolveEquipmentVisuals::after<&after>(
+        gf_api, owner, 100, 0, "preview/SubjectResolveReturn", &observer_disabled);
+    if (!sub) return set_subject_why(KILN_CAP_REASON_FAULTED, "the equipped character resolver hook could not be installed");
+    subs.retire = std::move(retire);
+    subs.insert = std::move(insert);
+    subs.subject = std::move(sub);
+    world = w;
+    return true;
 }
 }  // namespace subject
 
@@ -353,12 +542,12 @@ void preview_sync() {
 // g_preview_mu held. Main/client thread only. A fresh, completely owned copy under SEH; false leaves it empty.
 bool snapshot_locked(kpreview::Inputs* out) {
     *out = {};
-    if (!g_preview_live.load(std::memory_order_acquire)) return false;
+    if (!g_preview_local_live.load(std::memory_order_acquire)) return false;
     const auto* api = g_preview_api;
     if (!g_preview_inputs_ready || !api || api->size < offsetof(KilnApi, on_world_thread) + sizeof(api->on_world_thread) ||
         !api->on_world_thread || !api->on_world_thread(KILN_WORLD_CLIENT) || !api->world || !api->singleton) return false;
     preview_sync();
-    if (!g_preview_live.load(std::memory_order_acquire)) return false;
+    if (!g_preview_local_live.load(std::memory_order_acquire)) return false;
     const uint64_t next = g_preview_copy_sequence + 1;
     if (!guarded_preview_inputs(api, g_preview_inputs, next, out)) return false;
     g_preview_copy_sequence = next;
@@ -618,23 +807,62 @@ static_assert(static_cast<uint32_t>(kui::vkext::State::pending) == kpreview::kTe
               static_cast<uint32_t>(kui::vkext::State::dropped) == kpreview::kTexDropped);
 OverlayBridge g_bridge;
 kpreview::Backend* g_backend = nullptr;  // process lifetime once attached (never destroyed: no implicit release)
-kpreview::Core::Source select_preview_inputs(KilnHandle handle, void* local) {
+struct SelectContext {
+    const kpreview::Inputs* local = nullptr;
+    bool local_ready = false;
+    bool render_ready = false;
+};
+kpreview::Core::Source select_preview_inputs(KilnHandle handle, void* ctx_ptr) {
     using Source = kpreview::Core::Source;
+    const auto* sel = static_cast<const SelectContext*>(ctx_ptr);
     KilnObjectRef ref{};
     kpreview::Inputs resolved{};
-    if (!g_subjects.read(handle, ref, resolved)) {
-        g_backend->set_inputs(*static_cast<const kpreview::Inputs*>(local));
+    kpreview::TemplateIdentity tmpl{};
+    if (!g_subjects.read(handle, ref, resolved, tmpl, sel->render_ready)) {
+        if (!sel->local_ready || !sel->render_ready) return Source::Skip;
+        g_backend->set_inputs(*sel->local);
         return Source::Ready;
     }
-    if (!subject::world) return Source::Ended;
+    if (!ref.entity || !subject::world || subject::observer_lost.load(std::memory_order_acquire)) return Source::Ended;
+    const auto* world = subject::world;
     KilnObjectInfo info{};
     info.size = sizeof info;
-    const auto rc = subject::world->entity_validate(g_preview_owner, &ref, &info);
+    auto rc = world->entity_validate(g_preview_owner, &ref, &info);
+    const bool layout_changed = info.status == KILN_ECS_STALE;
+    if (layout_changed) {
+        // A component addition can change the archetype without replacing the actor. Reopen only that case.
+        if (info.session != ref.session || info.generation != ref.generation ||
+            !info.layout_stamp || info.layout_stamp == ref.layout_stamp) return Source::Ended;
+        KilnObjectRef fresh{};
+        rc = world->entity_open(g_preview_owner, ref.reload_epoch, KILN_WORLD_CLIENT, ref.session, ref.entity, &fresh);
+        if (rc == KILN_ERR_NOT_FOUND) return Source::Ended;
+        if (rc != KILN_OK) return Source::Waiting;
+        if (fresh.entity != ref.entity || fresh.world_kind != ref.world_kind || fresh.reload_epoch != ref.reload_epoch ||
+            fresh.session != ref.session || fresh.generation != ref.generation) return Source::Ended;
+        ref = fresh;
+        info = {};
+        info.size = sizeof info;
+        rc = world->entity_validate(g_preview_owner, &ref, &info);
+    }
     if (info.status == KILN_ECS_ABSENT || info.status == KILN_ECS_STALE) return Source::Ended;
-    if (rc != KILN_OK || info.status != KILN_ECS_OK || !(info.flags & KILN_OBJECT_ALIVE) || !resolved.sequence)
-        return Source::Waiting;
+    if (rc != KILN_OK || info.status != KILN_ECS_OK || !(info.flags & KILN_OBJECT_ALIVE)) return Source::Waiting;
+    kpreview::TemplateIdentity current{};
+    rc = subject::read_template(ref, info, current);
+    if (rc == KILN_ERR_NOT_FOUND) return Source::Ended;
+    if (rc != KILN_OK) return Source::Waiting;
+    if (current != tmpl) return Source::Ended;
+    if (layout_changed) {
+        const auto eq = subject::check_equipped(ref);
+        if (eq == subject::Equipped::No || eq == subject::Equipped::Gone) return Source::Ended;
+        if (eq == subject::Equipped::Unknown) return Source::Waiting;
+    }
+    kpreview::ModelState models{};
+    const auto source = !resolved.sequence ? Source::Missing : !sel->render_ready ? Source::Skip : subject::check_models(resolved, models);
+    bool reset = false;
+    if (!g_subjects.confirm(handle, ref, source == Source::Ready ? &models : nullptr, reset)) return Source::Ended;
+    if (source != Source::Ready) return source;
     g_backend->set_inputs(resolved);
-    return Source::Ready;
+    return reset ? Source::Recreate : Source::Ready;
 }
 uint32_t g_epoch = 0;  // RecordHook frames that did preview work (g_preview_mu)
 thread_local uintptr_t t_record_app = 0;
@@ -733,6 +961,8 @@ void report_capability_now() {
     if (!g_caps || !g_caps->report) return;
     kpreview::CapabilityInput in;
     bool subjects = false;
+    uint32_t subject_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    char subject_why[160] = "";
     char fault[128] = "";
     {
         std::lock_guard lock(g_preview_mu);
@@ -741,18 +971,36 @@ void report_capability_now() {
         in.sites = g_cap_sites;
         in.sites_why = g_cap_sites_why;
         in.installed = g_cap_installed;
-        subjects = g_subjects_installed && subject::world && (subject::world->capabilities() & KILN_WORLD_CAP_ECS_READ);
+        const bool world_ecs = subject::world && (subject::world->capabilities() & KILN_WORLD_CAP_ECS_READ);
+        const bool lost = subject::observer_lost.load(std::memory_order_acquire);
+        subjects = g_subjects_installed && world_ecs && !lost;
+        if (!subjects) {
+            if (lost) {
+                subject_reason = KILN_CAP_REASON_FAULTED;
+                std::snprintf(subject_why, sizeof subject_why, "an equipped character preview observer stopped");
+            } else if (!g_subjects_installed && *g_cap_subject_why) {
+                subject_reason = g_cap_subject_reason;
+                std::snprintf(subject_why, sizeof subject_why, "%s", g_cap_subject_why);
+            } else if (!world_ecs) {
+                subject_reason = KILN_CAP_REASON_SERVICE_MISSING;
+                std::snprintf(subject_why, sizeof subject_why, "client entity reads (world.ecs_read) are unavailable");
+            } else {
+                subject_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+                std::snprintf(subject_why, sizeof subject_why, "the equipped character resolver or client entity service is unavailable");
+            }
+        }
         if (g_previews.disabled_why(fault)) in.fault = fault;
     }
     char overlay_why[160] = "";
     in.overlay = kui::vk::overlay_vk_state(&overlay_why);
     in.overlay_why = overlay_why;
     const kpreview::CapabilityRow row = kpreview::capability_row(in);
-    if (in.installed && !subjects) {
-        in.sites = false;
-        in.sites_why = "the equipped character resolver or client entity service is unavailable";
+    kpreview::CapabilityRow entity_row = row;
+    if (in.installed && !in.fault && in.overlay != 2 && !subjects) {
+        entity_row.state = KILN_CAP_UNAVAILABLE;
+        entity_row.reason = subject_reason;
+        std::snprintf(entity_row.text, sizeof entity_row.text, "%s", subject_why);
     }
-    const auto entity_row = kpreview::capability_row(in);
     constexpr char entity[] = "ui.character_preview.entity";
     g_caps->report(g_preview_owner, KilnStr{entity, sizeof entity - 1}, entity_row.state, entity_row.reason,
                    KilnStr{entity_row.text, std::strlen(entity_row.text)});
@@ -787,6 +1035,8 @@ struct DiagSnap {
     uintptr_t stock_preview = 0;
     uint64_t predicate_hits = 0;
     bool fresh = false;
+    bool has_local = false;
+    bool has_subjects = false;
     bool on_world_thread = false;
     bool snapshot_ok = false;
     bool camera_ok = false;
@@ -825,14 +1075,19 @@ const char* diag_blocking_gate(const DiagSnap& d) {
     if (!d.client_ptr) return "no_client";
     if (!d.stock_preview) return "no_stock_preview";
     if (!d.client_ready) return "client_not_ready";
-    if (!d.predicate_hits) return "no_predicate_hits";
-    if (!d.fresh) return "not_fresh";
-    if (!d.on_world_thread) return "wrong_thread";
-    if (!d.snapshot_ok) return "snapshot_failed";
+    if (d.has_local) {
+        if (!d.predicate_hits) return "no_predicate_hits";
+        if (!d.fresh) return "not_fresh";
+        if (!d.on_world_thread) return "wrong_thread";
+        if (!d.snapshot_ok) return "snapshot_failed";
+    }
     if (!d.camera_ok) return "camera_failed";
     if (!d.scene_refs_ok) return "scene_refs_failed";
-    if (d.backend_stage && std::strcmp(d.backend_stage, "ready") != 0) return d.backend_stage;
+    if (d.backend_stage && std::strcmp(d.backend_stage, "ready") != 0 &&
+        !(d.has_subjects && std::strcmp(d.backend_stage, "idle") == 0))
+        return d.backend_stage;
     if (d.overlay_state != 1) return "overlay_pending";
+    if (d.has_subjects && !d.has_local) return "waiting_subject_inputs";
     return "none";
 }
 
@@ -978,20 +1233,27 @@ void preview_frame(uintptr_t app, uintptr_t context, DiagLogOut* diag_out = null
     const auto* api = g_preview_api;
     const bool on_world = api && api->size >= offsetof(KilnApi, on_world_thread) + sizeof(api->on_world_thread) &&
                           api->on_world_thread && api->on_world_thread(KILN_WORLD_CLIENT);
+    const uint32_t live_demand = g_previews.demand();
+    const size_t subject_count = g_subjects.count();
+    const bool has_subjects = subject_count != 0;
+    const bool has_local = live_demand > subject_count;
     bool snapshot_ok = false, camera_ok = false, scene_refs_ok = false;
     uintptr_t ui_ctx = 0, ui_slot = g_ui_slot.load(std::memory_order_acquire);
-    if (g_previews.demand() && f.ready && !g_backend->disabled() && !g_previews.disabled() && fresh) {
-        snapshot_ok = snapshot_locked(&f.in);
-        if (snapshot_ok) {
+    if (live_demand && f.ready && !g_backend->disabled() && !g_previews.disabled()) {
+        if (has_local && fresh) snapshot_ok = snapshot_locked(&f.in);
+        if (has_subjects || snapshot_ok) {
             camera_ok = read_camera(&f.camera, &ui_ctx, &ui_slot);
             scene_refs_ok = read_scene_refs(&f.refs, &ui_ctx, &ui_slot);
         }
-        f.inputs = snapshot_ok && camera_ok && scene_refs_ok;
+        f.inputs = camera_ok && scene_refs_ok && (has_subjects || (fresh && snapshot_ok));
     }
     if (!ui_ctx && g_sites.ui_context) seh_ptr(g_sites.ui_context, &ui_ctx);
     g_backend->begin_frame(f);
     g_previews.drain();
-    if (f.inputs) g_previews.produce_all(f.clock.epoch, &select_preview_inputs, &f.in);
+    if (live_demand && !g_backend->disabled() && !g_previews.disabled()) {
+        SelectContext sel{&f.in, fresh && snapshot_ok, f.inputs};
+        g_previews.produce_all(f.clock.epoch, &select_preview_inputs, &sel);
+    }
     g_backend->end_frame();
     preview_check_fault();
     update_preview_demand();
@@ -1004,6 +1266,8 @@ void preview_frame(uintptr_t app, uintptr_t context, DiagLogOut* diag_out = null
         d.stock_preview = c.stock_preview;
         d.predicate_hits = refreshes;
         d.fresh = fresh;
+        d.has_local = has_local;
+        d.has_subjects = has_subjects;
         d.on_world_thread = on_world;
         d.snapshot_ok = snapshot_ok;
         d.camera_ok = camera_ok;
@@ -1064,9 +1328,9 @@ void on_teardown(const kiln::gate::functions::preview::clientTeardown::tap_teard
     if (!g_preview_work.load(std::memory_order_acquire)) return;
     {
         std::lock_guard lock(g_preview_mu);
-        if (!g_backend || !g_backend->live_engine_previews()) return;
+        if (!g_backend || (!g_backend->live_engine_previews() && !g_previews.demand())) return;
         g_previews.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the client session ended");
-        g_backend->teardown(reinterpret_cast<uintptr_t>(ev.appState));
+        if (g_backend->live_engine_previews()) g_backend->teardown(reinterpret_cast<uintptr_t>(ev.appState));
         preview_check_fault();
         update_preview_demand();
         diag_reset_if_idle_locked();
@@ -1243,6 +1507,7 @@ bool preview_backend_install(const KilnApi* api, const KilnGateFunctionsApi* gf_
     subs.record_entry = std::move(record_entry);
     subs.record_hook = std::move(record_hook);
     subs.ui_slot = std::move(ui_slot);
+    subject::animation = constants.animation;
     g_backend = backend;
     g_cap_installed = true;
     return true;
@@ -1253,17 +1518,29 @@ KilnResult create_preview(KilnOwner owner, KilnEntity subject_id, uint32_t w, ui
     *out = 0;
     if (!kpreview::Core::valid_size(w, h)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_preview_mu);
+    if (g_previews.is_revoked(owner)) return KILN_ERR_REVOKED;
     preview_sync();
     KilnObjectRef ref{};
+    kpreview::TemplateIdentity tmpl{};
+    kpreview::Subjects::Opening opening(g_subjects, subject_id);
     if (subject_id) {
         // kiln.client counts joins, kiln.world increments on start AND stop. Never use the former as an ECS epoch.
-        if (!g_previews.bound_session() || !g_subjects_installed || !subject::world ||
+        if (!g_previews.bound() || !g_subjects_installed || !subject::world ||
+            subject::observer_lost.load(std::memory_order_acquire) ||
             !(subject::world->capabilities() & KILN_WORLD_CAP_ECS_READ)) return KILN_ERR_UNAVAILABLE;
         const auto session = subject::world->game_world_session(KILN_WORLD_CLIENT);
         if (!session) return KILN_ERR_UNAVAILABLE;
         const auto rc = subject::world->entity_open(g_preview_owner, g_preview_owner, KILN_WORLD_CLIENT, session, subject_id, &ref);
         if (rc != KILN_OK) return rc;
         if (ref.entity != subject_id || ref.session != session || ref.world_kind != KILN_WORLD_CLIENT) return KILN_ERR_UNAVAILABLE;
+        const auto eq = subject::check_equipped(ref);
+        if (eq == subject::Equipped::Gone) return KILN_ERR_NOT_FOUND;
+        if (eq != subject::Equipped::Yes) return KILN_ERR_UNAVAILABLE;
+        KilnObjectInfo info{};
+        info.size = sizeof info;
+        if (subject::world->entity_validate(g_preview_owner, &ref, &info) != KILN_OK ||
+            info.status != KILN_ECS_OK || !(info.flags & KILN_OBJECT_ALIVE) ||
+            subject::read_template(ref, info, tmpl) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     }
     uint32_t pre_waiting = 0, pre_ready = 0;
     g_previews.counts(&pre_waiting, &pre_ready);
@@ -1271,7 +1548,7 @@ KilnResult create_preview(KilnOwner owner, KilnEntity subject_id, uint32_t w, ui
     const KilnHandle image = kui::image_create_preview(owner, w, h);
     if (!image) return KILN_ERR_INTERNAL;
     const auto rc = g_previews.create(owner, w, h, out, image);
-    if (rc == KILN_OK && subject_id) g_subjects.add(*out, ref);
+    if (rc == KILN_OK && subject_id && g_previews.is_live(*out)) g_subjects.add(*out, ref, tmpl);
     update_preview_demand();
     if (rc == KILN_OK) {
         uint32_t waiting = 0;
@@ -1367,7 +1644,7 @@ const KilnPreviewApi* preview_table() { return &kPreviewTable; }
 bool preview_snapshot(kpreview::Inputs* out) {
     if (!out) return false;
     *out = {};
-    if (!g_preview_live.load(std::memory_order_acquire)) return false;
+    if (!g_preview_local_live.load(std::memory_order_acquire)) return false;
     std::lock_guard lock(g_preview_mu);
     return snapshot_locked(out);
 }
@@ -1402,12 +1679,17 @@ bool preview_frame_link(char (&why)[160]) {
     return false;
 }
 void preview_unload() {
-    kiln::gate::functions::Subscription ui_slot, record_hook, record_entry, teardown, predicate, subject_sub;
+    kiln::gate::functions::Subscription ui_slot, record_hook, record_entry, teardown, predicate, subject_sub, retire, insert;
     {
         std::lock_guard lock(g_preview_mu);
         auto& subs = preview_gf_subs();
         subject_sub = std::move(subs.subject);
+        retire = std::move(subs.retire);
+        insert = std::move(subs.insert);
         g_subjects_installed = false;
+        subject::world = nullptr;
+        g_previews.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the preview service unloaded");
+        update_preview_demand();
         ui_slot = std::move(subs.ui_slot);
         record_hook = std::move(subs.record_hook);
         record_entry = std::move(subs.record_entry);
@@ -1420,6 +1702,8 @@ void preview_unload() {
     teardown.reset();
     predicate.reset();
     subject_sub.reset();
+    retire.reset();
+    insert.reset();
 }
 void preview_ready(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return;

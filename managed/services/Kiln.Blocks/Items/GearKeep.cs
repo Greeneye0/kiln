@@ -82,6 +82,8 @@ internal static class GearKeepRuntime
             // A backup restored on a different install may have gear records but no local marker.
             Events.On<InstanceDataRestoredEvent>(e => { if (e.Mod == DataMod) MarkUsed(); });
             PerkKeepRuntime.Start();
+            Items.ConfigKeeper = new ConfigKeeper();
+            if (Client.IsClient) ConfigTooltip.Start();
         }
         catch (Exception e)
         {
@@ -244,6 +246,7 @@ internal static class GearKeepRuntime
         }
         if (step % PassEverySteps != 0 || !Used) return;
         PerkKeepRuntime.Restore();
+        ConfigKeeper.Restore();
         try
         {
             Pass(Game, step);

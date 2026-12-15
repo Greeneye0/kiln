@@ -115,6 +115,8 @@ public delegate UiTooltipScale UiTooltipValuesProvider(in UiValueContext context
 /// is a fault.</summary>
 internal delegate bool UiTooltipPerksProvider(in UiItemView item, ref uint mask, Span<uint> perks);
 
+internal delegate int UiTooltipStatsProvider(in UiItemView item, Span<UiValuesNative.StatRow> rows);
+
 public static partial class Ui
 {
     /// <summary>Lines and stat numbers inside the game's own item detail view, on this client.</summary>
@@ -300,6 +302,61 @@ internal static unsafe class UiTooltipNative
         if (t == null) return 0;
         uint mask = 0;
         return t->TooltipPerksShown(&mask) == UiValuesNative.Ok ? mask & UiValuesNative.PerkSlotMask : 0;
+    }
+
+    internal static UiValueRegistration RegisterStats(UiTooltipStatsProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        const string row = "ui.tooltip.stats";
+        UiValueBridge.RequireCapability(row);
+        var t = UiValuesNative.StatsT;
+        if (t == null) throw new KilnUnavailableException(row, "kiln.ui.values has no tooltip_stats");
+        return Register(row, default, (reg, r) => t->TooltipStats(UiValueBridge.OwnerOf(reg.Mod), &OnStats,
+            (void*)reg.Id, r), reg =>
+        {
+            reg.Stats = provider;
+            reg.Instance = true;
+        }, provider);
+    }
+
+    internal static bool StatShown(uint label, int value)
+    {
+        var t = UiValuesNative.StatsT;
+        return t != null && t->TooltipStatShown(label, value) == UiValuesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static int OnStats(UiValuesNative.ItemView* v, UiValuesNative.StatRows* rows, void* user)
+    {
+        try
+        {
+            if (v == null || rows == null || rows->Size != sizeof(UiValuesNative.StatRows) || rows->Count != 0)
+                return UiValuesNative.Unavailable;
+            if (!Regs.TryGetValue((long)user, out var reg) || reg.Mod is { Alive: false } || reg.Stats is null)
+                return UiValuesNative.Ok;
+            var view = UiValueBridge.ViewOf(v);
+            var prevMod = ModAttribution.Capture();
+            prevMod.SwitchTo(reg.Mod);
+            try
+            {
+                int count = reg.Stats(in view, new Span<UiValuesNative.StatRow>(rows->Data, UiValuesNative.StatCapacity));
+                if ((uint)count > UiValuesNative.StatCapacity) throw new InvalidOperationException("Invalid stat count.");
+                rows->Count = (uint)count;
+                reg.Faults = 0;
+                return UiValuesNative.Ok;
+            }
+            catch (Exception e)
+            {
+                UiValueBridge.FaultOf(reg, $"stat provider failed: {e.Message}", e, Drop);
+                return UiValuesNative.Internal;
+            }
+            finally { prevMod.Restore(); }
+        }
+        catch (Exception e)
+        {
+            UiEngine.Log(LogLevel.Error, $"ui.tooltip: stats bridge: {e}");
+            return UiValuesNative.Internal;
+        }
     }
 
     private delegate int Native(UiValueBridge.Reg reg, UiValuesNative.Registration* r);

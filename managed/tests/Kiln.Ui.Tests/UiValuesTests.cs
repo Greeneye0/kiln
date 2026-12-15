@@ -53,7 +53,7 @@ internal static unsafe class FakeUiValues
     {
         Free();
         // room for every appended slot (Gem Forge snapshot, gems.sockets, gem sources, tooltips); the header says which ones are there
-        Table = (UiValuesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiValuesNative.PerksTable));
+        Table = (UiValuesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiValuesNative.StatsTable));
         Table->Header = new ServiceHeader { Size = (uint)sizeof(UiValuesNative.Table), Version = 1 };
         Table->Subscribe = &Subscribe;
         Table->Unsubscribe = &Unsubscribe;

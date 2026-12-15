@@ -20,13 +20,20 @@
         "preview/SubjectResolveReturn",
         "preview/AppearancePrefix",
         "visuals/ResolveEquipmentVisuals",
-        "world/CurrentEntityId"
+        "world/CurrentEntityId",
+        "world/EntityRetire",
+        "world/EntityMapEmplace"
       ],
       "constants": [
         "preview/subject.params",
         "preview/subject.setup",
         "preview/subject.items",
-        "preview/subject.presets"
+        "preview/subject.presets",
+        "preview/prefix.base",
+        "preview/prefix.flag_disp",
+        "storage.kind",
+        "spawn/storage.entity_map",
+        "spawn/record.id"
       ],
       "qualification": {
         "side": "client",
@@ -39,7 +46,12 @@
               "preview/subject.params": 128,
               "preview/subject.setup": 160,
               "preview/subject.items": 192,
-              "preview/subject.presets": 208
+              "preview/subject.presets": 208,
+              "preview/prefix.base": 80,
+              "preview/prefix.flag_disp": 4,
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16
             }
           },
           {
@@ -49,7 +61,12 @@
               "preview/subject.params": 128,
               "preview/subject.setup": 160,
               "preview/subject.items": 192,
-              "preview/subject.presets": 208
+              "preview/subject.presets": 208,
+              "preview/prefix.base": 80,
+              "preview/prefix.flag_disp": 4,
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16
             }
           },
           {
@@ -59,7 +76,12 @@
               "preview/subject.params": 128,
               "preview/subject.setup": 160,
               "preview/subject.items": 192,
-              "preview/subject.presets": 208
+              "preview/subject.presets": 208,
+              "preview/prefix.base": 80,
+              "preview/prefix.flag_disp": 4,
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16
             }
           },
           {
@@ -69,11 +91,31 @@
               "preview/subject.params": 128,
               "preview/subject.setup": 160,
               "preview/subject.items": 192,
-              "preview/subject.presets": 208
+              "preview/subject.presets": 208,
+              "preview/prefix.base": 80,
+              "preview/prefix.flag_disp": 4,
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "preview/subject.params": 128,
+              "preview/subject.setup": 160,
+              "preview/subject.items": 192,
+              "preview/subject.presets": 208,
+              "preview/prefix.base": 80,
+              "preview/prefix.flag_disp": 4,
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16
             }
           }
         ],
-        "runtime_requirement": "The ordinary preview backend, the live client world and the matching equipment renderer must be available. The first complete render of the subject supplies its setup, masks, dye and gear. Other callers do not supply snapshots."
+        "runtime_requirement": "Requires the preview backend, client ECS reads, reflected model and animation hierarchies, resident resources, the equipment renderer and checked retirement and map insertion observers. Only client storage invalidates subject handles. Only render_equipment_models_ag2 supplies setup, masks, dye and gear."
       }
     }
   }

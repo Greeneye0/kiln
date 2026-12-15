@@ -808,29 +808,56 @@ Not checked in a real client: that the equipment screen opens with the same reco
 proof only), and how a recoloured held weapon or shield draws in the preview (its record is patched like any other slot's).
 `Update` writes the three shader parameters only for a record whose byte is set and keeps the model instance while the
 GUID is the same, so a recolour removed from a piece whose item and dye have no colours of their own (`isSet` clear: the
-byte goes back to 0) may keep showing the old colours in the preview until that piece's model changes; also not checked.
+byte goes back to 0) may keep showing the old colours in the stock preview until that piece's model changes.
 
-### 3.2.3 Equipped character previews (client 27234833) **[dis] [data]**
+### 3.2.3 Equipped character previews (clients 27234833 and 27410447 / Hotfix 9) **[dis] [data]**
 
-The equipment program `render_equipment_models_ag2` at RVA 0x38e520 calls `visuals/ResolveEquipmentVisuals`
-(0x388dc0) at 0x38e619. The return address 0x38e61e identifies that call among the resolver's callers.
-RCX points to a span of 24 selections. RDX and R8 name the hide and blend masks. R9 is the parameter block
-at RBP + 0x80. It starts with the program context used by `world/CurrentEntityId`. Pointers at offsets
-0x20, 0x40 and 0x50 are the character setup, item registry and character preset registry.
-The local producer calls the same resolver at 0x38db99. Afterward it passes the selections and those three
-inputs to `preview/AppearancePrefix` at 0x38dbce, then copies the masks and the 44-byte setup into UI play
-data. Hair and beard colour ids are 20 and 24 bytes into the setup.
+The equipment program `render_equipment_models_ag2` (outer loop at RVA `0x38dd30`, inner worker at `0x38e520` on
+both 27234833 and Hotfix 9 `27410447`, ECS descriptor at `0x1e3cf40` on Hotfix 9) calls
+`visuals/ResolveEquipmentVisuals` (`0x388dc0`) at `0x38e619`. The return address `0x38e61e` identifies that call
+among the resolver's callers. RCX points to a span of 24 selections. RDX and R8 name the hide and blend masks.
+R9 is the parameter block at RBP + `0x80`. It starts with the program context used by `world/CurrentEntityId`.
+Pointers at offsets `0x20`, `0x40` and `0x50` are the character setup, item registry and character preset registry.
+The program descriptor requires READ `AnimationGraphComponent2`, `CharacterSetup`, `ClientActor`,
+`RenderTeleportCount`, `RenderTransform`, `SlotSelection` and WRITE `RenderEquipment` (optional READ `Hide`,
+`PlayerState`). The local producer calls the same resolver at `0x38db99`. Afterward it passes the selections and
+those three inputs to `preview/AppearancePrefix` (`0x1250520` on 27234833; `0x1250770` on 27410447), then copies
+the masks and the 44-byte setup into UI play data. Hair and beard colour ids are 20 and 24 bytes into the setup.
 
-Kiln observes the end of the equipped character call after visual overrides. It sends the same selection base
-through the typed appearance call, preserving the colour hook's same-array check, with a private prefix and mask.
-A successful call can report a missed individual lookup. The local producer consumes the records in that case too.
-The preview API retains only copied appearance bytes, colours, gender, masks and a checked entity reference.
-The independent signature and its measured build list are in `character-preview-subject.json`.
+Kiln observes the end of the equipped character call after visual overrides (`priority = 100` in `kiln.gate.functions`
+AFTER order, running after `kiln.visuals` at `priority = 0`). It sends the same selection base through the typed
+appearance call, preserving the colour hook's same-array check, with a private prefix and mask. Because `PrefixInit`
+writes a `1.0f` (`0x3f800000`) default at offset `+0x44` of every `0x58`-byte record (confirmed in both
+`AppearancePrefix` and `preview/Update` on Hotfix 9), Kiln checks the 16-byte primary model GUID at offset `+0x00`
+of each of the 24 records (`prefix_has_model`). A successful call can report a missed individual lookup.
+The local producer consumes the filled records in that case too. On Hotfix 9, `preview/Update`
+(`0x2464a0`) destroys both slot model handles (`0xf7d70`) whenever a slot's primary GUID changes (including to zero
+when unequipped or masked by `selection_mask`). At `Update + 0xc2a` the hide bit selects zero GUIDs. Calls at
+`+0xca6` and `+0xce4` release the old pair. The two calls to `0xf4d80` at `0x2471cf` and `0x24723e` take the
+primary and secondary model GUIDs from slot offsets 0 and 16. The loop advances by `0x58` for 24 slots.
+`preview/Destroy` (`0x244a10`) calls `0x244b40` and then `Update(valid = 0)` to clear the preview's models.
+Kiln queues a streamed-out instance for destruction behind both the engine and overlay fences. For an entity
+preview it also replaces the instance when a colour flag clears, a hair or beard colour clears, or the second
+model changes. The stock update skips the corresponding shader writes for an absent colour and can skip
+replacing the second mesh when the primary GUID stays the same.
 
-All 58 active NPC templates in the pinned client archive have `CharacterSetup` and `ClientActor`.
-30 also have `RenderEquipment`, `SlotSelection`, `InventorySetup` and `Inventory`. The remaining 28 do not
-supply that program's equipment inputs. Static evidence does not establish which models the game culls or how
-their dyes, hidden slots or changed gear look in a real preview.
+The client record's generation is a parent id. Rechecking it and the template once per frame cannot detect
+every replacement. Kiln observes `world/EntityRetire` (`0x9c2020` on Hotfix 9) and `world/EntityMapEmplace`
+(`0x9d60a0`) before the map changes. It checks storage kind at byte 8, the map at storage offset 328 and
+the entity id at record offset 16. Only client storage invalidates requests. The client qualification in
+`character-preview-subject.json` pins these values independently of the server's incarnation ledger.
+
+All 58 active NPC templates in both the 27234833 and Hotfix 9 (`27410447`) client archives have `CharacterSetup` and
+`ClientActor`. 30 also have `RenderEquipment`, `SlotSelection`, `InventorySetup` and `Inventory` (and match
+`CharacterPresetResource` gender across all 30). Four of those also have `ModelResource`. Their common
+animation graph `402df515…` and the preview graph `d86c7efa…` use the same hierarchy `87b29df6…`. The
+recording stage compares the visible models' reflected `RenderModel.hierarchy` values with the preview
+graph's `hierarchy` before passing the copied appearance to the renderer. Across the 708 distinct item
+equipment models and variants in each archive, 697 use that hierarchy and 11 have a zero hierarchy.
+Kiln accepts those 11 as rigid models. The remaining 28 NPC templates lack `RenderEquipment` and
+`SlotSelection` (27 use a static `ModelResource`),
+so `create_entity` refuses them with `KILN_ERR_UNAVAILABLE`. Static evidence does not establish which models
+the game culls or how their dyes, hidden slots or changed gear look in a real preview.
 
 ### 3.3 Bodies **[data]**
 - One skeleton, `87b29df6…`, 102 joints, for both genders.

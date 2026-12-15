@@ -87,16 +87,20 @@ class Core {
     uint32_t player_ = 0, live_ = 0;
 
     static void detail(char (&out)[128], const char* text) { std::snprintf(out, sizeof out, "%s", text ? text : ""); }
+    void retire_instance(Entry& e) {
+        if (!e.instance) return;
+        retired_.push_back({e.instance, e.fence, false});
+        e.instance = 0;
+        e.fence = 0;
+        e.rotation_dirty = true; // a returning subject gets a new instance with the requested yaw
+    }
     void end(Entry& e, uint32_t state, uint32_t reason, const char* text) {
         if (!e.live) return;
         e.live = false;
         --live_;
         e.info.state = state; e.info.reason = reason;
         detail(e.info.detail, text);
-        if (e.instance) {
-            retired_.push_back({e.instance, e.fence, false});
-            e.instance = 0; e.fence = 0;
-        }
+        retire_instance(e);
         e.has_published = false; e.published = {};
         ++publish_gen_;
     }
@@ -299,13 +303,14 @@ public:
             } else ++it;
         }
     }
-    uint64_t bound_session() const { std::lock_guard lock(mu_); return session_; }
+    bool bound() const { std::lock_guard lock(mu_); return session_ && player_; }
+    bool is_revoked(KilnOwner owner) const { std::lock_guard lock(mu_); return revoked_.count(owner) != 0; }
     bool is_live(KilnHandle h) const {
         std::lock_guard lock(mu_);
         const auto it = entries_.find(h);
         return it != entries_.end() && it->second.live;
     }
-    enum class Source { Ready, Waiting, Ended };
+    enum class Source { Ready, Recreate, Waiting, Missing, Incompatible, Ended, Skip };
     using SelectInputs = Source (*)(KilnHandle, void*);
     // One recording stage: create missing instances, apply the newest size (new targets; the old ones queue with their
     // fences), produce. A skipped frame changes nothing; READY stays until a resize or the end of the handle.
@@ -316,14 +321,30 @@ public:
             if (!e.live || !e.info.session || !e.info.player) continue;
             if (select) {
                 const auto source = select(h, context);
+                if (source == Source::Skip) continue;
+                if (source == Source::Recreate && e.instance) {
+                    retire_instance(e);
+                    e.has_published = false; e.published = {};
+                    ++publish_gen_;
+                    e.info.state = KILN_PREVIEW_WAITING;
+                }
                 if (source == Source::Ended) {
                     end(e, KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the preview entity disappeared or changed");
                     continue;
                 }
-                if (source == Source::Waiting) {
+                if (source == Source::Incompatible) {
+                    end(e, KILN_PREVIEW_FAILED, KILN_PREVIEW_BACKEND_FAILED,
+                        "the character's equipment uses a skeleton incompatible with the preview");
+                    continue;
+                }
+                if (source == Source::Waiting || source == Source::Missing) {
+                    // A streamed-out actor can remain alive indefinitely. Release its models and render
+                    // targets after their last use. A transient ECS read failure only hides the picture.
+                    if (source == Source::Missing) retire_instance(e);
                     if (e.has_published) { e.has_published = false; e.published = {}; ++publish_gen_; }
                     e.info.state = KILN_PREVIEW_WAITING;
-                    detail(e.info.detail, "waiting for the client's equipped character model");
+                    detail(e.info.detail, source == Source::Missing ? "waiting for the client's equipped character model"
+                                                                   : "waiting to verify the client character");
                     continue;
                 }
             }

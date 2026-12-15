@@ -14,7 +14,7 @@
 //                                     popups (compact != 0 && compact != 4 && mode == 0) that skipped H2 and H1
 //   mid ui/DetailStatsBlockCall       opens the window in which ItemDetail's stats block draws its numbers; H2 closes it
 //   raw ui/StatValueDraw (H4)         a number drawn inside that window goes to Kiln's item details window as drawn
-//   mid ui/DetailStatsModel (H3), mid ui/DetailHeaderModel (H5): the probe's logs only
+//   mid ui/DetailStatsModel (H3): the current copy's bonuses and buff rows. H3 and H5 also feed the probe.
 //
 // Values (ui.tooltip.values) scale where the server's Items.SetPower and Items.SetArmor act, so every number the client
 // derives from them follows and the game draws one number in its own style (scaling the drawn number instead drew the
@@ -50,6 +50,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 
@@ -247,6 +248,7 @@ struct TooltipGfSubs {
     gf::Subscription power_after;
     gf::Subscription armor_before;
     gf::Subscription armor_after;
+    gf::Subscription copy_stats;
     gf::Subscription perk_rows;
     gf::Subscription perk_shares;
     gf::Subscription probe_model;
@@ -1073,6 +1075,8 @@ bool install_values_list(uint32_t list) { return list == kListValues && install_
 struct ValuesInstaller {
     ValuesInstaller() { set_installer(kListValues, &install_values_list); }
 } g_values_installer;
+#include "ui_values_copy_stats.inc"
+
 // The first tooltip_perks provider installs the perk walks' sites.
 bool install_perks_list(uint32_t list) { return list == kListPerks && install_perks_natives(&row_allowed); }
 struct PerksInstaller {
@@ -1407,7 +1411,7 @@ bool probe_start(KilnOwner, const char* spec) {
                 api, 0, [](const gf::ui::itemDetail::tap_statsModel::Event& ev) {
                     on_probe_model_impl(ev.itemInfo != nullptr, reinterpret_cast<uintptr_t>(ev.statsModel));
                 },
-                0, 0, "ui.tooltip/probe.DetailStatsModel");
+                0, KILN_GF_SUB_CHECKED, "ui.tooltip/probe.DetailStatsModel");
         }
         if (g_l.h5) {
             subs.probe_header = gf::ui::itemDetail::tap_headerModel::observe(
@@ -1441,6 +1445,7 @@ void tooltip_reset_for_tests() {
     subs.power_after.reset();
     subs.perk_shares.reset();
     subs.perk_rows.reset();
+    subs.copy_stats.reset();
     subs.stats_close.reset();
     subs.stats_open.reset();
     subs.lines_append.reset();

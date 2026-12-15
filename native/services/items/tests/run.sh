@@ -25,6 +25,9 @@ done
 echo "== per-instance perk slots"
 bash "$here/perk_slots_test.sh" || fail=1
 python3 -I "$here/perk_slots_sigdb_test.py" || fail=1
+echo "== per-instance item configs"
+bash "$here/item_configs_test.sh" || fail=1
+python3 -I "$here/item_configs_sigdb_test.py" || fail=1
 echo "== equip_in_place_test (host)"
 bash "$here/equip_in_place_test.sh" || fail=1
 echo "== storage_ammo_test (host)"

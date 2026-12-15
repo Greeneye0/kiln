@@ -95,6 +95,8 @@ public sealed unsafe class EntityPreviewTests : IDisposable
     {
         _subject = subject;
         if (subject == 404) return 2;
+        if (subject == 415) return 3;  // KILN_ERR_UNAVAILABLE: static/non-equipped entity
+        if (subject == 406) return 6;  // KILN_ERR_REVOKED
         _info.Width = width; _info.Height = height; *h = 33; return 0;
     }
 
@@ -108,13 +110,45 @@ public sealed unsafe class EntityPreviewTests : IDisposable
         Assert.Equal(UiCharacterPreviewState.Unavailable, p.State);
         Assert.Equal(0ul, p.ImageHandle);
         Assert.Equal(new EntityId(11), p.Subject);
+        UiCaps.Rows.Refresh();
+        Assert.False(Capabilities.Is(Ui.CharacterPreviewEntityCapability));
+        Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get(Ui.CharacterPreviewEntityCapability).Reason);
         _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
+        _table->Base.Header.Version = 1;
+        using var legacy = Ui.CreateEntityPreview(new EntityId(33), 64, 128);
+        Assert.Equal(UiCharacterPreviewState.Unavailable, legacy.State);
+        Assert.Equal(0u, _subject);
+        _table->Base.Header.Version = 2;
         t->CreateEntity = null;
         using var q = Ui.CreateEntityPreview(new EntityId(22), 64, 128);
         Assert.Equal(UiCharacterPreviewState.Unavailable, q.State);
         Assert.Equal(0, _created);
         Assert.Equal(0u, _subject);
+        UiCaps.Rows.Refresh();
         Assert.False(Capabilities.Is(Ui.CharacterPreviewEntityCapability));
+        Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get(Ui.CharacterPreviewEntityCapability).Reason);
+    }
+
+    [Fact]
+    public void Static_model_refusal_returns_unavailable_and_revoked_owner_throws()
+    {
+        var t = (PreviewNative.EntityTable*)_table;
+        _table->Base.Header.Size = (uint)sizeof(PreviewNative.EntityTable);
+        t->CreateEntity = &CreateEntity;
+
+        using var staticNpc = Ui.CreateEntityPreview(new EntityId(415), 128, 256);
+        Assert.Equal(UiCharacterPreviewState.Unavailable, staticNpc.State);
+        Assert.Equal(new EntityId(415), staticNpc.Subject);
+        Assert.Equal("Character preview of entity 415", staticNpc.DisplayName);
+        Assert.Equal(0ul, staticNpc.ImageHandle);
+        Assert.Contains("unavailable", staticNpc.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("equipped", staticNpc.Detail, StringComparison.OrdinalIgnoreCase);
+        staticNpc.Resize(64, 64);
+        staticNpc.Rotation = 0.5f;
+        Assert.Equal((64, 64), (staticNpc.Width, staticNpc.Height));
+        Assert.Equal(0.5f, staticNpc.Rotation);
+
+        Assert.Throws<InvalidOperationException>(() => Ui.CreateEntityPreview(new EntityId(406), 128, 256));
     }
 
     [Fact]
@@ -129,6 +163,7 @@ public sealed unsafe class EntityPreviewTests : IDisposable
         using var missing = Ui.CreateEntityPreview(new EntityId(404), 128, 256);
         Assert.Equal(UiCharacterPreviewState.Unavailable, missing.State);
         Assert.Contains("unavailable", missing.Detail);
+        Assert.Contains("404", missing.Detail);
         using var p = Ui.CreateEntityPreview(new EntityId(22), 128, 256);
         Assert.Equal(22u, _subject);
         Assert.Equal(0, _created);

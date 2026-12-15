@@ -62,6 +62,10 @@ public sealed record GearState(
     int? DurabilityMax,
     IReadOnlyList<PerkSlot> Perks)
 {
+    /// <summary>This copy's numeric impact config overrides in game units, by config ID. Empty means
+    /// all defaults. Null if this snapshot did not include a supported config read.</summary>
+    public IReadOnlyDictionary<uint, double>? ConfigOverrides { get; internal init; }
+
     /// <summary>The item has enhancement slots at all (the game's PerkContainerNew): only then can its rarity change.</summary>
     public bool HasEnhancementSlots { get; init; }
 
@@ -147,6 +151,9 @@ public enum GearChanges
 
     /// <summary>One or more of this copy's perk choices changed, independently of the unlocked count.</summary>
     Perks = 32,
+
+    /// <summary>The copy's numeric impact config overrides changed.</summary>
+    Configs = 64,
 }
 
 /// <summary>What happens to an item's durability when its rarity, enhancements or level change.</summary>
@@ -232,7 +239,7 @@ public sealed record GearResult(
 
     /// <summary>Kiln keeps a value with this item and reapplies it after a load. This covers an out-of-range level with
     /// <see cref="GearWriteOptions.AnyLevel"/>, max durability from <see cref="Items.SetDurabilityMax"/> or individual
-    /// perk overrides. When item data is off, level or durability can last only until the next load. Individual perk
+    /// perk or config overrides. When item data is off, level or durability can last only until the next load. Perk and config
     /// changes require item data and report a failure if Kiln cannot save them. On a successful perk write this
     /// includes saved choices that are still waiting for a perk to become available.</summary>
     public bool Kept { get; init; }

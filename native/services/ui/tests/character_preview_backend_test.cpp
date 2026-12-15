@@ -17,6 +17,8 @@
 #include <thread>
 #include <unistd.h>
 #include "../character_preview.cpp"
+#include "services/kiln_assets.h"
+#include "services/kiln_types.h"
 #include "gf_lookup_count.h"
 #include "services/game_functions_core.h"
 #include "vk_bridge_fake.h"
@@ -1010,6 +1012,7 @@ static void glue() {
         {"preview/UiSlotHook", 0x140bd0fd7},
         {"preview/SubjectResolveReturn", 2}, {"visuals/ResolveEquipmentVisuals", 3},
         {"preview/AppearancePrefix", 4}, {"world/CurrentEntityId", 5},
+        {"world/EntityRetire", 0x1409c2020}, {"world/EntityMapEmplace", 0x1409d60a0},
         {"preview/AnimationGuidText", reinterpret_cast<uintptr_t>(animation_text)},
         {"preview/HashGuidText", reinterpret_cast<uintptr_t>(hash_text)},
         {"preview/Gender0Guid", reinterpret_cast<uintptr_t>(gender0)}, {"preview/Gender1Guid", reinterpret_cast<uintptr_t>(gender1)},
@@ -1018,7 +1021,9 @@ static void glue() {
     };
     static std::map<std::string, int64_t> constants = {
         {"preview/subject.params", 128}, {"preview/subject.setup", 160}, {"preview/subject.items", 192},
-        {"preview/subject.presets", 208}, {"preview/selection.count", 24},
+        {"preview/subject.presets", 208}, {"preview/selection.count", 24}, {"preview/prefix.stride", 0x58},
+        {"preview/prefix.base", 0x50}, {"preview/prefix.flag_disp", 4},
+        {"storage.kind", 8}, {"spawn/storage.entity_map", 328}, {"spawn/record.id", 16},
         {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
         {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118}, {"preview/play.setup", 0x1100},
         {"preview/play.readable_bytes", 0x1134}, {"preview/play.prefix_bytes", 0x840},
@@ -1068,7 +1073,7 @@ static void glue() {
     };
     gf_env.feature_on = [](void*, std::string_view cap) -> bool {
         return cap == "ui.character_preview_backend" || cap == "ui.screens" ||
-               cap == "visuals.equipment" || cap == "visuals.colors_preview";
+               cap == "visuals.equipment" || cap == "visuals.colors_preview" || cap == "world.entity_incarnation";
     };
     gf_env.owner_alive = [](void*, KilnOwner) -> bool { return true; };
     gf_env.owner_name = [](void*, KilnOwner) -> std::string { return "kiln.ui"; };
@@ -1100,17 +1105,32 @@ static void glue() {
     kiln::gate::GameFunctionsCore gf_core(gf_env);
     gf_table = gf_core.table();
     static unsigned prefix_calls = 0;
+    static bool prefix_empty_init_only = false;
     std::vector<kiln::gate::functions::ScopedFake> gf_fakes;
     {
         namespace gf = kiln::gate::functions;
         gf_fakes.push_back(gf::world::currentEntityId::set_fake(gf_table, [](void* ctx, void*) { return ctx; }));
+        gf_fakes.push_back(gf::world::entityRetire::set_fake(gf_table, [](void*, const void*, uint8_t) -> uint64_t { return 0; }));
+        gf_fakes.push_back(gf::world::entityMapEmplace::set_fake(gf_table, [](void*, void* out, const void*) { return out; }));
         gf_fakes.push_back(gf::visuals::resolveEquipmentVisuals::set_fake(gf_table, [](void*, void*, void*, void*) {}));
         gf_fakes.push_back(gf::preview::appearancePrefix::set_fake(gf_table,
             [](void* dst, void* mask, const void* setup, const void* slots, void* items, void* presets) {
                 CHECK(setup && *static_cast<uint32_t*>(items) == 77 && *static_cast<uint32_t*>(presets) == 123);
                 ++prefix_calls;
-                static_cast<uint8_t*>(dst)[0] = *static_cast<const uint8_t*>(slots);
-                static_cast<uint8_t*>(dst)[0x83f] = 0x92;
+                auto* bytes = static_cast<uint8_t*>(dst);
+                std::memset(bytes, 0, kpreview::kPrefixBytes);
+                // Real PrefixInit writes 1.0f (0x3f800000) at +0x44 of every 0x58-byte record even when no slot has a model.
+                const uint32_t one = 0x3f800000u;
+                for (size_t i = 0; i != 24; ++i) std::memcpy(bytes + i * 0x58 + 0x44, &one, 4);
+                if (!prefix_empty_init_only) {
+                    bytes[0] = *static_cast<const uint8_t*>(slots);
+                    bytes[16] = static_cast<const uint8_t*>(slots)[1];
+                    bytes[0x48] = static_cast<const uint8_t*>(slots)[2];
+                    bytes[0x54] = static_cast<const uint8_t*>(slots)[2] != 0;
+                    bytes[0x58] = static_cast<const uint8_t*>(slots)[48];
+                    bytes[0x58 + 0x48] = static_cast<const uint8_t*>(slots)[49];
+                    bytes[0x83f] = 0x92;
+                }
                 ++*static_cast<uint32_t*>(mask);
                 return false; // the game also consumes a partial result
             }));
@@ -1126,21 +1146,108 @@ static void glue() {
         gf_fakes.push_back(gf::preview::imageFormatOf::set_fake(gf_table, game::format_of));
     }
     static KilnWorldApi world_api{};
-    static uint32_t entity_status = KILN_ECS_OK, entity_cap = 99;
+    static uint32_t entity_status = KILN_ECS_OK, entity_cap = 99, entity_cap_reason = 99;
+    static std::string entity_cap_text;
+    static uint64_t entity_layout = 7;
+    static uint32_t entity_gen = 5;
+    static bool entity_44_equipped = true;
+    static bool has_template = true;
+    static bool template_busy = false;
+    static bool retire_while_opening = false;
+    static std::array<uint8_t, 16> entity_44_tmpl = {0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
     world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
     world_api.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_ECS_READ; };
     world_api.game_world_session = [](uint32_t kind) -> uint64_t { return kind == KILN_WORLD_CLIENT ? 7 : 0; };
+    world_api.component_hash = [](KilnStr name) -> uint32_t {
+        const std::string_view s(name.ptr ? name.ptr : "", name.len);
+        if (s == "RenderEquipment") return 1;
+        if (s == "CharacterSetup") return 2;
+        if (s == "SlotSelection") return 3;
+        return 0;
+    };
     world_api.entity_open = [](KilnOwner owner, uint64_t epoch, uint32_t kind, uint64_t session, KilnEntity id, KilnObjectRef* ref) -> KilnResult {
         CHECK(owner == 99 && epoch == owner && kind == KILN_WORLD_CLIENT && session == 7);
-        if (id != 44) return KILN_ERR_NOT_FOUND;
-        *ref = {sizeof *ref, id, 5, kind, session, 7, epoch};
+        if (id == 45) { *ref = {sizeof *ref, id, 1, kind, session, 99, epoch}; return KILN_OK; }  // static-model NPC
+        if (id != 44 && id != 46) return KILN_ERR_NOT_FOUND;
+        *ref = {sizeof *ref, id, entity_gen, kind, session, entity_layout, epoch};
         return KILN_OK;
     };
     world_api.entity_validate = [](KilnOwner owner, const KilnObjectRef* ref, KilnObjectInfo* out) -> KilnResult {
-        CHECK(owner == 99 && ref->generation == 5 && ref->entity == 44 && out->size == sizeof *out);
+        CHECK(owner == 99 && (ref->entity == 44 || ref->entity == 46) && out->size == sizeof *out);
+        out->entity = ref->entity;
+        out->world_kind = ref->world_kind;
+        out->session = entity_status == KILN_ECS_STALE ? 0 : ref->session;
+        out->generation = entity_status == KILN_ECS_STALE ? 0 : entity_gen;
+        out->layout_stamp = entity_status == KILN_ECS_STALE ? 0 : entity_layout;
+        if (entity_status == KILN_ECS_OK && (ref->layout_stamp != entity_layout || ref->generation != entity_gen)) {
+            out->status = KILN_ECS_STALE;
+            out->session = ref->session;
+            out->generation = entity_gen;
+            out->layout_stamp = entity_layout;
+            out->flags = KILN_OBJECT_HAS_TEMPLATE;
+            return KILN_ECS_ERR_STALE;
+        }
         out->status = entity_status;
-        out->flags = KILN_OBJECT_ALIVE;
+        out->flags = (entity_status == KILN_ECS_OK ? static_cast<uint32_t>(KILN_OBJECT_ALIVE) : 0u) |
+                     (has_template ? static_cast<uint32_t>(KILN_OBJECT_HAS_TEMPLATE) : 0u);
         return entity_status == KILN_ECS_OK ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    };
+    world_api.ecs_snapshot_many = [](KilnOwner owner, const KilnObjectRef* ref, const KilnEcsSnapshotSpec* specs,
+                                     uint32_t count, void*, uint32_t, uint32_t* required, uint32_t* presence) -> KilnResult {
+        CHECK(owner == 99 && ref && specs && count == 3);
+        CHECK(specs[0].component == 1 && specs[1].component == 2 && specs[2].component == 3);
+        const bool equipped = ref->entity == 44 ? entity_44_equipped : ref->entity == 46;
+        uint32_t total = 0;
+        for (uint32_t i = 0; i != count; ++i) {
+            const bool has = equipped || (ref->entity == 45 && specs[i].component == 2);  // static NPC has CharacterSetup only
+            if (presence) presence[i] = has ? KILN_ECS_OK : KILN_ECS_ABSENT;
+            if (has) total += 44;
+        }
+        if (required) *required = total;
+        return total ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    };
+    world_api.ecs_template_uuid = [](KilnOwner owner, const KilnObjectRef* ref, uint8_t guid[16]) -> KilnResult {
+        CHECK(owner == 99 && ref && guid && has_template);
+        if (template_busy) return KILN_ECS_ERR_BUSY;
+        if (retire_while_opening) g_subjects.invalidate(ref->entity);
+        if (ref->entity == 46) { guid[0] = 0x46; return KILN_OK; }
+        if (ref->entity == 44) { std::memcpy(guid, entity_44_tmpl.data(), 16); return KILN_OK; }
+        return KILN_ERR_NOT_FOUND;
+    };
+    // Give the graph and model distinct reflected hierarchy offsets. Resource 0xee has another
+    // skeleton, 0xdd is rigid, and 0xcc is temporarily missing.
+    static KilnTypesApi types{};
+    types.header = {sizeof types, KILN_TYPES_VERSION};
+    types.type_by_name = [](KilnStr name) -> const KilnType* {
+        const std::string_view s(name.ptr, name.len);
+        if (s == "keen::RenderModel") return reinterpret_cast<const KilnType*>(1);
+        if (s == "keen::anim_graph::runtime_graph::AnimationGraphResource2_0") return reinterpret_cast<const KilnType*>(2);
+        return nullptr;
+    };
+    types.type_info = [](const KilnType* type, KilnTypeInfo* info) -> KilnResult {
+        info->kind = KILN_TYPE_STRUCT;
+        info->hash = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(type));
+        info->field_count = 1;
+        info->type_size = info->hash == 3 ? 16 : 32;
+        return KILN_OK;
+    };
+    types.type_field = [](const KilnType* type, uint32_t, KilnTypeField* field) -> KilnResult {
+        *field = {{"hierarchy", 9}, reinterpret_cast<const KilnType*>(3), reinterpret_cast<uintptr_t>(type) * 8};
+        return KILN_OK;
+    };
+    types.type_enum = [](const KilnType*, uint32_t, KilnStr*, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    static KilnAssetsApi assets{};
+    assets.header = {sizeof assets, KILN_ASSETS_VERSION};
+    assets.resource_data = [](const KilnAssetKey* key, const void** ptr, size_t* len) -> KilnResult {
+        static std::array<uint8_t, 32> data{};
+        data.fill(0);
+        if (key->type == 2 && key->guid[0] == 0xfa) data[16] = 1;
+        else if (key->type == 1 && key->guid[0] != 0xcc)
+            data[8] = key->guid[0] == 0xee ? 2 : key->guid[0] == 0xdd ? 0 : 1;
+        else return KILN_ERR_NOT_FOUND;
+        *ptr = data.data();
+        *len = data.size();
+        return KILN_OK;
     };
     static KilnClientState state{};
     static KilnClientApi client_api{};
@@ -1198,7 +1305,10 @@ static void glue() {
     static std::string cap_text;
     caps.header = {sizeof caps, 1};
     caps.report = [](KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
-        if (std::string_view(name.ptr, name.len) == "ui.character_preview.entity") entity_cap = state;
+        if (std::string_view(name.ptr, name.len) == "ui.character_preview.entity") {
+            entity_cap = state; entity_cap_reason = reason;
+            entity_cap_text.assign(text.ptr ? text.ptr : "", text.len);
+        }
         if (owner == 99 && std::string(name.ptr, name.len) == "ui.character_preview") {
             cap_state = state; cap_reason = reason; cap_text.assign(text.ptr ? text.ptr : "", text.len);
         }
@@ -1206,6 +1316,8 @@ static void glue() {
     };
     caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     host.service = [](KilnStr name, uint32_t) -> const void* {
+        if (std::strcmp(name.ptr, KILN_TYPES_SERVICE) == 0) return &types;
+        if (std::strcmp(name.ptr, KILN_ASSETS_SERVICE) == 0) return &assets;
         if (std::strcmp(name.ptr, KILN_WORLD_SERVICE) == 0) return &world_api;
         if (std::strcmp(name.ptr, KILN_CLIENT_SERVICE) == 0) return &client_api;
         if (std::strcmp(name.ptr, KILN_HOOKS_SERVICE) == 0) return &hooks;
@@ -1240,6 +1352,41 @@ static void glue() {
                 if (unknown) CHECK(cap_text.find("aaaaaaaa") != std::string::npos);  // names the exe it refused
                 CHECK(!g_backend && mids.empty());
             }
+            std::fflush(stdout);
+            _exit(failures == before ? 0 : 1);
+        }
+        int result = 0;
+        CHECK(waitpid(child, &result, 0) == child && WIFEXITED(result) && WEXITSTATUS(result) == 0);
+    }
+    // The optional source can be unavailable without turning off the local preview. Exercise the
+    // measured build guard, older service tables, missing reflection and a disabled lifetime observer.
+    for (int fault = 0; fault != 5; ++fault) {
+        std::fflush(stdout);
+        const pid_t child = fork();
+        CHECK(child >= 0);
+        if (child == 0) {
+            const int before = failures;
+            fakevk::overlay = 1;
+            if (fault == 0)
+                host.feature = [](KilnStr name) -> bool {
+                    const std::string n(name.ptr, name.len);
+                    return n == "ui.character_preview_backend" || n == "qualified/ui.character_preview_backend" ||
+                           n == "ui.character_preview_subject_inputs";
+                };
+            if (fault == 1) world_api.header.size = offsetof(KilnWorldApi, ecs_template_uuid);
+            if (fault == 2) assets.header.size = offsetof(KilnAssetsApi, resource_data);
+            if (fault == 3) types.type_field = nullptr;
+            kui::preview_ready(&host, 99);
+            if (fault == 4) {
+                CHECK(entity_cap == KILN_CAP_AVAILABLE);
+                subject::observer_disabled(77);
+                report_capability_if_dirty();
+            }
+            CHECK(cap_state == KILN_CAP_AVAILABLE && cap_reason == KILN_CAP_REASON_NONE);
+            constexpr uint32_t reasons[] = {KILN_CAP_REASON_POLICY, KILN_CAP_REASON_SERVICE_OLDER,
+                                            KILN_CAP_REASON_SERVICE_MISSING, KILN_CAP_REASON_SYMBOL_MISSING,
+                                            KILN_CAP_REASON_FAULTED};
+            CHECK(entity_cap == KILN_CAP_UNAVAILABLE && entity_cap_reason == reasons[fault] && !entity_cap_text.empty());
             std::fflush(stdout);
             _exit(failures == before ? 0 : 1);
         }
@@ -1447,15 +1594,19 @@ static void glue() {
         KilnHandle actor = 1, local = 0;
         CHECK(g_subjects_installed && entity_cap == KILN_CAP_AVAILABLE);
         CHECK(api->create_entity(8, 0, 64, 32, &actor) == KILN_ERR_INVALID_ARGUMENT && !actor);
+        state.local_player = 0;
+        CHECK(api->create_entity(8, 44, 64, 32, &actor) == KILN_ERR_UNAVAILABLE && !actor);
+        state.local_player = 21;
         CHECK(api->create_entity(8, 404, 64, 32, &actor) == KILN_ERR_NOT_FOUND && !actor);
         CHECK(api->create_entity(8, 44, 64, 32, &actor) == KILN_OK && actor);
         CHECK(api->create(8, 64, 32, &local) == KILN_OK);
         refresh();
-        uint32_t id = 44, hide = 77, blend = 123, colors[] = {0, 0, 0, 0, 0, 42, 55};
+        uint32_t id = 44, hide = 76, blend = 123, colors[] = {0, 0, 0, 0, 0, 42, 55};
+        uint32_t items = 77, presets = 123;
         uint8_t selections[24 * 48]{0x91};
         struct { void* data; size_t count; } span{selections, 24};
         void* params[11]{};
-        params[0] = &id; params[4] = colors; params[8] = &hide; params[10] = &blend;
+        params[0] = &id; params[4] = colors; params[8] = &items; params[10] = &presets;
         const auto resolve = [&](uintptr_t site) {
             CHECK(gf::visuals::resolveEquipmentVisuals::invoke_for_test(gf_table, &span, &hide, &blend, params, site).ok());
         };
@@ -1468,7 +1619,7 @@ static void glue() {
         CHECK(prefix_calls == 0);
         span.count = 24;
         resolve(2);
-        CHECK(prefix_calls == 1 && blend == 123 && hide == 77);
+        CHECK(prefix_calls == 1 && blend == 123 && hide == 76);
         game::calls.frames.clear();
         frame(a, r14, rbp);
         CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.player == 21);
@@ -1478,7 +1629,7 @@ static void glue() {
             std::memcpy(o.data(), bytes.data(), o.size());
             if (o[0] == 0x91) {
                 saw_actor = true;
-                CHECK(o[0x83f] == 0x92 && at<uint32_t>(o, 0x8c8) == 124 && at<uint32_t>(o, 0x8cc) == 77);
+                CHECK(o[0x83f] == 0x92 && at<uint32_t>(o, 0x8c8) == 124 && at<uint32_t>(o, 0x8cc) == 76);
                 CHECK(at<uint32_t>(o, 0x8b0) == 42 && at<uint32_t>(o, 0x8b4) == 55);
             } else saw_local = o[0] == 0 && o[0x83f] == 0x3f;
         }
@@ -1487,6 +1638,8 @@ static void glue() {
         frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
         CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
         CHECK(!kui::preview_published(actor, &p));
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(game::calls.previews.empty() && game::calls.refs.empty());
         selections[0] = 0x93;
         resolve(2);
         frame(a, r14, rbp);
@@ -1505,17 +1658,225 @@ static void glue() {
         CHECK(api->create_entity(8, 44, 64, 32, &actor) == KILN_OK);
         Inputs late{};
         late.prefix[0] = 7;
-        g_subjects.publish(previous, 44, late);
+        g_subjects.publish(previous, 44, &late);
         refresh();
         frame(a, r14, rbp);
         CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
         revoked(8, nullptr);
         CHECK(!g_subjects.through());
+        // Revoked owner calling create_entity returns KILN_ERR_REVOKED (never NOT_FOUND / UNAVAILABLE).
+        CHECK(api->create_entity(8, 404, 64, 32, &actor) == KILN_ERR_REVOKED && !actor);
+        CHECK(api->create_entity(8, 44, 64, 32, &actor) == KILN_ERR_REVOKED && !actor);
         const auto before = prefix_calls;
         resolve(2);
         CHECK(prefix_calls == before);
         frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
         CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+
+        // Static-model / non-equipped NPC (entity 45: has CharacterSetup only, no RenderEquipment/SlotSelection) is
+        // refused cleanly with KILN_ERR_UNAVAILABLE, leaking no image or mailbox entry.
+        const size_t images_before = kui::images.size();
+        CHECK(api->create_entity(9, 45, 64, 32, &actor) == KILN_ERR_UNAVAILABLE && !actor);
+        CHECK(kui::images.size() == images_before && !g_subjects.through());
+
+        // Entity preview works independently of LocalProducer / G38UiPlayData: with no local preview and no refresh(),
+        // on_preview_predicate does not force the local producer, yet the entity preview still becomes Ready.
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_OK && actor);
+        {
+            KilnRegisters pred{};
+            pred.rax = 0;
+            mid(0x140388ef7, pred);
+            CHECK((pred.rax & 0xff) == 0);  // entity-only preview must not force LocalProducer
+        }
+        // PrefixInit-only output (1.0f at +0x44 of every record, all 24 model GUIDs zero) must NOT publish.
+        prefix_empty_init_only = true;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING && !i.frame);
+        prefix_empty_init_only = false;
+        colors[0] = 2;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING && !i.frame);
+        colors[0] = 0;
+        selections[0] = 0x95;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && game::calls.options[0] == 0x95);
+
+        // Living character archetype changes preserve the preview with the same identity and components.
+        entity_layout = 88;
+        selections[0] = 0x96;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && game::calls.options[0] == 0x96);
+
+        // Existing instances receive replacement colours. A cleared flag never resets shader parameters,
+        // and the engine ignores a secondary-only change while the primary GUID stays the same.
+        const auto made = game::calls.factory;
+        selections[2] = 0x53;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(game::calls.factory == made && game::calls.options[0x48] == 0x53 && game::calls.options[0x54]);
+        selections[2] = 0;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(game::calls.factory == made + 1 && !game::calls.options[0x54]);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        selections[1] = 0x33;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(game::calls.factory == made + 2 && game::calls.options[16] == 0x33);
+        selections[1] = 0;
+
+        // Entity ID reuse with a different template UUID (even under the same archetype layout) ends the preview
+        // and drains its engine instance and GPU targets cleanly.
+        entity_44_tmpl[15] = 2;
+        selections[0] = 0x97;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && i.reason == KILN_PREVIEW_BINDING_CHANGED);
+        CHECK(!g_subjects.through() && api->release(actor) == KILN_OK);
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+
+        // Entity ID reuse by a non-equipped entity (layout changed and RenderEquipment gone) ends the preview too.
+        entity_44_tmpl[15] = 1;
+        entity_44_equipped = true;
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_OK && actor);
+        selections[0] = 0x98;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        entity_layout = 99;
+        entity_44_equipped = false;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && i.reason == KILN_PREVIEW_BINDING_CHANGED);
+        CHECK(api->release(actor) == KILN_OK);
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+        entity_44_equipped = true;
+        entity_layout = 7;
+
+        // A transient failure to capture template identity must not leave a permanently unchecked handle.
+        template_busy = true;
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_ERR_UNAVAILABLE && !actor);
+        if (actor) api->release(actor);
+        template_busy = false;
+
+        retire_while_opening = true;
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_OK && actor);
+        retire_while_opening = false;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && !i.frame);
+        CHECK(api->release(actor) == KILN_OK);
+
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_OK && actor);
+        Inputs no_local{};
+        CHECK(!kui::preview_snapshot(&no_local));
+        selections[1] = 0xcc;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING && !i.frame);
+        selections[1] = 0xdd;
+        selections[48] = 0xee;
+        hide = 2;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        selections[1] = 0xee;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_FAILED && std::strstr(i.detail, "skeleton"));
+        CHECK(!kui::preview_published(actor, &p));
+        CHECK(api->release(actor) == KILN_OK);
+        selections[1] = selections[48] = 0;
+        hide = 76;
+
+        // Two different subjects. A priority-zero equipment override runs before the preview copies the
+        // original selection span, including a dye byte and a hidden slot. Later writes cannot change the copy.
+        KilnHandle second = 0;
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_OK && actor);
+        CHECK(api->create_entity(9, 46, 32, 64, &second) == KILN_OK && second);
+        auto override_gear = gf::visuals::resolveEquipmentVisuals::after(gf_table, 99,
+            [&](gf::visuals::resolveEquipmentVisuals::AfterEvent&) {
+                if (id == 46) { selections[48] = 0xa4; selections[49] = 0xd5; hide = 4; }
+            });
+        CHECK(override_gear);
+        selections[0] = 0x81;
+        resolve(2);
+        id = 46; colors[0] = 1; colors[5] = 12; selections[0] = 0x82;
+        resolve(2);
+        override_gear.reset();
+        id = 44; colors[0] = 0; colors[5] = 42; hide = 76;
+        selections[0] = 0x83; selections[48] = 0; selections[49] = 0;
+        game::calls.frames.clear();
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        CHECK(api->info(second, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        CHECK(game::calls.frames.size() == 2);
+        for (const auto& bytes : game::calls.frames) {
+            std::memcpy(o.data(), bytes.data(), o.size());
+            if (o[0] == 0x81) {
+                CHECK(o[0x58] == 0 && at<uint32_t>(o, 0x8b0) == 42 && at<uint32_t>(o, 0x8cc) == 76);
+                CHECK(!std::memcmp(o.data() + OptionsLayout::gender, gender0, 16));
+            } else {
+                CHECK(o[0] == 0x82 && o[0x58] == 0xa4 && o[0x58 + 0x48] == 0xd5);
+                CHECK(at<uint32_t>(o, 0x8b0) == 12 && at<uint32_t>(o, 0x8cc) == 4);
+                CHECK(!std::memcmp(o.data() + OptionsLayout::gender, gender1, 16));
+            }
+        }
+        // An actual empty resolve invalidates a picture immediately, unlike a skipped equipment tick.
+        prefix_empty_init_only = true;
+        resolve(2);
+        prefix_empty_init_only = false;
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING && !kui::preview_published(actor, &p));
+        // An unrelated server with the same id does not end the client preview.
+        std::array<uint8_t, 384> storage{};
+        std::array<uint32_t, 5> record{0, 0, 0, 0, 44};
+        storage[8] = KILN_WORLD_SERVER;
+        CHECK(gf::world::entityRetire::invoke_for_test(gf_table, storage.data(), record.data(), 1).ok());
+        CHECK(api->resize(actor, 40, 60) == KILN_OK && api->set_rotation(actor, 0.75f) == KILN_OK);
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(kui::preview_published(actor, &p) && p.width == 40 && p.height == 60);
+        // Same client id, same template, same layout and parent, no intervening recording frame.
+        storage[8] = KILN_WORLD_CLIENT;
+        CHECK(gf::world::entityRetire::invoke_for_test(gf_table, storage.data(), record.data(), 1).ok());
+        resolve(2);
+        id = 46; resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && !kui::preview_published(actor, &p));
+        CHECK(api->info(second, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        CHECK(api->release(actor) == KILN_OK);
+        // A replacement insertion also invalidates when there was no explicit retirement.
+        uint64_t result[2] = {1, 1};
+        CHECK(gf::world::entityMapEmplace::invoke_for_test(gf_table, storage.data() + 328, result, &id).ok());
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(second, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && !kui::preview_published(second, &p));
+        CHECK(api->release(second) == KILN_OK);
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(game::calls.previews.empty() && game::calls.refs.empty() && kui::images.size() == images_before);
+        // An entity loaded without a template can still be previewed and ends when it disappears.
+        has_template = false;
+        CHECK(api->create_entity(9, 44, 64, 32, &actor) == KILN_OK && actor);
+        id = 44;
+        resolve(2);
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+        entity_status = KILN_ECS_ABSENT;
+        frame(a, r14, rbp);
+        CHECK(api->info(actor, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED);
+        entity_status = KILN_ECS_OK;
+        has_template = true;
+        CHECK(api->release(actor) == KILN_OK);
+        frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+        CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+        revoked(9, nullptr);
     }
     // ---- step 3: kiln.ui's image draws sample the newest published target, on the recording thread only ----
     CHECK(api->create(10, 64, 32, &h) == KILN_OK);
@@ -1694,6 +2055,8 @@ static void glue() {
     CHECK(api->info(other, &i) == KILN_OK && i.state == KILN_PREVIEW_FAILED);
     CHECK(api->status(&status) == KILN_OK && status.installed == 1 && std::strstr(status.detail, "faulted"));
     CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_FAULTED && cap_text.find("faulted") != std::string::npos);
+    CHECK(entity_cap == KILN_CAP_UNAVAILABLE && entity_cap_reason == KILN_CAP_REASON_FAULTED &&
+          entity_cap_text.find("faulted") != std::string::npos);
     game::calls.fault_render = false;
     KilnHandle after = 0;
     CHECK(api->create(6, 64, 64, &after) == KILN_OK && api->info(after, &i) == KILN_OK && i.state == KILN_PREVIEW_FAILED);
@@ -1719,6 +2082,11 @@ static void glue() {
           ti.subscriber_count == 0);
     CHECK(gf_table->tap_info(gf::preview::localProducer::kStableId, gf::preview::localProducer::tap_predicateResult::kTapIndex, &ti) == KILN_OK &&
           ti.subscriber_count == 0);
+    KilnGameFuncInfo fi{};
+    fi.size = sizeof fi;
+    CHECK(gf_table->info(gf::visuals::resolveEquipmentVisuals::kStableId, &fi) == KILN_OK && fi.subscriber_count == 0);
+    CHECK(gf_table->info(gf::world::entityRetire::kStableId, &fi) == KILN_OK && fi.subscriber_count == 0);
+    CHECK(gf_table->info(gf::world::entityMapEmplace::kStableId, &fi) == KILN_OK && fi.subscriber_count == 0);
     // 1B review test 6: no preview_gf_api() call looked kiln.gate.functions up again after the start's bind
     CHECK(kiln_test::gf_lookups_while_bound() == gf_lookups_at_ready);
     gf_fakes.clear();

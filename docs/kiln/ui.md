@@ -1518,15 +1518,15 @@ preview = null;
 ```
 - **Equipped villagers and NPCs** (since 0.2.0-dev.33.7) use the same drawing calls. Check
   `Ui.CharacterPreviewEntityCapability` and call `Ui.CreateEntityPreview(subject, width, height)`
-  with the client entity id. The preview waits for that character's equipment and ends if the
-  entity disappears. See [model presentation](modding/model-presentation.md).
+  with the client entity id. NPCs with only a fixed body return `Unavailable`. Equipped characters wait for
+  their gear. Despawn or id reuse ends the handle. See [model presentation](modding/model-presentation.md).
 - **What is drawn**: Kiln runs its own copy of the game's character-preview renderer (the one behind the equipment and
-  customization screens) inside the game's frame, with the player's gear and appearance as the game keeps them, and the
+  customization screens) inside the game's frame, with the selected character's gear and appearance and the
   full-body camera of the equipment screen. It renders into two pictures of the size you asked for (one per frame the GPU
   may still be working on), and Kiln's overlay draws the newest finished one straight from the GPU: no copy, no readback.
   No game menu opens, and the gameplay camera, input and the game's own preview are not touched.
 - **The capability** `ui.character_preview` (`Capabilities.Is(Ui.CharacterPreviewCapability)`): available only on a
-  measured client executable (26430625, and 27054636 since 0.2.0-dev.32.7), with every engine site qualified, once Kiln's
+  measured client executable, with every required engine site qualified, once Kiln's
   overlay draws with Vulkan on the game's device; pending before the overlay's first frame. The measured builds are data:
   the sigdb definition of `ui.character_preview_backend` names each exe with the values measured there (its
   qualification, [sigport.md](sigport.md#measured-build-qualification)); a game update stays off until Kiln measured
@@ -1538,7 +1538,7 @@ preview = null;
   while the character's scene and model load, after a resize (the old size is never stretched) and for a frame after the
   game's swapchain was recreated (a window resize); `Ready` while a picture is drawn; `Ended` when you disposed it or the
   session, world or local player changed (it never rebinds: create a new one); `Failed` when it cannot work this session;
-  `Unavailable` where there is no backend. Drawing a preview that is not `Ready` draws nothing; its place in the layout is
+  `Unavailable` for a missing backend or unsupported subject. Until the picture is `Ready` its place in the layout is
   kept.
 - **Sizes and cost**: 1 to 4096 pixels each way; `UiCharacterPreview.Resize` keeps the object. No preview, no work at all.
   Each preview renders the character at most once a frame into its own pictures (two of its size, in the game's own format) and
@@ -1551,13 +1551,13 @@ preview = null;
   it keeps the value in memory without failing. Any thread.
 - **C** (native plugins): `kiln.preview` v2, [`native/core/abi/services/kiln_preview.h`](../../native/core/abi/services/kiln_preview.h):
   its `image` handle is a kiln.ui image for the existing image and kiln.render image calls; `status.installed` and kiln.caps'
-  `ui.character_preview` row say whether it works here. `set_rotation(handle, radians)` is a size-guarded v2 tail slot
-  (check `header.size >= offsetof(KilnPreviewApi, set_rotation) + sizeof(void*)` before calling it).
+  `ui.character_preview` row say whether it works here. `set_rotation(handle, radians)` and `create_entity(owner, subject, w, h, out)`
+  are size-guarded v2 tail slots (check `header.size` through each slot before calling it).
 
 ### Not yet seen in a real game (0.2.0-dev.32.2)
-Every engine address is checked on client builds 26430625 and 27054636 byte by byte (`character_preview_sigdb_test.py`,
-one table per build) and every rule runs in host tests with a fake engine, a fake GPU and the real bookkeeping; nothing
-of it has rendered in a running game yet. To be seen:
+The static checks cover 26430625 for local previews and 27054636, 27063612, 27093864, 27234833 and 27410447
+for both preview sources. Host tests use a fake engine and GPU with the real preview code. Live rendering
+remains unverified, including gear, dyes and hidden slots on a host and a joined client.
 - **Framing and aspect**: the equipment screen's full-body camera at your size. A tall picture (2:3) should look like the
   equipment screen; a wide or square one may crop or leave space; the picture is not letterboxed.
 - **Colour, alpha and format**: the picture's pixel format is the one the game picks for its own preview (often RGBA8, in

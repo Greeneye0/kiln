@@ -220,6 +220,22 @@ typedef KilnResult(KILN_CALL* KilnUiScaleFn)(const KilnUiProviderContext*, const
  * may set or clear bits; KILN_OK commits them, any other result keeps the slots before it (a refusal, not a fault). A size
  * other than sizeof(KilnUiPerkSlots), a mask bit above 4 or a nonzero reserved is an invalid edit (a fault). */
 #define KUI_PERK_SLOTS 5u
+/* Internal copy stats. A row names a localization id and the raw integer as stored by the game.
+ * A duration uses milliseconds. Flags bit 0 = signed on insertion, bit 1 = may append a missing
+ * equipment row. No pointers into the game cross this boundary. */
+#define KUI_STAT_MAX 128u
+typedef struct KilnUiStatRow {
+    uint32_t label;
+    int32_t value;
+    uint32_t format;
+    uint32_t flags;
+} KilnUiStatRow;
+typedef struct KilnUiStatRows {
+    uint32_t size, count;
+    KilnUiStatRow rows[KUI_STAT_MAX];
+} KilnUiStatRows;
+typedef KilnResult(KILN_CALL* KilnUiStatsFn)(const KilnUiItemView*, KilnUiStatRows*, void* user);
+
 typedef struct KilnUiPerkSlots {
     uint32_t size; /* sizeof(KilnUiPerkSlots) */
     uint32_t mask;
@@ -557,6 +573,10 @@ typedef struct KilnUiValuesApi {
     KilnResult(KILN_CALL* tooltip_perks)(KilnOwner, uint32_t item_filter, uint32_t flags, KilnUiPerksFn, void* user,
                                          KilnUiRegistration*);
     KilnResult(KILN_CALL* tooltip_perks_shown)(uint32_t* mask);
+    /* Internal tail after tooltip_perks_shown. One proven server item per detail occurrence.
+     * tooltip_stat_shown returns OK only for a row and value actually written in the current occurrence. */
+    KilnResult(KILN_CALL* tooltip_stats)(KilnOwner, KilnUiStatsFn, void* user, KilnUiRegistration* out);
+    KilnResult(KILN_CALL* tooltip_stat_shown)(uint32_t label, int32_t value);
 } KilnUiValuesApi;
 
 #ifdef __cplusplus

@@ -1633,7 +1633,7 @@ Kiln stores the names in `InstanceData` under `kiln-gear:perk-overrides`. After 
 identify the same copy and resolve its saved perks. Editing one slot leaves pending choices in other slots intact.
 A null in the five-entry list preserves both the live slot and its saved choice.
 
-**A hosted world works the same way** (every game build Kiln knows as a client, 26404966 through 27234833, since
+**A hosted world works the same way** (every game build Kiln knows as a client, 26404966 through 27410447, since
 0.2.0-dev.33.4; before, only the newest, 27234833). When a game client hosts the world (single player, or a co-op game),
 that game is the server: `Items.SetPerk` changes the copy's real perk slots in the hosted world, so the perk acts for the
 host and for joined players, the overrides reach every Kiln game by the instance-data sync (the host's own game is a
@@ -1642,7 +1642,7 @@ dedicated server. A game build Kiln has not qualified for the perk slots keeps `
 write answers `GearStatus.Unavailable`: nothing is half applied, on a hosted world as on a dedicated one. kiln.log says
 "items.gear.perks: off, ..." once with the reason, and `Capabilities.Is("items.gear.perks")` is false with it (since
 0.2.0-dev.33.4; before, the row said available there). The hosted case rests on the static match of the game's code (the same three consumers,
-offsets, loop bounds and registry calls as on the five dedicated server builds) and on Kiln's tests; no hosted game has
+offsets, loop bounds and registry calls as on the six dedicated server builds) and on Kiln's tests; no hosted game has
 run it yet.
 
 On a Kiln client, the game's own enhancement rows show this copy's perks (0.2.0-dev.33.3, `ui.tooltip.perks`): each
@@ -1692,6 +1692,41 @@ single registered variant for every equal roll. Different amounts consume differ
 Prefer a discrete set of values to a new random float on each tick. Once the game needs a larger list, joining
 clients need a Kiln build with `gamedata.perk_room`. The same client identification and compare limits as for
 `SetPerk` apply. A nearby client awaiting the definition can show a fallback line until it resolves the game row.
+
+### Set a bonus or base buff on a single copy
+
+On the server tick, check `Items.ConfigWriteAvailable` and pass a current stamped `ItemInstanceRef`.
+Use the same [equipment bonuses and units](../modding/item-blocks.md#bonuses) as an item block.
+For example, `await Items.SetBonus(item, EquipBonus.ManaRegen, 150)` sets that copy's mana regeneration
+bonus to 150. A 10% sprint bonus is `await Items.SetBonus(item, EquipBonus.SprintSpeed, 0.10)`.
+
+| Call or read | Meaning |
+| --- | --- |
+| `await Items.SetBonuses(item, changes)` | Patch a dictionary of `EquipBonus` to `double?` in one operation. All 117 game bonus keys are supported. A mod-defined attribute needs its own effect. |
+| `await Items.SetItemConfig(item, configId, value)` | Set a numeric impact config by its game ID. Use the underlying config units, seconds for Time and 0 or 1 for Bool. |
+| `await Items.SetItemConfigs(item, changes)` | Patch a dictionary of `uint` to `double?`. Up to 128 distinct overrides can coexist on one copy. |
+| `await Items.SetBuffDuration(item, 120)` | Set the base duration for subsequent applications from this copy to two minutes. Existing timers keep running. |
+| `Items.GearOf(item)?.BonusOverride(EquipBonus.ManaRegen)` | The explicit amount in bonus units, or null if inherited or unreadable. |
+| `Items.GearOf(item)?.ConfigOverrides` | Read-only numeric overrides in game units. An empty map means all defaults. A null map means this read did not include the configs. |
+
+A zero supplies zero. A null value removes just that choice, for example
+`await Items.SetBonus(item, EquipBonus.ManaRegen, null)`. Omitted keys stay as they were. Check
+`GearResult.Ok`, `Reason` and `After`. `GearChanges.Configs` marks a changed live map. `Kept` reports
+whether the copy still has saved config overrides after a successful write. Kiln saves them with the item,
+reapplies them after a load and syncs them to nearby Kiln clients. A storage failure triggers rollback.
+If rollback cannot be confirmed, `After` is null.
+
+A successful write confirms storage and readback. Only programs that bind the config use it. Whole bonus keys
+require whole numbers. The lower-level config calls convert to the bound numeric type, rounding integers and
+clamping to their range. A matching flat override replaces the program's scaling for that variable. A changed
+equipped copy asks the game to rebuild its effect on its next slot check. The game still controls activation,
+later modifiers and the item's perk slots. The calls cannot distinguish portions of an ordinary food stack.
+
+On a qualified Kiln client the detail view uses the identified copy's own stat and buff rows. A missing
+equipment row can be added where the game has inline room. A scaled or ambiguous row, a calculated shield
+total or an unsupported layout keeps the game's value and can show a separate “This item” line. A comparison
+view needs independent proof of each copy. Recipes, other players' unconfirmed items and vanilla clients keep
+the type's values. Visible comparison totals and the timing of live effect changes still need game verification.
 
 ## Upgrading rarity (v8, since 0.2.0-dev.30)
 

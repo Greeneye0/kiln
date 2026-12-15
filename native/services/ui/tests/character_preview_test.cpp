@@ -81,6 +81,21 @@ static void inputs_contract() {
     CHECK(kpreview::force_result(0, 0xfedcba9876543201ull) == 0xfedcba9876543201ull);
     CHECK(kpreview::force_result(1, 0xfedcba9876543200ull) == 0xfedcba9876543201ull);
     CHECK(kpreview::force_result(20, 0xfedcba98765432ffull) == 0xfedcba9876543201ull);
+    // prefix_has_model: PrefixInit writes 1.0f (0x3f800000) at +0x44 of every 0x58-byte record even when no slot
+    // resolved a model GUID. Only a non-zero 16-byte primary GUID at record offset 0..15 counts as populated.
+    std::array<uint8_t, kpreview::kPrefixBytes> empty_prefix{};
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 24, 0x58));
+    const uint32_t one_f = 0x3f800000u;
+    for (size_t i = 0; i != 24; ++i) std::memcpy(empty_prefix.data() + i * 0x58 + 0x44, &one_f, 4);
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 24, 0x58));
+    empty_prefix[23 * 0x58 + 15] = 1;  // last slot's primary GUID byte 15
+    CHECK(kpreview::prefix_has_model(empty_prefix, 24, 0x58));
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 24, 0x58, 1u << 23));
+    CHECK(kpreview::prefix_has_model(empty_prefix, 24, 0x58, 1u << 22));
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 33, 16));
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 0, 0x58));
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 24, 15));
+    CHECK(!kpreview::prefix_has_model(empty_prefix, 25, 0x58));
 }
 
 struct FakeBackend final : kpreview::PreviewBackend {
@@ -297,7 +312,47 @@ int main() {
     CHECK(none.release(h) == KILN_OK && none.release(h) == KILN_OK && none.demand() == 0);
     CHECK(info(none, h).state == KILN_PREVIEW_ENDED);
     none.revoke_owner(0);
+    CHECK(none.is_revoked(0) && !none.is_revoked(1));
     CHECK(none.create(0, 100, 100, &h) == KILN_ERR_REVOKED);
+    // Source::Skip leaves a live handle untouched without creating an instance or altering Waiting detail.
+    {
+        FakeBackend sb;
+        kpreview::Core skip_core(&sb);
+        skip_core.bind(1, 2, 3);
+        KilnHandle sh = 0;
+        CHECK(skip_core.create(7, 32, 32, &sh) == KILN_OK);
+        skip_core.produce_all(1, [](KilnHandle, void*) { return kpreview::Core::Source::Skip; }, nullptr);
+        CHECK(sb.creates == 0 && sb.produces == 0 && info(skip_core, sh).state == KILN_PREVIEW_WAITING &&
+              info(skip_core, sh).detail[0] == 0);
+        skip_core.revoke_owner(7);
+    }
+    // Stream-out removes a picture at once, even while the GPU still owns the preview's last frame.
+    // The same request may stream back with its size and rotation intact before the old instance retires.
+    {
+        FakeBackend sb;
+        kpreview::Core subject(&sb);
+        subject.bind(1, 2, 3);
+        KilnHandle sh = 0;
+        CHECK(subject.create(7, 32, 32, &sh) == KILN_OK);
+        CHECK(subject.set_rotation(sh, 0.75f) == KILN_OK);
+        subject.tick(1);
+        CHECK(sb.creates == 1 && sb.rotations == 1 && sb.fence == 1);
+        subject.produce_all(2, [](KilnHandle, void*) { return kpreview::Core::Source::Missing; });
+        CHECK(info(subject, sh).state == KILN_PREVIEW_WAITING && subject.retiring() == 1);
+        CHECK(subject.resize(sh, 40, 60) == KILN_OK);
+        subject.tick(3);
+        CHECK(sb.creates == 2 && !sb.destroys && sb.rotations == 2 && sb.rotation == 0.75f);
+        CHECK(sb.width == 40 && sb.height == 60 && info(subject, sh).state == KILN_PREVIEW_READY);
+        sb.completed = 1;
+        subject.drain();
+        CHECK(sb.destroys == 1 && !subject.retiring());
+        subject.revoke_owner(7);
+        subject.drain();
+        CHECK(sb.destroys == 1 && subject.retiring() == 1);
+        sb.completed = 2;
+        subject.drain();
+        CHECK(sb.destroys == 2 && !subject.busy());
+    }
 
     // Concurrent callers may enqueue, inspect and retire, but only tick calls the backend.
     kpreview::Core concurrent;

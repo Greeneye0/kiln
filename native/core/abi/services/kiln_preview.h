@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: MIT
- * kiln.preview v1 (since 0.2.0-dev.32.2): a local-character preview, registered by kiln-ui.dll next to kiln.render.
+ * kiln.preview v2, registered by kiln-ui.dll next to kiln.render. The v1 prefix (since 0.2.0-dev.32.2) previews
+ * the local character. Optional v2 slots add rotation and equipped client entities.
  * Client only: a dedicated server answers UNAVAILABLE (or has no table). Bound to the current client session/world
  * and local-player incarnation; never rebinds after any of them changes. No engine pointers cross this contract.
  *
  * Table calls are lock-protected on any thread. Rendering runs on the main loop. An optional character's resolved
- * appearance is copied on the equipment program's thread. Sizes are 1..4096 in each dimension. Resize is coalesced (last size wins at the next
- * backend tick when the previous use is complete). Info's width/height are the latest requested size; frame is the
+ * appearance is copied on the equipment program's thread. Sizes are 1..4096 in each dimension. Resize is coalesced
+ * (last size wins at the next safe backend tick). Info's width/height are the latest requested size. Frame is the
  * last completed frame, not a promise of gameplay-pose mirroring. Zero previews means zero production work; resources
- * already in flight are drained before retirement. With no backend installed, create still returns KILN_OK and an
- * UNAVAILABLE handle whose detail explains why. status.installed, not table presence, determines the capability.
+ * already in flight are drained before retirement. With no backend installed, the local create still returns KILN_OK
+ * and an UNAVAILABLE handle whose detail explains why. status.installed describes the local backend. Check
+ * ui.character_preview.entity separately for the equipped entity source.
  *
  * image returns a borrowed kiln.ui image handle, drawable with the EXISTING kiln.ui image and kiln.render image calls.
  * It draws nothing before a frame is produced. Do not image_free it: release owns it. Ended/released handles return
@@ -27,12 +29,12 @@ extern "C" {
 #endif
 
 #define KILN_PREVIEW_SERVICE "kiln.preview"
-#define KILN_PREVIEW_VERSION 2u /* v2 (0.2.0-dev.32.30) appends set_rotation: check header.size before using it */
+#define KILN_PREVIEW_VERSION 2u /* check header.size and the function pointer for each optional v2 slot */
 
 enum {
     KILN_PREVIEW_WAITING = 0,
     KILN_PREVIEW_READY = 1,
-    KILN_PREVIEW_ENDED = 2,       /* terminal: released or session/world/player changed */
+    KILN_PREVIEW_ENDED = 2,       /* terminal: released, client binding changed or subject lost */
     KILN_PREVIEW_FAILED = 3,      /* terminal: detail explains the failure */
     KILN_PREVIEW_UNAVAILABLE = 4  /* no backend on this build/side */
 };
@@ -77,9 +79,12 @@ typedef struct KilnPreviewApi {
      * radians with KILN_ERR_INVALID_ARGUMENT, unknown handle with KILN_ERR_NOT_FOUND, terminal handle with
      * KILN_ERR_UNAVAILABLE. Any thread. */
     KilnResult(KILN_CALL* set_rotation)(KilnHandle handle, float radians);
-    /* Optional v2 tail. Bind to a live client character by entity id. Wait for its resolved gear, never substitute
-     * the local player. A session, generation or layout change ends this handle. info.player remains the local player.
-     * Check header.size through create_entity. */
+    /* Optional v2 tail (0.2.0-dev.33.7). Check header.version >= 2, header.size through create_entity and a non-NULL
+     * slot. Bind to a nonzero client entity id. Missing entity returns KILN_ERR_NOT_FOUND. No equipped character
+     * components (including fixed-body-only NPCs), unavailable backend or unverified setup returns KILN_ERR_UNAVAILABLE.
+     * On error *out is zero. Wait for this character's resolved gear. An incompatible model skeleton fails the handle.
+     * Retirement or reuse of the id, a session/generation/template change or loss of equipment components ends it.
+     * A layout change alone can keep it alive. info.player remains the local player. */
     KilnResult(KILN_CALL* create_entity)(KilnOwner owner, KilnEntity subject, uint32_t width, uint32_t height, KilnHandle* out);
 } KilnPreviewApi;
 

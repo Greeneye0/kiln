@@ -4,15 +4,15 @@ namespace Kiln;
 /// <summary>A character preview's state. Since 0.2.0-dev.32.2.</summary>
 public enum UiCharacterPreviewState
 {
-    /// <summary>Waiting for the backend's first completed frame. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Waiting for a completed frame or the character's model. Since 0.2.0-dev.32.2.</summary>
     Waiting = 0,
     /// <summary>A completed frame is available. Since 0.2.0-dev.32.2.</summary>
     Ready = 1,
-    /// <summary>Released, or its session/world/player changed. Terminal; never rebinds. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Released, or the subject or client binding changed. Never rebinds. Since 0.2.0-dev.32.2.</summary>
     Ended = 2,
     /// <summary>The backend failed; Detail explains why. Terminal. Since 0.2.0-dev.32.2.</summary>
     Failed = 3,
-    /// <summary>No backend on this build or side. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>The backend or requested subject is unavailable. See Detail. Since 0.2.0-dev.32.2.</summary>
     Unavailable = 4,
 }
 
@@ -180,10 +180,13 @@ public static unsafe partial class Ui
     /// in the client's equipment renderer. Since 0.2.0-dev.33.7.</summary>
     public const string CharacterPreviewEntityCapability = "ui.character_preview.entity";
 
-    /// <summary>Preview a live client entity with its resolved equipment. The preview waits while the client has no
-    /// equipped model for that entity. It never falls back to the local player. A despawn, changed entity generation
-    /// or changed client binding ends the preview. Older runtimes, servers and missing subjects return an unavailable
-    /// preview. Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.7.</summary>
+    /// <summary>Preview a live client entity with its resolved equipment. Entities without an equipped character
+    /// model (such as fixed-model villagers, props or non-character entities), missing subjects, servers and older
+    /// runtimes return an <see cref="UiCharacterPreviewState.Unavailable"/> preview immediately. Equipped characters
+    /// wait until the client resolves their gear and never fall back to the local player. An incompatible model
+    /// skeleton causes <see cref="UiCharacterPreviewState.Failed"/>. A despawn, reused id, changed generation
+    /// or template, loss of equipment components, or changed client binding ends the preview.
+    /// Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.7.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
     public static UiCharacterPreview CreateEntityPreview(EntityId subject, int width, int height)
     {
@@ -212,8 +215,13 @@ public static unsafe partial class Ui
             if (rc != 0 || handle == 0)
             {
                 handle = 0;
-                detail = subject.HasValue
-                    ? $"the equipped preview or client entity is unavailable (result {rc})"
+                detail = subject is { } missing
+                    ? rc switch
+                    {
+                        2 => $"preview unavailable because client entity {missing.Value} was not found",
+                        3 => $"preview unavailable for entity {missing.Value}. Check the client world, the preview service and the character's equipped model.",
+                        _ => $"the equipped preview or client entity is unavailable (result {rc})",
+                    }
                     : $"kiln.preview could not create a preview (result {rc})";
             }
         }

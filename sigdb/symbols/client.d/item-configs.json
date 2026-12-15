@@ -1,0 +1,94 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/item-configs.json",
+  "comment": "Hosted-world overlay for per-instance item impact configs on the game client. ApplyBuffDuration spills the 64-bit nanosecond duration to [rsp + items/BuffDur.stack] on client builds (vs rdi on dedicated servers), and ApplyBuffSpawn holds BuffType* in rsi (vs rdi).",
+  "symbols": {
+    "items/ApplyBuffDuration": {
+      "find": [
+        {
+          "pattern": "48 8B 76 50 48 89 74 24 {items/BuffDur.stack:d8} 49 8B 54 24 {items/BuffCtx.target:d8} 48 85 D2 74 12 4D 8B 44 24 {items/BuffCtx.targetCtx:d8} 8B 0D ?? ?? ?? ?? E8",
+          "offset": 9
+        }
+      ],
+      "site": {
+        "reads": {
+          "r12": ["mov r12, qword [rbp+?]"],
+          "[rsp+{items/BuffDur.stack}]": ["mov qword [rsp+{items/BuffDur.stack}], rsi"]
+        },
+        "writes": {
+          "[rsp+{items/BuffDur.stack}]": ["use: lea rcx, [rsp+{items/BuffDur.stack}]"]
+        }
+      }
+    },
+    "items/ApplyBuffSpawn": {
+      "find": [
+        {
+          "pattern": "48 8B 55 40 85 DB 0F 84 ?? ?? 00 00 8B 06 4C 8B C6 89 42 04 49 8B CC",
+          "offset": 4
+        }
+      ],
+      "site": {
+        "reads": {
+          "rbx": ["mov ebx, dword [rax]"],
+          "r12": ["mov r12, qword [rbp+?]"]
+        }
+      }
+    }
+  },
+  "constants": {
+    "items/BuffDur.stack": { "min_votes": 1 }
+  },
+  "features": {
+    "items.gear.configs": {
+      "symbols": [
+        "items/ApplyItemConfigs",
+        "@items/ApplyItemConfigs.vars",
+        "@items/ApplyConfigsFn.lookup",
+        "items/ImpactInstanceLookup",
+        "@items/ImpactInstance.fields",
+        "items/EquipImpactSlot",
+        "items/ApplyBuffDuration",
+        "@items/ApplyBuffCore.itemReg",
+        "items/ApplyBuffSpawn"
+      ],
+      "constants": [
+        "items/CfgEntry.ammoInfo",
+        "items/CfgProgram.vars",
+        "items/CfgInit.impact",
+        "items/CfgInfo.impactValues",
+        "items/CfgInit.system",
+        "items/CfgImpact.id",
+        "items/CfgEntry.pide",
+        "items/CfgSlot.pide",
+        "items/CfgSlot.impact",
+        "items/CfgInst.flags",
+        "items/CfgInst.owner",
+        "items/CfgInst.data",
+        "items/CfgInst.dataSize",
+        "items/CfgInst.scaledCount",
+        "items/CfgInst.scaledId",
+        "items/CfgInst.scaledBase",
+        "items/BuffCtx.item",
+        "items/BuffCtx.itemReg",
+        "items/BuffDur.stack",
+        "items/PerkSlots.item",
+        "items/PerkSlots.registry"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          { "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618", "steam_build": 26404966, "constants": { "items/CfgInfo.impactValues": 1528, "items/BuffDur.stack": 88 } },
+          { "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", "steam_build": 26430625, "constants": { "items/CfgInfo.impactValues": 1528, "items/BuffDur.stack": 88 } },
+          { "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c", "steam_build": 27054636, "constants": { "items/CfgInfo.impactValues": 1532, "items/BuffDur.stack": 88 } },
+          { "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", "steam_build": 27063612, "constants": { "items/CfgInfo.impactValues": 1532, "items/BuffDur.stack": 88 } },
+          { "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33", "steam_build": 27093864, "constants": { "items/CfgInfo.impactValues": 1532, "items/BuffDur.stack": 88 } },
+          { "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6", "steam_build": 27234833, "constants": { "items/CfgInfo.impactValues": 1532, "items/BuffDur.stack": 88 } },
+          { "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478", "steam_build": 27410447, "constants": { "items/CfgInfo.impactValues": 1532, "items/BuffDur.stack": 88 } }
+        ],
+        "runtime_requirement": "Require a verified hosted server world, items.gear.configs and qualified/items.gear.configs. Check ImpactInstanceLookup, ImpactInstance fields, equipment slot restart, and client buff duration/spawn contracts before adding a build."
+      }
+    }
+  }
+}

@@ -123,10 +123,11 @@ First check `Capabilities.Is(Ui.CharacterPreviewEntityCapability)`. Keep the pre
 draw with `draw.CharacterPreview(preview)`, then dispose it when you close the window or change subjects.
 See [the UI guide](../ui.md) for rotation and drawing on the HUD.
 
-`preview.Subject` identifies the character even when it cannot draw. Show a placeholder while `State` is
-`Waiting`. A nearby character with an equipment model can become ready as the client resolves its gear.
-Some villagers use a fixed body model and may never supply equipment. Check `Detail` for the reason and
-create a new handle after `Ended`. `Ui.CreateCharacterPreview(width, height)` still shows your local character.
+`preview.Subject` keeps the requested id even when there is no picture. Show a placeholder while `State` is
+`Waiting`. The picture can return to this state when the character leaves view. A missing character or a
+villager with only a fixed body returns `Unavailable` immediately. Incompatible equipment skeletons give
+`Failed`. Read `Detail` for the reason. A despawn or a reused id gives `Ended`. Dispose the old handle before
+selecting a new subject. `Ui.CreateCharacterPreview(width, height)` still shows your local character.
 
 ## Not in this release: a silhouette of your own pose
 
