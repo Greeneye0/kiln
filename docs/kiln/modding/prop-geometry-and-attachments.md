@@ -46,8 +46,31 @@ For one known prop, use `Build.PropBounds(entity)`. Check `ModelKnown` before in
 
 To find props on a dedicated server, check `build.props_overlap_collider` and call `Build.PropsOverlapping(min, max, PropExtent.Collider)`. Each hit carries a `Collider` world box. For one prop, call `Build.PropColliderBounds(entity)` and check `ColliderKnown`. [The build example](../services/build.md#find-props-by-their-bounds) shows how to handle an incomplete selection.
 
-Both commands only read. They cannot hide attachments or cast physics rays.
+Both commands only read. Neither casts physics rays.
 
 The second command inspects only the nearest creature because each list call scans two component maps. A creature's rigid children can include lanterns and other props. A slot label alone does not tell you what a child does. Keep live references only for their original session. For portable references use `GameModelRef.Item(itemId)` or `GameModelRef.Prop(templateName)` and save their `Key`.
 
-See [Prop geometry and creature attachments](../services/prop-geometry-and-attachments.md) for capability names and the limits of each result.
+## Temporarily hide a held model
+
+For a timed disarm effect, select an independent model on the server tick. A hand slot can also hold a lantern. The example matches both the slot and a template chosen by your mod, then returns the handle so you can cancel the effect early.
+
+```csharp
+using System;
+using Kiln;
+
+public static class HeldModels
+{
+    public static IDisposable? HideRightHand(EntityRef creature, string templateName)
+    {
+        if (string.IsNullOrEmpty(templateName) || !Capabilities.Is(CreatureAttachments.VisibilityCapability)) return null;
+        foreach (var item in CreatureAttachments.ListForHiding(creature))
+            if (item.Point == "HandR" && item.TemplateName == templateName)
+                return item.Hide(TimeSpan.FromSeconds(5));
+        return null;
+    }
+}
+```
+
+Keep the handle until you want to release it. Disposing it immediately cancels the request. Expiry, unload and replacement of either entity also release it. Hiding changes only the appearance on supported Kiln clients. Your mod controls any combat changes separately. Models baked into the body have no separate attachment to hide.
+
+See [Prop geometry and creature attachments](../services/prop-geometry-and-attachments.md) for capability names, multiplayer timing and the limits of each result.

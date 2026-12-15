@@ -34,7 +34,10 @@ _Static_assert(offsetof(KilnVisualColors, color0) == 0, "color0");
 _Static_assert(offsetof(KilnVisualColors, color1) == 4, "color1");
 _Static_assert(offsetof(KilnVisualColors, color2) == 8, "color2");
 _Static_assert(offsetof(KilnVisualColors, reserved) == 12, "reserved");
-_Static_assert(sizeof(KilnVisualsApi) == 96, "v2 plus one read-only list member");
+_Static_assert(sizeof(KilnVisualsApi) == 120 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
+               offsetof(KilnVisualsApi, attachment_current) == 104 && offsetof(KilnVisualsApi, hide_attachments) == 112,
+               "v2 with the independent visibility tail");
+_Static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "attachment plus expiry");
 _Static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "creature_attachments slot (33.x)");
 _Static_assert(sizeof(KilnVisualsAttachment) == 232, "KilnVisualsAttachment size == 232");
 _Static_assert(offsetof(KilnVisualsAttachment, child) == 4, "child");

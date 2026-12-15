@@ -15,6 +15,11 @@ bool bad_slot_map = false;
 KilnSpawnApi spawn{};
 KilnModelRefApi model{};
 KilnWorldLifetimeInternalApi life{};
+KilnClientApi client{};
+uint32_t role = KILN_SESSION_HOST, client_serial = 5, replica_parent = 5000;
+uint64_t view = 13;
+bool unreadable_replica = false, wrong_replica = false;
+uint32_t read_caps = KILN_WORLD_CAP_ECS_READ;
 uint64_t session = 7;
 uintptr_t core_world = 100, storage_world = 100;
 uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
@@ -22,12 +27,14 @@ bool layout_ok = true, replace_child = false, replace_parent = false, parent_unr
 uint32_t child_epoch = 0, parent_epoch = 0, stray_parent = 7000, row_state = 0, row_reason = 0;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
 bool conflicting_model = false, wrong_template = false;
+bool animated = false, helper = false, toggled = true;
 bool midstep = false, child = true, stray = false, unreadable = false, truncated = false, fail_model = false;
 struct Slot { uint32_t target; uint8_t point; } slot{5000, 1};
 
 const void* service(KilnStr key, uint32_t) {
     std::string_view name(key.ptr, key.len);
     if (name == KILN_WORLD_SERVICE) return &complete_world;
+    if (name == KILN_CLIENT_SERVICE) return &client;
     if (name == KILN_MODEL_REF_SERVICE) return &model;
     if (name == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return &life;
     if (name == KILN_SPAWN_SERVICE) return &spawn;
@@ -47,7 +54,31 @@ int main() {
     model.status = [](KilnModelRefStatus* s) -> KilnResult { s->layout_ok = layout_ok; return KILN_OK; };
     api.side = [] { return side; };
     world.header = {sizeof complete_world, KILN_WORLD_VERSION};
-    world.game_world_session = [](uint32_t k) { return k == KILN_WORLD_SERVER ? session : uint64_t{0}; };
+    world.game_world_session = [](uint32_t k) { return k == KILN_WORLD_SERVER ? session : view; };
+    world.capabilities = [] { return read_caps; };
+    client.header = {sizeof client, KILN_CLIENT_VERSION};
+    client.state = [](KilnClientState* state) -> KilnResult {
+        state->side = side;
+        state->session = role;
+        state->client_session = client_serial;
+        return KILN_OK;
+    };
+    world.entity_open = [](KilnOwner, uint64_t, uint32_t k, uint64_t v, KilnEntity e, KilnObjectRef* r) -> KilnResult {
+        if (unreadable_replica || k != KILN_WORLD_CLIENT || v != view || e != 6000) return KILN_ERR_NOT_FOUND;
+        r->generation = replica_parent;
+        return KILN_OK;
+    };
+    world.ecs_template_uuid = [](KilnOwner, const KilnObjectRef*, uint8_t* guid) -> KilnResult {
+        guid[0] = wrong_replica ? 3 : 2;
+        return KILN_OK;
+    };
+    world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t hash, void* buf, uint32_t n,
+                            uint32_t* need) -> KilnResult {
+        assert(hash == kav::ecs_hash("SlotAttachment") && n >= sizeof slot);
+        *need = sizeof slot;
+        std::memcpy(buf, &slot, sizeof slot);
+        return KILN_OK;
+    };
     world.in_program = [] { return uint32_t(midstep); };
     world.entity_count = [] { return 200u; };
     world.find = [](uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t* count) -> KilnResult {
@@ -63,6 +94,8 @@ int main() {
         return world.find(hash, out, cap, count);
     };
     world.component = [](KilnEntity, uint32_t hash, uint32_t* n) -> const void* {
+        if ((hash == kav::ecs_hash("NetworkToggleState") && toggled) ||
+            (hash == kav::ecs_hash("CombatFlags") && helper)) return &slot;
         if (hash != kav::ecs_hash("ServerSlotAttachment")) return nullptr;
         *n = truncated ? 2 : sizeof slot;
         return &slot;
@@ -85,6 +118,13 @@ int main() {
         d->generation = 1;
         d->source = KILN_MODEL_SOURCE_RESOURCE;
         d->lod_count = d->mesh_count = d->material_count = 1;
+        if (animated) d->flags |= KILN_MODEL_SKINNED;
+        if (side == KILN_SIDE_SERVER) {
+            d->reason = KILN_MODEL_REASON_NO_MODEL_DATA;
+            d->source = KILN_MODEL_SOURCE_NONE;
+            d->flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL;
+            d->lod_count = d->mesh_count = d->material_count = 0;
+        }
         if (conflicting_model) d->flags |= KILN_MODEL_EMPTY;
         if (wrong_template) ++d->template_guid[0];
         return fail_model ? KILN_ERR_NOT_FOUND : KILN_OK;
@@ -123,6 +163,73 @@ int main() {
     auto list = [&] { return kav::creature_attachments(5000, &row, 1, &result); };
     assert(list() == KILN_OK && result.ok && result.total == 1 && visits == 1);
     const auto first = row;
+    // Skeleton Heavy's independent hand models have their own animation graph
+    // and ClientToggleState, with no Hide component on the child.
+    animated = true;
+    assert(list() == KILN_OK && result.ok && !result.total);
+    auto drawable = [&] { return kav::creature_drawables(5000, &row, 1, &result); };
+    assert(drawable() == KILN_OK && result.ok && result.total == 1);
+    assert(row.flags & KILN_VISUALS_ATTACH_DYNAMIC);
+    assert(kav::bind_draw_readers() && kav::draw_world(5) == 13);
+    auto draw = [&] { return kav::draw_matches(5, 13, row); };
+    assert(draw());
+    read_caps = 0;
+    assert(!kav::draw_world(5) && !draw());
+    read_caps = KILN_WORLD_CAP_ECS_READ;
+    ++client_serial;
+    assert(!draw());
+    --client_serial;
+    ++view;
+    assert(!draw());
+    --view;
+    ++replica_parent;
+    assert(!draw());
+    --replica_parent;
+    wrong_replica = true;
+    assert(!draw());
+    wrong_replica = false;
+    unreadable_replica = true;
+    assert(!draw());
+    unreadable_replica = false;
+    role = KILN_SESSION_NONE;
+    assert(!draw());
+    role = KILN_SESSION_REMOTE;
+    assert(draw());
+    row.flags &= ~KILN_VISUALS_ATTACH_SERVER_SLOT;
+    assert(draw());
+    ++slot.target;
+    assert(!draw());
+    --slot.target;
+    ++slot.point;
+    assert(!draw());
+    --slot.point;
+    row.flags |= KILN_VISUALS_ATTACH_SERVER_SLOT;
+    role = KILN_SESSION_HOST;
+    auto current = [&] { return kav::attachment_current(&row) == KILN_OK; };
+    assert(current());
+    ++child_epoch;
+    assert(!current() && !draw());
+    --child_epoch;
+    ++parent_epoch;
+    assert(!current() && !draw());
+    --parent_epoch;
+    ++session;
+    assert(!current() && !draw());
+    --session;
+    ++slot.point;
+    assert(!current());
+    --slot.point;
+    slot.target = 6002;
+    assert(!current());
+    slot.target = 5000;
+    helper = true;
+    assert(!current() && drawable() == KILN_OK && result.ok && result.total == 0);
+    helper = false;
+    toggled = false;
+    assert(!current() && drawable() == KILN_OK && result.ok && result.total == 0);
+    toggled = true;
+    assert(drawable() == KILN_OK && result.ok && result.total == 1 && current());
+    animated = false;
     ++serial;
     assert(list() == KILN_OK && result.ok && row.child == first.child && row.incarnation != first.incarnation);
     --serial;
@@ -185,7 +292,11 @@ int main() {
     layout_ok = true;
     assert(list() == KILN_OK && result.ok && !result.total);
     side = KILN_SIDE_SERVER;
+    child = true;
     assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_MODEL);
+    assert(drawable() == KILN_OK && result.ok && result.total == 1 && current());
+    wrong_template = true;
+    assert(drawable() == KILN_OK && !result.ok);
     // The row says why: a dedicated server is the wrong side for model data, not a missing service.
     KilnCapsApi caps{};
     caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {

@@ -126,6 +126,38 @@ public sealed class PropBoundsConsumerTests
     }
 
     [Fact]
+    public void VisualAttachment_HideComposesAndStopsOnDisposeExpiryReplacementAndUnload()
+    {
+        using var kiln = new KilnHarness();
+        var a = kiln.Load<VisualsFakeModA>(new ModManifest("attachment-a"));
+        var b = kiln.Load<VisualsFakeModB>(new ModManifest("attachment-b"));
+        kiln.Boot();
+        kiln.Step();
+        var creature = new EntityRef(new(5000), 7);
+        kiln.SetCreatureAttachments(creature, 7, (new(new(6000), 3), "HandR", "Lantern"));
+        var hand = Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(creature)));
+        Assert.True(kiln.Run(() => Capabilities.Is(CreatureAttachments.VisibilityCapability)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => kiln.As(a, () => hand.Hide(TimeSpan.Zero)));
+        IDisposable? first = null;
+        kiln.As(a, () => first = hand.Hide(TimeSpan.FromSeconds(5)));
+        kiln.As(b, () => hand.Hide(TimeSpan.FromMilliseconds(100)));
+        first!.Dispose();
+        first.Dispose();
+        Assert.True(kiln.IsAttachmentHidden(hand));
+        kiln.Step(3);
+        Assert.False(kiln.IsAttachmentHidden(hand));
+        kiln.As(a, () => hand.Hide(TimeSpan.MaxValue));
+        Assert.True(kiln.IsAttachmentHidden(hand));
+        kiln.Unload(a);
+        Assert.False(kiln.IsAttachmentHidden(hand));
+        kiln.As(b, () => hand.Hide(TimeSpan.FromSeconds(5)));
+        kiln.SetCreatureAttachments(creature, 7, (new(new(6000), 4), "HandR", "Lantern"));
+        Assert.False(kiln.IsAttachmentHidden(hand));
+        Assert.Throws<InvalidOperationException>(() => kiln.As(b, () => hand.Hide(TimeSpan.FromSeconds(5))));
+        Assert.False(kiln.IsAttachmentHidden(Assert.Single(kiln.Run(() => CreatureAttachments.ListForHiding(creature)))));
+    }
+
+    [Fact]
     public void VisualAttachment_SessionReplacementAndHarnessDisposalDiscardEarlierChildren()
     {
         var creature = new EntityRef(new(5000), 7);

@@ -1,6 +1,6 @@
 # Prop geometry and creature attachments
 
-These APIs return read-only snapshots. The [modding example](../modding/prop-geometry-and-attachments.md) lists props and inspects rigid attachments.
+The [modding example](../modding/prop-geometry-and-attachments.md) shows how to query props, inspect rigid attachments and hide an independent visual for a limited time.
 
 | API | Required context | Availability |
 |---|---|---|
@@ -9,14 +9,15 @@ These APIs return read-only snapshots. The [modding example](../modding/prop-geo
 | `Build.PropColliderBounds(entity)` | Server tick and `kiln.build` | `build.prop_collider_bounds` reads template shapes on hosts and dedicated servers. |
 | `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` for models or `build.props_overlap_collider` for colliders. Both need `queries.collider_residency` to check coverage. |
 | `CreatureAttachments.List` and `TryList` | Server tick | `visuals.creature_attachments` requires a slot catalog, model data and verified entity lifetimes. |
+| `CreatureAttachments.ListForHiding` and `CreatureAttachment.Hide` | Server tick | `visuals.attachment_visibility` checks the child and parent. The viewing Kiln client needs `visuals.attachment_draw`. |
 
-## Not in this release
+## Limits
 
-These APIs only read. `CreatureAttachments` lists children and cannot change them. There is no physics ray against colliders. A box or a resident cell never proves collision, placement clearance or a clear line of sight.
+There is no physics ray against colliders. A box or a resident cell never proves collision, placement clearance or a clear line of sight. Hiding a visual leaves combat, item drops and the game's own visibility state alone.
 
 ## Sides
 
-A host reads the running server world. The menu and a joined client have no authoritative world. A dedicated server can measure collider boxes. It lacks cooked render models, so model boxes and visibility are unknown, model overlaps are incomplete and attachment enumeration is unavailable. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
+A host reads the running server world. The menu and a joined client have no authoritative world. A dedicated server can measure collider boxes. It lacks cooked render models, so model boxes and visibility are unknown, model overlaps are incomplete and rigid attachment enumeration is unavailable. It can use `ListForHiding` because the client checks the model at draw time. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
 
 ## Cost
 
@@ -53,6 +54,16 @@ Pass finite corners in either order. The default compares model boxes of placed 
 `List` returns separate rigid visual children of the specified creature or NPC, sorted by child id. Each snapshot names its `Parent`, slot label `Point`, live `Model` and `DisplayName`. A label is for display and grouping. Rigid props can include lanterns. Combat helpers and skinned body parts are excluded. Geometry baked into the body has no separate attachment. A successful empty list only means there are no qualifying separate children.
 
 `List` throws `ArgumentException` for an absent, stale or invalid creature and `KilnUnavailableException` for missing evidence. `TryList` returns false and a reason for these cases. Both require the tick thread. Neither changes the original child, its visibility, combat or drops.
+
+### Timed visibility
+
+`ListForHiding(creature)` returns independent visual candidates in child ID order. It accepts a child's own animated model, checks the slot target and excludes combat helpers. A dynamic model can have no `Hide` component. A dedicated server can check the model reference alone. An empty list means no matching child was found. Failure to read the required evidence throws `KilnUnavailableException`.
+
+Call `attachment.Hide(duration)` from mod code on the server tick. The duration must be positive. It runs in elapsed real time, rounded up to milliseconds. The returned `IDisposable` can release the request early from any thread. Overlapping requests last until the last one ends. The server rechecks each active attachment between steps. A changed slot, reparenting, lost identity, world change, expiry or owner unload ends the corresponding request.
+
+The server publishes changes at the next service tick and refreshes active sets every half second. A host applies its own set directly. Ready peers with the optional `kiln:attachments` channel receive complete, ordered snapshots, including after joining. Each client grant lasts at most two seconds from receipt without a refresh. A missed clear or network delay can briefly extend the effect. A joining client has no copy of the server's lifetime ledger. It checks the local world, child, parent, template and displayed model. An identical replacement before the next server update can briefly share the effect. Clients without Kiln or the requisite draw support see the game's normal model.
+
+The original native table through `creature_attachments` is 96 bytes. Check for 120 bytes before reading `creature_drawables`, `attachment_current` and `hide_attachments` on v2. The [renderer evidence](../../re/models.md#temporary-visibility-of-independent-attachments) is static. Live draw and restore still need confirmation.
 
 ## Model references
 

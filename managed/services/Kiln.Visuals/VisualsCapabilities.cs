@@ -40,7 +40,8 @@ internal static unsafe class VisualsCaps
         var here = VisualsNative.T != null;
         if (!here)
         {
-            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, CreatureAttachments.ListCapability);
+            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, CreatureAttachments.ListCapability,
+                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw");
         }
         else if (VisualsNative.T2 == null)
         {
@@ -52,6 +53,18 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerOff(CreatureAttachments.ListCapability, CapabilityReason.ServiceOlder, older);
         }
         else if (here) ServiceCaps.TakeBackOff(CreatureAttachments.ListCapability);
+        if (here && VisualsNative.TVisibility == null)
+        {
+            const string older = "kiln.visuals lacks timed attachment visibility";
+            if (CreatureAttachments.OfflineList == null)
+                ServiceCaps.LowerOff(CreatureAttachments.VisibilityCapability, CapabilityReason.ServiceOlder, older);
+            ServiceCaps.LowerOff("visuals.attachment_draw", CapabilityReason.ServiceOlder, older);
+        }
+        else if (here)
+        {
+            ServiceCaps.TakeBackOff(CreatureAttachments.VisibilityCapability);
+            ServiceCaps.TakeBackOff("visuals.attachment_draw");
+        }
         if (here && VisualsNative.TryStatus(out var st))
         {
             var detail = VisualsNative.DetailText(in st);

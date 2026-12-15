@@ -159,7 +159,7 @@ int test_abi() {
     CHECK(sizeof(KilnVisualsAttachment) == 232);
     CHECK(sizeof(KilnVisualsAttachmentList) == 24);
     CHECK(offsetof(KilnVisualsApi, creature_attachments) == 88);
-    CHECK(sizeof(KilnVisualsApi) == 96);
+    CHECK(offsetof(KilnVisualsApi, creature_drawables) == 96 && sizeof(KilnVisualsApi) == 120);
     return 0;
 }
 }  // namespace

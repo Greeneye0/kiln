@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -22619,6 +22619,40 @@
             }
           ],
           "notes": "Installed via MidHook2::install_checked right on the 5-byte E8 call to tools/BrushQuery (verified via read_original). Mutates frame memory to inject custom brush family items; on WriteFault skips the call by setting rip = site + 5 and disables itself."
+        }
+      ]
+    },
+    {
+      "id": "visuals.dynamicRenderModel",
+      "displayName": "Draw Dynamic Model",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/DynamicRenderModel",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "visuals.attachment_draw",
+      "doc": "Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.",
+      "params": [
+        { "name": "context", "type": "opaquePtr", "reg": "rcx" }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "attachmentHide",
+          "symbol": "visuals/AttachmentHideCall",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            { "name": "context", "reg": "r14", "type": "opaquePtr" },
+            { "name": "modelLo", "reg": "rbx", "type": "u64" },
+            { "name": "modelHi", "reg": "rdi", "type": "u64" },
+            { "name": "hide", "reg": "rcx", "type": "opaquePtr" }
+          ],
+          "writes": [
+            { "name": "hide", "reg": "rcx", "type": "opaquePtr" }
+          ],
+          "notes": "The five-byte call reads only two bytes of Hide. For a matching attachment, pass an immutable hidden value to that single call. Preserve every other input."
         }
       ]
     },

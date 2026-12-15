@@ -599,6 +599,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `quests.assignNpc` | Assign Survivor to Bed | both | jobWorker | internal | taps only | `survivors.staff` | `survivors/AssignNpcProgram` | staffBed |
 | `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
+| `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide |
 | `visuals.resolveSpawnEntity` | Visuals: Resolve Spawn Entity | both | jobWorker | internal | taps only | `visuals.glider` | `visuals/ResolveSpawnEntity` | resolveMid |
 | `items.getItemVolume` | Get Item Volume | both | any | advanced | call, observe, before, after, cancel, override | `items.volume` | `items/GetItemVolume` | - |
 | `weather.sampleAt` | Weather Sample At | both | serverTick | advanced | call, observe, before, after, cancel, override | `weather.sample` | `weather/SampleAt` | - |
@@ -7059,6 +7060,20 @@ Client terrain brush picker frame around call to tools/BrushQuery (client.d/tool
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `queryFrame` | `tools/BrushQueryFrame` | modify | yes | `tools.brush_families` | stackPtr:opaquePtr (rsp), frameBase:opaquePtr (rbp), arg1:opaquePtr (rcx), arg2:opaquePtr (rdx), arg3:opaquePtr (r8), arg4:opaquePtr (r9) | nextIp:opaquePtr (rip) |
+
+### `visuals.dynamicRenderModel`
+
+Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.
+
+- Stable id: `0x00360261`
+- Symbol: `visuals/DynamicRenderModel` (client, clientMain, win64)
+- Stability: internal; capability: `visuals.attachment_draw`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `attachmentHide` | `visuals/AttachmentHideCall` | modify | yes | `visuals.attachment_draw` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), hide:opaquePtr (rcx) | hide:opaquePtr (rcx) |
 
 ### `visuals.resolveSpawnEntity`
 

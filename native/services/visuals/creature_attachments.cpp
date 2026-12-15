@@ -6,8 +6,8 @@
 //    template whose ModelResource names a RenderModel without a skeleton (kiln.internal.model_ref TEMPLATE). The slot is
 //    SlotAttachmentBase.attachmentSlot named through kiln.types' keen::AttachmentSlot (the typed slot catalog); each row
 //    carries the child's and the creature's incarnations (kiln.internal.world.lifetime) and the server world session.
-// Nothing here hooks the game or calls a game function. Every member runs on the tick thread, where kiln.world's
-// component reads and kiln.world's slot queries are made.
+// Enumeration and revalidation run between server steps. The draw decision uses
+// only the any-thread, self-validating client reads.
 
 #include <algorithm>
 #include <cstdio>
@@ -17,12 +17,14 @@
 #include <vector>
 
 #include "creature_attachments.h"
+#include "attachment_visibility.h"
 #include "creature_attachments_core.h"
 #include "kiln_api.h"
 #include "kiln_game_enum.hpp"
 #include "model_ref_core.h"
 #include "seh.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_client.h"
 #include "services/kiln_model_ref.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_types.h"
@@ -38,6 +40,12 @@ constexpr uint32_t kMaxPlayerEntity = 1023;  // player characters (kiln.build an
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+
+// Set once before the renderer subscription, immutable for its entire lifetime.
+const KilnClientApi* g_client = nullptr;
+const KilnWorldApi* g_draw_world = nullptr;
+const KilnWorldLifetimeInternalApi* g_life = nullptr;
+uint64_t g_slot_off = 0, g_target_off = 0;
 
 struct Layout {
     uint32_t server_slot_hash = ecs_hash("ServerSlotAttachment");
@@ -157,6 +165,32 @@ bool has(const KilnWorldApi* w, KilnEntity e, uint32_t hash) {
     return w->component(e, hash, &size) != nullptr;
 }
 
+// Dynamic render models have a visibility decision on every draw. Host and
+// dedicated worlds both carry Hide on equipment visuals or a network toggle
+// on independently animated enemy attachments (ClientToggleState on the client).
+bool dynamic_input(const KilnWorldApi* w, KilnEntity e) {
+    return has(w, e, ecs_hash("Hide")) || has(w, e, ecs_hash("NetworkToggleState"));
+}
+
+Classified drawable_model(const ChildFacts& f, const KilnModelDescriptor& d, const uint8_t* guid, bool dedicated) {
+    if (!f.slot_component || f.combat_helper) return {};
+    constexpr Classified unknown{Verdict::Fail, 0, KILN_VISUALS_ATTACH_MODEL};
+    if (!f.has_template || !f.resolved) return unknown;
+    if (dedicated && d.reason == KILN_MODEL_REASON_NO_MODEL_DATA) {
+        // Dedicated archives have model references but no RenderModel resources.
+        // Accept only an exact identity. The renderer must match that GUID again.
+        if (d.size < sizeof d || !d.generation || kmr::guid_zero(guid) || kmr::guid_zero(d.model_guid) ||
+            std::memcmp(guid, d.template_guid, sizeof d.template_guid) ||
+            d.flags != (KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL) || d.source != KILN_MODEL_SOURCE_NONE ||
+            d.mesh_count || d.material_count || d.lod_count) return unknown;
+    } else {
+        if (!kmr::template_evidence(d, guid)) return unknown;
+        if (!(d.flags & KILN_MODEL_HAS_GEOMETRY)) return {};
+    }
+    return {Verdict::List, KILN_VISUALS_ATTACH_DYNAMIC |
+            (f.slot_component == 1 ? static_cast<uint32_t>(KILN_VISUALS_ATTACH_SERVER_SLOT) : 0u), 0};
+}
+
 // A direct child may explicitly attach to someone else. Zero uses its record parent.
 int slot_of(const KilnWorldApi* w, const Layout& l, KilnEntity e, KilnEntity parent, uint8_t* slot) {
     for (auto hash : {l.server_slot_hash, l.slot_hash}) {
@@ -176,6 +210,11 @@ int slot_of(const KilnWorldApi* w, const Layout& l, KilnEntity e, KilnEntity par
 bool model_data_available() {
     return g_api && g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side &&
            g_api->side() == KILN_SIDE_CLIENT;
+}
+
+bool dedicated_server() {
+    return g_api && g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side &&
+           g_api->side() == KILN_SIDE_SERVER;
 }
 
 bool current_world(const KilnWorldApi* w, const KilnSpawnApi* s, uint64_t session) {
@@ -228,8 +267,8 @@ void attachments_init(const KilnApi* api, KilnOwner owner) {
     g_owner = owner;
 }
 
-KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
-                                          KilnVisualsAttachmentList* result) {
+static KilnResult list_attachments(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
+                                   KilnVisualsAttachmentList* result, bool drawables) {
     if (!result || result->size < sizeof(KilnVisualsAttachmentList) || (!out && capacity > 0) || creature == 0)
         return KILN_ERR_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < capacity; ++i)
@@ -246,10 +285,11 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     if (!s || !table || !mr || !readers_ready()) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
     const auto* w = &table->base;
     if (w->in_program()) return KILN_ERR_WRONG_THREAD;
-    if (!model_data_available()) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
+    const bool dedicated = dedicated_server();
+    if (!model_data_available() && !(drawables && dedicated)) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
     const uint64_t session = w->game_world_session(KILN_WORLD_SERVER);
     if (!current_world(w, s, session)) return refuse(result, KILN_VISUALS_ATTACH_NO_WORLD);
-    if (!model_layout_ready(mr)) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
+    if (!dedicated && !model_layout_ready(mr)) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
     char why[160];
     if (!life || life->ready(why, sizeof why) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
     if (!ensure_layout()) return refuse(result, KILN_VISUALS_ATTACH_LAYOUT);
@@ -300,19 +340,21 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
         if (f.slot_component < 0) return refuse(result, KILN_VISUALS_ATTACH_LAYOUT);
         KilnModelDescriptor d{};
         d.size = sizeof d;
-        if (f.has_template && f.slot_component && !f.combat_helper) {
+        const bool eligible = !drawables || dynamic_input(w, e);
+        if (eligible && f.has_template && f.slot_component && !f.combat_helper) {
             KilnModelRef ref{};
             ref.size = sizeof ref;
             ref.kind = KILN_MODEL_REF_TEMPLATE;
             std::memcpy(ref.template_guid, snap.template_guid.b, 16);
             const KilnResult rc = mr->resolve(&ref, &d);
-            f.resolved = rc == KILN_OK && kmr::template_evidence(d, snap.template_guid.b);
+            f.resolved = rc == KILN_OK && (drawables || kmr::template_evidence(d, snap.template_guid.b));
             f.model_flags = d.flags;
             f.model_reason = d.reason;
         }
         if (stamp != KILN_OK || !inc || life->same(e, inc) != 1)
             return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
-        const Classified c = classify(f);
+        const Classified c = !eligible ? Classified{} : drawables ? drawable_model(f, d, snap.template_guid.b, dedicated)
+                                                                  : classify(f);
         if (c.verdict == Verdict::Fail) return refuse(result, c.reason);
         if (c.verdict == Verdict::Skip) {
             ++skipped;
@@ -354,6 +396,106 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     return KILN_OK;
 }
 
+KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
+                                          KilnVisualsAttachmentList* result) {
+    return list_attachments(creature, out, capacity, result, false);
+}
+
+KilnResult KILN_CALL creature_drawables(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
+                                       KilnVisualsAttachmentList* result) {
+    return list_attachments(creature, out, capacity, result, true);
+}
+
+// Recheck one issued identity between steps. This never scans the whole world
+// and never writes Hide. The live model GUID is checked by the client at draw.
+KilnResult KILN_CALL attachment_current(const KilnVisualsAttachment* a) {
+    if (!a || !valid_attachment(*a)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    const auto* s = spawn_api();
+    const auto* table = world_api();
+    const auto* life = lifetime_api();
+    if (!s || !table || !life || !readers_ready() || !ensure_layout()) return KILN_ERR_UNAVAILABLE;
+    const auto* w = &table->base;
+    if (w->in_program()) return KILN_ERR_WRONG_THREAD;
+    auto live = [&] {
+        return current_world(w, s, a->session) && life->same(a->parent, a->parent_incarnation) == 1 &&
+               life->same(a->child, a->incarnation) == 1;
+    };
+    if (!live()) return KILN_ERR_NOT_FOUND;
+    KilnEntitySnapshot snap{};
+    snap.size = sizeof snap;
+    if (s->entity_info(a->child, &snap) != KILN_OK || !snap.has_template || snap.parent != a->parent ||
+        std::memcmp(snap.template_guid.b, a->template_guid, sizeof a->template_guid) ||
+        !dynamic_input(w, a->child)) return KILN_ERR_NOT_FOUND;
+    uint8_t slot = 0;
+    {
+        std::lock_guard lock(g_mu);
+        if (g_layout_state != 1 || has(w, a->child, g_layout.combat_hash) || has(w, a->child, g_layout.damage_hash) ||
+            slot_of(w, g_layout, a->child, a->parent, &slot) != ((a->flags & KILN_VISUALS_ATTACH_SERVER_SLOT) ? 1 : 2) ||
+            slot != a->slot) return KILN_ERR_NOT_FOUND;
+    }
+    return live() ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+bool bind_draw_readers() {
+    const auto* c = svc<KilnClientApi>(KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION);
+    const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, KILN_WORLD_VERSION);
+    if (!model_data_available() || !c || c->header.size < offsetof(KilnClientApi, state) + sizeof c->state ||
+        !c->state || !w || w->header.size < offsetof(KilnWorldApi, ecs_template_uuid) + sizeof w->ecs_template_uuid ||
+        !w->capabilities || !w->game_world_session || !w->entity_open || !w->ecs_template_uuid ||
+        !w->ecs_snapshot || !ensure_layout())
+        return false;
+    std::lock_guard lock(g_mu);
+    g_slot_off = g_layout.slot_off;
+    g_target_off = g_layout.target_off;
+    g_client = c;
+    g_draw_world = w;
+    g_life = lifetime_api();
+    return true;
+}
+
+static bool client_state(uint32_t client, KilnClientState& state) {
+    state.size = sizeof state;
+    return client && g_client && g_client->state(&state) == KILN_OK && state.side == KILN_SIDE_CLIENT &&
+           state.client_session == client && (state.session == KILN_SESSION_HOST || state.session == KILN_SESSION_REMOTE);
+}
+
+uint64_t draw_world(uint32_t client) {
+    KilnClientState state{};
+    return client_state(client, state) && (g_draw_world->capabilities() & KILN_WORLD_CAP_ECS_READ)
+               ? g_draw_world->game_world_session(KILN_WORLD_CLIENT) : 0;
+}
+
+bool draw_matches(uint32_t client, uint64_t world, const KilnVisualsAttachment& row) {
+    KilnClientState state{};
+    if (!world || !client_state(client, state)) return false;
+    const auto* w = g_draw_world;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    // On the qualified clients the unmodified record field at entityGeneration
+    // is spawn/record.parent. Only the SERVER ref substitutes a lifetime serial.
+    uint8_t guid[16]{};
+    if (w->entity_open(g_owner, 1, KILN_WORLD_CLIENT, world, row.child, &ref) != KILN_OK ||
+        ref.generation != row.parent || w->ecs_template_uuid(g_owner, &ref, guid) != KILN_OK ||
+        std::memcmp(guid, row.template_guid, sizeof guid)) return false;
+    if (!(row.flags & KILN_VISUALS_ATTACH_SERVER_SLOT)) {
+        // ServerSlotAttachment is authoritative only on the server. A shared
+        // SlotAttachment must also still name that parent and slot here.
+        uint8_t bytes[256]{};
+        uint32_t n = 0, target = 0;
+        if (w->ecs_snapshot(g_owner, &ref, ecs_hash("SlotAttachment"), bytes, sizeof bytes, &n) != KILN_OK ||
+            n > sizeof bytes || g_slot_off >= n || g_target_off >= n || n - g_target_off < sizeof target ||
+            bytes[g_slot_off] != row.slot) return false;
+        std::memcpy(&target, bytes + g_target_off, sizeof target);
+        if (target && target != row.parent) return false;
+    }
+    if (state.session == KILN_SESSION_HOST &&
+        (!g_life || w->game_world_session(KILN_WORLD_SERVER) != row.session ||
+         g_life->same(row.child, row.incarnation) != 1 || g_life->same(row.parent, row.parent_incarnation) != 1))
+        return false;
+    return draw_world(client) == world;
+}
+
 void attachments_ready(const KilnCapsApi* caps) {
     if (!caps || !caps->report) return;
     const char* list_name = "visuals.creature_attachments";
@@ -362,6 +504,13 @@ void attachments_ready(const KilnCapsApi* caps) {
     };
     std::string why;
     uint32_t reason = KILN_CAP_REASON_NONE;
+    const auto* mr = model_ref_api();
+    if (spawn_api() && world_api() && mr && lifetime_api() && readers_ready() && ensure_layout() &&
+        (model_data_available() ? model_layout_ready(mr) : dedicated_server()))
+        report("visuals.attachment_visibility", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "independent attachment identities");
+    else
+        report("visuals.attachment_visibility", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+               "need complete slot scans, verified identities and readable model references");
     if (!model_data_available()) {
         reason = KILN_CAP_REASON_WRONG_SIDE;
         why = "dedicated servers have no RenderModel data to verify rigid attachments";
@@ -374,7 +523,7 @@ void attachments_ready(const KilnCapsApi* caps) {
     } else if (!readers_ready()) {
         reason = KILN_CAP_REASON_SYMBOL_MISSING;
         why = "world.entities, world.find and qualified/world.entity_incarnation are required";
-    } else if (!model_layout_ready(model_ref_api())) {
+    } else if (!mr || !model_layout_ready(mr)) {
         reason = KILN_CAP_REASON_SYMBOL_MISSING;
         why = "the RenderModel layout is unavailable";
     } else if (!ensure_layout()) {

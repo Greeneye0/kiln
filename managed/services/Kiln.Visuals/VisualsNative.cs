@@ -106,6 +106,7 @@ internal static unsafe class VisualsNative
     // ---- since 33.x (api-geometry): creature attachments (KilnVisualsAttachment*, kiln_visuals.h) ----
     public const uint AttachRigid = 1u << 2;
     public const uint AttachServerSlot = 1u << 4;
+    public const uint AttachDynamic = 1u << 5;
 
     public const uint AttachOk = 0;
     public const uint AttachNoWorld = 1;
@@ -164,6 +165,33 @@ internal static unsafe class VisualsNative
             var t = T;
             return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableAttach) &&
                    ((TableAttach*)t)->CreatureAttachments != null ? (TableAttach*)t : null;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AttachmentHide
+    {
+        public AttachmentData Attachment;
+        public uint RemainingMs;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableVisibility
+    {
+        public TableAttach Attach;
+        public delegate* unmanaged[Cdecl]<uint, AttachmentData*, uint, AttachmentList*, int> CreatureDrawables;
+        public delegate* unmanaged[Cdecl]<AttachmentData*, int> AttachmentCurrent;
+        public delegate* unmanaged[Cdecl]<ulong, uint, AttachmentHide*, uint, int> HideAttachments;
+    }
+
+    public static TableVisibility* TVisibility
+    {
+        get
+        {
+            var t = (TableVisibility*)TAttach;
+            return t != null && t->Attach.V2.V1.Header.Size >= sizeof(TableVisibility) &&
+                   t->CreatureDrawables != null && t->AttachmentCurrent != null && t->HideAttachments != null ? t : null;
         }
     }
 

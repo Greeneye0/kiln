@@ -17,7 +17,7 @@ namespace DocSnippets.docs_services_visuals_1
     {
         public async Task Run()
         {
-#line 17 "docs/kiln/services/visuals.md"
+#line 21 "docs/kiln/services/visuals.md"
 if (Visuals.Available)
 {
     Visuals.Set(player, [
@@ -51,7 +51,7 @@ namespace DocSnippets.docs_services_visuals_2
     {
         public async Task Run()
         {
-#line 44 "docs/kiln/services/visuals.md"
+#line 48 "docs/kiln/services/visuals.md"
 if (Visuals.Available)
 {
     Visuals.Set(villager.Entity, [
@@ -75,7 +75,7 @@ namespace DocSnippets.docs_services_visuals_3
     {
         public async Task Run()
         {
-#line 63 "docs/kiln/services/visuals.md"
+#line 67 "docs/kiln/services/visuals.md"
 if (Visuals.Available)
 {
     Visuals.SetLocalPreview(VisualOverride.Show(VisualSlot.UpperBody, chestItem, flags: VisualOverrideFlags.ApplyWhenEmpty));
@@ -99,7 +99,7 @@ namespace DocSnippets.docs_services_visuals_4
     {
         public async Task Run()
         {
-#line 84 "docs/kiln/services/visuals.md"
+#line 88 "docs/kiln/services/visuals.md"
 var teal = new VisualColors(new Color(16, 128, 144), new Color(32, 48, 64), new Color(230, 220, 200));
 
 if (Visuals.Available && Visuals.ColorsAvailable)
@@ -128,7 +128,7 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
 
 namespace DocSnippets.docs_services_visuals_5
 {
-#line 195 "docs/kiln/services/visuals.md"
+#line 199 "docs/kiln/services/visuals.md"
 public sealed record KeepChestColors(uint C0, uint C1, uint C2) : INetMessage<KeepChestColors>
 {
     public void Encode(NetWriter w) => w.UInt32(C0).UInt32(C1).UInt32(C2);

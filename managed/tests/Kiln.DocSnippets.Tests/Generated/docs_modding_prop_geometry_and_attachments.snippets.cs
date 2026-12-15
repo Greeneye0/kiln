@@ -41,3 +41,25 @@ public sealed class InspectModels : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_modding_prop_geometry_and_attachments_2
+{
+    using System;
+    using Kiln;
+#line 58 "docs/kiln/modding/prop-geometry-and-attachments.md"
+
+
+
+public static class HeldModels
+{
+    public static IDisposable? HideRightHand(EntityRef creature, string templateName)
+    {
+        if (string.IsNullOrEmpty(templateName) || !Capabilities.Is(CreatureAttachments.VisibilityCapability)) return null;
+        foreach (var item in CreatureAttachments.ListForHiding(creature))
+            if (item.Point == "HandR" && item.TemplateName == templateName)
+                return item.Hide(TimeSpan.FromSeconds(5));
+        return null;
+    }
+}
+#line default
+}
