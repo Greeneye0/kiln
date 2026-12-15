@@ -18,7 +18,8 @@
   <ItemGroup>
     <Compile Include="../Kiln.Saves.Tests/FakeInstanceWorld.cs" Link="FakeInstanceWorld.cs" />
     <ProjectReference Include="../../services/Kiln.Terrain/Kiln.Terrain.csproj" />
-    <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
+    <!-- Kiln.Quests also defines Kiln.Journal. -->
+    <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" Aliases="global,kbuild" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
 </Project>
