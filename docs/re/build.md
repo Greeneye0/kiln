@@ -901,10 +901,12 @@ inconsistent with that height, an underflowed control bit count at `+0x48`, or a
 the payload rejects the read. The save path also refuses other levels and bricks outside the
 grid, including the synthetic floor below Y = 0. Patched tiles are compared as loaded in this world.
 
-## 17. World voxel budget, silent store OOM drops, base snapshotting, and Hotfix 9 equivalence
+## 17. World voxel usage and possible allocation failures on Hotfix 9
 
 Static inspection (**[dis]** capstone) across pre-update (`client 27234833` / `server 27235125`) and Hotfix 9
 (`client 27410447` / `server 27410843`). RVAs below are `client 27410447` unless paired or tagged.
+These are possible failure paths. A red meter, a region count and a successful save header cannot tell
+us whether a given placement reached one, which cells persisted or how many materials the player spent.
 
 - **Exact `Voxels` meter formula (`usedTerraformingBudget`).** `VoxelWorld::getUsedTerraformingBudget`
   (C `0x10e1c10`, S `0x8487c0`; pre-update C `0x10e1a90`, S `0x8486b0`) loads `store = [VoxelWorld + 0x1220]`,
@@ -920,7 +922,7 @@ Static inspection (**[dis]** capstone) across pre-update (`client 27234833` / `s
   and the UI (holding `GameClient + 0x1f0`) reads `+0x469dc0`. `worldCapacityTooltip` (`0xd0c880`) shows the row at
   `>= 0.8`, colors it red at `>= 0.9`, adds the overload warning only at `>= 1.0`, and formats `value * 100.0` as `%.1f%%`.
 - **Distinct world limits.**
-  - **Voxels (`usedTerraformingBudget`):** 38 MiB TLSF fraction; **no pre-placement cursor refusal flag**.
+  - **Voxels (`usedTerraformingBudget`).** No voxel-specific refusal flag was found in the inspected cursor path.
   - **Entities (`usedSavegameBudget`):** `[GameServer + 0x20] + 0x4b0` (dedicated `[obj + 0x478]` via `0x709800`),
     replicated beside voxels (`+0x6c6d68 -> +0x469fa8`, UI `+0x469db8`), sets cursor flag `SaveMemoryBudgetExhausted`
     (`0x80000`, `0x29d7ec..0x29d83c`) at `>= 0.999`.
@@ -928,39 +930,41 @@ Static inspection (**[dis]** capstone) across pre-update (`client 27234833` / `s
   - **Water:** `[WaterSim + 0xbc4]` replicated from server (`0x11567d9`); separate fluid column cap `[r15+0xc] * [r15+4] * 8` (`0x113cc40`).
   - **Save base array & per-record cap:** `save2` (`0xe4aaa0`, `[rsi + 0x1178]`) starts inline at 16 bases and grows dynamically on the
     heap (`0x873160` / `0x847b20`); `[save2] Savegame exceeds base limit.` (`0xe4b4ef`) fires only on grow/element-init failure.
-    Each individual `VoxelSaveRecord` still caps collection at 4,096 chunks (`0x1000` stack array, §16).
-- **Three silent OOM drop paths in `VoxelStore::insert` (`0x10e2720`, returns `void`).**
-  1. **32,768-chunk 4× HashMap grow cliff.** `VoxelStore::create` (`0x10d8b6a..0x10d8bed`) sizes `store + 0x120` from hardcoded
+    Each individual `VoxelSaveRecord` still caps collection at 4,096 chunks (`0x1000` stack array, §12).
+- **Three allocation failure paths in `VoxelStore::insert` (`0x10e2720`, returns `void`).**
+  1. **Chunk map growth.** `VoxelStore::create` (`0x10d8b6a..0x10d8bed`) sizes `store + 0x120` from hardcoded
      stock constants `0xa0` (160 m) and `0x10` (16 bases): `16 * ((160 + 30) >> 4)^3 = 21,296` rounded up to `32,768`
      (`maxCount = 0x8000`, `capacity = 65,536` slots = `1.008 MiB`). Inserting chunk `#32,769` hits `HashMap::findOrInsert`
      (`0x10ea4ee..0x10ea508`), which sees `capacity < 0x20000` and requests **4× growth = `262,144` slots**. `HashMap::grow`
      (`0x10f4ca8`) -> `0x10f3fb0` allocates the new `262,144`-slot table alongside the old table via non-fatal `0x88d400`
-     (`32 KiB + 2 MiB + 2 MiB = 4.032 MiB` simultaneous allocation out of the 38 MiB TLSF heap). Above **`~89.4%`** usage
-     (`< 4.032 MiB` free), allocation fails, `ChunkMap::getOrCreate` (`0x10e3130`) returns `{NULL, 0}`, and `VoxelStore::insert`
-     returns silently with no log entry. Because `VoxelStore::create` resets the table back to `65,536` slots on every world load,
-     a world that previously grew past 32,768 chunks while below 89.4% deadlocks at 32,768 chunks after a restart/reload if
-     `VoxelLoadRecord` crosses 89.4% before chunk `#32,768`. `VoxelLoadRecord` (`0x10d4db0`, calling `VoxelStore::insert` at
-     `0x10d520a` and `0x10d578e`) checks no return status and logs nothing on drop.
-  2. **320 KiB chunk pool slab (`0x10e3227..0x10e3262`).** Every 1,024 new chunks allocates `1024 * 0x140 + 8 = 327,688` bytes from
-     `store + 8`; TLSF failure erases the key and returns `{NULL, 0}` silently.
+     (`32 KiB + 2 MiB + 2 MiB = 4.03125 MiB` of table storage). This is about 10.6% of the nominal heap.
+     The remaining 89.4% is arithmetic for that one growth request. The meter does not indicate whether a grow
+     is needed, whether the table already grew, or how much contiguous space remains. If allocation fails,
+     `ChunkMap::getOrCreate` (`0x10e3130`) can return `{NULL, 0}` and the insert can return without a log entry.
+     `VoxelLoadRecord` (`0x10d4db0`, calls at `0x10d520a` and `0x10d578e`) checks no insert result. A different
+     allocation order on reload could affect growth. Neither a permanent failure nor a restart trigger is established.
+  2. **320 KiB chunk pool slab (`0x10e3227..0x10e3262`).** With no reusable slot and a full slab, the next slab needs
+     `1024 * 0x140 + 8 = 327,688` bytes from `store + 8`. Allocation failure erases the key and returns `{NULL, 0}`.
   3. **Per-chunk compressed brick / block-table allocation (`0x10f660c..0x10f66d3`).** Building blocks (materials `128..255`) are
      never uniform-encoded (`0x10e33b0` allows only air `0x0000` or terrain `1..127` at fill `0xff`). TLSF failure jumps to
      `0x10f694a` and silently drops the brick.
 - **Partial placement rollback and material accounting.** `VoxelWrite` (`0x10e36c0`) runs the blueprint edit callback into stack
   brick buffers (recording modified per-material counts in `uint32[256]` and setting `changed = 1` at `[rbp + 0x88]`) **before**
-  calling `void StoreCommit` (`0x10e3330`). When a multi-brick blueprint straddles an already-loaded chunk and a chunk that fails
-  allocation, the existing chunk commits while the failing brick(s) silently drop. `VoxelWorld_placeBlueprint` (`0xaa1fb0`)
-  returns `byte [rbp + 0x88]` (`0xaa218f`, still `true`), so the server caller (`0x4988a7 -> 0x4988d1 -> 0x498290`) debits the
-  full temporary cell count. Client-side predicted edits live in `store + 0x1f0` (512 chunks) and expire unconfirmed chunks after
-  500 ms (`0x10f70e4`, `0x1dcd6500` ns), producing a brief visual placement followed by rollback to the server-committed subset.
-- **Empty stock-size altars fill `VoxelStore`.** Every server tick, `BuildZoneSystem` (`0xee04b0`, called at `0xe81197`) enqueues
+  calling `void StoreCommit` (`0x10e3330`). Different bricks of one edit could therefore have different outcomes.
+  `VoxelWorld_placeBlueprint` (`0xaa1fb0`) returns `byte [rbp + 0x88]` (`0xaa218f`). The server caller
+  (`0x4988a7 -> 0x4988d1 -> 0x498290`) can see the temporary counts even if a later allocation failed.
+  Client prediction uses `store + 0x1f0` (512 chunks) and a 500 ms expiry (`0x10f70e4`, `0x1dcd6500` ns).
+  Distinguishing prediction from a partial write needs server-side placement, inventory and reload observations.
+- **Terrain snapshots in empty zones.** `BuildZoneSystem` (`0xee04b0`, called at `0xe81197`) enqueues
   new/expanded base boxes via `0x10d79c0` (`0xee0a13`) into `VoxelWorld + 0x1a40`. `VoxelWorld::update` (`0x10f52d0`,
   `0x10f5fb9..0x10f61b1`) drains that queue once tiles are ready (`0x10ebca0`), reading every 4 m brick of baked terrain in
-  `floor(lo/4)*8 .. ceil(hi/4)*8` (`0x10da8b0`) and calling `StoreCommit` (`0x10e3330`) into `store + 0x120`. Even a completely
-  empty stock 160 m altar commits up to `11^3 = 1,331` chunks into `VoxelStore` and into the save. Vanilla `16 * 1,331 = 21,296`
-  chunks fits below 32,768; exceeding 16 stock bases (for example, 35 stock bases = up to `46,585` chunks) crosses both the 32,768
-  grow cliff and the 38 MiB TLSF budget while every individual record stays at `<= 1,331` chunks (well below the 4,096 per-record
-  writer cap). `voxel_save.cpp` (`compactBaseTerrain`) intentionally skips stock-size zones (`enlarged == false`).
+  `floor(lo/4)*8 .. ceil(hi/4)*8` (`0x10da8b0`) and calling `StoreCommit` (`0x10e3330`) into `store + 0x120`.
+  A zone can use storage even with no player construction. A half-open 160 m cube intersects at most
+  `11^3 = 1,331` 16 m chunks by volume. The save writer also counts touching faces (§12). With both ends
+  on the chunk grid, it can consider 12 positions per axis, up to `12^3 = 1,728` candidates for that cube.
+  Neither bound gives a count of distinct stored chunks or their byte cost. Alignment, overlap, zone sizes,
+  content and compression all matter. The 4,096-chunk writer cap applies to one record. Kiln's
+  `compactBaseTerrain` skips stock-size zones. Its synthetic 35-record test checks only that decision.
 - **Client meshing pools (rendering vs persistence).** Client `VoxelMeshing` (`0x1e13e0`, `0x1e1584..0x1e1615`) allocates fixed
   TLSF pools (`VoxelMeshing/Nodes` 18 MiB, `VoxelMeshing/Chunks` 2 MiB, `VoxelMeshing/Meshing` 12 MiB), alongside the client
   `VoxelWorld`'s own 38 MiB `"Terraforming"` TLSF heap (`0x85332d`) and 32,768-chunk initial map. Whether world-wide high chunk
@@ -968,6 +972,6 @@ Static inspection (**[dis]** capstone) across pre-update (`client 27234833` / `s
 - **Pre-update (`27234833`/`27235125`) vs Hotfix 9 (`27410447`/`27410843`).** `VoxelStore::create`, `ChunkMap::init`,
   `ChunkMap::getOrCreate`, `HashMap::findOrInsert`, `HashMap::grow`, `VoxelStore::insert`, `StoreCommit`, `VoxelWrite`,
   `VoxelSaveRecord`, `getUsedTerraformingBudget`, `PlaceBlueprint`, `VoxelWorld_placeBlueprint`, `BuildZoneSystem` (`0xee04b0`
-  vs `0xee03e0`, 193 instructions), `VoxelMeshing_init`, and `worldCapacityTooltip` thresholds are structurally identical across
-  pre-update and Hotfix 9 (`VoxelLoadRecord` differs only in minor register/stack slot selection). Hotfix 9 did not reduce any
-  voxel capacity or change commit/save/meshing logic; updating forced a full world reload and Vulkan pipeline cache rebuild.
+  vs `0xee03e0`, 193 instructions), `VoxelMeshing_init`, and `worldCapacityTooltip` showed no relevant change in the
+  inspected paths. The comparison does not rule out a game or mod regression elsewhere. A matched comparison would
+  need separate controls for game version, Kiln version, zone count, zone size and reload.

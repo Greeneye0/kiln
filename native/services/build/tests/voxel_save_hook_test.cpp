@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
         return KILN_OK;
     };
     world.component = [](KilnEntity altar, uint32_t hash, uint32_t* n) -> const void* {
-        assert(altar == 10 && hash == ecs_hash("Level"));
+        assert(altar >= 10 && altar < 10 + active_bzs->count && hash == ecs_hash("Level"));
         *n = sizeof level;
         return have_level ? &level : nullptr;
     };
@@ -367,12 +367,14 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < many; ++i) {
         stock_regions[i].id = {uint8_t(i + 1)};
         stock_zones[i].id = stock_regions[i].id;
-        stock_zones[i].altar = 10;
+        stock_zones[i].altar = 10 + i;
         for (int a = 0; a < 3; ++a) {
-            stock_zones[i].lo[a] = -(80LL << 32);
-            stock_zones[i].hi[a] = 80LL << 32;
-            stock_regions[i].box.lo[a] = -80.f;
-            stock_regions[i].box.hi[a] = 80.f;
+            // Distinct bounds, each containing the synthetic brick at x = 96 m.
+            const int64_t center = a == 0 ? 24 + i : 0;
+            stock_zones[i].lo[a] = (center - 80) * (1LL << 32);
+            stock_zones[i].hi[a] = (center + 80) * (1LL << 32);
+            stock_regions[i].box.lo[a] = float(center - 80);
+            stock_regions[i].box.hi[a] = float(center + 80);
         }
     }
     Array<Zone> stock_bzs{stock_zones.data(), many, many};
@@ -383,14 +385,35 @@ int main(int argc, char** argv) {
     for (uint32_t lvl : {4u, 5u}) {
         level.current = lvl;
         voxel_save_begin(&stock_list, &stock_bzs);
+        // Prior refusal tests have already consumed one-shot warnings. A rejected
+        // list must not pass this check merely by leaving the bytes untouched.
+        assert(plan.records.size() == many && plan.next == 0);
         for (size_t i = 0; i < many; ++i) {
+            assert(plan.records[i].altar == stock_zones[i].altar && !plan.records[i].stock);
             auto data = original;
             blob = {data.data(), data.size(), data.size()};
             auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &stock_regions[i].box, materials);
+            assert(plan.next == i + 1);
             assert(call.ok() && call.value == 1 && blob.count == original.size() && data == original);
         }
     }
     assert(reads == reads_before_stock && warnings == warnings_before_stock);
+    // Same list, with the last zone enlarged. Earlier stock entries must not
+    // suppress or shift the one eligible writer after them.
+    stock_zones.back() = zones[1];
+    stock_zones.back().altar = 10 + many - 1;
+    stock_zones.back().id = stock_regions.back().id;
+    stock_regions.back().box = base.box;
+    voxel_save_begin(&stock_list, &stock_bzs);
+    assert(plan.records.size() == many && plan.records.back().stock);
+    for (size_t i = 0; i < many; ++i) {
+        auto data = original;
+        blob = {data.data(), data.size(), data.size()};
+        auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &stock_regions[i].box, materials);
+        assert(call.ok() && call.value == 1 && data == original);
+        assert(blob.count == (i + 1 == many ? header_size : original.size()));
+    }
+    assert(reads == reads_before_stock + 1 && warnings == warnings_before_stock);
     active_bzs = &bzs;
     std::puts("voxel save: simulated world save, level selection, refusal paths and rollback passed");
 }
