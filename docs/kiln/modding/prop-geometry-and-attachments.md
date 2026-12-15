@@ -1,6 +1,6 @@
 # Find props and inspect creature attachments
 
-Call these APIs on the server tick. A host reads its server world. A dedicated server lacks the model data, so treat a missing box or an unavailable attachment list as unknown. A joined client cannot perform either query.
+Call these APIs on the server tick. A host reads its server world. A dedicated server can measure collider boxes but lacks model data. A joined client cannot perform either query.
 
 Add `Build`, `Creatures`, `Spawn`, `Visuals` and `World` to your mod's `KilnServices`. These commands read snapshots and have nothing to dispose.
 
@@ -44,7 +44,9 @@ The box extends four metres to each side, one metre below your feet and three ab
 
 For one known prop, use `Build.PropBounds(entity)`. Check `ModelKnown` before interpreting a null `Model`. For a group, make one overlap query to avoid repeated scans.
 
-Kiln does not hide attachments, cast physics rays or report collider boxes in this release. Both commands only read.
+To find props on a dedicated server, check `build.props_overlap_collider` and call `Build.PropsOverlapping(min, max, PropExtent.Collider)`. Each hit carries a `Collider` world box. For one prop, call `Build.PropColliderBounds(entity)` and check `ColliderKnown`. [The build example](../services/build.md#find-props-by-their-bounds) shows how to handle an incomplete selection.
+
+Both commands only read. They cannot hide attachments or cast physics rays.
 
 The second command inspects only the nearest creature because each list call scans two component maps. A creature's rigid children can include lanterns and other props. A slot label alone does not tell you what a child does. Keep live references only for their original session. For portable references use `GameModelRef.Item(itemId)` or `GameModelRef.Prop(templateName)` and save their `Key`.
 

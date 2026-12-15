@@ -431,15 +431,19 @@ typedef struct KilnBuildBlockResult {
  * model has KILN_BUILD_GEO_MODEL_NONE instead. ---- */
 enum {
     KILN_BUILD_EXTENT_MODEL = 1u,     /* the parts' model boxes */
+    KILN_BUILD_EXTENT_COLLIDER = 2u,  /* authored collider shapes at current poses, independent of physics registration */
 };
 
 /* KilnBuildPropGeometry.flags */
 enum {
     KILN_BUILD_GEO_MODEL = 1u << 0,          /* model_min/max: the complete model extent */
+    KILN_BUILD_GEO_COLLIDER = 1u << 1,       /* the complete authored collider extent */
     KILN_BUILD_GEO_VISIBLE_KNOWN = 1u << 2,  /* KILN_BUILD_GEO_VISIBLE is known */
     KILN_BUILD_GEO_VISIBLE = 1u << 3,        /* some part draws known geometry and is known not hidden (Hide.isHidden) */
     KILN_BUILD_GEO_MATCH_MODEL = 1u << 4,    /* props_overlapping: the model extent meets the box */
+    KILN_BUILD_GEO_MATCH_COLLIDER = 1u << 5, /* props_overlapping: the collider extent meets the box */
     KILN_BUILD_GEO_MODEL_NONE = 1u << 6,     /* known: no part has a model (no extent, not unknown) */
+    KILN_BUILD_GEO_COLLIDER_NONE = 1u << 7,  /* known: no part has a collider shape */
 };
 
 /* KilnBuildPropGeometry.model_reason (0 when that extent is known) */
@@ -454,12 +458,16 @@ enum {
     KILN_BUILD_GEO_REASON_BAD_POSE = 7,      /* a part's transform or box is not finite */
     KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part changed incarnation or its parent chain could not be followed */
     KILN_BUILD_GEO_REASON_UNQUALIFIED = 9,   /* no qualified reading of this extent on this build */
+    KILN_BUILD_GEO_REASON_COLLIDER = 10,     /* invalid or unsupported shape, mode, slot or template */
 };
 
 typedef struct KilnBuildPropGeometry {
     uint32_t size;               /* in: sizeof(KilnBuildPropGeometry) = 288 */
     uint32_t flags;              /* KILN_BUILD_GEO_* */
     KilnBuildPropInfo prop;      /* as prop_info; prop.size is set to sizeof(KilnBuildPropInfo) */
+    /* One extent per reply. The original field names and stride stay unchanged.
+     * For COLLIDER queries these slots hold the collider corners and its reason.
+     * Model and visibility bits are then clear. */
     double model_min[3], model_max[3];
     uint32_t model_reason;       /* KILN_BUILD_GEO_REASON_* */
     uint32_t parts;              /* the entity and its loaded descendants that were measured */
@@ -477,6 +485,7 @@ typedef struct KilnBuildOverlapQuery {
 /* KilnBuildOverlapResult.incomplete: why complete is 0 (any number of bits) */
 enum {
     KILN_BUILD_OVERLAP_MODEL_UNKNOWN = 1u << 0,    /* some candidate's model extent is unknown */
+    KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN = 1u << 1, /* some candidate's authored collider extent is unknown */
     KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell of the box is not loaded now */
     KILN_BUILD_OVERLAP_UNPROVED = 1u << 3,         /* residency could not be checked (queries.collider_residency off,
                                                       kiln.queries missing, out of the world grid or not between steps) */
@@ -612,6 +621,10 @@ typedef struct KilnBuildApi {
     KilnResult(KILN_CALL* prop_geometry)(KilnEntity entity, KilnBuildPropGeometry* out);
     KilnResult(KILN_CALL* props_overlapping)(const KilnBuildOverlapQuery* query, KilnBuildPropGeometry* out,
                                              size_t capacity, KilnBuildOverlapResult* result);
+    /* Appended at 264. Check header.size and this member before requesting EXTENT_COLLIDER in props_overlapping.
+     * Same thread, result layout and errors as prop_geometry. Measures authored shapes including loaded parts
+     * in their current poses. Does not establish contact, placement clearance or registration with physics. */
+    KilnResult(KILN_CALL* prop_collider_bounds)(KilnEntity entity, KilnBuildPropGeometry* out);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -631,8 +644,8 @@ static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildA
 static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildApi, kept_chunks) == 240,
               "write_blocks (0.2.0-dev.32.18) appends at 232; kept_chunks (0.2.0-dev.33.2) at 240");
 static_assert(offsetof(KilnBuildApi, prop_geometry) == 248 && offsetof(KilnBuildApi, props_overlapping) == 256 &&
-                  sizeof(KilnBuildApi) == 264,
-              "prop_geometry, props_overlapping (0.2.0-dev.33.3) append at 248 (table 264 bytes, x64)");
+                  offsetof(KilnBuildApi, prop_collider_bounds) == 264 && sizeof(KilnBuildApi) == 272,
+              "prop_geometry and props_overlapping at 248, prop_collider_bounds at 264 (table 272 bytes, x64)");
 static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
 static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, prop) == 8 &&
                   offsetof(KilnBuildPropGeometry, model_min) == 224 &&
@@ -660,9 +673,10 @@ static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id)
 _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184 &&
                    offsetof(KilnBuildApi, zone_query) == 224 && offsetof(KilnBuildApi, write_blocks) == 232 &&
                    offsetof(KilnBuildApi, kept_chunks) == 240 && offsetof(KilnBuildApi, prop_geometry) == 248 &&
-                   sizeof(KilnBuildApi) == 264,
+                   offsetof(KilnBuildApi, props_overlapping) == 256 &&
+                   offsetof(KilnBuildApi, prop_collider_bounds) == 264 && sizeof(KilnBuildApi) == 272,
                "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; "
-               "kept_chunks at 240; prop_geometry, props_overlapping at 248 (table 264 bytes, x64)");
+               "kept_chunks at 240; prop extents at 248, prop_collider_bounds at 264 (table 272 bytes, x64)");
 _Static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
 _Static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, model_min) == 224 &&
                    sizeof(KilnBuildOverlapQuery) == 64 && sizeof(KilnBuildOverlapResult) == 24,

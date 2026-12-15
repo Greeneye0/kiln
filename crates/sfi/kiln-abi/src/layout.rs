@@ -1060,7 +1060,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildOverlapResult, scanned) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildOverlapResult, count) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildOverlapResult, undecided) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 264);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 272);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, status) == 8);
@@ -1095,6 +1095,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, kept_chunks) == 240);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, prop_geometry) == 248);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, props_overlapping) == 256);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, prop_collider_bounds) == 264);
     assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraPose>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraPose>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraPose, position) == 0);

@@ -371,6 +371,9 @@ KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 KilnResult KILN_CALL t_prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     return guarded("prop_geometry", [&] { return prop_geometry(e, out); });
 }
+KilnResult KILN_CALL t_prop_collider_bounds(KilnEntity e, KilnBuildPropGeometry* out) {
+    return guarded("prop_collider_bounds", [&] { return prop_geometry(e, out, true); });
+}
 KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t cap,
                                          KilnBuildOverlapResult* r) {
     return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
@@ -572,6 +575,7 @@ const KilnBuildApi kTable = {
     &t_kept_chunks,
     &t_prop_geometry,
     &t_props_overlapping,
+    &t_prop_collider_bounds,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {

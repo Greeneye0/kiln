@@ -31,6 +31,7 @@ pub const KILN_BUILD_BREAK_WORLD: i32 = 4;
 pub const KILN_BUILD_CELL_EXPECT: i32 = 2;
 pub const KILN_BUILD_CELL_LEAVE: i32 = 0;
 pub const KILN_BUILD_CELL_WRITE: i32 = 1;
+pub const KILN_BUILD_EXTENT_COLLIDER: i32 = 2;
 pub const KILN_BUILD_EXTENT_MODEL: i32 = 1;
 pub const KILN_BUILD_FIND_PLAYER_TERRAIN: i32 = 1;
 pub const KILN_BUILD_FIND_TERRAIN: i32 = 2;
@@ -41,10 +42,14 @@ pub const KILN_BUILD_F_IN_BASES: i32 = 2;
 pub const KILN_BUILD_F_RESPECT_ZONES: i32 = 1;
 pub const KILN_BUILD_F_TRANSIENT: i32 = 32;
 pub const KILN_BUILD_F_UNLOADED: i32 = 8;
+pub const KILN_BUILD_GEO_COLLIDER: i32 = 2;
+pub const KILN_BUILD_GEO_COLLIDER_NONE: i32 = 128;
+pub const KILN_BUILD_GEO_MATCH_COLLIDER: i32 = 32;
 pub const KILN_BUILD_GEO_MATCH_MODEL: i32 = 16;
 pub const KILN_BUILD_GEO_MODEL: i32 = 1;
 pub const KILN_BUILD_GEO_MODEL_NONE: i32 = 64;
 pub const KILN_BUILD_GEO_REASON_BAD_POSE: i32 = 7;
+pub const KILN_BUILD_GEO_REASON_COLLIDER: i32 = 10;
 pub const KILN_BUILD_GEO_REASON_LAYOUT: i32 = 2;
 pub const KILN_BUILD_GEO_REASON_MODEL_MISSING: i32 = 4;
 pub const KILN_BUILD_GEO_REASON_NONE: i32 = 0;
@@ -64,6 +69,7 @@ pub const KILN_BUILD_OP_FLATTEN: i32 = 3;
 pub const KILN_BUILD_OP_PAINT: i32 = 5;
 pub const KILN_BUILD_OP_REPLACE: i32 = 6;
 pub const KILN_BUILD_OP_SMOOTH: i32 = 4;
+pub const KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN: i32 = 2;
 pub const KILN_BUILD_OVERLAP_FILTER: i32 = 32;
 pub const KILN_BUILD_OVERLAP_MODEL_UNKNOWN: i32 = 1;
 pub const KILN_BUILD_OVERLAP_PARTS: i32 = 16;
@@ -410,4 +416,5 @@ pub struct KilnBuildApi {
     pub kept_chunks: Option<unsafe extern "C" fn(*mut KilnBuildKeptChunk, usize, *mut usize) -> KilnResult>,
     pub prop_geometry: Option<unsafe extern "C" fn(KilnEntity, *mut KilnBuildPropGeometry) -> KilnResult>,
     pub props_overlapping: Option<unsafe extern "C" fn(*const KilnBuildOverlapQuery, *mut KilnBuildPropGeometry, usize, *mut KilnBuildOverlapResult) -> KilnResult>,
+    pub prop_collider_bounds: Option<unsafe extern "C" fn(KilnEntity, *mut KilnBuildPropGeometry) -> KilnResult>,
 }

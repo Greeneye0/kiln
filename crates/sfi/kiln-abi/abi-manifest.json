@@ -1234,6 +1234,7 @@
             "item_template": 112,
             "keep": 120,
             "kept_chunks": 240,
+            "prop_collider_bounds": 264,
             "prop_geometry": 248,
             "prop_info": 88,
             "prop_place": 64,
@@ -1256,7 +1257,7 @@
             "write_by": 184,
             "zone_query": 224
           },
-          "size": 264
+          "size": 272
         },
         "KilnBuildBase": {
           "align": 8,
@@ -1557,7 +1558,7 @@
           "size": 104
         }
       },
-      "sha256": "89c9b6a12d895fb1068dc299d35a74fe768975d722130d2dcffb10fdb0802c21"
+      "sha256": "3d22c042d4a1786846069e8431641a2bad35ce4156d165dcda25003faa1aa529"
     },
     "native/core/abi/services/kiln_camera.h": {
       "function_macros": [],
@@ -16259,7 +16260,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "d85b34889c7755db260656fbee81d64073dce632b7935f36b1025bc8580bb981",
+    "src/layout.rs": "9a300fe04f316ed74fb2c69685d84a6751de1afad904d669dd5d249c94302a93",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16270,7 +16271,7 @@
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
-    "src/services/kiln_build.rs": "90522b70e74de61ebc2f24e8efabf30fca62198bf1204fb5c8b64bf386f28fcf",
+    "src/services/kiln_build.rs": "4d320812f4c8753e546e2cfa24fafe5e435d43fd01d8ba5df0b26acbd8aff5bc",
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "d5e14ce35b9c5f41a77678c11587a1f18688acb11081eb4acac06e5823ec065a",

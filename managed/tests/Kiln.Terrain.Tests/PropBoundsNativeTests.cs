@@ -27,6 +27,8 @@ public sealed unsafe class PropBoundsNativeTests
         Assert.Equal(64, Unsafe.SizeOf<PropGeometryNative.OverlapQuery>());
         Assert.Equal(24, Unsafe.SizeOf<PropGeometryNative.OverlapResult>());
         Assert.Equal(264, Unsafe.SizeOf<PropGeometryNative.Table>());
+        Assert.Equal(272, Unsafe.SizeOf<PropGeometryNative.ColliderTable>());
+        Assert.Equal(2, (int)PropExtent.Collider);
         // KILN_BUILD_EXTENT_* and the managed enum are the same numbers
         Assert.Equal(1, (int)PropExtent.Model);
         Assert.Null(PropGeometryNative.Of(null));
@@ -61,6 +63,46 @@ public sealed unsafe class PropBoundsNativeTests
         table.PropsOverlapping = &Overlap;
         table.PropGeometry = null;
         Assert.True(PropGeometryNative.Of(prefix) == null);
+    }
+
+    [Fact]
+    public void ColliderQueriesNeedTheAppendAndCannotConfuseModelAndShapeEvidence()
+    {
+        PropGeometryNative.ColliderTable t = default;
+        var prefix = (BuildNative.Table*)&t;
+        prefix->Header.Version = 1;
+        t.Base.PropGeometry = &Bounds;
+        t.Base.PropsOverlapping = &Overlap;
+        t.PropColliderBounds = &Bounds;
+        prefix->Header.Size = 264;
+        Assert.True(PropGeometryNative.Of(prefix) != null);
+        Assert.True(PropGeometryNative.Colliders(PropGeometryNative.Of(prefix)) == null);
+        prefix->Header.Size = 272;
+        Assert.True(PropGeometryNative.Colliders(PropGeometryNative.Of(prefix)) == &t);
+        t.PropColliderBounds = null;
+        Assert.True(PropGeometryNative.Colliders(PropGeometryNative.Of(prefix)) == null);
+        var g = Measured(PropGeometryNative.FCollider | PropGeometryNative.FMatchCollider);
+        var p = PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider);
+        Assert.True(p.ColliderKnown);
+        Assert.NotNull(p.Collider);
+        Assert.False(p.ModelKnown);
+        Assert.Null(p.HasVisibleModel);
+        Assert.Equal(PropExtent.Collider, p.MatchedBy);
+        var r = new PropGeometryNative.OverlapResult { Size = 24, Complete = 1, Count = 1, Scanned = 1 };
+        Assert.True(PropGeometryNative.ToOverlap([p], r, extent: PropExtent.Collider).Complete);
+        Assert.False(PropGeometryNative.ToOverlap([p], r).Complete);
+        var away = new WorldAabb(new(1, 1, 1), new(2, 2, 2));
+        Assert.Empty(PropGeometryNative.ToOverlap([p], r, away, extent: PropExtent.Collider).Matches);
+        g.ModelMin[0] = double.NaN;
+        Assert.False(PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider).ColliderKnown);
+        g = Measured(PropGeometryNative.FModel | PropGeometryNative.FCollider);
+        Assert.False(PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider).ColliderKnown);
+        Assert.False(PropGeometryNative.ToGeometry(&g, Lantern(), true).ModelKnown);
+        g = Measured(PropGeometryNative.FColliderNone);
+        var empty = PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider);
+        Assert.True(empty.ColliderKnown);
+        Assert.Null(empty.Collider);
+        Assert.Null(empty.MatchedBy);
     }
 
     [Fact]

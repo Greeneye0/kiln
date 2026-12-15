@@ -2,6 +2,7 @@
 // Production scanner, resolver and coverage calls with synthetic service leaves.
 #define KILN_BUILD_PROP_BOUNDS_TEST
 #include "../props.cpp"
+#include "services/kiln_gamedata.h"
 #include <cassert>
 #include <cstdio>
 
@@ -11,6 +12,10 @@ KilnSpawnApi spawn{};
 KilnWorldApi world{};
 KilnQueriesApi queries{};
 KilnModelRefApi model{};
+KilnGamedataApi gd{};
+uint32_t template_reads = 0;
+std::string shape = R"({"$type":"BoxColliderData","enabled":true,"offset":{"x":-490,"y":0,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"halfSize":{"x":1,"y":1,"z":1}}})";
+bool mismatched = false, absent = false;
 KilnWorldLifetimeInternalApi ledger{};
 bool ledger_on = false, bad_count = false, bad_size = false;
 uint32_t replaced = 0, stamp[2] = {7, 9}, coverage_cells = 1;
@@ -26,6 +31,7 @@ uint32_t template_flags = 0, transforms = 0;
 uint32_t walks = 0, item_reads = 0;
 bool helper = false, linked = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
+    if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return &gd;
     if (kb::sv(key) == KILN_WORLD_LIFETIME_INTERNAL_SERVICE && ledger_on) return &ledger;
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
     if (kb::sv(key) == KILN_MODEL_REF_SERVICE) return missing ? nullptr : &model;
@@ -49,7 +55,28 @@ uint32_t fnv1a(std::string_view s, uint32_t h) {
 bool seh_copy(void* dst, const void* src, size_t n) { std::memcpy(dst, src, n); return true; }
 }  // namespace kb
 
+static void composed_shapes() {
+    // The two rotations cancel. The offset is rotated by the part alone
+    // (cos=3/5, sin=4/5), and only scale.x enters the collider transform.
+    const kpb::Pose part{{-10, 2, -4}, {0, 0, 1, 2}, {-2, 3, 4}};
+    kpb::Shape s{kpb::Shape::BoxShape, {5, 0, 0}, {0, 0, -1, 2}, {1, -4, 3}};
+    kpb::Box box{};
+    assert(kpb::shape_box(s, part, &box));
+    assert(box.min[0] == -18 && box.min[1] == -14 && box.min[2] == -10);
+    assert(box.max[0] == -14 && box.max[1] == 2 && box.max[2] == 2);
+    // The tilted cylinder runs from (-16,-6,-4) to (0,-18,-4).
+    // Its discs project to radii 6, 8 and 10 on the three world axes.
+    s.kind = kpb::Shape::Cylinder;
+    s.rotation[2] = 0;
+    s.radius = 5;
+    s.length = 10;
+    assert(kpb::shape_box(s, part, &box));
+    assert(box.min[0] == -22 && box.min[1] == -26 && box.min[2] == -14);
+    assert(box.max[0] == 6 && box.max[1] == 2 && box.max[2] == 6);
+}
+
 int main() {
+    composed_shapes();
     api.size = sizeof api;
     api.service = &service;
     api.side = [] { return side; };
@@ -244,6 +271,94 @@ int main() {
     side = KILN_SIDE_SERVER;
     assert(query() == KILN_OK && !r.complete && !r.count);
     assert(kb::prop_geometry(5000, &hit) == KILN_OK && hit.flags == 0 && hit.model_reason == KILN_BUILD_GEO_REASON_NO_MODEL_DATA);
+    // Server data has collision shapes even without RenderModel. This landmark
+    // reaches the query with a rotated/offset shape while its anchor is at x=500.
+    gd.header = {sizeof gd, KILN_GAMEDATA_VERSION};
+    gd.count = [](uint32_t section) { return section == KILN_GD_TEMPLATES ? 2u : 0u; };
+    gd.find = [](uint32_t section, KilnStr key, KilnGdEntry* e) -> KilnResult {
+        e->section = section;
+        e->guid[0] = 2;
+        char k[16];
+        std::snprintf(k, sizeof k, "0x%08x", kmr::fnv_guid(e->guid));
+        if (kb::sv(key) != k) e->guid[0] = 3;
+        e->id = kmr::fnv_guid(e->guid);
+        if (mismatched) e->guid[1] = 1;
+        return KILN_OK;
+    };
+    gd.get_json = [](uint32_t section, uint32_t, KilnStr path, char* buf, size_t cap, size_t* len) -> KilnResult {
+        ++template_reads;
+        if (replaced) ++stamp[replaced - 5000];
+        assert(section == KILN_GD_TEMPLATES && kb::sv(path) == "ColliderResourceComponent");
+        std::string data = absent ? R"({"error":"no component ColliderResourceComponent"})" :
+            R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":[{"attachmentSlot":"Root","dataArray":[)" + shape + "]}]}}";
+        *len = data.size();
+        if (cap <= data.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(buf, data.c_str(), data.size() + 1);
+        return absent ? KILN_ERR_NOT_FOUND : KILN_OK;
+    };
+    count = 3;
+    q.extent = KILN_BUILD_EXTENT_COLLIDER;
+    gd.header.size = offsetof(KilnGamedataApi, get_json);
+    assert(query() == KILN_OK && !r.complete && !r.count && !template_reads &&
+           r.incomplete == KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN);
+    gd.header.size = sizeof gd;
+    assert(query() == KILN_OK && r.complete && r.scanned == 2 && r.count == 1 && hit.prop.entity == 5000);
+    assert(template_reads == 1 && hit.model_min[0] == 9 && hit.model_max[0] == 11);
+    assert(hit.flags == (KILN_BUILD_GEO_COLLIDER | KILN_BUILD_GEO_MATCH_COLLIDER));
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.flags == KILN_BUILD_GEO_COLLIDER);
+    mismatched = true;
+    assert(query() == KILN_OK && !r.complete && r.undecided == 2 && !r.count &&
+           (r.incomplete & KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN));
+    mismatched = false;
+    absent = true;
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.flags == KILN_BUILD_GEO_COLLIDER_NONE);
+    assert(query() == KILN_OK && r.complete && !r.count);
+    absent = false;
+    const auto original = shape;
+    shape += R"(,{"$type":"UnknownShape"})";
+    assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 2);
+    shape = "";
+    assert(query() == KILN_OK && r.complete && !r.count);
+    auto data = nlohmann::json::parse(original);
+    data["shape"]["halfSize"] = {{"x", -1}, {"y", 4}, {"z", 3}};
+    data["orientation"] = {{"x", 0}, {"y", 0}, {"z", 1}, {"w", 1}};  // Y to -X
+    auto measure = [&] {
+        shape = data.dump();
+        assert(kb::prop_geometry(5000, &hit, true) == KILN_OK);
+        return hit.flags == KILN_BUILD_GEO_COLLIDER;
+    };
+    assert(measure() && hit.model_min[0] == 6 && hit.model_max[0] == 14 && hit.model_min[1] == 4);
+    data["$type"] = "SphereColliderData";
+    data["shape"] = 2.5;  // GameData flattens single scalar fields
+    assert(measure() && hit.model_min[0] == 7.5 && hit.model_max[2] == 7.5);
+    data["$type"] = "CapsuleColliderData";
+    data["shape"] = {{"radius", 2}, {"length", -7}};
+    assert(measure() && hit.model_min[0] == 8 && hit.model_max[0] == 19 && hit.model_max[1] == 7);
+    data["$type"] = "CylinderColliderData";
+    assert(measure() && hit.model_min[0] == 10 && hit.model_max[0] == 17 && hit.model_min[1] == 3);
+    data["shape"]["radius"] = -1;
+    assert(!measure() && hit.model_reason == KILN_BUILD_GEO_REASON_COLLIDER);
+    data["shape"]["radius"] = 1e100;
+    assert(!measure());
+    data["shape"]["radius"] = 2;
+    data["enabled"] = false;
+    assert(!measure());
+    data["enabled"] = true;
+    data["orientation"]["z"] = data["orientation"]["w"] = 0;
+    assert(!measure());
+    shape = original + std::string(5000, ' ') + "," + original;
+    template_reads = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 1 && template_reads == 2);
+    assert(!kpb::decode_collider(R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":[{"attachmentSlot":"Root","dataArray":[]},{}]}})").known);
+    shape = original;
+    child = true;
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.parts == 2 &&
+           hit.flags == KILN_BUILD_GEO_COLLIDER && hit.model_min[2] == -952);
+    missing_pose = true;
+    assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
+    missing_pose = child = false;
+    q.extent = KILN_BUILD_EXTENT_MODEL;
+    count = 0;
     side = KILN_SIDE_CLIENT;
     missing = true;
     assert(query() == KILN_OK && !r.complete);
@@ -286,6 +401,11 @@ int main() {
         assert(kb::prop_geometry(5000, &hit) == KILN_OK && !hit.flags && !hit.incarnation &&
                hit.model_reason == KILN_BUILD_GEO_REASON_PARTS);
         assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
+        q.extent = KILN_BUILD_EXTENT_COLLIDER;
+        assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && !hit.flags && !hit.incarnation &&
+               hit.model_reason == KILN_BUILD_GEO_REASON_PARTS);
+        assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
+        q.extent = KILN_BUILD_EXTENT_MODEL;
     }
     replaced = 0;
     ledger.current = [](KilnEntity, uint32_t*) -> KilnResult { return KILN_ECS_ERR_BUSY; };

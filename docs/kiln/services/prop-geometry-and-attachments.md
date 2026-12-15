@@ -6,16 +6,17 @@ These APIs return read-only snapshots. The [modding example](../modding/prop-geo
 |---|---|---|
 | `GameModelRef.Item`, `Prop`, `Key`, `TryParse` | Any thread | Values need no service. Kiln resolves models through `visuals.model_ref`. |
 | `Build.PropBounds(entity)` | Server tick and `kiln.build` | `build.prop_model_bounds` covers model boxes. Individual models may be missing. |
-| `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` also needs `queries.collider_residency` to check coverage. |
+| `Build.PropColliderBounds(entity)` | Server tick and `kiln.build` | `build.prop_collider_bounds` reads template shapes on hosts and dedicated servers. |
+| `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` for models or `build.props_overlap_collider` for colliders. Both need `queries.collider_residency` to check coverage. |
 | `CreatureAttachments.List` and `TryList` | Server tick | `visuals.creature_attachments` requires a slot catalog, model data and verified entity lifetimes. |
 
 ## Not in this release
 
-These APIs only read. There are no collider boxes, no physics ray against colliders and no way to hide, show or change a creature's attachment. `PropExtent` has one value, `Model`. `CreatureAttachments` lists children and cannot change them. A model box or a resident cell never proves collision, placement clearance or a clear line of sight.
+These APIs only read. `CreatureAttachments` lists children and cannot change them. There is no physics ray against colliders. A box or a resident cell never proves collision, placement clearance or a clear line of sight.
 
 ## Sides
 
-A host reads the running server world. The menu and a joined client have no authoritative world. A dedicated server lacks cooked render models. Its prop boxes and visibility are unknown, overlaps are incomplete and attachment enumeration is unavailable. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
+A host reads the running server world. The menu and a joined client have no authoritative world. A dedicated server can measure collider boxes. It lacks cooked render models, so model boxes and visibility are unknown, model overlaps are incomplete and attachment enumeration is unavailable. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
 
 ## Cost
 
@@ -34,6 +35,12 @@ Positions are in world metres. Y points up. A `WorldAabb` includes both corners,
 | false | null | Missing evidence. Read `Reason`. |
 
 `HasVisibleModel` describes first-LOD model geometry and the known hide flag, independent of camera position or occlusion. An indexed mesh with missing vertices or an invalid material reference leaves the model unknown. Visibility can also be unknown when the box is known. `Parts` counts the measured entities.
+
+## Collider boxes
+
+`Build.PropColliderBounds(entity)` and `Build.PropsOverlapping(min, max, PropExtent.Collider)` use each loaded part's current world position, rotation and uniform collider scale. Kiln encloses the template's enabled root boxes, spheres, capsules and cylinders, including trigger shapes. The box can include gaps between parts. It describes authored geometry and cannot tell which shapes are registered or blocking at this instant.
+
+Read `Collider` when `ColliderKnown` is true. A null box then means every part lacks shapes. Missing data, an unsupported mode, a disabled or unrecognized shape, or an unreadable part leaves the extent unknown. See `Reason` for details. A collider request leaves `ModelKnown` false and `HasVisibleModel` null. A model request leaves `ColliderKnown` false.
 
 ## Overlaps
 

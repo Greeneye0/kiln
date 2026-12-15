@@ -407,6 +407,26 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 creature, pet, farm animal, villager, projectile or animal bait id (`ArgumentException`: kiln.build never removes those), a
 transaction the options cannot join, and kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 
+### Find props by their bounds
+
+To copy a landmark that reaches into a selection, call `Build.PropsOverlapping` once on the server tick. The
+prop's origin can be outside the selection. Touching a face counts. For example, given two world positions
+`min` and `max`, collect placed props whose authored collider boxes reach the selection on a host or dedicated server.
+
+```csharp
+var found = Build.PropsOverlapping(min, max, PropExtent.Collider);
+if (!found.Complete) throw new InvalidOperationException(found.Reason);
+foreach (var hit in found.Matches)
+    Console.WriteLine($"{hit.Prop.Entity} reaches the selection with {hit.Collider!.DisplayName}");
+```
+
+`Build.PropColliderBounds(entity)` measures one prop and its loaded children. A true `ColliderKnown` with a null
+`Collider` means there were no shapes. A false value means the extent is unknown. For model bounds and
+`HasVisibleModel`, call `Build.PropBounds(entity)` or omit the extent in the overlap call on a host. A dedicated
+server has no model data. Each query measures only the requested extent, and even a complete result covers only
+loaded props. The boxes enclose empty space too. See [prop geometry](prop-geometry-and-attachments.md) for coverage,
+cost and the difference between an authored shape and live physics.
+
 ### Prop scale (since 0.2.0-dev.32.17)
 `BuildOptions.Scale` places a prop at an absolute scale: one factor for all three axes, the value `PlacedProp.Scale`
 reads back, so a copy or an undo passes what it read. **Null (the default) leaves the template's own scale untouched**;

@@ -77,6 +77,41 @@ public sealed class PropBoundsConsumerTests
     }
 
     [Fact]
+    public void AuthoredShapesWorkWithoutRenderedModelsAndPreserveIncompleteHits()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step();
+        var landmark = Prop(4001, PropFlags.Placed, false) with
+        {
+            ColliderKnown = true, Collider = new WorldAabb(new(-1, 0, 0), new(1, 2, 3)),
+        };
+        var empty = Prop(4002, PropFlags.Placed) with { ColliderKnown = true };
+        var missing = Prop(4003, PropFlags.Placed);
+        kiln.SetPropBounds([missing, empty, landmark]);
+        kiln.Capabilities.Override("build.prop_model_bounds", false);
+        var query = () => kiln.Run(() => Build.PropsOverlapping(new(2, 2, 3), new(1, 0, 0), PropExtent.Collider));
+        var partial = query();
+        Assert.False(partial.Complete);
+        Assert.Equal(1, partial.Undecided);
+        var hit = Assert.Single(partial.Matches);
+        Assert.Equal(PropExtent.Collider, hit.MatchedBy);
+        Assert.Equal(landmark.Collider, hit.Collider);
+        Assert.Null(hit.HasVisibleModel);
+        Assert.False(hit.ModelKnown);
+        Assert.True(kiln.Run(() => Build.PropColliderBounds(new(4002)))!.ColliderKnown);
+        Assert.Null(kiln.Run(() => Build.PropBounds(new(4001)))!.Model);
+        kiln.SetPropBounds([landmark, empty]);
+        Assert.True(query().Complete);
+        kiln.SetPropBounds([landmark, empty], resident: false);
+        Assert.False(query().Complete);
+        Assert.Single(query().Matches);
+        kiln.Capabilities.Override("build.prop_collider_bounds", false);
+        Assert.Empty(query().Matches);
+        Assert.False(kiln.Run(() => Build.PropColliderBounds(new(4001)))!.ColliderKnown);
+    }
+
+    [Fact]
     public void PropBounds_ExcludesPlayerAndMissingIds()
     {
         using var kiln = new KilnHarness();
