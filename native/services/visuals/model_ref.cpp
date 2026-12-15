@@ -363,6 +363,8 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
         rc = template_model(gd, ref->template_guid, out);
     }
     if (rc != KILN_OK) {
+        if (rc == KILN_ERR_NOT_FOUND && g_cache.erase(gen, ref->kind, id, key))
+            out->generation = g_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
         if (rc != KILN_ERR_NOT_FOUND && out->reason == KILN_MODEL_REASON_NONE) out->reason = KILN_MODEL_REASON_NOT_READY;
         return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
     }
@@ -427,11 +429,13 @@ KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnV
         ref.kind = KILN_MODEL_REF_PROP;
         std::memcpy(ref.key, template_name.ptr, template_name.len);
     }
+    if (!g_api || !g_api->on_tick_thread || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     KilnModelDescriptor model{};
     model.size = sizeof model;
     const auto rc = t_resolve(&ref, &model);
     if (rc != KILN_OK) return rc;
-    if (model.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE | KILN_MODEL_EMPTY))
+    if (model.reason == KILN_MODEL_REASON_MODEL_MISSING ||
+        (model.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE | KILN_MODEL_EMPTY)))
         return KILN_ERR_NOT_FOUND;
     constexpr uint32_t required = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY;
     if (model.reason || model.source != KILN_MODEL_SOURCE_RESOURCE || (model.flags & required) != required)
