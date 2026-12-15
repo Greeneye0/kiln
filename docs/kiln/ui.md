@@ -1516,7 +1516,7 @@ if (preview != null) ui.CharacterPreview(preview);       // its requested size t
 preview?.Dispose();
 preview = null;
 ```
-- **Equipped villagers and NPCs** (since 0.2.0-dev.33.8) use the same drawing calls. Check
+- **Equipped villagers and NPCs** (since 0.2.0-dev.33.7) use the same drawing calls. Check
   `Ui.CharacterPreviewEntityCapability` and call `Ui.CreateEntityPreview(subject, width, height)`
   with the client entity id. The preview waits for that character's equipment and ends if the
   entity disappears. See [model presentation](modding/model-presentation.md).

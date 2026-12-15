@@ -22,7 +22,7 @@ public static unsafe partial class Items
         public const int UnitsPerCharge = 64;
 
         /// <summary>Read the current balancing table's water units per charge after boot. Returns null when no
-        /// unique readable value is available. Since 0.2.0-dev.33.8.</summary>
+        /// unique readable value is available. Since 0.2.0-dev.33.7.</summary>
         [TickThreadOnly]
         public static uint? ReadUnitsPerCharge()
         {

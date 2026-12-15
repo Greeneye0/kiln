@@ -18,6 +18,7 @@ protection only when the player chooses that item on its own.
 | `outside-loader-<engine>` | A recognized loader on disk or in Kiln's chain list, with enabled mods of that kind in the active profile | Set aside the listed files or switch off the listed lines |
 | `chain-missing` | Kiln's chain list refers to missing DLLs | Comment out the affected lines |
 | `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` | Open Runtime for Repair or Switch from ShroudForge |
+| `incomplete-emf-mods` | A full scan finds EMF mod folders missing required files. The quick check skips this folder scan. | Add the complete download in Library. Doctor leaves the original files in place. |
 | `unlisted-mods` | Mods in the game folder that the profile does not load | Open Play to review and add them |
 | `kiln-update-needed` | Profile mods need a newer Kiln | Open Runtime to review the update, or follow the launcher update instructions |
 | `steam-prefers-system32` | Steam on Windows runs with “prefer System32 images” enabled | Exit Steam, restart it and try Play again |

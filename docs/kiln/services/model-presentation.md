@@ -9,7 +9,7 @@ The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-atta
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
-| `ui.character_preview.entity` | kiln.ui and kiln.preview | client with the preview backend, equipped model inputs and ECS reads (since 0.2.0-dev.33.8) |
+| `ui.character_preview.entity` | kiln.ui and kiln.preview | client with the preview backend, equipped model inputs and ECS reads (since 0.2.0-dev.33.7) |
 
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
 A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
@@ -126,7 +126,7 @@ client-world incarnation ledger and a per-recipient binding at play time; the AP
 
 ## Character preview of an entity
 
-Since 0.2.0-dev.33.8, `Ui.CreateEntityPreview(EntityId subject, int width, int height)` opens a reference to a
+Since 0.2.0-dev.33.7, `Ui.CreateEntityPreview(EntityId subject, int width, int height)` opens a reference to a
 live client entity. Check `Ui.CharacterPreviewEntityCapability` before creating it. `Subject` retains the requested id.
 `Ui.CreateCharacterPreview(int width, int height)` stays a single-overload method for the local character and returns null for `Subject`. Both expose a nonempty `DisplayName`.
 

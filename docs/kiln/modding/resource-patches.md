@@ -403,7 +403,7 @@ static HashSet<string> Names(BootContext boot, string key)
 
 ## Water settings
 
-Since 0.2.0-dev.33.8, `WaterPatches` builds ordinary shared resource patches. Choose the settings in
+Since 0.2.0-dev.33.7, `WaterPatches` builds ordinary shared resource patches. Choose the settings in
 `Mod.OnBoot` and stage them with `BootDefinitions`. Set `"boot": true` in the manifest. Use the same settings
 on both sides of a multiplayer game. A change takes effect at startup and needs a restart to change again.
 

@@ -64,7 +64,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
         }
     }
     /// <summary>The requested client entity, or null for a local preview. Kept even after disposal.
-    /// Since 0.2.0-dev.33.8.</summary>
+    /// Since 0.2.0-dev.33.7.</summary>
     public EntityId? Subject { get; }
     /// <summary>A nonempty label for the chosen subject. It does not look up a name on the render thread.
     /// Since 0.2.0-dev.33.3.</summary>
@@ -177,13 +177,13 @@ public static unsafe partial class Ui
     public static UiCharacterPreview CreateCharacterPreview(int width, int height) => CreatePreview(null, width, height);
 
     /// <summary>Client support for previews of equipped characters. A particular entity still needs to be present
-    /// in the client's equipment renderer. Since 0.2.0-dev.33.8.</summary>
+    /// in the client's equipment renderer. Since 0.2.0-dev.33.7.</summary>
     public const string CharacterPreviewEntityCapability = "ui.character_preview.entity";
 
     /// <summary>Preview a live client entity with its resolved equipment. The preview waits while the client has no
     /// equipped model for that entity. It never falls back to the local player. A despawn, changed entity generation
     /// or changed client binding ends the preview. Older runtimes, servers and missing subjects return an unavailable
-    /// preview. Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.8.</summary>
+    /// preview. Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.7.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
     public static UiCharacterPreview CreateEntityPreview(EntityId subject, int width, int height)
     {
