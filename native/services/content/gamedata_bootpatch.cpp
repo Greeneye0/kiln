@@ -966,6 +966,8 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // appended to the documents and checked with them. Only with kiln.combat's death guard on (fail closed).
     const size_t first_body = docs.size();
     std::map<size_t, std::string> clone_docs;
+    bool report_body_row = false;
+    uint32_t body_state = KILN_CAP_UNAVAILABLE, body_reason = KILN_CAP_REASON_NONE;
     std::string body_outcome;
     {
         villagercombat::Clones clones;
@@ -976,7 +978,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             // never the NPC's owner (whose exclusion would also remove the target on the next prepare).
             std::vector<kiln::boot::Doc> local;
             for (const auto& [id, row] : rows.items()) {
-                const auto mod = id.substr(0, id.find(':'));
+                const auto colon = id.find(':');
+                if (colon == std::string::npos || !colon || colon + 1 == id.size())
+                    return kiln::boot::refuse(out, issue, "", "", "", "kiln.knowledge: malformed NPC block index");
+                const auto mod = id.substr(0, colon);
                 if (input.out(mod)) continue;
                 const bool supported = row.contains("template") && row["template"].is_string() &&
                     villagercombat::add_clone(clones, id, row["template"].get<std::string>());
@@ -985,7 +990,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                     LOGW("boot: %s has combat but its mod does not take part in the boot generation. Add \"boot\": true to kiln.mod.json", id.c_str());
                     continue;
                 }
-                const auto key = "npcs." + id.substr(id.find(':') + 1) + ".combat";
+                const auto key = "npcs." + id.substr(colon + 1) + ".combat";
                 if (!supported)
                     return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat needs a game villager on the player's skeleton, side: both and clients: mod");
                 const auto& setup = row["combat"];
@@ -1026,7 +1031,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 LOGW("boot: villager combat: kiln.combat's villager death guard is off (%s): no villager gets a combat body in this start, every "
                      "villager stays as the game made him",
                      guard_off.c_str());
-                body_row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "no combat bodies in this start: the villager death guard is off (" + guard_off + ")");
+                report_body_row = true;
+                body_state = KILN_CAP_UNAVAILABLE;
+                body_reason = KILN_CAP_REASON_SERVICE_MISSING;
+                body_outcome = "no combat bodies in this start: the villager death guard is off (" + guard_off + ")";
             } else {
                 std::vector<villagercombat::Expanded> expanded;
                 villagercombat::Refusal r;
@@ -1050,7 +1058,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                         // A served original already carries the colliders. Inherit it exactly once.
                         if (const auto game = originals.find(e.villager->guid); game != originals.end()) {
                             if (game->second->brain != e.brain)
-                                return kiln::boot::refuse(out, issue, e.mod, villagercombat::kKind, e.key,
+                                return kiln::boot::refuse(out, issue, e.mod, villagercombat::kKind, e.name,
                                     std::string(e.villager->id) + " inherits the " + game->second->brain + " brain of " + game->second->villager->id);
                             continue;
                         }
@@ -1058,6 +1066,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                     }
                     docs.push_back({e.mod, e.key, nlohmann::json::parse(e.doc.dump())});
                 }
+                report_body_row = true;
+                body_state = KILN_CAP_AVAILABLE;
+                body_reason = KILN_CAP_REASON_NONE;
                 body_outcome = std::to_string(expanded.size()) + " villager template(s) get a combat body: " + names;
             }
         }
@@ -1548,7 +1559,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         BaseRefusal r;
         if (!check_base(plan.get(), &r)) return kiln::boot::refuse(out, issue, r.mod, kKind, r.key, (r.path.empty() ? std::string() : "\"" + r.path + "\": ") + r.why);
     }
-    if (!body_outcome.empty()) body_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, body_outcome);
+    if (report_body_row) body_row(body_state, body_reason, body_outcome);
     LOGI("boot generation %llu prepared: %zu resource patch change(s) on %zu resource(s), %zu base rule(s)%s", static_cast<unsigned long long>(input.generation),
          plan->sets, plan->resources.size(), plan->rules.size(), types || !plan->sets ? "" : " (types are checked when they are applied)");
     return kiln::boot::prepared(out, plan.release(), &destroy_plan);
@@ -1801,6 +1812,7 @@ std::vector<registry::boothook::OldDoc> rule_docs(const BootPlan* plan, const Ki
 void KILN_CALL apply(void*) {
     const auto* plan = static_cast<const BootPlan*>(kiln::boot::published(g_api, "patches"));
     if (!plan) g_ready_before_publication.store(true);  // no prepare after this one may write anything
+    if (!plan || plan->clones.empty()) g_clone_sources.store(nullptr);
     bootview::finished();  // the generation is published (or none comes) and the resources are up: no check reads the base view any more
     const KilnAssetsApi* A = assets();
     // Kiln's base rules: one composed pass over the balancing table, after every patch of it and before the registry's writes
@@ -2270,6 +2282,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kc_npc_combat_v1(KilnStr block, cons
         std::vector<std::string> notes;
         if (!build(rp, type, data, length, std::vector<char>(rp.docs.size()), *sources, nullptr, &copy, &changed, &notes, &bad, &err))
             return refused(err);
+        for (const std::string& n : notes) LOGI("%s", n.c_str());
         *result = copy.data();
         *size = copy.size();
         return KILN_OK;

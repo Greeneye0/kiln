@@ -179,8 +179,9 @@ internal static class BootFingerprint
         // An NpcBlock can come from the previous start's C# export. Hash the resolved clone, source, brain and
         // styles from the native plan even when its author has no separate villagerCombat document.
         if (bodies == null) return;
-        var ownsClone = bodies.StartsWith("made ", StringComparison.Ordinal) && bodies[5..].Split(',')
-            .Any(id => id.StartsWith(modId + ":", StringComparison.Ordinal));
+        var ownsClone = bodies.StartsWith("made ", StringComparison.Ordinal) &&
+            bodies[5..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(id => id.StartsWith(modId + ":", StringComparison.Ordinal));
         if (ownsClone || entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
             entries.Add(("outcome", VillagerBodyRow, JsonValue.Create(bodies)));
     }

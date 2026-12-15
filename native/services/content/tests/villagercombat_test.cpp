@@ -76,11 +76,15 @@ void parsing() {
     check(has(refused({{"villagers", {"legends:gunther"}}}), "Kiln NPC block"), "an absent Kiln NPC block");
     Clones clones;
     check(add_clone(clones, "legends:gunther", "NPC_Workshop_Fisher_Trader"), "a game villager block");
+    check(add_clone(clones, "legends:byguid", "e7666cd3-e530-4f9d-9586-519e4ab969dc"), "a game villager block by GUID");
     check(!add_clone(clones, "legends:other", "NPC_Workshop_Blacksmith01"), "a dedicated skeleton");
     check(!add_clone(clones, "legends:bad,block", "NPC_Workshop_Fisher_Trader"), "no ambiguous outcome ids");
     std::string err;
-    check(parse({{"villagers", {"legends:gunther","game:npc_workshop_fisher_trader"}}}, &b, &err, &clones) &&
-              b.villagers.size() == 2 && b.villagers[0] != b.villagers[1], "separate clone identity");
+    check(parse({{"villagers", {"legends:gunther","legends:byguid","game:npc_workshop_fisher_trader"}}}, &b, &err, &clones) &&
+              b.villagers.size() == 3 && b.villagers[0] != b.villagers[1] && b.villagers[0] != b.villagers[2], "separate clone identity");
+    check(key_of(b, *b.villagers[0]) != key_of(b, *b.villagers[1]) &&
+              has(key_of(b, *b.villagers[0]), "/legends:gunther") && has(key_of(b, *b.villagers[1]), "/legends:byguid"),
+          "distinct keys for sibling clones of the same game villager");
     check(has(refused({{"villagers", {42}}}), "id"), "a villager is an id string");
     check(has(refused({{"villagers", {kGunther}}, {"styles", {"bow"}}}), "bow"), "an unknown style");
     check(has(refused({{"villagers", {kGunther}}, {"styles", json::array()}}), "styles"), "no styles");

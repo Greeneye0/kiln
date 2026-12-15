@@ -9,12 +9,12 @@ Asked for by Marshall (Living Legends).
 
 | Layer | Where |
 |---|---|
-| Block | `VillagerCombatBlock` (Kiln.Blocks, `VillagerCombat.cs`): staged in `OnBoot`, or `"villagerCombat"` in `blocks/*.json` |
-| Bodies | kiln.content's patches collector: `native/services/content/villagercombat.hpp` (the 39 villagers, the brains, the patch), `gamedata_bootpatch.cpp` (prepare), `gamedata_bootstruct.cpp` `boot_merge_colliders` (the collider union) |
+| Block | `VillagerCombatBlock` and `NpcBlock.Combat` / `NpcCombat` (Kiln.Blocks, `VillagerCombat.cs`, `Npc/NpcModel.cs`): staged in `OnBoot`, `"villagerCombat"` in `blocks/*.json`, or `"combat"` on an `npcs` block |
+| Bodies | kiln.content's patches collector: `native/services/content/villagercombat.hpp` (the 39 villagers, the brains, the patch), `gamedata_bootpatch.cpp` (prepare, `kc_npc_combat_v1`), `gamedata_bootstruct.cpp` `boot_merge_colliders` (the collider union); kiln.quests: `native/services/quests/native_pack.cpp` (`npc_block_index`), `questpack.cpp` |
 | Guard | kiln.combat: `native/services/combat/villager_guard.h` (the rules), `combat.cpp` (the hit hook, floors, backstop); table `kiln.combat.villagers` v1 (`native/core/abi/services/kiln_villager_guard.h`) |
 | Targeting | kiln.npcai: civilians with a body are no one's hostile target (`npcai.cpp`, "villager combat bodies") |
 | Downed | Kiln.Creatures: `VillagerDownedPolicy`, `VillagerDownedOutcome` and the driver `VillagerDowning` (`VillagerDowned.cs`) |
-| Tests | `native/services/content/tests/villagercombat_test.cpp`, `villagercombat_collector_test.cpp`, `mergecolliders_test.cpp`; `native/services/combat/tests/guard_test.cpp`; `native/services/npcai/tests/shield_test.cpp`; `managed/tests/Kiln.Blocks.Tests/VillagerCombatTests.cs`; lab `mods/tests/villager-guard-test` (a dedicated server, no player; the lab switch `kiln/data/kiln.creatures/force-ready`) |
+| Tests | `native/services/content/tests/villagercombat_test.cpp`, `villagercombat_collector_test.cpp`, `bootpack_test.cpp`, `mergecolliders_test.cpp`; `native/services/quests/tests/bootpack_compile_test.cpp`, `bootpack_native_test.cpp`, `quest_clone_order_test.py`; `native/services/combat/tests/guard_test.cpp`; `native/services/npcai/tests/shield_test.cpp`; `managed/tests/Kiln.Blocks.Tests/VillagerCombatTests.cs`, `NpcBodyTests.cs`; `managed/tests/Kiln.Host.Tests/BootFingerprintTests.cs`; lab `mods/tests/villager-guard-test` (a dedicated server, no player; the lab switch `kiln/data/kiln.creatures/force-ready`) |
 
 ## Which villagers can fight
 

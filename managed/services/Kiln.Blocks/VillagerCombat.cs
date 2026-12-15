@@ -48,17 +48,66 @@ public sealed record VillagerCombatBlock : IBlock
     /// refuse the later mod.</summary>
     public string Brain { get; init; } = "companion";
 
+    // The 39 villager templates on the player's skeleton (graph 402df515, skeleton 87b29df6), by name and GUID.
+    // Kept in lockstep with native/services/content/villagercombat.hpp kVillagers.
+    private static readonly HashSet<string> SupportedTemplates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Base_NPC", "3ab20e24-b9a5-4f64-96bf-f748bf66d6cb",
+        "Base_NPC_Crafting_Assistants", "f8be3063-09c9-442e-ae3c-a007cba73d83",
+        "Base_NPC_Player_Equipment_Slots", "1f0db5f7-7a4d-4849-8b0c-7949911c1168",
+        "Base_NPC_Townfolk", "8f86c68d-363a-4c6f-91c9-91c35056bbeb",
+        "Base_NPC_Workshop", "86add079-eaa8-471c-8000-c38e33dacbbd",
+        "Base_NPC_Workshop_wth_Inventory", "bb1a4e10-c913-487b-9ebe-47b6fd32a8c0",
+        "_DEPRECATED_NPC_Workshop_Alchemist01_Backup", "1eb7fdbc-4f44-41be-833c-7f299befb0c2",
+        "_DEPRECATED_NPC_Workshop_Alchemist_8k", "4d7be21b-7817-42d5-b957-8e5b455469aa",
+        "NPC_Workshop_Alchemist_8k_Version2", "ddd39ee9-6d9f-4568-a806-4f9696713dfc",
+        "NPC_Workshop_Alchemist_8k_Version3", "e857d114-0adb-4c7e-a5bc-e1c1eb1bd358",
+        "NPC_Workshop_Alchemist_8k_Version4", "8e83e16f-1e02-4b91-8f8a-02aab715f8bb",
+        "NPC_Workshop_Alchemist_8k_Version5", "1e547c26-c1f8-49e6-8dd3-da5338c19dab",
+        "NPC_Workshop_Alchemist_Assistant_01", "27e2fb44-4975-4b61-988d-c7b4e16ed325",
+        "NPC_Workshop_ancientResearcher_LoraineCrim", "35afe333-75a0-45ec-90d4-5abddb08fdc5",
+        "NPC_Workshop_Bard_Assistant_01", "ff6cd2cf-b566-482c-ba14-075d1a918b3d",
+        "NPC_Workshop_Blacksmith_Assistant_01", "04d42ed2-beb4-4013-8f10-5d63efae2015",
+        "NPC_Workshop_Carpenter_Assistant_01", "31ff0824-2c28-4934-a236-d3aa5c0306b9",
+        "NPC_Workshop_ChineseNewYear_Trader", "877ab652-90f8-45da-8865-70e4e0fedc57",
+        "NPC_Workshop_cryptKeeper_Assistant_01", "aa51d579-d35f-433e-be91-d4f7133d62c5",
+        "NPC_Workshop_Farmer_Assistant_01", "a6bab01b-a848-4645-84fb-6ae22b532eb0",
+        "NPC_Workshop_Fisher_Trader", "e7666cd3-e530-4f9d-9586-519e4ab969dc",
+        "NPC_Workshop_Hunter_Assistant_01", "e3736dff-0ad2-47fc-903c-66c1775836e8",
+        "NPC_Workshop_townsfolk_test_01", "dbf61cb6-68af-4f00-9de8-9be65edbfc8b",
+        "test_Townsfolk_Female_01", "e413c5e8-5555-45fe-a776-3075d7081cbd",
+        "test_Townsfolk_Female_02", "cffcaf28-142b-47bb-b385-647fece4f984",
+        "test_Townsfolk_Female_03", "2a1de535-c633-439c-abbb-78b31f4ca6c1",
+        "test_Townsfolk_Male_01", "8bd1dac4-91a5-4287-93c1-7481a4211fce",
+        "test_Townsfolk_Male_02", "5a6266dc-0339-445a-8f96-53b446a96533",
+        "test_Townsfolk_Male_03", "2a8818f4-2a65-41de-9538-808a426110db",
+        "Townsfolk_Female_villager_01_HannahReed", "ac5e08e0-0bdb-4300-b7db-dad887c7f4c5",
+        "Townsfolk_Female_villager_02_MarianneReed", "cbd5d62a-6d98-4dd2-9191-9cf40d0439b7",
+        "Townsfolk_Female_villager_03_GabrielleFairburn", "6051343d-b1c5-4808-b7f2-d289b372b253",
+        "Townsfolk_Female_villager_04_KaoriConway", "c07a9bae-55cb-40f7-9122-110af9ad5830",
+        "Townsfolk_Male_villager_01_GuntherGaleforth", "f3cc3b73-23b6-46a9-85bc-cabdfe509174",
+        "Townsfolk_Male_villager_02_RamoneJones", "fe2ce3af-e771-4179-9450-f2dee8d21209",
+        "Townsfolk_Male_villager_03_OscarGodwin", "fd891f44-670d-468d-b900-e89183bd707e",
+        "Townsfolk_Male_villager_04_AntonGodwin", "fd4f51df-9a4a-4822-b762-c0344f03926f",
+        "Townsfolk_Male_villager_05_RobertGibson", "13472018-9ec8-479c-a4b2-317c1c56c4c2",
+        "Townsfolk_Male_villager_06_HugoVanderhall", "bfac95dd-ed74-4dc0-a252-c1c837f53fbb",
+    };
+
+    /// <summary>True when <paramref name="template"/> is one of the 39 game villagers on the player's skeleton (by template name or GUID).</summary>
+    internal static bool SupportsTemplate(string? template) => !string.IsNullOrWhiteSpace(template) && SupportedTemplates.Contains(template);
+
     /// <summary>What kiln.content would refuse in the block's shape, as Kiln.Blocks can see it first; null when nothing. Which
     /// villagers this build takes is kiln.content's to say (the boot generation's prepare names the block).</summary>
     internal string? Problem()
     {
         if (Villagers is null || Villagers.Count == 0) return "Villagers names at least one villager (\"game:<template name>\")";
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < Villagers.Count; i++)
         {
             var v = Villagers[i];
             if (string.IsNullOrWhiteSpace(v)) return $"Villagers[{i}] is empty: a villager is \"game:<template name>\"";
-            if (!seen.Add(v)) return $"Villagers[{i}]: {v} is named twice";
+            var key = v.StartsWith("game:", StringComparison.OrdinalIgnoreCase) ? v.ToLowerInvariant() : v;
+            if (!seen.Add(key)) return $"Villagers[{i}]: {v} is named twice";
         }
         return FightProblem(Brain, Styles);
     }

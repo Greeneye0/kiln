@@ -524,7 +524,11 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
         }
         qb::ModInput m;
         m.id = mf["id"].get<std::string>();
-        m.shared_npcs = side == "both" && (!mf.contains("clients") || mf["clients"] == "mod");
+        // Match Manifest.cs: omitted/null side defaults to server (clients: none); only explicit side: both defaults clients to mod.
+        const bool explicit_both = mf.contains("side") && mf["side"].is_string() && mf["side"].get_ref<const std::string&>() == "both";
+        const bool clients_mod = !mf.contains("clients") || mf["clients"].is_null() ||
+                                 (mf["clients"].is_string() && mf["clients"].get_ref<const std::string&>() == "mod");
+        m.shared_npcs = explicit_both && clients_mod;
         m.recipes = std::move(recipes);
         m.items = std::move(items);
         m.authored_body = authored_body;
@@ -771,14 +775,14 @@ qb::ojson npc_block_index(std::vector<qb::ModInput>& mods) {
             for (const auto& [key, npc] : doc["npcs"].items()) {
                 if (!npc.is_object() || !seen.insert(key).second || !mod.block_files.count(i)) continue;
                 const auto id = mod.id + ":" + key;
-                const bool eligible = mod.shared_npcs && !npc.contains("body") && npc.contains("template") && npc["template"].is_string() &&
+                const bool eligible = mod.shared_npcs && !(npc.contains("body") && !npc["body"].is_null()) && npc.contains("template") && npc["template"].is_string() &&
                     npc.contains("clone") && npc["clone"].is_object() && npc["clone"].contains("guid") &&
                     npc["clone"]["guid"] == qb::guid_text(qb::derive_guid(mod.id, "npc", key));
                 if (eligible) {
                     mod.block_clones.insert(key);
                     rows[id]["template"] = npc["template"];
                 }
-                if (npc.contains("combat")) rows[id]["combat"] = npc["combat"];
+                if (npc.contains("combat") && !npc["combat"].is_null()) rows[id]["combat"] = npc["combat"];
             }
         }
     }

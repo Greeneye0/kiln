@@ -380,12 +380,12 @@ Fisher and every other clone alone. It needs `"boot": true`, `"side": "both"` an
 {
   "format": 1,
   "npcs": {
-    "tobin": { "name": "Tobin", "body": "fisher", "combat": { "styles": ["swordAndShield", "hammer"] } }
+    "tobin": { "name": "Tobin", "body": "fisher", "combat": { "styles": ["swordAndShield", "dualDaggers"] } }
   }
 }
 ```
 
-In C# set `Combat = new NpcCombat { Styles = [VillagerFightStyle.SwordAndShield, VillagerFightStyle.Hammer] }`
+In C# set `Combat = new NpcCombat { Styles = [VillagerFightStyle.SwordAndShield, VillagerFightStyle.DualDaggers] }`
 on the `NpcBlock`. Like the rest of a code-defined NPC, this takes effect at the next start.
 An empty `"combat": {}` uses the companion brain and sword and shield. The
 [brain and styles](../services/villager-bodies.md#which-villagers-can-fight) are the same as on a

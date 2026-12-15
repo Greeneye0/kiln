@@ -1052,8 +1052,7 @@ internal static class NpcCompiler
         var authored = body.Block.Model != null;
         if (n.Combat is { } combat)
         {
-            if (authored || body.Block.Template is not { } source || source == Bodies.Vukah.Template ||
-                source == Bodies.Scavenger.Template || GameTemplate(source) is { IsVillager: false })
+            if (authored || !VillagerCombatBlock.SupportsTemplate(body.Block.Template))
                 throw new BlockError(ctx.Block, "combat", "a combat body needs a game villager on the player's skeleton, such as Bodies.Fisher");
             if (VillagerCombatBlock.FightProblem(combat.Brain, combat.Styles) is { } problem)
                 throw new BlockError(ctx.Block, "combat", problem);

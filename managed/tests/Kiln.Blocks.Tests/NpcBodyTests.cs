@@ -200,13 +200,29 @@ public sealed class NpcBodyTests
         Assert.Equal("companion", (string?)plain.Json["npc"]!["combat"]!["brain"]);
         Assert.Equal("swordAndShield", (string?)plain.Json["npc"]!["combat"]!["styles"]![0]);
         Assert.Throws<JsonException>(() => BlockJson.Parse<NpcBlock>("""{"name":"Other","body":"fisher","combat":{"villagers":["game:base_npc"]}}"""));
-        foreach (var body in new[] { Body(), Bodies.Vukah, Bodies.Scavenger })
+        foreach (var body in new[]
+        {
+            Body(),
+            Bodies.Vukah,
+            Bodies.Scavenger,
+            new BodyBlock { Template = "NPC_Workshop_Blacksmith01" },
+            new BodyBlock { Template = "Enemy_Wolf" },
+            new BodyBlock { Template = "unknown_villager" },
+        })
             Assert.Equal("combat", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "other",
                 new NpcBlock { Name = "Other", Body = body, Combat = new NpcCombat() })).Field);
+        foreach (var template in new[] { "Townsfolk_Male_Villager_01_GuntherGaleforth", "e7666cd3-e530-4f9d-9586-519e4ab969dc" })
+        {
+            var (_, ok, _) = Compiler.Lower(mod, "guard", new NpcBlock { Name = "Guard", Body = new BodyBlock { Template = template }, Combat = new NpcCombat() });
+            Assert.Equal(template, (string?)ok.Json["npc"]!["template"]);
+            Assert.NotNull(ok.Json["npc"]!["combat"]);
+        }
     }
 
     [Theory]
     [InlineData("""{"brain":"still"}""")]
+    [InlineData("""{"brain":null}""")]
+    [InlineData("""{"styles":null}""")]
     [InlineData("""{"styles":[]}""")]
     [InlineData("""{"styles":["unarmed","unarmed"]}""")]
     [InlineData("""{"styles":[1234]}""")]

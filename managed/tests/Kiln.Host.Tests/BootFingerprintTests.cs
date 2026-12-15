@@ -393,6 +393,7 @@ public sealed class BootFingerprintTests : ModsFixture
         Assert.Equal(Hash("villa", "none"), Hash("villa", made));
         Assert.Equal(Hash("other", "none"), Hash("other", made));
         Assert.NotEqual(Hash("village", "none"), Hash("village", "made game:base_npc,village:tobin/fisher/heavy/unarmed"));
+        Assert.NotEqual(Hash("village", "none"), Hash("village", "made game:base_npc, village:tobin/fisher/heavy/unarmed"));
     }
 
     [Fact]

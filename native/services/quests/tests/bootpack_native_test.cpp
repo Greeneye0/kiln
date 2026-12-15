@@ -185,6 +185,13 @@ void test_combat_index() {
     reset("only a winning NpcBlock can opt into a clone patch");
     mod("village", R"({"npcs":{"quest":{"template":"Hannah","clone":true}}})");
     mod("private", "", R"(,"clients":"none")");
+    mod("nullclients", "", R"(,"clients":null)");
+    write(t_root / "mods/serverdefault/kiln.mod.json", R"({"id":"serverdefault"})");
+    write(t_root / "mods/serverdefault/blocks/folk.json", R"({"npcs":{
+        "srv":{"name":"Srv","body":"villager"},
+        "srv_combat":{"name":"SrvCombat","body":"villager","combat":{}}
+    }})");
+    write(t_root / "mods/nullclients/blocks/folk.json", R"({"npcs":{"ok":{"name":"Ok","body":"villager"}}})");
     write(t_root / "mods/private/blocks/folk.json", R"({"npcs":{"solo":{"name":"Solo","body":"villager"}}})");
     write(t_root / "mods/village/blocks/parts.json", R"({"bodies":{"trader":{"like":"fisher"}}})");
     write(t_root / "mods/village/blocks/folk.json", R"({"npcs":{
@@ -193,23 +200,29 @@ void test_combat_index() {
         "quest":{"name":"Shadowed by quests","body":"villager","combat":{}}
     }})");
     const auto guid = kiln::qb::guid_text(kiln::qb::derive_guid("village", "npc", "code"));
+    const auto null_guid = kiln::qb::guid_text(kiln::qb::derive_guid("village", "npc", "plain"));
     write(t_root / "data/kiln-quests/native/village.blocks.json", R"({"npcs":{
         "forged":{"template":"NPC_Workshop_Fisher_Trader","clone":{"guid":"wrong"}},
         "code":{"template":"NPC_Workshop_Fisher_Trader","combat":{},"clone":{"guid":")" + guid + R"("}},
+        "plain":{"template":"NPC_Workshop_Fisher_Trader","combat":null,"body":null,"clone":{"guid":")" + null_guid + R"("}},
         "other":{"template":"NPC_Workshop_Fisher_Trader","clone":true,"combat":{"brain":"heavy"}}
     }})");
     std::vector<kiln::qb::ModInput> mods;
     collect_mods(&mods, false);
-    CHECK(mods.size() == 2);
+    CHECK(mods.size() == 4);
     const auto rows = npc_block_index(mods);
-    CHECK(rows.size() == 3);
+    CHECK(rows.size() == 6);
     CHECK(rows.at("village:post").at("combat").at("brain") == "vukah");
     CHECK(rows.at("village:post").at("template") == kiln::qb::kBodyChassis);
     CHECK(!rows.at("village:other").contains("combat"));
     CHECK(rows.at("village:code").at("combat").is_object());
+    CHECK(rows.at("village:plain").at("template") == kiln::qb::kBodyChassis && !rows.at("village:plain").contains("combat"));
+    CHECK(rows.at("nullclients:ok").at("template") == kiln::qb::kBodyChassis);
     CHECK(!rows.contains("private:solo"));
+    CHECK(!rows.contains("serverdefault:srv"));
+    CHECK(rows.at("serverdefault:srv_combat").contains("combat") && !rows.at("serverdefault:srv_combat").contains("template"));
     CHECK(std::any_of(mods.begin(), mods.end(), [](const auto& m) {
-        return m.id == "village" && m.block_clones == (std::set<std::string>{"post","other","code"});
+        return m.id == "village" && m.block_clones == (std::set<std::string>{"post","other","code","plain"});
     }));
     t_boot = true;
     native_pack_install();
@@ -223,7 +236,7 @@ void test_combat_index() {
     };
     prepare(R"({"owners":[{"id":"village","owner":11}]})");
     CHECK(kiln::qb::ojson::parse(prepared_npcs) == rows);
-    prepare(R"({"excluded":["village"]})");
+    prepare(R"({"excluded":["village","nullclients","serverdefault"]})");
     CHECK(prepared_npcs == "{}");
 }
 void test_text_restore() {

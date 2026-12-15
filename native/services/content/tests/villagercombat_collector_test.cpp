@@ -251,18 +251,37 @@ void npc_blocks() {
     check(copy("village:watch", source) == KILN_ERR_UNAVAILABLE && !result, "guard rechecked at publication");
     bootpack::npc_blocks = index.dump();
     check(prepared(ir) && plan_of->clones.empty() && plan_of->resources.empty(), "guard off leaves all clones untouched");
+    // apply with a published plan that has no clones clears previously captured donor snapshots.
+    apply(nullptr);
+    check(g_clone_sources.load() == nullptr, "empty clone plan clears captured donor snapshots");
+    // A later refusal while the guard is off must not leave a stale villagers.combat.body row behind.
+    {
+        auto failing = envelope({{"village", "bad-patch", {{"resource", "not-a-guid"}, {"type", "keen::ItemInfo"}, {"set", {{"a", 1}}}}}});
+        bootpack::npc_blocks = index.dump();
+        check(!prepared(failing) && !rows.count(villagercombat::kBodyRow), "refused prepare does not publish guard-off body row");
+    }
     g_guard_up = true;
     check(prepared(ir) && plan_of->clones.empty(), "a second prepare cannot revive an old block index");
-    for (const auto& bad : {json{{"brain","still"}}, json{{"styles",json::array()}}, json{{"villagers",{kHannah}}}, json(false)}) {
+    for (const auto& bad : {json{{"brain","still"}}, json{{"brain",nullptr}}, json{{"styles",nullptr}}, json{{"styles",json::array()}}, json{{"villagers",{kHannah}}}, json(false)}) {
         auto invalid = index;
         invalid["village:watch"]["combat"] = bad;
         bootpack::npc_blocks = invalid.dump();
         check(!prepared(ir) && has(issue.key, "watch") && strncmp(issue.mod_id, "village", 7) == 0, "invalid inline combat");
     }
+    bootpack::npc_blocks = R"({"no-colon":{"template":"NPC_Workshop_Fisher_Trader"}})";
+    check(!prepared(ir) && has(issue.reason, "malformed NPC block index"), "malformed index key without colon refused");
     const auto foreign = envelope({{"guard", "villagerCombat@post", {{"villagers", {"village:other"}}}}});
     bootpack::npc_blocks = index.dump();
     check(prepared(foreign) && plan_of->clones.size() == 1 && plan_of->clones.count("village:other") &&
         plan_of->resources.empty(), "another mod can name a passive villager block");
+    // Two clones of the same base villager in one block get distinct clone plans and keys.
+    const auto two_clones = envelope({{"guard", "villagerCombat@post", {{"villagers", {"village:watch", "village:other"}}, {"brain", "heavy"}}}});
+    auto two_owners = two_clones;
+    two_owners["owners"].push_back({{"id", "village"}});
+    bootpack::npc_blocks = index.dump();
+    check(prepared(two_owners) && plan_of->clones.size() == 2 &&
+        plan_of->clones.at("village:watch").docs[0].key != plan_of->clones.at("village:other").docs[0].key,
+        "two clones of the same base get distinct clone plans and keys");
     check(!prepared(foreign) && has(issue.reason, "NPC block"), "missing target is refused");
     auto conflict = envelope({{"guard", "villagerCombat@post", {{"villagers", {"village:watch"}}, {"brain","vukah"}}}});
     conflict["owners"].push_back({{"id", "village"}});
@@ -278,7 +297,8 @@ void npc_blocks() {
     check(prepared(both) && plan_of->clones.empty() && plan_of->resources.size() == 1, "already patched base inherited once");
     both["collectors"]["patches"][0]["document"]["brain"] = "companion";
     bootpack::npc_blocks = index.dump();
-    check(!prepared(both) && has(issue.reason, "inherits"), "two brains for the same clone refused");
+    check(!prepared(both) && has(issue.reason, "inherits") && std::string(issue.key) == "npcs.watch.combat",
+          "two brains for the same clone refused with the block's own key");
 }
 
 // A blocks file's "villagerCombat" section: read as a staged block is; a name both have stays the file's.

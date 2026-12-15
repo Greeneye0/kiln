@@ -137,7 +137,7 @@ struct Body {
     std::string brain = "companion";
 };
 struct Expanded {
-    std::string mod, key;  // the first mod naming the villager; "villagerCombat@<name>/<template>"
+    std::string mod, name, key;  // the first mod and block naming the villager; "villagerCombat@<name>/<template or clone id>"
     const Villager* villager = nullptr;
     std::vector<std::string> styles;  // of every block naming him, in order, once each
     nlohmann::json doc;               // the resource patch
@@ -174,6 +174,14 @@ inline std::string brain_list() {
 // Stable addresses for parse/expand. Each clone has its own identity but reads its game source's bytes.
 using Clones = std::map<std::string, Villager>;
 
+inline const Villager* find_villager_source(const std::string& source) {
+    if (const auto* v = find_villager("game:" + source)) return v;
+    const std::string l = lower(source);
+    for (const Villager& v : kVillagers)
+        if (l == v.guid) return &v;
+    return nullptr;
+}
+
 inline bool add_clone(Clones& clones, const std::string& id, const std::string& source) {
     const auto colon = id.find(':');
     if (!colon || colon == std::string::npos || colon + 1 == id.size() || lower(id.substr(0, colon)) == "game") return false;
@@ -181,7 +189,7 @@ inline bool add_clone(Clones& clones, const std::string& id, const std::string& 
         const char c = id[i];
         if (i != colon && !std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') return false;
     }
-    const auto* v = find_villager("game:" + source);
+    const auto* v = find_villager_source(source);
     if (!v) return false;
     auto [it, fresh] = clones.emplace(id, *v);
     it->second.id = it->first.c_str();
@@ -259,7 +267,10 @@ inline bool parse(const nlohmann::json& doc, Body* b, std::string* err, const Cl
     return true;
 }
 
-inline std::string key_of(const Body& b, const Villager& v) { return std::string(kPrefix) + b.name + "/" + lower(v.name); }
+inline std::string key_of(const Body& b, const Villager& v) {
+    const std::string id(v.id);
+    return std::string(kPrefix) + b.name + "/" + (id.rfind("game:", 0) == 0 ? lower(v.name) : id);
+}
 
 // The resource patch that gives one villager template its combat body.
 inline nlohmann::json patch(const Body& b, const Villager& v) {
@@ -295,7 +306,7 @@ inline bool expand(const std::vector<Body>& bodies, std::vector<Expanded>* out, 
         for (const Villager* v : b.villagers) {
             auto it = std::find_if(out->begin(), out->end(), [&](const Expanded& e) { return e.villager == v; });
             if (it == out->end()) {
-                out->push_back({b.mod, key_of(b, *v), v, b.styles, patch(b, *v), b.brain});
+                out->push_back({b.mod, b.name, key_of(b, *v), v, b.styles, patch(b, *v), b.brain});
                 continue;
             }
             const std::string& had = it->brain;

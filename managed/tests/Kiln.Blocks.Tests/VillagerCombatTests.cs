@@ -62,6 +62,8 @@ public sealed class VillagerCombatTests
         Bad(new VillagerCombatBlock(), "Villagers names at least one");
         Bad(new VillagerCombatBlock { Villagers = [""] }, "Villagers[0] is empty");
         Bad(new VillagerCombatBlock { Villagers = [Gunther, Gunther.ToUpperInvariant()] }, "named twice");
+        Bad(new VillagerCombatBlock { Villagers = ["village:Tobin", "village:Tobin"] }, "named twice");
+        Assert.True(d.Define("case-clones", new VillagerCombatBlock { Villagers = ["village:Tobin", "village:tobin"] }).Ok);
         Bad(new VillagerCombatBlock { Villagers = [Gunther], Styles = [] }, "Styles names at least one");
         Bad(new VillagerCombatBlock { Villagers = [Gunther], Styles = [VillagerFightStyle.Hammer, VillagerFightStyle.Hammer] }, "named twice");
         Bad(new VillagerCombatBlock { Villagers = [Gunther], Styles = [(VillagerFightStyle)9] }, "not a fight style");
@@ -71,6 +73,32 @@ public sealed class VillagerCombatTests
         // every brain of the premades a villager fights with
         foreach (var brain in new[] { "companion", "vukah", "scavenger", "heavy" })
             Assert.True(d.Define("brain-" + brain, new VillagerCombatBlock { Villagers = [Gunther], Brain = brain }).Ok);
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string self = "")
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(self) ?? "" })
+            for (var d = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); d != null; d = d.Parent)
+                if (File.Exists(Path.Combine(d.FullName, "native/services/content/villagercombat.hpp"))) return d.FullName;
+        throw new DirectoryNotFoundException("native/services/content/villagercombat.hpp not found");
+    }
+
+    [Fact]
+    public void Supported_player_skeleton_villagers_match_native_villagercombat_header()
+    {
+        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native/services/content/villagercombat.hpp"));
+        var block = System.Text.RegularExpressions.Regex.Match(header, @"kVillagers\[\]\s*=\s*\{(?<body>.*?)\};",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.True(block.Success);
+        var entries = System.Text.RegularExpressions.Regex.Matches(block.Groups["body"].Value, @"\{""game:([^""]+)"",\s*""([0-9a-f-]+)"",\s*""([^""]+)""\}");
+        Assert.Equal(39, entries.Count);
+        foreach (System.Text.RegularExpressions.Match m in entries)
+        {
+            Assert.True(VillagerCombatBlock.SupportsTemplate(m.Groups[3].Value), m.Groups[3].Value);
+            Assert.True(VillagerCombatBlock.SupportsTemplate(m.Groups[2].Value), m.Groups[2].Value);
+        }
+        Assert.False(VillagerCombatBlock.SupportsTemplate("NPC_Workshop_Blacksmith01"));
+        Assert.False(VillagerCombatBlock.SupportsTemplate("Enemy_Vukah_Melee"));
     }
 
     [Fact]
