@@ -8154,6 +8154,12 @@
       "steam-system32": {
         "title": "Steam が Kiln を飛ばす Windows の設定で動いています",
         "text": "Steam が更新プログラムやインストーラーから Windows の「prefer System32」ルールを引き継いだため、Steam が起動するゲームは Kiln ではなく Windows 標準の dinput8.dll を読み込みます。Steam を再起動すると解消します。"
+      },
+      "incomplete-emf-mods": {
+        "title": {
+          "other": "ゲームフォルダー内の不完全な EMF Mod {count} 個を実行できません"
+        },
+        "text": "必要なファイルが不足しています: {details}。ダウンロードから完全な Mod をライブラリに追加してください。Kiln はあなたのファイルを変更しません。"
       }
     },
     "steps": {

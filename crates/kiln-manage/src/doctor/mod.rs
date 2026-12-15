@@ -73,6 +73,8 @@ pub enum Check {
     KilnUpdate,
     /// Steam runs with Windows' "prefer System32 images" (kiln#241).
     SteamSystem32,
+    /// Manually copied EMF mod folders missing their DLL or main Lua file.
+    IncompleteEmfMods,
 }
 
 /// Who carries a fix out.
@@ -160,7 +162,7 @@ pub struct Fix {
 #[serde(rename_all = "camelCase")]
 pub struct DoctorFinding {
     /// Stable: `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `unlisted-mods`,
-    /// `kiln-update-needed`, `steam-prefers-system32`.
+    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -302,7 +304,14 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
             Err(why) => skipped.push(why),
         }
     }
-    findings.extend(check_outside_loaders(input, profile_file.as_ref()));
+    let found_cell = std::cell::OnceCell::<crate::found::FoundReport>::new();
+    let scan_found = || -> &crate::found::FoundReport {
+        found_cell.get_or_init(|| {
+            let view = profile_file.as_ref().map(crate::report::profile_view).unwrap_or_else(blank_profile);
+            crate::found::scan(input.dirs, install, &view)
+        })
+    };
+    findings.extend(check_outside_loaders(input, profile_file.as_ref(), Some(&found_cell)));
     findings.extend(check_chain_missing(game));
     let state = match &input.install_state {
         Some(s) => Some(s.clone()),
@@ -314,7 +323,11 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     } else {
         skipped.push("Kiln could not check the installed runtime.".into());
     }
-    findings.extend(check_unlisted(input, profile_file.as_ref()));
+    let found = scan_found();
+    if profile_file.is_some() {
+        findings.extend(unlisted_mods_finding(found));
+    }
+    findings.extend(incomplete_emf_finding(found));
     if install.platform == Platform::Windows && input.steam_prefers_system32 == Some(true) {
         findings.push(steam_system32_finding());
     }
@@ -560,6 +573,14 @@ fn stood_aside_last_start(game: &Path, kinds: &[ModKind]) -> bool {
 }
 
 fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileFile>) -> Vec<LoaderPlan> {
+    loader_plans_with_found(input, profile, None)
+}
+
+fn loader_plans_with_found(
+    input: &ScanInput<'_>,
+    profile: Option<&crate::profile::ProfileFile>,
+    found_cell: Option<&std::cell::OnceCell<crate::found::FoundReport>>,
+) -> Vec<LoaderPlan> {
     use crate::own_loaders::Via;
     let install = input.install;
     let game = install.path.as_path();
@@ -622,7 +643,14 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
     if plans.is_empty() {
         return plans;
     }
-    let found = crate::found::scan(input.dirs, install, &crate::report::profile_view(profile));
+    let owned;
+    let found = match found_cell {
+        Some(cell) => cell.get_or_init(|| crate::found::scan(input.dirs, install, &crate::report::profile_view(profile))),
+        None => {
+            owned = crate::found::scan(input.dirs, install, &crate::report::profile_view(profile));
+            &owned
+        }
+    };
     for p in &mut plans {
         p.only_there = found
             .mods
@@ -634,8 +662,12 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
     plans
 }
 
-fn check_outside_loaders(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileFile>) -> Vec<DoctorFinding> {
-    loader_plans(input, profile).into_iter().map(|p| loader_finding(&p)).collect()
+fn check_outside_loaders(
+    input: &ScanInput<'_>,
+    profile: Option<&crate::profile::ProfileFile>,
+    found_cell: Option<&std::cell::OnceCell<crate::found::FoundReport>>,
+) -> Vec<DoctorFinding> {
+    loader_plans_with_found(input, profile, found_cell).into_iter().map(|p| loader_finding(&p)).collect()
 }
 
 fn loader_finding(p: &LoaderPlan) -> DoctorFinding {
@@ -985,9 +1017,15 @@ fn check_kiln_update(input: &ScanInput<'_>, st: &InstallState, profile: Option<&
     })
 }
 
-fn check_unlisted(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileFile>) -> Option<DoctorFinding> {
-    let profile = profile?;
-    let found = crate::found::scan(input.dirs, input.install, &crate::report::profile_view(profile));
+fn blank_profile() -> crate::profile::Profile {
+    let file: crate::profile::ProfileFile = serde_json::from_str(
+        r#"{"format":1,"id":"","generation":0,"dropins":false,"mods":{}}"#,
+    )
+    .expect("blank profile fixture parses");
+    crate::report::profile_view(&file)
+}
+
+fn unlisted_mods_finding(found: &crate::found::FoundReport) -> Option<DoctorFinding> {
     if !found.kiln_installed {
         return None;
     }
@@ -1022,6 +1060,208 @@ fn check_unlisted(input: &ScanInput<'_>, profile: Option<&crate::profile::Profil
             page: Some("/".into()),
             steps: Vec::new(),
             token: token_of(&["unlisted".into(), names.join(",")]),
+            blocked: None,
+        }),
+    })
+}
+
+const EMF_NO_DLL_PREFIX: &str = "An EMF mod without its DLL (";
+const EMF_NO_LUA_MAIN_PREFIX: &str = "An EMF Lua mod without its main file (";
+const EMF_DOWNLOAD_PREFIX: &str = "game\\emf\\mods\\";
+
+enum IncompleteEmfKind {
+    MissingDll { dll: String, target: Option<String> },
+    MissingLuaMain { main: String },
+}
+
+struct IncompleteEmf<'a> {
+    name: &'a str,
+    path: &'a str,
+    kind: IncompleteEmfKind,
+}
+
+impl IncompleteEmf<'_> {
+    fn missing_file(&self) -> &str {
+        match &self.kind {
+            IncompleteEmfKind::MissingDll { dll, .. } => dll,
+            IncompleteEmfKind::MissingLuaMain { main } => main,
+        }
+    }
+
+    fn target(&self) -> Option<&str> {
+        match &self.kind {
+            IncompleteEmfKind::MissingDll { target, .. } => target.as_deref(),
+            IncompleteEmfKind::MissingLuaMain { .. } => None,
+        }
+    }
+}
+
+fn extract_emf_download_target(tail: &str) -> Option<String> {
+    let start = tail.find(EMF_DOWNLOAD_PREFIX)?;
+    let rest = &tail[start..];
+    let end = rest
+        .find("\\ folder")
+        .or_else(|| rest.find("\\ of the same download"))
+        .map(|i| i + 1)?;
+    let target = &rest[..end];
+    (target.len() > EMF_DOWNLOAD_PREFIX.len()).then(|| target.to_string())
+}
+
+fn parse_incomplete_emf(m: &crate::found::FoundMod) -> Option<IncompleteEmf<'_>> {
+    if m.state != crate::found::FoundState::CannotRun || m.kind.is_some() {
+        return None;
+    }
+    if let Some(rest) = m.reason.strip_prefix(EMF_NO_DLL_PREFIX) {
+        let (dll, tail) = rest.split_once("):").or_else(|| rest.split_once(')'))?;
+        let dll = dll.trim();
+        if dll.is_empty() {
+            return None;
+        }
+        return Some(IncompleteEmf {
+            name: m.name.as_str(),
+            path: m.path.as_str(),
+            kind: IncompleteEmfKind::MissingDll {
+                dll: dll.to_string(),
+                target: extract_emf_download_target(tail),
+            },
+        });
+    }
+    if let Some(rest) = m.reason.strip_prefix(EMF_NO_LUA_MAIN_PREFIX) {
+        let main = rest.strip_suffix(").").or_else(|| rest.rsplit_once(')').map(|(a, _)| a))?.trim();
+        if main.is_empty() {
+            return None;
+        }
+        return Some(IncompleteEmf {
+            name: m.name.as_str(),
+            path: m.path.as_str(),
+            kind: IncompleteEmfKind::MissingLuaMain { main: main.to_string() },
+        });
+    }
+    None
+}
+
+fn push_unique<'a>(list: &mut Vec<&'a str>, value: &'a str) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+fn incomplete_emf_finding(found: &crate::found::FoundReport) -> Option<DoctorFinding> {
+    let items: Vec<IncompleteEmf<'_>> = found.mods.iter().filter_map(parse_incomplete_emf).collect();
+    if items.is_empty() {
+        return None;
+    }
+    let mut mods: Vec<&str> = Vec::new();
+    let mut targets: Vec<&str> = Vec::new();
+    let mut paths: Vec<&str> = Vec::with_capacity(items.len());
+    let mut details: Vec<String> = Vec::with_capacity(items.len());
+    let mut any_dll = false;
+    let mut any_lua = false;
+    let mut token_parts = vec!["incomplete-emf-mods".to_string()];
+    for item in &items {
+        push_unique(&mut mods, item.name);
+        paths.push(item.path);
+        details.push(format!("{} ({}: {})", item.name, item.path, item.missing_file()));
+        match &item.kind {
+            IncompleteEmfKind::MissingDll { target, .. } => {
+                any_dll = true;
+                if let Some(t) = target.as_deref() {
+                    push_unique(&mut targets, t);
+                }
+            }
+            IncompleteEmfKind::MissingLuaMain { .. } => any_lua = true,
+        }
+        token_parts.push(item.path.to_string());
+        token_parts.push(item.missing_file().to_string());
+    }
+    let paths_joined = paths.join(", ");
+    let details_joined = details.join(", ");
+    let targets_joined = targets.join(", ");
+    let mut args = BTreeMap::new();
+    args.insert("count".into(), items.len().to_string());
+    args.insert("mods".into(), mods.join(", "));
+    args.insert("paths".into(), paths_joined.clone());
+    args.insert("details".into(), details_joined.clone());
+    if !targets.is_empty() {
+        args.insert("targets".into(), targets_joined.clone());
+    }
+    let plural = items.len() != 1;
+    let title = format!(
+        "{} incomplete EMF {} in the game folder can't run.",
+        items.len(),
+        if plural { "mods" } else { "mod" }
+    );
+    let text = match (any_dll, any_lua, items.as_slice()) {
+        (true, false, [one]) => {
+            let target = one.target().unwrap_or(r"game\emf\mods\<id>\");
+            format!(
+                "{} ({}) is missing its DLL ({}), so Kiln can't run it. This usually happens when EMF's manifest/source folder is copied instead of the built {target} folder. Kiln leaves your files alone.",
+                one.name, one.path, one.missing_file()
+            )
+        }
+        (true, false, _) => format!(
+            "Missing required DLLs: {details_joined}. This usually happens when EMF's manifest/source folders are copied instead of the built game\\emf\\mods\\<id>\\ folders. Kiln leaves your files alone."
+        ),
+        (false, true, [one]) => format!(
+            "{} ({}) is missing its main Lua file ({}), so Kiln can't run it. Kiln leaves your files alone.",
+            one.name, one.path, one.missing_file()
+        ),
+        (false, true, _) => format!(
+            "Missing required Lua files: {details_joined}. Kiln leaves your files alone."
+        ),
+        _ => format!(
+            "Missing required files: {details_joined}. Kiln can't run incomplete EMF mod folders and leaves your files alone."
+        ),
+    };
+    let step1 = match (any_dll, any_lua) {
+        (true, false) => match targets.as_slice() {
+            [one] => format!("Open your EMF download and find the built mod folder at {one} (or use the whole EMF download)."),
+            [] => r"Open your EMF download and find each built mod folder under game\emf\mods\<id>\ (or use the whole EMF download).".into(),
+            _ => format!("Open your EMF download and find each built mod folder under game\\emf\\mods\\ ({targets_joined}), or use the whole EMF download."),
+        },
+        (false, true) => {
+            "Re-download the complete EMF mod (or the whole EMF download) so each missing .lua file is present beside mod.json.".into()
+        }
+        _ => {
+            if targets.is_empty() {
+                r"Open your EMF download and find the built game\emf\mods\<id>\ folder(s) for DLL mods and the complete folder(s) including each missing .lua file for Lua mods (or use the whole EMF download).".into()
+            } else {
+                format!("Open your EMF download and find the built DLL mod folder(s) ({targets_joined}) and the complete folder(s) including each missing .lua file for Lua mods (or use the whole EMF download).")
+            }
+        }
+    };
+    let step2 = if any_dll && !any_lua {
+        if targets.len() == 1 || (!plural && targets.is_empty()) {
+            r"In the Kiln Launcher, open Library and add the whole EMF download or that built game\emf\mods\ folder instead.".into()
+        } else {
+            r"In the Kiln Launcher, open Library and add the whole EMF download or those built game\emf\mods\ folders instead.".into()
+        }
+    } else {
+        "In the Kiln Launcher, open Library and add the whole download or the complete mod folder(s).".into()
+    };
+    let step3 = if plural {
+        format!("Remove the incomplete folders from your game directory yourself if you don't need them: {paths_joined} (Kiln never deletes your folders).")
+    } else {
+        format!("Remove the incomplete folder from your game directory yourself if you don't need it: {paths_joined} (Kiln never deletes your folders).")
+    };
+    Some(DoctorFinding {
+        id: "incomplete-emf-mods".into(),
+        check: Check::IncompleteEmfMods,
+        level: Level::Warning,
+        title,
+        text,
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Advice,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: None,
+            steps: vec![step1, step2, step3],
+            token: token_of(&token_parts),
             blocked: None,
         }),
     })
@@ -1152,6 +1392,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::UnlistedMods => "review unlisted mods",
                 Check::KilnUpdate => "update Kiln",
                 Check::SteamSystem32 => "restart Steam",
+                Check::IncompleteEmfMods => "replace incomplete EMF mods",
             };
             format!("{label} ({})", f.id)
         })

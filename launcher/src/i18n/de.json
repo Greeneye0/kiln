@@ -8342,6 +8342,13 @@
       "steam-system32": {
         "title": "Steam läuft mit einer Windows-Einstellung, die Kiln übergeht",
         "text": "Steam hat die Windows-Regel „prefer System32“ von einem Updater oder Installer übernommen, daher laden Spiele, die es startet, die dinput8.dll von Windows statt der von Kiln. Ein Neustart von Steam behebt das."
+      },
+      "incomplete-emf-mods": {
+        "title": {
+          "one": "{count} unvollständiger EMF-Mod im Spielordner kann nicht laufen",
+          "other": "{count} unvollständige EMF-Mods im Spielordner können nicht laufen"
+        },
+        "text": "Erforderliche Dateien fehlen: {details}. Füge den vollständigen Mod aus dem Download in der Bibliothek hinzu; Kiln lässt deine Dateien unverändert."
       }
     },
     "steps": {

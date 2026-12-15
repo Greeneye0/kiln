@@ -8342,6 +8342,13 @@
       "steam-system32": {
         "title": "Steam tourne avec un réglage Windows qui ignore Kiln",
         "text": "Steam a repris la règle Windows « prefer System32 » d'un programme de mise à jour ou d'installation, donc les jeux qu'il lance chargent le dinput8.dll de Windows au lieu de celui de Kiln. Redémarrer Steam règle le problème."
+      },
+      "incomplete-emf-mods": {
+        "title": {
+          "one": "{count} mod EMF incomplet du dossier du jeu ne peut pas tourner",
+          "other": "{count} mods EMF incomplets du dossier du jeu ne peuvent pas tourner"
+        },
+        "text": "Fichiers requis manquants : {details}. Ajoutez le mod complet depuis son téléchargement dans la Bibliothèque ; Kiln laisse vos fichiers intacts."
       }
     },
     "steps": {

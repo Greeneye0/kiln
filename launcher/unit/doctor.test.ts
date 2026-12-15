@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -45,6 +45,26 @@ describe("Kiln Doctor", () => {
         expect(text).not.toContain("Backend English");
         expect(text).not.toContain("{");
         if (reason !== "startup" && args.backupFile) expect(text).toContain("file.bak");
+      }
+      for (const count of ["1", "2"]) {
+        const details = count === "1"
+          ? "big_stacks (emf/mods/big_stacks: big_stacks.dll)"
+          : "big_stacks (emf/mods/big_stacks: big_stacks.dll), companion (emf/mods/companion: companion.dll)";
+        const args = { count, mods: count === "1" ? "big_stacks" : "big_stacks, companion", paths: "emf/mods/big_stacks", details };
+        const { title, text } = doctorWords(
+          (key, ...values) => {
+            const c = Number((values[0] as Record<string, unknown> | undefined)?.count);
+            const resolved = table[key] ?? table[`${key}.${rules.select(c)}`] ?? table[`${key}.other`];
+            return fill(resolved, values, tag);
+          },
+          { id: "incomplete-emf-mods", check: "incomplete-emf-mods", level: "warning", title: "Backend title", text: "Backend text", args }
+        );
+        expect(title, name + " count=" + count).toContain(count);
+        expect(title, name + " count=" + count).not.toContain("Backend title");
+        expect(title, name + " count=" + count).not.toContain("{");
+        expect(text, name + " count=" + count).toContain(details);
+        expect(text, name + " count=" + count).not.toContain("Backend text");
+        expect(text, name + " count=" + count).not.toContain("{");
       }
     }
   });
