@@ -103,6 +103,28 @@ public sealed unsafe class PropBoundsNativeTests
         Assert.True(empty.ColliderKnown);
         Assert.Null(empty.Collider);
         Assert.Null(empty.MatchedBy);
+        // Conflicting visibility/model/none bits, nonzero reason, or inverted corners cannot certify collider bounds.
+        g = Measured(PropGeometryNative.FCollider | PropGeometryNative.FVisibleKnown);
+        Assert.False(PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider).ColliderKnown);
+        g = Measured(PropGeometryNative.FCollider | PropGeometryNative.FColliderNone);
+        Assert.False(PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider).ColliderKnown);
+        g = Measured(PropGeometryNative.FCollider | PropGeometryNative.FMatchCollider);
+        g.ModelReason = 10;
+        var badReason = PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider);
+        Assert.False(badReason.ColliderKnown);
+        Assert.Contains("collider:", badReason.Reason);
+        g.ModelReason = 0;
+        g.ModelMin[0] = 2;
+        g.ModelMax[0] = 1;
+        Assert.False(PropGeometryNative.ToGeometry(&g, Lantern(), true, PropExtent.Collider).ColliderKnown);
+        var partialCollider = PropGeometryNative.ToOverlap([], new()
+        {
+            Size = 24, Complete = 0, Undecided = 2,
+            Incomplete = PropGeometryNative.IColliderUnknown | PropGeometryNative.IFilter,
+        }, extent: PropExtent.Collider);
+        Assert.False(partialCollider.Complete);
+        Assert.Contains("collider extents are unknown", partialCollider.Reason);
+        Assert.Contains("save flags are unknown", partialCollider.Reason);
     }
 
     [Fact]

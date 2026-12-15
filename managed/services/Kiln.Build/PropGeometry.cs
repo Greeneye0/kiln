@@ -127,9 +127,10 @@ public static partial class Build
     }
 
     /// <summary>A prop's model extent and whether it draws anything, read on the server world's step (a host's
-    /// too). Null when no such entity exists, or it is a player, creature or NPC. Each measurement scans the loaded entities, so
-    /// for many props use <see cref="PropsOverlapping"/>. On a dedicated server the model extent is unknown (its game data
-    /// has no models; <c>build.prop_model_bounds</c>). Since 0.2.0-dev.33.3.</summary>
+    /// too). Null when no such entity exists, or it is a player, creature, pet, farm animal, NPC, active projectile or
+    /// animal bait. Each measurement scans the loaded entities, so for many props use <see cref="PropsOverlapping"/>.
+    /// On a dedicated server the model extent is unknown (its game data has no models; <c>build.prop_model_bounds</c>).
+    /// Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
     /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -140,7 +141,8 @@ public static partial class Build
 
     /// <summary>Measure the authored collision shapes of a prop and its loaded children in world metres, including
     /// on dedicated servers. Uses the current part transforms and leaves model visibility unknown. Returns null for
-    /// a missing entity, player, creature or NPC. Read <see cref="PropGeometry.Reason"/> for an unknown extent.</summary>
+    /// a missing entity, player, creature, pet, farm animal, NPC, active projectile or animal bait. Read
+    /// <see cref="PropGeometry.Reason"/> for an unknown extent.</summary>
     /// <exception cref="KilnUnavailableException">The service or requested extent API is missing.</exception>
     /// <exception cref="BuildException">The server world is not available.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>

@@ -5,6 +5,7 @@
 #pragma once
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string_view>
 #include <vector>
 #include "nlohmann/json.hpp"
@@ -13,9 +14,8 @@
 #include "../visuals/model_ref_core.h"
 
 namespace kpb {
-
 struct Shape {
-    enum Kind { BoxShape, Sphere, Capsule, Cylinder } kind{};
+    enum Kind : int { BoxShape, Sphere, Capsule, Cylinder } kind{};
     float offset[3]{}, rotation[4]{}, half[3]{}, radius = 0, length = 0;
 };
 
@@ -28,11 +28,16 @@ struct Collider {
 // inherited offset and orientation. Reject the whole template on a bad part.
 inline Collider decode_collider(std::string_view text) {
     using Json = nlohmann::json;
-    auto xyz = [](const Json& v, float* p) {
-        for (int i = 0; i < 3; ++i) {
-            const auto& a = v.at(i == 0 ? "x" : i == 1 ? "y" : "z");
-            if (!a.is_number() || !std::isfinite(p[i] = a.get<float>())) return false;
-        }
+    auto num = [](const Json& a, float* p) {
+        if (!a.is_number()) return false;
+        const double v = a.get<double>();
+        if (!std::isfinite(v) || std::fabs(v) > static_cast<double>(std::numeric_limits<float>::max())) return false;
+        *p = static_cast<float>(v);
+        return true;
+    };
+    auto xyz = [&](const Json& v, float* p) {
+        for (int i = 0; i < 3; ++i)
+            if (!num(v.at(i == 0 ? "x" : i == 1 ? "y" : "z"), &p[i])) return false;
         return true;
     };
     try {
@@ -47,8 +52,7 @@ inline Collider decode_collider(std::string_view text) {
             Shape s{};
             const auto& rot = data.at("orientation");
             if (data.at("enabled") != true || !xyz(data.at("offset"), s.offset) || !xyz(rot, s.rotation) ||
-                !rot.at("w").is_number()) return {};
-            s.rotation[3] = rot.at("w").get<float>();
+                !num(rot.at("w"), &s.rotation[3])) return {};
             const Rotation orientation(s.rotation);
             if (!std::isfinite(orientation.norm2) || orientation.norm2 <= 1e-12) return {};
             const auto& shape = data.at("shape");
@@ -63,13 +67,9 @@ inline Collider decode_collider(std::string_view text) {
                 else return {};
                 // Gamedata flattens a one-member scalar struct (sphere radius).
                 const auto& radius = s.kind == Shape::Sphere && shape.is_number() ? shape : shape.at("radius");
-                if (!radius.is_number()) return {};
-                s.radius = radius.get<float>();
-                if (s.kind != Shape::Sphere) {
-                    if (!shape.at("length").is_number()) return {};
-                    s.length = shape.at("length").get<float>();
-                }
-                if (!std::isfinite(s.radius) || s.radius < 0 || !std::isfinite(s.length)) return {};
+                if (!num(radius, &s.radius) || s.radius < 0) return {};
+                if (s.kind != Shape::Sphere)
+                    if (!num(shape.at("length"), &s.length)) return {};
             }
             result.shapes.push_back(s);
         }
@@ -114,6 +114,18 @@ inline Collider read_collider(const KilnGamedataApi* gd, const uint8_t* guid) {
 inline bool shape_box(const Shape& s, const Pose& pose, Box* out) {
     if (!valid_pose(pose)) return false;
     const Rotation part(pose.rot), local(s.rotation);
+    if (!std::isfinite(local.norm2) || local.norm2 <= 1e-12) return false;
+    for (float c : s.offset)
+        if (!std::isfinite(c)) return false;
+    if (s.kind == Shape::BoxShape) {
+        for (float h : s.half)
+            if (!std::isfinite(h)) return false;
+    } else if (s.kind == Shape::Sphere || s.kind == Shape::Capsule || s.kind == Shape::Cylinder) {
+        if (!std::isfinite(s.radius) || s.radius < 0 ||
+            (s.kind != Shape::Sphere && !std::isfinite(s.length))) return false;
+    } else {
+        return false;
+    }
     const double scale = pose.scale[0];
     for (int a = 0; a < 3; ++a) {
         const double base = pose.pos[a] + scale * part.apply(a, s.offset[0], s.offset[1], s.offset[2]);
@@ -135,7 +147,8 @@ inline bool shape_box(const Shape& s, const Pose& pose, Box* out) {
         out->min[a] = low - std::abs(scale) * reach;
         out->max[a] = high + std::abs(scale) * reach;
     }
-    return finite3(out->min) && finite3(out->max);
+    return finite3(out->min) && finite3(out->max) &&
+           out->min[0] <= out->max[0] && out->min[1] <= out->max[1] && out->min[2] <= out->max[2];
 }
 
 }  // namespace kpb

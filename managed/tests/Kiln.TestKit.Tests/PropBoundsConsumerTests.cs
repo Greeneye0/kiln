@@ -106,9 +106,50 @@ public sealed class PropBoundsConsumerTests
         kiln.SetPropBounds([landmark, empty], resident: false);
         Assert.False(query().Complete);
         Assert.Single(query().Matches);
+        kiln.SetPropBounds([landmark, empty]);
+        kiln.Capabilities.Override("build.props_overlap_collider", false);
+        var noCoverage = query();
+        Assert.False(noCoverage.Complete);
+        Assert.Single(noCoverage.Matches);
+        kiln.Capabilities.Override("build.props_overlap_collider", true);
+        Assert.True(query().Complete);
         kiln.Capabilities.Override("build.prop_collider_bounds", false);
         Assert.Empty(query().Matches);
         Assert.False(kiln.Run(() => Build.PropColliderBounds(new(4001)))!.ColliderKnown);
+        kiln.Capabilities.Override("build.prop_collider_bounds", true);
+        // Invalid scripted collider boxes stay undecided and never pollute valid matches.
+        foreach (var bad in new[]
+        {
+            landmark with { Collider = new(new(double.NaN, 0, 0), new(1, 1, 1)) },
+            landmark with { Collider = new(default, new(1, double.PositiveInfinity, 1)) },
+            landmark with { Collider = new(new(2, 0, 0), new(1, 1, 1)) },
+            landmark with { ColliderKnown = false },
+        })
+        {
+            kiln.SetPropBounds([bad with { Prop = bad.Prop with { Entity = new(4010) } }, landmark]);
+            var res = query();
+            Assert.False(res.Complete);
+            Assert.Equal(1, res.Undecided);
+            Assert.Equal(4001u, Assert.Single(res.Matches).Prop.Entity.Value);
+            var single = kiln.Run(() => Build.PropColliderBounds(new(4010)))!;
+            Assert.False(single.ColliderKnown);
+            Assert.Null(single.Collider);
+            Assert.NotEmpty(single.Reason);
+        }
+        // Living/player/pickup exclusion applies to collider queries too.
+        var creature = landmark with { Prop = landmark.Prop with { Entity = new(4020), Kind = TemplateKind.Creature } };
+        var npc = landmark with { Prop = landmark.Prop with { Entity = new(4021), Kind = TemplateKind.Npc } };
+        var pickup = landmark with { Prop = landmark.Prop with { Entity = new(4022), Kind = TemplateKind.Pickup } };
+        var player = landmark with { Prop = landmark.Prop with { Entity = new(1023) } };
+        kiln.SetPropBounds([creature, npc, pickup, player, landmark]);
+        Assert.Null(kiln.Run(() => Build.PropColliderBounds(new(4020))));
+        Assert.Null(kiln.Run(() => Build.PropColliderBounds(new(4021))));
+        Assert.Null(kiln.Run(() => Build.PropColliderBounds(new(1023))));
+        Assert.Null(kiln.Run(() => Build.PropColliderBounds(default)));
+        var filtered = query();
+        Assert.True(filtered.Complete);
+        Assert.Equal(4001u, Assert.Single(filtered.Matches).Prop.Entity.Value);
+        Assert.Equal(1, filtered.Scanned);
     }
 
     [Fact]

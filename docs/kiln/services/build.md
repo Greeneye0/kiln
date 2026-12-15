@@ -87,10 +87,11 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   (CurrentTransform, DisableRandomLootOnDestroy, UsedItem = what dismantling gives back). The game keeps props placed
   inside a base across a restart; props placed outside a base are not kept (seen on servers 27054986 and 27094742). Base
   mechanics (comfort, crafting stations in range, beds) count them like player-placed ones because the game recomputes
-  those from entities every step. `Build.Props`, `Build.PropsOverlapping`, `Build.PropBounds`, `Build.RemoveProp`,
-  `Build.PlaceProp`, `Schematic.Capture` and `ClearProps` exclude living entities (creatures, pets, farm animals such as
-  `PLACEMENT_HELPER_*`, NPCs and villagers), active projectiles and animal food bait (using the build's reflected
-  `TemplateFamily` and ECS components). Under `PropFilter.Placed` (the default for `Build.Props`, capture and `ClearProps`),
+  those from entities every step. `Build.Props`, `Build.PropsOverlapping`, `Build.PropBounds`,
+  `Build.PropColliderBounds`, `Build.RemoveProp`, `Build.PlaceProp`, `Schematic.Capture` and `ClearProps` exclude
+  living entities (creatures, pets, farm animals such as `PLACEMENT_HELPER_*`, NPCs and villagers), active projectiles
+  and animal food bait (using the build's reflected `TemplateFamily` and ECS components). Under `PropFilter.Placed` (the
+  default for `Build.Props`, capture and `ClearProps`),
   loose pickups and transient/expiring entities carrying `DoNotSave` or `LifeTime` (such as combat spell totems and
   consumable firework shooters) are also excluded, while legitimate building props (storage chests, Flame Altars,
   workstations, wall dart traps, windmills/watermills, plants, signs and water props) are preserved.
@@ -337,6 +338,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `await Dig / Add / Flatten / Smooth / Paint / Replace(shape, …)`, `ShapeBox(op, shape)` | `BuildShape.Box/Sphere/Cylinder` in metres; a one-cell smooth edge like the game's brushes |
 | `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: placed building props, excluding living animals/pets/NPCs, projectiles, bait, pickups and transient `DoNotSave`/`LifeTime` entities), `Saved`, `All`, `Static`. Living entities, active projectiles and animal bait are never returned by `Props` or accepted by `PlaceProp`/`RemoveProp`. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
+| `PropBounds(e)`, `PropColliderBounds(e)`, `PropsOverlapping(min, max, extent, filter)` | world model or authored collider boxes across loaded parts, matching by overlapping bounds rather than origin ([below](#find-props-by-their-bounds), [prop geometry](prop-geometry-and-attachments.md)) |
 | `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
