@@ -233,7 +233,9 @@
            at the root so an author's other Kiln.* files and assets survive. -->
       <_KilnSharedService Include="$(KilnRepoRoot)managed/services/Kiln.*/Kiln.*.csproj"
                           Condition="'$(KilnRepoMode)' == 'true' and '$(KilnRepoRoot)' != '' and '@(_KilnRepoService)' != ''" />
-      <_KilnModFile Remove="@(_KilnSharedService->'$(OutDir)%(Filename).dll');@(_KilnSharedService->'$(OutDir)%(Filename).pdb');@(_KilnSharedService->'$(OutDir)%(Filename).xml')" />
+      <!-- The wildcard above and OutDir may use different separators on Windows. Compare normalized paths. -->
+      <_KilnSharedOutput Include="@(_KilnSharedService->'$(OutDir)%(Filename).dll');@(_KilnSharedService->'$(OutDir)%(Filename).pdb');@(_KilnSharedService->'$(OutDir)%(Filename).xml')" />
+      <_KilnModFile Remove="@(_KilnSharedOutput)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
     </ItemGroup>
   </Target>
 
