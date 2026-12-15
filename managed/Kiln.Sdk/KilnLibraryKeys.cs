@@ -137,6 +137,8 @@ public sealed class KilnLibraryKeys : Microsoft.Build.Utilities.Task
         }
         foreach (var (query, source) in libraries.Observations.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             output.Append($"[assembly: global::System.Reflection.AssemblyMetadata(\"Kiln.Library.Observation.v1.{query}\", \"{source}\")]\n");
+        foreach (var (query, number) in libraries.Numbers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            output.Append($"[assembly: global::System.Reflection.AssemblyMetadata(\"Kiln.Library.Number.v1.{query}\", {JsonSerializer.Serialize(number.Pin)})]\n");
         output.Append("namespace Kiln.Contracts;\n");
         foreach (var group in members.GroupBy(m => m.Owner))
         {

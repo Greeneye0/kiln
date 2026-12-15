@@ -39,9 +39,19 @@ internal sealed record LibraryMember(string Id, string Owner, string Kind, SemVe
     }
 }
 
+internal sealed record LibraryNumber(string Registry, string Entry, string Field, SemVersion Version,
+    int Minimum, int Maximum, int Fallback, string Ops, string Applies, string? Contributor, string? Key, bool Effective)
+{
+    // The alphabet excludes separators. Pin only the implementation's declared inputs.
+    internal string Pin => string.Create(CultureInfo.InvariantCulture,
+        $"{Registry}|{Entry}|{Field}|{Version}|int|{Minimum}|{Maximum}|{Fallback}|{Ops}|{Applies}|{Contributor}|{Key}|{(Effective ? "effective" : "accepted")}");
+    internal bool Compatible(SemVersion active) => active.Major == Version.Major
+        && (Version.Major != 0 || active.Minor == Version.Minor) && active.CompareTo(Version) >= 0;
+}
+
 /// <summary>Revision 1 is a fixture-only binding. Never infer availability from apiVersion alone.</summary>
 internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bool AllowTestMutations = false,
-    bool AllowTestObservations = false)
+    bool AllowTestObservations = false, bool AllowTestNumbers = false)
 {
     internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
 
@@ -54,6 +64,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
         if (!target.AllowTestObservations && libraries.Members.Any(m => m.Kind == "function"))
             return $"Unavailable: {manifest.Id} requires a shared function binding. Use a target with a qualified mapping.";
+        if (!target.AllowTestNumbers && libraries.Numbers.Count != 0)
+            return $"Unavailable: {manifest.Id} requires applied declared data. Use a target with verified data support.";
         if (manifest.Boot != ManifestBoot.None)
             return $"Unavailable: {manifest.Id} requires a boot author. Keep boot work separate from portable runtime bindings.";
         return null;
@@ -74,6 +86,7 @@ internal sealed class LibraryManifest
     internal Dictionary<string, LibraryMember> Uses { get; } = new(StringComparer.Ordinal);
     // An implementation detail. The readiness dependency is not part of the exported shape.
     internal Dictionary<string, string> Observations { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, LibraryNumber> Numbers { get; } = new(StringComparer.Ordinal);
     internal IEnumerable<LibraryMember> Members => Provides.Values.Concat(Uses.Values);
 
     private static InvalidDataException Bad(string why) => new($"{Manifest.FileName}: libraries: {why}");
@@ -89,7 +102,7 @@ internal sealed class LibraryManifest
         if (api != "=" + FixtureApi) throw Bad($"this experimental format requires apiVersion ={FixtureApi}");
         if (gate is null) throw Bad("record the existing Gate generation explicitly before changing apiVersion");
         UniqueKeys(section);
-        Keys(section, "format", "binding", "provides", "uses", "observations");
+        Keys(section, "format", "binding", "provides", "uses", "observations", "numbers");
         if (Number(section, "format") != 1 || Number(section, "binding") != 1) throw Bad("unsupported format or binding revision");
         var result = new LibraryManifest { Binding = 1 };
         Read("provides", result.Provides, true);
@@ -109,6 +122,19 @@ internal sealed class LibraryManifest
                 result.Observations.Add(key, imported);
             }
         }
+        if (section.TryGetProperty("numbers", out var numbers))
+        {
+            if (numbers.ValueKind != JsonValueKind.Object || !numbers.EnumerateObject().Any())
+                throw Bad("numbers must map local queries to declared fields");
+            foreach (var input in numbers.EnumerateObject())
+            {
+                var key = id + ":" + input.Name;
+                if (result.Observations.ContainsKey(key) ||
+                    result.Provides.GetValueOrDefault(key) is not { Kind: "call", Effect: "query", Role: "authority" })
+                    throw Bad($"{key} needs a local authority query with one data source");
+                result.Numbers.Add(key, ReadNumber(id, key, input.Value, dependencies));
+            }
+        }
         if (result.Provides.Count + result.Uses.Count == 0) throw Bad("declare at least one member");
         return result;
 
@@ -123,6 +149,40 @@ internal sealed class LibraryManifest
                 if (!into.TryAdd(member.Id, member)) throw Bad($"duplicate member '{member.Id}' across kinds");
             }
         }
+    }
+
+    private static LibraryNumber ReadNumber(string id, string name, JsonElement row, List<ManifestDependency> dependencies)
+    {
+        Keys(row, "registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies", "edit");
+        var registry = Text(row, "registry");
+        var entry = Text(row, "entry");
+        var field = Text(row, "field");
+        if (!registry.StartsWith(id + ":", StringComparison.Ordinal) || !Identifier.IsMatch(registry[(id.Length + 1)..])
+            || !entry.StartsWith(id + ":", StringComparison.Ordinal) || !Owner.IsMatch(entry[(id.Length + 1)..]) || !Identifier.IsMatch(field))
+            throw Bad($"{name} must use an exact field of a local declared entry");
+        var version = Text(row, "version");
+        if (!SemVersion.TryParse(version, out var floor) || floor.ToString() != version ||
+            !Regex.IsMatch(version, @"\A[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z"))
+            throw Bad($"{name} needs an exact registry schema version");
+        OneOf(row, "type", "int");
+        int min = (int)Decimal(row, "min", int.MinValue, int.MaxValue);
+        int max = (int)Decimal(row, "max", min, int.MaxValue);
+        int fallback = (int)Decimal(row, "default", min, max);
+        var ops = OneOf(row, "ops", "number", "set");
+        var applies = OneOf(row, "applies", "now", "worldLoad", "restart");
+        string? contributor = null, key = null;
+        var effective = false;
+        if (row.TryGetProperty("edit", out var edit))
+        {
+            Keys(edit, "owner", "key", "op", "proof");
+            contributor = Text(edit, "owner");
+            key = Text(edit, "key");
+            if (!ValidOwner(contributor) || !Identifier.IsMatch(key) || !dependencies.Exists(d => d.Id == contributor))
+                throw Bad($"{name} requires a named edit from a direct dependency");
+            OneOf(edit, "op", "set");
+            effective = OneOf(edit, "proof", "effective", "accepted") == "effective";
+        }
+        return new(registry, entry, field, floor, min, max, fallback, ops, applies, contributor, key, effective);
     }
 
     // Check the original token stream, including escaped key spellings, before conversion to a map.

@@ -18,6 +18,8 @@ pub struct Libraries {
     pub uses: BTreeMap<String, Member>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub observations: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub numbers: BTreeMap<String, DeclaredNumber>,
     /// Available only from the source document. A public reference or cached summary cannot
     /// substitute for the selected file when validating an advanced contribution.
     #[serde(skip)]
@@ -63,6 +65,9 @@ impl Target {
         }
         if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.kind == "function") {
             return Some(format!("Unavailable: {} requires a shared function binding. Use a target with a qualified mapping.", m.id));
+        }
+        if !libraries.numbers.is_empty() {
+            return Some(format!("Unavailable: {} requires applied declared data. Use a target with verified data support.", m.id));
         }
         if m.boot {
             return Some(format!("Unavailable: {} requires a boot author. Keep boot work separate from portable runtime bindings.", m.id));
@@ -155,6 +160,59 @@ fn one_of<'a>(obj: &'a Value, key: &str, options: &[&str]) -> Result<&'a str> {
 fn decimal(value: &Value, lo: i128, hi: i128) -> Result<i128> {
     let s = value.as_str().ok_or_else(|| bad("expected decimal string"))?;
     s.parse::<i128>().ok().filter(|v| *v >= lo && *v <= hi && v.to_string() == s).ok_or_else(|| bad("invalid integer bound"))
+}
+
+/// Private scalar requirements are not part of the public reference shape.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredNumber {
+    pub registry: String,
+    pub entry: String,
+    pub field: String,
+    pub version: String,
+    pub minimum: i32,
+    pub maximum: i32,
+    pub fallback: i32,
+    pub ops: String,
+    pub applies: String,
+    pub contributor: Option<String>,
+    pub key: Option<String>,
+    pub effective: bool,
+}
+
+fn number(id: &str, v: &Value, deps: &[Dependency]) -> Result<DeclaredNumber> {
+    keys(v, &["registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies", "edit"])?;
+    let registry = text(v, "registry")?;
+    let entry = text(v, "entry")?;
+    let field = text(v, "field")?;
+    let local = format!("{id}:");
+    if !registry.strip_prefix(&local).is_some_and(identifier) ||
+        !entry.strip_prefix(&local).is_some_and(|s| is_mod_id(s) && !s.ends_with('\n')) || !identifier(field) {
+        return Err(bad("numbers must use an exact field of a local declared entry"));
+    }
+    let version = text(v, "version")?;
+    if !SemVersion::try_parse(version).is_some_and(|n| n.to_string() == version)
+        || !version.split('.').all(|part| part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit())) {
+        return Err(bad("an exact registry schema version is required"));
+    }
+    one_of(v, "type", &["int"])?;
+    let minimum = decimal(&v["min"], i32::MIN as i128, i32::MAX as i128)?;
+    let maximum = decimal(&v["max"], minimum, i32::MAX as i128)?;
+    let fallback = decimal(&v["default"], minimum, maximum)?;
+    let ops = one_of(v, "ops", &["number", "set"])?;
+    let applies = one_of(v, "applies", &["now", "worldLoad", "restart"])?;
+    let (contributor, key, effective) = if let Some(edit) = v.get("edit") {
+        keys(edit, &["owner", "key", "op", "proof"])?;
+        let owner = text(edit, "owner")?;
+        let key = text(edit, "key")?;
+        if !valid_owner(owner) || !identifier(key) || !deps.iter().any(|d| d.id == owner) {
+            return Err(bad("a named edit needs a direct dependency"));
+        }
+        one_of(edit, "op", &["set"])?;
+        (Some(owner.to_owned()), Some(key.to_owned()), one_of(edit, "proof", &["accepted", "effective"])? == "effective")
+    } else { (None, None, false) };
+    Ok(DeclaredNumber { registry: registry.into(), entry: entry.into(), field: field.into(), version: version.into(),
+        minimum: minimum as i32, maximum: maximum as i32, fallback: fallback as i32, ops: ops.into(), applies: applies.into(),
+        contributor, key, effective })
 }
 
 fn atom(v: &Value, field: bool) -> Result<()> {
@@ -360,11 +418,11 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     }
     unique(section)?;
     let value = section.to_value();
-    keys(&value, &["format", "binding", "provides", "uses", "observations"])?;
+    keys(&value, &["format", "binding", "provides", "uses", "observations", "numbers"])?;
     if value["format"] != 1 || value["binding"] != 1 { return Err(bad("unsupported format or binding revision")); }
     let mut result = Libraries {
         binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new(),
-        observations: BTreeMap::new(), mappings: BTreeMap::new(),
+        observations: BTreeMap::new(), numbers: BTreeMap::new(), mappings: BTreeMap::new(),
     };
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
@@ -393,6 +451,18 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
                 return Err(invalid());
             }
             result.observations.insert(key, imported.to_owned());
+        }
+    }
+    if let Some(inputs) = value.get("numbers") {
+        for (local, row) in inputs.as_object().filter(|v| !v.is_empty())
+            .ok_or_else(|| bad("numbers must map local queries to declared fields"))? {
+            let key = format!("{id}:{local}");
+            let invalid = || bad(format!("{key} needs a local authority query with one data source"));
+            let query = result.provides.get(&key).filter(|m| m.kind == "call" && m.effect == "query").ok_or_else(invalid)?;
+            if result.observations.contains_key(&key) || serde_json::from_str::<Value>(&query.canonical).map_err(bad)?["role"] != "authority" {
+                return Err(invalid());
+            }
+            result.numbers.insert(key, number(id, row, deps)?);
         }
     }
     if result.provides.is_empty() && result.uses.is_empty() { return Err(bad("declare at least one member")); }

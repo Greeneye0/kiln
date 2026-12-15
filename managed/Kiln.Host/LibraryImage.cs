@@ -82,6 +82,8 @@ internal sealed class LibraryImage
             }
             foreach (var (query, source) in manifest.Libraries.Observations)
                 expected.Add("Kiln.Library.Observation.v1." + query, source);
+            foreach (var (query, number) in manifest.Libraries.Numbers)
+                expected.Add("Kiln.Library.Number.v1." + query, number.Pin);
             foreach (var handle in assembly.GetCustomAttributes())
             {
                 var a = metadata.GetCustomAttribute(handle);

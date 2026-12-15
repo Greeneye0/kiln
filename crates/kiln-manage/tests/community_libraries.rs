@@ -226,3 +226,19 @@ fn library_snapshot_is_optional_scoped_and_redacted() {
     fixture["mods"][index].as_object_mut().unwrap().remove("library");
     assert!(parse(&fixture).mods[index].library_report().is_none());
 }
+
+#[test]
+fn applied_inputs_are_private_and_require_real_evidence() {
+    let market = include_str!("../../../schema/fixtures/libraries/data/market.json");
+    let vectors: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/data/changes.json")).unwrap();
+    for change in vectors.as_array().unwrap() {
+        let proposed = market.replace(change["replace"].as_str().unwrap(), change["with"].as_str().unwrap());
+        assert_ne!(proposed, market);
+        assert_eq!(parse_kiln(&proposed).is_ok(), change["accept"].as_bool().unwrap(), "{change}");
+    }
+    let m = parse_kiln(market).unwrap().libraries.unwrap();
+    assert_eq!(m.provides["market:api.quote"].canonical, parse_kiln(MARKET).unwrap().libraries.unwrap().provides["market:api.quote"].canonical);
+    assert_eq!(m.numbers["market:api.quote"].registry, "market:prices");
+    let rejected = resolve(&[candidate(market)], &environment()).unwrap().rejected;
+    assert!(rejected[0].reason.contains("applied"));
+}

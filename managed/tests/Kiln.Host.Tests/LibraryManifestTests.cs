@@ -38,6 +38,28 @@ public sealed class LibraryManifestTests
     }
 
     [Fact]
+    public void PrivateNumberRequirementsCannotSilentlyBecomeDefaultValues()
+    {
+        var market = Fixture("data/market");
+        using var vectors = JsonDocument.Parse(Fixture("data/changes"));
+        foreach (var change in vectors.RootElement.EnumerateArray())
+        {
+            var proposed = market.Replace(change.GetProperty("replace").GetString()!, change.GetProperty("with").GetString());
+            Assert.NotEqual(market, proposed);
+            if (change.GetProperty("accept").GetBoolean()) Manifest.Parse(proposed);
+            else Assert.Contains("libraries", Assert.Throws<InvalidDataException>(() => Manifest.Parse(proposed)).Message);
+        }
+        var provider = Candidate(market);
+        var required = provider.Manifest!.Libraries!;
+        Assert.Equal("market:prices", required.Numbers["market:api.quote"].Registry);
+        Assert.Equal(Manifest.Parse(Fixture("market")).Libraries!.Provides["market:api.quote"].Canonical,
+            required.Provides["market:api.quote"].Canonical);
+        Assert.Contains("applied", Assert.Single(Resolver.Resolve([provider], Environment).Rejected).Reason);
+        var target = Environment with { Libraries = LibraryTarget.Fixture with { AllowTestNumbers = true } };
+        Assert.Single(Resolver.Resolve([provider], target).Order);
+    }
+
+    [Fact]
     public void GoldenShapesUseExactBytesAndRejectUnverifiedTargets()
     {
         var market = Candidate(Fixture("market"));

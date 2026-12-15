@@ -23,6 +23,8 @@ public sealed class KilnLibraryPackage : Microsoft.Build.Utilities.Task
                 manifest.Libraries.Members.Count() != original.Libraries.Members.Count() ||
                 !manifest.Libraries.Observations.OrderBy(p => p.Key, StringComparer.Ordinal)
                     .SequenceEqual(original.Libraries.Observations.OrderBy(p => p.Key, StringComparer.Ordinal)) ||
+                !manifest.Libraries.Numbers.OrderBy(p => p.Key, StringComparer.Ordinal)
+                    .SequenceEqual(original.Libraries.Numbers.OrderBy(p => p.Key, StringComparer.Ordinal)) ||
                 !manifest.Libraries.Members.Zip(original.Libraries.Members)
                     .All(p => System.Text.Json.JsonElement.DeepEquals(p.First.Definition, p.Second.Definition)))
                 throw new InvalidDataException("The final library declarations have changed since compilation. Rebuild before packing.");

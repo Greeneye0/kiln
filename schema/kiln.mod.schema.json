@@ -20,6 +20,29 @@
   "$defs": {
     "libraryIdentifier": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$" },
     "libraryDecimal": { "type": "string", "pattern": "^(0|-?[1-9][0-9]{0,19})$" },
+    "libraryNumber": {
+      "description": "One local, server-side, declared integer input. The host checks the active schema and actual composition.",
+      "type": "object", "additionalProperties": false,
+      "required": ["registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies"],
+      "properties": {
+        "registry": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]{0,63}$" },
+        "entry": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$" },
+        "field": { "$ref": "#/$defs/libraryIdentifier" },
+        "version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}$" },
+        "type": { "const": "int" },
+        "min": { "$ref": "#/$defs/libraryDecimal" }, "max": { "$ref": "#/$defs/libraryDecimal" },
+        "default": { "$ref": "#/$defs/libraryDecimal" },
+        "ops": { "enum": ["number", "set"] },
+        "applies": { "enum": ["now", "worldLoad", "restart"] },
+        "edit": {
+          "type": "object", "additionalProperties": false, "required": ["owner", "key", "op", "proof"],
+          "properties": {
+            "owner": { "$ref": "#/$defs/id" }, "key": { "$ref": "#/$defs/libraryIdentifier" },
+            "op": { "const": "set" }, "proof": { "enum": ["accepted", "effective"] }
+          }
+        }
+      }
+    },
     "libraryAtom": {
       "type": "object",
       "required": ["type"],
@@ -155,6 +178,11 @@
       ],
       "properties": {
         "format": { "const": 1 }, "binding": { "const": 1 },
+        "numbers": {
+          "type": "object", "minProperties": 1, "maxProperties": 128,
+          "propertyNames": { "$ref": "#/$defs/libraryProvider/properties/name" },
+          "additionalProperties": { "$ref": "#/$defs/libraryNumber" }
+        },
         "observations": {
           "description": "A local query that depends on a particular required function observation. Omitted from public contracts.",
           "type": "object", "minProperties": 1, "maxProperties": 128,
