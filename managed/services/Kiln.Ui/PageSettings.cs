@@ -865,20 +865,24 @@ internal sealed partial class PageSettings : IKilnPage
             y += rowH;
         }
         // the inspector follows the last move: the focus moving to a field, or the pointer coming onto a row; while reopening
-        // or settling a restored scroll, keep the remembered selection instead of letting a stationary pointer overwrite it
-        var restoring = _enteringForm || pending is not null;
-        if (!restoring)
+        // or settling a restored scroll, keep the remembered selection instead of letting a stationary pointer overwrite it;
+        // closing-fade frames never mutate selection or hover/focus tracking
+        if (ctx.Nav.IsOpen)
         {
-            if (focusedNow is not null && focusedNow != _lastFocus) _inspected = focusedNow;
-            else if (hoveredNow is not null && hoveredNow != _lastHover) _inspected = hoveredNow;
+            var restoring = _enteringForm || pending is not null;
+            if (!restoring)
+            {
+                if (focusedNow is not null && focusedNow != _lastFocus) _inspected = focusedNow;
+                else if (hoveredNow is not null && hoveredNow != _lastHover) _inspected = hoveredNow;
+            }
+            else if (focusedNow is not null && !_enteringForm && focusedNow != _lastFocus)
+            {
+                _inspected = focusedNow;
+            }
+            _lastFocus = focusedNow;
+            _lastHover = hoveredNow;
+            _enteringForm = false;
         }
-        else if (focusedNow is not null && !_enteringForm && focusedNow != _lastFocus)
-        {
-            _inspected = focusedNow;
-        }
-        _lastFocus = focusedNow;
-        _lastHover = hoveredNow;
-        _enteringForm = false;
 
         // the mod's own pages, drawn by the mod (in the game look's colours, font and frame), flowing from here
         if (owner.HasPage && owner.ModId is { } pageMod)

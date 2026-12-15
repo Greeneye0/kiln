@@ -1505,6 +1505,33 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         Assert.Equal(0f, _bodyScrollY, 1);
     }
 
+    [Fact]
+    public void Closing_fade_pointer_hover_never_mutates_inspected_setting_or_saved_state()
+    {
+        var fields = MakeFields(20);
+        var src = new FakeOwnerSource(LongMod, "Worst Map Controls", () => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? src : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+
+        _bodyScrollY = 420f;
+        _focusFieldId = "##" + fields[12].Key;
+        DrawFrame(page, ctx, 100);
+        Assert.Equal(fields[12].Key, page.Inspected);
+
+        // Close shell: closing fade draws with nav.IsOpen == false while pointer moves over another row
+        nav.Close(fromBack: false);
+        page.Hidden();
+        _focusFieldId = null;
+        _hoverFieldId = "##" + fields[1].Key;
+        DrawFrame(page, ctx, 116);
+        Assert.Equal(fields[12].Key, page.Inspected);
+        Assert.Equal(fields[12].Key, page.SavedOwnerState(LongMod)!.Value.Inspected);
+        Assert.Equal(420f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+    }
+
     private sealed class RecordingTarget(Action onSet) : ISettingsTarget
     {
         public void Set(string owner, string key, object value) => onSet();

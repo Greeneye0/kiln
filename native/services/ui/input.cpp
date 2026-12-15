@@ -2865,6 +2865,8 @@ void input_replay() {
             if (buttons & RI_MOUSE_MIDDLE_BUTTON_UP) io.AddMouseButtonEvent(2, false);
             if (buttons & RI_MOUSE_BUTTON_4_DOWN) io.AddMouseButtonEvent(3, true);
             if (buttons & RI_MOUSE_BUTTON_4_UP) io.AddMouseButtonEvent(3, false);
+            if (buttons & RI_MOUSE_BUTTON_5_DOWN) io.AddMouseButtonEvent(4, true);
+            if (buttons & RI_MOUSE_BUTTON_5_UP) io.AddMouseButtonEvent(4, false);
         }
         if (cap) {
             // left/right from the record: its button message stands for it when one comes (kRawWaitMs), else it does

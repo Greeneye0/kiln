@@ -975,8 +975,11 @@ internal sealed class PageKeys : IKilnPage
         if (rawFitsWithoutHelp) maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - howGap - sectionGap - rawH);
         if (howShown > 0)
             maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - reserve - ParagraphHeight(d, howShown, GameTextStyle.UiSecondary, 19, 1.3f));
-        var avail = maxAfterHelp - y - d.U(HelpGap) - 0.5f;
-        return d.LinesIn(avail, HelpStyle, HelpSize, HelpLineGap);
+        var grow = PageSettings.Grow(d.T);
+        var helpLineGap = HelpLineGap * grow;
+        var helpTail = (grow - 1f) * d.Line(HelpStyle, HelpSize);
+        var avail = maxAfterHelp - y - d.U(HelpGap) - helpTail - 0.5f;
+        return d.LinesIn(avail, HelpStyle, HelpSize, helpLineGap);
     }
 
     private void InfoBody(SystemDraw d, PageRect r)
@@ -1023,7 +1026,11 @@ internal sealed class PageKeys : IKilnPage
         {
             var helpLines = HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count, _confirmGroup);
             if (helpLines > 0)
-                y += d.Paragraph(x0, y, width, help, HelpStyle, HelpSize, UiToken.Ink, maxLines: helpLines, lineGap: HelpLineGap) + d.U(HelpGap);
+            {
+                var grow = PageSettings.Grow(d.T);
+                y += d.Paragraph(x0, y, width, help, HelpStyle, HelpSize, UiToken.Ink, maxLines: helpLines, lineGap: HelpLineGap * grow) +
+                     (grow - 1f) * d.Line(HelpStyle, HelpSize) + d.U(HelpGap);
+            }
         }
         // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
         // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown

@@ -785,6 +785,65 @@ public sealed unsafe class MouseBackTests : IDisposable
             KilnShell.Frame(_ui, MenuHost.Standalone, default);
             Assert.True(KilnShell.Nav.IsOpen);
             Assert.Equal((ShellSection.Settings, "owner:kiln"), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // Frame 7: Unclaimed Escape unwinding owner:kiln -> Settings directory when ClaimBack transitions false -> true
+            // mid-frame must unwind ONCE and keep the shell open (never double-step into Close).
+            typeof(KilnShell).GetField("_claimed", PrivateStatic)!.SetValue(null, false);
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiKey.Escape);
+            FakeUiTable.MenuOpen = false;
+            _claimValue = UiNative.Ok;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+
+            // Frame 8: Unclaimed Escape while page held keys last frame (e.g. PageKeys capture cancelled on window thread)
+            // must keep the shell open instead of closing on the same Escape press.
+            typeof(KilnShell).GetField("_claimed", PrivateStatic)!.SetValue(null, false);
+            typeof(KilnShell).GetField("_holdKeys", PrivateStatic)!.SetValue(null, true);
+            FakeUiTable.MenuOpen = false;
+            _claimValue = 1;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.None, default);
+            Assert.True(KilnShell.Nav.IsOpen);
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal((ShellSection.Settings, ""), (KilnShell.Nav.Section, KilnShell.Nav.Route));
+        }
+        finally
+        {
+            FakeUiTable.Table->Base.Base.Base.Begin = prevBegin;
+        }
+    }
+
+    [Fact]
+    public void Explicit_request_with_target_from_closed_state_records_history_even_without_route_change()
+    {
+        var binding = Register("test.req.history", "F6");
+        var prevBegin = FakeUiTable.Table->Base.Base.Base.Begin;
+        FakeUiTable.Table->Base.Base.Base.Begin = &BeginAlways;
+        try
+        {
+            FakeUiTable.MenuOpen = true;
+            CallShell("OpenNow", 10.0, MenuHost.Standalone);
+            KilnShell.Nav.Go(ShellSection.Settings);
+            KilnShell.Nav.Push("owner:kiln");
+            // Close directly, then open Keys with an explicit binding target (PageKeys.Open does not push a route)
+            CallShell("CloseNow", 20.0, false);
+            FakeUiTable.MenuOpen = false;
+            KilnShell.Request(ShellSection.Keys, "binding:" + binding.Id);
+            FakeUiTable.MenuOpen = true;
+            _ui.Frame.Number++;
+            KilnShell.Frame(_ui, MenuHost.Standalone, default);
+            Assert.Equal(ShellSection.Keys, KilnShell.Nav.Section);
+
+            // Mouse4 must step back to Settings/owner:kiln (not skip it to Settings directory)
+            FakeUiTable.Pressed.Clear();
+            FakeUiTable.Pressed.Add(UiDraw.KeyMouseBack);
+            _ui.Frame.Number++;
+            CallShell("Input", _ui, 30.0, false, false, false);
+            Assert.Equal((ShellSection.Settings, "owner:kiln"), (KilnShell.Nav.Section, KilnShell.Nav.Route));
         }
         finally
         {

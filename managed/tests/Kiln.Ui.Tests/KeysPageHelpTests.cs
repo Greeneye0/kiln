@@ -326,8 +326,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     {
         var s = size > 0 ? size : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Size;
         if (s <= 0) s = 18;
-        *w = text.Len * s * 0.45f * _scale;
-        *h = s * 1.2f * _scale;
+        var ts = _textScale > 0 ? _textScale : 1f;
+        *w = text.Len * s * 0.45f * ts * _scale;
+        *h = s * 1.2f * ts * _scale;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -818,9 +819,10 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         if (confirmAsk.Count > 0 && confirmHelp.Count > 0)
             Assert.True(confirmHelp.Max(t => t.Y) < confirmAsk.Min(t => t.Y));
 
-        // 4) Large UI scale (2560x1440 at scale 1.5 / textScale 1.4) with raw ID on and no global clashes:
-        // verify the long German translation wraps into multiple lines and ellipsizes its last line while keeping
-        // owner/default, raw ID, Conflicts + No conflicts badge, and foot buttons visible and above bottomRoom.
+        // 4) Large UI scales at 140% text scale with raw ID on and no global clashes:
+        //    - 2560x1440 @ 1.5 / 1.4 (tight height): help ellipsizes cleanly without colliding with raw ID or bottomRoom.
+        //    - 2560x1440 @ 1.25 / 1.4 (multi-line room): long German translation wraps into >= 2 non-overlapping lines
+        //      and ellipsizes its last line while keeping owner/default, raw ID, Conflicts, and foot buttons intact.
         b.Dispose();
         c1.Dispose();
         c2.Dispose();
@@ -832,15 +834,26 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Draw(wrapPage, wrapCell, 2560, 1440, 1.5f, 1.4f);
         _clickButtonId = "kiln.keys.raw";
         Draw(wrapPage, wrapCell, 2560, 1440, 1.5f, 1.4f);
-        var (_, wrapInfo, wrapButtons, wrapRect, wrapScale) = Draw(wrapPage, wrapCell, 2560, 1440, 1.5f, 1.4f);
-        Assert.Contains("Wrap Mod", Join(wrapInfo));
-        Assert.Contains(wrapInfo, t => t.Text == "# " + wrapBinding.Id);
-        Assert.Contains(wrapInfo, t => t.Style == (uint)GameTextStyle.UiCaption && t.Text.Contains("CONFLICT", StringComparison.OrdinalIgnoreCase));
-        var wrappedHelp = wrapInfo.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Ink).ToList();
-        Assert.True(wrappedHelp.Count >= 2, $"Expected multi-line wrapped help, got {wrappedHelp.Count} line(s)");
-        Assert.EndsWith("…", wrappedHelp[^1].Text);
-        var wrapBottomRoom = wrapRect.Bottom - UiKit.InspectorFoot * wrapScale - wrapButtons.Count * (49 + 15) * wrapScale;
-        Assert.All(wrapInfo.Where(t => t.Y > 0), t => Assert.True(t.Y < wrapBottomRoom));
+        foreach (var (scaleArg, minLines) in new[] { (1.5f, 1), (1.25f, 2) })
+        {
+            var (_, wrapInfo, wrapButtons, wrapRect, wrapScale) = Draw(wrapPage, wrapCell, 2560, 1440, scaleArg, 1.4f);
+            Assert.Contains("Wrap Mod", Join(wrapInfo));
+            Assert.Contains(wrapInfo, t => t.Text == "# " + wrapBinding.Id);
+            Assert.Contains(wrapInfo, t => t.Style == (uint)GameTextStyle.UiCaption && t.Text.Contains("CONFLICT", StringComparison.OrdinalIgnoreCase));
+            var wrappedHelp = wrapInfo.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Ink).ToList();
+            Assert.True(wrappedHelp.Count >= minLines, $"At scale {scaleArg}/1.4 expected >= {minLines} wrapped help line(s), got {wrappedHelp.Count}");
+            Assert.EndsWith("…", wrappedHelp[^1].Text);
+            var helpLineH = 20f * UiKit.LineEm * 1.4f * wrapScale;
+            for (var i = 1; i < wrappedHelp.Count; i++)
+                Assert.True(wrappedHelp[i].Y >= wrappedHelp[i - 1].Y + helpLineH,
+                    $"Large text-scale help line {i} at y={wrappedHelp[i].Y} overlapped line {i - 1} bottom={wrappedHelp[i - 1].Y + helpLineH}");
+            var rawLine = wrapInfo.First(t => t.Text == "# " + wrapBinding.Id);
+            Assert.True(wrappedHelp[^1].Y + helpLineH <= rawLine.Y,
+                $"Last help line bottom={wrappedHelp[^1].Y + helpLineH} ran into raw ID at y={rawLine.Y}");
+            var wrapBottomRoom = wrapRect.Bottom - UiKit.InspectorFoot * wrapScale - wrapButtons.Count * (49 + 15) * wrapScale;
+            Assert.All(wrapInfo.Where(t => t.Y > 0), t => Assert.True(t.Y < wrapBottomRoom));
+            Assert.True(wrappedHelp[^1].Y + helpLineH <= wrapBottomRoom);
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

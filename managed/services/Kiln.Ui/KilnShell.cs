@@ -212,7 +212,7 @@ internal static partial class KilnShell
     private static volatile bool _open;     // the model is open (the window thread's view)
 
     private static bool _padBack, _heldKeysBefore;  // this frame's B press; the page held the keys last frame (a text field)
-    private static ulong? _mouseBackHandledFrame;  // frame where the unclaimed fallback path already handled Mouse4
+    private static bool _unclaimedBackHandled;      // this frame's unclaimed fallback path already handled Escape / B / Mouse4
     private static bool _started, _claimed, _closeAsked, _appearing, _navVisible, _disabled, _visibleWas;
     // the shell asked the game to leave its main-menu page; frames since (the page shows until the game's next UI frame)
     private static bool _leaving;
@@ -440,7 +440,7 @@ internal static partial class KilnShell
         // Until a frame actually draws the widget page, F9 belongs to the legacy page.
         if (Provided(ShellSection.Mods) is PageMods mods) mods.DrewForTests(false);
         _disabled = _leaving = _gameDialog = _backMuted = false;
-        _mouseBackHandledFrame = null;
+        _unclaimedBackHandled = false;
         _shown = null;
         MenuSections.ResetForTests();
         SyncMenuSections();
@@ -501,6 +501,19 @@ internal static partial class KilnShell
 
     private static void FrameCore(UiDraw ui, MenuHost host, in MenuPageView page)
     {
+        _unclaimedBackHandled = false;
+        try
+        {
+            FrameCoreBody(ui, host, page);
+        }
+        finally
+        {
+            _unclaimedBackHandled = false;
+        }
+    }
+
+    private static void FrameCoreBody(UiDraw ui, MenuHost host, in MenuPageView page)
+    {
         var now = Clock.Elapsed.TotalMilliseconds;
         _t = UiGameLook.Tokens;
         CheckProfile();
@@ -538,14 +551,15 @@ internal static partial class KilnShell
                 {
                     // An older 32.34-33.6 kiln-ui.dll closed the menu on Mouse4 when unclaimed (or after a lease lapse).
                     // Mouse4 never closes the Kiln menu at history root: handle history Back once and keep the menu open.
-                    _mouseBackHandledFrame = ui.FrameNumber;
+                    _unclaimedBackHandled = true;
                     if (!UiWidgets.HeldBack(ui.FrameNumber) && !_heldKeysBefore && !_backMuted) DoMouseBack(now);
                     Ui.MenuOpen = true;
                     host = MenuHost.Standalone;
                 }
                 else if (!_claimed && (ui.KeyPressed(UiKey.Escape) || padBack))
                 {
-                    if (UiWidgets.HeldBack(ui.FrameNumber) || ShellNav.Unwound(DoBack(now)))
+                    _unclaimedBackHandled = true;
+                    if (UiWidgets.HeldBack(ui.FrameNumber) || _heldKeysBefore || _backMuted || ShellNav.Unwound(DoBack(now)))
                     {
                         Ui.MenuOpen = true;
                         host = MenuHost.Standalone;
@@ -587,7 +601,7 @@ internal static partial class KilnShell
         var want = Volatile.Read(ref _request);
         var hasPendingMods = want is null && ModManagerHost.Page.PendingRequest is not null;
         var explicitSection = want is not null ? Resolve(want) : hasPendingMods ? ShellSection.Mods : (ShellSection?)null;
-        var hasTarget = want?.Target is not null || hasPendingMods;
+        var hasTarget = (explicitSection is not null && want?.Target is not null) || hasPendingMods;
         Nav.Open(explicitSection, IsLocationValid, recordHistory: !hasTarget);
         if (!hasTarget) RestoreDetailFor(Nav.CurrentLocation);
         Motion.Open(now, _t);
@@ -773,7 +787,7 @@ internal static partial class KilnShell
             catch (Exception e) { PageFault(section, page, "Open", e); }
             if (!known) UiEngine.Log(LogLevel.Debug, $"the {section} page does not know '{target}'");
         }
-        Nav.EnsureHistorySeeded();
+        Nav.EnsureHistoryCurrent();
     }
 
     private static void Go(ShellSection section, double now)
@@ -977,11 +991,12 @@ internal static partial class KilnShell
         var queued = Interlocked.Exchange(ref _steps, 0);
         var lb = ui.KeyPressed(UiKey.GamepadLB, claim: true);
         var rb = ui.KeyPressed(UiKey.GamepadRB, claim: true);
-        var escape = ui.KeyPressed(UiKey.Escape);
-        var mouseHandled = _mouseBackHandledFrame == ui.FrameNumber;
-        var mouseBack = !mouseHandled && ui.MouseBackPressed();
-        var mouseForward = !mouseHandled && ui.MouseForwardPressed();
-        var (back, steps) = ShellKeys.Press(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _claimed, _backMuted, escape, _padBack,
+        var handled = _unclaimedBackHandled;
+        var escape = !handled && ui.KeyPressed(UiKey.Escape);
+        var padBack = !handled && _padBack;
+        var mouseBack = !handled && ui.MouseBackPressed();
+        var mouseForward = !handled && ui.MouseForwardPressed();
+        var (back, steps) = ShellKeys.Press(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _claimed, _backMuted, escape, padBack,
             backClicked, queued, lb, rb, stepClicked);
         var (historyBack, historyForward) = ShellKeys.MouseHistory(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _backMuted,
             mouseBack, mouseForward);
