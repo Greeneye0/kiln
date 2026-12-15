@@ -479,6 +479,8 @@ void second_player() {
 void wire() {
     const auto current = upload_result(current_sha);
     CHECK(current == UploadResult::HasEntity && upload_result("") == UploadResult::Unknown);
+    // 27410843 (game build 1326332) keeps 27235125's parser: without it every join on that server was refused.
+    CHECK(upload_result("8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427") == UploadResult::HasEntity);
     Result saved{};
     saved.entity_flag = 1;
     CHECK(saved_entity(saved, current) && !saved_entity(Result{}, current));
