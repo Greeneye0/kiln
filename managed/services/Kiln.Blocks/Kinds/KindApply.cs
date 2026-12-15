@@ -27,7 +27,15 @@ internal sealed class KindApplication
     /// <summary>The programs it put in the consumer's ledger when it was published.</summary>
     public Guid[] Published = [];
 
-    public BlockApplyResult Result => new()
+    // Application(handle) is callable from any thread. Publish one immutable
+    // snapshot per visible change, under the same gate as the plan state. A
+    // refusal returned directly by Submit is never installed in the handle map.
+    private BlockApplyResult? _snapshot;
+    internal void RefreshSnapshot() => Volatile.Write(ref _snapshot, Capture());
+
+    public BlockApplyResult Result => Volatile.Read(ref _snapshot) ?? Capture();
+
+    private BlockApplyResult Capture() => new()
     {
         Ok = State == BlockApplyState.Applied, Reason = State == BlockApplyState.Applied ? "" : Reason, State = State, RequestId = Plan.RequestId,
         Generation = Generation, ContentGeneration = ContentGeneration, Guid = Handle.Guid, Id = Handle.Id, GameName = Handle.GameName,
@@ -191,6 +199,7 @@ internal static partial class KindApply
         var retireNow = false;
         lock (Gate)
         {
+            app.RefreshSnapshot();
             Apps[key] = app;
             ByHandle.AddOrUpdate(app.Handle, app);
             if (Watched.Add(plan.Consumer.Token) && plan.Consumer.Token is ModContext mod)
@@ -242,15 +251,23 @@ internal static partial class KindApply
     /// <summary>The tick: plans that wait for content are tried again, and applied plans are replayed in a later content generation.</summary>
     internal static void PumpAll()
     {
-        KindApplication[] waiting, stale = [];
+        // Most ticks have no work. Take only the two batches we actually
+        // need. Callbacks can change Apps, so run neither under the gate.
+        List<KindApplication>? waiting = null, stale = null;
         var now = ContentGeneration();
         lock (Gate)
         {
-            waiting = [.. Apps.Values.Where(a => a.State == BlockApplyState.PendingContent && !a.Settling)];
-            if (now is { } g) stale = [.. Apps.Values.Where(a => a.State == BlockApplyState.Applied && a.ContentGeneration != g && a.Replay != g)];
+            foreach (var app in Apps.Values)
+            {
+                if (app.State == BlockApplyState.PendingContent && !app.Settling)
+                    (waiting ??= []).Add(app);
+                else if (now is { } g && app.State == BlockApplyState.Applied && app.ContentGeneration != g && app.Replay != g)
+                    (stale ??= []).Add(app);
+            }
         }
-        foreach (var app in waiting) TryCommit(app);
-        if (now is { } generation)
+        if (waiting is not null)
+            foreach (var app in waiting) TryCommit(app);
+        if (stale is not null && now is { } generation)
             foreach (var app in stale) Relower(app, generation);
     }
 
@@ -262,6 +279,7 @@ internal static partial class KindApply
             before = app.Result;
             app.State = state;
             app.Reason = reason;
+            app.RefreshSnapshot();
         }
         Changed(app, before);
     }
@@ -333,16 +351,21 @@ internal static partial class KindApply
             return;
         }
         tx.Dispose();
-        // every registration was taken
-        app.Owner = owner;
-        app.ContentGeneration = generation;
+        // Every registration was taken. Publish the pending reason and content
+        // generation together before promotion can run a content-ready pass.
+        lock (Gate)
+        {
+            app.Owner = owner;
+            app.ContentGeneration = generation;
+            if (ledger.HookWanted)
+            {
+                app.Settling = true;
+                app.Reason = "PendingContent: registered; waiting for its parts at content ready (rules, programs that name the game's values, checks)";
+            }
+            app.RefreshSnapshot();
+        }
         if (ledger.HookWanted)
         {
-            // Parts of the plan run at content ready: its rules, programs that name the game's values, checks and icons. The plan stays
-            // PendingContent, with nothing published, until its first pass and the check of its definitions are done: then it is applied, or
-            // refused and taken back (Settled). The ledger is told before it is promoted, as a pass may run at once.
-            app.Settling = true;
-            app.Reason = "PendingContent: registered; waiting for its parts at content ready (rules, programs that name the game's values, checks)";
             ledger.PlanDefinitions = [.. app.Stage.Blocks.SelectMany(b => b.Low.DefinitionNames)];
             ledger.Settle = problems => Settled(app, ledger, problems);
             BlockRuntime.Promote(ledger);
@@ -427,6 +450,7 @@ internal static partial class KindApply
             app.ContentGeneration = contentGeneration;
             app.State = BlockApplyState.Applied;
             app.Reason = "";
+            app.RefreshSnapshot();
         }
         BlocksBridge.Log(LogLevel.Info, replay
             ? $"blocks: {app.Target.Id}: {label} replayed for content generation {contentGeneration} (application generation {app.Generation})"

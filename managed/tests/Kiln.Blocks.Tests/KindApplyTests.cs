@@ -149,6 +149,76 @@ public sealed class KindApplyTests
         KindCompiler.Compile(consumer, entry, "camp", new LanternBlock { Name = "Camp", Seconds = seconds }, KindApply.Provisional(consumer));
 
     [Fact]
+    public void IdleProductTicksDoNotRebuildTheWaitingAndReplayQueues()
+    {
+        using var w = new KindWorld();
+        var (entry, _, _, consumer, target) = Setup("idle");
+        var app = Submit(target, consumer, Camp(entry, consumer));
+        var applied = app.Result;
+        Assert.True(applied.Ok);
+        for (int i = 0; i < 1024; ++i) KindApply.PumpAll();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 4096; ++i) KindApply.PumpAll();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Single(w.Created);
+        Assert.Single(w.Changes);
+        Assert.Equal(applied, app.Result);
+        Assert.Equal(0, bytes);
+
+        w.Generation = 2;
+        KindApply.PumpAll();
+        Assert.Equal(applied, app.Result);
+        w.Ready.Tick();
+        Assert.True(app.Result.Generation > applied.Generation);
+        Assert.Equal(2ul, app.Result.ContentGeneration);
+    }
+
+    [Fact]
+    public void PollingPreservesEachPendingAppliedAndRemovedSnapshot()
+    {
+        using var w = new KindWorld { Generation = null };
+        w.Ready.Deferred = true;
+        var (entry, _, _, consumer, target) = Setup("snapshot");
+        var plan = Camp(entry, consumer);
+        var app = Submit(target, consumer, plan);
+
+        BlockApplyResult Poll(BlockApplyState state)
+        {
+            var first = KindApply.Of(app.Handle)!;
+            Assert.Equal(state, first.State);
+            _ = KindApply.Of(app.Handle);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 4096; ++i)
+                if (KindApply.Of(app.Handle)!.State != state)
+                    throw new InvalidOperationException("Unchanged plan returned another state");
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(0, bytes);
+            Assert.Same(first, KindApply.Of(app.Handle));
+            return first;
+        }
+
+        var pending = Poll(BlockApplyState.PendingContent);
+        Assert.Equal("PendingContent", pending.Reason);
+        w.Generation = 1;
+        KindApply.PumpAll();
+        var registered = Poll(BlockApplyState.PendingContent);
+        Assert.StartsWith("PendingContent: registered", registered.Reason);
+        Assert.Equal(1ul, registered.ContentGeneration);
+        Assert.Equal(0ul, pending.ContentGeneration);
+        w.Ready.RunReady();
+        w.Ready.RunLater();
+        var applied = Poll(BlockApplyState.Applied);
+        Assert.Same(applied, KindApply.Of(plan));
+        Assert.True(applied.Ok);
+        Assert.False(registered.Ok);
+        KindApply.RetireConsumer(consumer.Token);
+        var removed = Poll(BlockApplyState.Removed);
+        Assert.False(removed.Ok);
+        Assert.StartsWith("Removed:", removed.Reason);
+        Assert.True(applied.Ok);
+    }
+
+    [Fact]
     public void A_plan_applies_whole_under_an_owner_of_its_own_and_the_same_plan_again_does_nothing()
     {
         using var w = new KindWorld();

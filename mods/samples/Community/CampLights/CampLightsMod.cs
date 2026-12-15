@@ -15,6 +15,7 @@ public sealed class CampLightsMod : Mod
     private BlockHandle? _lamp;
     private LibraryBinding<int, int> _duration;
     private string? _last;
+    private BlockApplyResult? _waiting;
     private ulong _quoted;
 
     private sealed class LampKind : IBlockKind<CampLamp>
@@ -62,6 +63,17 @@ public sealed class CampLightsMod : Mod
         try
         {
             var applied = Blocks.Application(_lamp!);
+            // A refused replay keeps the generation of the last successful
+            // application. Report its reason before skipping unchanged quotes.
+            if (!applied.Ok)
+            {
+                if (_waiting == applied) return;
+                _waiting = applied;
+                _last = null;
+                Log.Info($"Camp Lights {applied.State}: {applied.Reason}");
+                return;
+            }
+            _waiting = null;
             if (_quoted != 0 && _quoted == applied.Generation) return;
             var answer = Blocks.Query(_lamp!, _duration, Context.Libraries.World);
             if (answer.Succeeded) _quoted = applied.Generation;

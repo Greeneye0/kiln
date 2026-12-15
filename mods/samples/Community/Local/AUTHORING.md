@@ -40,7 +40,7 @@ Run `python3 -I selection.py build quotes ./quote-packages` to build the five pr
 | `prices` | server | MarketPrices, Rates, Shop, Guild | In a separate server profile, use the alternative Market provider. Wait for the applied 120% edit and check for a quote of 115. |
 | `mint` | server | Amber, Mint, MintShop, Market, Shop, Guild, Loyalty | The script packs Amber's manifest and registry. Once applied, Mint Shop estimates 103 gold. |
 | `weather` | server | Skytime, Barometer, Cloudwatch, Weatherlog, Almanac | Wait for `Weatherlog observation Ready` and a completed sample on a verified dedicated server. Cloudwatch logs the first timestamp and Almanac reads the latest. A burst of samples can yield different readings. Missing hook proof makes the observation unavailable. |
-| `blocks` | server | Wick, CampLights | On a compatible server with the Blocks service, query the applied lamp plan. Use a matching Kiln client for this example. |
+| `blocks` | server | Wick, CampLights | Use a matching Kiln client and the Blocks service. Wait for the 30-second estimate. If content changes and the lamp is refused, discard the old estimate and check the reported reason. |
 
 ## Make your own provider
 
