@@ -108,9 +108,11 @@ internal static unsafe class FakeBuildTable
     internal static IReadOnlyList<PlayerBase> WaterBases = [];
     internal static bool BaseReadsAvailable = true;
     internal static int? BasesResultOverride;
+    internal static int BasesCalls;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int BasesFn(BuildNative.Base* data, nuint capacity, nuint* count)
     {
+        BasesCalls++;
         if (BasesResultOverride is { } code) return code;
         if (!BaseReadsAvailable) return Unavailable;
         *count = (nuint)WaterBases.Count;
@@ -369,7 +371,7 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
-            Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null;
+            Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null; BasesCalls = 0;
             FailAfterFirstCell = FailWrites = HidePropInfo = false;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;

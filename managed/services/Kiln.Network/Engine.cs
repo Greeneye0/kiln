@@ -576,14 +576,14 @@ internal static class NetEngine
         var bootDiffers = new Dictionary<string, (string Id, string Version, string Name, bool Personal)>(StringComparer.Ordinal);
         foreach (var m in requiredServerMods)
         {
-            if (!clientMods.TryGetValue(m.Id, out var cm) || cm.Side == ModSide.Client) missing.Add($"{m.Id} {m.Version} (missing)");
+            if (!clientMods.TryGetValue(m.Id, out var cm) || cm.Side == ModSide.Client) missing.Add(MissingModDetail(m.Id, m.Version));
             else if (!_config.VersionsMatch(m.Version, cm.Version)) missing.Add($"{m.Id} {m.Version} (client has {cm.Version})");
             else if (string.Equals(m.Version, cm.Version, StringComparison.Ordinal) && BootGate.Differs(m.Id, serverBoot, clientBoot))
             {
                 var personal = boot.Personal.Contains(m.Id);
                 var detail = personal ? BootGate.PersonalDetail(m.Id, m.Version) : BootGate.Detail(m.Id, m.Version);
                 missing.Add(detail);
-                bootDiffers[detail] = (m.Id, m.Version, ModName(m.Id), personal);
+                bootDiffers[detail] = (m.Id, m.Version, ModName(m.Id, serverModEntries), personal);
             }
         }
         var registryDifference = BootGate.RegistryDifference(hello.Properties, serverWireMods, hello.Mods, out var registryNote);
@@ -639,18 +639,25 @@ internal static class NetEngine
 
         var refuse = _config.ModSync == ModSyncPolicy.Refuse && missing.Count > 0;
         var refusedFor = missing;
-        if (!refuse)
+        if (!refuse && !_config.ModSyncStated)
         {
             // The default policy: a currently loaded mod that states clients: "mod" is one this client can't do without.
             // Derived from the same loaded-mod snapshot as requiredServerMods so disable/unload/reload stays consistent
-            // with LocalMods with no stale window between NetAdvertise ticks.
+            // with LocalMods with no stale window between NetAdvertise ticks. Only inspect non-optional mods the client
+            // actually lacks so matching joins (including immediate host joins before first refresh) do zero tick I/O.
             var clientHas = hello.Mods.Where(m => m.Side != ModSide.Client).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-            var statedModClients = NetAdvertise.StatedModClientsFor(serverModEntries);
-            var lacking = VanillaGate.MissingStatedMods(_config, statedModClients, clientHas);
-            if (lacking.Count > 0)
+            var missingCandidates = serverModEntries
+                .Where(m => !clientHas.Contains(m.Id) && !_config.OptionalMods.Contains(m.Id, StringComparer.Ordinal))
+                .ToList();
+            if (missingCandidates.Count > 0)
             {
-                refuse = true;
-                refusedFor = StatedRefusalDetails(lacking, missing, serverModEntries);
+                var statedModClients = NetAdvertise.StatedModClientsFor(missingCandidates);
+                var lacking = VanillaGate.MissingStatedMods(_config, statedModClients, clientHas);
+                if (lacking.Count > 0)
+                {
+                    refuse = true;
+                    refusedFor = StatedRefusalDetails(lacking, missing, serverModEntries);
+                }
             }
         }
         var reason = refuse ? RefusalReason(refusedFor, bootDiffers, registryDifference) : "";
@@ -715,7 +722,7 @@ internal static class NetEngine
         {
             var ev = Events.Post(new NetClientHandshakeEvent(p, missing, extra, refuse) { Reason = reason });
             refuse = ev.Refuse || ev.Canceled;
-            if (refuse) reason = ev.Reason.Length > 0 ? ev.Reason : reason.Length > 0 ? reason : "Refused by the server.";
+            if (refuse) reason = !string.IsNullOrWhiteSpace(ev.Reason) ? ev.Reason.Trim() : !string.IsNullOrWhiteSpace(reason) ? reason : DefaultRefusalReason;
         }
         // A client without the server's bodies meets clone templates it does not have: only the operator's modSync off waives that (the
         // ruled waiver), never a mod's handler (review3 S3). A handler may refuse in its own words; the body check's are kept then too.
@@ -761,6 +768,20 @@ internal static class NetEngine
     internal const string MissingModsPrefix = "This server requires mods you do not have: ";
     internal const string DefaultRefusalReason = "Refused by the server.";
 
+    private static string MissingModDetail(string id, string? version) =>
+        version?.Trim() is { Length: > 0 } ver && ver != "?" ? $"{id} {ver} (missing)" : $"{id} (missing)";
+
+    private static bool IsModMissingDetail(string entry, string id)
+    {
+        if (string.Equals(entry, $"{id} (missing)", StringComparison.Ordinal)) return true;
+        if (!entry.StartsWith(id + " ", StringComparison.Ordinal)) return false;
+        var rest = entry.AsSpan(id.Length + 1);
+        var open = rest.IndexOf(" (", StringComparison.Ordinal);
+        if (open <= 0) return false;
+        var ver = rest[..open];
+        return ver.IndexOf(' ') < 0 && !ver.SequenceEqual("?");
+    }
+
     /// <summary>Builds the refusal detail lines for stated <c>clients: "mod"</c> ids that the client lacks. Uses the
     /// matching entries already computed in <paramref name="missing"/> (preserving version and reason details) and
     /// synthesizes <c>&lt;id&gt; [version] (missing)</c> for any lacking id absent from <paramref name="missing"/> so a
@@ -772,8 +793,8 @@ internal static class NetEngine
     {
         var versions = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var m in serverMods)
-            if (!string.IsNullOrWhiteSpace(m.Version) && m.Version != "?")
-                versions.TryAdd(m.Id, m.Version);
+            if (m.Version?.Trim() is { Length: > 0 } ver && ver != "?")
+                versions.TryAdd(m.Id, ver);
 
         var details = new List<string>(lacking.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -782,13 +803,13 @@ internal static class NetEngine
             if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
             var matched = false;
             foreach (var entry in missing)
-                if (entry.StartsWith(id + " ", StringComparison.Ordinal))
+                if (IsModMissingDetail(entry, id))
                 {
                     details.Add(entry);
                     matched = true;
                 }
             if (!matched)
-                details.Add(versions.TryGetValue(id, out var ver) ? $"{id} {ver} (missing)" : $"{id} (missing)");
+                details.Add(MissingModDetail(id, versions.GetValueOrDefault(id)));
         }
         return details;
     }
@@ -798,12 +819,12 @@ internal static class NetEngine
     /// the text is the one it always was, falling back to <see cref="DefaultRefusalReason"/> rather than emitting an empty list.</summary>
     internal static string RefusalReason(IReadOnlyList<string> refusedFor, IReadOnlyDictionary<string, (string Id, string Version, string Name, bool Personal)> boot, string? registry = null)
     {
-        if (registry is not null && refusedFor.Contains(registry))
+        var items = refusedFor.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
+        if (!string.IsNullOrWhiteSpace(registry) && items.Contains(registry))
         {
-            var rest = refusedFor.Where(d => d != registry).ToList();
+            var rest = items.Where(d => d != registry).ToList();
             return (rest.Count > 0 ? RefusalReason(rest, boot) + ". " : "") + registry;
         }
-        var items = refusedFor.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
         if (items.Count == 0) return DefaultRefusalReason;
         if (!items.Any(boot.ContainsKey)) return MissingModsPrefix + string.Join(", ", items.Take(8));
         var lacking = items.Where(d => !boot.ContainsKey(d)).ToList();
@@ -815,18 +836,9 @@ internal static class NetEngine
         return lacking.Count > 0 ? MissingModsPrefix + string.Join(", ", lacking.Take(8)) + ". " + text : text;
     }
 
-    /// <summary>A loaded mod's name for a player (its id when it has none).</summary>
-    private static string ModName(string id)
-    {
-        try
-        {
-            return Mods.All.FirstOrDefault(m => m.Id == id)?.Name is { Length: > 0 } name ? name : id;
-        }
-        catch (Exception)
-        {
-            return id;
-        }
-    }
+    /// <summary>A loaded mod's name for a player from the current handshake snapshot (its id when it has none).</summary>
+    private static string ModName(string id, IReadOnlyList<ModEntry> serverMods) =>
+        serverMods.FirstOrDefault(m => m.Id == id)?.Name is { Length: > 0 } name ? name : id;
 
     /// <summary>The channels this server shares with <paramref name="p"/> again; returns the ones it did not share before. The game of
     /// the player hosting this world is this process: it has every channel open here, before its HELLO says so (EMBER #5).</summary>
@@ -1315,7 +1327,7 @@ internal static class NetEngine
             {
                 Wire.Reject j;
                 try { j = Wire.DecodeReject(frame); }
-                catch (Exception) { j = new Wire.Reject("refused", []); }
+                catch (Exception) { j = new Wire.Reject(DefaultRefusalReason, []); }
                 link.State = NetPeerState.Rejected;
                 NetLibrarySession.Reserved?.CloseClient();
                 link.Properties = j.Properties;

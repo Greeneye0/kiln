@@ -788,7 +788,7 @@ of a connection and when a server never answers, Kiln.Network writes `kiln/state
 (`schema/state-last-server.schema.json`): outcome (`rejected` | `welcome` | `vanilla`: no Kiln, or a WELCOME without
 `kiln.server.*`), reason, server `{id, name, address: null, kiln}`, modpack, required[], truncated, missing[], and the
 previous entries as history (newest first, at most 20). Written on the thread pool, atomically (tmp + rename).
-- `missing[]` on a refusal: the mods the REJECT's details name (`<id> <version> (missing)` or `(client has …)`), which
+- `missing[]` on a refusal: the mods the REJECT's details name (`<id> <version> (missing)`, `<id> (missing)`, or `(client has …)`), which
   is what the server refused for. Under the default policy that's only mods that state `clients: "mod"`; required[]
   can hold more (a `side: both` mod whose `clients` only defaults to `"mod"` is in the modpack, but no reason to refuse).
   A REJECT without details falls back to the rule below.

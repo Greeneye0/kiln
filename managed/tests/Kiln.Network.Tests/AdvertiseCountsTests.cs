@@ -5,14 +5,23 @@
 using Xunit;
 namespace Kiln.Network.Tests;
 
-public sealed class AdvertiseCountsTests
+public sealed class AdvertiseCountsTests : IDisposable
 {
-    private static string Folder(bool disabledFile)
+    private readonly List<string> _dirs = [];
+
+    private string Folder(bool disabledFile)
     {
         var dir = Path.Combine(Path.GetTempPath(), "kiln-advert-counts-" + Guid.NewGuid());
         Directory.CreateDirectory(dir);
         if (disabledFile) File.WriteAllText(Path.Combine(dir, ".disabled"), "");
+        _dirs.Add(dir);
         return dir;
+    }
+
+    public void Dispose()
+    {
+        foreach (var dir in _dirs)
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch (IOException) { }
     }
 
     [Fact]
@@ -43,7 +52,12 @@ public sealed class AdvertiseCountsTests
         Assert.False(NetAdvertise.Counts(ModState.Pending, null, dir));
         Assert.False(NetAdvertise.Counts(ModState.Skipped, null, dir));
         Assert.False(NetAdvertise.Counts(ModState.Skipped, "duplicate id", dir));
-        Assert.False(NetAdvertise.Counts(ModState.Skipped, "server mod: waiting for a hosted world", dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, HostedReasons.Waiting, dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, HostedReasons.Off, dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, "the hosted world ended", dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, "disabled by a .disabled file", dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, "the profile lists demo too (the profile wins over kiln/mods)", dir));
+        Assert.False(NetAdvertise.Counts(ModState.Skipped, "also installed as a folder; the folder wins", dir));
     }
 
     [Fact]
