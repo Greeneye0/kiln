@@ -192,6 +192,15 @@ public:
         if (map_.size() >= kMax) map_.clear();  // a bound, not a policy: the next resolves fill it again
         map_[{kind, id, key}] = d;
     }
+    bool erase(uint64_t generation, uint32_t kind, uint64_t id, const std::string& key) {
+        std::lock_guard lock(mu_);
+        if (generation != generation_) {
+            map_.clear();
+            generation_ = generation;
+            return false;
+        }
+        return map_.erase({kind, id, key}) > 0;
+    }
     size_t size() {
         std::lock_guard lock(mu_);
         return map_.size();

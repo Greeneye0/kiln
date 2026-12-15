@@ -22,7 +22,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     private sealed class VisualsBackend(IKilnBackend inner, nint table) : IKilnBackend
     {
         public string Version => inner.Version;
-        public bool IsTickThread => true;
+        public bool IsTickThread { get; set; } = true;
         public bool OnServerWorldThread { get; set; } = true;
         public bool HasFeature(string name) => inner.HasFeature(name);
         public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
@@ -121,6 +121,12 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
             box->Max = new(5, 12, 4);
             return VisualsNative.Ok;
         }
+        if (itemId == 0 && key.ToString() == "Props_DesertTemple_Doorframe_02a")
+        {
+            box->Min = new(-0.25f, 6f, 0.121f);
+            box->Max = new(0.25f, 6f, 0.36f);
+            return VisualsNative.Ok;
+        }
         if (itemId == 8 && key.Len == 0)
         {
             box->Max = Vector3.One;
@@ -160,6 +166,61 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         t->ModelBounds = null;
         Assert.False(Visuals.TryGetModelBounds(prop, out _, out _));
         Assert.Equal(5u, _calls);
+
+        // Flat (zero-thickness) authored boxes are valid, while LiveVisual, v1 tables (even padded >= 128),
+        // and off-tick calls must fail/throw without invoking native ModelBounds.
+        t->ModelBounds = &ReadBox;
+        var flat = GameModelRef.Prop("Props_DesertTemple_Doorframe_02a");
+        Assert.True(Visuals.TryGetModelBounds(flat, out lo, out hi));
+        Assert.Equal(new Vector3(-0.25f, 6f, 0.121f), lo);
+        Assert.Equal(new Vector3(0.25f, 6f, 0.36f), hi);
+        Assert.Equal(6u, _calls);
+
+        _rows = [Row(6001, 3, "HandR", "Visuals_Sword_01_Grassland01")];
+        var live = CreatureAttachments.List(Wolf)[0].Model;
+        Assert.Equal(GameModelRefKind.LiveVisual, live.Kind);
+        _calls = 0;
+        lo = Vector3.One;
+        hi = Vector3.One;
+        Assert.False(Visuals.TryGetModelBounds(live, out lo, out hi));
+        Assert.Equal(Vector3.Zero, lo);
+        Assert.Equal(Vector3.Zero, hi);
+        Assert.Equal(0u, _calls);
+
+        _table->V2.V1.Header.Version = 1;
+        Assert.False(Visuals.TryGetModelBounds(prop, out lo, out hi));
+        Assert.Equal(Vector3.Zero, lo);
+        Assert.Equal(Vector3.Zero, hi);
+        Assert.Equal(0u, _calls);
+        _table->V2.V1.Header.Version = 2;
+
+        var backend = (VisualsBackend)Backend.Current;
+        backend.IsTickThread = false;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => Visuals.TryGetModelBounds(prop, out _, out _));
+            Assert.Equal(0u, _calls);
+        }
+        finally { backend.IsTickThread = true; }
+    }
+
+    [Fact]
+    public void ModelRef_capability_is_declared_when_visuals_service_is_absent()
+    {
+        var original = Backend.Current;
+        Backend.Current = new VisualsBackend(_previous, 0);
+        VisualsNative.Reset();
+        try
+        {
+            VisualsCaps.Off("visuals.model_ref", "absent");
+            Assert.True(ServiceCaps.IsServedFeature("visuals.model_ref"));
+            Assert.False(Capabilities.Is("visuals.model_ref"));
+        }
+        finally
+        {
+            Backend.Current = original;
+            VisualsNative.Reset();
+        }
     }
 
     // ---- ABI ----

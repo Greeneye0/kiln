@@ -75,7 +75,7 @@ Keep the handle until you want to release it. Disposing it immediately cancels t
 
 ## Preview a prop before placing it
 
-On the client tick, pass the exact template name to `Visuals.TryGetModelBounds(GameModelRef.Prop(templateName), out var min, out var max)`. Only draw the box if the call succeeds. An unavailable box can fall back to a pivot marker. A dedicated server normally has no render models.
+On the mod tick thread (from `Client.Tick` or UI, schedule it with `Context.Scheduler.Post`), pass the exact template name to `Visuals.TryGetModelBounds(GameModelRef.Prop(templateName), out var min, out var max)`. Only draw the box if the call succeeds. An unavailable box can fall back to a pivot marker. A dedicated server normally has no render models.
 
 For an oriented box, the local centre is `(min + max) * 0.5f` and the half-size is `(max - min) * 0.5f`. Scale and rotate the centre offset before adding the planned position. Give the box the same rotation and scale the half-size by the absolute scale. Centring every box on the pivot can put a standing prop halfway underground.
 

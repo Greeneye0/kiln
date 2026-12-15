@@ -196,5 +196,56 @@ int main() {
     assert(kmr::model_bounds(0, lamp, &box) != KILN_OK); // empty mesh
     render_model.b.resize(8);
     assert(kmr::model_bounds(5, {}, &box) != KILN_OK);
+
+    // Mutable bounds, flat (zero-thickness) authored boxes, missing model assets, disappearing cached keys,
+    // and off-tick rejection even when gamedata would otherwise miss.
+    float flat_lo[3] = {-0.25f, 6.0f, 0.121f}, flat_hi[3] = {0.25f, 6.0f, 0.36f};
+    render_model = make({3}, {{0, 1}}, false, flat_lo, flat_hi);
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_OK);
+    assert(!std::memcmp(box.local_min, flat_lo, sizeof flat_lo) && !std::memcmp(box.local_max, flat_hi, sizeof flat_hi));
+
+    auto gen_before_box_edit = resolver->generation();
+    float grown_lo[3] = {-1.0f, 0.0f, -1.0f}, grown_hi[3] = {2.0f, 4.0f, 2.0f};
+    render_model = make({3}, {{0, 1}}, false, grown_lo, grown_hi);
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_OK);
+    assert(!std::memcmp(box.local_min, grown_lo, sizeof grown_lo) && !std::memcmp(box.local_max, grown_hi, sizeof grown_hi));
+    assert(resolver->generation() != gen_before_box_edit);
+
+    // Missing RenderModel resource reports NOT_FOUND (not UNAVAILABLE) and zeroes out.
+    auto saved_resource_data = assets.resource_data;
+    assets.resource_data = [](const KilnAssetKey*, const void**, size_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_NOT_FOUND);
+    assert(!box.local_min[0] && !box.local_max[1]);
+    assets.resource_data = saved_resource_data;
+
+    // Template with NO_MODEL (zero guid) and NO_RESOURCE both report NOT_FOUND.
+    auto saved_get = gd.get;
+    gd.get = [](uint32_t, uint32_t, KilnStr, KilnContentValue* out, KilnContentValue*) -> KilnResult {
+        if (!tick) return KILN_ERR_WRONG_THREAD;
+        out->type = KILN_CV_GUID;
+        std::memset(out->guid, 0, sizeof out->guid);
+        return KILN_OK;
+    };
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_NOT_FOUND);
+    gd.get = [](uint32_t, uint32_t, KilnStr, KilnContentValue*, KilnContentValue*) -> KilnResult {
+        return tick ? KILN_ERR_NOT_FOUND : KILN_ERR_WRONG_THREAD;
+    };
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_NOT_FOUND);
+    gd.get = saved_get;
+
+    // Previously cached portable key disappearing must evict cache and advance generation.
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_OK);
+    auto gen_before_vanish = resolver->generation();
+    auto saved_find = gd.find;
+    gd.find = [](uint32_t, KilnStr, KilnGdEntry*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_NOT_FOUND);
+    assert(resolver->generation() != gen_before_vanish);
+    // Off-tick call must still report WRONG_THREAD even when gamedata find misses.
+    tick = false;
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_ERR_WRONG_THREAD);
+    tick = true;
+    gd.find = saved_find;
+    assert(kmr::model_bounds(0, lamp, &box) == KILN_OK);
+
     std::puts("model-ref runtime: PASS");
 }
