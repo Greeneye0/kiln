@@ -215,17 +215,27 @@ pub struct DeclaredNumber {
     pub contributor: Option<String>,
     pub key: Option<String>,
     pub effective: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_pack: Option<String>,
 }
 
 fn number(id: &str, v: &Value, deps: &[Dependency]) -> Result<DeclaredNumber> {
-    keys(v, &["registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies", "edit"])?;
+    keys(v, &["registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies", "edit", "dataPack"])?;
     let registry = text(v, "registry")?;
     let entry = text(v, "entry")?;
     let field = text(v, "field")?;
-    let local = format!("{id}:");
+    let data_pack = if v.get("dataPack").is_some() {
+        let owner = text(v, "dataPack")?;
+        if !valid_owner(owner) || owner == id || !deps.iter().any(|d| d.id == owner && !d.optional)
+            || v.get("edit").is_some() || v["applies"] != "restart" {
+            return Err(bad("a data pack must be a direct required dependency with a cold declaration and no live edit"));
+        }
+        Some(owner.to_owned())
+    } else { None };
+    let local = format!("{}:", data_pack.as_deref().unwrap_or(id));
     if !registry.strip_prefix(&local).is_some_and(identifier) ||
         !entry.strip_prefix(&local).is_some_and(|s| is_mod_id(s) && !s.ends_with('\n')) || !identifier(field) {
-        return Err(bad("numbers must use an exact field of a local declared entry"));
+        return Err(bad("numbers must use an exact field owned by the declared source"));
     }
     let version = text(v, "version")?;
     if !SemVersion::try_parse(version).is_some_and(|n| n.to_string() == version)
@@ -250,7 +260,7 @@ fn number(id: &str, v: &Value, deps: &[Dependency]) -> Result<DeclaredNumber> {
     } else { (None, None, false) };
     Ok(DeclaredNumber { registry: registry.into(), entry: entry.into(), field: field.into(), version: version.into(),
         minimum: minimum as i32, maximum: maximum as i32, fallback: fallback as i32, ops: ops.into(), applies: applies.into(),
-        contributor, key, effective })
+        contributor, key, effective, data_pack })
 }
 
 fn atom(v: &Value, field: bool) -> Result<()> {
@@ -609,6 +619,9 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
     }
     let mut registries = BTreeMap::new();
     for (query, input) in &libraries.numbers {
+        // Foreign schemas are checked only against a selected data pack by the
+        // staging host. The static preview refuses every unverified number.
+        if input.data_pack.is_some() { continue; }
         let local = input.registry.strip_prefix(&format!("{}:", m.id)).filter(|name| identifier(name))
             .ok_or_else(|| bad("invalid local registry"))?;
         let name = format!("registries/{local}.json");

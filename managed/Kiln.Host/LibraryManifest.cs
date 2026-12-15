@@ -61,9 +61,12 @@ internal sealed record LibraryPeer(string Id, VersionRange Range, string Protoco
 internal sealed record LibraryNumber(string Registry, string Entry, string Field, SemVersion Version,
     int Minimum, int Maximum, int Fallback, string Ops, string Applies, string? Contributor, string? Key, bool Effective)
 {
+    internal string? DataPack { get; init; }
+
     // The alphabet excludes separators. Pin only the implementation's declared inputs.
     internal string Pin => string.Create(CultureInfo.InvariantCulture,
-        $"{Registry}|{Entry}|{Field}|{Version}|int|{Minimum}|{Maximum}|{Fallback}|{Ops}|{Applies}|{Contributor}|{Key}|{(Effective ? "effective" : "accepted")}");
+        $"{Registry}|{Entry}|{Field}|{Version}|int|{Minimum}|{Maximum}|{Fallback}|{Ops}|{Applies}|{Contributor}|{Key}|{(Effective ? "effective" : "accepted")}")
+        + (DataPack is null ? "" : "|pack:" + DataPack);
     internal bool Compatible(SemVersion active) => active.Major == Version.Major
         && (Version.Major != 0 || active.Minor == Version.Minor) && active.CompareTo(Version) >= 0;
 
@@ -291,13 +294,18 @@ internal sealed class LibraryManifest
 
     private static LibraryNumber ReadNumber(string id, string name, JsonElement row, List<ManifestDependency> dependencies)
     {
-        Keys(row, "registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies", "edit");
+        Keys(row, "registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies", "edit", "dataPack");
+        var pack = row.TryGetProperty("dataPack", out _) ? Text(row, "dataPack") : null;
+        if (pack is not null && (!ValidOwner(pack) || pack == id || !dependencies.Exists(d => d.Id == pack && !d.Optional)
+            || row.TryGetProperty("edit", out _) || Text(row, "applies") != "restart"))
+            throw Bad($"{name} needs a required direct data pack with a restart declaration and no live edit");
+        var owner = pack ?? id;
         var registry = Text(row, "registry");
         var entry = Text(row, "entry");
         var field = Text(row, "field");
-        if (!registry.StartsWith(id + ":", StringComparison.Ordinal) || !Identifier.IsMatch(registry[(id.Length + 1)..])
-            || !entry.StartsWith(id + ":", StringComparison.Ordinal) || !Owner.IsMatch(entry[(id.Length + 1)..]) || !Identifier.IsMatch(field))
-            throw Bad($"{name} must use an exact field of a local declared entry");
+        if (!registry.StartsWith(owner + ":", StringComparison.Ordinal) || !Identifier.IsMatch(registry[(owner.Length + 1)..])
+            || !entry.StartsWith(owner + ":", StringComparison.Ordinal) || !Owner.IsMatch(entry[(owner.Length + 1)..]) || !Identifier.IsMatch(field))
+            throw Bad($"{name} must use an exact field of a declared entry owned by {owner}");
         var version = Text(row, "version");
         if (!SemVersion.TryParse(version, out var floor) || floor.ToString() != version ||
             !Regex.IsMatch(version, @"\A[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z"))
@@ -320,7 +328,7 @@ internal sealed class LibraryManifest
             OneOf(edit, "op", "set");
             effective = OneOf(edit, "proof", "effective", "accepted") == "effective";
         }
-        return new(registry, entry, field, floor, min, max, fallback, ops, applies, contributor, key, effective);
+        return new(registry, entry, field, floor, min, max, fallback, ops, applies, contributor, key, effective) { DataPack = pack };
     }
 
     // Check the original token stream, including escaped key spellings, before conversion to a map.

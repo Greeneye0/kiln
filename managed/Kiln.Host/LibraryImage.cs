@@ -67,7 +67,9 @@ internal sealed class LibraryImage
             ? LibraryFunctionMap.Read(manifest, open) : null;
         var image = VerifyEntry(manifest, read(manifest.EntryAssembly));
         image.Functions = functions;
-        foreach (var group in libraries.Numbers.GroupBy(p => p.Value.Registry, StringComparer.Ordinal))
+        // An external pack owns its own declaration. Only the resolved, staged archive
+        // can establish it, never a copy shipped alongside the consuming DLL.
+        foreach (var group in libraries.Numbers.Where(p => p.Value.DataPack is null).GroupBy(p => p.Value.Registry, StringComparer.Ordinal))
         {
             var file = "registries/" + group.Key[(manifest.Id.Length + 1)..] + ".json";
             Require(file);

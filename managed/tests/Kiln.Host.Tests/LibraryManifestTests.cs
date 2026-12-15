@@ -88,6 +88,24 @@ public sealed class LibraryManifestTests
     }
 
     [Fact]
+    public void ADataPackCanOnlySupplyItsOwnColdDeclarationFromADirectRequiredDependency()
+    {
+        var mint = Fixture("data/mint");
+        var price = Manifest.Parse(mint).Libraries!.Numbers["mint:api.quote"];
+        Assert.Equal("amber:currencies", price.Registry);
+        Assert.EndsWith("|pack:amber", price.Pin);
+        using var vectors = JsonDocument.Parse(Fixture("data/mint-changes"));
+        foreach (var change in vectors.RootElement.EnumerateArray())
+        {
+            var proposed = mint.Replace(change.GetProperty("replace").GetString()!, change.GetProperty("with").GetString());
+            Assert.NotEqual(mint, proposed);
+            if (change.GetProperty("accept").GetBoolean()) Manifest.Parse(proposed);
+            else Assert.Throws<InvalidDataException>(() => Manifest.Parse(proposed));
+        }
+        Assert.Contains("applied", Assert.Single(Resolver.Resolve([Candidate(mint)], Environment).Rejected).Reason);
+    }
+
+    [Fact]
     public void GoldenShapesUseExactBytesAndRejectUnverifiedTargets()
     {
         var market = Candidate(Fixture("market"));

@@ -80,12 +80,14 @@ for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency
 }
 console.log("Host diagnostics carry only revision 1 members with bounded public fields.");
 
-const data = fixture("data/market");
-assert(validate(JSON.parse(data)), JSON.stringify(validate.errors));
-for (const change of JSON.parse(fixture("data/changes"))) {
-  const proposed = data.replaceAll(change.replace, change.with);
-  assert.notEqual(data, proposed);
-  if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), change.accept, JSON.stringify(change));
+for (const [name, changes] of [["market", "changes"], ["mint", "mint-changes"]]) {
+  const data = fixture("data/" + name);
+  assert(validate(JSON.parse(data)), JSON.stringify(validate.errors));
+  for (const change of JSON.parse(fixture("data/" + changes))) {
+    const proposed = data.replaceAll(change.replace, change.with);
+    assert.notEqual(data, proposed);
+    if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), change.accept, JSON.stringify(change));
+  }
 }
 console.log("Applied scalar input requirements validated against the shared vectors.");
 

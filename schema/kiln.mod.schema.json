@@ -21,10 +21,13 @@
     "libraryIdentifier": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$" },
     "libraryDecimal": { "type": "string", "pattern": "^(0|-?[1-9][0-9]{0,19})$" },
     "libraryNumber": {
-      "description": "One local, server-side, declared integer input. The host checks the active schema and actual composition.",
+      "description": "One server-side declared integer input. The provider owns the declaration unless a direct required data pack supplies it at startup.",
       "type": "object", "additionalProperties": false,
       "required": ["registry", "entry", "field", "version", "type", "min", "max", "default", "ops", "applies"],
+      "if": { "required": ["dataPack"] },
+      "then": { "properties": { "applies": { "const": "restart" } }, "not": { "required": ["edit"] } },
       "properties": {
+        "dataPack": { "$ref": "#/$defs/id", "description": "An independently packed JSON-only dependency that owns both the registry and its entry. Verified at startup." },
         "registry": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][a-zA-Z0-9]{0,63}$" },
         "entry": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$" },
         "field": { "$ref": "#/$defs/libraryIdentifier" },

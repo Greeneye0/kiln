@@ -346,6 +346,20 @@ fn applied_inputs_are_private_and_require_real_evidence() {
 }
 
 #[test]
+fn a_data_package_can_only_supply_a_direct_required_cold_declaration() {
+    let mint = include_str!("../../../schema/fixtures/libraries/data/mint.json");
+    let vectors: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/data/mint-changes.json")).unwrap();
+    let input = parse_kiln(mint).unwrap().libraries.unwrap();
+    assert_eq!(input.numbers["mint:api.quote"].registry, "amber:currencies");
+    for change in vectors.as_array().unwrap() {
+        let proposed = mint.replace(change["replace"].as_str().unwrap(), change["with"].as_str().unwrap());
+        assert_ne!(proposed, mint);
+        assert_eq!(parse_kiln(&proposed).is_ok(), change["accept"].as_bool().unwrap(), "{change}");
+    }
+    assert!(resolve(&[candidate(mint)], &environment()).unwrap().rejected[0].reason.contains("applied"));
+}
+
+#[test]
 fn remote_contracts_neither_grant_local_uses_nor_activate_by_inference() {
     let orchard = include_str!("../../../schema/fixtures/libraries/peers/orchard.json");
     let stall = include_str!("../../../schema/fixtures/libraries/peers/stall.json");
