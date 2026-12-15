@@ -139,6 +139,23 @@ public sealed class LibraryOwnershipTests : LibraryHarness
         });
         Assert.Equal(1, calls);
         Assert.Equal(("market", quote.Id, throws ? LibraryStatus.ProviderFault : LibraryStatus.InvalidResponse), Assert.Single(Faults));
+        var reports = LibraryRuntime.Reports(Runtime, new[] { "market", "shop" }.Select(id => new ModRecord
+        {
+            Key = id, Directory = id, State = ModState.Loaded, Manifest = Owner(id).Mod.Manifest, Mod = Owner(id).Mod,
+        }).ToList(), LibraryManifest.FixtureApi, "test", ManifestSide.Server);
+        Assert.Equal(2, reports.Count);
+        foreach (var report in reports.Values)
+        {
+            var failed = Assert.Single(report.Members, m => m.Id == quote.Id);
+            Assert.Equal("Unavailable", failed.Status);
+            Assert.Equal("Unavailable", failed.LastResult);
+            Assert.Equal("market", failed.ExecutionOwner);
+            Assert.Contains(throws ? "ProviderFault" : "InvalidResponse", failed.Remedy);
+            Assert.Contains("Do not replay", failed.LogLine);
+            Assert.DoesNotContain("secret", failed.LogLine);
+            Assert.InRange(failed.Remedy.Length, 1, 192);
+            Assert.Equal("Ready", Assert.Single(report.Members, m => m.Id == total.Id).Status);
+        }
     }
 
     [Fact]

@@ -92,6 +92,12 @@ Read `Succeeded` before using `Value`. On failure, inspect `Outcome` along with 
 
 For example, losing the active price before a quote can give `Unavailable` with `NeverEntered`. Losing it while Market calculates the quote gives `Unavailable` with `Uncertain`. A world change can likewise produce `StaleGeneration` before or during a call. Start a fresh action in the new world.
 
+If the provider throws (`ProviderFault`) or returns a value outside the contract
+(`InvalidResponse`), Kiln stops that member. A later call can report
+`Unavailable` before entering the provider. Both packages' reports keep the
+original reason in the remedy. Check the effect of the first call before
+reloading. Never replay it automatically.
+
 An active member cannot re-enter itself, even through a modifier with its own grant. At most 32 calls may be active at once. If the outer call succeeds, the report keeps that result and the latest recursion or depth refusal separately. Look for `lastCallRefusal` in `mods.json` or use `kiln library status`. Its path ends with the member that refused entry. It keeps the last 16 public member names and counts any earlier calls it left out. A listener on an active modifier shares its position in that path. Finish the active call before asking for the same operation again.
 
 ## Withdraw a listener

@@ -226,11 +226,13 @@ internal sealed partial class LibraryRuntime
                     var withdrawn = removed && removal is { Failed: false };
                     var advice = withdrawn ? "The consumer removed its listener. No action is needed." :
                         removed ? "The removed listener failed. Correct the handler and reload its owner." :
+                        problem == "Unavailable" && live?.Failure is { } failure ?
+                            $"{failure} stopped this member. Check the provider before reloading. {LibraryReasons.UncertainRemedy}" :
                         Remedy(problem, cycle, field, chain[^1]);
                     var partialFailure = mixed && problem is ("Ready" or "Pending");
                     if (partialFailure)
-                        advice = ("A failed listener is disabled. " + (problem == "Ready" ? "Another is still active. " : "Another is still registered. ") +
-                            "Correct the failed handler and reload its owner. " + advice).TrimEnd();
+                        advice = ("One listener is disabled. " + (problem == "Ready" ? "Another is still active. " : "Another is still registered. ") +
+                            "Fix the handler and reload. " + advice).TrimEnd();
                     var direction = importing ? "uses" : "provides";
                     var ownerVersion = ShortVersion(manifest.Version);
                     var wanted = importing ? $" (package {packageRange}, contract {range})" : "";

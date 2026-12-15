@@ -20,7 +20,10 @@ internal sealed partial class LibraryRuntime
         internal readonly HashSet<Right> Rights = [];
         internal readonly List<Link> Links = [];
         internal Link[] Chain = [];
-        internal bool Cycle, Faulted;
+        internal bool Cycle;
+        // Later refusals update LastStatus. Keep the original reason until replacement.
+        internal LibraryStatus? Failure;
+        internal bool Faulted => Failure.HasValue;
         internal int Inside;
         internal long Calls, Elapsed, Refusals;
         internal string? LastCaller;
@@ -315,7 +318,7 @@ internal sealed partial class LibraryRuntime
     {
         lock (_gate)
         {
-            member.Faulted = true;
+            member.Failure = status;
             CancelCaptures(member);
             member.Release();
         }

@@ -87,6 +87,29 @@ public sealed class LibraryListenerReportTests : LibraryHarness
     }
 
     [Fact]
+    public void AMixedListenerAndOrderCycleKeepBothRemediesWithinTheReportLimit()
+    {
+        Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
+        var key = Notice("station:api.arrived");
+        LibraryNoticeSource<int> send = default;
+        Stage("station", api => send = api.Define(key));
+        Stage("board", api =>
+        {
+            var order = new PointOrder { Before = ["board"] };
+            api.Subscribe(key, _ => { }, order);
+            api.Subscribe(key, _ => throw new InvalidOperationException(), order);
+        });
+        Publish();
+        Step("station", api => send.Publish(api.World, 1));
+        var report = Read();
+        Assert.True(report.Cycle && report.PartialFailure);
+        Assert.Contains("cycle", report.Remedy);
+        Assert.Contains("disabled", report.Remedy);
+        Assert.InRange(report.Remedy.Length, 1, 192);
+        Assert.Equal("board", Assert.Single(Faults).Owner);
+    }
+
+    [Fact]
     public void RemovingOneselfAndThenThrowingStillReportsTheFailure()
     {
         Plan(Package("station", "arrived/notice"), Package("board", uses: "station:arrived/notice"));
