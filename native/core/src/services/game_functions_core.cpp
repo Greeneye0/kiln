@@ -4027,16 +4027,31 @@ struct CommunitySite::State {
         // Taps and nested observations must mask any outer original, but
         // only the scalar call dispatcher publishes an active trace here.
         CommunityTrace* trace = nullptr;
-        explicit Invocation(State& state) : site(&state), parent(top) { top = this; }
+        // These stack links are strictly lexical. Neither guard can be copied
+        // out of its scope or restore somebody else's link.
+        explicit Invocation(State& state) noexcept : site(&state), parent(top) { top = this; }
+        Invocation(const Invocation&) = delete;
+        Invocation& operator=(const Invocation&) = delete;
         struct ActiveTrace : CommunityTrace {
             Invocation& invocation;
-            ActiveTrace(Invocation& scope, const Publication& active) : invocation(scope) {
+            // GCC 16 diagnoses an escaping stack pointer after inlining these
+            // two scoped publications, even though both destructors restore it.
+            // Keep the empty bound-call fast path inline on every compiler.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 16
+            KILN_GF_NOINLINE
+#endif
+            ActiveTrace(Invocation& scope, const Publication& active) noexcept : invocation(scope) {
                 pair_before = active.pair_before.empty() ? nullptr : active.pair_before.data();
                 invocation.trace = this;
             }
+            ActiveTrace(const ActiveTrace&) = delete;
+            ActiveTrace& operator=(const ActiveTrace&) = delete;
             ~ActiveTrace() { invocation.trace = nullptr; }
         };
         ~Invocation() { top = parent; }
+        static KILN_GF_NOINLINE void mask(std::optional<Invocation>& nested, State& site) {
+            nested.emplace(site);
+        }
         static bool contains(State& state) {
             for (auto* p = top; p; p = p->parent) if (p->site == &state) return true;
             return false;
@@ -4534,7 +4549,7 @@ uint64_t CommunitySite::dispatch(uint32_t value, bool no_slot, void* context, Ca
     const auto* captured = s.capture(guard, pin);
     if (after_capture) after_capture(context);
     std::optional<State::Invocation> nested;
-    if (State::Invocation::top) [[unlikely]] nested.emplace(s);
+    if (State::Invocation::top) [[unlikely]] State::Invocation::mask(nested, s);
     auto& engine = *s.core.impl_;
     if (captured->direct) {
         return engine.dispatch_empty(guard, [&] {
