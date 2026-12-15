@@ -164,6 +164,9 @@ point.
   - `kiln.saves` events become `on_load` / `on_save`, read with `next_event` polling. `set_pump` is not used: it has
     one owner, managed Kiln.Saves.
   - World-setting writes, teleport READY timers, `emf/commands.txt`.
+- **Server STOPPING** drains remaining WRITTEN events on the server thread before EMF teardown.
+  A pending save gets up to 250 ms to finish reporting. The sequence cursor survives world changes,
+  the slot does not. A subsequent LOADED separates the new world's writes from stale events.
 - **Results that `kiln.items` / `kiln.world` deliver in Pre:** put/take and teleport results run there. That is still
   "after the step" and as safe as Post. A result requested inside a command keeps the command's context, so the
   reply still reaches the player.

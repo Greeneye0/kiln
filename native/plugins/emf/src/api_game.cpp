@@ -6,10 +6,12 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <thread>
 
 #include "character_name.h"
 #include "emf_internal.h"
@@ -646,8 +648,13 @@ struct SaveReg {
 };
 std::mutex g_save_mutex;
 std::vector<std::unique_ptr<SaveReg>> g_save_regs;
-uint64_t g_save_seq = 0;
+// Server thread only. kiln.saves retains its last 256 events across worlds, with process-wide sequence numbers.
+uint64_t g_save_seq = 0;       // last consumed event, never rewound
+uint64_t g_save_boundary = 0;  // a request at or before this belongs to an earlier world
+uint64_t g_save_pending = 0;   // accepted, possibly before the final Pre
 uint16_t g_last_slot = 0;
+bool g_await_load = false;
+bool g_unfinished_save = false;
 
 void register_save(bool load, EmfSaveCallback cb, void* user, Mod* m) {
     if (!cb) return;
@@ -663,6 +670,11 @@ void register_save(bool load, EmfSaveCallback cb, void* user, Mod* m) {
 }
 void api_on_save(EmfSaveCallback cb, void* user) { register_save(false, cb, user, caller_mod(_ReturnAddress())); }
 void api_on_load(EmfSaveCallback cb, void* user) { register_save(true, cb, user, caller_mod(_ReturnAddress())); }
+
+bool has_save_listener() {
+    std::lock_guard lock(g_save_mutex);
+    return std::any_of(g_save_regs.begin(), g_save_regs.end(), [](const auto& r) { return !r->load && !r->dead; });
+}
 
 bool api_request_save() {
     Mod* m = caller_mod(_ReturnAddress());
@@ -697,20 +709,33 @@ void fire_saves(bool load, uint16_t slot) {
     }
 }
 
-void poll_saves() {
+void poll_saves(bool stopping) {
     if (!S.saves) return;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 256; ++i) {  // one whole queue, including two writes with no intervening step
         KilnSaveEvent e{};
         e.size = sizeof e;
-        if (S.saves->next_event(g_save_seq, &e) != KILN_OK) break;
+        if (S.saves->next_event(g_save_seq, &e) != KILN_OK || e.seq <= g_save_seq) break;
         g_save_seq = e.seq;
         if (e.kind == KILN_SAVE_EVENT_LOADED) {
+            g_save_boundary = e.seq;
+            g_save_pending = 0;
+            g_await_load = false;
             g_last_slot = e.slot;
+            if (stopping) continue;  // no player joins, settings replay or on_load during teardown
             logf(KILN_LOG_INFO, "world save loaded (slot 0x%04x, revision %u): on_load", e.slot, e.revision);
             persisted_settings_after_load(e.slot);
             fire_saves(true, e.slot);
             players_world_loaded();  // v28: everyone there joins 1 s after the next step
+        } else if (g_await_load || (e.save_seq && e.save_seq <= g_save_boundary)) {
+            continue;
+        } else if (e.kind == KILN_SAVE_EVENT_SAVING) {
+            g_save_pending = e.seq;
+            g_unfinished_save = false;
         } else if (e.kind == KILN_SAVE_EVENT_WRITTEN) {
+            // drop_world clears the service's current request. A timed-out writer may consequently
+            // report zero even after the next LOADED. The next accepted request ends that ambiguity.
+            if (g_unfinished_save && !e.save_seq) continue;
+            if (!e.save_seq || e.save_seq == g_save_pending) g_save_pending = 0;
             if (e.slot) g_last_slot = e.slot;
             fire_saves(false, e.slot ? e.slot : g_last_slot);
         }
@@ -1227,8 +1252,51 @@ void persisted_settings_after_load(uint16_t slot) {
     });
 }
 
+void saves_world_started(uint32_t session) {
+    if (g_save_pending) g_unfinished_save = true;  // missed STOPPING
+    g_save_pending = 0;
+    g_last_slot = 0;
+    // STARTED is the first step. LOADED may already be queued, or the world may still be loading.
+    // Without a load hook the start itself is the only boundary we can observe.
+    g_await_load = session > 1;
+    KilnSavesStatus st{};
+    st.size = sizeof st;
+    if (g_await_load && S.saves && S.saves->status && S.saves->status(&st) == KILN_OK &&
+        !(st.features & KILN_SAVES_CAN_LOAD)) {
+        g_save_seq = std::max(g_save_seq, st.last_seq);
+        g_await_load = false;
+    }
+    g_save_boundary = g_save_seq;
+}
+
+void saves_world_stopping() {
+    using namespace std::chrono;
+    poll_saves(true);
+    // serverShutdown normally waits for Save2, but has a 10 s deadline (docs/re/saves.md).
+    // The writer can also still be reading the file header. Give an outstanding request a short
+    // grace period here only. A FAILED attempt can be retried under the same request number.
+    if (g_save_pending && has_save_listener()) {
+        KilnSavesStatus st{};
+        st.size = sizeof st;
+        if (S.saves && S.saves->status && S.saves->status(&st) == KILN_OK && (st.features & KILN_SAVES_CAN_WRITE)) {
+            const auto until = steady_clock::now() + milliseconds(250);
+            while (g_save_pending && steady_clock::now() < until) {
+                std::this_thread::sleep_for(milliseconds(2));
+                poll_saves(true);
+            }
+            if (g_save_pending)
+                logf(KILN_LOG_WARN, "world stopped without a completed write for save #%llu; no on_save for it",
+                     static_cast<unsigned long long>(g_save_pending));
+        }
+    }
+    if (g_save_pending) g_unfinished_save = true;
+    g_save_pending = 0;
+    g_last_slot = 0;
+    g_await_load = true;
+}
+
 void game_server_pre(SlowParts* parts) {
-    poll_saves();
+    poll_saves(false);
     parts->part("saves", qpc_ns());
     ws_refresh();
     apply_ws_queue();
@@ -1239,7 +1307,7 @@ void game_server_pre(SlowParts* parts) {
 }
 
 void game_on_ready() {
-    // nothing to subscribe: the parts above are polled from the server world's Pre (dispatch_server_pre)
+    // Polled in server Pre, with a final save drain in the server world's STOPPING handler.
 }
 
 // ============================================================================================= HUD / notes ===

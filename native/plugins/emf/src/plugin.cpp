@@ -132,12 +132,14 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
 void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
     if (!e || e->kind >= KILN_WORLD_KINDS) return;
     if (e->event == KILN_WORLD_STARTED) {
+        if (e->kind == KILN_WORLD_SERVER) saves_world_started(e->session);
         net_world_started(static_cast<uint8_t>(e->kind));
         if (e->kind == KILN_WORLD_SERVER) { components_world_started(); terrain_world_started(); orders_world_started(); paths_world_started(); ground_world_started(); }
         windows_world_started(static_cast<uint8_t>(e->kind));
         return;
     }
     if (e->event != KILN_WORLD_STOPPING) return;
+    if (e->kind == KILN_WORLD_SERVER) saves_world_stopping();
     net_world_stopping(static_cast<uint8_t>(e->kind));
     if (e->kind == KILN_WORLD_SERVER) {
         terrain_world_stopping();
