@@ -56,7 +56,7 @@ pub enum Source {
 pub struct Python {
     pub program: PathBuf,
     pub version: (u32, u32),
-    /// `stdlib`, `zstandard` or `libzstd`.
+    /// `stdlib`, `zstandard` or `libzstd`. Empty only for offline steps when no decoder was found.
     pub zstd: String,
     /// True when the caller brought it ([`Locate::python`], the launcher's bundle) or `$KILN_PYTHON` named it.
     pub given: bool,
@@ -246,7 +246,7 @@ fn probe_within(program: &Path, root: &Path, limit: std::time::Duration) -> Opti
     // -I: the current folder is not on the module path (a mod's folder is where `kiln cook` is usually run)
     cmd.arg("-I").arg("-c").arg(PROBE).arg(root.join("tools/kfc"));
     let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), &|| false).ok()?;
-    if end.was_stopped() {
+    if !end.succeeded() {
         return None;
     }
     parse_probe(&out)
@@ -292,8 +292,9 @@ fn unusable(program: &Path, version: (u32, u32), zstd: &Option<String>) -> Optio
 }
 
 /// The Python the tools run with: the caller's, `$KILN_PYTHON`, a `python` folder beside this program (Windows), then
-/// `python3` and `python` on `$PATH`; the first that is new enough and can read zstd.
-fn find_python(l: &Locate, root: &Path) -> Result<Python> {
+/// `python3` and `python` on `$PATH`. Prefer a decoder even for offline steps, but remember the
+/// first usable Python without one. Never run a second, less complete probe after a failure.
+fn find_python(l: &Locate, root: &Path, require_zstd: bool) -> Result<Python> {
     let mut given: Vec<PathBuf> = Vec::new();
     given.extend(l.python.clone());
     given.extend(l.env_python.as_ref().map(PathBuf::from));
@@ -305,7 +306,13 @@ fn find_python(l: &Locate, root: &Path) -> Result<Python> {
     let names: &[&str] = if cfg!(windows) { &["python3.exe", "python.exe"] } else { &["python3", "python"] };
     let found = on_path(l.path.as_ref(), names);
     let mut why: Option<String> = None;
+    let mut fallback = None;
+    let mut tried = Vec::new();
     for (program, is_given) in given.iter().map(|p| (p, true)).chain(found.iter().map(|p| (p, false))) {
+        if tried.contains(&program) {
+            continue;
+        }
+        tried.push(program);
         if !program.is_file() {
             // one the caller named and that is not there is worth a word; a default place that is empty is not
             if is_given && (l.python.as_deref() == Some(program) || l.env_python.as_ref().map(PathBuf::from).as_deref() == Some(program)) {
@@ -317,12 +324,19 @@ fn find_python(l: &Locate, root: &Path) -> Result<Python> {
             why.get_or_insert(format!("{} did not answer as a Python does", program.display()));
             continue;
         };
+        if !require_zstd && version >= MIN_PYTHON && zstd.is_none() {
+            fallback.get_or_insert_with(|| Python { program: program.clone(), version, zstd: String::new(), given: is_given });
+            continue;
+        }
         match unusable(program, version, &zstd) {
             Some(w) => {
                 why.get_or_insert(w);
             }
             None => return Ok(Python { program: program.clone(), version, zstd: zstd.unwrap_or_default(), given: is_given }),
         }
+    }
+    if let Some(python) = fallback {
+        return Ok(python);
     }
     let none = if cfg!(windows) {
         format!(
@@ -341,6 +355,15 @@ fn find_python(l: &Locate, root: &Path) -> Result<Python> {
 /// The cook tools and a Python that can run them. A checkout in [`Locate::repo`] wins when it has the tools; else
 /// the carried copy is unpacked under [`Locate::cache`].
 pub fn locate(l: &Locate) -> Result<CookTools> {
+    locate_inner(l, true)
+}
+
+/// As [`locate`] for checks and steps that never read game archives. These can use a Python without zstd.
+pub fn locate_offline(l: &Locate) -> Result<CookTools> {
+    locate_inner(l, false)
+}
+
+fn locate_inner(l: &Locate, require_zstd: bool) -> Result<CookTools> {
     let (root, source) = match l.repo.as_ref().filter(|r| has_tools(r)) {
         Some(r) => (r.clone(), Source::Checkout),
         None => {
@@ -350,7 +373,7 @@ pub fn locate(l: &Locate) -> Result<CookTools> {
             (unpack(cache)?, Source::Shipped)
         }
     };
-    let python = find_python(l, &root)?;
+    let python = find_python(l, &root, require_zstd)?;
     let helper = root.join("bin").join(helper_name());
     let sound_helper = (source == Source::Shipped && helper.is_file()).then_some(helper);
     Ok(CookTools { root, source, python, sound_helper })
@@ -540,6 +563,16 @@ mod tests {
     }
 
     #[test]
+    fn parse_version_probe_reads_versions_and_ignores_stubs() {
+        assert_eq!(parse_probe("kiln-python 3 13\n"), Some(((3, 13), None)));
+        assert_eq!(parse_probe("noise\r\nkiln-python 3 14\r\n"), Some(((3, 14), None)));
+        assert_eq!(parse_probe("kiln-python 3 13 -\n"), Some(((3, 13), None)));
+        assert_eq!(parse_probe("Python was not found; run without arguments to install from the Microsoft Store"), None);
+        assert_eq!(parse_probe("kiln-python 3"), None);
+        assert_eq!(parse_probe(""), None);
+    }
+
+    #[test]
     fn a_python_is_judged_by_its_version_and_its_zstd() {
         assert_eq!(parse_probe("kiln-python 3 14 stdlib\n"), Some(((3, 14), Some("stdlib".into()))));
         assert_eq!(parse_probe("noise\nkiln-python 3 11 -\n"), Some(((3, 11), None)));
@@ -568,23 +601,23 @@ mod tests {
         // too old on the path: the error names it and the version that is needed
         fake("python3", "kiln-python 3 8 stdlib");
         let l = Locate { path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        let e = find_python(&l, &root).unwrap_err();
+        let e = find_python(&l, &root, true).unwrap_err();
         assert!(e.message.contains("Python 3.8") && e.message.contains("3.10"), "{}", e.message);
         // one the caller brings is asked first, and taken
         let own = fake("bundled-python", "kiln-python 3 14 stdlib");
         let l = Locate { python: Some(own.clone()), path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        let py = find_python(&l, &root).unwrap();
+        let py = find_python(&l, &root, true).unwrap();
         assert_eq!((py.program, py.version, py.given, py.zstd.as_str()), (own, (3, 14), true, "stdlib"));
         // KILN_PYTHON that is not there is said, when nothing else works either
         let l = Locate { env_python: Some("/nonexistent/python".into()), path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        assert!(find_python(&l, &root).unwrap_err().message.contains("/nonexistent/python"));
+        assert!(find_python(&l, &root, true).unwrap_err().message.contains("/nonexistent/python"));
         // no zstd: said in one sentence with what to install
         fake("python3", "kiln-python 3 12 -");
         let l = Locate { path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        assert!(find_python(&l, &root).unwrap_err().message.contains("zstd"));
+        assert!(find_python(&l, &root, true).unwrap_err().message.contains("zstd"));
         // nothing at all
         let l = Locate { path: Some(tmp("python-none").into_os_string()), ..Locate::default() };
-        assert!(find_python(&l, &root).unwrap_err().message.contains("no python3 was found"));
+        assert!(find_python(&l, &root, true).unwrap_err().message.contains("no python3 was found"));
         let _ = std::fs::remove_dir_all(&cache);
         let _ = std::fs::remove_dir_all(&bin);
     }

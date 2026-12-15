@@ -1716,6 +1716,13 @@ mod tests {
         }
     }
 
+    #[test]
+    fn adapter_path_is_canonical_with_the_hosts_plain_spelling() {
+        let dir = std::env::temp_dir();
+        let expected = kiln_manage::winpath::plain(dir.canonicalize().unwrap());
+        assert_eq!(canon(&dir.join(".")), expected);
+    }
+
     // ---- PASS debug.identity: every refusal starts no adapter ----
 
     const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

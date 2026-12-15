@@ -392,9 +392,9 @@ pub(crate) struct Ended {
 }
 
 impl Ended {
-    /// Kiln stopped it (its time limit, a cancel): it did not end by itself.
-    pub(crate) fn was_stopped(&self) -> bool {
-        self.stopped.is_some()
+    /// The command exited successfully without timing out or being cancelled.
+    pub(crate) fn succeeded(&self) -> bool {
+        self.ok
     }
 }
 
