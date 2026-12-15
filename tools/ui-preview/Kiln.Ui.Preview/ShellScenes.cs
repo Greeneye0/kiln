@@ -38,7 +38,7 @@ internal static unsafe class ShellScenes
         // the HUD editor (HudScenes.cs): the page in a world with nothing changed, with entries moved, scaled and hidden, with a controller,
         // with the pause menu open, with the overlay off, with a mod's editor holding the lease, on a game build without the HUD parts
         // or without scaling; and the arrange mode over a stand-in HUD: a drag near the middle of the screen (the snap's guide), an
-        // inner part selected, the question about unsaved changes, a controller with a hidden part selected
+        // inner part selected, the question about unsaved changes, a controller with a hidden part selected, a player's bar dragged
         ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
         ["hud-edited"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true })),
         ["hud-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Downs = 2 })) { Input = "xbox" },
@@ -47,6 +47,16 @@ internal static unsafe class ShellScenes
         ["hud-busy"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, EditorBusy = true })),
         ["hud-noparts"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoParts = true })),
         ["hud-noscale"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoScale = true, Downs = 1 })),
+        // the player's bars on the HUD page (the group after the game's parts): a bar chosen, its colour picker, the panel and status list,
+        // changes not applied yet (and Esc asking), the bar edits not available on this build or only the panel's colour
+        ["hud-bars"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana" })),
+        ["hud-bars-colour"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Slot = 0 })),
+        ["hud-bars-panel"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:all" })),
+        ["hud-bars-unsaved"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Draft = true })),
+        ["hud-bars-discard"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Draft = true, Esc = true })),
+        ["hud-bars-unavailable"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:health", BarsOff = true })),
+        ["hud-bars-nopanel"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:all", PanelOff = true })),
+        ["hud-bars-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:stamina" })) { Input = "xbox" },
         // Kiln's own settings with the row that opens the HUD page: in a world (the button is on) and outside one (greyed, with its reason)
         ["hud-settings"] = new(1920, 1080, r => HudScenes.Settings(r, true)),
         ["hud-settings-outside"] = new(1920, 1080, r => HudScenes.Settings(r, false)) { UiScale = 0.75f },  // the smallest Kiln size: the whole form shows
@@ -54,6 +64,7 @@ internal static unsafe class ShellScenes
         ["hud-arrange-inner"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.InnerPart)),
         ["hud-arrange-discard"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.Discard)),
         ["hud-arrange-controller"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.PadHidden)) { Input = "xbox" },
+        ["hud-arrange-bar"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.BarDrag)),
         // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
         ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
         ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },

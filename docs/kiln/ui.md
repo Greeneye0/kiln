@@ -3425,7 +3425,8 @@ mod's panels and the shared line boxes, and holds the same exclusive lease as `H
 it, Kiln's page and arrange mode say "Another HUD editor is open" and change nothing, and while Kiln's arrange mode is open
 `Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own settings page (Settings, Kiln) ends with a
 **Arrange the HUD** button that switches the shell to the HUD section; it is disabled outside a world, where that section is not listed. Kiln's own lease is Kiln's, not a mod's: no mod
-unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API.
+unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API. The player's own health, mana and stamina bars are entries of the arrange mode too, with a few differences
+([The player's own bars in the HUD editor](#the-players-own-bars-in-the-hud-editor)).
 
 Seen in a real game (client 27234833, a local world at 2560x1440, mouse and keyboard): Insert in play shows HUD after Keys with
 the game's 12 parts and their state; "Arrange on screen" closes the menu and opens the arrange mode over the live HUD with outlines
@@ -3776,6 +3777,95 @@ profile switch, a managed reload, another resolution or an ultrawide display, an
 assumes the game's clip area for the scale pivot is the whole measured HUD space, that a part inside another is positioned
 in the outer part's frame, and that the HUD space is a 1080-high canvas (otherwise there are no entries). `Loot` and
 `Multitool` are probably never seen on the current build, and `Crosshair` has no screen-space rectangle.
+
+## The player's own bars in the HUD editor
+
+Since 0.2.0-dev.33.5 the **HUD** page of [the Kiln menu](kiln-menu.md#hud-in-a-world) also edits the player's own health, mana and
+stamina bars, the panel behind them and the list of buffs and debuffs. It adds no public API: it is Kiln.Ui's own use of the player
+bars table's `set_bar_edits` ([services/player-bars.md](services/player-bars.md#moving-reordering-hiding-and-recolouring-the-bars-set_bar_edits)).
+The bars are not parts of `Hud.Panels` (the vitals stay one part there); they have a group of
+their own in the page's list, **Player bars**, after the game's parts, and the same group in the arrange mode (below).
+
+**What the player can do.** Choose **Health bar**, **Mana bar** or **Stamina bar** to set its offset (two steppers: how far right and
+down, in UI units of the 1080 canvas the panels use; Shift steps ten, Ctrl a hundred), hide it, move it up or down in the order of the
+three (the others close up around it), and set five colours: the fill, the empty part, the bright end of the fill, the part just lost
+and the part just gained. A colour opens the same colour picker mods have (`UiDraw.ColorPicker`: preset swatches and a saturation and
+value square beside a hue bar, reached with the mouse, the arrow keys or the controller; no text field). **Game default** clears the
+colour (Kiln does not read the game's colours, so the row says "The game's own" instead of showing it). A picked colour never sets an
+alpha. **Panel and status list** sets the colour of the dark panel behind the bars and whether the status list grows upward from the
+bottom of the food icons. **Reset bar** and **Reset all bars** stage the game's own look.
+
+**Dragging the bars in the arrange mode.** The pause menu draws no HUD, so the steppers move a bar blind. In the arrange mode (the
+**Arrange on screen** button, or the key given to **Arrange the HUD**), which runs over play where the HUD is drawn, the health, mana
+and stamina bars are three more entries of a group **Player bars**, picked, dragged, snapped, nudged with the arrow keys and moved with
+the controller's stick as panels are. A bar is an entry only while the bar edits work and the game draws that bar (a bar hidden in the
+layout, or one the HUD leaves out, is not there; the vitals part still is). Its outline is the rectangle the game drew; a drag
+changes the bar's offset by the pixels moved over the pixels of one UI unit (the bar's own screen size over its canvas size), rounded
+to whole units, and the game shows it at once as Kiln's own bar edits. **Apply** saves the bars in the `bars` section together with the
+panels, **Cancel** shows the saved bars again, and **Reset selected** clears that bar's offset only (its hide, colours and place in the
+order stay). A bar is never scaled and **H** does not hide it in the arrange mode: scale controls are off for it, and hiding, colours and
+order stay on the page, which keeps its steppers for exact values. The page's bar edits are off while the arrange mode is open (it holds
+the lease), so the two never hold drafts at once.
+
+**Draft, Apply and Discard.** A change is a draft that the game shows at once, as Kiln's own bar edits. (Behind the pause menu the
+game draws no HUD, so from there the change is seen once the menu is closed.) While a draft differs from what
+is saved, the page holds the same exclusive arrangement lease as the arrange mode: the page's other edits and **Arrange on screen** are
+off with a note, and a mod's HUD editor gets `Hud.BeginArrangement()` null as it does while any Kiln editor is open. **Apply** saves the
+layout and lets the lease go. **Discard** shows the saved layout again. **Esc** with unsaved changes asks first (Keep editing or
+Discard). Leaving the page another way (the rail, closing the menu) drops the draft without asking. As in the arrange mode, a game part hidden in the layout (or by a mod) is drawn again while the lease is held, until Apply or Discard.
+
+**The `bars` section.** Bars are saved in `_hud-layout.json` of the active profile, in a top-level `bars` section next to `mods`. Every
+field is optional and left out of the file when it is not set; the section is left out when nothing is. The offsets are UI units, 1080
+canvas, as for the panels; a colour is `"#rrggbb"` (the game's own alpha, which it fades and blinks) or `"#rrggbbaa"` (that alpha).
+
+```json
+{
+  "version": 1,
+  "mods": {},
+  "bars": {
+    "health": { "dx": 12, "dy": -30, "fill": "#c03030", "damage": "#ffc0a0" },
+    "mana": { "hidden": true },
+    "stamina": { "empty": "#14283c", "heal": "#3c7ae6cc" },
+    "order": ["stamina", "health", "mana"],
+    "panel": "#202830",
+    "statusUp": true
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `health`, `mana`, `stamina`: `dx`, `dy` | Offset in UI units, right and down, at most 4000 either way. |
+| `hidden` | `true` hides the bar (and the others close up); `false` says "shown" and so overrides a mod's hide. |
+| `fill`, `empty`, `fillEnd`, `damage`, `heal` | The bar's colours. With `fill` and no `fillEnd`, the end is the fill lightened. |
+| `order` | The three bars from the top down, each once. The editor leaves it out when it is the game's. |
+| `panel` | The colour of the panel behind the bars. |
+| `statusUp` | `true`: the status list grows upward. `false` says "the game's own direction". |
+
+The reader is forgiving: a field of the wrong kind or out of range, a colour that is not a hex string, or an order that is not each bar
+once is dropped by itself, and the rest of the file is read as before; names it does not know are ignored. Older Kiln builds read only
+`version` and `mods`, so they load a file with a `bars` section as they load any file; but an older Kiln that saves its own panels
+writes the file again with just those two, which drops the `bars` section.
+
+**How it reaches the game.** Kiln.Ui writes the active profile's `bars` as owner 0, Kiln's own set, through `set_bar_edits` from the
+game's UI tick, when the layout changes, a profile is switched to, or a world starts; the editor's unsaved draft is written the same
+way while it exists. The table merges owner 0 ahead of every mod's set per field, so a mod that moves, hides or recolours a bar never
+overrides what the player set, and takes over again where the player has set nothing. A profile with no bars causes no call. The first
+call that sets anything installs the hooks.
+
+**When it is not available.** Without a kiln-core that has `set_bar_edits` (0.2.0-dev.33.5), or on a game build where the capability
+rows `ui.player_bar_edits` and `ui.player_bar_panel` are off, the rows say "Not available", the controls are dimmed and the inspector
+gives the reason: the capability's sentence, or what the table's status says after an edit went in. The two rows are separate: the panel's
+colour can be off while the rest works. Nothing throws, and a saved `bars` section is kept as it is.
+
+**Seen in a game, and not.** Seen on client 27234833, single player, 2560x1440: the page and its picker with the mouse; a moved,
+recoloured and reordered health bar, a hidden one, the panel's colour and the status list's direction applied by **Apply**,
+written to `_hud-layout.json` and drawn in play; **Reset all bars**; the **Esc** question; the saved layout applied again when
+the game is started anew. In the arrange mode: the outlines on the health and mana bars, the mana bar dragged with the mouse and
+following the pointer, nudged with the arrow keys, saved by **Apply** and put back by **Reset selected**. Not seen: the stamina
+bar (the test character shows stamina as a ring), a controller on the page, in the picker and in the arrange mode, other
+resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
+through the debug bridge), and the unavailable states on an older core or game build.
 
 ## Floating damage numbers
 

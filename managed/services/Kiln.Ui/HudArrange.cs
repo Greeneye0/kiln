@@ -8,7 +8,9 @@
 // entries, Alt bypasses), the wheel over the selection scales by 0.05. Keyboard: arrows nudge 1 (Shift 10), + and - scale, H hide,
 // R reset, Tab cycles, Enter applies, Esc closes (asking first with unsaved changes). Controller: D-pad or LB / RB pick, the left
 // stick moves, the triggers scale, A applies, B backs out, X hides, Y resets the selection, View resets all, Menu toggles snap.
-// Nothing is saved until Apply; Cancel, closing and the game unloading drop the draft (the lease does). While it is open Kiln has
+// The player's own bars (health, mana, stamina) are three more entries when the bar edits work and the game draws the bar
+// (HudBarsArrange.cs): dragged, nudged and reset like panels, never scaled or hidden here (the HUD page does that), and Apply saves
+// them with the panels. Nothing is saved until Apply; Cancel, closing and the game unloading drop the draft (the lease does). While it is open Kiln has
 // the mouse and keyboard, so the player cannot act in the world with them. The model (selection, hit test, drag, snap, nudge,
 // scale, dirty) is HudEditorModel.cs and HudArrangeController.cs; this file reads the devices and draws. Render thread, apart
 // from Open (any thread) and the wheel and key listener (the window thread).
@@ -50,6 +52,16 @@ internal static class HudArrange
     internal static Func<IHudLease?> BeginLease = static () => KilnLease.Begin();
     internal static Func<HudPageData> ReadNow = static () => PageHud.Read();
     internal static Func<bool> HudAvailable = static () => Hud.Available;
+
+    /// <summary>Tests and the UI preview: where the player's bars are saved and shown, and how the game drew them (the anchors by
+    /// bar and the UI frame they are from; none when unavailable).</summary>
+    internal static Func<IBarsBackend> BarsBackend = static () => PageHud.BarsBackend;
+    internal static Func<(PlayerBarAnchor[]? Anchors, ulong Frame)> BarAnchors = static () =>
+    {
+        var anchors = new PlayerBarAnchor[4];
+        var frame = Ui.PlayerBars.CopyAll(anchors);
+        return frame == 0 ? (null, 0) : (anchors, frame);
+    };
 
     /// <summary>The UI preview: draws a stand-in for the game's HUD under the outlines (the preview has no game).</summary>
     internal static Action<UiDraw>? Underlay;
@@ -129,7 +141,7 @@ internal static class HudArrange
             Session? session = null;
             try
             {
-                session = new Session(lease);
+                session = new Session(new HudBarsArrange(lease, BarsBackend()));
                 _session = session;
                 EnsureScreen();
                 _screen!.Open();
@@ -233,7 +245,7 @@ internal static class HudArrange
     {
         internal const float PanelWidth = 420, PanelHeight = 900;
 
-        private readonly IHudLease _lease;
+        private readonly HudBarsArrange _lease;
         private readonly UiKit _kit = new();
         private readonly UiScrollList _list = new();
         private readonly KeyListener? _listener;
@@ -248,7 +260,7 @@ internal static class HudArrange
         private bool _hintsPad;
         private int _hintsGeneration = -1;
 
-        public Session(IHudLease lease)
+        public Session(HudBarsArrange lease)
         {
             _lease = lease;
             Controller = new HudArrangeController(lease);
@@ -285,6 +297,7 @@ internal static class HudArrange
             _ended = true;
             Interlocked.Exchange(ref _confirm, null)?.Withdraw();
             if (Controller.Active) Controller.Cancel();
+            _lease.Release();  // the saved bars again, also when the lease was taken away
             _listener?.Dispose();
         }
 
@@ -305,9 +318,11 @@ internal static class HudArrange
                 return;
             }
             var data = ReadNow();
-            if (_lease is KilnLease own) own.Use(data.Panels ?? Hud.Panels);
+            if (_lease.Inner is KilnLease own) own.Use(data.Panels ?? Hud.Panels);
             var screen = new UiRect(0, 0, ui.Width, ui.Height);
-            Controller.Refresh(data.Entries, screen);
+            var (anchors, barFrame) = BarAnchors();
+            var bars = _lease.Entries(anchors, barFrame, ui.Height);
+            Controller.Refresh(bars.Count == 0 ? data.Entries : [.. data.Entries, .. bars], screen);
             if (!Controller.Active)
             {
                 UiEngine.AddToast(KilnText.T("hudarrange.lost"), ToastKind.Warning, 5);
@@ -710,7 +725,7 @@ internal static class HudArrange
             k.At(x0, y);
             using (ui.PushVar(UiStyleVar.ItemSpacing, k.U(12), k.U(4)))
             {
-                if (ui.Toggle(KilnText.T("hudarrange.hidden") + "##kiln.hudarrange.hidden", ref hid, new UiWidgetOptions { Disabled = sel is not { Editable: true } || paused, Compact = true }))
+                if (ui.Toggle(KilnText.T("hudarrange.hidden") + "##kiln.hudarrange.hidden", ref hid, new UiWidgetOptions { Disabled = sel is not { Editable: true } || HudBarItems.IsBar(sel) || paused, Compact = true }))
                     c.ToggleHidden();
                 ui.SameLine();
                 var snap = c.Snap;
@@ -720,6 +735,8 @@ internal static class HudArrange
             // a word on an inner part (its own wrapped lines), then the unsaved count under it
             if (c.SelectedIsInner && sel?.Part is { } part && GameHudPartsPlan.ParentOf(part) is { } outer)
                 y += k.Paragraph(x0, y, x1 - x0, KilnText.T("hudarrange.inner", ("outer", HudNames.Part(outer))), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 3, lineGap: 1.2f) + k.U(6);
+            else if (sel is not null && HudBarItems.IsBar(sel))
+                y += k.Paragraph(x0, y, x1 - x0, KilnText.T("hudarrange.bar_note"), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 3, lineGap: 1.2f) + k.U(6);
             if (c.ChangedCount > 0)
                 k.Text(x0, y, KilnText.Plural("hudarrange.unsaved", c.ChangedCount), GameTextStyle.UiSecondary, 17, UiToken.Warn);
         }

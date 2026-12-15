@@ -27,6 +27,8 @@ internal enum HudReason
     OtherScreen = 7,
     /// <summary>A mod's HUD editor holds the arrangement: another HUD editor is open.</summary>
     EditorBusy = 8,
+    /// <summary>The page's own bar editor holds the arrangement with unsaved changes: apply or discard them first.</summary>
+    BarsPending = 9,
 }
 
 /// <summary>One line the page says about what is available.</summary>
@@ -45,9 +47,10 @@ internal readonly record struct HudNote(HudReason Reason, UiTone Tone, string De
 /// <param name="PartsWhy">Why not, in the game part's words.</param>
 /// <param name="ScaleAvailable">The game's parts can be scaled.</param>
 /// <param name="EditorOpen">An arrangement lease is held (by anyone).</param>
-/// <param name="EditorIsKiln">... and it is Kiln's own (the arrange mode is open).</param>
+/// <param name="EditorIsKiln">... and it is Kiln's own (the arrange mode is open, or the bar editor has unsaved changes).</param>
+/// <param name="BarsDraft">The page's bar editor has unsaved changes (it holds Kiln's lease).</param>
 internal readonly record struct HudInputs(bool HudAvailable, bool Server, string OverlayWhy, bool InWorld, ScreenKind Screen,
-    bool PartsAvailable, string PartsWhy, bool ScaleAvailable, bool EditorOpen, bool EditorIsKiln);
+    bool PartsAvailable, string PartsWhy, bool ScaleAvailable, bool EditorOpen, bool EditorIsKiln, bool BarsDraft = false);
 
 /// <summary>What the page can do now and what it says.</summary>
 /// <param name="CanEdit">Hide, show and reset take effect now (a short lease of its own).</param>
@@ -84,12 +87,23 @@ internal static class PageHudModel
             AddParts(notes, i);
             return new HudAvailability(false, false, notes);
         }
+        if (i.EditorOpen && i.EditorIsKiln && i.BarsDraft)
+        {
+            notes.Add(new HudNote(HudReason.BarsPending, UiTone.Info));
+            AddParts(notes, i);
+            return new HudAvailability(false, false, notes);
+        }
         var canArrange = i.Screen == ScreenKind.InGame;
         if (!canArrange)
             notes.Add(new HudNote(i.Screen == ScreenKind.PauseMenu ? HudReason.PausedMenu : HudReason.OtherScreen, UiTone.Info));
         AddParts(notes, i);
         return new HudAvailability(!i.EditorOpen, canArrange && !i.EditorOpen, notes);
     }
+
+    /// <summary>The bar editor's controls work: the HUD can be arranged here, and no other editor has it (the bar editor's own
+    /// unsaved changes hold the lease, and that is not another editor).</summary>
+    public static bool CanEditBars(HudInputs i, HudAvailability a) =>
+        i.HudAvailable && i.InWorld && (a.CanEdit || (i.EditorOpen && i.EditorIsKiln && i.BarsDraft));
 
     private static void AddParts(List<HudNote> notes, HudInputs i)
     {

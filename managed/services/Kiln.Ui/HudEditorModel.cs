@@ -15,6 +15,8 @@ internal enum HudGroupKind
     Mods = 1,
     /// <summary>The shared line boxes of Kiln's HUD lines.</summary>
     Lines = 2,
+    /// <summary>The player's own bars (health, mana, stamina), arranged in the arrange mode only (HudBarsArrange.cs).</summary>
+    Bars = 3,
 }
 
 /// <summary>Why an entry has no rectangle to draw (and so cannot be picked on screen).</summary>
@@ -155,14 +157,16 @@ internal static class HudEntries
 /// <summary>The editor's list: groups and order.</summary>
 internal static class HudList
 {
-    /// <summary>The game's parts (in the order of <see cref="GameHudPart"/>, so a part sits right after the one it is inside), then
-    /// each mod's panels (mods by name, panels by title), then the line boxes (by their anchor). An empty group is left out.</summary>
+    /// <summary>The game's parts (in the order of <see cref="GameHudPart"/>, so a part sits right after the one it is inside), the
+    /// player's bars (the arrange mode's), then each mod's panels (mods by name, panels by title), then the line boxes (by their anchor). An empty group is left out.</summary>
     public static IReadOnlyList<HudGroup> Groups(IEnumerable<HudEntry> entries)
     {
         var all = entries.ToList();
         var groups = new List<HudGroup>();
         var game = all.Where(e => e.Kind == HudGroupKind.Game).OrderBy(e => e.Part is { } p ? (int)p : int.MaxValue).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
         if (game.Count > 0) groups.Add(new HudGroup(HudGroupKind.Game, "", game));
+        var bars = all.Where(e => e.Kind == HudGroupKind.Bars).OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
+        if (bars.Count > 0) groups.Add(new HudGroup(HudGroupKind.Bars, "", bars));
         foreach (var mod in all.Where(e => e.Kind == HudGroupKind.Mods).GroupBy(e => e.ModId, StringComparer.Ordinal)
                      .OrderBy(g => g.First().Owner, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Key, StringComparer.Ordinal))
             groups.Add(new HudGroup(HudGroupKind.Mods, mod.First().Owner,

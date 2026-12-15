@@ -193,6 +193,18 @@ game has not shown yet (such as the boss bar) is greyed with the reason.
   works from the play view: when you opened Kiln's menu with **Insert** in play, it takes you straight there. In the pause
   menu Kiln cannot close the pause menu for you, so the button is off and the page says how to start from play instead:
   close the pause menu and press the key you gave **Arrange the HUD** on the **Keys** page.
+- **Player bars** is a group after the game's parts: the **Health bar**, **Mana bar** and **Stamina bar**, and **Panel and status
+  list**. For a bar you set how far it is moved right and down (the steppers; **Shift** steps ten, **Ctrl** a hundred; the pause menu
+  draws no HUD, so to move a bar by sight drag it in the arrange mode, below, and use the steppers for exact values), hide it, move
+  it up or down in the order of the three, and pick five colours (the fill, the empty part, the bright end, the part just lost, the
+  part just gained). A colour opens a picker in the panel: swatches, a square for saturation and brightness and a bar for the hue, with
+  the mouse, the arrow keys or the controller; **Game default** puts the game's own colour back. **Panel and status list** sets the
+  colour of the dark panel behind the bars and lets the buffs and debuffs grow upward. A change shows in the game at once but is not
+  kept until you press **Apply**; **Discard** puts the saved bars back, and **Esc** with unsaved changes asks first. While changes are
+  unsaved the other edits on the page and **Arrange on screen** wait, and leaving the page another way drops them. **Reset bar** and
+  **Reset all bars** stage the game's own look. Where Kiln cannot edit the bars (an older Kiln core, a game build it has not read) the
+  rows say **Not available** and the panel says why. The layout is saved per profile in `_hud-layout.json`
+  ([the format](ui.md#the-players-own-bars-in-the-hud-editor)).
 - The page says in plain words what is not available: Kiln's overlay does not draw (and why), a dedicated server, **Another
   HUD editor is open** (a mod's own editor holds the arrangement: close it first), the game's own parts on a game build Kiln
   has not read, or no resizing of the game's parts.
@@ -200,7 +212,8 @@ game has not shown yet (such as the boss bar) is greyed with the reason.
 **Arrange the HUD** is a Kiln key on the **Keys** page (id `kiln.hud`). It has no key until you set one. Pressed in play it
 opens the arrange mode; pressed again it leaves it.
 
-**The arrange mode** shows an outline and a name over every part, panel and line box, the chosen one in gold, hidden ones
+**The arrange mode** shows an outline and a name over every part, panel and line box, and over the health, mana and stamina bars
+(a group **Player bars**, where the bar edits work and the game draws the bar), the chosen one in gold, hidden ones
 dashed, and a panel at the side that never covers the chosen one (it steps to the other side when it would; drag its title bar
 to put it elsewhere). Nothing is saved until you apply: **Cancel**, **Esc**, closing, or the game stopping puts everything back
 as it was saved. With unsaved changes **Esc** asks first (**Keep arranging** or **Discard**). While it is open Kiln has your
@@ -217,6 +230,10 @@ mouse and keyboard, so nothing you press acts in the world; the game keeps runni
 | Snap | on by default (the display's edges and middle lines, other outlines' edges, within a few pixels); hold **Alt** to skip it while dragging, or use the **Snap** switch | **Menu** (Start) switches it |
 | Apply | **Enter** or **Apply** | **A** |
 | Cancel | **Esc** or **Cancel** (asks first with unsaved changes) | **B** |
+
+A bar moves in whole UI units, snaps like the rest and is picked before the vitals around it; it cannot be resized or hidden here
+(**Reset selected** clears its offset only, and hiding, colours and order are on the HUD page, as are exact values with its steppers).
+**Apply** saves the bars with the rest, **Cancel** shows the saved bars again.
 
 A part inside another (the buffs inside the vitals, the shroud timer inside the compass) moves and resizes with the outer part;
 the panel says so when you choose one. A rectangle never leaves the screen. A hidden part is shown while you arrange so you can
