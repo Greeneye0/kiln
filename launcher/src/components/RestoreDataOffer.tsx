@@ -16,8 +16,8 @@ const onDemand = {
   retry: false, refetchOnMount: "always", refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 0,
 } as const;
 
-/** `nothing`: what to say when there is nothing to restore (`why`: the backend's reason), and a line while it checks;
- *  without it, nothing is said then (as before). */
+/** Show progress while the plan and history are being checked. When neither offers an action,
+ *  `nothing` can explain why using the backend's reason. */
 export function RestoreDataOffer({ gameId, nothing, onMoving }: { gameId: api.GameId; onMoving: (moving: boolean) => void; nothing?: (why: string | null) => ReactNode }) {
   const t = useT();
   const qc = useQueryClient();
