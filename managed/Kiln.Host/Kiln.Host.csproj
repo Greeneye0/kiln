@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Kiln.Api/Kiln.Api.csproj" />
+    <None Update="Kiln.Libraries.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Kiln.Testing ships next to Kiln.Host in kiln/host (shared by test mods); the host runs its test runner. -->
     <ProjectReference Include="../Kiln.Testing/Kiln.Testing.csproj" />
     <InternalsVisibleTo Include="Kiln.Host.Tests" />

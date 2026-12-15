@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Offline library discovery, compatibility, contract export and Gate migration.
 //! No assembly execution, network, target grants or profile changes.
-use crate::community_libraries::{self, FIXTURE_API, Member, Target};
+use crate::community_libraries::{self, FIXTURE_API, LOCAL_API, Member, Target};
 use crate::manifest::{self, KILN_MANIFEST, KilnManifest, RunSide};
 use crate::resolver::{self, Candidate, Environment, ModState, Rejection};
 use crate::semver::{SemVersion, VersionRange};
@@ -180,10 +180,11 @@ pub fn preview(artifacts: &[Artifact], side: RunSide, hosting: bool) -> Result<P
     let candidates = artifacts.iter().enumerate().filter_map(|(i, a)| a.package.clone().map(|m| Candidate {
         dir: format!("input-{}", i + 1), manifest: Some(m), error: None,
     })).collect::<Vec<_>>();
+    let target = Target::offline(candidates.iter().filter_map(|c| c.manifest.as_ref()));
     let env = Environment {
-        kiln: FIXTURE_API.into(), api: FIXTURE_API.into(), side, hosting, loaded: vec![], unavailable_features: vec![],
+        kiln: crate::VERSION.into(), api: target.api.clone(), side, hosting, loaded: vec![], unavailable_features: vec![],
     };
-    let resolution = resolver::resolve_process(&candidates, &env, Some(&Target::fixture()), hosting)?;
+    let resolution = resolver::resolve_process(&candidates, &env, Some(&target), hosting)?;
     // A thin reference leaves only edges to that missing implementation unknown. It must
     // never hide a concrete incompatibility between two other supplied packages.
     let missing_references = artifacts.iter().filter(|a| a.package.is_none()
@@ -229,7 +230,10 @@ pub fn migrate(path: &Path, frozen: Option<u8>, proposed: Option<u8>) -> Result<
         Some(v) => VersionRange::at_least_same_major(&v),
         None => VersionRange::parse(&old.api_version)?,
     };
-    if !api.satisfies(&SemVersion::parse(FIXTURE_API)?) {
+    // Migrating an existing fixture never turns its prerelease binary into
+    // a local package. A local package must be rebuilt by the new SDK.
+    let requested = if old.api_version == format!("={FIXTURE_API}") { old.api_version.clone() } else { LOCAL_API.to_string() };
+    if !api.satisfies(&SemVersion::parse(requested.trim_start_matches('='))?) {
         return Err(Error::invalid("The existing API requirement excludes this preview. Review compatibility before migrating."));
     }
     let frozen = frozen.unwrap_or(manifest::gate_generation(&text)?);
@@ -237,9 +241,9 @@ pub fn migrate(path: &Path, frozen: Option<u8>, proposed: Option<u8>) -> Result<
     if frozen > 1 || proposed > 1 { return Err(Error::invalid("Gate generations are 0 or 1")); }
     let mut doc = jsonc::ConfigDoc::parse(text)?;
     doc.set(&jsonc::split_path("gate"), &json!(proposed))?;
-    doc.set(&jsonc::split_path("apiVersion"), &json!(format!("={FIXTURE_API}")))?;
+    doc.set(&jsonc::split_path("apiVersion"), &json!(requested))?;
     let manifest = doc.into_text();
-    if manifest::parse_kiln(&manifest)?.api_version != format!("={FIXTURE_API}")
+    if manifest::parse_kiln(&manifest)?.api_version != requested
         || manifest::gate_generation(&manifest)? != proposed {
         return Err(Error::invalid("The migrated manifest does not select the requested Gate generation"));
     }

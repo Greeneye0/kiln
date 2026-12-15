@@ -25,6 +25,28 @@ fn resolve(candidates: &[Candidate], env: &Environment) -> kiln_manage::Result<R
 }
 
 #[test]
+fn local_binding_needs_exact_target_evidence_and_a_floor_old_readers_enforce() {
+    use kiln_manage::community_libraries::LOCAL_API;
+    let local = include_str!("../../../mods/samples/Community/Local/Market/kiln.mod.json");
+    let graph = [candidate(include_str!("../../../mods/samples/Community/Local/Shop/kiln.mod.json")), candidate(local)];
+    for api in ["0.2.62", "0.2", "0.2.63 || 0.2.62", "*", ">=0.2.62", "=0.2.63-libraries.2"] {
+        assert!(parse_kiln(&local.replace(LOCAL_API, api)).is_err(), "{api}");
+    }
+    for api in ["0.2.62", "0.2.63-libraries.1", LOCAL_API, "0.2.64", "0.2.64-alpha", "1.0.0"] {
+        let env = Environment { api: api.into(), ..environment() };
+        assert!(resolve_with_target(&graph, &env, None).unwrap().order.is_empty());
+        let target = Target { api: api.into(), format: 1, binding: 1 };
+        let resolved = resolve_with_target(&graph, &env, Some(&target)).unwrap();
+        if api == LOCAL_API || api == "0.2.64" {
+            assert_eq!(resolved.order, ["market", "shop"]);
+            assert!(resolve_with_target(&[candidate(MARKET)], &env, Some(&target)).unwrap().order.is_empty());
+        } else {
+            assert!(resolved.order.is_empty(), "{api}");
+        }
+    }
+}
+
+#[test]
 fn exact_public_bytes_and_actual_target_are_both_required() {
     let market = candidate(MARKET);
     let shop = candidate(SHOP);
