@@ -86,7 +86,7 @@ public sealed class MenuSectionTests : IDisposable
     {
         KilnShell.SyncMenuSections();
         // Commands (after Server) is on the rail only in a world (PageCommands.Listed): not in the main menu
-        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Hud, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
             ShellSection.Tools], KilnShell.Nav.Order);
         Assert.False(KilnShell.Nav.IsListed(ShellSection.Commands));
         for (var i = ShellNav.Count; i < ShellNav.Capacity; i++) Assert.False(KilnShell.Nav.IsListed((ShellSection)i));
@@ -108,7 +108,7 @@ public sealed class MenuSectionTests : IDisposable
         Assert.Equal(2, MenuSections.Of("lantern-keeper").Count);
         KilnShell.SyncMenuSections();
         // (Commands keeps its place after Server, on the rail in a world only)
-        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Hud, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
             SlotOf("lantern-keeper", "overview"), SlotOf("lantern-keeper", "map"), ShellSection.Tools], KilnShell.Nav.Order);
         Assert.Equal("Lantern map", KilnShell.SectionName(SlotOf("lantern-keeper", "map")));
     }
@@ -161,7 +161,7 @@ public sealed class MenuSectionTests : IDisposable
         using var c = UiApi.AddMenuSection("mod-c", Section("C"));
         Assert.Equal(["B", "A", "C"], MenuSections.All.Select(e => e.Title));
         KilnShell.SyncMenuSections();
-        Assert.Equal(SlotOf("mod-b"), KilnShell.Nav.Order[6]);  // after Kiln's own up to Conflicts (Commands included)
+        Assert.Equal(SlotOf("mod-b"), KilnShell.Nav.Order[7]);  // after Kiln's own up to Conflicts (HUD and Commands included)
     }
 
     [Fact]

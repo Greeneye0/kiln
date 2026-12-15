@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MIT
+// The HUD editor's shell scenes (preview.sh --shell-scene hud...; ShellScenes.cs lists them): the HUD page of the Kiln menu in a
+// world (available, with edited entries, on a controller, with the pause menu open, with the overlay off, with a mod's editor
+// holding the lease, on a game build without the HUD parts) and the arrange mode over a stand-in HUD (a drag with the snap's
+// guide, a controller, the inner part's hint, the discard question). The HUD is a made-up set of the game's parts and three mods'
+// panels at 1920x1080; the lease is an in-memory one that moves them the way the real one's draft would. The gamepad is not
+// simulated by the preview: the controller scenes show the controller's glyphs and the selection a D-pad press would make. Not
+// scored. Output: $KILN_OUT/preview/shell/<scene>.png.
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+namespace Kiln.UiPreview;
+
+internal static unsafe class HudScenes
+{
+    private const int ImGuiKeyDown = 516, ImGuiKeyEscape = 526;
+
+    /// <summary>What a scene shows of the world.</summary>
+    internal sealed record Setup
+    {
+        public bool Edited { get; init; }
+        public int Downs { get; init; }
+        public ScreenKind Screen { get; init; } = ScreenKind.InGame;
+        public bool OverlayOff { get; init; }
+        public bool EditorBusy { get; init; }
+        public bool NoParts { get; init; }
+        public bool NoScale { get; init; }
+        public bool Empty { get; init; }
+    }
+
+    // one entry as the editor reads it: where the game or the mod puts it (Home), the layout, and the rectangle that follows
+    private sealed record Item(string ModId, string Id, string Title, string Owner, HudGroupKind Kind, UiRect Home, bool Resizable, GameHudPart? Part,
+        HudAnchor? Line, HudPanelLayout Layout, HudNoRect Why = HudNoRect.None)
+    {
+        public HudPanelLayout Defaults => new(HudAnchor.TopLeft, 0, 0);
+
+        public HudEntry Entry()
+        {
+            var r = Why == HudNoRect.None
+                ? new UiRect(Home.X + Layout.OffsetX, Home.Y + Layout.OffsetY, Home.Width * Layout.Scale, Home.Height * Layout.Scale) : default;
+            return new HudEntry(ModId, Id, Title, Owner, Kind, r, Resizable, 0.5f, 2f, Layout, Defaults, Part, Line, Why);
+        }
+    }
+
+    // The lease the scenes edit with: the same edits as the real one's draft, on the table above.
+    private sealed class Lease(IEnumerable<Item> items) : IHudLease
+    {
+        private readonly Dictionary<string, Item> _items = items.ToDictionary(i => i.ModId + "/" + i.Id);
+        private readonly List<string> _order = items.Select(i => i.ModId + "/" + i.Id).ToList();
+        private bool _held = true;
+
+        public IReadOnlyList<HudEntry> Entries => [.. _order.Select(k => _items[k].Entry())];
+
+        public bool IsActive => _held;
+
+        private bool Edit(HudEntry e, Func<Item, Item> change)
+        {
+            if (!_held || !_items.TryGetValue(e.Key, out var i) || i.Why != HudNoRect.None) return false;
+            _items[e.Key] = change(i);
+            return true;
+        }
+
+        public bool MoveTo(HudEntry e, float x, float y) => Edit(e, i => i with { Layout = i.Layout with { OffsetX = x - i.Home.X, OffsetY = y - i.Home.Y } });
+
+        public bool Resize(HudEntry e, float scale) => e.Resizable && Edit(e, i => i with { Layout = i.Layout with { Scale = scale } });
+
+        public bool SetHidden(HudEntry e, bool hidden) => Edit(e, i => i with { Layout = i.Layout with { Hidden = hidden } });
+
+        public bool Reset(HudEntry e) => Edit(e, i => i with { Layout = i.Defaults });
+
+        public bool ResetAll()
+        {
+            foreach (var k in _order) _items[k] = _items[k] with { Layout = _items[k].Defaults };
+            return _held;
+        }
+
+        public bool Apply()
+        {
+            var was = _held;
+            _held = false;
+            return was;
+        }
+
+        public void Cancel() => _held = false;
+    }
+
+    private static HudPanelLayout Home => new(HudAnchor.TopLeft, 0, 0);
+
+    private static Item Part(GameHudPart p, UiRect home, HudPanelLayout? layout = null, bool resizable = true, HudNoRect why = HudNoRect.None) =>
+        new("@kiln", GameHudPartsPlan.Id(p), GameHudPartsPlan.Title(p), "Game", HudGroupKind.Game, home, resizable, p, null, layout ?? Home, why);
+
+    private static Item Panel(string mod, string name, string id, string title, UiRect home, HudPanelLayout? layout = null) =>
+        new(mod, id, title, name, HudGroupKind.Mods, home, true, null, null, layout ?? Home);
+
+    private static Item Lines(HudAnchor a, UiRect home, HudPanelLayout? layout = null) =>
+        new("@kiln", "hud-lines-" + a, a.ToString(), "Kiln", HudGroupKind.Lines, home, true, null, a, layout ?? Home);
+
+    // A made-up HUD at 1920x1080: the game's parts where its HUD puts them, three mods' panels and two line boxes.
+    private static List<Item> World(bool edited, bool noParts, bool noScale)
+    {
+        var moved = edited ? new HudPanelLayout(HudAnchor.TopLeft, 120, -60, 1.25f) : Home;
+        var hidden = edited ? Home with { Hidden = true } : Home;
+        var nudged = edited ? Home with { OffsetX = -90, OffsetY = 40 } : Home;
+        var items = new List<Item>();
+        if (!noParts)
+            items.AddRange(
+            [
+                Part(GameHudPart.Vitals, new UiRect(40, 940, 430, 100), moved, !noScale),
+                Part(GameHudPart.Buffs, new UiRect(46, 892, 260, 40), null, !noScale),
+                Part(GameHudPart.Hotbar, new UiRect(610, 970, 700, 80), hidden, !noScale),
+                Part(GameHudPart.Compass, new UiRect(660, 12, 600, 58), null, !noScale),
+                Part(GameHudPart.Shroud, new UiRect(800, 74, 320, 46), null, !noScale),
+                Part(GameHudPart.Quests, new UiRect(1620, 250, 270, 320), null, !noScale),
+                Part(GameHudPart.Oxygen, new UiRect(880, 880, 160, 44), null, !noScale),
+                Part(GameHudPart.Chat, new UiRect(40, 560, 480, 250), null, !noScale),
+                Part(GameHudPart.Notifications, new UiRect(1480, 130, 410, 90), null, !noScale),
+                Part(GameHudPart.Loot, default, null, false, HudNoRect.NotSeen),
+                Part(GameHudPart.Boss, default, null, false, HudNoRect.NotSeen),
+                Part(GameHudPart.Multitool, default, null, false, HudNoRect.NotSeen),
+            ]);
+        items.AddRange(
+        [
+            Panel("flame-altars", "Flame Altars", "altar-timer", "Altar timer", new UiRect(1480, 790, 230, 60), nudged),
+            Panel("hearth-and-home", "Hearth & Home", "hearth-note", "Hearth note", new UiRect(1260, 880, 200, 44)),
+            Panel("lantern-keeper", "Lantern Keeper", "lamps", "Lamps lit", new UiRect(1520, 690, 190, 56)),
+            Lines(HudAnchor.TopLeft, new UiRect(40, 130, 360, 120)),
+            Lines(HudAnchor.BottomRight, new UiRect(1480, 880, 410, 110)),
+        ]);
+        return items;
+    }
+
+    private static HudInputs Inputs(Setup s) => new(!s.OverlayOff, false, s.OverlayOff ? "OptiScaler draws its own overlay menu (kiln.json ui.overlay \"on\" draws Kiln's anyway)" : "", true,
+        s.Screen, !s.NoParts, s.NoParts ? "this game build is not one Kiln has checked" : "", !s.NoScale, s.EditorBusy, false);
+
+    // ---- the page ----
+
+    public static void Page(PlateRun r, Setup s)
+    {
+        var lease = new Lease(s.Empty ? [] : World(s.Edited, s.NoParts, s.NoScale));
+        var (listed, read, begin, arrange) = (PageHud.Listed, PageHud.Read, PageHud.BeginLease, PageHud.Arrange);
+        PageHud.Listed = () => true;
+        PageHud.Read = () => new HudPageData(lease.Entries, Inputs(s));
+        PageHud.BeginLease = () => s.EditorBusy ? null : lease;
+        PageHud.Arrange = () => HudOpenResult.Opened;
+        r.Owned.Add(new Undo(() =>
+        {
+            (PageHud.Listed, PageHud.Read, PageHud.BeginLease, PageHud.Arrange) = (listed, read, begin, arrange);
+            KilnShell.Request(ShellSection.Mods);  // the next scene starts where plate 01 does
+        }));
+        PlatesShell.Open(r, ShellSection.Hud);
+        for (var i = 0; i < s.Downs; i++)
+        {
+            Plates.Key(ImGuiKeyDown, 1);
+            r.Frame();
+            Plates.Key(ImGuiKeyDown, 0);
+            r.Frame();
+        }
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(2);
+    }
+
+    // ---- Kiln's settings: the row that opens the HUD page ----
+
+    /// <summary>The shell open on Kiln's own settings, down to the HUD row; <paramref name="inWorld"/> lists the HUD section (the
+    /// button is on) or not (the button is greyed with its reason).</summary>
+    public static void Settings(PlateRun r, bool inWorld)
+    {
+        var listed = PageHud.Listed;
+        PageHud.Listed = () => inWorld;
+        r.Owned.Add(new Undo(() => PageHud.Listed = listed));
+        PlatesSettings.Scene(r, "kiln", null);
+        // the keyboard walks down the form: the view follows the focus to the last row
+        for (var i = 0; i < 45; i++)
+        {
+            Plates.Key(ImGuiKeyDown, 1);
+            r.Frame();
+            Plates.Key(ImGuiKeyDown, 0);
+            r.Frame();
+        }
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(3);
+    }
+
+    // ---- the arrange mode ----
+
+    /// <summary>What the arrange scene does after it opened.</summary>
+    internal enum Act
+    {
+        /// <summary>Pick the hotbar and drag it near the display's middle, the button still held: the snap's guide shows.</summary>
+        DragHotbar,
+        /// <summary>Select the buffs (inside the vitals): the panel says moving the vitals carries them.</summary>
+        InnerPart,
+        /// <summary>Edit, then Esc: Kiln's question about the unsaved changes.</summary>
+        Discard,
+        /// <summary>The controller's glyphs, the hidden hotbar selected (dashed on the screen).</summary>
+        PadHidden,
+    }
+
+    public static void Arrange(PlateRun r, Act act)
+    {
+        var setup = new Setup { Edited = act is Act.PadHidden };
+        var lease = new Lease(World(setup.Edited, false, false));
+        var data = () => new HudPageData(lease.Entries, Inputs(setup));
+        var (avail, world, screen, read, begin) = (HudArrange.HudAvailable, HudArrange.InWorld, HudArrange.ScreenNow, HudArrange.ReadNow, HudArrange.BeginLease);
+        HudArrange.HudAvailable = () => true;
+        HudArrange.InWorld = () => true;
+        HudArrange.ScreenNow = () => ScreenKind.InGame;
+        HudArrange.ReadNow = data;
+        HudArrange.BeginLease = () => lease;
+        // the stand-in HUD the outlines sit over: boxes where the entries are (the preview has no game)
+        Action<UiDraw> sky = ui =>
+        {
+            ui.DrawRect(UiLayer.Background, 0, 0, ui.Width, ui.Height, Color.FromRgba(0x2b3a3fff));
+            ui.DrawRect(UiLayer.Background, 0, ui.Height * 0.62f, ui.Width, ui.Height, Color.FromRgba(0x3a4a34ff));
+            foreach (var e in lease.Entries)
+            {
+                if (!e.HasRect || e.Layout.Hidden) continue;
+                ui.DrawRect(UiLayer.Background, e.Rect.X, e.Rect.Y, e.Rect.X + e.Rect.Width, e.Rect.Y + e.Rect.Height, Color.FromRgba(0x101418c8), 6);
+            }
+        };
+        HudArrange.Underlay = sky;
+        r.Owned.Add(new Undo(() =>
+        {
+            HudArrange.Underlay = null;
+            HudArrange.CloseForTests();
+            (HudArrange.HudAvailable, HudArrange.InWorld, HudArrange.ScreenNow, HudArrange.ReadNow, HudArrange.BeginLease) = (avail, world, screen, read, begin);
+        }));
+        r.Menu = false;
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(2);
+        var opened = HudArrange.Open();
+        if (opened != HudOpenResult.Opened) r.Notes.Add("the arrange mode did not open: " + opened);
+        r.Settle(4);
+        var c = HudArrange.Controller ?? throw new InvalidOperationException("the arrange mode is not open");
+        switch (act)
+        {
+            case Act.DragHotbar:
+            {
+                var hot = c.Entries.First(e => e.Part == GameHudPart.Hotbar).Rect;
+                float px = hot.X + 120, py = hot.Y + 30;
+                Plates.Mouse(px, py, 0);
+                r.Frame();
+                Plates.Mouse(px, py, 1);  // the left button down: the press picks the hotbar and takes hold
+                r.Frame();
+                // the drag: up and a little left of where it stands, near the middle of the screen's width and 110 pixels higher
+                for (var i = 1; i <= 6; i++)
+                {
+                    Plates.Mouse(px - 4 * i, py - 20 * i, 1);
+                    r.Frame();
+                }
+                r.Settle(1);
+                break;
+            }
+            case Act.InnerPart:
+                c.Select(c.Entries.First(e => e.Part == GameHudPart.Buffs).Key);
+                Plates.Mouse(960, 400, 0);
+                r.Settle(3);
+                break;
+            case Act.Discard:
+            {
+                c.Select(c.Entries.First(e => e.Part == GameHudPart.Quests).Key);
+                c.Nudge(-1, 0, true);
+                r.Frame();
+                c.Nudge(0, 1, true);
+                r.Frame();
+                Plates.Key(ImGuiKeyEscape, 1);
+                r.Frame();
+                Plates.Key(ImGuiKeyEscape, 0);
+                r.Settle(3);
+                break;
+            }
+            case Act.PadHidden:
+                c.Select(c.Entries.First(e => e.Part == GameHudPart.Hotbar).Key);
+                r.Settle(3);
+                break;
+        }
+    }
+
+    private sealed class Undo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+}

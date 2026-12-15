@@ -2,7 +2,8 @@
 // The Kiln shell's navigation model, without drawing (tests use it; KilnShell.cs drives it; DESIGN.md "Controller and
 // feedback", the mock's input.js):
 //  - Kiln's own sections in the rail's order; LB / RB and Q / E step through the listed ones, wrapping. Commands (PR #169,
-//    after Server) is listed only while the game is in a world (KilnShell lists it), so the main menu's rail is the six;
+//    after Server) and Hud (the HUD editor, after Keys) are listed only while the game is in a world (KilnShell lists them),
+//    so the main menu's rail is the six;
 //  - after Conflicts, before Tools, the sections mods add (Ui.AddMenuSection, UiMenuSections.cs: slots Count and up, under the
 //    rail's "Mods" caption), in the order KilnShell.SyncMenuSections gives; with none the rail is Kiln's own;
 //  - per section a route stack (the page's depth: Settings' directory -> an owner's form), kept across section changes and
@@ -40,7 +41,7 @@ internal enum ShellBackStep
 internal sealed class ShellNav
 {
     /// <summary>The number of Kiln's own sections (<see cref="ShellSection"/>'s named values).</summary>
-    public const int Count = 7;
+    public const int Count = 8;
 
     /// <summary>The slots for sections mods add (<see cref="ShellSection"/> values <see cref="Count"/> and up): the most the rail
     /// holds at once, every mod together (MenuSections.Total).</summary>
@@ -57,11 +58,11 @@ internal sealed class ShellNav
 
     private readonly List<string>[] _stacks = new List<string>[Capacity];
     private readonly Dictionary<(ShellSection, string), string> _focus = [];
-    // the mods' slots are listed only while a mod's section fills them; Commands only while KilnShell lists it (in a world)
-    private uint _listed = ((1u << Count) - 1) & ~(1u << (int)ShellSection.Commands);
+    // the mods' slots are listed only while a mod's section fills them; Commands and Hud only while KilnShell lists them (in a world)
+    private uint _listed = ((1u << Count) - 1) & ~(1u << (int)ShellSection.Commands) & ~(1u << (int)ShellSection.Hud);
     // the rail's order: Kiln's own up to Conflicts, the mods' sections, then Tools
-    private ShellSection[] _order = [ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands,
-        ShellSection.Conflicts, ShellSection.Tools];
+    private ShellSection[] _order = [ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Hud, ShellSection.Server,
+        ShellSection.Commands, ShellSection.Conflicts, ShellSection.Tools];
     private string? _focusWant;  // "" = the page's default control, else a control's key; null = nothing asked
     private int _focusAge;
     private ShellEntry _entry;
@@ -89,11 +90,11 @@ internal sealed class ShellNav
     /// <summary>The focus the page is asked for: null nothing, "" its default control, else a control's key.</summary>
     public string? FocusWanted => _focusWant;
 
-    /// <summary>Whether a section is on the rail (Kiln's own are by default, Commands only once listed: KilnShell lists it while
-    /// the game is in a world; a mod's slot while a section fills it).</summary>
+    /// <summary>Whether a section is on the rail (Kiln's own are by default, Commands and Hud only once listed: KilnShell lists
+    /// them while the game is in a world; a mod's slot while a section fills it).</summary>
     public bool IsListed(ShellSection s) => (int)s is >= 0 and < Capacity && (_listed & (1u << (int)s)) != 0;
 
-    /// <summary>The rail's order, listed or not: Mods, Settings, Keys, Server, Commands, Conflicts, the mods' sections, Tools.</summary>
+    /// <summary>The rail's order, listed or not: Mods, Settings, Keys, Hud, Server, Commands, Conflicts, the mods' sections, Tools.</summary>
     public IReadOnlyList<ShellSection> Order => _order;
 
     /// <summary>The mods' sections on the rail, in their order (<paramref name="inOrder"/>: mod slots only), after Conflicts and
@@ -104,7 +105,8 @@ internal sealed class ShellNav
     {
         var mask = (1u << Count) - 1;
         var order = new List<ShellSection>(Count + inOrder.Count)
-            { ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts };
+            { ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Hud, ShellSection.Server, ShellSection.Commands,
+              ShellSection.Conflicts };
         foreach (var s in inOrder)
         {
             if (!IsMod(s) || (mask & (1u << (int)s)) != 0) continue;  // a slot once

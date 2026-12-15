@@ -25,6 +25,9 @@ internal enum ShellSection
     /// <summary>The commands the server shares with this player (PR #169, kiln#44; PageCommands.cs): after Server on the rail,
     /// listed only while the game is in a world.</summary>
     Commands = 6,
+    /// <summary>The player's HUD editor (PageHud.cs): after Keys on the rail, listed only while the game is in a world. Its
+    /// "Arrange on screen" opens the arrange mode over the play view (HudArrange.cs).</summary>
+    Hud = 7,
 }
 
 /// <summary>How the current page came to be shown (<see cref="ShellPageContext.Entry"/>, the first frame only).</summary>

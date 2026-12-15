@@ -147,6 +147,7 @@ internal static unsafe partial class UiEngine
         {
             KeyBindings.Register("kiln.commands", "None", CommandBrowser.OpenMenu, KilnText.T("menu.sections.commands"));
             ChatLogKey.Register();  // #44 S4.2: the chat log panel's key in the chat field (default PageUp)
+            HudArrange.RegisterKey();  // the HUD editor's arrange mode in play (kiln.hud, unbound until the player gives it a key)
         }
         finally { ModContext.CurrentMod = bindingOwner; }
         ApplyMenuKey(KeyBindings.MenuKey);

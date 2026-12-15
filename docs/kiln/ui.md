@@ -2016,8 +2016,8 @@ itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 
 ## The Kiln menu (the mod manager)
 **Since 0.2.0-dev.32.2** the Kiln menu is one full-screen page in the game's look for every way in (Insert, the main and
-pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
-**Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
+pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **HUD** in a world,
+**Server**, **Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
 [the command browser](#commands-the-command-browser-since-020-dev324)), the section's page, and a hint bar for the device
 used last. Q / E or LB / RB switch sections, Esc or B closes one open thing per press (a question, a list, a sub-page)
 and with nothing open the menu itself, wherever the focus is (since 0.2.0-dev.32.14: the focus is never a step of its
@@ -2199,6 +2199,8 @@ The Kiln menu's **Commands** section lists the commands the server lets this pla
 [services/chat.md](services/chat.md#command-browser-kilncommands). `ShellSection.Commands` is Kiln's own section, after
 Server under the rail's Game caption, and is present only in a world. Leaving the world while it is open shows Mods.
 The page adds no public API or setting; commands registered through Kiln.Commands appear without extra registration.
+`ShellSection.Hud` (the HUD editor, [Mod HUD panels](#mod-hud-panels)) is Kiln's own section too, after Keys and also only in a
+world; Kiln's own sections are now eight, so the slots of mods' sections (`Ui.AddMenuSection`) start at 8.
 
 The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
 the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
@@ -3416,6 +3418,31 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 Since dev.32.38 (mod API 0.2.57), a client mod can register a rectangle for a HUD it draws itself. Kiln works
 out the pixels each frame and remembers the player's layout. Panels work without an editor installed. A separate
 editor mod can arrange panels from several mods together. It supplies its own screen, commands and controls.
+
+Kiln also has an editor of its own, no mod needed: the **HUD** page of [the Kiln menu](kiln-menu.md#hud-in-a-world)
+and its arrange mode (the key binding `kiln.hud`, "Arrange the HUD", unbound by default). It arranges the game's own parts, every
+mod's panels and the shared line boxes, and holds the same exclusive lease as `Hud.BeginArrangement`: while a mod's editor holds
+it, Kiln's page and arrange mode say "Another HUD editor is open" and change nothing, and while Kiln's arrange mode is open
+`Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own settings page (Settings, Kiln) ends with a
+**Arrange the HUD** button that switches the shell to the HUD section; it is disabled outside a world, where that section is not listed. Kiln's own lease is Kiln's, not a mod's: no mod
+unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API.
+
+Seen in a real game (client 27234833, a local world at 2560x1440, mouse and keyboard): Insert in play shows HUD after Keys with
+the game's 12 parts and their state; "Arrange on screen" closes the menu and opens the arrange mode over the live HUD with outlines
+and labels; dragging the hotbar and the buffs (an inner part, picked by click) moves them live; H marks the selection hidden (a
+dashed outline, a Hidden badge); the wheel scales (a three-notch event gives x1.15); `+` and Tab work; the Nudge hint shows arrow
+caps; Enter applies, closes the mode and writes `_hud-layout.json` with difference offsets, and the HUD shows the new layout; Esc
+with unsaved changes asks, Esc there returns to arranging, and Discard (clicked) restores every part; under the pause menu the page
+shows its note and has "Arrange on screen" off; "Arrange the HUD" is on the Keys page under Kiln, and bound to F8 it opens the mode
+in play; in the confirmation, Enter after a mouse drag takes the choice with the ring ("Keep arranging"), and the panel's own
+hints are not drawn under it; the "Arrange the HUD" button at the end of Settings, Kiln opens the HUD page. With the mode open,
+moving the pointer, dragging, the wheel and keys did not turn the camera (the game's picture was identical before and after).
+
+Not seen in a real game yet: Hotfix 9 client 27410447 (where `ui.game_hud_parts` and `ui.game_hud_scale` resolve offline and pass
+`ui_game_hud_parts_sigdb_test.py` with identical layout constants, not yet run in a live game), Alt (no snap), a controller (the
+sticks and triggers are read with `PadInput` and the arrange mode claims its gamepad keys; still unverified on hardware), the
+Settings button outside a world (off, with its reason), and a mod's editor holding the lease. The pause menu cannot be left by
+Kiln (no call closes it), so from there the page only says how to start from play.
 
 ### Draw a panel
 

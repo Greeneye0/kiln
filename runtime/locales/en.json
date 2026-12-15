@@ -268,7 +268,8 @@
       "server": "Server",
       "conflicts": "Conflicts",
       "tools": "Tools",
-      "commands": "Commands"
+      "commands": "Commands",
+      "hud": "HUD"
     },
     "rail": {
       "game_menu": "Game menu",
@@ -292,7 +293,8 @@
       "hosting": "Hosting"
     },
     "legacy": {
-      "conflicts": "When two mods change the same game record, the Gate's choice and both mods will be listed here."
+      "conflicts": "When two mods change the same game record, the Gate's choice and both mods will be listed here.",
+      "hud": "The HUD editor needs the newer parts of Kiln's overlay. Reinstall Kiln from the launcher to get it."
     },
     "confirm": {
       "kicker": "Confirm changes",
@@ -769,6 +771,11 @@
     }
   },
   "settingspage": {
+    "hud": {
+      "caption": "HUD",
+      "about": "Move, resize and hide the game's HUD and your mods' panels on the HUD page.",
+      "button": "Arrange the HUD"
+    },
     "title": "Settings",
     "title_short": "Settings",
     "search": "Search Kiln or a mod",
@@ -1216,6 +1223,143 @@
     "panels_off": "screens open {screens}, crafting panels {panels}, menu extension off",
     "test_toast": "Test toast",
     "test_toast_text": "Kiln overlay works"
+  },
+  "hudpage": {
+    "entries": {
+      "one": "{count} part",
+      "other": "{count} parts"
+    },
+    "edited": {
+      "one": "{count} changed",
+      "other": "{count} changed"
+    },
+    "group": {
+      "game": "The game's HUD",
+      "lines": "Line boxes"
+    },
+    "line_box": "Lines, {where}",
+    "anchor": {
+      "topleft": "top left",
+      "topcenter": "top centre",
+      "topright": "top right",
+      "middleleft": "middle left",
+      "center": "centre",
+      "middleright": "middle right",
+      "bottomleft": "bottom left",
+      "bottomcenter": "bottom centre",
+      "bottomright": "bottom right"
+    },
+    "badge": {
+      "moved": "Moved",
+      "scaled": "Scaled x{scale}",
+      "hidden": "Hidden"
+    },
+    "norect": {
+      "notseen": "The game has not shown it yet",
+      "notmeasured": "Not drawn yet",
+      "noplace": "Outside the HUD space Kiln can measure"
+    },
+    "note": {
+      "overlay": "Kiln's overlay does not draw here, so the HUD cannot be arranged.",
+      "overlay_why": "Kiln's overlay does not draw here, so the HUD cannot be arranged: {why}",
+      "server": "A dedicated server has no HUD to arrange.",
+      "noworld": "Start or join a world to arrange the HUD.",
+      "parts": "The game's own HUD parts cannot be arranged on this game build: {why}",
+      "parts_plain": "The game's own HUD parts cannot be arranged on this game build. Mods' panels and line boxes can.",
+      "scale": "The game's own HUD parts cannot be resized on this game build. Moving and hiding work.",
+      "paused": "The pause menu is open, and the game draws no HUD behind it. Close it, then {how}.",
+      "other": "Arranging starts from the play view. Close the game's screen, then {how}.",
+      "busy": "Another HUD editor is open. Close it first."
+    },
+    "how": {
+      "key": "press {key}",
+      "unbound": "bind Arrange the HUD on the Keys page and press its key"
+    },
+    "empty": "Nothing to arrange yet",
+    "empty_text": "The game's HUD parts show up here once the game has drawn them, and mods' panels when they register.",
+    "info": {
+      "caption": "Selected",
+      "state": "State"
+    },
+    "none_title": "Nothing selected",
+    "none_text": "Pick a part of the HUD in the list to hide it, show it or put it back where it belongs. Arrange on screen moves and resizes them over the live HUD.",
+    "whose": {
+      "game": "A part of the game's own HUD.",
+      "lines": "A box Kiln keeps for HUD lines that mods show at one place of the screen.",
+      "mod": "A panel of {mod}."
+    },
+    "pair": {
+      "place": "Place",
+      "size": "Size",
+      "play": "In play"
+    },
+    "val": {
+      "default": "As it belongs",
+      "moved": "Moved",
+      "fixed": "Fixed",
+      "hidden": "Hidden",
+      "shown": "Shown"
+    },
+    "inner": "It sits inside {outer}: moving or resizing {outer} carries it along.",
+    "hide": "Hide",
+    "show": "Show",
+    "reset": "Reset",
+    "reset_all": "Reset all",
+    "arrange": "Arrange on screen",
+    "status": {
+      "busy": "Another HUD editor is open.",
+      "failed": "That did not go through. Try again."
+    },
+    "hint": {
+      "hide": "Hide / show",
+      "arrange": "Arrange"
+    }
+  },
+  "hudarrange": {
+    "title": "Arrange the HUD",
+    "key": "Arrange the HUD",
+    "x": "Left",
+    "y": "Top",
+    "scale": "Size",
+    "hidden": "Hidden in play",
+    "snap": "Snap",
+    "nothing": "Nothing selected",
+    "label_hidden": "(hidden)",
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "reset_selected": "Reset selected",
+    "reset_all": "Reset all",
+    "unsaved": {
+      "one": "{count} change not applied",
+      "other": "{count} changes not applied"
+    },
+    "inner": "Inside {outer}: it moves and resizes with it.",
+    "lost": "The HUD editor was closed: another editor took the arrangement.",
+    "apply_failed": "The HUD layout could not be applied.",
+    "refused": {
+      "busy": "Another HUD editor is open.",
+      "not_in_play": "Arranging starts from the play view. Close the game's screen first.",
+      "no_world": "Start or join a world to arrange the HUD.",
+      "open": "The HUD is being arranged already.",
+      "unavailable": "The HUD cannot be arranged here."
+    },
+    "discard": {
+      "title": "Discard your HUD changes?",
+      "body": "You moved, resized or hid parts of the HUD and have not applied it. Discarding puts everything back as it was saved.",
+      "keep": "Keep arranging",
+      "act": "Discard"
+    },
+    "hint": {
+      "move": "Move",
+      "nudge": "Nudge",
+      "pick": "Pick",
+      "scale": "Resize",
+      "hide": "Hide",
+      "reset": "Reset",
+      "nosnap": "No snap",
+      "apply": "Apply",
+      "cancel": "Cancel"
+    }
   },
   "conflictspage": {
     "title": "Conflicts",

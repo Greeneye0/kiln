@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # kiln.ui.playerbars (GitHub #259): C11 ABI header check + pure core rules under ASan/UBSan, then under TSan (the
-# overrides set from mod threads while the UI thread reads them, the committed snapshots, the cue):
+# overrides set from mod threads while the UI thread reads them, the committed snapshots, the cue); the bar edits' rules
+# without the game (src/services/ui_playerbar_edits_core.h, 0.2.0-dev.33.5) the same way (the edits set from another thread
+# while the detours read the snapshot):
 #   native/core/tests/test-ui-playerbars.sh
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
@@ -24,3 +26,13 @@ if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; t
 else
   timeout 120 "$out/ui_playerbars_test-tsan"
 fi
+"$cxx" "${flags[@]}" -o "$out/ui_playerbar_edits_test" "$here/ui_playerbar_edits_test.cpp"
+timeout 120 "$out/ui_playerbar_edits_test"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=thread -I"$here/../abi" -I"$here/../src/services"   -o "$out/ui_playerbar_edits_test-tsan" "$here/ui_playerbar_edits_test.cpp"
+if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; then
+  timeout 120 setarch "$(uname -m)" -R "$out/ui_playerbar_edits_test-tsan"
+else
+  timeout 120 "$out/ui_playerbar_edits_test-tsan"
+fi
+# the bar edits' sigdb definitions against every client exe at hand (KILN_CLIENT_EXE, sfi/out/binaries, or the launcher's exe cache)
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/ui_player_bar_edits_sigdb_test.py"

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.28",
+  "version": "0.1.29",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -23235,6 +23235,54 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.hudStatus",
+      "displayName": "HUD Status Pass",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HudStatus",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.player_bar_panel",
+      "doc": "Scope anchor for the HUD status pass (the player's health, mana and stamina bars and the dark panel behind them) mid-function tap(s). kiln.ui.playerbars tints the panel (native/core/src/services/ui_native_playerbars.cpp).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "panelTint",
+          "symbol": "ui/VitalPanelCall",
+          "mode": "modify",
+          "checked": false,
+          "reads": [
+            {
+              "name": "stackPtr",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "unused",
+              "reg": "r8",
+              "type": "u64"
+            },
+            {
+              "name": "tint",
+              "reg": "r9",
+              "type": "u64"
+            }
+          ],
+          "writes": [
+            {
+              "name": "tint",
+              "reg": "r9",
+              "type": "u64"
+            }
+          ],
+          "notes": "At HudStatus+0xbd4 (5-byte E8 call UiLayerOpen that opens the dark panel behind the bars, right after the vitalBars scope closes): r9 is the 8-byte UiColor tint passed by value (health's frame colour), [rsp+0x20] the enable byte and [rsp+0x30] the rectangle pointer. Replaces r9 with the player's panel colour only when the call is the panel's; the game's style block in the UI bundle is never written.",
+          "capability": "ui.player_bar_panel"
+        }
+      ]
     },
     {
       "id": "ui.hudEventPost",

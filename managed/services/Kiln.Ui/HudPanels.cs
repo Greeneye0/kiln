@@ -176,8 +176,9 @@ public sealed class HudPanelSnapshot
 [ClientOnly]
 public sealed class HudArrangement : IDisposable
 {
-    internal readonly ModContext Owner;
-    internal HudArrangement(ModContext owner) => Owner = owner;
+    /// <summary>The mod that holds the lease; null for Kiln's own HUD editor (HudArrange.cs, the HUD page), which is no mod.</summary>
+    internal readonly ModContext? Owner;
+    internal HudArrangement(ModContext? owner) => Owner = owner;
 
     /// <summary>Whether the lease is still active.</summary>
     public bool IsActive => HudPanels.Active(this);
