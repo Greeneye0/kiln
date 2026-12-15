@@ -18,19 +18,27 @@ sys.path.insert(0, str(ROOT / "tools/kfc"))
 from kfc.refl import extract
 
 BUILDS = {
-    "client": (27234833, 0x10e1820, 0x10e0f20),
-    "server": (27235125, 0x848430, 0x847b30),
+    "client": {
+        27234833: (0x10e1820, 0x10e0f20),
+        27410447: (0x10e19a0, 0x10e10a0),
+    },
+    "server": {
+        27235125: (0x848430, 0x847b30),
+        27410843: (0x848540, 0x847c40),
+    },
 }
 
 
 class VoxelSaveRecordTest(unittest.TestCase):
     def test_writer(self):
-        for side, (build, wrapper, writer) in BUILDS.items():
+        for side, builds in BUILDS.items():
             with self.subTest(side=side):
                 path = Path(EXES[side])
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 record = json.loads((ROOT / f"sigdb/builds/{side}/{digest}.json").read_text())
-                self.assertEqual(record["steam_build"], build)
+                build = record["steam_build"]
+                self.assertIn(build, builds)
+                wrapper, writer = builds[build]
                 image = Image(path)
                 doc = next(d for name, d, _ in compose(side) if name == "build.json")
                 name = "build/VoxelSaveRecord"
