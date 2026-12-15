@@ -275,6 +275,35 @@ and 96 bindings. Breadth beyond either limit returns `DepthExceeded`. A public e
 or advanced action callback has no local scheduling grant. A checked observation can post a copied
 fact. It keeps its read-only restriction on the next tick.
 
+The [QuoteReminder example](../../../mods/samples/Community/QuoteReminder/QuoteReminderMod.cs)
+uses the same notice as FirstQuote. It schedules the first price for the
+next tick and waits until delivery to dispose its subscription.
+
+```csharp
+private LibrarySubscription? _quotes;
+
+public override void OnLoad()
+{
+    _quotes = Context.Libraries.Subscribe(Market.Api.Quoted, OnQuoted);
+}
+
+private void OnQuoted(long price)
+{
+    var status = Context.Libraries.Post(Context.Libraries.World, _ =>
+    {
+        Log.Info($"Reminder = {price} gold");
+        _quotes?.Dispose();
+    });
+    if (status == LibraryStatus.Success) Log.Info($"Queued quote of {price} gold");
+    else Log.Info($"Could not queue the reminder. {status}");
+}
+```
+
+Disposing the listener immediately after `Post` would cancel the reminder.
+If two quotes arrive before the next tick, the first delivered callback
+removes the listener and cancels the second reminder. If the caller, provider
+or listener reloads before delivery, only a fresh quote can start a new reminder.
+
 ## Quote from a verified data source
 
 The [Mint sample](../../../mods/samples/Community/Mint/README.md) puts a currency

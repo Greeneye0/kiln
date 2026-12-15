@@ -46,6 +46,28 @@ Guild loads first in this sequence. Once both modifiers are present, its
 `After` rule puts Loyalty first. Ledger keeps listening across those price
 changes. Reloading FirstQuote creates a fresh instance and one new listener.
 
+## Deliver a reminder on the next tick
+
+[QuoteReminder](QuoteReminder/QuoteReminderMod.cs) imports the same
+[`market:api.quoted` notice](QuoteReminder/kiln.mod.json) and uses
+`Context.Libraries.Post` to log the price one tick later. It keeps the
+subscription until that callback runs. Disposing it cancels any later
+reminders already queued for this instance.
+
+Try the [TestKit cases](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs)
+with Market, Shop, Ledger and QuoteReminder. Wait for `Queued quote of 100 gold`.
+Add Guild before the next step. Ledger sees 95 gold. What QuoteReminder logs
+depends on which packages you kept between steps.
+
+| Change before adding Guild | Next tick | Tick after that |
+| --- | --- | --- |
+| Keep all three participants | Reminder = 100 gold | No further reminder |
+| Reload Shop, Market or QuoteReminder | No reminder | Reminder = 95 gold |
+| Unload QuoteReminder | No reminder | No reminder |
+
+The tests build QuoteReminder separately from the five pricing archives
+and run each case in a dedicated and a hosted TestKit world.
+
 ## Try the packages offline
 
 From a source checkout with the .NET 10 SDK, pack into a new absolute directory. The script builds the consumers first, generates provider contracts and pages, compares the two contract pins and records the archive checksums.

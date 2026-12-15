@@ -149,6 +149,7 @@ public sealed partial class LibraryKeysTests
     [InlineData("market", "Give a package a public name")]
     [InlineData("shop", "Import only what you use")]
     [InlineData("firstquote", "Withdraw a listener")]
+    [InlineData("quotereminder", "Carry work to the next tick")]
     public void AuthorGuideUsesKeysFromTheExamplesOwnManifest(string id, string heading)
     {
         var provider = Generate(Fixture("market"), "market");
@@ -170,7 +171,12 @@ public sealed partial class LibraryKeysTests
         }
         else
         {
-            var json = id == "shop" ? Fixture(id) : ExampleFile("mods/samples/Community/FirstQuote/kiln.mod.json");
+            var json = id switch
+            {
+                "firstquote" => ExampleFile("mods/samples/Community/FirstQuote/kiln.mod.json"),
+                "quotereminder" => ExampleFile("mods/samples/Community/QuoteReminder/kiln.mod.json"),
+                _ => Fixture(id),
+            };
             var consumer = Generate(json, id, Path.Combine(_dir, "market.contract.json"));
             Assert.True(consumer.Code == 0, consumer.Output);
         }

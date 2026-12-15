@@ -156,9 +156,10 @@ public sealed class CommunityLibraryTests
     private static string MakePackage(KilnHarness kiln, string project)
     {
         var path = Path.Combine(kiln.KilnDirectory, $"test-{project}.kiln");
-        // FirstQuote is an additional consumer built alongside these tests,
+        // The two one-shot consumers are built alongside these tests,
         // outside the five independently supplied pricing archives.
-        if (project != "FirstQuote" && Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
+        if (project is not ("FirstQuote" or "QuoteReminder") &&
+            Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
             File.Copy(Assert.Single(Directory.GetFiles(dir, project.ToLowerInvariant() + "-*.kiln")), path);
         else
         {
@@ -167,6 +168,50 @@ public sealed class CommunityLibraryTests
                 archive.CreateEntryFromFile(Path.Combine(TestMods.Folder(project), file), file);
         }
         return path;
+    }
+
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer, "keep")]
+    [InlineData(HarnessSide.DedicatedServer, "shop")]
+    [InlineData(HarnessSide.DedicatedServer, "market")]
+    [InlineData(HarnessSide.DedicatedServer, "listener")]
+    [InlineData(HarnessSide.DedicatedServer, "unload")]
+    [InlineData(HarnessSide.HostingClient, "keep")]
+    [InlineData(HarnessSide.HostingClient, "shop")]
+    [InlineData(HarnessSide.HostingClient, "market")]
+    [InlineData(HarnessSide.HostingClient, "listener")]
+    [InlineData(HarnessSide.HostingClient, "unload")]
+    public void AQueuedReminderNeedsTheOriginalShopMarketAndListener(HarnessSide side, string change)
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
+        var shop = kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
+        kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
+        kiln.Step(3);
+        var reminder = kiln.LoadLibraryPackage(MakePackage(kiln, "QuoteReminder"));
+        Assert.True(reminder.IsLoaded, reminder.Error);
+        kiln.Step();
+        Assert.Single(kiln.FindLogs("Queued quote of 100 gold", "quotereminder"));
+        Assert.Empty(kiln.FindLogs("Reminder =", "quotereminder"));
+
+        switch (change)
+        {
+            case "shop": kiln.Reload(shop); break;
+            case "market": kiln.Reload(market); break;
+            case "listener": kiln.Reload(reminder); break;
+            case "unload": kiln.Unload(reminder); break;
+        }
+        // Guild changes the next price so a stale delivery is observable
+        // even if the replacement used exactly the same archive.
+        kiln.LoadLibraryPackage(MakePackage(kiln, "Guild"));
+        kiln.Step();
+        Assert.Single(kiln.FindLogs("Ledger saw 95 gold", "ledger"));
+        Assert.Equal(change == "keep" ? 1 : 0, kiln.FindLogs("Reminder =", "quotereminder").Count);
+        kiln.Step(4);
+        var receipts = kiln.FindLogs("Reminder =", "quotereminder");
+        if (change == "unload") Assert.Empty(receipts);
+        else Assert.Equal(change == "keep" ? "Reminder = 100 gold" : "Reminder = 95 gold", Assert.Single(receipts).Text);
+        Assert.False(kiln.HasLog("Could not queue the reminder"));
     }
 
     [Theory]
