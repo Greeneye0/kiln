@@ -1,10 +1,24 @@
 # Community library qualification fixtures
 
-These are developer fixtures. Keep the package and runtime gates closed for any unqualified operation. The fixed-input Market and Travel examples need no advanced rights. In particular, a price returned by Market never authorizes a purchase.
+Use the [local packages](../../../mods/samples/Community/Local/README.md) to exercise the installed C# binding. The developer fixtures below also cover paths that have no installed grant. A price returned by Market never authorizes a purchase.
 
-## Advanced actions
+## Authoring and package checks
 
-The dedicated observation example is the only package-based function declaration in the prototype. Its public value is one copied unsigned integer. Its provider and each direct advanced subscriber opt in to the existing Native tier. A typed query consumer needs only the query import. See [the observation examples](../../../mods/samples/Community/Observations/README.md).
+Give each shell fixture a fresh absolute output directory. Use the project runner and its disposable scratch space. These checks never require a player's profile, settings or save.
+
+| Check | What to inspect |
+| --- | --- |
+| [Editable source](../../../managed/tests/LibraryFixtures/local-authoring.sh) | The SDK and API restore from a private feed. The source archive reproduces byte for byte. Build every group, compare the generated keys' pins with the published contracts and check the DLLs in each package. |
+| [Packed SDK](../../../managed/tests/LibraryFixtures/PackedSdk/prove.sh) | Instantiate the provider template, compile its independent consumer and run the installed test kit with an isolated package cache. |
+| [Checker distribution](../../../managed/tests/LibraryFixtures/local-checker.sh) | Check the Linux and Windows payloads. Use the Linux CLI with a real standalone checker archive and with a different build. Missing, damaged and mismatched components must block installation. |
+| [Windows apphost](../../../managed/tests/LibraryFixtures/windows-checker.py) | Use `exec` with `--need windows` and `python -I managed/tests/LibraryFixtures/windows-checker.py`. This check creates its own scratch directory. Run the unpacked checker beside the Windows CLI, verify Blocks and price inputs, then remove the scratch Blocks service and require a refusal. |
+| [All eight groups](../../../managed/tests/LibraryFixtures/local-selections.sh) | Append `--authored` to build the exported projects. Inspect dependency order, file digests, confirmation, unchanged reapplication and verification with the original archives hidden. |
+| [Full source rehearsal](../../../managed/tests/LibraryFixtures/rehearse-authoring.sh) | Run `local-selections.sh` with a new absolute output directory and `--rehearse`. This adds disposable profile activation and runs the same exported packages through TestKit, applied registry and Blocks checks, and the weather catalog dispatcher. |
+| [Local host](../../../managed/tests/LibraryFixtures/local.sh), [applied edits](../../../managed/tests/LibraryFixtures/local-data.sh), [Blocks](../../../managed/tests/LibraryFixtures/local-blocks.sh) and [weather](../../../managed/tests/LibraryFixtures/local-weather.sh) | Exercise the corresponding packages in test hosts. Require the right side, matching evidence, current generation and successful withdrawal. Offline selection alone cannot show that an operation is active in a running world. |
+
+## Catalog observation and separate action tests
+
+The [dedicated weather example](../../../mods/samples/Community/Local/Skytime/gameFunctions.json) selects one catalog projection. The host checks the installed ABI, verified server build, operation availability, provider, owner, tick, world and subscription. The value is the signed 64-bit `now` argument copied on completion. No frame, original-call token or return slot crosses the C# boundary. The [bridge test](../../../managed/tests/LibraryFixtures/local-weather.sh) supplies a disposable environment and checks the real dispatcher with packed providers and consumers. It cannot establish that a particular live executable will produce samples. The [legacy observation tests](../../../mods/samples/Community/Observations/README.md) use a separate unsigned fixture.
 
 The additional action tests use a host-private two-integer fixture, with an original action supplied by the test process. They do not provide a game mapping, public native table, code patch or installed mod entitlement. The dispatcher uses the existing function plans and owner fault handling. The original-call right is valid only on the winning override’s stack and thread. The host consumes it before entering the action. A handler that fails later cannot invoke the original again.
 
@@ -14,9 +28,9 @@ For the fixture only, a site accepts up to 256 before handlers, including paired
 
 ## Applied registry inputs
 
-[MarketPrices and Rates](../../../mods/samples/Community/MarketPrices/README.md) demonstrate a price that needs an effective edit from a particular owner. The host checks the admitted declaration digest at attachment. A retained view checks its revision during admission, before returning a value and before delivering queued work. A change of editor can invalidate the revision even when the amount stays the same. The table is private to the fixture host. Existing declared-registry clients keep the v1 table and never see a reader handle.
+[MarketPrices and Rates](../../../mods/samples/Community/Local/MarketPrices/kiln.mod.json) demonstrate a price that needs an effective edit from a particular owner. The host checks the admitted declaration digest at attachment. A retained view checks its revision during admission, before returning a value and before delivering queued work. A change of editor can invalidate the revision even when the amount stays the same. The reader table is private to the managed host. Existing declared-registry clients keep the v1 table and never see a reader handle.
 
-[Mint and Amber](../../../mods/samples/Community/Mint/README.md) put the cold declaration in
+[Mint and Amber](../../../mods/samples/Community/Local/Mint/kiln.mod.json) put the cold declaration in
 a separate JSON-only package. The provider names that direct dependency in its private
 `dataPack` input. The host checks the archive, its selected location and the registry
 bytes against the composition stage. Code cannot replace the selected data source in

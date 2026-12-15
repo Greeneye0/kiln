@@ -1,6 +1,6 @@
 # A market built from five independent mods
 
-Use this example with the private library fixture host. The exact API `=0.2.63-libraries.1` is a test target. No released Kiln accepts it. Keep these files out of your game and production server.
+For the installed C# binding, start with [Local's projects, locks and field-test checklist](Local/README.md). The projects directly in this directory use `=0.2.63-libraries.1` to exercise a separate test host. The two sets share source code. Use the local projects to get the correct assembly metadata and manifest for the installed API.
 
 [Market](Market/MarketMod.cs) owns a pricing API. The other four projects compile from [the public reference](contracts/market.contract.json). Each project has its own manifest, assembly and package. No consumer references Market.dll.
 

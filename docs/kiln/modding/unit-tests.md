@@ -52,6 +52,15 @@ the mod's output folder (`locales/`, `blocks/`, ...) to `<Assembly>.mod/` in the
 
 ## The harness by task
 
+**Community libraries.** Set `CommunityLibraries = true` on the harness options. Pass the path
+of each independently packed `.kiln` to `LoadLibraryPackage` and step the harness. Start with
+the [pricing example](community-libraries.md#test-a-consumer-with-or-without-its-provider).
+Check the complete quote sequence as each discount joins or leaves. Use a new harness for
+the hosted role and another for the dedicated role. A missing optional provider should leave
+the listener's unrelated work available. A missing required provider should prevent the
+consumer from activating. Check that unloading a listener cancels its queued reminders.
+The ordinary harness cannot establish native operation availability or applied game content.
+
 **Threads.** The harness has a tick thread of its own. `Game.IsTickThread` is true there only, so tick-thread API
 from a worker fails as in the game. Every harness call runs on that thread and returns when done. Test code calls
 Kiln API through it: `kiln.Run(() => Players.All)`, or as a mod, `kiln.As(mod, () => ...)`. One harness lives at a

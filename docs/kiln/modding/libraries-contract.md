@@ -1,14 +1,16 @@
 # Community library contracts
 
-This is a private, C# fixture target. It cannot be installed on a released Kiln. The exact constraint `=0.2.63-libraries.1` names an artificial test host only. The real mod API remains unchanged. Never remove the constraint to force a package to load. An older reader may ignore an unknown manifest key and may also select an incompatible duplicate at startup. Use one copy per ID.
+The experimental C# binding uses format 1, binding 1 and the mod API floor `0.2.63`. The package, compiled assembly and installed host must agree. The exact constraint `=0.2.63-libraries.1` names the older test host only. Rebuild the project for the installed SDK without changing the package's Gate generation. Use one copy per ID.
 
-The [fixture packages](../../../schema/fixtures/libraries/) define the interoperability examples. Each is a normal manifest. The public ID is the admitted package ID, a colon and a case-sensitive local name with at least two lower-camel segments. The package resolver supplies the owner. A C# namespace is just a spelling aid.
+The [installed examples](../../../mods/samples/Community/Local/README.md) use ordinary manifests. The [contract vectors](../../../schema/fixtures/libraries/) also cover the older binding. The public ID is the admitted package ID, a colon and a case-sensitive local name with at least two lower-camel segments. The package resolver supplies the owner. A C# namespace is just a spelling aid.
 
 | Example | Role, scope and phase | Contract |
 |---|---|---|
 | Market 2.3.1 | Authority, current world, server tick | Shop asks `market:api.quote` 1.1.0 for a price in integer gold minor units. Loyalty subscribes to `api.discount` 1.0.0. Each listener to `api.quoted` 1.0.0 sees the final price. No debits. |
 | Travel 1.0.0 | Authority, current world, server tick | `travel:api.mountPrerequisites` reads two capabilities. `api.canBoard` queries eligibility. `api.board` takes the first decisive vote, defaults to allow and fails closed. Mandatory checks still apply. `api.arrived` is a final fact. No riding capability is implied. |
-| Voyager 1.0.0 | Advanced, dedicated server fixture only | `voyager:api.depart` describes a copied observation. Only a qualified mapping and subscription can supply it. Retain ordinary queries if the optional observation is unavailable. |
+| Clockbook 1.0.0 | Client, current world, client tick | `clockbook:api.seconds` converts the supplied clock reading without crossing the network. |
+| Skytime 1.0.0 | Dedicated server, qualified observation | `skytime:api.sample` publishes the signed `now` timestamp of the existing `weather.sampleAt` catalog operation. Only a current, admitted subscription can receive it. |
+| Mint 1.0.0 | Authority, applied number | `mint:api.quote` uses the selected Amber schema and the current registry revision before consulting Market. |
 
 A hosting client runs authority work on its hosted server tick. A joined client has no authority grant. A client binding needs an independent client callback, including while hosting. Menu, boot, GameStart, compilation, arbitrary tasks, render, raw hooks, replayed public events and unaudited continuations cannot initiate a world action. A fresh host entry is necessary after stop, identity loss or replacement. Local contracts do not imply RPC.
 
@@ -36,4 +38,4 @@ A modifier passes, replaces with a valid value or refuses. Skip and disable brok
 
 Freeze the workload before taking measurements. Compare alternating matched release builds on identical runner classes with at least ten pairs, median and p95, preserving raw samples and variance. An unresolved interval across a 5% slowdown leaves the path unqualified. Measure empty startup and 1, 10 and 100 providers, bytes allocated, resident memory, slots, cold binding, cached calls, fan-out at 0, 1, 8 and 32, unload and rollback separately. Compare managed dispatch against Points with identical handlers. For native dispatch also use 1, 2, 4, 8 and 16 threads on shared and distinct sites. Require zero normal hot allocations and no new slots on compatible reload. Validate the allocation detector on legacy cancellation at 63, 64, 65 and maximum handlers. A failure blocks that mode.
 
-Keep game mapping, mutations, durable receipts, mandatory peers, distribution, adoption and additional language adapters separately gated. A world file or an Exact sidecar envelope alone cannot confirm a transaction. Release also needs off-thread drain and collection evidence, existing regression suites, integration and independent review.
+Qualify each catalog projection separately. A read-only observation grants no call or mutation. Durable receipts, mandatory peers, coordinated updates, adoption and language adapters have separate requirements. A world file or an Exact sidecar envelope alone cannot confirm a transaction. Release also needs off-thread drain and collection evidence, existing regression suites, integration and independent review.

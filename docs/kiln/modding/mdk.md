@@ -72,6 +72,13 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 
 Items: `KilnDependency` (`Version`, `Optional`), `KilnLoadBefore`, `KilnLoadAfter`, `KilnIncompatible` (`Version`).
 
+For a [community library](community-libraries.md), use a `KilnLibraryReference` item for each
+provider's public JSON contract. The consumer also needs a direct dependency and a declaration
+of the members it uses in `kiln.mod.json`. The provider shares its generated `.contract.json`
+and `.api.md` files from `obj/Release/net10.0` after a Release build. The SDK reports their
+paths in `KilnLibraryContractFile` and `KilnLibraryDocumentationFile`. Keep provider code in
+the provider package. See [offline installation](library-install.md) for the matching CLI checker.
+
 ### Services and what they need
 `KilnServices` lists the services your code uses. Some services expose types of others (`Kiln.Content` needs
 `Kiln.Items`, for example). With the packages the SDK adds those references itself, so you list only what you call.
@@ -177,6 +184,7 @@ every package whose id starts with `Kiln.` to the MDK folder and nowhere else (N
 | Template | Gives you | Side, clients | Lab result |
 |---|---|---|---|
 | `kiln-mod` | A code mod; `--tests` adds `[KilnTest]`s | server, none | `tests: tpl-code: 2 passed, 0 failed` |
+| `kiln-library` | A [C# quote provider](community-libraries.md#build-your-first-provider) with a public contract, generated keys and a reference page | server, none | Offline build and package checks only |
 | `kiln-datapack` | `content/*.json` edits to game data | server, none | `Material_T1_Wood_Logs maxStackSize 1000 (game: 250)` |
 | `kiln-items` | New items and recipes, `content/`, `icons/` | both, mod | `TplItems_Shard registered, TplItems_Blade registered`, `recipe TplItems_Blade_Recipe defined` |
 | `kiln-creature` | A creature clone with level, scale and spawning | both, kiln | `TplCreature_Elite … registered: level 18, scale 1.3` |

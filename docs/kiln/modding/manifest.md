@@ -509,6 +509,19 @@ if (!Capabilities.Is("items.fuel")) { Log.Warn(Capabilities.Why("items.fuel")); 
 
 The refusal is in `kiln/state/mods.json`, `Mods.All` and kiln.log. Works on a test server (dev.26); not run in a client.
 
+## Community library contracts
+
+Use [`libraries`](community-libraries.md) for a versioned C# call, rule or notification between
+independent packages. A provider declares its members in `libraries.provides`. A consumer names
+the provider in `dependencies` and declares its imports in `libraries.uses`. Kiln checks the
+package version, member versions, shapes, roles and matching binding. Making the package dependency
+optional makes its imported members optional. Check the [contract rules](libraries-contract.md) before
+changing a public member.
+
+Portable binding 1 uses generated keys and a JSON pin. Keep the provider's .NET types out of
+the consumer, including private methods. The CLR export mechanism below is a separate way
+to share .NET types. The portable checker refuses an assembly reference to another mod.
+
 ## Exports: shared mod APIs
 Each mod has its own collectible load context. Assemblies resolve in this order: Kiln.Api (shared), Kiln's shared
 assemblies in `kiln/host` (`Kiln.*`), the **exports of the mod's dependencies** (transitively; loaded in the

@@ -20,6 +20,7 @@ dotnet new kiln-mod -n MyMod --feed <feed> --server <server folder> --tests --se
 | Template | Gives you | Side, clients |
 |---|---|---|
 | `mod` | a code mod | server, none |
+| `library` | a C# quote provider with a JSON contract and reference page, in kits that list `kiln-library` | server, none |
 | `datapack` | `content/*.json` | server, none |
 | `items` | new items and recipes | both, mod |
 | `creature` | a creature clone | both, kiln |
