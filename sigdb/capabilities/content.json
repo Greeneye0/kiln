@@ -1211,11 +1211,11 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2929",
-        "native/services/content/gamedata_clones.cpp:2388-2413",
+        "native/services/content/gamedata_clones.cpp:2945",
+        "native/services/content/gamedata_clones.cpp:2404-2429",
         "native/services/players/playerstate.cpp:1049-1055",
         "native/services/players/playerstate.cpp:1516",
-        "native/services/content/gamedata_clones.cpp:2388-2413"
+        "native/services/content/gamedata_clones.cpp:2404-2429"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1245,7 +1245,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2923-2928"
+          "at": "native/services/content/gamedata_clones.cpp:2939-2944"
         }
       ],
       "api": [
@@ -1402,15 +1402,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2923-2928"
+          "at": "native/services/content/gamedata_clones.cpp:2939-2944"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2918-2928",
-        "native/services/content/gamedata_clones.cpp:2918-2928"
+        "native/services/content/gamedata_clones.cpp:2934-2944",
+        "native/services/content/gamedata_clones.cpp:2934-2944"
       ],
       "confidence": "checked"
     },
@@ -1575,7 +1575,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2923-2928"
+          "at": "native/services/content/gamedata_clones.cpp:2939-2944"
         }
       ],
       "api": [
@@ -1781,7 +1781,7 @@
         {
           "symbol": "assets/ResourceInit",
           "mode": "steer",
-          "at": "native/services/quests/native_pack.cpp:1429"
+          "at": "native/services/quests/native_pack.cpp:1433"
         }
       ],
       "writes": [
@@ -1802,7 +1802,7 @@
         "native/core/src/services/boot_service.cpp:1285-1286",
         "native/core/src/services/boot_service.cpp:1412",
         "native/services/content/newcontent.cpp:7238-7251",
-        "native/services/quests/native_pack.cpp:1417-1430"
+        "native/services/quests/native_pack.cpp:1421-1434"
       ],
       "confidence": "guess",
       "note": "the boot row of the onboot feature; the writes are those of content.new and mods.boot.resource_patches run at this point"

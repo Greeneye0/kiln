@@ -18,7 +18,7 @@
       ],
       "evidence": [
         "native/services/vfx/boot.cpp:911",
-        "native/services/vfx/boot.cpp:1748"
+        "native/services/vfx/boot.cpp:1749"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -107,7 +107,7 @@
       },
       "evidence": [
         "native/services/vfx/boot.cpp:910",
-        "native/services/vfx/boot.cpp:1747",
+        "native/services/vfx/boot.cpp:1748",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
@@ -179,7 +179,7 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:481-509",
+        "native/services/vfx/cook/define.cpp:487-515",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
@@ -215,8 +215,8 @@
       ],
       "evidence": [
         "native/services/vfx/cook/pack.cpp:345-368",
-        "native/services/vfx/model_particle.cpp:88",
-        "native/services/vfx/model_particle.cpp:161-170",
+        "native/services/vfx/model_particle.cpp:98",
+        "native/services/vfx/model_particle.cpp:230-239",
         "native/services/vfx/tests/test_model_particle.cpp:1",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
