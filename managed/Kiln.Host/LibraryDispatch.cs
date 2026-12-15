@@ -26,7 +26,11 @@ internal sealed partial class LibraryRuntime
         internal LibraryStatus LastStatus = LibraryStatus.Pending;
         internal abstract void Release();
 
-        internal void Reorder() => Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
+        internal void Reorder()
+        {
+            Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
+            Provider.Runtime.Changed();
+        }
     }
 
     internal sealed class Member<T, R> : Member
@@ -155,7 +159,9 @@ internal sealed partial class LibraryRuntime
                 status = LibraryStatus.Unavailable;
             if (status != LibraryStatus.Success)
             {
+                if (member.LastStatus != status || member.Refusals == 0) Changed();
                 member.Refusals++;
+                member.LastCaller = right.User.Id;
                 member.LastStatus = status;
                 return new(status);
             }
@@ -202,6 +208,7 @@ internal sealed partial class LibraryRuntime
         {
             lock (_gate)
             {
+                if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
                 source?.Exit();
@@ -279,6 +286,7 @@ internal sealed partial class LibraryRuntime
                 {
                     link.Handler = null; // a voter remains in place with its declared failure result until removed
                     link.Failure = failed;
+                    Changed();
                 }
                 fault(link.User.Mod, member.Declaration.Id, failed);
                 if (member.Decision) return Verdict<R>(member.FaultAllow);

@@ -36,7 +36,7 @@ public abstract class LibraryHarness : ModsFixture
     private protected LibraryHarness(LibraryObservationHost? observations)
     {
         _observations = observations is not null;
-        Runtime = new(Host.Log, (owner, id, status) => Faults.Add((owner.Id, id, status)), observations);
+        Runtime = new((owner, id, status) => Faults.Add((owner.Id, id, status)), observations);
         Runtime.WorldChanged(LibraryRole.Authority, 1, "world-a");
     }
 
@@ -126,6 +126,7 @@ public abstract class LibraryHarness : ModsFixture
         _created.Add(mod);
         HostAccess.Bind(mod.Instance, context);
         var participant = Runtime.Stage(mod, _sets[id]);
+        mod.Library = participant;
         _active[id] = participant;
         participant.Configure();
         mod.Loaded = true;

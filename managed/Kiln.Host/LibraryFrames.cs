@@ -89,6 +89,7 @@ internal sealed partial class LibraryRuntime
             world.Id = id;
             world.Thread = 0;
             world.Epoch++;
+            Changed();
             foreach (var owner in _owners.Values)
                 RemoveQueued(owner, work => work.World.Role == role);
         }

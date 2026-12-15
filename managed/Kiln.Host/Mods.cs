@@ -245,7 +245,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _kilnVersion = SemVersion.TryParse(_options.KilnVersion, out var kv) ? kv : new SemVersion(0, 0, 0);
         _apiVersion = _options.Libraries?.Api ?? SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
         if (_options.Libraries is not null)
-            _libraries = new LibraryRuntime(host.Log, (mod, id, status) =>
+            _libraries = new LibraryRuntime((mod, id, status) =>
                 Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status))),
                 _options.Side == ManifestSide.Server ? _options.Observations : null);
         Events.HandlerFaulted += OnHandlerFaulted;
@@ -1641,6 +1641,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         t = PreTiming.Lap(TestsLabel, t);
         FlushDeferred();
         PreTiming.Lap(DeferredLabel, t);
+        if (_libraries?.NeedsReport(tick.Step) == true) WriteStateFile();
     }
 
     public void Post(in TickInfo tick)
@@ -2106,7 +2107,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 var r = _records.Find(x => x.Directory == e.Directory);
                 var m = r?.Manifest;
                 var stats = e.IsLoaded || e.State == ModState.Disabled ? Stats(e.Id) : default;
-                list.Add(new System.Text.Json.Nodes.JsonObject
+                var row = new System.Text.Json.Nodes.JsonObject
                 {
                     ["id"] = e.Id,
                     ["version"] = m?.Version,
@@ -2119,7 +2120,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                     ["side"] = m is null ? null : m.Side.ToString().ToLowerInvariant(),
                     ["clients"] = m is null ? null : Manifest.ClientsName(m.Clients),
                     ["faults"] = stats.Faults,
-                });
+                };
+                if (_libraryReports?.TryGetValue(e.Directory, out var report) == true) row["library"] = report.Json();
+                list.Add(row);
             }
             var doc = new System.Text.Json.Nodes.JsonObject
             {
@@ -2128,7 +2131,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 ["written"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
                 ["generation"] = Interlocked.Increment(ref _modsJsonGeneration),
                 ["side"] = _options.Side == ManifestSide.Client ? "client" : "server",
-                ["api"] = Kiln.Mods.RuntimeApiVersion,
+                ["api"] = _options.Libraries is null ? Kiln.Mods.RuntimeApiVersion : _apiVersion.ToString(),
                 ["profile"] = new System.Text.Json.Nodes.JsonObject
                 {
                     ["id"] = profile.Id.Length > 0 ? profile.Id : null,
@@ -2151,6 +2154,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public string Describe()
     {
         var sb = new StringBuilder();
+        var reports = _libraryReports;
         foreach (var e in _snapshot)
         {
             sb.Append(e.LoadIndex >= 0 ? $"{e.LoadIndex + 1,3}. " : "   - ");
@@ -2162,12 +2166,18 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             if (e.Error is { } err) sb.Append($": {err}");
             sb.Append($"  ({System.IO.Path.GetFileName(e.Directory)})\n");
+            if (reports?.TryGetValue(e.Directory, out var report) == true)
+            {
+                foreach (var member in report.Members) sb.Append("     ").Append(member.Summary).Append('\n');
+                if (report.Truncated) sb.Append("     Additional library members omitted.\n");
+            }
         }
         return sb.Length == 0 ? "   (none)\n" : sb.ToString();
     }
 
     private void WriteStateFile()
     {
+        RefreshLibraryReports();
         WriteModsJson();
         if (_options.StateFile is not { } file) return;
         try

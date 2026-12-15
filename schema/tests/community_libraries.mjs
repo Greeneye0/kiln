@@ -37,3 +37,24 @@ for (const invalid of [
   assert.equal(functions({ ...valid, entries: [{ ...valid.entries[0], ...invalid }] }), false, JSON.stringify(invalid));
 }
 console.log("Private observation mapping follows the restricted registry schema.");
+
+ajv.addSchema(JSON.parse(read("common.schema.json")));
+const state = ajv.compile(JSON.parse(read("state-mods.schema.json")));
+for (const name of ["ordered", "mismatch", "optional"]) {
+  const sample = JSON.parse(fixture("state/" + name));
+  assert(state(sample), name + JSON.stringify(state.errors));
+  const member = sample.mods[0].library.members[0];
+  const report = sample.mods[0].library;
+  for (const invalid of [
+    { format: 2 }, { owner: "bad/path" }, { fn: "0x1234" }, { members: Array(65).fill(member) },
+    { members: [{ ...member, payload: {} }] }, { members: [{ ...member, chain: [] }] },
+    { members: [{ ...member, scope: "process" }] }, { members: [{ ...member, status: "OK" }] },
+    { members: [{ ...member, id: "api.unqualified" }] }, { members: [{ ...member, calls: -1 }] },
+  ]) {
+    sample.mods[0].library = { ...report, ...invalid };
+    assert.equal(state(sample), false, name + " accepted invalid " + Object.keys(invalid).join());
+  }
+  delete sample.mods[0].library;
+  assert(state(sample), "existing mods.json must stay valid");
+}
+console.log("Host diagnostics carry only revision 1 members with bounded public fields.");

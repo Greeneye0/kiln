@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "pid": 42,
+  "written": "2026-12-15T05:00:00Z",
+  "generation": 1,
+  "side": "server",
+  "api": "0.2.63-libraries.1",
+  "mods": [
+    {
+      "id": "ledger",
+      "version": "1.0.0",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.63-libraries.1",
+        "build": "0.0.0",
+        "owner": "ledger",
+        "version": "1.0.0",
+        "side": "server",
+        "generation": 1,
+        "truncated": false,
+        "members": [
+          {
+            "id": "market:api.quoted",
+            "kind": "notice",
+            "direction": "uses",
+            "stage": "final",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": null,
+            "packageRange": "^2.3",
+            "contractRange": "^1",
+            "contractVersion": null,
+            "optional": true,
+            "chain": [
+              "ledger",
+              "market"
+            ],
+            "generation": 0,
+            "status": "MissingDependency",
+            "conflictField": null,
+            "caller": null,
+            "executionOwner": "market",
+            "lastResult": null,
+            "calls": 0,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "Install a compatible provider and reload the integration.",
+            "summary": "ledger 1.0.0 uses market:api.quoted (package ^2.3, contract ^1). Found no provider, contract absent. authority/world MissingDependency. Install a compatible provider and reload the integration."
+          }
+        ]
+      }
+    }
+  ]
+}

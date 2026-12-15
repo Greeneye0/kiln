@@ -32,12 +32,45 @@ public sealed class LibraryRuleTests : LibraryHarness
         Step("market", a => Assert.Equal(13, source.Apply(a.World, 1, 10).Value));
         Assert.Equal(["beta 1 10 10", "zeta 1 10 11", "alpha 1 10 12"], calls);
         handles["alpha"].Dispose();
-        Step("alpha", api => Listen("alpha", api, new PointOrder { Before = ["zeta"] }));
+        Step("alpha", api => Listen("alpha", api, new PointOrder { Before = ["zeta", "/private/name"] }));
         Assert.True(provider.Members[key.Id].Cycle);
         calls.Clear();
         Step("market", a => Assert.Equal(13, source.Apply(a.World, 2, 10).Value));
         Assert.Equal(["alpha 2 10 10", "beta 2 10 11", "zeta 2 10 12"], calls);
+        var reports = LibraryRuntime.Reports(Runtime,
+            [new() { Directory = Root, Key = "market", Manifest = provider.Mod.Manifest, Mod = provider.Mod }],
+            LibraryManifest.FixtureApi, "1", ManifestSide.Server);
+        var note = Assert.Single(reports[Root].Members);
+        Assert.True(note.Cycle);
+        Assert.Contains("cycle", note.Remedy);
+        Assert.Equal(["alpha", "beta", "zeta"], note.Order.Select(o => o.Owner));
+        Assert.Equal(["zeta"], note.Order[0].Before);
+        Assert.DoesNotContain("/private", reports[Root].Json()!.ToJsonString());
         Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void SnapshotReportsClippingWithoutLimitingOrReorderingHandlers()
+    {
+        Plan([Package("market", "price/modifier"), Package("beta", uses: "market:price/modifier")]);
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        var p = Stage("market", owner => source = owner.Define(key));
+        Stage("beta", api =>
+        {
+            for (var i = 0; i < 35; i++)
+                api.Subscribe(key, (_, _, value) => LibraryChange<int>.Replace(value + 1));
+        });
+        Publish();
+        Step("market", a => Assert.Equal(36, source.Apply(a.World, 1, 1).Value));
+        var reports = LibraryRuntime.Reports(Runtime,
+            [new() { Directory = Root, Key = "market", Manifest = p.Mod.Manifest, Mod = p.Mod }],
+            LibraryManifest.FixtureApi, "1", ManifestSide.Server);
+        var fact = Assert.Single(reports[Root].Members);
+        Assert.True(fact.Truncated);
+        Assert.Equal(32, fact.Order.Length);
+        Assert.All(fact.Order, row => Assert.Equal(1, row.Calls));
+        Assert.Equal(35, p.Members[key.Id].Chain.Length);
     }
 
     [Fact]

@@ -5,7 +5,7 @@ namespace Kiln.Host;
 
 /// <summary>One broker for the resolved mod set. The gate protects membership, admission counts and world
 /// epochs. No delegate supplied by a mod runs under it. Resolution, activation and dispatch have separate lifetimes.</summary>
-internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Action<LoadedMod, string, LibraryStatus> fault,
+internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibraryStatus> fault,
     LibraryObservationHost? observations = null)
 {
     private readonly object _gate = new();

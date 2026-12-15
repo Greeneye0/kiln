@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Kiln.Host;
+
+// Only bounded, copied public identifiers and counters reach state, diagnostics or logs.
+// No invocation, exception, world identity, package path, symbol, address or function ticket.
+internal sealed record LibraryReport(int Format, string Api, string Build, string Owner, string Version,
+    string Side, long Generation, bool Truncated, LibraryFact[] Members)
+{
+    internal const int MaxMembers = 64, MaxOrder = 32, MaxNames = 8;
+    private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    internal JsonNode? Json() => JsonSerializer.SerializeToNode(this, Options);
+}
+
+internal sealed record LibraryOrderRow(int Position, string Owner, string Version, long Generation, string Member,
+    int Priority, string[] Before, string[] After, long Calls, string Status);
+
+internal sealed record LibraryFact(string Id, string Kind, string Direction, string Stage, string Role, string Scope,
+    string Provider, string? ProviderVersion, string? PackageRange, string? ContractRange, string? ContractVersion,
+    bool Optional, string[] Chain, long Generation, string Status, string? ConflictField, string? Caller, string ExecutionOwner,
+    string? LastResult, long Calls, long Refusals, bool Cycle, bool Truncated, string[] Aliases, LibraryOrderRow[] Order,
+    string Remedy, string Summary);
+
+internal sealed partial class LibraryRuntime
+{
+    private int _reportChanged;
+    private ulong _lastReport;
+    private bool _wroteReport;
+    private const int MaxReportMembers = 1024, MaxReportLinks = 2048;
+
+    private void Changed() => Volatile.Write(ref _reportChanged, 1);
+
+    // No file or JSON work at dispatch. Changes flush at a safe tick boundary. Refresh counters
+    // occasionally even when the last result is unchanged. Never poll on an ordinary host.
+    internal bool NeedsReport(ulong step)
+    {
+        // A mod alternating two outcomes must not cause a synchronous disk write every tick.
+        if (_wroteReport && step >= _lastReport && step - _lastReport < 32) return false;
+        if (Volatile.Read(ref _reportChanged) == 0 && step - _lastReport < 256) return false;
+        _lastReport = step;
+        _wroteReport = true;
+        Interlocked.Exchange(ref _reportChanged, 0);
+        return true;
+    }
+
+    private static string ShortVersion(string value) =>
+        value.Length is > 0 and <= 128 && value.All(c => char.IsAsciiLetterOrDigit(c) || ".-+_ ^~*!=|><[](),".Contains(c))
+            ? value : "unknown";
+
+    internal static Dictionary<string, LibraryReport> Reports(LibraryRuntime? runtime, List<ModRecord> records,
+        string api, string build, ManifestSide side)
+    {
+        var current = new Dictionary<string, LibraryReport>(StringComparer.Ordinal);
+        var providers = records.Where(r => r.Manifest is not null).GroupBy(r => r.Manifest!.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.FirstOrDefault(r => r.Mod is not null) ??
+                (g.Skip(1).Any() ? null : g.First()), StringComparer.Ordinal);
+        var membersLeft = MaxReportMembers;
+        var linksLeft = MaxReportLinks;
+        // Only the manager thread changes records. Callback counters and status are under
+        // the runtime gate. On an unsupported host there is no callback state to read.
+        lock (runtime?._gate ?? current)
+        {
+            foreach (var record in records)
+            {
+                if (record.Manifest is not { Libraries: { } declarations } manifest) continue;
+                var owner = record.Mod?.Library;
+                var facts = new List<LibraryFact>();
+                var truncated = false;
+                foreach (var declared in declarations.Members.OrderBy(d => d.Id, StringComparer.Ordinal))
+                {
+                    if (membersLeft == 0 || facts.Count == LibraryReport.MaxMembers) { truncated = true; break; }
+                    membersLeft--;
+                    var importing = manifest.Id != declared.Owner;
+                    var source = importing ? providers.GetValueOrDefault(declared.Owner) : record;
+                    var provider = source?.Mod?.Library;
+                    var live = provider?.Members.GetValueOrDefault(declared.Id);
+                    var found = source?.Manifest?.Libraries?.Provides.GetValueOrDefault(declared.Id);
+                    var reach = importing ? manifest.Dependencies.First(d => d.Id == declared.Owner) : null;
+                    var actualVersion = source?.Manifest is { } installed ? ShortVersion(installed.Version) : null;
+                    var contractVersion = found is null ? null : ShortVersion(found.Version!.Value.ToString());
+                    var range = importing ? ShortVersion(declared.Definition.GetProperty("range").GetString()!) : null;
+                    var packageRange = reach is null ? null : ShortVersion(reach.RangeText);
+                    var actor = owner?.Rights.FirstOrDefault(r => r.Target == live && !r.Removed);
+                    var problem = Classify(runtime, record, owner, declared, importing, reach, source, found, live, actor, out var field);
+                    if ((importing && source is null && providers.ContainsKey(declared.Owner)) ||
+                        (!importing && record.Mod is null && providers.GetValueOrDefault(declared.Owner) != record &&
+                            record.State == ModState.Failed))
+                    {
+                        problem = "Ambiguous";
+                        field = "package";
+                    }
+                    var sameSlot = live?.Grant is { } grant && runtime is not null
+                        ? runtime._owners.Values.SelectMany(p => p.Members.Values)
+                            .Where(m => m.Grant?.Slot == grant.Slot && m.Provider.Ready).ToArray() : [];
+                    var aliases = sameSlot.Select(m => m.Declaration.Id).Order(StringComparer.Ordinal).Take(LibraryReport.MaxNames).ToArray();
+                    var limit = Math.Min(linksLeft, LibraryReport.MaxOrder);
+                    LibraryOrderRow[] rows = [];
+                    var clipped = sameSlot.Length > aliases.Length;
+                    if (!importing && live is not null)
+                    {
+                        // Managed rules use Points order. The observation engine orders the
+                        // installed group by descending priority and registration sequence.
+                        if (live.Grant is not null)
+                        {
+                            var observers = sameSlot.SelectMany(m => m.Rights).OfType<Observation>()
+                                .Where(o => !o.Removed).OrderByDescending(o => o.Priority).ThenBy(o => o.Sequence).ToArray();
+                            rows = observers.Take(limit).Select((r, i) => new LibraryOrderRow(i + 1, r.User.Id,
+                                ShortVersion(r.User.Mod.Manifest.Version), r.User.Generation, r.Target.Declaration.Id,
+                                r.Priority, [], [], r.Calls, r.DiagnosticState)).ToArray();
+                            clipped |= observers.Length > rows.Length;
+                        }
+                        else
+                        {
+                            var links = live.Chain;
+                            var named = links.Select(l => l.User.Id).ToHashSet(StringComparer.Ordinal);
+                            string[] Edges(IReadOnlyList<string> edges) =>
+                                edges.Where(named.Contains).Distinct(StringComparer.Ordinal).Take(LibraryReport.MaxNames).ToArray();
+                            rows = links.Take(limit).Select((r, i) => new LibraryOrderRow(i + 1, r.User.Id,
+                                ShortVersion(r.User.Mod.Manifest.Version), r.User.Generation, declared.Id, r.Order.Priority,
+                                Edges(r.Order.Before), Edges(r.Order.After), r.Calls, r.Status.ToString())).ToArray();
+                            clipped |= links.Length > rows.Length || links.Take(rows.Length).Any(l =>
+                                l.Order.Before.Count > LibraryReport.MaxNames || l.Order.After.Count > LibraryReport.MaxNames);
+                        }
+                        linksLeft -= rows.Length;
+                    }
+                    var cycle = live?.Cycle == true;
+                    var advice = Remedy(problem, cycle);
+                    var direction = importing ? "uses" : "provides";
+                    var ownerVersion = ShortVersion(manifest.Version);
+                    var wanted = importing ? $" (package {packageRange}, contract {range})" : "";
+                    var supply = importing ? $". Found {actualVersion ?? "no provider"}, contract {contractVersion ?? "absent"}" : "";
+                    var order = rows.Length == 0 ? "" : $". Order {string.Join(" > ", rows.Select(r => r.Owner))}";
+                    var expected = field is null ? "" : $". Check {field}";
+                    var summary = $"{manifest.Id} {ownerVersion} {direction} {declared.Id}{wanted}{supply}. " +
+                        $"{declared.Role}/world {problem}{expected}{order}. {advice}".TrimEnd();
+                    var stage = declared.Definition.TryGetProperty("stage", out var phase) ? phase.GetString()! :
+                        declared.Kind == "notice" ? "final" : declared.Kind == "call" ? "invoke" : "compose";
+                    var executor = actor is Link or Observation ? manifest.Id : declared.Owner;
+                    facts.Add(new(declared.Id, declared.Kind, direction, stage, declared.Role, "world", declared.Owner,
+                        actualVersion, packageRange, range, contractVersion, declared.Optional,
+                        importing ? [manifest.Id, declared.Owner] : [manifest.Id], provider?.Generation ?? 0, problem, field,
+                        live?.LastCaller, executor, live is { Calls: > 0 } or { Refusals: > 0 } ? live.LastStatus.ToString() : null,
+                        live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary));
+                }
+                current[record.Directory] = new(1, ShortVersion(api), ShortVersion(build), manifest.Id, ShortVersion(manifest.Version),
+                    side == ManifestSide.Client ? "client" : "server", owner?.Generation ?? 0, truncated, facts.ToArray());
+            }
+        }
+        return current;
+    }
+
+    private static string Classify(LibraryRuntime? runtime, ModRecord record, Participant? owner, LibraryMember declaration,
+        bool importing, ManifestDependency? expected, ModRecord? source, LibraryMember? actual, Member? live, Right? actor,
+        out string? field)
+    {
+        field = null;
+        if (runtime is null) return "Unsupported";
+        if (importing)
+        {
+            if (source?.Manifest is not { } provider) return "MissingDependency";
+            if (!expected!.Range.Satisfies(provider.ParsedVersion)) { field = "package"; return "RangeMismatch"; }
+            if (actual is null) { field = "member"; return "ContractMismatch"; }
+            if (declaration.Major != actual.Major || !declaration.Range!.Satisfies(actual.Version!.Value))
+            { field = "version"; return "RangeMismatch"; }
+            if (declaration.Canonical != actual.Canonical)
+            { field = declaration.Difference(actual); return "ContractMismatch"; }
+        }
+        if (record.State is ModState.Failed) return "Failed";
+        if (record.Mod is { Disabled: true }) return "Disabled";
+        if (owner is null || !owner.Ready) return "Inactive";
+        if (live is null || live.Faulted || !live.Provider.Ready) return "Unavailable";
+        if (importing && actor is null) return "Unbound";
+        if (actor is Link { Handler: null }) return "Disabled";
+        if (live.Grant is { Ready: false }) return "Unavailable";
+        var status = actor is Observation observed ? observed.Effective : live.Source?.Effective;
+        if (status is LibraryStatus.Pending) return "Pending";
+        if (status is not null and not LibraryStatus.Success) return "Unavailable";
+        if (runtime.WorldFor(live.Role).Id is null) return "Pending";
+        return "Ready";
+    }
+
+    private static string Remedy(string status, bool cycle) => status switch
+    {
+        "Unsupported" => "Use a verified runtime that supports this binding.",
+        "MissingDependency" => "Install a compatible provider and reload the integration.",
+        "Ambiguous" => "Remove duplicate providers and select one compatible package.",
+        "RangeMismatch" => "Choose a compatible package and contract version.",
+        "ContractMismatch" => "Update the consumer or choose a compatible provider.",
+        "Pending" => "Wait for installation and verified world readiness.",
+        "Disabled" => "Correct the failed handler and reload its owner.",
+        "Unbound" => "Reload the consumer with its integration enabled.",
+        "Inactive" => "Check the selected side and enabled profile.",
+        "Failed" or "Unavailable" => "Check the provider, required mappings and dependent packages.",
+        _ when cycle => "Order cycle. Using priority and stable ties. Remove a conflicting before or after constraint.",
+        _ => "",
+    };
+}
+
+internal sealed partial class ModManager
+{
+    // Immutable snapshots can be read by crash reporting while another tick publishes.
+    private volatile Dictionary<string, LibraryReport>? _libraryReports;
+
+    private void RefreshLibraryReports()
+    {
+        var previous = _libraryReports;
+        if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null)) return;
+        var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side);
+        _libraryReports = next;
+        var remaining = 64;
+        foreach (var (key, report) in next)
+        {
+            var prior = previous?.GetValueOrDefault(key);
+            foreach (var fact in report.Members.OrderBy(m => !m.Cycle && m.Status is "Ready" or "Pending"))
+            {
+                if (prior is not null && prior.Members.Any(p => p.Summary == fact.Summary)) continue;
+                if (remaining-- == 0)
+                {
+                    _host.Log(LogLevel.Warn, "libraries: additional changes are listed in mods.json.");
+                    return;
+                }
+                var level = fact.Cycle || fact.Status is not ("Ready" or "Pending") ? LogLevel.Warn : LogLevel.Info;
+                _host.Log(level, "libraries: " + fact.Summary);
+            }
+        }
+    }
+}

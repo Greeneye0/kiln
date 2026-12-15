@@ -25,13 +25,17 @@ internal sealed record LibraryMember(string Id, string Owner, string Kind, SemVe
         if (actual.Major != Major || !Range!.Satisfies(actual.Version!.Value))
             return $"RangeMismatch: {want}, {found}. Choose a compatible version.";
         if (actual.Fingerprint == Fingerprint && actual.Canonical == Canonical) return null;
+        return $"ContractMismatch: {want}, {found} with different {Difference(actual)}. Update the integration or provider.";
+    }
+
+    internal string Difference(LibraryMember actual)
+    {
         using var expected = JsonDocument.Parse(Canonical);
         using var observed = JsonDocument.Parse(actual.Canonical);
-        var key = expected.RootElement.EnumerateObject().Select(p => p.Name)
+        return expected.RootElement.EnumerateObject().Select(p => p.Name)
             .Union(observed.RootElement.EnumerateObject().Select(p => p.Name)).Order(StringComparer.Ordinal)
             .FirstOrDefault(k => !expected.RootElement.TryGetProperty(k, out var a)
                 || !observed.RootElement.TryGetProperty(k, out var b) || a.GetRawText() != b.GetRawText()) ?? "shape";
-        return $"ContractMismatch: {want}, {found} with different {key}. Update the integration or provider.";
     }
 }
 

@@ -106,6 +106,8 @@ internal sealed partial class LibraryRuntime
         return true;
     }
 
+    private long _installation;
+
     internal sealed class Observation(Participant user, Member target, LibrarySiteCatalog.Grant grant,
         ILibraryObservationDriver driver, Action<uint> receive, int priority, long serial)
         : Right(user, target), ILibraryRegistration, ILibraryObservation
@@ -116,6 +118,9 @@ internal sealed partial class LibraryRuntime
         private long _revision = 1;
         private LibrarySubscriptionState _state = LibrarySubscriptionState.AcceptedPending;
         internal readonly long Serial = serial;
+        internal int Priority => priority;
+        internal long Sequence, Calls;
+        internal string DiagnosticState { get { Refresh(); return _state.ToString(); } }
         internal int Slot => grant.Slot;
         internal bool ProofReady => grant.Ready && grant.Request.Instance == Target.Provider.Generation;
 
@@ -128,6 +133,7 @@ internal sealed partial class LibraryRuntime
             try
             {
                 _ticket = driver.Stage(Slot, User.Mod.Owner, priority, this);
+                if (_ticket != 0) Sequence = ++User.Runtime._installation;
                 return _ticket != 0;
             }
             finally { if (_ticket == 0) Released(); }
@@ -147,6 +153,7 @@ internal sealed partial class LibraryRuntime
             if (_state == state) return;
             _state = state;
             _revision++;
+            User.Runtime.Changed();
         }
 
         // Read physical readiness directly. A quiet action needs no artificial first callback.
@@ -252,15 +259,20 @@ internal sealed partial class LibraryRuntime
                      !Authenticated(t_frame.Owner)) || !row.TryEnter()) return 1;
             owner.Inside++;
             row.Target.Inside++;
+            row.Calls++;
+            row.Target.Calls++;
+            row.Target.LastCaller = row.Target.Provider.Id;
             frame = new(owner, t_frame.Owner ?? row.Target.Provider, t_frame.Origin ?? owner.Id,
                 LibraryRole.Authority, _authority.Epoch, false, true, t_frame.Depth + 1, row.Target,
                 t_frame.Ancestors, row);
         }
+        var result = LibraryStatus.ProviderFault;
         try
         {
             using var phase = new LibraryExecution.Observation();
             using var entry = new FrameScope(frame);
             handler(destination);
+            result = LibraryStatus.Success;
             return 1;
         }
         catch (Exception)
@@ -277,6 +289,8 @@ internal sealed partial class LibraryRuntime
         {
             lock (_gate)
             {
+                if (row.Target.LastStatus != result || row.Calls == 1) Changed();
+                row.Target.LastStatus = result;
                 row.Target.Inside--;
                 owner.Inside--;
                 row.Exit();
