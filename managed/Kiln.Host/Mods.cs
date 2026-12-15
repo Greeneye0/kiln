@@ -158,6 +158,7 @@ internal sealed class DataOnlyMod : Kiln.Mod;
 internal sealed class LoadedMod
 {
     internal LibraryRuntime.Participant? Library;
+    internal ModCandidate? LibraryPackage { get; init; }
     public required Manifest Manifest { get; init; }
     public required string Directory { get; init; }
     public string? PackageHash { get; init; }
@@ -505,10 +506,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         Resolver.Resolve(candidates, EnvironmentFor(Hosting, _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal)));
 
     /// <summary>Resolves <paramref name="candidates"/> against the running mods and loads them in order.</summary>
-    private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates)
+    private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates, bool joint = false)
     {
         var result = ResolveRuntime(candidates);
-        var publications = _libraries is null ? null : LibraryRuntime.Plan(result.Order);
+        var publications = _libraries is null ? null : LibraryRuntime.Plan(result.Order, joint);
         foreach (var (_, _, why) in result.OptionalLibraries) _host.Log(LogLevel.Warn, $"optional library: {why}");
         foreach (var c in candidates)
             if (c.Manifest is { } m)
@@ -531,6 +532,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 if (!Directory.Exists(r.Candidate.Directory) && ModPackage.IsPackage(r.Candidate.Directory)) ReportPackageFailure(r.Candidate.Directory, reason);
             }
         }
+        if (joint && result.Rejected.Count > 0) return [];
         var loaded = new List<string>();
         var position = 0UL;
         var count = (ulong)result.Order.Count;
@@ -581,7 +583,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _options.Probation?.Failed(c.Directory, error);
                 continue;
             }
-            _options.Probation?.Loaded(c.Directory);
+            if (m.Libraries is null) _options.Probation?.Loaded(c.Directory);
             loaded.Add(m.Id);
             var shared = Find(m.Id)!.ResolvedDependencies;
             var (check, code, onLoad) = _loadSplit;
@@ -598,6 +600,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _host.Log(LogLevel.Error, why);
                 if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
                 loaded.Remove(id);
+            }
+            foreach (var id in loaded)
+            {
+                if (Find(id) is not { Library: not null } mod) continue;
+                _options.Probation?.Loaded(mod.Directory);
+                var files = mod.ModContext.Files;
+                if (files.IsPackage) RetireContent(files.PhysicalDirectory);
+                _registry?.Loaded(mod.Instance, mod.ModContext, files.PhysicalDirectory, _registryReload);
             }
         }
         if (_reportStart) StartProgress.Step("mods", "", "", count, count);
@@ -765,6 +775,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var mod = new LoadedMod
             {
                 Manifest = manifest, Directory = directory, PackageHash = candidate.Package?.Hash, Context = alc, Instance = instance, ModContext = context,
+                LibraryPackage = publication is null || candidate.Package is null ? null : candidate,
                 Owner = owner, ResolvedDependencies = dependencies,
             };
             _ = mod.PreLabel; // prepare timing identity/UTF-8 at load, not at the first Pre
@@ -789,8 +800,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 mod.Loaded = true;
                 _packageFailures.Remove(directory);
-                if (files.IsPackage) RetireContent(files.PhysicalDirectory);
-                _registry?.Loaded(instance, context, files.PhysicalDirectory, _registryReload);
+                if (publication is null)
+                {
+                    if (files.IsPackage) RetireContent(files.PhysicalDirectory);
+                    _registry?.Loaded(instance, context, files.PhysicalDirectory, _registryReload);
+                }
                 // a committed boot mod's runtime activation: its definitions' runtime parts and BootDefinitionsCommittedEvent (Kiln.Blocks)
                 if (manifest.Boot != ManifestBoot.None && BootGeneration.Report(manifest.Id) is { State: BootModState.Committed })
                     ActivateBoot(manifest.Id);
@@ -809,7 +823,12 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         catch (Exception e)
         {
             // its types reach for a Kiln member, type or assembly this runtime lacks: built against a newer Kiln
-            if (NewerRuntime.MissingKilnMember(e) is { } member)
+            if (publication is not null)
+            {
+                error = $"mod {manifest.Id} {manifest.Version}: library construction failed. Check the entry type and its compatible bindings.";
+                _host.Log(LogLevel.Error, error);
+            }
+            else if (NewerRuntime.MissingKilnMember(e) is { } member)
             {
                 error = NewerRuntime.Explain(manifest.Id, member, RuntimeName, manifest.BuiltWith);
                 _host.Log(LogLevel.Error, $"{error} ({e.GetType().Name}: {e.Message})");
@@ -1227,6 +1246,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var directories = new List<string>();
         var cascade = new List<string>();
         Dictionary<string, ModCandidate>? packageSnapshots = null;
+        LibraryReplacement? replacement = null;
         var begun = false;  // the Gate was told this reload begins (its end follows in FinishReload)
         if (mod is not null)
         {
@@ -1235,6 +1255,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             directories.AddRange(dependents.Select(d => ReloadSource(d.Id, d.Directory)));
             packageSnapshots = PackageReloadSnapshot(directories, out var packageError);
             if (packageError is not null) return new ModOperationResult(false, packageError, []);
+            if (PrepareLibraryReplacement(mod, dependents, directories, packageSnapshots, out replacement) is { } conflict)
+            {
+                ReportPackageFailure(mod.Directory, conflict);
+                return new(false, conflict, []);
+            }
             cascade.AddRange(dependents.Select(d => d.Id));
             // a new version that adds boot content can never load in this process: refused before anything unloads, so the
             // running versions stay (before, the reload unloaded them and the new one was refused, until a restart)
@@ -1273,7 +1298,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 // the new load waits for the old one's unload: same id, same folder
                 var dirs = directories.ToList();
-                _afterUnloads.Add((waiting, () => FinishReload(id, dirs, cascade, reloading: true, packageSnapshots)));
+                _afterUnloads.Add((waiting, () => FinishReload(id, dirs, cascade, reloading: true, packageSnapshots, replacement)));
                 _gateReloads[id] = [id, .. cascade];
                 return new ModOperationResult(true, $"reloading {id}: its unload waits for a call still inside " +
                     $"{string.Join(", ", waiting)}; it loads again when that call leaves", [id, .. cascade]);
@@ -1290,7 +1315,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             WarnGenerationChange(directories, packageSnapshots);
         }
-        return FinishReload(id, directories, cascade, reloading: begun, packageSnapshots);
+        return FinishReload(id, directories, cascade, reloading: begun, packageSnapshots, replacement);
     }
 
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
@@ -1376,18 +1401,27 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     }
 
     private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, bool reloading,
-        IReadOnlyDictionary<string, ModCandidate>? packageSnapshots = null)
+        IReadOnlyDictionary<string, ModCandidate>? packageSnapshots = null, LibraryReplacement? replacement = null)
     {
         foreach (var f in FailedDependents([id, .. cascade]))
             if (!directories.Contains(f.Directory))
                 directories.Add(f.Directory);
         List<string> loaded;
+        ModOperationResult? activation = null;
         _registryReload = true;
         try
         {
-            var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
-            PublishContentSources(candidates);
-            loaded = LoadSet(candidates);
+            if (replacement is not null)
+            {
+                activation = ActivateReplacement(id, replacement);
+                loaded = [];
+            }
+            else
+            {
+                var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
+                PublishContentSources(candidates);
+                loaded = LoadSet(candidates);
+            }
         }
         finally
         {
@@ -1403,6 +1437,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         RefreshPackageConflicts();
         PublishContentSources();
         EnsurePackageWatchers();
+        if (activation is not null)
+        {
+            if (!activation.Ok) ReportPackageFailure(directories[0], activation.Message);
+            else _host.Log(LogLevel.Info, activation.Message);
+            PostEvent(new ModReloadedEvent(id, Find(id)?.Manifest.Version ?? "?", activation.Ok, cascade));
+            return activation;
+        }
         var ok = loaded.Contains(id) && cascade.TrueForAll(loaded.Contains);
         var version = RecordById(id)?.Manifest?.Version ?? "?";
         var others = loaded.Where(x => x != id).ToList();
@@ -1702,7 +1743,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         catch (Exception e)
         {
-            Fault(mod, what, e);
+            Fault(mod, what, mod.Library is not null && what == "OnLoad"
+                ? new InvalidOperationException("Library setup failed. Check declared bindings and the provider's setup.") : e);
             return false;
         }
         finally
@@ -1947,6 +1989,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             case ModOperation.Unload:
             {
+                if (UnloadLibraryByRequest(arg) is { } result) return result;
                 var ok = Unload(arg, ModState.Unloaded, "unloaded by request", out _, out var affected);
                 return new ModOperationResult(ok, ok ? $"unloaded {string.Join(", ", affected)}" : $"mod {arg} is not loaded", affected);
             }

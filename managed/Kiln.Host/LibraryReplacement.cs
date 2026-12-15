@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln.Host;
+
+internal sealed partial class ModManager
+{
+    // Holds only verified archive snapshots and manifest data, never an instance, ALC, delegate or
+    // owner. A fallible recovery runs normal activation again with new generations.
+    private sealed record LibraryReplacement(ModCandidate[] Previous, ModCandidate[] Next);
+
+    private string? PrepareLibraryReplacement(LoadedMod root, List<LoadedMod> dependents, List<string> directories,
+        IReadOnlyDictionary<string, ModCandidate> snapshots, out LibraryReplacement? plan)
+    {
+        plan = null;
+        LoadedMod[] closure = [root, .. dependents];
+        if (!closure.Any(m => m.Library is not null) && !snapshots.Values.Any(c => c.Manifest?.Libraries is not null)
+            && !directories.Any(d => Directory.Exists(d) && ReadCandidate(d).Manifest?.Libraries is not null)) return null;
+
+        var previous = new ModCandidate[closure.Length];
+        var next = new ModCandidate[closure.Length];
+        for (var i = 0; i < closure.Length; ++i)
+        {
+            var old = closure[i];
+            if (old.LibraryPackage is not { } prior || !snapshots.TryGetValue(directories[i], out var replacement)
+                || !SourceComparer.Equals(old.Directory, replacement.Directory) || old.Id != replacement.Id
+                || !Stageable(prior) || !Stageable(replacement) || _options.Probation is not null)
+                return $"RestartRequired: the update of {root.Id} includes {old.Id} without an isolated, recoverable library package. Restart with a verified set.";
+            if (UnloadWaiting(old.Id))
+                return $"Unavailable: {old.Id} is still retiring. Wait for retirement before another update.";
+            if (GateGeneration.Of(replacement.Manifest!) != old.ModContext.GateGeneration)
+                return $"RestartRequired: {old.Id} changes the Gate generation frozen at startup. Check the composition diff and restart.";
+            previous[i] = prior;
+            next[i] = replacement;
+        }
+
+        // Resolve twice over the *same* inventory. Newly installed user additions participate even
+        // if they have not loaded yet. A pre-existing independent refusal does not veto an update.
+        var paths = directories.Select((directory, i) => (directory, i))
+            .ToDictionary(pair => pair.directory, pair => pair.i, SourceComparer);
+        var actual = EnabledCandidates();
+        ModCandidate[] With(ModCandidate[] set) =>
+            actual.Select(c => paths.TryGetValue(c.Directory, out var i) ? set[i] : c).ToArray();
+        var before = With(previous);
+        var after = With(next);
+        if (next.Any(c => !after.Contains(c)))
+            return $"RestartRequired: the allowed sources for {root.Id} changed. Check the enabled profile and restart.";
+        var diagnostics = new SortedSet<string>(StringComparer.Ordinal);
+        void VerifyRole(bool hosted)
+        {
+            var env = EnvironmentFor(hosted);
+            var was = Resolver.Resolve(before, env);
+            var now = Resolver.Resolve(after, env);
+            foreach (var selected in was.Order)
+            {
+                var target = now.Order.FirstOrDefault(c => c.Id == selected.Id);
+                if (target is not null && SourceComparer.Equals(target.Directory, selected.Directory)) continue;
+                var why = now.Rejected.FirstOrDefault(r => SourceComparer.Equals(r.Candidate.Directory, selected.Directory))?.Reason
+                    ?? "the selected source changed";
+                diagnostics.Add($"{selected.Id} {selected.Manifest!.Version}: {why}");
+            }
+            if (hosted == Hosting)
+                foreach (var candidate in next.Where(c => !now.Order.Contains(c)))
+                    diagnostics.Add($"{candidate.Id} {candidate.Manifest!.Version}: " +
+                        (now.Rejected.FirstOrDefault(r => r.Candidate == candidate)?.Reason ?? "different selected source"));
+        }
+        VerifyRole(false);
+        if (_options.Side == ManifestSide.Client && _options.HostedServerMods) VerifyRole(true);
+
+        // The live graph may have different versions from disk. Check it as well before the
+        // first revocation, then recheck at activation if a deferred drain let the graph change.
+        var stable = _mods.Except(closure).ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal);
+        var result = Resolver.Resolve(next, EnvironmentFor(Hosting, stable));
+        foreach (var rejection in result.Rejected) diagnostics.Add($"{rejection.Candidate}: {rejection.Reason}");
+        if (diagnostics.Count != 0)
+            return $"Library update refused for {root.Id}. {string.Join(" | ", diagnostics)}. Install compatible packages or migrate the affected consumers.";
+        plan = new(previous, next);
+        return null;
+    }
+
+    // Binding 1 can restore local, stateless code packages. Changes to other surfaces, including
+    // arbitrary data files, require their own readiness and recovery policy.
+    private static bool Stageable(ModCandidate candidate) =>
+        candidate is { Manifest: { Libraries: { } libraries, Boot: ManifestBoot.None, Clients: ManifestClients.None } m,
+            LibraryImage: not null, Package: { } package } &&
+        m.Exports.Count == 0 && !m.SteamMessages &&
+        libraries.Members.All(member => member.Kind != "function" && member.Effect == "query") &&
+        package.Names.All(file => file == Manifest.FileName || file == m.EntryAssembly
+            || file.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+            || file.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+
+    private ModOperationResult ActivateReplacement(string id, LibraryReplacement plan)
+    {
+        var ids = plan.Next.Select(c => c.Id).ToArray();
+        var loaded = LoadSet(plan.Next, joint: true);
+        if (loaded.Count == ids.Length)
+            return new(true, $"reloaded {id} {Find(id)!.Manifest.Version} with one library activation for {string.Join(", ", ids)}", ids);
+        var reason = ids.Select(name => RecordById(name)?.Error).FirstOrDefault(why => why is not null)
+            ?? "an affected participant failed setup";
+        // Never overwrite a draining generation. A failed recovery leaves every member closed.
+        if (ids.All(name => !UnloadWaiting(name) && Find(name) is null)
+            && LoadSet(plan.Previous, joint: true).Count == ids.Length)
+            return new(false, $"Library update of {id} failed. {reason}. The previous packages were restored under fresh generations. Repair the update on disk.", ids);
+        return new(false, $"RestartRequired: library update of {id} failed and the previous set could not be restored. Stop and repair the packages before restarting.", ids);
+    }
+
+    private ModOperationResult? UnloadLibraryByRequest(string id)
+    {
+        if (Find(id) is not { } provider) return null;
+        var dependents = Dependents(id);
+        if (provider.Library is null && dependents.All(mod => mod.Library is null)) return null;
+        var required = dependents.Where(m => m.Library is null || m.Manifest.Dependencies.Any(d => d.Id == id && !d.Optional))
+            .Select(m => m.Id).Order(StringComparer.Ordinal).ToArray();
+        if (required.Length > 0)
+            return new(false, $"Cannot unload {id}. Required by {string.Join(", ", required)}. Remove the consumers first or install a compatible adapter.", []);
+        // No CLR references in portable consumers. Closing the provider detaches their rights and
+        // subscriptions. Their base functionality stays active until an explicit reactivation.
+        foreach (var consumer in dependents) consumer.ResolvedDependencies.Remove(id);
+        UnloadOne(provider, ModState.Unloaded, "unloaded by request");
+        UnloadCaches.Clear(_host.Log);
+        PublishSnapshot();
+        PublishContentSources();
+        return new(true, $"unloaded {id}", [id]);
+    }
+}

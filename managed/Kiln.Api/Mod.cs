@@ -377,6 +377,10 @@ public sealed class ModContext
             foreach (Action cleanup in retiring.GetInvocationList())
                 try { cleanup(); } catch { /* one service's cleanup must not stop the others or the unload */ }
         Retiring = null;
+        // Retirement finishes polling. A completed step can capture a participant, its assembly
+        // and the entire collectible load context even when only a stale ModContext is retained.
+        _unloadSteps = [];
+        UnloadStarting = null;
         Tick.Clear();
         GameLog.Clear();
         Messages.Clear();

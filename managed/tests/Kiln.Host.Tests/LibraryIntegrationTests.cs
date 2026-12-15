@@ -5,15 +5,16 @@ using Xunit;
 
 namespace Kiln.Host.Tests;
 
-public sealed class LibraryIntegrationTests : ModsFixture
+public sealed partial class LibraryIntegrationTests : ModsFixture
 {
     private string Sample(string project, bool packed, string? folder = null)
     {
-        var id = project.ToLowerInvariant();
+        var id = project == "LateFailure" ? "late-failure" : project.ToLowerInvariant();
         var label = folder ?? id;
         if (!packed) return Install(project, label);
         var file = Path.Combine(ModsDir, label + ".kiln");
-        if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
+        if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir
+            && (project != "LateFailure" || Directory.EnumerateFiles(dir, id + "-*.kiln").Any()))
             File.Copy(Assert.Single(Directory.EnumerateFiles(dir, id + "-*.kiln")), file);
         else
         {

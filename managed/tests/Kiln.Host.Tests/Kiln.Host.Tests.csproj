@@ -30,6 +30,7 @@
     <KilnSample Include="../../../mods/samples/SampleTasks/SampleTasks.csproj" />
     <KilnSample Include="../../../mods/samples/SampleClientLoad/SampleClientLoad.csproj" />
     <KilnSample Include="../../../mods/samples/Community/*/*.csproj" />
+    <KilnSample Include="../LibraryFixtures/LateFailure/LateFailure.csproj" />
     <ProjectReference Include="@(KilnSample)" ReferenceOutputAssembly="false" />
     <!-- Kiln.Admin's staged updates (update_* ops), as it is, and the path rules it shares with native/core/src/staged.cpp. -->
     <Compile Include="../../../mods/Kiln.Admin/Staging.cs" Link="AdminStaging.cs" />
