@@ -191,6 +191,7 @@ public:
     struct Impl;
 
 private:
+    friend class CommunityObservations;
     std::unique_ptr<Impl> impl_;
 };
 
