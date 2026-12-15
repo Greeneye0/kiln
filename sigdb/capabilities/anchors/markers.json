@@ -12,7 +12,7 @@
     "native/core/abi/services/kiln_markers_map.h:15-31": "* v2 (0.2.0-dev.32.13",
     "native/core/abi/services/kiln_markers_map.h:40": "#define KILN_MARKERS_MAP_SERVICE",
     "native/core/abi/services/kiln_pins.h:55": "#define KILN_PINS_SERVICE",
-    "native/core/tests/map_native_sigdb_test.py:139-155": "# 3. the hidden-marker",
+    "native/core/tests/map_native_sigdb_test.py:140-156": "# 3. the hidden-marker",
     "native/services/markers/anchors.cpp:1-10": "// SPDX-License-Identifier",
     "native/services/markers/anchors.cpp:206": "auto s_ca = gf::spawn",
     "native/services/markers/anchors.cpp:209": "auto s_db = s_cb.ok()",
@@ -54,7 +54,7 @@
     "native/services/net/net.cpp:2288": "s.create_guard = gf::",
     "native/services/net/net.cpp:2299-2306": "if (s.create_guard) return",
     "sigdb/symbols/client.d/map-native.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/map-native.json:236": "\"markers.game_hidden",
+    "sigdb/symbols/client.d/map-native.json:251": "\"markers.game_hidden",
     "sigdb/symbols/client.d/markers-map-delete.json:1-5": {"text": "\"format\": 1,", "offset": 1},
     "sigdb/symbols/client.d/net.json:290": "\"net.create_game_drops"
   }

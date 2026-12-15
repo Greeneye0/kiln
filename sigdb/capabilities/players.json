@@ -1249,7 +1249,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:75-166"
+        "native/services/players/tests/action_holds_sigdb_test.py:87-178"
       ],
       "confidence": "checked"
     },
@@ -1271,7 +1271,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:75-166"
+        "native/services/players/tests/action_holds_sigdb_test.py:87-178"
       ],
       "confidence": "checked"
     },
@@ -1296,7 +1296,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:123-151"
+        "native/services/players/tests/action_holds_sigdb_test.py:135-163"
       ],
       "confidence": "checked"
     },
@@ -1344,7 +1344,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:65-149",
+        "native/services/players/tests/action_holds_sigdb_test.py:77-161",
         "mods/tests/action-holds-test/ActionHoldsTestMod.cs:334-463"
       ],
       "confidence": "checked"
@@ -1367,7 +1367,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:75-166"
+        "native/services/players/tests/action_holds_sigdb_test.py:87-178"
       ],
       "confidence": "checked",
       "note": "This row identifies the hint hook; logical Glider input suppression in playerHolds/Frame prevents deployment and stamina cost (verified by mods/tests/action-holds-test)."
@@ -1425,8 +1425,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/respawn-choice.json:9",
-        "native/services/players/tests/respawn_choice_sigdb_test.py:71",
-        "native/services/players/tests/respawn_choice_sigdb_test.py:154",
+        "native/services/players/tests/respawn_choice_sigdb_test.py:74",
+        "native/services/players/tests/respawn_choice_sigdb_test.py:165",
         "managed/services/Kiln.Players/RespawnChoice.cs:236",
         "managed/services/Kiln.Players/RespawnChoice.cs:405"
       ],

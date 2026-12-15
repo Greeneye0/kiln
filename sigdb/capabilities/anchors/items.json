@@ -466,7 +466,7 @@
     "native/services/items/storage_ammo.cpp:92": "auto sub = gf::items",
     "native/services/items/storage_ammo_logic.h:51-63": "inline bool layout_ok",
     "native/services/items/storage_ammo_logic.h:98-110": "inline bool fill(uint8_t",
-    "native/services/items/tests/perk_slots_sigdb_test.py:31-66": "def verify(build, path",
+    "native/services/items/tests/perk_slots_sigdb_test.py:32-67": "def verify(build, path",
     "native/services/items/toolwear.cpp:192-227": "// ---- the hooks --------------------------------------------------------------------------------------------------------",
     "native/services/items/toolwear.cpp:194-207": "void on_wear_item_before",
     "native/services/items/toolwear.cpp:209-231": "void on_wear_item_after",

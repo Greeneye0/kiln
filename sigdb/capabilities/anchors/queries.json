@@ -95,7 +95,7 @@
     "native/services/queries/water_core.h:128-155": "inline bool water_clamp_box",
     "native/services/queries/water_core.h:163": "inline uint32_t water_add_status",
     "sigdb/symbols/server.d/placement-colliders.json:82-96": "\"queries.collider_volume",
-    "sigdb/symbols/server.d/placement-colliders.json:131-161": "\"queries.collider_residency",
+    "sigdb/symbols/server.d/placement-colliders.json:146-176": "\"queries.collider_residency",
     "sigdb/symbols/server.d/queries-ground.json:6-11": "\"queries/ResetBoundsSet\":",
     "sigdb/symbols/server.d/queries-ground.json:12-31": "\"queries/FogSample\":",
     "sigdb/symbols/server.d/queries-water.json:5-32": "\"symbols\": {",
