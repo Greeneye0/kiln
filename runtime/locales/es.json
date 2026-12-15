@@ -132,6 +132,19 @@
   "shell": {
     "sections": {
       "commands": "Comandos"
+    },
+    "confirm": {
+      "kicker": "Confirmar cambios",
+      "reset": {
+        "title": "¿Restablecer los ajustes de {owner}?",
+        "body": "¿Devolver los ajustes editables de {owner} a sus valores predeterminados? Puedes deshacer este cambio.",
+        "hidden": {
+          "one": "Esto también restablece {count} ajuste que tu búsqueda oculta.",
+          "other": "Esto también restablece {count} ajustes que tu búsqueda oculta."
+        },
+        "safe": "Conservar ajustes",
+        "act": "Restablecer valores"
+      }
     }
   },
   "mods": {
@@ -194,7 +207,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "Orden de carga",
+      "name_az": "Nombre de A a Z",
+      "name_za": "Nombre de Z a A",
+      "author_az": "Autor de A a Z",
+      "author_za": "Autor de Z a A",
+      "added_new": "Añadidos recientes",
+      "added_old": "Añadidos antiguos"
+    },
     "detail": {
+      "homepage_nexus": "Ver en Nexus Mods",
+      "homepage": "Abrir {host}",
       "whatsnew": "Novedades",
       "whatsnew_all": "Mostrar todas las versiones ({count})",
       "whatsnew_less": "Mostrar solo la más reciente",
@@ -202,6 +226,7 @@
       "copy_path": "Copiar ruta",
       "path_copied": "Copiado",
       "path_not_copied": "No se pudo copiar",
+      "raw_added": "Añadido",
       "metadata_failed": "No se pudo leer {file} ({reason}).",
       "metadata_failed_kept": "No se pudo actualizar {file} ({reason}). Se muestran los últimos detalles legibles.",
       "metadata_reason_invalid": "JSON no válido",
@@ -1527,6 +1552,29 @@
       "off": "Vuelo desactivado: un salto vuelve a ser un salto.",
       "no_flight": "El vuelo del personaje no está activado para ti aquí.",
       "jump_here": "Aquí el vuelo del personaje despega saltando: el Kiln del servidor es más antiguo o una de sus reglas pide saltar."
+    }
+  },
+  "settingspage": {
+    "search": "Buscar Kiln, un mod o un ajuste",
+    "found": "Ajustes: {settings}",
+    "form_search": "Buscar en estos ajustes",
+    "form_none": "Ningún ajuste de aquí coincide con \"{term}\". Borra la búsqueda para verlos todos.",
+    "empty": {
+      "title": "No hay ajustes que coincidan",
+      "hint": "Prueba con otro nombre de mod o de ajuste.",
+      "clear": "Borrar búsqueda"
+    },
+    "reset": {
+      "button": "Restablecer valores",
+      "ask": {
+        "one": "¿Restablecer {count} ajuste a su valor predeterminado?",
+        "other": "¿Restablecer {count} ajustes a sus valores predeterminados?"
+      },
+      "keep": "Conservar ajustes",
+      "confirm": "Restablecer"
+    },
+    "inspector": {
+      "no_match": "Ningún ajuste coincide con la búsqueda."
     }
   }
 }

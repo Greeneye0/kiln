@@ -2,9 +2,10 @@
 // The Kiln shell's Mods page (lane C2 of the in-game UI rebuild, 0.2.0-dev.32.2; DESIGN.md "Reading the screen", "Browsing
 // a long library"; plates 01, 07, 12, 15; the mock's style.css .split / .book / .modrow / .listfoot is the pixel reference).
 // Two panes on the shell's work area (22 units apart, 1.18 : 1):
-//  - the library (a list book): INSTALLED MODS and the installed count, the search with its clear X, the engine selector,
-//    the state tabs, the scroll list of 82-unit rows (icon, name, author · engine, version, state badge) with its rail, the
-//    range counter "12–19 of 46" and the menu entries' directory button;
+//  - the library (a list book): INSTALLED MODS and the installed count, the search with its clear X, the sort and engine
+//    selectors (beside the search, or on a line of their own where it would have no room: PlaceFilters), the state tabs, the
+//    scroll list of 82-unit rows (icon, name, author · engine, version, state badge) with its rail, the range counter
+//    "12–19 of 46" and the menu entries' directory button;
 //  - the detail (the framed pane, PageModsDetail.cs).
 // Plugged into the shell by its partial method (IKilnPage.cs). Without kiln.ui.widgets (an older kiln-ui.dll) it hands the
 // section to today's page (ShellLegacyPages). The rules without drawing are PageModsModel.cs. Render thread only.
@@ -69,7 +70,7 @@ internal sealed partial class PageMods : IKilnPage
 
     // the focus keys the shell remembers per section (IKilnPage: Focused / WantsFocus)
     // (the search is remembered as the list: focusing it again would start typing)
-    internal const string FocusList = "mods.list", FocusEngine = "mods.engine", FocusTabs = "mods.state", FocusPrimary = "mods.primary",
+    internal const string FocusList = "mods.list", FocusSort = "mods.sort", FocusEngine = "mods.engine", FocusTabs = "mods.state", FocusPrimary = "mods.primary",
         FocusSettings = "mods.settings", FocusEntries = "mods.entries";
 
     // the layout in UI units (style.css: .split, .panelhead, .searchline, .tabs, .listwindow, .listfoot). The list's frame is
@@ -79,6 +80,34 @@ internal sealed partial class PageMods : IKilnPage
     private const float HeadPadX = 33, HeadPadTop = 31, LineX = 30, SearchTop = 108, ControlH = 47, SelectGap = 12,
         TabsX = 31, TabsTop = 168, TabsH = 47, ListTop = 225, ListLeft = 24, ListRight = 21, FootH = 60,
         SelectMinW = 152, CounterSize = 19, FootSize = 17;
+    // a selector's box beside its words (kiln.ui.widgets' dropdown: 13 units before them, the chevron's 26 after, and rounding),
+    // and the least width the search is left with on the selectors' line (times the player's text scale above 1)
+    private const float SelectChrome = 42, SearchMinW = 220;
+
+    /// <summary>Where the search, the two selectors, the state tabs and the list's top are, in units from the panel's corner.</summary>
+    internal readonly record struct FilterPlaces(PageRect Search, PageRect Sort, PageRect Engine, PageRect Tabs, float List);
+
+    /// <summary>The filters of a library panel <paramref name="width"/> units wide, whose selectors' widest words are
+    /// <paramref name="sortText"/> and <paramref name="engineText"/> units wide: on one line (plate 01) while the search keeps
+    /// room to type in, else (a small canvas, large text, a language of long words) the selectors on a line of their own
+    /// under it, sharing what is left equally, and what follows that much lower.</summary>
+    internal static FilterPlaces PlaceFilters(float width, float sortText, float engineText, float textScale)
+    {
+        float sortW = Math.Max(SelectMinW, sortText + SelectChrome), engineW = Math.Max(SelectMinW, engineText + SelectChrome);
+        float line = width - 2 * LineX, searchW = line - sortW - engineW - 2 * SelectGap, drop = 0, selectY = SearchTop;
+        if (searchW < SearchMinW * Math.Max(1, textScale))
+        {
+            searchW = line;
+            drop = ControlH + SelectGap;
+            selectY += drop;
+            var share = (line - SelectGap - sortW - engineW) / 2;
+            sortW = Math.Clamp(sortW + share, 0, Math.Max(0, line - SelectGap));
+            engineW = Math.Max(0, line - SelectGap - sortW);
+        }
+        var engineX = width - LineX - engineW;
+        return new FilterPlaces(new PageRect(LineX, SearchTop, searchW, ControlH), new PageRect(engineX - SelectGap - sortW, selectY, sortW, ControlH),
+            new PageRect(engineX, selectY, engineW, ControlH), new PageRect(TabsX, TabsTop + drop, width - 2 * TabsX, TabsH), ListTop + drop);
+    }
 
     private readonly ModsLibrary _lib = new();
     private readonly UiScrollList _list = new();
@@ -93,8 +122,8 @@ internal sealed partial class PageMods : IKilnPage
     private float _s = 1;
 
     // focus and keys this frame
-    private bool _focusRow, _focusEngine, _focusTabs, _focusEntries;
-    private bool _searchFocused, _searchTyping, _engineOpen;
+    private bool _focusRow, _focusSort, _focusEngine, _focusTabs, _focusEntries;
+    private bool _searchFocused, _searchTyping, _selectorOpen;
 
     internal const double DoubleClickMs = 500;
     private string? _lastClickKey;
@@ -282,6 +311,7 @@ internal sealed partial class PageMods : IKilnPage
     private void TakeFocus(ShellPageContext ctx)
     {
         if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
+        if (ctx.WantsFocus(FocusSort)) _focusSort = true;
         if (ctx.WantsFocus(FocusEngine)) _focusEngine = true;
         if (ctx.WantsFocus(FocusTabs)) _focusTabs = true;
         if (ctx.WantsFocus(FocusPrimary)) _focusPrimary = true;
@@ -296,9 +326,9 @@ internal sealed partial class PageMods : IKilnPage
     // X clears it there)
     private void Shortcuts(UiDraw ui, ShellPageContext ctx)
     {
-        // nothing while the shell's confirmation is up (it has the input; Letter already says no then), the engine selector's
+        // nothing while the shell's confirmation is up (it has the input; Letter already says no then), a selector's
         // list is open, or the page holds the keys (a ShroudForge field typed in)
-        if (ctx.ModalUp || ctx.HoldsKeys || _searchFocused || _engineOpen || ctx.Route == EntriesRoute ||
+        if (ctx.ModalUp || ctx.HoldsKeys || _searchFocused || _selectorOpen || ctx.Route == EntriesRoute ||
             SettingsOf(_lib.Selected) is not { } owner) return;
         if (ctx.Letter('S') || ui.KeyPressed(UiKey.GamepadX)) OpenSettings(ctx, owner);
     }
@@ -342,7 +372,7 @@ internal sealed partial class PageMods : IKilnPage
     // or controller navigation and clicks behind a modal only select or ignore).
     private bool IsRowDoubleClick(UiDraw ui, ShellPageContext ctx, in UiWidgetState st, string key)
     {
-        if (ctx.ModalUp || _engineOpen || ctx.Device == ShellDevice.Gamepad || ctx.NavVisible ||
+        if (ctx.ModalUp || _selectorOpen || ctx.Device == ShellDevice.Gamepad || ctx.NavVisible ||
             st.Active || ui.KeyPressed(UiKey.Enter) || !PointerOverRow(ui, st))
         {
             ClearClick();
@@ -394,9 +424,8 @@ internal sealed partial class PageMods : IKilnPage
         try
         {
             Head(ui, r);
-            Filters(ui, ctx, r, snap);
-            var list = new PageRect(r.X + U(ListLeft), r.Y + U(ListTop), r.Width - U(ListLeft + ListRight),
-                Math.Max(0, r.Height - U(ListTop + FootH)));
+            var top = Filters(ui, ctx, r, snap);
+            var list = new PageRect(r.X + U(ListLeft), r.Y + U(top), r.Width - U(ListLeft + ListRight), Math.Max(0, r.Height - U(top + FootH)));
             ListRect = list;
             Place(ui, list.X, list.Y);
             if (ui.BeginChild("##kiln.mods.rows", list.Width, list.Height, UiChildFlags.NavFlattened,
@@ -443,25 +472,26 @@ internal sealed partial class PageMods : IKilnPage
         _labelsGeneration = KilnText.Generation;
         _engines = [KilnText.T("modspage.engines.all"), "Kiln", "ShroudForge", "EML", "XHL", KilnText.T("modspage.engines.other")];
         _sorts = [KilnText.T("modspage.sort.load_order"), KilnText.T("modspage.sort.name_az"), KilnText.T("modspage.sort.name_za"),
-            KilnText.T("modspage.sort.author_az"), KilnText.T("modspage.sort.author_za")];  // ModsSort's order
+            KilnText.T("modspage.sort.author_az"), KilnText.T("modspage.sort.author_za"), KilnText.T("modspage.sort.added_new"),
+            KilnText.T("modspage.sort.added_old")];  // ModsSort's order
         _tabs = [KilnText.T("modspage.state.all"), KilnText.T("modspage.state.on"), KilnText.T("modspage.state.off"),
             KilnText.T("modspage.state.error"), KilnText.T("modspage.state.restart")];
     }
 
     // The search with its clear X, the sort and engine selectors and the state tabs: they stay put while the list scrolls.
-    private void Filters(UiDraw ui, ShellPageContext ctx, PageRect r, CatalogSnapshot snap)
+    // Answers where the list begins (units from the panel's top).
+    private float Filters(UiDraw ui, ShellPageContext ctx, PageRect r, CatalogSnapshot snap)
     {
         Labels();
-        var y = r.Y + U(SearchTop);
-        var selectW = U(SelectMinW);
-        foreach (var e in _engines) selectW = Math.Max(selectW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(40));  // .select: 13 + 16 + chevron
-        var x1 = r.Right - U(LineX);
-        var sortW = U(SelectMinW);
-        foreach (var e in _sorts) sortW = Math.Max(sortW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(62));  // 13 + 16 + chevron, and room: the box draws its text wider than this measure
-        var x0 = x1 - selectW - U(SelectGap);  // the sort selector's right edge
+        // the words at the style's own size and the player's text scale, as the boxes draw them
+        float sortText = 0, engineText = 0;
+        foreach (var e in _sorts) sortText = Math.Max(sortText, Measure(ui, e, GameTextStyle.UiControl).W);
+        foreach (var e in _engines) engineText = Math.Max(engineText, Measure(ui, e, GameTextStyle.UiControl).W);
+        var at = PlaceFilters(r.Width / _s, sortText / _s, engineText / _s, _t.TextScale);
+        void Next(PageRect p) => ui.PlaceNextWidget(r.X + U(p.X), r.Y + U(p.Y), r.X + U(p.Right), r.Y + U(p.Bottom));
 
         var search = _lib.Search;
-        ui.PlaceNextWidget(r.X + U(LineX), y, x0 - sortW - U(SelectGap), y + U(ControlH));
+        Next(at.Search);
         ui.SearchField("##kiln.mods.search", ref search, KilnText.T("modspage.search"));
         var st = ui.LastWidget;
         // (typed in, the box has Esc / B and the shell waits by itself: UiWidgets.HeldBack; only focused with a term, Back
@@ -476,16 +506,20 @@ internal sealed partial class PageMods : IKilnPage
 
         // the order of the list (the filters and the selected mod stay; the mod is brought into view)
         var sort = (int)_lib.Sort;
-        ui.PlaceNextWidget(x0 - sortW, y, x0, y + U(ControlH));
+        Next(at.Sort);
+        if (_focusSort)
+        {
+            ui.FocusKeyboardHere();
+            _focusSort = false;
+        }
         ui.Dropdown("##kiln.mods.sort", ref sort, _sorts);
         st = ui.LastWidget;
-        var sortOpen = st.Active;
+        _selectorOpen = st.Active;  // a selector's list is open: Esc / B close it (the shell waits by itself), X / S wait (Shortcuts)
         if (st.Clicked || st.Active || st.Changed || st.Cancelled) ClearClick();
-        if (st.Focused) ctx.Focused(FocusEngine);  // remembered with the engine selector beside it
-        _lib.SetSort((ModsSort)sort);
+        if (st.Focused) ctx.Focused(FocusSort);
 
         var engine = (int)_lib.Engine;
-        ui.PlaceNextWidget(x1 - selectW, y, x1, y + U(ControlH));
+        Next(at.Engine);
         if (_focusEngine)
         {
             ui.FocusKeyboardHere();
@@ -493,12 +527,12 @@ internal sealed partial class PageMods : IKilnPage
         }
         ui.Dropdown("##kiln.mods.engine", ref engine, _engines);
         st = ui.LastWidget;
-        _engineOpen = st.Active || sortOpen;  // a selector's list is open: Esc / B close it (the shell waits by itself), X / S wait (Shortcuts)
+        _selectorOpen |= st.Active;
         if (st.Clicked || st.Active || st.Changed || st.Cancelled) ClearClick();
         if (st.Focused) ctx.Focused(FocusEngine);
 
         var tab = (int)_lib.Tab;
-        ui.PlaceNextWidget(r.X + U(TabsX), r.Y + U(TabsTop), r.Right - U(TabsX), r.Y + U(TabsTop + TabsH));
+        Next(at.Tabs);
         if (_focusTabs)
         {
             ui.FocusKeyboardHere();
@@ -511,11 +545,13 @@ internal sealed partial class PageMods : IKilnPage
 
         var e2 = Enum.IsDefined((ModsEngine)engine) ? (ModsEngine)engine : ModsEngine.All;
         var t2 = Enum.IsDefined((ModsStateTab)tab) ? (ModsStateTab)tab : ModsStateTab.All;
-        if (_lib.SetFilters(search, e2, t2))
+        var changed = _lib.SetSort((ModsSort)sort);
+        if (_lib.SetFilters(search, e2, t2) || changed)
         {
             ClearClick();
-            _lib.Update(snap, _facts);  // this frame's list shows the new matches
+            _lib.Update(snap, _facts);  // this frame's list shows the new matches, in the new order
         }
+        return at.List;
     }
 
     // The rows in view (UiScrollList: the rail, the fades, the arrows and the selection following free scrolling).
@@ -530,7 +566,7 @@ internal sealed partial class PageMods : IKilnPage
             ClearClick();
             return;
         }
-        if (ctx.ModalUp || _engineOpen || ctx.Device == ShellDevice.Gamepad || ctx.NavVisible) ClearClick();
+        if (ctx.ModalUp || _selectorOpen || ctx.Device == ShellDevice.Gamepad || ctx.NavVisible) ClearClick();
         var focused = false;
         var rowClicked = false;
         var pendingRowKept = false;

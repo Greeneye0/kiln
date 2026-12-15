@@ -12,10 +12,11 @@
 //    the player's language).
 //  - A mod's detail: what the eyeline, title, byline, description, problem, installation pairs, actions and the ids / paths
 //    shown on demand say for each kind of mod.
-//  - What a mod's manifest says beyond the catalog (authors, description), read on a worker (ModAboutCache).
+//  - What a mod's manifest says beyond the catalog (authors, description, its own page: ModHomepage), read on a worker
+//    (ModAboutCache).
 // Nothing here draws or touches ImGui; ModAboutCache reads files on a worker only.
-using System.Globalization;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -72,9 +73,14 @@ internal enum ModsSort
     /// <summary>By the authors line, then the name A to Z; mods without a known author last (also Z to A).</summary>
     AuthorAz = 3,
     AuthorZa = 4,
+    /// <summary>By the day the launcher imported the version in use (<see cref="CatalogMod.Imported"/>), the newest first; mods
+    /// without a known one last (also the oldest first).</summary>
+    AddedNew = 5,
+    AddedOld = 6,
 }
 
-/// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line) and its description.</summary>
+/// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line), its description and its own page
+/// (<see cref="ModHomepage.Of"/>); each empty when the manifest has none.</summary>
 internal sealed record ModAbout(string Authors, string Description, string Url = "")
 {
     public static readonly ModAbout None = new("", "");
@@ -140,22 +146,27 @@ internal sealed record ModsRow(CatalogMod Mod, string Key, ModPackageState State
 /// <summary>The Mods page's rules as plain functions.</summary>
 internal static class ModsRules
 {
-    /// <summary>The rows in <paramref name="sort"/>'s order, by the names the list shows, as the player's language orders
-    /// them and without regard to case; rows that compare equal keep the catalog's order. By author: the authors line
-    /// (<paramref name="authors"/>), then the name A to Z, and the mods without a known author last in both directions.</summary>
+    /// <summary>The rows in <paramref name="sort"/>'s order, by the names the list shows, letter by letter and upper and lower
+    /// case alike. The game runs .NET without any language's rules (invariant globalization), so an accented letter or another
+    /// alphabet comes after Z in every language; ordinal comparison says so here and in the tests. By author: the authors line
+    /// (<paramref name="authors"/>), then the name A to Z; by import: the time, then the name A to Z; the mods without a known
+    /// one last in both directions. Equal rows go by the mod's id, then its key, in every order: never by how the catalog
+    /// happened to list them.</summary>
     public static List<ModsRow> Sorted(List<ModsRow> rows, ModsSort sort, IReadOnlyDictionary<ModsRow, string>? authors)
     {
-        var text = StringComparer.Create(System.Globalization.CultureInfo.CurrentUICulture, System.Globalization.CompareOptions.IgnoreCase);
+        var text = StringComparer.OrdinalIgnoreCase;
         string AuthorOf(ModsRow r) => authors is not null && authors.TryGetValue(r, out var a) ? a : "";
-        IEnumerable<ModsRow> ordered = sort switch  // (OrderBy is a stable sort)
+        var ordered = sort switch
         {
             ModsSort.NameAz => rows.OrderBy(r => r.Title, text),
             ModsSort.NameZa => rows.OrderByDescending(r => r.Title, text),
             ModsSort.AuthorAz => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenBy(AuthorOf, text).ThenBy(r => r.Title, text),
             ModsSort.AuthorZa => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenByDescending(AuthorOf, text).ThenBy(r => r.Title, text),
-            _ => rows,
+            ModsSort.AddedNew => rows.OrderBy(r => r.Mod.Imported is null).ThenByDescending(r => r.Mod.Imported).ThenBy(r => r.Title, text),
+            ModsSort.AddedOld => rows.OrderBy(r => r.Mod.Imported is null).ThenBy(r => r.Mod.Imported).ThenBy(r => r.Title, text),
+            _ => null,
         };
-        return [.. ordered];
+        return ordered is null ? rows : [.. ordered.ThenBy(r => r.Mod.Id, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)];
     }
 
     /// <summary>The engine selector's choice a catalog engine kind is listed under: its mod-icon emblem family.</summary>
@@ -551,8 +562,8 @@ internal sealed record ModDetail
     public required string Title { get; init; }
     /// <summary>"By Iona Vale · Version 1.4.2" (either part alone when the other is not known; empty with neither).</summary>
     public required string Byline { get; init; }
-    /// <summary>The mod's own page (its manifest's "url", https), and the words of the line that opens it ("View on
-    /// Nexus Mods" for a nexusmods.com link, else the host named); null: the manifest gives none, no line.</summary>
+    /// <summary>The mod's own page (<see cref="ModHomepage.Of"/>) and the words of the line that opens it
+    /// (<see cref="ModHomepage.Words"/>); null: the manifest gives none, no line.</summary>
     public string? Homepage { get; init; }
     public string HomepageLabel { get; init; } = "";
     public required string Description { get; init; }
@@ -595,14 +606,6 @@ internal sealed record ModDetail
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
     /// <summary>The player muted this mod's "What's new" window (the section's switch "Show after updates" is off).</summary>
     public bool ChangelogMuted { get; init; }
-
-    /// <summary>The words of the line that opens a mod's page: Nexus Mods by its name, any other site by its host.</summary>
-    internal static string HomepageWords(string url)
-    {
-        var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.IdnHost : "";
-        return host is "nexusmods.com" || host.EndsWith(".nexusmods.com", StringComparison.Ordinal)
-            ? KilnText.T("modspage.detail.homepage_nexus") : KilnText.T("modspage.detail.homepage", ("host", host));
-    }
 
     /// <summary>The detail of <paramref name="row"/>'s mod.</summary>
     public static ModDetail For(ModsRow row, ModAbout? about, in ModDetailFacts f)
@@ -702,6 +705,7 @@ internal sealed record ModDetail
         var path = m.Folder is { Length: > 0 } folder ? folder : null;
         var pathRow = path is null ? -1 : raw.Count;
         if (path is not null) raw.Add((KilnText.T("modspage.detail.raw_folder"), path));
+        if (m.Imported is { } imported) raw.Add((KilnText.T("modspage.detail.raw_added"), ModImported.Day(imported)));
         var note = f.Snapshot.Engines.FirstOrDefault(e => e.Kind == m.Engine)?.Note;
         var notes = string.Join(" ", new[] { ModCatalog.EngineAbout(m.Engine), note ?? "" }.Where(t => t.Length > 0));
 
@@ -711,7 +715,7 @@ internal sealed record ModDetail
             Title = row.Title,
             Byline = byline,
             Homepage = about is { Url.Length: > 0 } ? about.Url : null,
-            HomepageLabel = about is { Url.Length: > 0 } ? HomepageWords(about.Url) : "",
+            HomepageLabel = about is { Url.Length: > 0 } ? ModHomepage.Words(about.Url) : "",
             Description = description,
             Badge = row.Badge,
             Tone = row.Tone,
@@ -1040,7 +1044,7 @@ internal sealed partial class ModAboutCache
         {
             return new Entry(
                 About: o.About,
-                HasGood: !o.Absent && (o.About.Authors.Length > 0 || o.About.Description.Length > 0),
+                HasGood: !o.Absent && o.About != ModAbout.None,
                 EverHadManifest: o.EverHadManifest,
                 Failure: null,
                 ContentDir: o.ContentDir,
@@ -1318,11 +1322,12 @@ internal sealed partial class ModAboutCache
     }
 
     /// <summary>A manifest's authors ("authors": a string or a list; else "author") and description, as one plain line each
-    /// (control characters out, runs of spaces as one; a description keeps its line breaks). None for anything else.</summary>
+    /// (control characters out, runs of spaces as one; a description keeps its line breaks), and the mod's own page. None for
+    /// anything else.</summary>
     public static ModAbout Parse(ReadOnlySpan<byte> json) =>
         TryParse(json, out var about, out _, out _) ? about : ModAbout.None;
 
-    /// <summary>Parses a manifest's authors and description; false when the bytes are not a valid JSON object.</summary>
+    /// <summary>Parses a manifest's authors, description and page; false when the bytes are not a valid JSON object.</summary>
     internal static bool TryParse(ReadOnlySpan<byte> json, out ModAbout about, out ModAboutFailureKind? failure, out string? detail)
     {
         about = ModAbout.None;
@@ -1365,8 +1370,8 @@ internal sealed partial class ModAboutCache
             var line = Clean(string.Join(", ", authors.Select(a => Clean(a, false, MaxAuthors)).Where(a => a.Length > 0)), false, MaxAuthors);
             var description = root.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
                 ? Clean(d.GetString() ?? "", true, MaxDescription) : "";
-            var url = root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? PageUrl(u.GetString() ?? "") : "";
-            about = line.Length == 0 && description.Length == 0 && url.Length == 0 ? ModAbout.None : new ModAbout(line, description, url);
+            var said = new ModAbout(line, description, ModHomepage.Of(root));
+            if (said != ModAbout.None) about = said;
             return true;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
@@ -1375,22 +1380,6 @@ internal sealed partial class ModAboutCache
             detail = e.Message;
             return false;  // a lone surrogate escape, a broken file
         }
-    }
-
-    /// <summary>The most of a manifest's "url" kept (Client.OpenUrl's own bound).</summary>
-    internal const int MaxUrl = 2048;
-
-    /// <summary>A manifest's "url" as the page offers it: an absolute https link with a host and no user name, at most
-    /// <see cref="MaxUrl"/> characters, none of them a space, a backslash, a control or a format character; "" for
-    /// anything else (the page shows no link). Client.OpenUrl judges it again and asks the player before it opens.</summary>
-    internal static string PageUrl(string s)
-    {
-        s = s.Trim();
-        if (s.Length is 0 or > MaxUrl) return "";
-        foreach (var c in s)
-            if (c == '\\' || char.IsWhiteSpace(c) || char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) return "";
-        return Uri.TryCreate(s, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0 && uri.UserInfo.Length == 0
-            ? s : "";
     }
 
     // Control and format characters out (a direction override would turn the rest of the line, a zero-width one hide
@@ -1413,7 +1402,7 @@ internal sealed partial class ModAboutCache
                 space = sb.Length > 0 && sb[^1] != '\n';
                 continue;
             }
-            if (char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) continue;
+            if (char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) continue;
             if (space) sb.Append(' ');
             space = false;
             sb.Append(c);

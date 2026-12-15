@@ -303,6 +303,10 @@
       "reset": {
         "title": "Reset {owner} settings?",
         "body": "Restore the editable settings for {owner} to their defaults? You can undo this change.",
+        "hidden": {
+          "one": "This also resets {count} setting your search hides.",
+          "other": "This also resets {count} settings your search hides."
+        },
         "safe": "Keep settings",
         "act": "Reset to defaults"
       },
@@ -397,7 +401,9 @@
       "name_az": "Name A to Z",
       "name_za": "Name Z to A",
       "author_az": "Author A to Z",
-      "author_za": "Author Z to A"
+      "author_za": "Author Z to A",
+      "added_new": "Newest added",
+      "added_old": "Oldest added"
     },
     "engines": {
       "all": "All engines",
@@ -465,6 +471,7 @@
       "raw_id": "Mod id",
       "raw_engine": "Engine",
       "raw_folder": "Folder",
+      "raw_added": "Added",
       "needs": "Needs",
       "status": "Status",
       "entries": "In the game's menu",

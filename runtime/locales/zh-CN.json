@@ -129,6 +129,18 @@
   "shell": {
     "sections": {
       "commands": "命令"
+    },
+    "confirm": {
+      "kicker": "确认更改",
+      "reset": {
+        "title": "重置 {owner} 的设置？",
+        "body": "将 {owner} 的可编辑设置恢复为默认值？此更改可以撤销。",
+        "hidden": {
+          "other": "这也会重置被搜索隐藏的 {count} 项设置。"
+        },
+        "safe": "保留设置",
+        "act": "恢复默认"
+      }
     }
   },
   "mods": {
@@ -191,7 +203,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "加载顺序",
+      "name_az": "名称 A 到 Z",
+      "name_za": "名称 Z 到 A",
+      "author_az": "作者 A 到 Z",
+      "author_za": "作者 Z 到 A",
+      "added_new": "最近添加",
+      "added_old": "最早添加"
+    },
     "detail": {
+      "homepage_nexus": "在 Nexus Mods 上查看",
+      "homepage": "打开 {host}",
       "whatsnew": "更新内容",
       "whatsnew_all": "显示所有版本 ({count})",
       "whatsnew_less": "仅显示最新版本",
@@ -199,6 +222,7 @@
       "copy_path": "复制路径",
       "path_copied": "已复制",
       "path_not_copied": "无法复制",
+      "raw_added": "添加日期",
       "metadata_failed": "无法读取 {file} ({reason})。",
       "metadata_failed_kept": "无法刷新 {file} ({reason})。仍显示上次成功读取的详情。",
       "metadata_reason_invalid": "无效的 JSON",
@@ -1510,6 +1534,28 @@
       "off": "飞行已关闭：跳跃又是跳跃了。",
       "no_flight": "这里没有为你开启角色飞行。",
       "jump_here": "这里角色飞行通过跳跃起飞：服务器的 Kiln 较旧，或其规则要求跳跃。"
+    }
+  },
+  "settingspage": {
+    "search": "搜索 Kiln、模组或设置",
+    "found": "设置：{settings}",
+    "form_search": "搜索这些设置",
+    "form_none": "这里没有与“{term}”匹配的设置。清除搜索即可查看全部。",
+    "empty": {
+      "title": "没有匹配的设置",
+      "hint": "试试其他模组名或设置名。",
+      "clear": "清除搜索"
+    },
+    "reset": {
+      "button": "恢复默认",
+      "ask": {
+        "other": "将 {count} 项设置恢复为默认值？"
+      },
+      "keep": "保留设置",
+      "confirm": "恢复"
+    },
+    "inspector": {
+      "no_match": "没有与搜索匹配的设置。"
     }
   }
 }

@@ -311,6 +311,12 @@
       "reset": {
         "title": "Przywrócić domyślne ustawienia {owner}?",
         "body": "Przywrócić domyślne wartości edytowalnych ustawień {owner}? Możesz cofnąć tę zmianę.",
+        "hidden": {
+          "one": "To przywróci też {count} ustawienie ukryte przez wyszukiwanie.",
+          "few": "To przywróci też {count} ustawienia ukryte przez wyszukiwanie.",
+          "many": "To przywróci też {count} ustawień ukrytych przez wyszukiwanie.",
+          "other": "To przywróci też {count} ustawienia ukrytego przez wyszukiwanie."
+        },
         "safe": "Zostaw ustawienia",
         "act": "Przywróć domyślne"
       },
@@ -396,6 +402,15 @@
       "other": "{count} moda"
     },
     "search": "Szukaj modów lub autorów",
+    "sort": {
+      "load_order": "Kolejność wczytywania",
+      "name_az": "Nazwa od A do Z",
+      "name_za": "Nazwa od Z do A",
+      "author_az": "Autor od A do Z",
+      "author_za": "Autor od Z do A",
+      "added_new": "Ostatnio dodane",
+      "added_old": "Najdawniej dodane"
+    },
     "engines": {
       "all": "Wszystkie silniki",
       "other": "Inne"
@@ -434,6 +449,8 @@
       "kind": "Mod {engine}",
       "by_version": "Autor: {author}   ·   Wersja {version}",
       "by": "Autor: {author}",
+      "homepage_nexus": "Zobacz na Nexus Mods",
+      "homepage": "Otwórz {host}",
       "version": "Wersja {version}",
       "whatsnew": "Co nowego",
       "whatsnew_all": "Pokaż wszystkie wersje ({count})",
@@ -460,6 +477,7 @@
       "raw_id": "ID moda",
       "raw_engine": "Silnik",
       "raw_folder": "Folder",
+      "raw_added": "Dodano",
       "needs": "Wymaga",
       "status": "Stan",
       "entries": "W menu gry",
@@ -797,7 +815,7 @@
   "settingspage": {
     "title": "Ustawienia",
     "title_short": "Ustawienia",
-    "search": "Szukaj w Kiln lub modzie",
+    "search": "Szukaj w Kiln, modzie lub ustawieniu",
     "group": {
       "kiln": "Preferencje Kiln",
       "mods": "Ustawienia modów"
@@ -810,13 +828,16 @@
     },
     "count_page": "Własna strona ustawień",
     "count_actions": "Akcje",
+    "found": "Ustawienia: {settings}",
+    "form_search": "Szukaj w tych ustawieniach",
+    "form_none": "Żadne ustawienie tutaj nie pasuje do \"{term}\". Wyczyść wyszukiwanie, aby zobaczyć wszystkie.",
     "marker": {
       "restart": "Wymaga restartu",
       "modified": "Zmienione"
     },
     "empty": {
       "title": "Brak pasujących ustawień",
-      "hint": "Spróbuj innej nazwy moda.",
+      "hint": "Spróbuj innej nazwy moda lub ustawienia.",
       "clear": "Wyczyść wyszukiwanie"
     },
     "on": "Wł.",
@@ -857,6 +878,7 @@
     "inspector": {
       "caption": "Szczegóły ustawienia",
       "none": "Ten mod nie ma tu własnych ustawień: poniżej jego strona i akcje.",
+      "no_match": "Żadne ustawienie nie pasuje do wyszukiwania.",
       "value": "Wartość",
       "scope": "Zakres",
       "current": "Bieżąca",

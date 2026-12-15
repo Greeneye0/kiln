@@ -129,6 +129,18 @@
   "shell": {
     "sections": {
       "commands": "コマンド"
+    },
+    "confirm": {
+      "kicker": "変更の確認",
+      "reset": {
+        "title": "{owner} の設定をリセットしますか？",
+        "body": "{owner} の変更できる設定を既定値に戻しますか？この変更は元に戻せます。",
+        "hidden": {
+          "other": "検索で隠れている {count} 個の設定も既定値に戻ります。"
+        },
+        "safe": "設定を残す",
+        "act": "既定値に戻す"
+      }
     }
   },
   "mods": {
@@ -191,7 +203,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "読み込み順",
+      "name_az": "名前 A-Z",
+      "name_za": "名前 Z-A",
+      "author_az": "作者 A-Z",
+      "author_za": "作者 Z-A",
+      "added_new": "追加が新しい順",
+      "added_old": "追加が古い順"
+    },
     "detail": {
+      "homepage_nexus": "Nexus Mods で見る",
+      "homepage": "{host} を開く",
       "whatsnew": "新着情報",
       "whatsnew_all": "すべてのバージョンを表示 ({count})",
       "whatsnew_less": "最新のみ表示",
@@ -199,6 +222,7 @@
       "copy_path": "パスをコピー",
       "path_copied": "コピーしました",
       "path_not_copied": "コピーできませんでした",
+      "raw_added": "追加日",
       "metadata_failed": "{file} を読み込めませんでした ({reason})。",
       "metadata_failed_kept": "{file} を更新できませんでした ({reason})。最後に読み込めた詳細を表示しています。",
       "metadata_reason_invalid": "無効なJSON",
@@ -1510,6 +1534,28 @@
       "off": "飛行オフ：ジャンプは再びジャンプです。",
       "no_flight": "ここではキャラクター飛行がオンになっていません。",
       "jump_here": "ここではキャラクター飛行はジャンプで離陸します：サーバーの Kiln が古いか、そのルールがジャンプを求めています。"
+    }
+  },
+  "settingspage": {
+    "search": "Kiln、Mod、設定を検索",
+    "found": "設定: {settings}",
+    "form_search": "この設定内を検索",
+    "form_none": "「{term}」に一致する設定はここにはありません。検索を消すとすべて表示されます。",
+    "empty": {
+      "title": "一致する設定がありません",
+      "hint": "別の Mod 名か設定名で試してください。",
+      "clear": "検索を消す"
+    },
+    "reset": {
+      "button": "既定値に戻す",
+      "ask": {
+        "other": "{count} 個の設定を既定値に戻しますか？"
+      },
+      "keep": "設定を残す",
+      "confirm": "戻す"
+    },
+    "inspector": {
+      "no_match": "検索に一致する設定がありません。"
     }
   }
 }

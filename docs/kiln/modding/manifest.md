@@ -13,7 +13,8 @@ the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entr
   "id": "my-mod",                       // required: [a-z0-9][a-z0-9._-]{0,63}; not kiln, kiln.api, game, enshrouded, native, permissions
   "name": "My Mod",                     // default: the id
   "version": "1.4.0",                   // required: semver (1 / 1.2 are read as 1.0.0 / 1.2.0)
-  "description": "…", "authors": ["…"], "license": "MIT", "url": "https://…",
+  "description": "…", "authors": ["…"], "license": "MIT",
+  "url": "https://…",                   // the mod's own page: a line in the Kiln menu opens it (see "url")
   "icon": "icon.png",                   // the mod's icon: a 256 x 256 sRGB PNG in the mod folder (see "icon")
   "apiVersion": "0.2",                  // required: Kiln mod API (see below)
   "side": "server",                     // server (default) | client | both
@@ -274,11 +275,32 @@ KL103; the file itself is [KL501](lint.md#kl501-file-missing), [KL503](lint.md#k
 Kiln.Ui's `ModIcons` gives the picture any mod shows, the default emblem included. A Kiln.Sdk project writes it with
 `KilnIcon`; a `mod-icon.png` beside the project file is copied into the mod without it.
 
+## The mod's own page (`url`)
+`url` is the page players should find the mod on: its Nexus Mods page, its repository, its own site. The launcher's mod
+details link to it and, since the next release, so does the mod's page in the [Kiln menu](../kiln-menu.md#mods): a line under
+its name, **View on Nexus Mods** for a mod's page there, else **Open** and the site's name. The game asks the player before
+the browser opens. `kiln.mod.json` is read alike from a mod folder and a `.kiln` package.
+
+```jsonc
+"url": "https://www.nexusmods.com/enshrouded/mods/310"
+```
+
+- **The link** starts with `https://` and names a public site: no user name or password, no port, no IP address, no local
+  name (`localhost`, `nas`, `pc.local`), at most 2048 characters. Write letters outside ASCII and spaces encoded
+  (`%20`; `xn--` for a host). Any other link shows no line, and the mod loads the same.
+- **Other names.** When `url` is missing or no such link, `homepage`, `website` and `website_url` are tried in this order,
+  because manifests of other frameworks use them. In a `kiln.mod.json` write `url`: Kiln warns about the others as unknown
+  keys.
+- **Nexus Mods without a `url`.** When none of them is a link and [`updates`](#where-new-versions-are-published-updates-since-020-dev28)
+  names a Nexus Mods page (`"provider": "nexus"` with its `modId`), the line opens that page. A GitHub `repository` there
+  is where the releases are and makes no line: give it as `url` if it is the mod's page.
+
 ## Where new versions are published (`updates`, since 0.2.0-dev.28)
 `updates` tells Kiln where to look for a newer version of the mod. The launcher and `kiln updates check`
 ([cli.md](cli.md)) read it and show a notice with a link to the release page. That is all they do with it: nothing is
-downloaded, installed or switched on by a check, and nothing in the game reads the key or makes a request. A mod loads
-the same with or without it.
+downloaded, installed or switched on by a check, and the game never looks for a version or makes a request. The one thing
+it reads here is the number of a Nexus Mods page, for the link of a mod without a [`url`](#the-mods-own-page-url). A mod
+loads the same with or without the key.
 
 Two providers. Each takes only its own properties; a property it does not know makes the whole `updates` unreadable.
 

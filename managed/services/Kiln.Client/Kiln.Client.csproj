@@ -19,6 +19,8 @@
     <!-- Client.OpenUrl's seams: Kiln.Ui draws its prompt (UrlOpener.Prompt); Kiln.Blocks' server windows use the same URL
          rules (UrlRules) and opener for their links; the Blocks tests drive both on fakes -->
     <InternalsVisibleTo Include="Kiln.Ui" />
+    <!-- the mod page's link through the opener's seams, and its rules against Kiln.Ui's (PageModsHomepageTests) -->
+    <InternalsVisibleTo Include="Kiln.Ui.Tests" />
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- Kiln.Rules' flight keys press the game's Jump and Sneak as Kiln's own subscriber (GameInput.ServiceOnSample) -->

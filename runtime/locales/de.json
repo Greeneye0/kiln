@@ -132,6 +132,19 @@
   "shell": {
     "sections": {
       "commands": "Befehle"
+    },
+    "confirm": {
+      "kicker": "Änderungen bestätigen",
+      "reset": {
+        "title": "Einstellungen von {owner} zurücksetzen?",
+        "body": "Die änderbaren Einstellungen von {owner} auf ihre Standardwerte zurücksetzen? Du kannst das rückgängig machen.",
+        "hidden": {
+          "one": "Das setzt auch {count} Einstellung zurück, die deine Suche ausblendet.",
+          "other": "Das setzt auch {count} Einstellungen zurück, die deine Suche ausblendet."
+        },
+        "safe": "Einstellungen behalten",
+        "act": "Auf Standard zurücksetzen"
+      }
     }
   },
   "mods": {
@@ -194,7 +207,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "Ladereihenfolge",
+      "name_az": "Name A bis Z",
+      "name_za": "Name Z bis A",
+      "author_az": "Autor A bis Z",
+      "author_za": "Autor Z bis A",
+      "added_new": "Zuletzt hinzugefügt",
+      "added_old": "Zuerst hinzugefügt"
+    },
     "detail": {
+      "homepage_nexus": "Auf Nexus Mods ansehen",
+      "homepage": "{host} öffnen",
       "whatsnew": "Was ist neu",
       "whatsnew_all": "Alle Versionen anzeigen ({count})",
       "whatsnew_less": "Nur die neueste anzeigen",
@@ -202,6 +226,7 @@
       "copy_path": "Pfad kopieren",
       "path_copied": "Kopiert",
       "path_not_copied": "Konnte nicht kopiert werden",
+      "raw_added": "Hinzugefügt",
       "metadata_failed": "{file} konnte nicht gelesen werden ({reason}).",
       "metadata_failed_kept": "{file} konnte nicht aktualisiert werden ({reason}). Die zuletzt lesbaren Angaben bleiben sichtbar.",
       "metadata_reason_invalid": "ungültiges JSON",
@@ -1527,6 +1552,29 @@
       "off": "Flug aus: Ein Sprung ist wieder ein Sprung.",
       "no_flight": "Charakterflug ist hier für dich nicht an.",
       "jump_here": "Hier hebt der Charakterflug per Sprung ab: Das Kiln des Servers ist älter, oder eine seiner Regeln verlangt Springen."
+    }
+  },
+  "settingspage": {
+    "search": "Kiln, Mod oder Einstellung suchen",
+    "found": "Einstellungen: {settings}",
+    "form_search": "Diese Einstellungen durchsuchen",
+    "form_none": "Keine Einstellung hier passt zu \"{term}\". Leere die Suche, um alle zu sehen.",
+    "empty": {
+      "title": "Keine passenden Einstellungen",
+      "hint": "Versuche einen anderen Mod- oder Einstellungsnamen.",
+      "clear": "Suche leeren"
+    },
+    "reset": {
+      "button": "Auf Standard zurücksetzen",
+      "ask": {
+        "one": "{count} Einstellung auf den Standard zurücksetzen?",
+        "other": "{count} Einstellungen auf den Standard zurücksetzen?"
+      },
+      "keep": "Einstellungen behalten",
+      "confirm": "Zurücksetzen"
+    },
+    "inspector": {
+      "no_match": "Keine Einstellung passt zur Suche."
     }
   }
 }

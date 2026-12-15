@@ -132,6 +132,19 @@
   "shell": {
     "sections": {
       "commands": "Commandes"
+    },
+    "confirm": {
+      "kicker": "Confirmer les changements",
+      "reset": {
+        "title": "Réinitialiser les réglages de {owner} ?",
+        "body": "Remettre les réglages modifiables de {owner} à leurs valeurs par défaut ? Vous pouvez annuler ce changement.",
+        "hidden": {
+          "one": "Cela réinitialise aussi {count} réglage que votre recherche masque.",
+          "other": "Cela réinitialise aussi {count} réglages que votre recherche masque."
+        },
+        "safe": "Garder les réglages",
+        "act": "Valeurs par défaut"
+      }
     }
   },
   "mods": {
@@ -194,7 +207,18 @@
     }
   },
   "modspage": {
+    "sort": {
+      "load_order": "Ordre de chargement",
+      "name_az": "Nom de A à Z",
+      "name_za": "Nom de Z à A",
+      "author_az": "Auteur de A à Z",
+      "author_za": "Auteur de Z à A",
+      "added_new": "Ajouts récents",
+      "added_old": "Ajouts anciens"
+    },
     "detail": {
+      "homepage_nexus": "Voir sur Nexus Mods",
+      "homepage": "Ouvrir {host}",
       "whatsnew": "Nouveautés",
       "whatsnew_all": "Afficher toutes les versions ({count})",
       "whatsnew_less": "Afficher seulement la plus récente",
@@ -202,6 +226,7 @@
       "copy_path": "Copier le chemin",
       "path_copied": "Copié",
       "path_not_copied": "Copie impossible",
+      "raw_added": "Ajouté",
       "metadata_failed": "Impossible de lire {file} ({reason}).",
       "metadata_failed_kept": "Impossible d'actualiser {file} ({reason}). Les derniers détails lisibles restent affichés.",
       "metadata_reason_invalid": "JSON invalide",
@@ -1525,6 +1550,29 @@
       "off": "Vol coupé : un saut est de nouveau un saut.",
       "no_flight": "Le vol du personnage n'est pas activé pour vous ici.",
       "jump_here": "Ici, le vol du personnage décolle par un saut : le Kiln du serveur est plus ancien, ou une de ses règles demande le saut."
+    }
+  },
+  "settingspage": {
+    "search": "Chercher Kiln, un mod ou un réglage",
+    "found": "Réglages : {settings}",
+    "form_search": "Chercher dans ces réglages",
+    "form_none": "Aucun réglage ici ne correspond à \"{term}\". Effacez la recherche pour tous les voir.",
+    "empty": {
+      "title": "Aucun réglage correspondant",
+      "hint": "Essayez un autre nom de mod ou de réglage.",
+      "clear": "Effacer la recherche"
+    },
+    "reset": {
+      "button": "Valeurs par défaut",
+      "ask": {
+        "one": "Remettre {count} réglage à sa valeur par défaut ?",
+        "other": "Remettre {count} réglages à leurs valeurs par défaut ?"
+      },
+      "keep": "Garder les réglages",
+      "confirm": "Réinitialiser"
+    },
+    "inspector": {
+      "no_match": "Aucun réglage ne correspond à la recherche."
     }
   }
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // "Copy path" in a mod's installation details (kiln#305, PR #312), drawn through a fake kiln.ui: which row has the action,
 // the text given to the clipboard, both ways to the details, the words after a copy and after a refused one, and the languages.
+// The same drawing shows the line to the mod's own page (kiln#298, PR #313): its words whole, also a long site's, and the
+// language changed while it is open.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln.FakeUi;
@@ -14,14 +16,15 @@ namespace Kiln.PageModsCopyPathTests;
 [Collection(UiSerial.Name)]
 public sealed unsafe class PageModsCopyPathTests : IDisposable
 {
-    private const string CopyId = "##kiln.mods.copypath", ToggleId = "##kiln.mods.details", PrimaryId = "###kiln.mods.primary";
+    private const string CopyId = "##kiln.mods.copypath", ToggleId = "##kiln.mods.details", PrimaryId = "###kiln.mods.primary",
+        HomepageId = "##kiln.mods.homepage";
 
     // what was drawn this frame, in order: "row:<key>=<value>", "copy", "text:<words>", "button:<words><id>"
     private static readonly List<string> Drawn = [];
     private static readonly List<(string Text, float X, UiToken? Ink)> Words = [];
     private static readonly Stack<UiToken?> Inks = new();
     private static string? _click;
-    private static float _width = 600, _itemY, _itemW, _itemH;
+    private static float _width = 600, _itemY, _itemW, _itemH, _homepageH;
     private static bool _focusCopy, _lastWasCopy;
 
     private readonly IKilnBackend _previous = Backend.Current;
@@ -77,6 +80,7 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
         ThemeNative.ResetForTests();
         WidgetsNative.ResetForTests();
         KilnShell.ResetForTests();
+        KilnText.ResetForTests();
         Drawn.Clear();
         Words.Clear();
         Inks.Clear();
@@ -153,6 +157,11 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
         _lastWasCopy = id == CopyId;
         (_itemW, _itemH) = (w, h);
         if (_lastWasCopy) Drawn.Add("copy");
+        if (id == HomepageId)
+        {
+            Drawn.Add("homepage");
+            _homepageH = h;
+        }
         if (_click != id) return 0;
         _click = null;
         return 1;
@@ -380,12 +389,92 @@ public sealed unsafe class PageModsCopyPathTests : IDisposable
         Assert.Contains("button:Hide installation" + PrimaryId, Drawn);
     }
 
+    // a mod whose manifest names `url` as its page, read into the page's cache
+    private CatalogMod ModWithPage(PageMods page, string root, string url)
+    {
+        File.WriteAllText(Path.Combine(root, "kiln.mod.json"), $$"""{"id": "pins", "url": "{{url}}"}""");
+        var mod = Mod("pins", root, "kiln");
+        page.AboutCache.RefreshForCommand([mod], "pins").GetAwaiter().GetResult();
+        Assert.Equal(url, page.AboutCache.Get(mod)!.Url);
+        return mod;
+    }
+
+    // the lines drawn on the homepage line, as many as hold `label` without its spaces
+    private static List<string> HomepageWords(string label)
+    {
+        var at = Drawn.IndexOf("homepage");
+        Assert.True(at >= 0, "no homepage line was drawn");
+        var lines = new List<string>();
+        for (var i = at + 1; i < Drawn.Count && Drawn[i].StartsWith("text:", StringComparison.Ordinal) && lines.Sum(l => l.Replace(" ", "").Length) < label.Replace(" ", "").Length; i++)
+            lines.Add(Drawn[i]["text:".Length..]);
+        return lines;
+    }
+
+    /// <summary>The line names the site the browser would open, so a long name goes on over lines: cut short, the part that
+    /// says whose site it is (its end) would be missing. Each line fits the pane and the pressed area holds them all.</summary>
+    [Theory]
+    [InlineData(600)]
+    [InlineData(200)]
+    public void The_homepage_line_names_a_long_site_whole(float width)
+    {
+        _width = width;
+        var host = string.Join('.', Enumerable.Repeat("www-nexusmods-com-enshrouded-mods-of-a-very-long-name", 3)) + ".example.org";
+        var root = Directory.CreateTempSubdirectory("kiln-homepage-line-").FullName;
+        try
+        {
+            var (page, ctx) = Open();
+            var mod = ModWithPage(page, root, "https://" + host + "/mod");
+            page.Source = () => Fixture.Snap(mod);
+            var opened = new List<string>();
+            page.OpenUrl = u => { opened.Add(u); return true; };
+            Frame(page, ctx);
+            Frame(page, ctx);
+            var lines = HomepageWords("Open " + host);
+            Assert.Equal("Open" + host, string.Concat(lines).Replace(" ", ""));
+            Assert.All(lines, l => Assert.True(8 * l.Length <= width - 8 + 1.5f, l));
+            Assert.True(lines.Count > 1 && _homepageH >= 16 * lines.Count, $"{lines.Count} lines in {_homepageH}");
+            Frame(page, ctx, HomepageId);
+            Assert.Equal(["https://" + host + "/mod"], opened);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>The language changed while the mod's details are open: the line says it in the new one at once.</summary>
     [Fact]
-    public void Every_shipped_language_has_the_words()
+    public void The_homepage_line_follows_the_language()
+    {
+        var root = Directory.CreateTempSubdirectory("kiln-homepage-line-").FullName;
+        try
+        {
+            KilnText.Directory = Locales();
+            var (page, ctx) = Open();
+            var mod = ModWithPage(page, root, "https://www.nexusmods.com/enshrouded/mods/220");
+            page.Source = () => Fixture.Snap(mod);
+            Frame(page, ctx);
+            Assert.Equal(["View on Nexus Mods"], HomepageWords("View on Nexus Mods"));
+            foreach (var language in new[] { "de", "ja", "en" })
+            {
+                KilnText.Configure(language);
+                var words = ModLocale.ParseText(File.ReadAllText(Path.Combine(Locales(), language + ".json")), _ => { })!["modspage.detail.homepage_nexus"];
+                Assert.Equal(language == "en", words == "View on Nexus Mods");
+                Frame(page, ctx);
+                Assert.Equal(words, string.Join(' ', HomepageWords(words)));
+            }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static string Locales()
     {
         var root = Path.GetDirectoryName(Source())!;
         while (!File.Exists(Path.Combine(root, "VERSION"))) root = Path.GetDirectoryName(root)!;
-        var files = Directory.GetFiles(Path.Combine(root, "runtime", "locales"), "*.json");
+        return Path.Combine(root, "runtime", "locales");
+    }
+
+    [Fact]
+    public void Every_shipped_language_has_the_words()
+    {
+        var files = Directory.GetFiles(Locales(), "*.json");
         Assert.True(files.Length >= 11);
         foreach (var file in files)
         {

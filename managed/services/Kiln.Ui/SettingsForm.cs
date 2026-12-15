@@ -3,11 +3,12 @@
 // actions", plates 02, 16, 17; the mock's settings.js): what a page of settings is made of and the rules it follows, so the
 // tests reach them without a game.
 //  - SettingField: one setting as the form shows it (a toggle, a slider, a choice or a text), with its words (never a raw
-//    key: a config's "trackingRadius" is "Tracking radius"; the raw id only in the inspector's "# Show raw ID"), its value,
+//    key: a config's "trackingRadius" is "Tracking radius"; the raw id only in the inspector's "# Show raw ID", and beside a
+//    setting a search found by it alone), its value,
 //    default, range or choices, who may change it, whether it applies at the next launch and what runs until then;
 //  - SettingsOwner: Kiln, Graphics, or a mod, with its fields; its marker in the directory (Needs restart before Modified);
 //  - SettingsDirectory: the directory's search (an owner's name, mod id or settings) and order (Kiln's own entries first, then the
-//    mods by name), and the form's search over one owner's settings;
+//    mods by name), and the form's search over one owner's settings; SettingsSearch keeps the directory's results;
 //  - SettingsEditor / SettingsHistory: live apply (no Apply button), one Undo step per gesture (a slider drag, typing a text),
 //    per-owner Undo of the last change, Reset to defaults as one step that keeps locked values;
 //  - ConfigFields: a mod's typed configs (Kiln.Api's registry, ConfigScreens' model) as fields, and a field's value back;
@@ -219,15 +220,37 @@ internal static class SettingsDirectory
     }
 
     /// <summary>The setting has the term (any case; a blank term matches all) in its label as the player sees it, in the caption
-    /// of the group it is under, or in its key or raw id (what the mod's file calls it, for the player who has read that). Its
-    /// description, hint and values are not searched: a long sentence would list nearly every owner for a common word.</summary>
+    /// of the group it is under, or in its own name in the mod's file (<see cref="KeyHit"/>, for the player who has read that).
+    /// Its description, hint and values are not searched: a long sentence would list nearly every owner for a common word.</summary>
     public static bool FieldMatches(SettingField f, string? query)
     {
         var q = Term(query);
-        if (q.Length == 0) return true;
-        return f.Label.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
-               f.Section is { } section && section.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
-               f.Key.Contains(q, StringComparison.OrdinalIgnoreCase) || f.RawId.Contains(q, StringComparison.OrdinalIgnoreCase);
+        return q.Length == 0 || InWords(f, q) || KeyHit(f, q) is not null;
+    }
+
+    private static bool InWords(SettingField f, string q) =>
+        f.Label.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
+        f.Section is { } section && section.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+
+    /// <summary>The setting's name in the mod's file ("route.maxDist") when only that has the term, for the row to show why it is
+    /// listed; null when its label or caption has it, or nothing does. The file itself is not the setting's name: every key of a
+    /// config begins with the mod's id, so a word of the id would find all of them.</summary>
+    public static string? KeyHit(SettingField f, string? query)
+    {
+        var q = Term(query);
+        if (q.Length == 0 || InWords(f, q)) return null;
+        // the raw id is "<file> · <name>"; a config's key "<file>/<name>" (a key without a file is Kiln's own word for the
+        // setting, which no file has)
+        return NameWith(f.RawId, " · ", q) ?? (f.Key.Contains('/') ? NameWith(f.Key, "/", q) : null);
+    }
+
+    // what follows the first separator (all of it without one), when the term is in the whole and reaches into that part
+    private static string? NameWith(string raw, string separator, string q)
+    {
+        var cut = raw.IndexOf(separator, StringComparison.Ordinal);
+        var start = cut < 0 ? 0 : cut + separator.Length;
+        var at = raw.LastIndexOf(q, StringComparison.OrdinalIgnoreCase);
+        return at >= 0 && at + q.Length > start ? raw[start..] : null;
     }
 
     /// <summary>The fields that have the term, in their order and each still under its own group (a blank term: all of them).
@@ -252,11 +275,13 @@ internal static class SettingsDirectory
 
     /// <summary>The labels of the settings that made the owner match, for its row to say why it is listed: none when its name or
     /// mod id has the term (the row says nothing more than it does without a search), else the first <paramref name="max"/>
-    /// labels in the form's order.</summary>
+    /// labels in the form's order, with the setting's name in the file where only that has the term
+    /// ("Longest route (route.maxDist)").</summary>
     public static IReadOnlyList<string> FoundBy(SettingsOwner o, string? query, int max = 4)
     {
         if (Term(query).Length == 0 || NameMatches(o, query)) return [];
-        return o.Fields.Where(f => FieldMatches(f, query)).Select(f => f.Label).Take(max).ToArray();
+        return o.Fields.Where(f => FieldMatches(f, query)).Select(f => KeyHit(f, query) is { } key ? f.Label + " (" + key + ")" : f.Label)
+            .Take(max).ToArray();
     }
 
     /// <summary>Opening the owner from a search lands on its matches (the form's search starts with the term): when the term is
@@ -267,14 +292,49 @@ internal static class SettingsDirectory
 
     /// <summary>The matches in the directory's two groups: Kiln's own (Kiln, then Graphics) and the mods' (in load order as the
     /// Mods page lists them, then by name).</summary>
-    public static (IReadOnlyList<SettingsOwner> Kiln, IReadOnlyList<SettingsOwner> Mods) Filter(IEnumerable<SettingsOwner> owners, string? query)
+    public static (IReadOnlyList<SettingsOwner> Kiln, IReadOnlyList<SettingsOwner> Mods) Filter(IEnumerable<SettingsOwner> owners, string? query) =>
+        Filter(owners, o => Matches(o, query));
+
+    /// <summary>The same for the owners <paramref name="matches"/> keeps (<see cref="SettingsSearch"/>).</summary>
+    public static (IReadOnlyList<SettingsOwner> Kiln, IReadOnlyList<SettingsOwner> Mods) Filter(IEnumerable<SettingsOwner> owners, Func<SettingsOwner, bool> matches)
     {
-        var all = owners.Where(o => Matches(o, query)).ToList();
+        var all = owners.Where(matches).ToList();
         var kiln = all.Where(o => o.Kind != SettingsOwnerKind.Mod).OrderBy(o => o.Kind).ToArray();
         var mods = all.Where(o => o.Kind == SettingsOwnerKind.Mod).OrderBy(o => o.Order)
             .ThenBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.Id, StringComparer.Ordinal).ToArray();
         return (kiln, mods);
     }
+
+    /// <summary>How many of the settings a reset changes (<paramref name="plan"/>, <see cref="SettingsEditor.ResetPlan"/>) the
+    /// form's search hides: a reset is of the whole form, so the question says it.</summary>
+    public static int HiddenBy(IReadOnlyList<SettingField> plan, string? query) =>
+        Term(query).Length == 0 ? 0 : plan.Count(f => !FieldMatches(f, query));
+}
+
+/// <summary>The directory's search results, kept between frames: an owner is searched again when it was read again or the term
+/// changed (a library of mods with hundreds of settings is not searched every frame). One per page; render thread.</summary>
+internal sealed class SettingsSearch
+{
+    private readonly Dictionary<string, (SettingsOwner Owner, bool Matches, IReadOnlyList<string> Found)> _of = new(StringComparer.Ordinal);
+    private string _term = "";
+
+    private (SettingsOwner Owner, bool Matches, IReadOnlyList<string> Found) Of(SettingsOwner o, string? query)
+    {
+        var term = SettingsDirectory.Term(query);
+        if (term != _term)
+        {
+            _of.Clear();
+            _term = term;
+        }
+        if (_of.TryGetValue(o.Id, out var known) && ReferenceEquals(known.Owner, o)) return known;
+        return _of[o.Id] = (o, SettingsDirectory.Matches(o, term), SettingsDirectory.FoundBy(o, term));
+    }
+
+    /// <summary><see cref="SettingsDirectory.Matches"/>.</summary>
+    public bool Matches(SettingsOwner o, string? query) => Of(o, query).Matches;
+
+    /// <summary><see cref="SettingsDirectory.FoundBy"/>.</summary>
+    public IReadOnlyList<string> FoundBy(SettingsOwner o, string? query) => Of(o, query).Found;
 }
 
 /// <summary>What the form changes a setting through: the owner's source (a config, kiln.json).</summary>

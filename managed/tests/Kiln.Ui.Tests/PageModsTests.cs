@@ -706,7 +706,7 @@ public sealed class DetailTests
         Assert.Equal("By GreeneyeDS   ·   Version 1.3.73", d.Byline);
         Assert.Equal(("https://www.nexusmods.com/enshrouded/mods/220", "View on Nexus Mods"), (d.Homepage, d.HomepageLabel));
         Assert.Equal("Open github.com", For(m, new ModAbout("", "", "https://github.com/someone/a-mod")).HomepageLabel);
-        Assert.Equal("Open notnexusmods.com", ModDetail.HomepageWords("https://notnexusmods.com/enshrouded/mods/220"));
+        Assert.Equal("Open notnexusmods.com", ModHomepage.Words("https://notnexusmods.com/enshrouded/mods/220"));
 
         // a link alone is something to show; nothing else of the manifest is needed
         Assert.Equal(new ModAbout("", "", "https://example.org/mod"), ModAboutCache.Parse(Encoding.UTF8.GetBytes("""{"url": " https://example.org/mod "}""")));
@@ -715,7 +715,7 @@ public sealed class DetailTests
         {
             "\"http://example.org/mod\"", "\"file:///C:/Windows/notepad.exe\"", "\"javascript:alert(1)\"", "\"www.nexusmods.com/enshrouded/mods/220\"",
             "\"https://user:pw@example.org/\"", "\"https://example.org/a b\"", "\"https://example.org/a\u0007\"", "\"https://example.org/a\u202Eb\"",
-            "\"https://example.org\\a\"", "\"https://example.org/" + new string('a', ModAboutCache.MaxUrl) + "\"", "42", "\"\"",
+            "\"https://example.org\\a\"", "\"https://example.org/" + new string('a', UrlRules.MaxLength) + "\"", "42", "\"\"",
         })
             Assert.Equal("", ModAboutCache.Parse(Encoding.UTF8.GetBytes("{\"author\": \"A\", \"url\": " + bad + "}")).Url);
 

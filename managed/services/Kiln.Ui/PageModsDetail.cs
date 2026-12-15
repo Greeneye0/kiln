@@ -5,7 +5,7 @@
 //  - the art header (239 units): the mod's icon, or its engine's emblem, in the orbit ring over the warm glow and the panels'
 //    pattern, "MOD DETAILS" at its foot;
 //  - the body (scrolls when it is long): the eyeline (KILN MOD and the state badge), the name, "By ... · Version ...", the
-//    do-not-save warning of a package kiln-sfi flags (with the banner's Hide), the problem and what to do about it, the
+//    line to the mod's own page (ModHomepage.cs), the do-not-save warning of a package kiln-sfi flags (with the banner's Hide), the problem and what to do about it, the
 //    description, INSTALLATION (Runs on, Load order or the missing requirement), the ids and paths on demand, the mod's
 //    other entries in the game's menu, its status lines, ShroudForge's own block (news, waits, switch and settings), an
 //    EMF mod's switch lines (EmfSwitch.cs) and SET's tools button;
@@ -258,19 +258,21 @@ internal sealed partial class PageMods
     internal bool OpenHomepage(ModDetail d) => d.Homepage is { Length: > 0 } url && OpenUrl(url);
 
     // The mod's own page under the byline: a quiet line at the left (a selectable: the pointer, A / Enter); the link's
-    // dialog names the host and asks before anything opens.
+    // dialog names the host and asks before anything opens. A long host goes on over lines: cut short, its end (the site)
+    // would be what is missing.
     private void HomepageLine(UiDraw ui, ShellPageContext ctx, ModDetail d, float width)
     {
-        var words = Fit(ui, d.HomepageLabel, GameTextStyle.UiSecondary, 17, width - U(8));
-        var th = Measure(ui, words, GameTextStyle.UiSecondary, 17).H;
-        var h = th + U(16);
+        var words = Wrap(ui, d.HomepageLabel, GameTextStyle.UiSecondary, 17, width - U(8));
+        var lh = LineHeight(ui, GameTextStyle.UiSecondary, 17);
+        var h = words.Length * lh + U(16);
         using (ui.PushColor(UiColorSlot.Header, Color.Black.WithAlpha(0)))
         using (ui.PushColor(UiColorSlot.HeaderHovered, _t[UiToken.Hover]))
         using (ui.PushColor(UiColorSlot.HeaderActive, _t[UiToken.Selected]))
             if (ui.Selectable("##kiln.mods.homepage", false, width, h)) OpenHomepage(d);
         var it = ui.LastItem;
         if (it.Focused) ctx.Focused(FocusPrimary);
-        Text(ui, it.MinX + U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.CaptionGold);
+        for (var i = 0; i < words.Length; i++)
+            Text(ui, it.MinX + U(4), it.MinY + U(8) + i * lh, words[i], GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.CaptionGold);
     }
 
     // ---- the body ----

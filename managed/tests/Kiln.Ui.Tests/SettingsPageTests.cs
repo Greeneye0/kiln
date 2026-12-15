@@ -227,6 +227,61 @@ public sealed class ModelTests
         Assert.False(SettingsDirectory.FieldMatches(f, "radius"));
     }
 
+    // a setting as ConfigFields.Field names it: the key "<file>/<path>", the raw id "<file> · <path>"
+    private static SettingField C(string file, string path, string label, string? section = null) => L(file + "/" + path, label, section, file + " · " + path);
+
+    private static SettingsOwner WorstMap() => new("worst-map-controls", "The Worst Map Mod", SettingsOwnerKind.Mod,
+    [
+        C("worst-map-controls", "zoom.speed", "Zoom speed", "Zoom"),
+        C("worst-map-controls", "filters.hideOpened", "Hide opened chests", "Filters"),
+        C("worst-map-controls", "route.snap", "Snap routes", "Routes"),
+        C("worst-map-controls", "route.toChest", "Route to the nearest chest", "Routes"),
+        C("worst-map-controls", "route.maxDist", "Longest route", "Routes"),
+    ], "worst-map-controls");
+
+    /// <summary>A config's every key begins with its file's name, which is the mod's id: a word of the id says nothing about
+    /// one setting. What follows it is the setting's own name in the file.</summary>
+    [Fact]
+    public void The_name_of_the_file_a_setting_is_in_is_not_the_settings_own()
+    {
+        var o = WorstMap();
+        foreach (var term in new[] { "map", "worst", "controls", "worst-map-controls", "worst-map-controls/" })
+            Assert.Empty(SettingsDirectory.MatchingFields(o.Fields, term));
+        Assert.Equal(["worst-map-controls/route.maxDist"], SettingsDirectory.MatchingFields(o.Fields, "MAXDIST").Select(f => f.Key));
+        Assert.Equal(["worst-map-controls/route.maxDist"], SettingsDirectory.MatchingFields(o.Fields, "route.max").Select(f => f.Key));
+        Assert.Equal(["worst-map-controls/route.maxDist"], SettingsDirectory.MatchingFields(o.Fields, "worst-map-controls/route.maxDist").Select(f => f.Key));
+        Assert.Equal(["worst-map-controls/route.maxDist"], SettingsDirectory.MatchingFields(o.Fields, "worst-map-controls · route.maxDist").Select(f => f.Key));
+        // Kiln's own: its file is kiln.json
+        var look = L("look.text", "Text size", "Look", "kiln.json · ui.textScale");
+        Assert.False(SettingsDirectory.FieldMatches(look, "kiln"));
+        Assert.True(SettingsDirectory.FieldMatches(look, "textscale"));
+    }
+
+    /// <summary>Greeneye's example (kiln#301): "chest" lists the mod with both settings, and its form opens on both, each under
+    /// its own caption.</summary>
+    [Fact]
+    public void Chest_finds_both_of_the_worst_map_mods_settings_under_their_captions()
+    {
+        var o = WorstMap();
+        var (_, mods) = SettingsDirectory.Filter([Chests(), o], " Chest ");
+        Assert.Equal(["worst-map-controls", "chests"], mods.Select(m => m.Id));
+        Assert.Equal(["Hide opened chests", "Route to the nearest chest"], SettingsDirectory.FoundBy(o, "chest"));
+        Assert.True(SettingsDirectory.CarriesTerm(o, "chest"));
+        Assert.Equal([("Filters", "Hide opened chests"), ("Routes", "Route to the nearest chest")],
+            SettingsDirectory.MatchingFields(o.Fields, "chest").Select(f => (f.Section!, f.Label)));
+        Assert.False(SettingsDirectory.CarriesTerm(o, "worst map"));  // its name: the whole form
+    }
+
+    /// <summary>A setting only its name in the file found says that name, or the player sees no reason for the row.</summary>
+    [Fact]
+    public void A_setting_found_only_by_its_key_names_the_key()
+    {
+        var o = WorstMap();
+        Assert.Equal(["Longest route (route.maxDist)"], SettingsDirectory.FoundBy(o, "maxdist"));
+        Assert.Equal(["Hide world chests (hideWorldChests)"], SettingsDirectory.FoundBy(Chests(), "worldchests"));
+        Assert.Equal(["Snap routes", "Route to the nearest chest", "Longest route"], SettingsDirectory.FoundBy(o, "route"));
+    }
+
     [Fact]
     public void An_owner_matches_through_a_setting_and_keeps_the_directorys_order()
     {
@@ -1245,6 +1300,24 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     private static float? _pendingImGuiScrollTarget;
     private static uint _lastToggleBits;
     private static readonly List<string> DrawnFieldIds = [];
+    private static readonly List<string> DrawnButtons = [];  // the labels with their ids, as the page gives them
+    private static string? _clickButton;
+    private static bool _searchFocused;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint Button(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr hint)
+    {
+        var s = id.ToString();
+        DrawnButtons.Add(s);
+        _lastToggleBits = 0;
+        if (s != _clickButton || (flags & WidgetsNative.FDisabled) != 0) return 0;
+        _clickButton = null;
+        return _lastToggleBits = WidgetsNative.Clicked;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint SearchBox(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) =>
+        _lastToggleBits = _searchFocused ? WidgetsNative.Focused : 0;
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static byte PanelBegin(NativeStr id, uint style, float w, float h) => 1;
@@ -1279,14 +1352,20 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static nint Zero() => 0;
 
-    private sealed class FakeOwnerSource(string id, string name, Func<IReadOnlyList<SettingField>> fields) : ISettingsSource
+    private sealed class FakeOwnerSource(string id, string name, Func<IReadOnlyList<SettingField>> fields, SettingsOwnerKind kind = SettingsOwnerKind.Mod)
+        : ISettingsSource
     {
         public readonly List<(string Key, object Value)> Writes = [];
+        public int NotesAsked;
 
-        public SettingsOwner Owner() => new(id, name, SettingsOwnerKind.Mod, fields(), ModId: id);
+        public SettingsOwner Owner() => new(id, name, kind, fields(), ModId: id);
         public bool Set(string key, object value) { Writes.Add((key, value)); return true; }
         public object? Typed(string key, string text) => null;
-        public IReadOnlyList<string> Notes() => [];
+        public IReadOnlyList<string> Notes()
+        {
+            NotesAsked++;
+            return [];
+        }
     }
 
     private readonly IKilnBackend _previous = Backend.Current;
@@ -1308,6 +1387,8 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         _table->PanelBegin = &PanelBegin;
         _table->GetState = &GetWidgetState;
         _table->Toggle = &Toggle;
+        _table->Button = &Button;
+        _table->Search = &SearchBox;
         FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
         Backend.Current = new FakeUiTable.Backend();
         UiNative.ResetForTests();
@@ -1327,6 +1408,9 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         _pendingImGuiScrollTarget = null;
         _lastToggleBits = 0;
         DrawnFieldIds.Clear();
+        DrawnButtons.Clear();
+        _clickButton = null;
+        _searchFocused = false;
 
         var childStack = new Stack<string>();
         FakeUiTable.OnBeginChild = (id, w, h) =>
@@ -1422,6 +1506,7 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         _ui.Frame.Number++;
         _lastToggleBits = 0;
         DrawnFieldIds.Clear();
+        DrawnButtons.Clear();
         ctx.Scale = scale;
         ctx.NowMs = nowMs;
         ctx.BeginFrame(ctx.Nav.TakeEntry());
@@ -1480,6 +1565,272 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         DrawFrame(page, ctx, 196);
         Assert.Equal("", nav.Route);
         Assert.Equal("", page.FormTerm);
+    }
+
+    private (PageSettings Page, ShellPageContext Ctx, ShellNav Nav, List<SettingField> Fields) OpenChestForm() => OpenChestForm(out _);
+
+    private (PageSettings Page, ShellPageContext Ctx, ShellNav Nav, List<SettingField> Fields) OpenChestForm(out FakeOwnerSource src,
+        SettingsOwnerKind kind = SettingsOwnerKind.Mod)
+    {
+        var fields = MakeFields(40);
+        fields[3] = fields[3] with { Label = "Hide world chests", Section = "Loot" };
+        fields[25] = fields[25] with { Label = "Hide dungeon chests", Section = "Loot" };
+        var source = src = new FakeOwnerSource(LongMod, "The Worst Map Mod", () => fields, kind);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? source : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+        return (page, ctx, nav, fields);
+    }
+
+    private void Frames(PageSettings page, ShellPageContext ctx, int count = 5)
+    {
+        for (var i = 0; i < count; i++) DrawFrame(page, ctx, ctx.NowMs + 16);
+    }
+
+    /// <summary>Clearing the term brings the whole form back as it was: its scroll and the setting explained beside it.</summary>
+    [Fact]
+    public void Clearing_the_forms_search_returns_to_the_place_and_setting_before_it()
+    {
+        var (page, ctx, _, fields) = OpenChestForm();
+        _bodyScrollY = 900f;
+        _focusFieldId = "##" + fields[24].Key;
+        Frames(page, ctx, 2);
+        Assert.Equal(fields[24].Key, page.Inspected);
+        _focusFieldId = null;
+
+        page.FormTerm = "chests";
+        Frames(page, ctx);
+        Assert.Equal(0f, _bodyScrollY);  // the matches start at the top
+        Assert.Equal(fields[3].Key, page.Inspected);
+        page.FormTerm = "chest";  // another term
+        Frames(page, ctx);
+        page.FormTerm = "";
+        Frames(page, ctx);
+        Assert.Equal(900f, _bodyScrollY, 1);
+        Assert.Equal(fields[24].Key, page.Inspected);
+        Assert.False(page.HasPendingScroll);
+    }
+
+    /// <summary>A match the player went to is where they are: it stays explained and in view with the term cleared, and when the
+    /// form is left from its search and opened again.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_match_the_player_went_to_stays_in_view_in_the_whole_form(bool leave)
+    {
+        var (page, ctx, nav, fields) = OpenChestForm();
+        Frames(page, ctx, 2);
+        page.FormTerm = "chests";
+        Frames(page, ctx);
+        _focusFieldId = "##" + fields[25].Key;
+        Frames(page, ctx, 2);
+        Assert.Equal(fields[25].Key, page.Inspected);
+        _focusFieldId = null;
+        if (leave)
+        {
+            Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
+            Frames(page, ctx, 1);
+            Assert.True(page.Open("owner:" + LongMod, ctx));
+        }
+        else page.FormTerm = "";
+        Frames(page, ctx);
+        Assert.Equal(fields[25].Key, page.Inspected);
+        Assert.Contains("##" + fields[25].Key, DrawnFieldIds);
+        Assert.InRange(_bodyScrollY, 25 * PageSettings.FieldRow - _bodyWindowH, 25 * PageSettings.FieldRow + 40);  // (two captions over it)
+        Assert.False(page.HasPendingScroll);
+    }
+
+    /// <summary>Leaving the form from its search without choosing a match: the next visit is where the form was before it.</summary>
+    [Fact]
+    public void A_form_left_from_its_search_opens_again_where_it_was_before()
+    {
+        var (page, ctx, nav, fields) = OpenChestForm();
+        _bodyScrollY = 900f;
+        _focusFieldId = "##" + fields[24].Key;
+        Frames(page, ctx, 2);
+        _focusFieldId = null;
+        page.FormTerm = "chests";
+        Frames(page, ctx);
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
+        Frames(page, ctx, 1);
+        Assert.Equal(fields[24].Key, page.SavedOwnerState(LongMod)!.Value.Inspected);
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+        Frames(page, ctx);
+        Assert.Equal("", page.FormTerm);
+        Assert.Equal(900f, _bodyScrollY, 1);
+        Assert.Equal(fields[24].Key, page.Inspected);
+    }
+
+    /// <summary>The search box is never what the menu opens on: its focus would start typing.</summary>
+    [Fact]
+    public void The_forms_search_is_remembered_as_the_setting_beside_it()
+    {
+        var (page, ctx, nav, fields) = OpenChestForm();
+        _searchFocused = true;
+        Frames(page, ctx, 2);
+        Assert.Equal("field:" + fields[0].Key, nav.Remembered(ShellSection.Settings, "owner:" + LongMod));
+        page.FormTerm = "dungeon";
+        Frames(page, ctx, 2);
+        Assert.Equal("field:" + fields[25].Key, nav.Remembered(ShellSection.Settings, "owner:" + LongMod));
+        page.FormTerm = "zzz";
+        Frames(page, ctx, 2);
+        Assert.Equal("back", nav.Remembered(ShellSection.Settings, "owner:" + LongMod));
+    }
+
+    /// <summary>A row that only its name in the file found says that name under its own.</summary>
+    [Fact]
+    public void A_row_found_by_its_key_shows_the_key_before_its_note()
+    {
+        var (page, ctx, _, fields) = OpenChestForm();
+        fields[7] = fields[7] with { RequiresRestart = true };
+        Frames(page, ctx, 1);
+        page.FormTerm = "OPT07";
+        Frames(page, ctx);
+        Assert.Equal(["##" + fields[7].Key], DrawnFieldIds);
+        Assert.Equal("opt07 · " + PageSettings.NoteOf(fields[7], false, null), page.RowNote(fields[7], false, null));
+        page.FormTerm = "option 07";  // its label has it: nothing to explain
+        Frames(page, ctx);
+        Assert.Equal(["##" + fields[7].Key], DrawnFieldIds);
+        Assert.Equal(PageSettings.NoteOf(fields[7], false, null), page.RowNote(fields[7], false, null));
+    }
+
+    /// <summary>Reset is of the whole form: under a term that hides some of what it changes, the question says how many.</summary>
+    [Fact]
+    public void Reset_under_a_search_says_how_many_hidden_settings_it_changes()
+    {
+        var (page, ctx, _, fields) = OpenChestForm();
+        foreach (var i in new[] { 3, 8, 9 }) fields[i] = fields[i] with { Value = true };
+        Assert.Equal(2, SettingsDirectory.HiddenBy(SettingsEditor.ResetPlan(fields), " chests "));
+        Assert.Equal(0, SettingsDirectory.HiddenBy(SettingsEditor.ResetPlan(fields), "  "));
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+
+        string Ask(string term)
+        {
+            page.FormTerm = term;
+            Frames(page, ctx, 2);
+            _clickButton = "Reset to defaults";
+            Frames(page, ctx, 1);
+            Assert.Null(_clickButton);
+            var body = ConfirmPanel.Current!.Question.Body;
+            ConfirmPanel.ResetForTests();
+            ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+            return body;
+        }
+
+        Frames(page, ctx, 1);
+        var plain = Ask("");
+        Assert.Equal(plain + " This also resets 2 settings your search hides.", Ask("chests"));
+        Assert.Equal(plain, Ask("opt"));  // it hides nothing the reset changes
+        fields[9] = fields[9] with { Value = false };
+        page.Hidden();
+        Assert.Equal(plain + " This also resets 1 setting your search hides.", Ask("chests"));
+    }
+
+    /// <summary>What is not a setting: a mod's notes hide under a term, a row of buttons (Kiln's HUD row too) stays where one of
+    /// its words has the term.</summary>
+    [Fact]
+    public void Notes_hide_and_rows_of_buttons_stay_only_where_their_words_have_the_term()
+    {
+        var (page, ctx, _, _) = OpenChestForm(out var src);
+        using (UiApi.AddSettingsActions(LongMod, new UiSettingsActions { Caption = "Lantern tools", Buttons = [new("Apply to lanterns", () => { })] }))
+        {
+            bool Row() => DrawnButtons.Any(b => b.StartsWith("Apply to lanterns", StringComparison.Ordinal));
+            Frames(page, ctx, 2);
+            Assert.True(Row());
+            Assert.True(src.NotesAsked > 0);
+            page.FormTerm = " chests ";
+            src.NotesAsked = 0;
+            Frames(page, ctx, 2);
+            Assert.False(Row());
+            Assert.Equal(0, src.NotesAsked);
+            page.FormTerm = " TOOLS ";
+            Frames(page, ctx, 2);
+            Assert.True(Row());
+            Assert.Empty(DrawnFieldIds);
+            page.FormTerm = "  ";
+            Frames(page, ctx, 2);
+            Assert.True(Row());
+            Assert.True(src.NotesAsked > 0);
+        }
+    }
+
+    [Fact]
+    public void Kilns_hud_row_is_found_by_its_words()
+    {
+        var (page, ctx, _, _) = OpenChestForm(out _, SettingsOwnerKind.Kiln);
+        bool Hud() => DrawnButtons.Any(b => b.EndsWith("##hud", StringComparison.Ordinal));
+        Frames(page, ctx, 2);
+        Assert.True(Hud());
+        page.FormTerm = "chests";
+        Frames(page, ctx, 2);
+        Assert.False(Hud());
+        page.FormTerm = "hud";
+        Frames(page, ctx, 2);
+        Assert.True(Hud());
+        Assert.Empty(DrawnFieldIds);
+    }
+
+    /// <summary>Spaces alone are no search: the form is whole, and the menu opened again is where it was.</summary>
+    [Fact]
+    public void Spaces_in_the_forms_search_keep_the_saved_scroll()
+    {
+        var (page, ctx, nav, fields) = OpenChestForm();
+        Frames(page, ctx, 1);  // the form is entered (with no term of its own)
+        page.FormTerm = "  ";
+        _bodyScrollY = 900f;
+        Frames(page, ctx, 2);
+        Assert.True(DrawnFieldIds.Count > 2);
+        nav.Close(fromBack: false);
+        page.Hidden();
+        _bodyScrollY = 0f;
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        Frames(page, ctx);
+        Assert.Equal(900f, _bodyScrollY, 1);
+        Assert.Equal(fields[0].Key, page.Inspected);
+    }
+
+    /// <summary>Open settings on the Mods page shows the mod's whole form, also when it is the form left open under a term.</summary>
+    [Fact]
+    public void Opening_the_form_from_another_page_shows_all_of_it()
+    {
+        var (page, ctx, nav, _) = OpenChestForm();
+        Frames(page, ctx, 2);
+        page.FormTerm = "chests";
+        Frames(page, ctx);
+        Assert.Equal(2, DrawnFieldIds.Count);
+        nav.Go(ShellSection.Mods);
+        page.Hidden();
+        nav.Go(ShellSection.Settings);
+        Assert.Equal("owner:" + LongMod, nav.Route);
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+        Frames(page, ctx);
+        Assert.Equal("", page.FormTerm);
+        Assert.True(DrawnFieldIds.Count > 2);
+    }
+
+    /// <summary>The menu closed and opened again keeps the term, its matches and the one inspected (as the rest of the place).</summary>
+    [Fact]
+    public void Reopening_the_menu_keeps_the_forms_search_and_the_match_inspected()
+    {
+        var (page, ctx, nav, fields) = OpenChestForm();
+        _bodyScrollY = 900f;
+        Frames(page, ctx, 2);
+        page.FormTerm = "chests";
+        Frames(page, ctx);
+        _focusFieldId = "##" + fields[25].Key;
+        Frames(page, ctx, 2);
+        Assert.Equal(fields[25].Key, page.Inspected);
+        nav.Close(fromBack: false);
+        page.Hidden();
+        _focusFieldId = null;
+        nav.Open(isValid: loc => page.IsValidLocation(loc.Route, loc.Detail));
+        Frames(page, ctx);
+        Assert.Equal("chests", page.FormTerm);
+        Assert.Equal(["##" + fields[3].Key, "##" + fields[25].Key], DrawnFieldIds);
+        Assert.Equal(fields[25].Key, page.Inspected);
+        Assert.Equal(900f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
     }
 
     [Fact]
