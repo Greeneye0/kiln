@@ -9,6 +9,8 @@ internal sealed class ModCandidate
     public Manifest? Manifest { get; init; }
     public ModPackage? Package { get; init; }
     public LibraryImage? LibraryImage { get; init; }
+    // The offline checker keeps metadata without retaining every DLL in the selection.
+    public Version? RequiredBlocks { get; init; }
     public string? LibraryDigest { get; init; }
     public string? Error { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
@@ -173,7 +175,8 @@ internal static class Resolver
                 Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
                 continue;
             }
-            if (LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries) is { } refusal)
+            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries) ??
+                LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries)) is { } refusal)
             {
                 Reject(c, ModState.Failed, refusal);
                 continue;

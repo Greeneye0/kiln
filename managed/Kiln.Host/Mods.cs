@@ -82,7 +82,7 @@ internal sealed class ModManagerOptions
 /// free to be replaced while the mod runs. Resolution order: Kiln.Api, Kiln's shared assemblies (kiln/host/Kiln.*),
 /// assemblies exported by the mod's dependencies (loaded in their contexts, so types are shared), the mod's folder.</summary>
 internal sealed class ModLoadContext(string id, string directory, Func<AssemblyName, Assembly?>? exports = null, Action<Assembly>? loaded = null,
-    ModPackage? package = null, LibraryImage? library = null)
+    ModPackage? package = null, LibraryImage? library = null, LibraryTarget? target = null)
     : AssemblyLoadContext("kiln-mod:" + id, isCollectible: true)
 {
     private static readonly Assembly ApiAssembly = typeof(Kiln.Mod).Assembly;
@@ -136,6 +136,13 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
     {
         if (name.Name is not { } n) return null;
         if (n == ApiAssembly.GetName().Name) return ApiAssembly;  // one shared API for every mod
+        if (library is not null && n.Equals("Kiln.Blocks", StringComparison.OrdinalIgnoreCase))
+        {
+            if (n == "Kiln.Blocks" && library.BlocksVersion is { } required && name.Version == required &&
+                string.IsNullOrEmpty(name.CultureName) && name.GetPublicKeyToken() is not { Length: > 0 } &&
+                LibraryTarget.BlockRefusal(required, target) is null) return target!.BlockService;
+            throw new FileNotFoundException("Kiln.Blocks is unavailable for this library package.");
+        }
         if (library is not null) return null; // portable binding 1 resolves framework types from the runtime
         // Kiln.Game: the build's own kiln/host/game/<side>-<sha12>/Kiln.Game.dll, else kiln/host's (GameTypes).
         if (n == GameTypes.AssemblyName && GameTypes.Load() is { } game) return game;
@@ -731,7 +738,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             error = $"libraries: {manifest.Id} has no verified assembly image. Recheck the package.";
             return false;
         }
-        if ((publication?.Refusal ?? _libraries?.Preflight(manifest)) is { } missing)
+        if ((LibraryTarget.BlockRefusal(candidate.LibraryImage?.BlocksVersion, _options.Libraries) ??
+            publication?.Refusal ?? _libraries?.Preflight(manifest)) is { } missing)
         {
             _host.Log(LogLevel.Error, missing);
             error = missing;
@@ -774,7 +782,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 if (demand!=0) {
                     gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
                 }
-            }, package: candidate.Package, library: candidate.LibraryImage);
+            }, package: candidate.Package, library: candidate.LibraryImage, target: _options.Libraries);
         try
         {
             owner = _host.OwnerCreate("mod:" + manifest.Id);

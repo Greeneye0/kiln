@@ -14,6 +14,7 @@ internal sealed class LibraryImage
     private readonly byte[] _bytes;
     private readonly string _name;
     public string Hash { get; }
+    internal Version? BlocksVersion { get; private init; }
     internal LibraryFunctionMap? Functions { get; private set; }
     internal Dictionary<string, string> Registries { get; } = new(StringComparer.Ordinal);
 
@@ -138,19 +139,36 @@ internal sealed class LibraryImage
             }
             if (expected.Count != 0) throw Bad(manifest, $"missing contract pin {expected.Keys.First()}. Rebuild with the library SDK.");
             // AssemblyRef includes calls and type uses in method bodies, even if no public signature mentions them.
+            Version? blocks = null;
             foreach (var handle in metadata.AssemblyReferences)
             {
                 var reference = metadata.GetAssemblyReference(handle);
                 var dependency = metadata.GetString(reference.Name);
                 if (dependency == "Kiln.Api" || Platform(dependency, metadata.GetBlobBytes(reference.PublicKeyOrToken))) continue;
+                if (dependency == "Kiln.Blocks")
+                {
+                    if (blocks is not null || reference.Flags != 0 || !reference.PublicKeyOrToken.IsNil || !reference.Culture.IsNil ||
+                        manifest.Clients == ManifestClients.None || !manifest.Libraries.Uses.Values.Any(IsProductQuery))
+                        throw Bad(manifest, "Kiln.Blocks requires a single host reference, clients kiln or mod and an imported authority i32 query.");
+                    blocks = reference.Version;
+                    continue;
+                }
                 throw Bad(manifest, $"portable binding 1 cannot reference CLR assembly {dependency}. Use generated keys or a separate required adapter.");
             }
-            return new(manifest.EntryAssembly, bytes);
+            return new(manifest.EntryAssembly, bytes) { BlocksVersion = blocks };
         }
         catch (Exception e) when (e is BadImageFormatException or InvalidOperationException or ArgumentException or OverflowException)
         {
             throw Bad(manifest, $"unreadable assembly metadata in {manifest.EntryAssembly}. Rebuild the package.");
         }
+    }
+
+    private static bool IsProductQuery(LibraryMember member)
+    {
+        static bool Integer(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.ValueEquals("i32") :
+            value.ValueKind == JsonValueKind.Object && value.TryGetProperty("type", out var type) && type.ValueEquals("i32");
+        return member is { Kind: "call", Effect: "query", Role: "authority" } &&
+            Integer(member.Definition.GetProperty("input")) && Integer(member.Definition.GetProperty("output"));
     }
 
     private static bool Platform(string name, byte[] token) =>

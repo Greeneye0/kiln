@@ -63,7 +63,7 @@ internal static class Program
                 read.Package?.Hash != file.ArchiveSha256 || (manifest.Libraries is not null && read.LibraryImage is null))
                 throw new InvalidDataException($"{file.Id} changed during approval. Review the new bytes.");
             // Keep only metadata for resolution. The reader checks one immutable archive at a time.
-            candidates.Add(new ModCandidate { Directory = file.Path, Manifest = manifest });
+            candidates.Add(new ModCandidate { Directory = file.Path, Manifest = manifest, RequiredBlocks = read.LibraryImage?.BlocksVersion });
         }
         var env = new ResolveEnvironment(SemVersion.Parse("0.2"), SemVersion.Parse(LibraryManifest.FixtureApi),
             request.Mode == "server" ? ManifestSide.Server : ManifestSide.Client, _ => false, ResolveEnvironment.NoneLoaded)

@@ -93,6 +93,19 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     bool AllowTestObservations = false, bool AllowTestNumbers = false, bool AllowTestPeers = false)
 {
     internal static readonly LibraryTarget Fixture = new(SemVersion.Parse(LibraryManifest.FixtureApi), 1, 1);
+    // A test host may supply its own service instance. A package cannot provide
+    // a path, select another assembly or opt its host into product queries.
+    internal System.Reflection.Assembly? BlockService { get; init; }
+
+    internal static string? BlockRefusal(Version? requested, LibraryTarget? target)
+    {
+        if (requested is null) return null;
+        if (target?.BlockService is { IsCollectible: false, IsDynamic: false } assembly &&
+            assembly.GetName() is { Name: "Kiln.Blocks", Version: var version } && version == requested &&
+            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
+                System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
+        return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
+    }
 
     internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target)
     {
