@@ -39,6 +39,10 @@ BUILDS = {
         (27234833, 0x413a10, 0x413420, 0x411590, 0x411760, 0x412340, 0xbf00c0, 0xeb52f0, 0xea75e0,
          0x3b46ab, 0x3b46ab, 0x2bfe86, 0x2c01f7, 0xb3ce2d, 0xbf0faf, 0xa20, 0x320b0,
          [0x2b782b, 0x2bfe86, 0x3ae157, 0x3b2999, 0x3b46ab, 0x3b486d]),
+    "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478":
+        (27410447, 0x413a10, 0x413420, 0x411590, 0x411760, 0x412340, 0xbf0190, 0xeb53c0, 0xea76b0,
+         0x3b46ab, 0x3b46ab, 0x2bfe86, 0x2c01f7, 0xb3cefd, 0xbf107f, 0xa20, 0x320b0,
+         [0x2b782b, 0x2bfe86, 0x3ae157, 0x3b2999, 0x3b46ab, 0x3b486d]),
 }
 NAMES = ["tools/MaterialSelector", "ui/AmmoFinalizer", "ui/AmmoPick", "ui/AmmoCycle", "ui/AmmoSelectAction",
          "ui/AmmoListDraw", "ui/AmmoItemLookup", "ui/AmmoItemMap", "ui/AmmoSelectReturn", "ui/AmmoCycleReturn",
@@ -77,10 +81,15 @@ class AmmoBuilds(unittest.TestCase):
                         self.assertLessEqual(len(hits), 1, (name, hits))
                         matches += len(hits)
                     self.assertGreater(matches, 0, name)
-                for feature in ("ui.ammo.list", "ui.ammo.pick", "ui.ammo.reveal", "ui.ammo.cursor", "ui.ammo.trace"):
+                for feature in ("ui.ammo.list", "ui.ammo.pick", "ui.ammo.reveal", "ui.ammo.cursor", "ui.ammo.trace",
+                                "ui.ammo.catalog", "ui.ammo.context"):
                     self.assertTrue(features[feature], feature)
                 for feature in ("ui.ammo.list", "ui.ammo.pick"):
-                    q = next(b for b in doc["features"][feature]["qualification"]["builds"] if b["exe_sha256"] == sha)
+                    gate = doc["features"][feature]
+                    builds = gate["qualification"]["builds"]
+                    self.assertCountEqual([b["exe_sha256"] for b in builds], BUILDS.keys())
+                    q = next(b for b in builds if b["exe_sha256"] == sha)
+                    self.assertCountEqual(q["constants"].keys(), gate["constants"])
                     self.assertEqual(q["steam_build"], row[0])
                     for name, value in q["constants"].items():
                         self.assertTrue(constants[name]["ok"], name)
@@ -98,7 +107,7 @@ class AmmoBuilds(unittest.TestCase):
                     self.assertTrue(record["features"][feature],feature)
                 for name in doc["constants"]:
                     self.assertEqual(int(record["constants"][name],16),constants[name]["value"],name)
-                print(f"client {row[0]}: every applicable ammo pattern unique; five features and measured constants resolve")
+                print(f"client {row[0]}: every applicable ammo pattern unique; seven features and measured constants resolve")
 
     def test_selector_mid_registers_and_all_exits(self):
         for _, row, image, _, _, _, _, _ in self.clients():
@@ -182,7 +191,12 @@ class AmmoBuilds(unittest.TestCase):
                 def offset(t,n): return next(f["offset"] for f in by[t]["fields"] if f["name"] == n)
                 for name,size in (("keen::ecs::InventorySetup",84),("keen::ecs::Inventory",96),("keen::ItemStack",12)):
                     self.assertEqual(by[name]["size"],size)
-                self.assertEqual(offset("keen::ecs::InventorySetup","linksCategories"),64)
+                # ammo_inventory_layout will refuse the reader if any copied field moved or changed width.
+                setup = by["keen::ecs::InventorySetup"]["fields"]
+                self.assertEqual({f["name"]: (f["offset"], by[f["type"]]["size"]) for f in setup}, {
+                    "linksEntities": (0, 64), "linksCategories": (64, 16), "inventoryFlags": (80, 1),
+                    "genericSlotCount": (81, 1), "availableSlotCount": (82, 1), "isInitialized": (83, 1),
+                })
                 self.assertEqual(offset("keen::ecs::ClientPlayerInputData","inventoryStockCycleAction"),152)
                 self.assertEqual(offset("keen::ecs::InventoryStockCycleAction","selectedItemId"),4)
                 cats = {v["name"]:v["value"] for v in by["keen::InventoryCategory"]["values"]}

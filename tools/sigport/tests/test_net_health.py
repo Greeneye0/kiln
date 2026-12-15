@@ -8,9 +8,12 @@ at least as fast as it handles them it never sends again and the online layer's 
 reads that pool once per server frame and, on the dedicated server, ends a call of the receive step after a bound, at the
 top of a turn, along the loop's own way out.
 
+    KILN_NET_SERVER_EXE_27410843=<read-only copy of enshrouded_server.exe 8fbc801b> \\
+    KILN_NET_SERVER_EXE_27235125=<read-only copy of enshrouded_server.exe 41bef056> \\
+    KILN_NET_SERVER_EXE_27094742=<read-only copy of enshrouded_server.exe 3eda8e4e> \\
     KILN_NET_SERVER_EXE_27054986=<read-only copy of enshrouded_server.exe d6037fd6> \\
     KILN_NET_SERVER_EXE=<read-only copy of enshrouded_server.exe f0d824be (26430253)> \\
-        python3 -I -m unittest tools/sigport/tests/test_net_health.py
+        python3 -I tools/sigport/tests/test_net_health.py
 """
 import hashlib
 import json
@@ -31,11 +34,19 @@ CLIENT_FRAGMENT = ROOT / "sigdb/symbols/client.d/net.json"
 
 # The reviewed places per server build.
 BUILDS = {
+    "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427": {  # 27410843 (Hotfix 9)
+        "env": "KILN_NET_SERVER_EXE_27410843", "steam": 27410843,
+        "PacketPoolAlloc": 0x9DD990, "PoolAlloc": 0x5495A0, "OnlineAllocPacket": 0x9DD900,
+        "SessionReceiveLoop": 0xA238B0, "SessionReceiveEntry": 0xA238D2, "SessionReceiveNext": 0xA238F8,
+        "SessionReceiveExit": 0xA23B41, "provider_receive": 0xA065B0, "free_packet": 0x9E3C80, "pool_made": 0x9DFFED,
+        "receive_call": 0xA2361E, "send": 0xA23C60,
+    },
     "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": {  # 27235125 (update of 2026-12-08)
         "env": "KILN_NET_SERVER_EXE_27235125", "steam": 27235125,
         "PacketPoolAlloc": 0x9DD7B0, "PoolAlloc": 0x549540, "OnlineAllocPacket": 0x9DD720,
         "SessionReceiveLoop": 0xA236D0, "SessionReceiveEntry": 0xA236F2, "SessionReceiveNext": 0xA23718,
         "SessionReceiveExit": 0xA23961, "provider_receive": 0xA063D0, "free_packet": 0x9E3AA0, "pool_made": 0x9DFE0D,
+        "receive_call": 0xA2343E, "send": 0xA23A80,
     },
     "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956": {  # 27094742 (hotfix of 2026-12-02)
         "env": "KILN_NET_SERVER_EXE_27094742", "steam": 27094742,
@@ -189,6 +200,17 @@ class ServerBuild(unittest.TestCase):
         self.assertTrue(loop < top < nxt, f"the back-edge goes to {top:#x}, above the take at {nxt:#x}")
         if self.want["free_packet"]:
             self.assertEqual(self.want["free_packet"], self.call_target(hits[0] + 7))
+        if "receive_call" in self.want:
+            # The caller ignores the receive result and immediately sends on the same session (mov rcx, rbx).
+            at = self.want["receive_call"]
+            self.assertEqual(loop, self.call_target(at))
+            self.assertEqual(bytes.fromhex("48 8B CB"), img[at + 5:at + 8])
+            self.assertEqual(self.want["send"], self.call_target(at + 8))
+            # Both routines release their own provider lock before returning to the loop.
+            for name, acquire, release in (("provider_receive", 0x2A, 0x6F), ("free_packet", 0x1E, 0x75)):
+                addr = self.want[name]
+                self.assertEqual(bytes.fromhex("F0 81 07 00 00 01 00"), img[addr + acquire:addr + acquire + 7])
+                self.assertEqual(bytes.fromhex("F0 81 07 00 00 FF 7F"), img[addr + release:addr + release + 7])
 
 
     def test_no_branch_lands_inside_the_patched_bytes(self):
@@ -216,6 +238,10 @@ class ServerBuild(unittest.TestCase):
                 # those are reported for a look
                 bad += [(i, tgt) for a, b in windows if a <= tgt < b and img[i - 1] not in (0x0F,)]
         self.assertEqual([], [(hex(a), hex(t)) for a, t in bad])
+
+
+class Server27410843(ServerBuild):
+    sha = "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
 
 
 class Server27235125(ServerBuild):

@@ -687,8 +687,8 @@
         "MapGameMarkerRule.Show"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-native.json:236",
-        "native/core/tests/map_native_sigdb_test.py:139-155"
+        "sigdb/symbols/client.d/map-native.json:251",
+        "native/core/tests/map_native_sigdb_test.py:140-156"
       ],
       "confidence": "checked",
       "note": "A mid at replicate_map_markers_for_ui's hidden test, active only while a SHOW rule is set: a hidden marker goes down the game's own path for a marker without visibility, so the list gets it with visibility Hidden and markers.game_rows keeps only the SHOW types' rows. kiln-markers reports the row unavailable on a build the feature is not qualified for. Guided by Worst Map's patch site 1 (GreeneyeDS, worst-map-mod-enshrouded, MIT)."

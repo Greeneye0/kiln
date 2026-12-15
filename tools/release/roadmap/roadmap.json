@@ -1,6 +1,25 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.6",
+      "date": "2026-12-15",
+      "title": "Support for Enshrouded Hotfix 9",
+      "summary": "Kiln recognises the December 15 game update on both players’ computers and dedicated servers. Update both sides for Enshrouded 1.0.2.5.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Updated game builds",
+          "text": "Kiln includes the build data for client 27410447 and dedicated server 27410843. Leave the signed game executable unchanged. The mod API stays at 0.2.62.",
+          "area": "core"
+        },
+        {
+          "title": "Large skill trees",
+          "text": "Mods can display up to 4,096 skill nodes, open game screens and show their ammunition again. Kiln includes the updated ShroudForge profiles for players and dedicated servers.",
+          "area": "core"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.5",
       "date": "2026-12-14",
       "title": "Hotfix: mod items no longer turn into empty slots after joining",

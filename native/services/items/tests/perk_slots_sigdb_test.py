@@ -23,6 +23,7 @@ EXPECTED = {
     27054986: [0x145336, 0x195569, 0x147eae, 0x950c00],
     27094742: [0x145336, 0x195569, 0x147eae, 0x951190],
     27235125: [0x145326, 0x195559, 0x147e9e, 0x951020],
+    27410843: [0x145376, 0x1955a9, 0x147eee, 0x951200],
 }
 FIELDS = {'items/PerkSlots.item': 8, 'items/PerkSlots.pide': 12, 'items/ArmorSlot.pide': 0x6c,
           'items/PerkSlots.registry': 0x78}
@@ -67,7 +68,7 @@ def verify(build, path, qualification, doc):
     print(f'PASS build {build} — equipped impacts, armor, damage and live registry', flush=True)
 
 
-# The six game clients (a hosted world's code): exe sha256, ItemInfo.perkIds displacement, and the same four sites as above.
+# The game clients (a hosted world's code): exe sha256, ItemInfo.perkIds displacement, and the same four sites as above.
 CLIENTS = {
     26404966: ('ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618', 1624, [0x3833c6, 0x3f0fd9, 0x3861de, 0xe985c0]),
     26430625: ('5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77', 1624, [0x3834a6, 0x3f10b9, 0x3862be, 0xe986a0]),
@@ -75,6 +76,7 @@ CLIENTS = {
     27063612: ('20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d', 1628, [0x387c26, 0x3f6229, 0x38aa3e, 0xeb8b80]),
     27093864: ('12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33', 1628, [0x387d56, 0x3f6359, 0x38ab6e, 0xeb9210]),
     27234833: ('598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6', 1628, [0x387e46, 0x3f64b9, 0x38ac5e, 0xeb9540]),
+    27410447: ('189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478', 1628, [0x387e46, 0x3f64b9, 0x38ac5e, 0xeb9610]),
 }
 
 

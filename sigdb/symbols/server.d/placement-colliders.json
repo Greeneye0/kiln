@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Read-only Jolt equal-pose box query. The caller owns its bounded result buffer. Dedicated 27054986 observed the off-origin wood table, player contacts, empty controls and explicit saturation.",
+  "comment": "Read-only Jolt equal-pose box query. The caller owns its bounded result buffer. Dedicated 27054986 observed the off-origin wood table, player contacts, empty controls and explicit saturation. Dedicated 27410843 is a static comparison with 27235125. The overlap paths, box constructor, terrain and scene checks, read lock and worker copies match except for relocations. See placement_colliders_sigdb_test.py. No shape registration or clearance proof.",
   "symbols": {
     "queries/ColliderVolume": {
       "find": [
@@ -124,6 +124,21 @@
               "queries/hit.stride": 104,
               "queries/box.max_skin_um": 20000
             }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "queries/volume.physics": 416,
+              "speed/cast.box": 2283097140,
+              "queries/box.mask": 4,
+              "queries/box.rotation_w": 32,
+              "queries/box.half": 80,
+              "queries/box.bytes": 96,
+              "queries/hit.entity": 4,
+              "queries/hit.stride": 104,
+              "queries/box.max_skin_um": 20000
+            }
           }
         ]
       }
@@ -201,6 +216,39 @@
           {
             "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
             "steam_build": 27235125,
+            "constants": {
+              "queries/residency.storage_workers": 1320,
+              "queries/residency.worker_count": 1328,
+              "queries/residency.worker_scene": 168,
+              "queries/residency.resource_blocks": 400,
+              "queries/residency.resource_block_count": 408,
+              "queries/residency.resource_shift": 440,
+              "queries/residency.resource_mask": 456,
+              "queries/residency.block_bytes": 64,
+              "queries/residency.block_records": 8,
+              "queries/residency.block_count": 16,
+              "queries/residency.record_bytes": 80,
+              "queries/residency.record_lock": 76,
+              "queries/residency.record_state": 72,
+              "queries/residency.tile_handles": 24,
+              "build/wrapper.world": 8,
+              "build/world.lock": 372,
+              "build/world.initialized": 20,
+              "build/world.global_task": 6708,
+              "build/world.resources": 352,
+              "build/world.store": 4640,
+              "build/store.unavailable": 707,
+              "build/world.origin": 48,
+              "build/world.levels": 64,
+              "build/level.stride": 40,
+              "build/voxel.level": 6,
+              "build/grid.interface": 40,
+              "world.storage": 14783936
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
             "constants": {
               "queries/residency.storage_workers": 1320,
               "queries/residency.worker_count": 1328,

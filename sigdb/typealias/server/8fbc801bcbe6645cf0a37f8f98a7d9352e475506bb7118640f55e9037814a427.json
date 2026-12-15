@@ -1,0 +1,114 @@
+{
+ "schema": 1,
+ "side": "server",
+ "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+ "from": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+ "storage": [
+  {
+   "name": "DynamicRuntimePickupItem",
+   "qualifiedName": "keen::ecs::DynamicRuntimePickupItem",
+   "hash": "0xC6BFBA33",
+   "kind": 18,
+   "size": 8,
+   "align": 4,
+   "fields": [
+    {
+     "name": "data",
+     "offset": 0,
+     "type": "keen::ecs::PickupItemData"
+    }
+   ]
+  }
+ ],
+ "types": {
+  "keen::Bitmask32<keen::ecs::CursorFlag>": {
+   "refused": {
+    "NoPermission": "split in this build into NoPermissionItem (bit 14) and NoPermissionMaterial (bit 15); read this build's bit numbers by name: GameTypes.Find(\"keen::ecs::CursorFlag\")?.EnumValues",
+    "*": "renumbered in this build (NoPermission split into NoPermissionItem 14 and NoPermissionMaterial 15, every flag from DisableCursor on moved up by one (each mask bit with it)): a mod has the old numbers compiled in and would test the wrong value; read this build's numbers by name: GameTypes.Find(\"keen::ecs::CursorFlag\")?.EnumValues"
+   }
+  },
+  "keen::Bitmask64<keen::ecs::PlayerInputType>": {
+   "refused": {
+    "*": "renumbered in this build (BuildingModeFlyHorizonLock inserted at 40, every input from BuildingUndo on moved up by one: Sprint 53 -> 54 (each mask bit with it)): a mod has the old numbers compiled in and would test the wrong value; read this build's numbers by name: GameTypes.Find(\"keen::ecs::PlayerInputType\")?.EnumValues"
+   }
+  },
+  "keen::ecs::AffectedByIncreasedPickupSkill": {
+   "refused": "the game removed keen::ecs::AffectedByIncreasedPickupSkill in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::AffectedByIncreasedPickupSkill\") is null on this build)"
+  },
+  "keen::ecs::BaseShared": {
+   "refused": "the game removed keen::ecs::BaseShared in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::BaseShared\") is null on this build)"
+  },
+  "keen::ecs::CSPDummy": {
+   "refused": "the game removed keen::ecs::CSPDummy in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::CSPDummy\") is null on this build)"
+  },
+  "keen::ecs::ClientInteractionLock": {
+   "refused": "the game removed keen::ecs::ClientInteractionLock in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::ClientInteractionLock\") is null on this build)"
+  },
+  "keen::ecs::CommerceInventoryDone": {
+   "refused": "the game removed keen::ecs::CommerceInventoryDone in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::CommerceInventoryDone\") is null on this build)"
+  },
+  "keen::ecs::CursorFlag": {
+   "refused": {
+    "NoPermission": "split in this build into NoPermissionItem (14) and NoPermissionMaterial (15); read this build's numbers by name: GameTypes.Find(\"keen::ecs::CursorFlag\")?.EnumValues",
+    "*": "renumbered in this build (NoPermission split into NoPermissionItem 14 and NoPermissionMaterial 15, every flag from DisableCursor on moved up by one): a mod has the old numbers compiled in and would test the wrong value; read this build's numbers by name: GameTypes.Find(\"keen::ecs::CursorFlag\")?.EnumValues"
+   }
+  },
+  "keen::ecs::DismantleMethod": {
+   "refused": {
+    "*": "renumbered in this build (Delete inserted at 1: PickUp 1 -> 2, TearDown 2 -> 3): a mod has the old numbers compiled in and would test the wrong value; read this build's numbers by name: GameTypes.Find(\"keen::ecs::DismantleMethod\")?.EnumValues"
+   }
+  },
+  "keen::ecs::ForceSave": {
+   "refused": "the game removed keen::ecs::ForceSave in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::ForceSave\") is null on this build)"
+  },
+  "keen::ecs::GameSettings": {
+   "refused": {
+    "fishingDifficulty": "the game removed fishing difficulty from its settings in this build; Settings.All lists the settings each build has"
+   }
+  },
+  "keen::ecs::GrowthHint": {
+   "refused": "the game removed keen::ecs::GrowthHint in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::GrowthHint\") is null on this build)"
+  },
+  "keen::ecs::KnowledgeUiWorldEvent": {
+   "refused": "the game removed keen::ecs::KnowledgeUiWorldEvent in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::KnowledgeUiWorldEvent\") is null on this build)"
+  },
+  "keen::ecs::PickupItem": {
+   "as": "keen::ecs::DynamicRuntimePickupItem",
+   "why": "a live pickup's item moved from PickupItem (template data now: no live entity carries it) to the pickup's own DynamicRuntimePickupItem.data (PickupItemData), or, where that holds item id 0 (a pickup placed from a template), to its template's RuntimePickupItem.data, as the game's pickup helper reads it",
+   "fields": {
+    "itemId": "data.itemId",
+    "rarity": "data.rarity",
+    "pickupAmount": "data.pickupAmount"
+   },
+   "fallback": {
+    "template": "keen::ecs::RuntimePickupItem",
+    "when": "data.itemId"
+   },
+   "refused": {
+    "item": "a pickup's item reference is template data on this build (keen::ecs::PickupItem.item, which no live entity carries): use PickupItem.itemId, or the entity's template (Spawn.Inspect(entity)?.Template)",
+    "level": "the level is one byte on this build (DynamicRuntimePickupItem.data.level, uint8; it was a uint32), so the old field cannot lie over it: read Reflected.Component(entity, \"keen::ecs::DynamicRuntimePickupItem\")?.Get<byte>(\"data.level\")"
+   }
+  },
+  "keen::ecs::PlayerInputType": {
+   "refused": {
+    "*": "renumbered in this build (BuildingModeFlyHorizonLock inserted at 40, every input from BuildingUndo on moved up by one: Sprint 53 -> 54): a mod has the old numbers compiled in and would test the wrong value; read this build's numbers by name: GameTypes.Find(\"keen::ecs::PlayerInputType\")?.EnumValues"
+   }
+  },
+  "keen::ecs::TemporaryMining": {
+   "refused": "the game removed keen::ecs::TemporaryMining in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::TemporaryMining\") is null on this build)"
+  },
+  "keen::ecs::Terraforming": {
+   "refused": "the game removed keen::ecs::Terraforming in this build and nothing in its reflection replaces it, so no entity has it here; look it up by name before using it (GameTypes.Find(\"keen::ecs::Terraforming\") is null on this build)"
+  },
+  "keen::ecs::TriggerBoxMultiSpawner": {
+   "refused": {
+    "lastTriggerTime": "the game removed the spawner's last trigger time in this build; GameTypes.Find(\"keen::ecs::TriggerBoxMultiSpawner\")?.Field(\"lastTriggerTime\") tells a build that has it"
+   }
+  },
+  "keen::enemy01::RoamingSetup": {
+   "refused": {
+    "usePathGridToFindTargetPosition": "the game removed this roaming option in this build; GameTypes.Find(\"keen::enemy01::RoamingSetup\")?.Field(\"usePathGridToFindTargetPosition\") tells a build that has it"
+   }
+  }
+ }
+}

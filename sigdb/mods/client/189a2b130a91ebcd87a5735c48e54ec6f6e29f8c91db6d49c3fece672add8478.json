@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "side": "client",
+  "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+  "mods": {
+    "more-flame-altars": {
+      "more-flame-altars/AltarLimit": [
+        {
+          "pattern": "48 8B 41 20 48 85 C0 75 06 B8 01 00 00 00 C3 48 05 {more-flame-altars/altars.table:d32} 48 63 08 85 C9 75 13 33 C9 8B C2 0F B6 04 08 B9 10 00 00 00 3A C1 0F 47 C1 C3"
+        }
+      ],
+      "more-flame-altars/BasesAdd": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 44 8B 49 24 48 8B F1 49 69 D9 30 01 00 00 41 8D 41 01"
+        }
+      ],
+      "more-flame-altars/BasesContains": [
+        {
+          "pattern": "48 83 EC 18 F2 41 0F 10 18 4D 8B D0 F3 41 0F 10 50 08 0F 28 CB 48 69 C2 30 01 00 00 0F C6 C9 55 F2 0F 11 1C 24 4C 8B C9 0F 2F 9C 08 20 01 00 00"
+        }
+      ],
+      "more-flame-altars/BasesPoint": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 8B 72 24 33 DB 4D 8B D8 48 8B FA 4C 8B D1 48 85 F6 0F 84 ?? ?? ?? ?? 4C 8D 8A 20 01 00 00"
+        }
+      ],
+      "more-flame-altars/BasesRebuild": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 50 45 33 E4 4C 8B F2 4C 8B E9 41 8B EC 44 39 61 24"
+        }
+      ],
+      "more-flame-altars/BasesRegion": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 10 8B 7A 24 45 33 DB 48 8B DA 4C 8B D1 48 85 FF 0F 84 ?? ?? ?? ?? F2 41 0F 10 00 41 8B 40 08 4C 8D 82 24 01 00 00"
+        }
+      ],
+      "more-flame-altars/BasesWater": [
+        {
+          "pattern": "40 55 57 41 56 48 83 EC 40 F2 41 0F 10 01 49 8B E8 41 8B 41 08 4C 8D 44 24 20 48 8B FA F2 0F 11 44 24 20 4C 8B F1 89 44 24 28 48 8B D5 48 8D 4C 24 30 E8 ?? ?? ?? ?? 0F B6 44 24 30"
+        }
+      ]
+    }
+  }
+}

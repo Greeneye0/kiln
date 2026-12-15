@@ -54,10 +54,12 @@ WANT = {
     "server-26430253": {"combat_xp": (0x937270, True), "hit": (0x190FB0, True)},
     "server-27054986": {"combat_xp": (0x948570, True), "hit": (0x194190, False)},
     "server-27094742": {"combat_xp": (0x948B00, True), "hit": (0x194190, False)},
-    # 12-11 (32.37): the current builds. hit's third anchor is gone: the HitEvent fill at +0x940 is a block copy (movups) now, no
+    # Since 12-11 (32.37). hit's third anchor is gone: the HitEvent fill at +0x940 is a block copy (movups) now, no
     # "mov [rbx+0xbc],esi" anywhere in the function, so set/Hit.health_copy has no match and SET's hit entry stays off, as since 27054636
     "client-27234833": {"combat_xp": (0xEB0FB0, True), "hit": (0x3F50E0, False)},
     "server-27235125": {"combat_xp": (0x948990, True), "hit": (0x194180, False)},
+    "client-27410447": {"combat_xp": (0xEB1080, True), "hit": (0x3F50E0, False)},
+    "server-27410843": {"combat_xp": (0x948B70, True), "hit": (0x1941D0, False)},
 }
 
 

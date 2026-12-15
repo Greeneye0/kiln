@@ -209,7 +209,7 @@
         "native/core/src/services/ui_map_canvas.cpp:191-210",
         "native/core/src/services/ui_map_canvas.cpp:587-669",
         "native/core/src/services/ui_map_canvas.cpp:724-785",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:170",
+        "native/core/tests/map_canvas_pan_sigdb_test.py:171",
         "native/core/tests/ui_map_canvas_test.inc:615"
       ],
       "confidence": "checked",
@@ -270,7 +270,7 @@
         "native/core/src/services/ui_map_pan.cpp:93-150",
         "native/core/src/services/ui_map_pan.cpp:164-186",
         "native/core/src/services/ui_map_pan.cpp:190-220",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:466",
+        "native/core/tests/map_canvas_pan_sigdb_test.py:467",
         "native/core/tests/ui_map_canvas_test.inc:899"
       ],
       "confidence": "checked",

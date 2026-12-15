@@ -308,6 +308,23 @@
               "ui/entity_nav.mark_c": 58,
               "ui/entity_nav.capacity": 16
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/entity_nav.npc": 27,
+              "ui/entity_nav.station": 25,
+              "ui/entity_nav.count": 8,
+              "ui/entity_nav.shift": 6,
+              "ui/entity_nav.selected": 48,
+              "ui/entity_nav.text": 24,
+              "ui/entity_nav.text_hash": 40,
+              "ui/entity_nav.mark_a": 56,
+              "ui/entity_nav.mark_b": 57,
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens v3 (sigdb::qualified, since 0.2.0-dev.32.16, kiln#181) overrides an entity screen's navigation bar only on one of these exact client SHAs with that build's measured values (constants, decimal), every anchor of this feature and of ui.entity_screens, ui/entity_nav.npc and .station equal to its NpcCrafting and StationBasedCrafting, an entry of at most 256 bytes and its fields inside it, text_hash = text + 16, KILN_UI_ENTITY_NAV_MAX entries within the header's list room (10 inline, no allocator: the static test checks it) and never more pushed than the list's capacity, and its raw link on ui/EntityNavTabs; ui_entity_screens_nav_sigdb_test.py checks each entry against its exe. Elsewhere only the navigation override is off (kiln.log says why); opening the screens is ui.entity_screens'. A dedicated server has no game UI: the feature is client-only and no server build lists it. Static analysis of clients 26430625, 27054636, 27063612 and 27093864; no runtime behaviour (the bar drawn, the game's input on Kiln's entries) is claimed by it."

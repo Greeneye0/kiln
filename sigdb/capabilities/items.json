@@ -1881,7 +1881,7 @@
         "native/services/items/perks.cpp:226-255",
         "native/services/items/perks.cpp:267-283",
         "native/services/items/perks.cpp:285-323",
-        "native/services/items/tests/perk_slots_sigdb_test.py:31-66"
+        "native/services/items/tests/perk_slots_sigdb_test.py:32-67"
       ],
       "confidence": "checked",
       "note": "Hosted and dedicated server worlds. Requires exact build qualification and three checked mid links; kiln.items lowers the row where they refuse every write (policy, symbol-missing) and for a world whose links failed (faulted). Availability and unlock counts remain game-owned."

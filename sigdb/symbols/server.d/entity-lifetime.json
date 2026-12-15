@@ -119,6 +119,18 @@
               "spawn/record.id": 16,
               "world/lifetime.emplace_inserted": 8
             }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "level": "static",
+            "evidence": "Hotfix 9 vs 27235125. Retirement, emplace, slot claimer and all their direct callers match apart from relocations. Five retirement calls, two emplaces, three slot claims and no tail jumps. No live ID reuse test on this build.",
+            "constants": {
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16,
+              "world/lifetime.emplace_inserted": 8
+            }
           }
         ]
       }
