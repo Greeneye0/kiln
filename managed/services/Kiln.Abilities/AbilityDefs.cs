@@ -477,9 +477,9 @@ internal static class AbilityRegistry
 
     private static T RunAs<T>(ModContext? mod, Func<T> f)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
-        ModContext.CurrentMod = mod;
+        outer.SwitchTo(mod);
         if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
@@ -487,7 +487,7 @@ internal static class AbilityRegistry
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }

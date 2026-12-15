@@ -420,8 +420,8 @@ internal static unsafe class UiTooltipBridge
         var view = UiValueBridge.ViewOf(v);
         if (!reg.Instance) view = UiValueBridge.WithoutServerEntity(in view);  // kiln#249: only AddInstance* providers are given it
         UiTooltipDecision? d;
-        var prevMod = ModContext.CurrentMod;
-        if (reg.Mod is not null) ModContext.CurrentMod = reg.Mod;
+        var prevMod = ModAttribution.Capture();
+        prevMod.SwitchTo(reg.Mod);
         try
         {
             d = reg.Lines(in ctx, in view);
@@ -433,7 +433,7 @@ internal static unsafe class UiTooltipBridge
         }
         finally
         {
-            if (reg.Mod is not null) ModContext.CurrentMod = prevMod;
+            prevMod.Restore();
         }
         if (d is null || d.Lines is null)
         {

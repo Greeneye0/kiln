@@ -37,9 +37,10 @@ internal static unsafe class BlocksBridge
         var info = previous?.Info.Id == id ? previous.Info : Mods.Get(id)?.Info;
         var owner = info == null ? null : ModContext.FindLive(info);
         if (info != null && owner == null) return false;
-        ModContext.CurrentMod = owner;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(owner);
         try { run(); return true; }
-        finally { ModContext.CurrentMod = previous; }
+        finally { outer.Restore(); }
     }
 
     /// <summary>The calling mod's owner: its layers come off with it.</summary>
@@ -119,10 +120,10 @@ internal static unsafe class BlocksBridge
     public static T AsData<T>(ref ModContext? context, string id, Func<T> fn)
     {
         context ??= HostAccess.CreateContext(new ModInfo(id, id, "1", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = context;
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(context);
         try { return fn(); }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
     }
 
     /// <summary>What the content sync would send a Kiln client now.</summary>

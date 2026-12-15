@@ -716,8 +716,8 @@ internal static unsafe class ModAttributeRegistry
         var v = new ModAttributeNative.Value { Size = (uint)sizeof(ModAttributeNative.Value) };
         if (t->Slots(entity, (uint)a.NativeIndex, &v) != ModAttributeNative.Ok) return;
         double result;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = a.Owner;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(a.Owner);
         try
         {
             result = f(new AttributeFormulaInput(new EntityId(entity), a, v.Inner));
@@ -729,7 +729,7 @@ internal static unsafe class ModAttributeRegistry
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
         if (!double.IsFinite(result)) result = v.Inner;
         t->SetEffective(entity, (uint)a.NativeIndex, (float)result);

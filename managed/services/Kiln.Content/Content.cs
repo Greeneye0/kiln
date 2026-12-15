@@ -431,8 +431,8 @@ public static unsafe partial class Content
     private static void RunBeforeReady()
     {
         GameDataSectionStarter.StartBlocks();  // a data-only mod's blocks/ folder: Kiln.Blocks may not have started yet
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;  // Kiln's own work, as the data pass on its service tick: no mod is the caller
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(null);  // Kiln's own work, as the data pass on its service tick: no mod is the caller
         try { BeforeReady?.Invoke(); }
         catch (Exception e)
         {
@@ -440,7 +440,7 @@ public static unsafe partial class Content
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -452,14 +452,14 @@ public static unsafe partial class Content
         (ModContext Mod, Action<ContentReadyEvent> Handler)[] handlers;
         lock (Lock) handlers = ReadyHandlers.ToArray();
         var ev = new ContentReadyEvent(generation, reload);
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
         try
         {
             foreach (var (mod, handler) in handlers)
             {
                 if (!mod.Alive) continue;
-                ModContext.CurrentMod = mod;
+                outer.SwitchTo(mod);
                 SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
                 try
                 {
@@ -473,7 +473,7 @@ public static unsafe partial class Content
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         if (Events.HasSubscribers<ContentReadyEvent>()) Events.Post(ev);

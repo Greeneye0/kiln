@@ -256,11 +256,11 @@ public static class Overrides
     // A restore belongs to its original owner, including during unload. It cannot create ownerless replacement claims.
     private static void RestoreGeneric(GenericClaim claim)
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = claim.Holder.Context;
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(claim.Holder.Context);
         try { claim.Restore(); }
         catch (Exception e) { Say(claim.Holder, LogLevel.Error, $"overrides: restoring '{claim.Target}' failed: {e.Message}"); }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
     }
 
     // ---- fields of resources --------------------------------------------------------------------------------------

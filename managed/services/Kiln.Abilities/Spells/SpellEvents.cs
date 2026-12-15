@@ -527,7 +527,7 @@ public static unsafe class SpellEvents
     internal static void RunPhase(SpellsNative.Phase* p)
     {
         if (!StaffSpell(p->Ammo)) return;  // a staff with no spell (its out-of-ammunition attack)
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (p->Kind == SpellsNative.PhaseStart)
@@ -535,7 +535,7 @@ public static unsafe class SpellEvents
                 foreach (var e in Starts.Items)
                 {
                     if (!e.Active || e.Mod is { Alive: false }) continue;
-                    ModContext.CurrentMod = e.Mod;
+                    outer.SwitchTo(e.Mod);
                     var (decision, charge, fire) = (p->Decision, p->ChargeNs, p->FireNs);
                     try
                     {
@@ -554,7 +554,7 @@ public static unsafe class SpellEvents
                 foreach (var e in Readies.Items)
                 {
                     if (!e.Active || e.Mod is { Alive: false }) continue;
-                    ModContext.CurrentMod = e.Mod;
+                    outer.SwitchTo(e.Mod);
                     var decision = p->Decision;
                     try
                     {
@@ -571,7 +571,7 @@ public static unsafe class SpellEvents
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -599,13 +599,13 @@ public static unsafe class SpellEvents
         // a cancelled spell gives its costs of the step back unless a handler says otherwise; a release a Combat.OnRelease
         // handler already refused keeps that handler's choice
         if (!ev.IsCanceled) ev.Refund = true;
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             foreach (var e in Casts.Items)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = e.Mod;
+                outer.SwitchTo(e.Mod);
                 var (count, spread, direction, speed, refund) = (ev.Count, ev.Spread, ev.Direction, ev.SpeedScale, ev.Refund);
                 try
                 {
@@ -620,7 +620,7 @@ public static unsafe class SpellEvents
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -849,13 +849,13 @@ public static unsafe class SpellEvents
                 if (!call.Decided) call.Cancel();
             }
         }
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             foreach (var e in Impacts.Items)
             {
                 if (!e.Active || e.Mod is { Alive: false } || (repeat != null && !e.EachPart)) continue;
-                ModContext.CurrentMod = e.Mod;
+                outer.SwitchTo(e.Mod);
                 try
                 {
                     var ev = new SpellImpactEvent(call, kind, caster, spell, staff, ref canceled, root, target, repeat != null);
@@ -869,7 +869,7 @@ public static unsafe class SpellEvents
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
         if (repeat == null && !target.IsNone) Decided(call.ImpactId, root, buff, step, canceled);
         return canceled;

@@ -282,11 +282,11 @@ internal static unsafe class PathPump
     private static void Post(ModContext? mod, PathQueryChangedEvent notice)
     {
         if (mod is { Alive: false }) return;
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(mod);
         try { Events.Post(notice); }
         catch (Exception e) when (e is not OutOfMemoryException) { Backend.Current.Log(0, LogLevel.Error, $"kiln.queries: a handler of PathQueryChangedEvent threw: {e.Message}"); }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
     }
 
     private static void Lower(string why)

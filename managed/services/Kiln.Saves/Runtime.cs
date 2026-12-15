@@ -608,8 +608,8 @@ internal static unsafe class SavesRuntime
         }
         foreach (var p in done)
         {
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = p.Mod;
+            var outer = ModAttribution.Capture();
+            outer.SwitchTo(p.Mod);
             try
             {
                 if (p.Save != null)
@@ -633,7 +633,7 @@ internal static unsafe class SavesRuntime
             }
             finally
             {
-                ModContext.CurrentMod = outer;
+                outer.Restore();
             }
         }
     }

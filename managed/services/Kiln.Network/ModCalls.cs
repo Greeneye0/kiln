@@ -51,12 +51,9 @@ internal static class NetModCalls
     {
         if (mod is not null && !mod.Alive) return false;
         var previousContext = SynchronizationContext.Current;
-        var previousMod = ModContext.CurrentMod;
-        if (mod is not null)
-        {
-            SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
-            ModContext.CurrentMod = mod;
-        }
+        var previousMod = ModAttribution.Capture();
+        previousMod.SwitchTo(mod);
+        if (mod is not null) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
             action();
@@ -70,11 +67,8 @@ internal static class NetModCalls
         }
         finally
         {
-            if (mod is not null)
-            {
-                ModContext.CurrentMod = previousMod;
-                SynchronizationContext.SetSynchronizationContext(previousContext);
-            }
+            previousMod.Restore();
+            if (mod is not null) SynchronizationContext.SetSynchronizationContext(previousContext);
         }
     }
 }

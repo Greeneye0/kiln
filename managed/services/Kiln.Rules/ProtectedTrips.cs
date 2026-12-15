@@ -370,15 +370,15 @@ internal static class ProtectedTrips
 
     private static void As(ModContext? mod, Action a)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             a();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

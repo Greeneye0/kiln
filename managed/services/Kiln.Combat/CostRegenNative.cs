@@ -256,13 +256,13 @@ internal static unsafe class CostDispatch
     {
         var handlers = Handlers.Snapshot;
         if (handlers.Length == 0) return;
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             foreach (var e in handlers)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = e.Mod;
+                outer.SwitchTo(e.Mod);
                 var amount = r->Amount;
                 try
                 {
@@ -278,7 +278,7 @@ internal static unsafe class CostDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -314,13 +314,13 @@ internal static unsafe class RegenDispatch
     {
         var handlers = Handlers.Snapshot;
         if (handlers.Length == 0) return;
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             foreach (var e in handlers)
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = e.Mod;
+                outer.SwitchTo(e.Mod);
                 var rate = s->Rate;
                 try
                 {
@@ -336,7 +336,7 @@ internal static unsafe class RegenDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

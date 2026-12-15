@@ -260,15 +260,15 @@ internal static class LootChestRuntime
     /// a subscription) is the service's and outlives that mod.</summary>
     private static void Neutral(Action action)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(null);
         try
         {
             action();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

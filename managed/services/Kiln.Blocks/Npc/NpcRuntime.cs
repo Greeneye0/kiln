@@ -633,11 +633,11 @@ internal static class NpcRuntime
             }
         lock (Gate) Driven[e.Value] = (ctl, brain);
         EnsureTick();
-        var previous = ModContext.CurrentMod;
-        if (c.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
+        var previous = ModAttribution.Capture();
+        if (c.Context is { Alive: true } owner) previous.SwitchTo(owner);
         try { brain.Start(ctl); }
         catch (Exception x) { BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain's Start threw: {x}"); }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
         BlocksBridge.Log(LogLevel.Info, $"blocks: creature {c.Name}: {e} is driven by its brain");
     }
 
@@ -670,8 +670,8 @@ internal static class NpcRuntime
                 continue;
             }
             // the look and the brain run as the mod that defined the creature (what they ask of Kiln is that mod's)
-            var previous = ModContext.CurrentMod;
-            if (ctl.Block.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
+            var previous = ModAttribution.Capture();
+            if (ctl.Block.Context is { Alive: true } owner) previous.SwitchTo(owner);
             try
             {
                 if (now >= ctl.NextLook)
@@ -688,7 +688,7 @@ internal static class NpcRuntime
                 BlocksBridge.Log(LogLevel.Error, $"blocks: creature {ctl.Name}: its brain threw, and is stopped for {ctl.Entity}: {x}");
                 Release(ctl, brain);
             }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
     }
 
@@ -712,15 +712,15 @@ internal static class NpcRuntime
         // A brain pet's lease is the pet's (Kiln.Pets ends it), never released here
         NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
         if (!ctl.AsPet && NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease)) CreatureControl.ReleaseNow(lease);
-        var previous = ModContext.CurrentMod;
-        if (ctl.Block.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
+        var previous = ModAttribution.Capture();
+        if (ctl.Block.Context is { Alive: true } owner) previous.SwitchTo(owner);
         try { brain.Stop(ctl); } catch (Exception) { }
         finally
         {
             // Stop runs after revocation too: retain the gate until it returns so a Stop/Pose cannot write through
             // the legacy unleased path while a rider or the broker is restoring this body.
             NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
-            ModContext.CurrentMod = previous;
+            previous.Restore();
         }
     }
 
@@ -746,11 +746,11 @@ internal static class NpcRuntime
             NpcInput.Leases[body.Value] = lease;   // its writes only while the pet's lease drives the body
             lock (Gate) Driven[body.Value] = (ctl, brain);
             EnsureTick();
-            var previous = ModContext.CurrentMod;
-            if (c.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
+            var previous = ModAttribution.Capture();
+            if (c.Context is { Alive: true } owner) previous.SwitchTo(owner);
             try { brain.Start(ctl); }
             catch (Exception x) { BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain's Start threw: {x}"); }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
             BlocksBridge.Log(LogLevel.Info, $"blocks: creature {c.Name}: pet body {body} is driven by its brain");
         }
 

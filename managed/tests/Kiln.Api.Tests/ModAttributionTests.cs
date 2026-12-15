@@ -252,6 +252,33 @@ public sealed class ModAttributionTests : IDisposable
 
     private sealed class Box { public volatile bool Value; }
 
+    [Fact]
+    public void A_warm_dispatch_does_not_keep_a_retired_handler_alive()
+    {
+        var previous = ModAttribution.Enter(NewMod("long-lived-entry", 24));
+        try
+        {
+            var weak = DispatchRetiredHandler();
+            for (var i = 0; i < 10 && weak.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+            Assert.False(weak.IsAlive);
+        }
+        finally { ModAttribution.Restore(previous); }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference DispatchRetiredHandler()
+    {
+        var handler = NewMod("weak-service", 25);
+        for (var i = 0; i < 2; ++i)
+        {
+            var outer = ModAttribution.Capture();
+            try { outer.SwitchTo(handler); Assert.Same(handler, ModAttribution.FlowedMod); }
+            finally { outer.Restore(); }
+        }
+        handler.Retire();
+        return new WeakReference(handler);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference Weak, Thread Thread, ManualResetEventSlim Release, Box Result) StartHeldThread()
     {
@@ -321,6 +348,103 @@ public sealed class ModAttributionDispatchTests : KilnTest
         Assert.Equal("post-b", fromB?.Info.Id);
         Assert.Null(fromKiln);
         Assert.Equal("post-a", flowAfter?.Info.Id);
+    }
+
+    [Fact]
+    public void A_nested_chat_callback_restores_the_outer_flow_after_an_exception()
+    {
+        var outer = NewMod("chat-outer");
+        var handler = NewMod("chat-handler");
+        Task<ModContext?>? owned = null, internalCall = null, inherited = null;
+        As(outer, () =>
+        {
+            Assert.False(ModCalls.Try(handler, () =>
+            {
+                owned = Task.Run(ApiFromThePool);
+                throw new InvalidOperationException("handler failed");
+            }, out var error));
+            Assert.IsType<InvalidOperationException>(error);
+            Assert.Same(outer, ModContext.CurrentMod);
+            Assert.Same(outer, ModAttribution.FlowedMod);
+            Assert.True(ModCalls.Try(null, () => internalCall = Task.Run(ApiFromThePool), out _, asKiln: true));
+            Assert.True(ModCalls.Try(null, () => inherited = Task.Run(ApiFromThePool), out _));
+            Assert.Same(outer, ModAttribution.FlowedMod);
+        });
+        Assert.Same(handler, owned!.GetAwaiter().GetResult());
+        Assert.Null(internalCall!.GetAwaiter().GetResult());
+        Assert.Same(outer, inherited!.GetAwaiter().GetResult());
+    }
+
+    [Fact]
+    public void A_service_on_a_worker_restores_the_flow_even_when_the_threads_mod_is_null()
+    {
+        var origin = NewMod("worker-origin");
+        var handler = NewMod("worker-handler");
+        Task? worker = null;
+        As(origin, () => worker = Task.Run(() =>
+        {
+            Assert.Null(ModContext.CurrentMod);
+            Assert.Same(origin, ModAttribution.FlowedMod);
+            var outer = ModAttribution.Capture();
+            try
+            {
+                outer.SwitchTo(null);
+                Assert.Null(ModAttribution.FlowedMod);
+                outer.SwitchTo(handler);  // the next handler still descends from an active entry
+                Assert.Same(handler, ModContext.CurrentMod);
+                Assert.Same(handler, ModAttribution.FlowedMod);
+            }
+            finally { outer.Restore(); }
+            Assert.Null(ModContext.CurrentMod);
+            Assert.Same(origin, ModAttribution.FlowedMod);
+        }));
+        worker!.GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public void Repeated_dispatches_preserve_other_async_locals_and_flow_suppression()
+    {
+        var origin = NewMod("ambient-origin");
+        var handler = NewMod("ambient-handler");
+        var unrelated = new AsyncLocal<string?>();
+        As(origin, () =>
+        {
+            unrelated.Value = "first";
+            for (int i = 0; i < 3; ++i)
+            {
+                var outer = ModAttribution.Capture();
+                try
+                {
+                    outer.SwitchTo(handler);
+                    Assert.Equal(i < 2 ? "first" : "second", unrelated.Value);
+                    Assert.Same(handler, ModAttribution.FlowedMod);
+                    if (i == 1) unrelated.Value = "second";
+                }
+                finally { outer.Restore(); }
+                Assert.Same(origin, ModAttribution.FlowedMod);
+                Assert.Equal(i == 0 ? "first" : "second", unrelated.Value);
+            }
+            using (ExecutionContext.SuppressFlow())
+            {
+                var outer = ModAttribution.Capture();
+                try
+                {
+                    outer.SwitchTo(handler);
+                    Assert.Same(handler, ModAttribution.FlowedMod);
+                    Assert.True(ExecutionContext.IsFlowSuppressed());
+                    // A synchronously awaited task can inline on this thread, where the token is still present.
+                    ModContext? inherited = handler;
+                    var worker = new Thread(() => inherited = ModAttribution.FlowedMod);
+                    worker.Start();
+                    Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+                    Assert.Null(inherited);
+                }
+                finally { outer.Restore(); }
+                Assert.True(ExecutionContext.IsFlowSuppressed());
+            }
+            Assert.Same(origin, ModAttribution.FlowedMod);
+            unrelated.Value = null;
+        });
     }
 
     [Fact]

@@ -660,10 +660,10 @@ public static unsafe class GameSystems
         internal void Invoke(bool after)
         {
             if (Failed || (Mod is { Alive: false })) return;
-            var previous = ModContext.CurrentMod;
+            var previous = ModAttribution.Capture();
             try
             {
-                ModContext.CurrentMod = Mod;
+                previous.SwitchTo(Mod);
                 _hookDepth++;
                 try { (after ? After : Before)?.Invoke(); }
                 finally { _hookDepth--; }
@@ -673,7 +673,7 @@ public static unsafe class GameSystems
                 Failed = true;
                 Mod?.Log.Error($"system hook disabled: {error}");
             }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

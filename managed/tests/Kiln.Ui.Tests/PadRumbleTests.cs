@@ -261,6 +261,28 @@ public sealed unsafe class PadRumbleTests : IDisposable
     }
 
     [Fact]
+    public void A_worker_from_a_nested_draw_callback_stops_only_the_drawing_mods_rumble()
+    {
+        var outer = HostAccess.CreateContext(new ModInfo("pad-outer", "Outer", "1.0", "."), 73, ".");
+        var drawing = HostAccess.CreateContext(new ModInfo("pad-draw", "Draw", "1.0", "."), 74, ".");
+        var previous = HostAccess.Current;
+        Task<int>? stop = null;
+        try
+        {
+            HostAccess.Current = outer;
+            // The pool calls the API directly. No mod frame can identify the owner on the worker.
+            Assert.True(UiModCalls.Invoke(drawing, _ => stop = Task.Run(PadRumble.StopAll), 0, "draw"));
+            Assert.Same(outer, HostAccess.Current);
+            Assert.Same(outer, ModAttribution.FlowedMod);
+        }
+        finally { HostAccess.Current = previous; }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+        Assert.Equal(3, stop!.GetAwaiter().GetResult());
+#pragma warning restore xUnit1031
+        Assert.Equal(["stop_owner 74"], Got());
+    }
+
+    [Fact]
     public void State_reads_the_motors()
     {
         _state = new UiNative.RumbleState { Low = 0.75f, High = 0.25f, Effects = 2, LastResult = 1167, Sets = 40 };

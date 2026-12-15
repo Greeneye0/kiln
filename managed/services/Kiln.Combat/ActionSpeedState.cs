@@ -692,8 +692,8 @@ internal static unsafe class ActionSpeedState
                 var ev = new ActionSpeedChanged(new EntityId(e), (ActionKind)k, now);
                 foreach (var (fn, mod) in handlers)
                 {
-                    var outer = ModContext.CurrentMod;
-                    ModContext.CurrentMod = mod;
+                    var outer = ModAttribution.Capture();
+                    outer.SwitchTo(mod);
                     try
                     {
                         fn(ev);
@@ -704,7 +704,7 @@ internal static unsafe class ActionSpeedState
                     }
                     finally
                     {
-                        ModContext.CurrentMod = outer;
+                        outer.Restore();
                     }
                 }
             }

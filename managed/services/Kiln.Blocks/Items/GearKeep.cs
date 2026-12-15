@@ -108,15 +108,15 @@ internal static class GearKeepRuntime
 
     internal static InstanceKey<T> Declare<T>(string name) where T : class, new()
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = Owner;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(Owner);
         try
         {
             return InstanceData.Key<T>(name, new InstanceKeyOptions { Sync = InstanceSync.Nearby });
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

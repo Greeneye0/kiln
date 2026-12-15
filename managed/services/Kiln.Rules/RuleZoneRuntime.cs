@@ -304,15 +304,15 @@ internal static class RuleZoneRuntime
     /// rule set, a subscription) is the service's and outlives that mod.</summary>
     internal static void Neutral(Action action)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(null);
         try
         {
             action();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
@@ -379,8 +379,8 @@ internal static class RuleZoneRuntime
         public RuleZoneBook? Book(bool create)
         {
             if (!Saves.WorldDataReady) return null;
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = DataOwner;
+            var outer = ModAttribution.Capture();
+            outer.SwitchTo(DataOwner);
             try
             {
                 if (create) return WorldData.Get<RuleZoneBook>(RuleZoneCore.BookKey);
@@ -394,7 +394,7 @@ internal static class RuleZoneRuntime
             }
             finally
             {
-                ModContext.CurrentMod = outer;
+                outer.Restore();
             }
         }
 

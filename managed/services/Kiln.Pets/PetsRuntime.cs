@@ -113,10 +113,10 @@ internal static partial class PetsRuntime
     /// block's brain; null: as whoever runs now.</summary>
     internal static void As(ModContext? mod, Action action)
     {
-        var previous = ModContext.CurrentMod;
-        if (mod is not null) ModContext.CurrentMod = mod;
+        var previous = ModAttribution.Capture();
+        if (mod is not null) previous.SwitchTo(mod);
         try { action(); }
-        finally { ModContext.CurrentMod = previous; }
+        finally { previous.Restore(); }
     }
 
     internal static PetDefinition? Definition(string id)

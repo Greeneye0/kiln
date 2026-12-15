@@ -404,9 +404,9 @@ internal static class BuildStructures
     private static T AsMod<T>(string mod, Func<T> f)
     {
         var context = ContextOf(mod) ?? throw new InvalidOperationException($"{mod} is not loaded");
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
-        ModContext.CurrentMod = context;
+        outer.SwitchTo(context);
         SynchronizationContext.SetSynchronizationContext(context.Scheduler.SynchronizationContext);
         try
         {
@@ -414,7 +414,7 @@ internal static class BuildStructures
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }

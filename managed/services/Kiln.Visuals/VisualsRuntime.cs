@@ -1743,7 +1743,7 @@ internal static unsafe class VisualsRuntime
         lock (StateLock) handlers = _effectiveChanged;
         if (handlers.Length == 0) return;
 
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             for (var c = 0; c < changes.Count; c++)
@@ -1753,7 +1753,7 @@ internal static unsafe class VisualsRuntime
                 {
                     var sub = handlers[h];
                     if (sub.Mod is { Alive: false }) continue;
-                    ModContext.CurrentMod = sub.Mod;
+                    outer.SwitchTo(sub.Mod);
                     try
                     {
                         sub.Fn(entity, slot);
@@ -1777,7 +1777,7 @@ internal static unsafe class VisualsRuntime
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

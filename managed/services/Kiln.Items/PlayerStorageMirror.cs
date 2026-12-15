@@ -1019,9 +1019,9 @@ internal static partial class PlayerStorageMirror
         // The work is the storage's mod's: its requests run as that mod (its unload drops them), and each await of it comes
         // back to the tick thread through the mod's scheduler. Kiln's own passes, where picks arrive, have no
         // synchronization context, and kiln.items completes its tasks off the step.
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
-        ModContext.CurrentMod = acceptor.Mod;
+        outer.SwitchTo(acceptor.Mod);
         if (acceptor.Mod is { } mod) SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
         try
         {
@@ -1044,7 +1044,7 @@ internal static partial class PlayerStorageMirror
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }

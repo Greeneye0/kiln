@@ -99,8 +99,8 @@ public sealed class SequenceCostEvent : CancelableEvent, IEntityEvent
         if (list is null || result != SequencePlayResult.Started) return;
         foreach (var (mod, paid) in list)
         {
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = mod;
+            var outer = ModAttribution.Capture();
+            outer.SwitchTo(mod);
             try
             {
                 paid();
@@ -112,7 +112,7 @@ public sealed class SequenceCostEvent : CancelableEvent, IEntityEvent
             }
             finally
             {
-                ModContext.CurrentMod = outer;
+                outer.Restore();
             }
         }
     }

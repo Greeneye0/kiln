@@ -174,15 +174,15 @@ internal static class MarkerNameplates
         if (!r.Ok) return new MarkerResult(false, r.Reason, false, 0, 0, 0);
         using var lease = r.Anchor!;  // the caller's lease goes; the stored marker holds its own reference
         var spec = new MarkerSpec(id, default, text, MarkerIcon.None, MarkerSurface.World, lease, height);
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             return Markers.Set(spec);
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 }

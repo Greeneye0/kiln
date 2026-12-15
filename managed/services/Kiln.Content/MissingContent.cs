@@ -93,15 +93,15 @@ internal static unsafe class MissingContent
     /// <summary>Runs <paramref name="fn"/> with WorldData scoped to Kiln's own bundle (tick thread).</summary>
     private static T AsKiln<T>(Func<T> fn)
     {
-        var prev = ModContext.CurrentMod;
-        ModContext.CurrentMod = _ctx;
+        var prev = ModAttribution.Capture();
+        prev.SwitchTo(_ctx);
         try
         {
             return fn();
         }
         finally
         {
-            ModContext.CurrentMod = prev;
+            prev.Restore();
         }
     }
 

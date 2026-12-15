@@ -175,10 +175,10 @@ public sealed class Point<TIn, TOut>
         foreach (var link in chain)
         {
             if (link.OffReason != null || link.Context is { Alive: false }) continue;
-            var previous = ModContext.CurrentMod;
+            var previous = ModAttribution.Capture();
             try
             {
-                ModContext.CurrentMod = link.Context;
+                previous.SwitchTo(link.Context);
                 if (link.Observer)
                 {
                     ((Action<TIn, TOut>)link.Run)(input, value);
@@ -206,7 +206,7 @@ public sealed class Point<TIn, TOut>
             {
                 Registry.TurnOff(link, $"threw {e.GetType().Name}: {e.Message}");
             }
-            finally { ModContext.CurrentMod = previous; }
+            finally { previous.Restore(); }
         }
         return new(changed ? PointOutcome.Changed : PointOutcome.Kept, value, by);
     }

@@ -296,11 +296,11 @@ internal static unsafe class AbilitiesDispatch
         for (var k = 0; k < args.Length; k++) args[k] = ev.Args[k];
         var call = new NativeInvocation(m.Name, impact, ev.Site, args);
         byte value = 0, error = 0;
-        var outerMod = ModContext.CurrentMod;
+        var outerMod = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
         try
         {
-            ModContext.CurrentMod = m.Mod;
+            outerMod.SwitchTo(m.Mod);
             if (m.Mod is not null) SynchronizationContext.SetSynchronizationContext(m.Mod.Scheduler.SynchronizationContext);
             value = m.Handler(call);
         }
@@ -311,7 +311,7 @@ internal static unsafe class AbilitiesDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outerMod;
+            outerMod.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         t->NativeComplete(ev.CallId, error, value);
@@ -561,13 +561,13 @@ internal static unsafe class AbilitiesDispatch
     private static void AttachDispatch(AbilitiesNative.NativeCall* c, void* user)
     {
         Interlocked.Increment(ref InFlight.Value);
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (!Attaches.TryGetValue((long)user, out var e) || !e.Active || e.Mod is { Alive: false }) return;  // as if absent
             if (!Enter(e.ModGate)) return;  // its mod is retiring
             _inside++;
-            ModContext.CurrentMod = e.Mod;
+            outer.SwitchTo(e.Mod);
             try
             {
                 var call = new NativeCall(c, e.Mod, e.RawAllowed);
@@ -590,7 +590,7 @@ internal static unsafe class AbilitiesDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             Interlocked.Decrement(ref InFlight.Value);
         }
     }
@@ -606,14 +606,14 @@ internal static unsafe class AbilitiesDispatch
     private static void WrapDispatch(AbilitiesNative.NativeCall* c, void* user)
     {
         Interlocked.Increment(ref InFlight.Value);
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (!Wraps.TryGetValue(c->Hash, out var handlers)) return;  // OutError stays 0xFF: the game's native runs
             foreach (var h in handlers)
             {
                 if (!h.Active || h.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = h.Mod;
+                outer.SwitchTo(h.Mod);
                 try
                 {
                     var call = new NativeCall(c, h.Mod, h.RawAllowed);
@@ -632,7 +632,7 @@ internal static unsafe class AbilitiesDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             Interlocked.Decrement(ref InFlight.Value);
         }
     }
@@ -725,7 +725,7 @@ internal static unsafe class AbilitiesDispatch
     private static void SyncDispatch(AbilitiesNative.NativeCall* c, void* user)
     {
         Interlocked.Increment(ref InFlight.Value);
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
             if (!Syncs.TryGetValue((long)user, out var e) || !e.Active || e.Mod is { Alive: false })
@@ -739,7 +739,7 @@ internal static unsafe class AbilitiesDispatch
                 return;
             }
             _inside++;
-            ModContext.CurrentMod = e.Mod;
+            outer.SwitchTo(e.Mod);
             try
             {
                 var call = new NativeCall(c, e.Mod, e.RawAllowed, sync: true);
@@ -766,7 +766,7 @@ internal static unsafe class AbilitiesDispatch
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             Interlocked.Decrement(ref InFlight.Value);
         }
     }

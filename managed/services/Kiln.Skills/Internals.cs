@@ -19,29 +19,29 @@ internal static class SkillsInternals
     /// <summary>Runs <paramref name="action"/> as <paramref name="mod"/> (callbacks, event subscriptions).</summary>
     public static void RunAs(ModContext? mod, Action action)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             action();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 
     public static T RunAs<T>(ModContext? mod, Func<T> f)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             return f();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

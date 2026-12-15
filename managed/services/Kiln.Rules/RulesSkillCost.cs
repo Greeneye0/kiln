@@ -173,15 +173,15 @@ internal static unsafe class RulesSkillCost
 
     private static T2? AsData<T2>(Func<T2> f)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = DataOwner;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(DataOwner);
         try
         {
             return f();
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

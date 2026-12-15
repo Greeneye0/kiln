@@ -348,10 +348,10 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
         if (handlers is null) return;
         T? v = value.Length == Size ? MemoryMarshal.Read<T>(value) : null;
         var e = new ReplExtensionChanged<T>(entity, createTick, v, peer);
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = Owner;
+            outer.SwitchTo(Owner);
             foreach (var h in handlers.GetInvocationList())
             {
                 try
@@ -366,7 +366,7 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
         }
     }
 

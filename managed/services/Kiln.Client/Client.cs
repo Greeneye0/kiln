@@ -247,7 +247,7 @@ public static unsafe partial class Client
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnClientPre(NativeTick* t, void* user)
     {
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         var outerSync = SynchronizationContext.Current;
         try
         {
@@ -255,7 +255,7 @@ public static unsafe partial class Client
             for (var n = Queue.Count; n > 0 && Queue.TryDequeue(out var item); n--)  // work queued now waits a step
             {
                 if (item.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = item.Mod;
+                outer.SwitchTo(item.Mod);
                 try
                 {
                     item.Work();
@@ -271,7 +271,7 @@ public static unsafe partial class Client
             foreach (var h in handlers)
             {
                 if (h.Mod is { Alive: false }) continue;
-                ModContext.CurrentMod = h.Mod;
+                outer.SwitchTo(h.Mod);
                 try
                 {
                     h.Fn(in tick);
@@ -294,7 +294,7 @@ public static unsafe partial class Client
         }
         finally
         {
-            ModContext.CurrentMod = outer;
+            outer.Restore();
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
     }

@@ -9,8 +9,8 @@ internal static class TamingGate
 
     internal static bool Write(ModContext mod, string modId, string listOps)
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;  // the mod's owner: the Gate journals and saves the list as that mod's
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(mod);  // the mod's owner: the Gate journals and saves the list as that mod's
         try
         {
             var key = GateKey.Pet(TamingGateStore.KeyOf(TamingGateStore.RecordOf(modId)));
@@ -23,7 +23,7 @@ internal static class TamingGate
         }
         finally
         {
-            ModContext.CurrentMod = previous;
+            previous.Restore();
         }
     }
 

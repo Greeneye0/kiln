@@ -239,8 +239,8 @@ internal static class UpgradeStations
     internal static async Task<UpgradeResult?> Run(EntityId player, ItemInstanceRef item, Station s, UpgradeOptions? options = null)
     {
         Task<UpgradeResult> task;
-        var outer = ModContext.CurrentMod;
-        if (s.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
+        var outer = ModAttribution.Capture();
+        if (s.Context is { Alive: true } owner) outer.SwitchTo(owner);
         try { task = Items.UpgradeRarity(player, item, s.Rule, options); }
         catch (KilnUnavailableException e)
         {
@@ -253,7 +253,7 @@ internal static class UpgradeStations
             Tell(player, "This station has no upgrade rule loaded.", false);
             return null;
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
         var r = await task;
         if (options is not { DryRun: true })
         {

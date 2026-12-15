@@ -264,15 +264,15 @@ public static class CreatureVariants
     // A rule whose variant has another base template: kiln.gameplay swaps the spawner's template in its own spawn call.
     private static IDisposable? Replace(Rule r, double chance)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = r.Owner.Mod;  // the rule's mod owns the native rule (removed with it)
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(r.Owner.Mod);  // the rule's mod owns the native rule (removed with it)
         try { return Gameplay.ReplaceNaturalSpawns(r.TemplateId, r.BaseId, chance); }
         catch (NotSupportedException e)
         {
             Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Creatures: rule {r.Spec.Template} -> {r.Spec.Variant}: {e.Message}; skipped");
             return null;
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     private static void DropRule(Rule r)
@@ -432,8 +432,8 @@ public static class CreatureVariants
 
     private static void Persist(ModContext mod, EntityId e, string id)
     {
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
         try
         {
             if (EntityData.Available && EntityData.IsPersistent(e)) EntityData.Set(e, PersistKey, new VariantMark { Id = id });
@@ -442,7 +442,7 @@ public static class CreatureVariants
         {
             Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Creatures: cannot persist variant {id} on {e}: {ex.Message}");
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 
     // Every ~2 s, in the mod's own context: entities whose saved EntityData names one of its variants get it again

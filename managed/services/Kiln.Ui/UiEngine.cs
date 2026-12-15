@@ -47,12 +47,12 @@ internal static class UiModCalls
     public static bool Invoke<T>(ModContext? mod, Action<T> fn, T arg, string what)
     {
         if (mod is not null && !mod.Alive) return false;
-        var prevMod = ModContext.CurrentMod;
+        var prevMod = ModAttribution.Capture();
         var prevSync = SynchronizationContext.Current;
         var scope = 0UL;
+        prevMod.SwitchTo(mod);
         if (mod is not null)
         {
-            ModContext.CurrentMod = mod;
             SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
             scope = UiNativeDrawScope.Begin(mod.Owner);
         }
@@ -70,11 +70,8 @@ internal static class UiModCalls
         finally
         {
             UiNativeDrawScope.End(scope);
-            if (mod is not null)
-            {
-                ModContext.CurrentMod = prevMod;
-                SynchronizationContext.SetSynchronizationContext(prevSync);
-            }
+            prevMod.Restore();
+            if (mod is not null) SynchronizationContext.SetSynchronizationContext(prevSync);
         }
     }
 }

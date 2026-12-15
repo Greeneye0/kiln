@@ -224,16 +224,17 @@ internal static partial class PlayerStorageMirror
             live.Handle != view.Handle || live.JoinedStep != view.Joined || live.AccountId != view.Account) return;
         var (slot, cell) = state.Snapshot.Slots[pick.Slot];
         var from = pick.Choice == -1 ? null : state.Snapshot.Sources[pick.Choice];
-        var outer = ModContext.CurrentMod;
+        var outer = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = state.Owner = slot.Storage.Mod;
+            state.Owner = slot.Storage.Mod;
+            outer.SwitchTo(state.Owner);
             state.Pending = slot.Change(player, from, cell);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
             state.Pending = Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, MoveKind.Stack, player, default, e.Message));
         }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
     }
 }

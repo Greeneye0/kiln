@@ -339,11 +339,11 @@ public static unsafe class GameInput
     {
         var reg = Resolve(user);
         if (reg?.Handler is not { } handler || reg.Disposed || !reg.Mod.Alive) return;
-        var outerMod = ModContext.CurrentMod;
+        var outerMod = ModAttribution.Capture();
         var outerLive = Live;
         try
         {
-            ModContext.CurrentMod = reg.Mod;
+            outerMod.SwitchTo(reg.Mod);
             Live = (nint)s;
             var sample = new GameInputSample(s);
             handler(ref sample);
@@ -356,7 +356,7 @@ public static unsafe class GameInput
         finally
         {
             Live = outerLive;
-            ModContext.CurrentMod = outerMod;
+            outerMod.Restore();
         }
     }
 
@@ -373,10 +373,10 @@ public static unsafe class GameInput
             return 0;
         }
         if (reg.WhileHeld is not { } cond) return (s->Held & reg.Bit) != 0 ? (byte)1 : (byte)0;
-        var outerMod = ModContext.CurrentMod;
+        var outerMod = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = reg.Mod;
+            outerMod.SwitchTo(reg.Mod);
             var on = cond();
             reg.Faults = 0;
             return on ? (byte)1 : (byte)0;
@@ -388,7 +388,7 @@ public static unsafe class GameInput
         }
         finally
         {
-            ModContext.CurrentMod = outerMod;
+            outerMod.Restore();
         }
     }
 
@@ -491,10 +491,10 @@ public static unsafe class GameInput
         }
         if (sub is null || sub.Disposed) return;
         var outerLive = Live;
-        var outerMod = ModContext.CurrentMod;
+        var outerMod = ModAttribution.Capture();
         try
         {
-            ModContext.CurrentMod = null;
+            outerMod.SwitchTo(null);
             Live = (nint)s;
             var sample = new GameInputSample(s);
             sub.Handler(ref sample);
@@ -507,7 +507,7 @@ public static unsafe class GameInput
         finally
         {
             Live = outerLive;
-            ModContext.CurrentMod = outerMod;
+            outerMod.Restore();
         }
     }
 

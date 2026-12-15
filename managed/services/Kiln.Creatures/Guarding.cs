@@ -374,11 +374,11 @@ internal static unsafe class Guarding
         o.LastCatchUpMs = now;
         o.StillSinceMs = -1;
         o.HaveAnchor = false;
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = o.Owner.Mod;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(o.Owner.Mod);
         Task<TeleportResult> task;
         try { task = Teleport.To(o.Guard, dest, new TeleportOptions { FindGround = true }); }
-        finally { ModContext.CurrentMod = outer; }
+        finally { outer.Restore(); }
         o.Public.CatchUps++;
         var n = o.Public.CatchUps;
         task.ContinueWith(r =>

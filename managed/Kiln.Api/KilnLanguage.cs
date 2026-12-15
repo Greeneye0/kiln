@@ -68,8 +68,8 @@ public static class KilnLanguage
         foreach (var (handler, owner) in handlers)
         {
             if (owner is { Alive: false }) continue;
-            var previous = ModContext.CurrentMod;
-            ModContext.CurrentMod = owner ?? previous;
+            var previous = ModAttribution.Capture();
+            if (owner is not null) previous.SwitchTo(owner);
             try
             {
                 handler();
@@ -83,7 +83,7 @@ public static class KilnLanguage
             }
             finally
             {
-                ModContext.CurrentMod = previous;
+                previous.Restore();
             }
         }
     }

@@ -355,9 +355,9 @@ internal sealed class GameJournalItems : IJournalItems
 
     private static Task<T> AsKiln<T>(Func<Task<T>> submit)
     {
-        var mod = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
+        var mod = ModAttribution.Capture();
+        mod.SwitchTo(null);
         try { return submit(); }
-        finally { ModContext.CurrentMod = mod; }
+        finally { mod.Restore(); }
     }
 }

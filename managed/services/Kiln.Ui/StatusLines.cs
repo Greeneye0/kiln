@@ -246,8 +246,8 @@ public static class StatusLines
         {
             var owner = line.Owner;
             if (owner is { Alive: false }) return [];
-            var previous = ModContext.CurrentMod;
-            if (owner is not null) ModContext.CurrentMod = owner;
+            var previous = ModAttribution.Capture();
+            previous.SwitchTo(owner);
             try
             {
                 text = source();
@@ -266,7 +266,7 @@ public static class StatusLines
             }
             finally
             {
-                if (owner is not null) ModContext.CurrentMod = previous;
+                previous.Restore();
             }
         }
         else text = line.Pushed;
