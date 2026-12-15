@@ -93,6 +93,48 @@ fn independent_packages_and_the_optional_integration_survive() {
 }
 
 #[test]
+fn diamond_keeps_each_quote_in_its_namespace_and_orders_the_shared_provider_once() {
+    let base: Value = serde_json::from_str(MARKET).unwrap();
+    let buyer: Value = serde_json::from_str(SHOP).unwrap();
+    let region = |id: &str| {
+        let mut region = buyer.clone();
+        region["id"] = id.into();
+        region["entryAssembly"] = format!("{id}.dll").into();
+        region["libraries"]["provides"] = serde_json::json!([base["libraries"]["provides"][0]]);
+        region
+    };
+    let east = region("east");
+    let west = region("west");
+    let mut checkout = buyer.clone();
+    checkout["dependencies"] = serde_json::json!({"east":"^1", "west":"^1"});
+    let quote = |id: &str| {
+        let mut request = buyer["libraries"]["uses"][0].clone();
+        request["id"] = format!("{id}:api.quote").into();
+        request
+    };
+    checkout["libraries"]["uses"] = serde_json::json!([quote("east"), quote("west")]);
+    let mut packages = [candidate(&checkout.to_string()), candidate(&west.to_string()),
+        candidate(MARKET), candidate(&east.to_string())];
+    for _ in 0..2 {
+        let result = resolve(&packages, &environment()).unwrap();
+        assert_eq!(result.order, ["market", "east", "west", "shop"]);
+        assert!(result.rejected.is_empty());
+        packages.reverse();
+    }
+    // Knowing the base member's name through both regions grants neither a dependency nor a key.
+    checkout["libraries"]["uses"][0] = quote("market");
+    assert!(parse_kiln(&checkout.to_string()).is_err());
+    let mut broken = west;
+    broken["libraries"]["provides"][0]["units"] = "silver".into();
+    checkout["libraries"]["uses"][0] = quote("east");
+    let result = resolve(&[candidate(&checkout.to_string()), candidate(&broken.to_string()),
+        candidate(MARKET), candidate(&east.to_string())], &environment()).unwrap();
+    assert_eq!(result.order, ["market", "east", "west"]);
+    assert_eq!(result.rejected.len(), 1);
+    assert!(result.rejected[0].reason.contains("west:api.quote"));
+}
+
+#[test]
 fn ambiguous_transitive_exports_never_change_legacy_order() {
     let mut inputs = [
         candidate(r#"{"id":"left","version":"1","apiVersion":"0.2","exports":["Wallet.dll"]}"#),
