@@ -6,12 +6,12 @@ gel-skilltree, 0.2.0-dev.32.14) on explicit read-only client exes; nothing is ru
     python3 -I native/services/skills/tests/canvas_sigdb_test.py [client.exe ...]
 
 Without arguments it takes KILN_CLIENT_EXE and the five measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612, 27093864, 27234833) when available. Missing files are skipped. Per exe:
+(26430625, 27054636, 27063612, 27093864, 27234833, 27410447) when available. Missing files are skipped. Per exe:
   1. every pattern of skills-canvas.json matches exactly once (the page's state lookups inside skills/TreePage);
-  2. on 27054636, 27063612, 27093864 and 27234833 the composed client set resolves skills.canvas, the tree lookup calls Kiln's own
+  2. on 27054636, 27063612, 27093864, 27234833 and 27410447 the composed client set resolves skills.canvas, the tree lookup calls Kiln's own
      ui/UiFrameState and ui/UiStateIsNew, and the captured hashes and sizes are the ones GreeneyeDS' Find has for the
      build of 2026-12-01 (find-enshrouded src/skills.cpp: tree 0x63a805ac6a134425 / 0x5e08, canvas 0x533fcbac610aea36);
-  3. the qualification lists those four builds. Each row matches its executable's measured constants and the
+  3. the qualification lists those five builds. Each row matches its executable's measured constants and the
      fixed constants in the symbol file.
   4. on 26430625 (another layout: Find's notes give it other hashes and offsets) the canvas lookup does not resolve, so
      the feature is off there;
@@ -20,7 +20,7 @@ Without arguments it takes KILN_CLIENT_EXE and the five measured clients under /
      call are the same instructions on both, byte for byte but for relocations (rel32 targets out of the function,
      rip-relative displacements, image-relative table addresses that moved with their section or function);
   6. with 27063612 and 27093864 both given (int3214: why 27093864, the December 3 hotfix client, qualifies on static
-     evidence alone): the same comparison between those two. The test also compares 27093864 with 27234833.
+     evidence alone): the same comparison between those two. The test also compares 27093864 with 27234833, then 27234833 with 27410447.
 """
 import copy
 import hashlib
@@ -40,10 +40,11 @@ KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 264
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
          '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612,
          '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864,
-         '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
+         '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
+         '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447}
 checks = 0
-SAME_CODE = ((27054636, 27063612), (27063612, 27093864), (27093864, 27234833))  # the builds whose page code is compared (5., 6.)
-QUALIFIED = (27054636, 27063612, 27093864, 27234833)
+SAME_CODE = ((27054636, 27063612), (27063612, 27093864), (27093864, 27234833), (27234833, 27410447))  # the builds whose page code is compared (5., 6.)
+QUALIFIED = (27054636, 27063612, 27093864, 27234833, 27410447)
 
 
 def check(ok, text):
@@ -208,7 +209,7 @@ def main(argv):
     if not exes:
         if os.environ.get('KILN_CLIENT_EXE'):
             exes.append(os.environ['KILN_CLIENT_EXE'])
-        for b in ('client-26430625', 'client-27054636', 'client-27063612', 'client-27093864', 'client-27234833'):
+        for b in ('client-26430625', 'client-27054636', 'client-27063612', 'client-27093864', 'client-27234833', 'client-27410447'):
             p = BIN / b / 'enshrouded.exe'
             if p.is_file():
                 exes.append(str(p))
