@@ -15,6 +15,18 @@ The test starts with no world. Shop cannot get a price then. On the first eligib
 
 Use `kiln library status path/to/state/mods.json` to inspect the last host report. The discount order shows the requested priorities and the effective positions. A static `library validate` describes the package graph only. See the [ordered report fixture](../../../schema/fixtures/libraries/state/ordered.json).
 
+## Listen to the first quote
+
+Add [FirstQuote](FirstQuote/FirstQuoteMod.cs) to the five projects above. It imports
+only [the final notice](FirstQuote/kiln.mod.json). It logs `First quote = 85 gold`
+and disposes its subscription inside the callback. Guild and Ledger still receive
+each later quote. Loading a fresh FirstQuote instance gives it one new subscription.
+
+The [managed package test](../../../managed/tests/Kiln.Host.Tests/LibraryFirstQuoteTests.cs)
+exercises the folder and archive forms in a disposable host. It checks the listener
+counts directly because Guild and Ledger skip duplicate log lines. This additional
+project is independent of the five-package installation example.
+
 ## Try the packages offline
 
 From a source checkout with the .NET 10 SDK, pack into a new absolute directory. The script builds the consumers first, generates provider contracts and pages, compares the two contract pins and records the archive checksums.

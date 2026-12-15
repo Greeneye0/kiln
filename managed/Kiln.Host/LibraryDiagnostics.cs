@@ -29,6 +29,8 @@ internal sealed record LibraryFact(string Id, string Kind, string Direction, str
     string Remedy, string Summary,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LibraryCallRefusal? LastCallRefusal)
 {
+    internal bool Withdrawn { get; init; }
+    internal bool Warn => Cycle || LastCallRefusal is not null || !Withdrawn && Status is not ("Ready" or "Pending");
     internal string LogLine => LastCallRefusal is not { } denied ? Summary :
         $"{Summary} {denied.Reason} from {denied.Caller}. " +
         (denied.Omitted == 0 ? "" : $"{denied.Omitted} earlier calls omitted. ") + string.Join(" > ", denied.Path)
@@ -195,7 +197,10 @@ internal sealed partial class LibraryRuntime
                             next = providers.GetValueOrDefault(cause);
                         }
                     }
-                    var advice = Remedy(problem, cycle, field, chain[^1]);
+                    var withdrawn = problem == "Unbound" && provider != null &&
+                        owner?.Withdrawn?.GetValueOrDefault(declared.Id) == provider.Generation;
+                    var advice = withdrawn ? "The consumer removed its listener. No action is needed." :
+                        Remedy(problem, cycle, field, chain[^1]);
                     var direction = importing ? "uses" : "provides";
                     var ownerVersion = ShortVersion(manifest.Version);
                     var wanted = importing ? $" (package {packageRange}, contract {range})" : "";
@@ -209,12 +214,13 @@ internal sealed partial class LibraryRuntime
                         $"{declared.Role}/world {problem}{expected}{path}{order}. {advice}".TrimEnd();
                     var stage = declared.Definition.TryGetProperty("stage", out var phase) ? phase.GetString()! :
                         declared.Kind == "notice" ? "final" : declared.Kind == "call" ? "invoke" : "compose";
-                    var executor = actor is Link or Observation ? manifest.Id : declared.Owner;
+                    var executor = withdrawn || actor is Link or Observation ? manifest.Id : declared.Owner;
                     facts.Add(new(declared.Id, declared.Kind, direction, stage, declared.Role, "world", declared.Owner,
                         actualVersion, packageRange, range, contractVersion, declared.Optional,
                         chain, provider?.Generation ?? 0, problem, field,
                         live?.LastCaller, executor, live is { Calls: > 0 } or { Refusals: > 0 } ? live.LastStatus.ToString() : null,
-                        live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary, live?.LastCallRefusal));
+                        live?.Calls ?? 0, live?.Refusals ?? 0, cycle, clipped, aliases, rows, advice, summary, live?.LastCallRefusal)
+                        { Withdrawn = withdrawn });
                 }
                 current[record.Directory] = new(1, ShortVersion(api), ShortVersion(build), manifest.Id, ShortVersion(manifest.Version),
                     side == ManifestSide.Client ? "client" : "server", owner?.Generation ?? 0, truncated, facts.ToArray());
@@ -298,7 +304,7 @@ internal sealed partial class ModManager
         foreach (var (key, report) in next)
         {
             var prior = previous?.GetValueOrDefault(key);
-            foreach (var fact in report.Members.OrderBy(m => !m.Cycle && m.LastCallRefusal is null && m.Status is "Ready" or "Pending"))
+            foreach (var fact in report.Members.OrderBy(m => !m.Warn))
             {
                 var line = fact.LogLine;
                 if (prior is not null && prior.Members.Any(p => p.Id == fact.Id && p.LogLine == line)) continue;
@@ -307,8 +313,7 @@ internal sealed partial class ModManager
                     _host.Log(LogLevel.Warn, "libraries: additional changes are listed in mods.json.");
                     return;
                 }
-                var level = fact.Cycle || fact.LastCallRefusal is not null || fact.Status is not ("Ready" or "Pending")
-                    ? LogLevel.Warn : LogLevel.Info;
+                var level = fact.Warn ? LogLevel.Warn : LogLevel.Info;
                 _host.Log(level, "libraries: " + line);
             }
         }

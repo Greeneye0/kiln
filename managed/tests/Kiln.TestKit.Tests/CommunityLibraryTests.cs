@@ -10,6 +10,20 @@ public sealed class CommunityLibraryTests
     [Theory]
     [InlineData(HarnessSide.DedicatedServer)]
     [InlineData(HarnessSide.HostingClient)]
+    public void OneQuoteConsumerCanUnsubscribeFromAnOrdinarySharedEvent(HarnessSide side)
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        foreach (var project in new[] { "FirstQuote", "Ledger", "Shop", "Market" })
+            kiln.LoadFolder(TestMods.Folder(project));
+        kiln.Step(5);
+        Assert.Equal(["First quote = 100 gold"], kiln.Lines("firstquote", "First quote ="));
+        Assert.Equal(["Ledger saw 100 gold"], kiln.Lines("ledger", "Ledger saw"));
+        Assert.Equal(["Shop quote = 100 gold"], kiln.Lines("shop", "Shop quote ="));
+    }
+
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer)]
+    [InlineData(HarnessSide.HostingClient)]
     public void AuthorExercisesTheProductionLoaderOnlyAfterTheFakeWorldIsProven(HarnessSide side)
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions

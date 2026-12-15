@@ -124,7 +124,17 @@ internal sealed partial class LibraryRuntime
             get { lock (User.Runtime._gate) return Removed || Handler is not null ? Availability : Failure; }
         }
 
-        public void Dispose() { lock (User.Runtime._gate) Detach(); }
+        public void Dispose()
+        {
+            lock (User.Runtime._gate)
+            {
+                if (Removed) return;
+                var voluntary = Handler != null;
+                Detach();
+                if (voluntary && !Target.Links.Any(link => link.User == User))
+                    (User.Withdrawn ??= new(StringComparer.Ordinal))[Target.Declaration.Id] = Target.Provider.Generation;
+            }
+        }
 
         internal override void Detach()
         {

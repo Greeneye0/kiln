@@ -100,8 +100,11 @@ notice, Kiln skips the remaining listeners on that dependent notice. Other
 listeners on the original notice still run. A new tick can use the surviving
 mod's own bindings. These rules also apply to work queued through `Post`.
 
-For example, log one quote per subscription by keeping its handle in a field.
-Do any work that needs the subscription before disposing it.
+The [FirstQuote example](../../../mods/samples/Community/FirstQuote/FirstQuoteMod.cs)
+logs one quote per subscription by keeping its handle in a field. Do any work
+that needs the subscription before disposing it. When the last listener was
+removed deliberately, the host reports `Unbound` with no action needed. A failed
+handler still needs attention. A replacement provider starts a fresh generation.
 
 ```csharp
 private LibrarySubscription? _firstQuote;
