@@ -64,6 +64,10 @@ const void* find(std::string_view name, uint32_t v) {
 }
 }
 namespace profile { const void* table() { return nullptr; } }
+namespace gate::game_functions {
+const KilnServiceHeader catalog{sizeof(KilnServiceHeader), 1};
+const void* observation_table() { return &catalog; }
+}
 namespace progress { const void* table() { return nullptr; } }
 namespace compat {
 const OriginalCodeApi original{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, nullptr, nullptr, nullptr, nullptr, nullptr};
@@ -129,6 +133,14 @@ void managed_host_view() {
     const KilnServiceHeader spoof{sizeof(KilnServiceHeader), 1};
     check(api_service_managed_host(host, 1) == &tasks_svc::host, "the host view resolves the core's lease table");
     check(api_service_managed_host(host, 2) == nullptr, "...not for a later version");
+    constexpr char observations[] = "kiln.internal.library.observations";
+    const KilnStr observer{observations, sizeof observations - 1};
+    check(api_service_managed_host(observer, 1) == &gate::game_functions::catalog &&
+          !api_service_managed_host(observer, 2) && !api_service(observer, 1) && !api_service_services(observer, 1),
+          "only this host sees the matching in-core catalog observation table");
+    check(api_register_service_services(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT &&
+          api_register_service(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT,
+          "the core reserves the catalog observation name even from signed services");
     check(api_service(host, 1) == nullptr, "the plugins' view never resolves it");
     check(api_service_services(host, 1) == nullptr, "the services' view never resolves it");
     check(api_register_service_services(1, host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&

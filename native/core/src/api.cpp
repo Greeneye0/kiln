@@ -41,6 +41,7 @@
 #include "owners_internal.h"
 #include "mod_values_host.h"
 #include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
+#include "services/game_functions_host.h"
 
 // kiln.caps, the capability registry (services/caps.cpp)
 namespace kiln::caps {
@@ -330,9 +331,11 @@ const void* KILN_CALL api_service_services(KilnStr name, uint32_t min_version) {
 // The core's own tables for the managed host (api_service_managed_host): the task lease table, the mod-values
 // backend and (since 0.2.0-dev.32.17) the tick-stats note of its slowest handler. Nobody publishes these names, not
 // even a Kiln service.
+constexpr std::string_view kLibraryObservationsService = "kiln.internal.library.observations";
 bool managed_host_name(std::string_view name) {
     return name == KILN_TASKS_HOST_SERVICE || name == KILN_MOD_VALUES_BACKEND_SERVICE ||
-           name == KILN_TICKSTATS_HOST_SERVICE || name == KILN_BOOT_INTERNAL_SERVICE;
+           name == KILN_TICKSTATS_HOST_SERVICE || name == KILN_BOOT_INTERNAL_SERVICE ||
+           name == kLibraryObservationsService;
 }
 
 // Registration is split like lookup. The owner is whatever the caller passes (owner IDs are small sequential integers),
@@ -395,6 +398,8 @@ constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
+    if (sv(name) == kLibraryObservationsService)
+        return min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
     if (sv(name) == kRegistryHostService || sv(name) == kRegistryNumbersService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService)
