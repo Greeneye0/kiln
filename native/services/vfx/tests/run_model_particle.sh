@@ -12,4 +12,4 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "${inc[@]}" "$
 "$root/tools/vfxcook/native/build.sh" >/dev/null
 mapfile -t objects < <(find "$KILN_OUT/vfxcook/CMakeFiles" -name '*.o' ! -name 'main.cpp.o' | sort)
 g++ -std=c++23 -O0 -g0 -Wall -Wextra -DMODEL_COOK_TEST "${inc[@]}" "$here/test_model_particle.cpp" "${objects[@]}" -o "$out/test_model_particle_cook"
-"$out/test_model_particle_cook"
+VFX_MODEL_SAMPLE="$root/mods/samples/VfxSample" "$out/test_model_particle_cook"

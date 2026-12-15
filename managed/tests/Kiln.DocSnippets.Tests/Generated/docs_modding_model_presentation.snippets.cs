@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_model_presentation_1
 {
     using Kiln;
     using System.Numerics;
-#line 46 "docs/kiln/modding/model-presentation.md"
+#line 50 "docs/kiln/modding/model-presentation.md"
 
 
 
@@ -24,6 +24,7 @@ public sealed class LanternRing : Mod
                 {
                     Burst = 3, Lifetime = 4f, Speed = 0f,
                     Model = GameModelRef.Prop("Prop_Lantern_01"),
+                    FallbackTexture = "vfx/lantern.png",
                     Spin = 90f, SpinAxis = Vector3.UnitY,                                  // degrees per second, about the effect's up
                     Orbit = new ParticleOrbit(Vector3.UnitY, 1.5f, (60f, 120f)),          // 1.5 m out, each at its own speed
                     Alpha = Curve.Linear(1f, 0f),

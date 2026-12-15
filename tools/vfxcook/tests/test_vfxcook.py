@@ -1263,6 +1263,14 @@ class Schema(Base):
         self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4096}]}}), [])
         self.assertTrue(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4097}]}}))
 
+    def test_fallback_texture_accepts_both_png_forms(self):
+        def block(value):
+            return {"x": {"particles": [{"burst": 1, "model": "prop:Lantern", "fallbackTexture": value}]}}
+        for texture in ("vfx/spark.png", {"file": "vfx/spark.PNG", "linear": True}):
+            self.assertEqual(self.check(block(texture)), [])
+        for texture in ("spark.dds", {"file": "t.png", "linear": "yes"}, {}):
+            self.assertTrue(self.check(block(texture)))
+
     def test_mistakes_the_schema_catches_too(self):
         for block in ({"particles": [{"burst": 1, "typo": 1}]}, {"typo": 1, "light": {}}, {}, {"particles": [{}]}, {"particles": [{"burst": 1, "lifetime": 0}]},
                       {"particles": [{"burst": 1, "spread": "sideways"}]}, {"particles": [{"burst": 1, "color": "red"}]}, {"particles": [{"burst": 1, "alpha": 2}]},

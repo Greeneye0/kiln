@@ -45,6 +45,30 @@ public sealed class ModelParticleTests
     }
 
     [Fact]
+    public void Fallback_texture_is_optional_per_model_and_uses_the_normal_texture_format()
+    {
+        const string data = """
+            {"particles":[{"burst":1,"model":"prop:P","fallbackTexture":"vfx/spark.png"},
+                          {"burst":1,"model":"prop:P","fallbackTexture":{"file":"vfx/other.PNG","linear":true}},
+                          {"burst":1,"model":"prop:P"}]}
+            """;
+        var v = Read(data);
+        Lower(v);
+        var p = Json(v).GetProperty("particles");
+        Assert.Equal("vfx/spark.png", p[0].GetProperty("fallbackTexture").GetString());
+        Assert.Equal("""{"file":"vfx/other.PNG","linear":true}""", p[1].GetProperty("fallbackTexture").GetRawText());
+        Assert.False(p[2].TryGetProperty("fallbackTexture", out _));
+        Assert.False(p[0].TryGetProperty("texture", out _));
+        Assert.Equal("vfx/spark.png", Json(new VfxBlock
+        {
+            Particles = [Burst with { Model = Lantern, FallbackTexture = "vfx/spark.png" }],
+        }).GetProperty("particles")[0].GetProperty("fallbackTexture").GetString());
+        Refused(Burst with { FallbackTexture = "vfx/spark.png" }, "fallbackTexture");
+        foreach (var invalid in new[] { "../x.png", @"dir\..\x.png", @"\x.png", "C:/x.png", "/x.png", "x.jpg", "a\0b.png" })
+            Refused(Burst with { Model = Lantern, FallbackTexture = invalid }, "fallbackTexture");
+    }
+
+    [Fact]
     public void A_quad_particle_writes_what_it_wrote_before()
     {
         // an existing block's JSON (and so its id and the boot build's comparison) is unchanged by the new fields

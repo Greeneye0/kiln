@@ -26,6 +26,9 @@ as the scene lane's held parts don't. Each arrives with its evidence.
   `"item:<decimal>"` is read too). C# writes the hex key. `"none"`, `"live"`, a zero item, a key longer than 127 bytes and a
   padded key are refused. A `LiveVisual` reference is never serialized (`ModelKeyConverter` throws), because it is bound to one
   entity in one world session.
+- `ParticleBlock.FallbackTexture` takes an optional `VfxTexture` and requires `Model`. In JSON, use
+  `"fallbackTexture": "vfx/spark.png"` or `"fallbackTexture": {"file": "vfx/spark.png", "linear": true}`.
+  The sprite faces the camera. Size is in metres, spin is in the plane of the sprite and the model's orbit is inactive.
 - `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
   error.
 - `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
@@ -77,7 +80,7 @@ shown particle it appends one `keen::RenderInstanceData` (128 B) as the game's o
 The model handle comes from the game. The VFX resource lists the model in its `models` patch points (`VfxModelPatchPoint`,
 20 B at VfxResource 0x3c: a range {offset of `KMP_MODEL`, 4} and the RenderModel GUID), and the game writes the u32 handle
 there at activation. `KMP_MODEL` holds `KMP_NO_MODEL` (0xffffffff) until then. A null GUID is never written (the game treats
-one as fatal), so a model that isn't known leaves no patch point and draws nothing.
+one as fatal). For a missing model, the client registers a sprite with mesh and image patch points instead.
 
 Both layouts in `cook/bindings.json` declare the seven slots. The slot-move path rebuilds `kiln_model` with the other modules.
 
@@ -91,7 +94,10 @@ So:
    `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:{"model":<GUID hex>} |
    {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
    model source: it builds the particle without a model and doesn't warn.
-2. A key not in the table: the block is built without the model, and the cook warns that it draws from the next start.
+2. For a key missing from the table, the client builds the normal sprite emitter and child, with one shared quad
+   and the particle's fallback PNG or the default soft glow. A missing or unreadable PNG warns and uses the glow.
+   The block keeps the same identity. A known rigid model needs no fallback texture lookup. Once learned, the model
+   can draw at the next game start. There is no change to the active effect in a running world.
 3. While a world runs, `model_particle.cpp` resolves the keys the cooks asked for (at boot, and from code later) on the post
    tick of the world kiln.content serves, because kiln.gamedata answers only on that world's thread. It listens to both the
    server world's tick and the client world's: a joined client has no server world, and a host steps both. A key the other
@@ -99,8 +105,8 @@ So:
    most 16 per tick and starts again after a generation change. When none is pending and an answer changed, it writes the
    table atomically (`.tmp` and a replace), this session's keys first, within the reader's 1 MiB and 4096 keys. With every
    key answered it only looks for a new generation, twice a second.
-4. Refused, which is a warning that the particle draws nothing: `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`, `NO_RESOURCE`,
-   `MODEL_MISSING`, `SKINNED` or `EMPTY`. Any other failure stays unknown and is asked again.
+4. A refused model keeps the sprite and logs the reason. Refusals include `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`,
+   `NO_RESOURCE`, `MODEL_MISSING`, `SKINNED` and `EMPTY`. Other failures stay unknown and are asked again.
 
 Unknown and refused models are **warnings**, never errors. A cook error would hold a required mod's boot over game data that
 a game update may change. The block itself is always built, so a play never fails because of its model.

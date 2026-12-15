@@ -17,3 +17,5 @@ override Kiln.NpcCombat.GetHashCode() -> int
 override Kiln.NpcCombat.ToString() -> string!
 static Kiln.NpcCombat.operator !=(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
 static Kiln.NpcCombat.operator ==(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
+Kiln.ParticleBlock.FallbackTexture.get -> Kiln.VfxTexture?
+Kiln.ParticleBlock.FallbackTexture.init -> void

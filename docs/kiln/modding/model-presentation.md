@@ -19,14 +19,17 @@ The model is a [`GameModelRef`](prop-geometry-and-attachments.md): an item's ico
 may hold or drop the item with a different model) or a template's model, by its name (`GameModelRef.Prop("Prop_Lantern_01")`).
 It draws with the game's own materials and shadows, like the game's own model particles.
 
-**Kiln learns a model the first time a world is loaded, then keeps it for that game build.** VFX are built when the game
-starts, before any world exists, so a model you name for the first time draws from the **next** start. The build says so in
-kiln.log as a warning, not an error, and the effect still plays: until then the model particle draws nothing, and the other
-particles of the effect draw as usual. This works the same in a hosted world and in a joined one: each player's game learns
-the models when it loads a world.
+**On the first start, each new model particle shows a soft round glow.** To give it a different appearance, set
+`"fallbackTexture": "vfx/lantern.png"` or `FallbackTexture = "vfx/lantern.png"` on that particle. The camera-facing sprite
+follows the particle's path and keeps its colour, alpha and size (in metres). Spin turns it in its own plane. The model's
+orbit and spin axis take effect when the model draws.
+
+Each player's client learns the model in a hosted or joined world. The game registers effects once at startup, so the
+model replaces the sprite on the next game start. A game update starts a fresh table. Other particles in the same
+effect keep drawing as usual.
 
 The same effect in a data file (`blocks/*.json`) and in C#. Three lanterns circle the effect's centre, each turning about its own
-upright axis, and fade out over four seconds:
+upright axis, and fade out over four seconds. Include `vfx/lantern.png` in your mod or omit the fallback field for the glow.
 
 ```jsonc
 { "format": 1,
@@ -35,6 +38,7 @@ upright axis, and fade out over four seconds:
       "particles": [ {
         "burst": 3, "lifetime": 4, "speed": 0,
         "model": "prop:Prop_Lantern_01",
+        "fallbackTexture": "vfx/lantern.png",
         "spin": 90, "spinAxis": [0, 1, 0],
         "orbit": { "axis": [0, 1, 0], "radius": 1.5, "degreesPerSecond": [60, 120] },
         "alpha": { "linear": [1, 0] }
@@ -60,6 +64,7 @@ public sealed class LanternRing : Mod
                 {
                     Burst = 3, Lifetime = 4f, Speed = 0f,
                     Model = GameModelRef.Prop("Prop_Lantern_01"),
+                    FallbackTexture = "vfx/lantern.png",
                     Spin = 90f, SpinAxis = Vector3.UnitY,                                  // degrees per second, about the effect's up
                     Orbit = new ParticleOrbit(Vector3.UnitY, 1.5f, (60f, 120f)),          // 1.5 m out, each at its own speed
                     Alpha = Curve.Linear(1f, 0f),
@@ -101,8 +106,9 @@ model turns about its own centre first, then moves on its orbit. The orbit moves
 that doesn't spin keeps facing the same way all the way round. An orbit's 0 degrees is the effect's x axis, flattened onto the orbit's plane, or the z axis
 when the orbit's axis is x.
 
-**What draws nothing.** A model the game has no rigid model for: a skinned creature, an item with no model, or a key the game
-doesn't know. kiln.log names the particle and the reason. A model particle never falls back to a quad.
+**If the sprite stays.** Check `kiln.log` for the particle and the reason. A skinned creature, an item without a model
+or an unknown key keeps the fallback. The optional PNG follows the [usual texture rules](vfx.md#textures). If Kiln
+can't read the file or build the texture, it logs a warning and uses the glow.
 
 ## Not in this release: a model chosen per play
 

@@ -59,7 +59,9 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `alpha` | 0 to 1 over life: a curve | 1 |
 | `color` | sRGB over life: `"#rrggbb"`, a list, or `{"keys": [[t, "#rrggbb"], ...]}` | white |
 | `intensity` | multiplies the colour, which may exceed 1 | 1 |
-| `texture` | a PNG in the mod, or `{"file": ..., "linear": true}` for data, not colour. Power of two, 4 to 2048 | white |
+| `texture` | a PNG in the mod, or `{"file": ..., "linear": true}` for data. Power of two, 4 to 2048 | soft glow for plain quads |
+| `model` | [A rigid item or prop model](model-presentation.md) by its portable key | none |
+| `fallbackTexture` | With `model`, a PNG in the same format as `texture`. The client draws it when the model is unavailable at startup | soft glow |
 | `sampler` | `"wrap"`, `"mirror"`, `"clamp"`, `"clampToZero"` | wrap |
 | `flipbook` | `{"columns", "rows", "fps"}`. Without `fps` the grid plays once over a particle's life | none |
 | `blend`, `lit` | `"alpha"` or `"additive"`; takes ambient and sun light | alpha, false |

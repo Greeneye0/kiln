@@ -5,7 +5,7 @@
 //
 // Why a carried table: the game registers VFX once, at its start, before any world, and a model key is answered only once
 // kiln.gamedata is ready in a world (server or client). So the boot cook reads what an earlier session learned; a key it has no
-// answer for is built drawing nothing and draws from the next start. Each session resolves every key again (packs or a game
+// answer for uses a sprite until the next start after learning. Each session resolves every key again (packs or a game
 // update may change the answer), and the file changes only when an answer did.
 //
 // The file is a hint, never trusted: one of another format, game build (exe SHA-256) or side is not used; a key that is not a
@@ -306,7 +306,7 @@ inline kvb::CookOptions::ModelAnswer answer_of(const Table& t, const std::string
 }
 
 // model_of (under the learner's lock): the cook's answer for a key, which this session learns again. A key past the queue's
-// bound is never learned, so one the carried table doesn't answer draws nothing (not "from the next start").
+// bound is never learned, so one the carried table doesn't answer keeps the fallback sprite.
 inline kvb::CookOptions::ModelAnswer ask(Queue& q, const Table& carried, const std::string& key, kvb::Guid* model, std::string* why) {
     const bool learns = q.want(key);
     const auto answer = answer_of(carried, key, model, why);

@@ -126,7 +126,7 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
             const auto boot = g_carried.find(key);
             const bool news = boot == g_carried.end() || !(boot->second == a);
             if (news && a.known) KV_I("vfx: model %s learned (%s): its particles draw it from the next start", key.c_str(), kvb::guid_text(a.model).c_str());
-            else if (news) KV_W("vfx: model %s: %s: its particles draw nothing", key.c_str(), a.why.c_str());
+            else if (news) KV_W("vfx: model %s: %s: its particles use the fallback sprite from the next start", key.c_str(), a.why.c_str());
             g_learned[key] = std::move(a);
             g_dirty = true;
         }
@@ -163,7 +163,7 @@ void report_rows(const KilnApi* api, KilnOwner owner) {
     const std::string bad = kvb::check_module(m.data, m.size);
     // A dedicated server builds model particles (without models) and relays their plays; each game client draws them.
     const std::string on = api->side() == KILN_SIDE_CLIENT
-                               ? "kiln.vfx model particles (0.2.0-dev.33.3): a model learned while a world ran draws; one named for the first time draws from the next start"
+                               ? "kiln.vfx model particles: a fallback sprite draws until the next start after a world learns the model"
                                : "kiln.vfx model particles (0.2.0-dev.33.3): a dedicated server builds them and relays their plays (vfx.relay); each game client draws them";
     const std::string off = "Kiln's model particle module failed its check (" + bad + "): model particles draw nothing this session";
     report(api, owner, kRowModels, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? on : off);
@@ -203,7 +203,7 @@ void load(const KilnApi* api, KilnOwner owner) {
         g_carried.clear();
         why = "it could not be read";
     }
-    if (!why.empty()) KV_I("vfx: the learned model table is not used (%s): model particles draw from the next start", why.c_str());
+    if (!why.empty()) KV_I("vfx: the learned model table is not used (%s): model particles use their fallback sprites", why.c_str());
     else if (!g_carried.empty()) KV_D("vfx: %zu learned model(s) carried from the last start", g_carried.size());
     g_learned = g_carried;
 }

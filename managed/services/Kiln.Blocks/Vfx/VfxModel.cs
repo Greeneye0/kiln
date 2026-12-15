@@ -127,11 +127,15 @@ public sealed record ParticleBlock
     /// <see cref="SpinAxis"/>, and <see cref="Orbit"/> moves it in a circle around its path. A model particle can't use the quad's look fields:
     /// <see cref="Texture"/>, <see cref="Sampler"/>, <see cref="Flipbook"/>, <see cref="Mesh"/>, <see cref="Material"/>, <see cref="Shader"/>, <see cref="Blend"/>,
     /// <see cref="Lit"/>, <see cref="FaceCamera"/>, <see cref="Align"/>, <see cref="Stretch"/>, <see cref="DepthFade"/> and <see cref="Emissive"/> are refused with it.
-    /// Kiln learns a model the first time a world is loaded and keeps it for this game build. A model named for the first time draws from the next
-    /// start. A skinned, empty or unknown model draws nothing. Both cases are build warnings, never errors. A live visual reference belongs to one
+    /// Kiln learns a model in a loaded world and keeps it for this game build. Until the next start, or when no rigid model is available,
+    /// a sprite draws in its place (see <see cref="FallbackTexture"/>). A live visual reference belongs to one
     /// entity and is refused here. Capability <c>vfx.model_particles</c>.</summary>
     [JsonConverter(typeof(ModelKeyConverter))]
     public GameModelRef? Model { get; init; }
+    /// <summary>Optional PNG in the mod folder for the sprite drawn while <see cref="Model"/> is unavailable.
+    /// Use the same format as <see cref="Texture"/>. The default is a soft round glow. The sprite faces the camera,
+    /// follows the particle's path without the model's orbit, and uses its colour, alpha and size in metres.</summary>
+    public VfxTexture? FallbackTexture { get; init; }
     /// <summary>A circle the model moves around, centred on the particle's path. Needs <see cref="Model"/>. Capability
     /// <c>vfx.model_particle_motion</c>.</summary>
     public ParticleOrbit? Orbit { get; init; }
