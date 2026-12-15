@@ -144,7 +144,13 @@ public record PropBlock : IBlock, ITweakable
     public bool Provides { get; init; }
     /// <summary>What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects. Furniture has its kind's; this changes what it says.</summary>
     public PartRef<InteractBlock>? OnInteract { get; init; }
-    /// <summary>A VFX on it for as long as it stands, which is where the game's lamps have their light. A client check: nothing on a server draws it.</summary>
+    /// <summary>A VFX on what stands there, which is where the game's lamps have their light. On props and manual
+    /// stations (<see cref="StationKind.Workbench"/>, <see cref="StationKind.Carpenter"/>, <see cref="StationKind.Kitchen"/>)
+    /// it plays steadily for as long as the thing stands. On timed stations (such as <see cref="StationKind.Forge"/>,
+    /// <see cref="StationKind.DryingRack"/> and <see cref="StationKind.Loom"/>) the starter's single VFX slot is shared with
+    /// its crafting-state toggle, so a steady glow is not guaranteed and <see cref="Light"/> cannot be combined with
+    /// <see cref="RunningBlock.Vfx"/> or <see cref="VisualBlock.Vfx"/>: use <see cref="RunningBlock.Vfx"/> for a running
+    /// effect, or a manual station or separate prop for a steady light. A client check: nothing on a server draws it.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Light { get; init; }
     /// <summary>How the item that places it is made.</summary>
@@ -197,7 +203,8 @@ public sealed record ProcessingBlock : IBlock
 /// <summary>What a station shows while it runs. A client check: a server only carries these.</summary>
 public sealed record RunningBlock
 {
-    /// <summary>In place of its kind's fire or steam.</summary>
+    /// <summary>What shows while a timed station runs, in place of its kind's fire or steam. Uses the station's single
+    /// VFX slot and cannot be combined with <see cref="PropBlock.Light"/> or <see cref="VisualBlock.Vfx"/>.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
     /// <summary>A looping sound in place of its kind's: a cue of this mod (then <c>clients: mod</c>), <c>"other-mod:name"</c>, or a cue's GUID.</summary>

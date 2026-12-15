@@ -41,8 +41,10 @@ public sealed record VisualBlock : IBlock
     public ItemRef? Dropped { get; init; }
     /// <summary><c>#rrggbb</c>: the colour of the parts the game lets you tint. A client check: nothing here draws it.</summary>
     public string? Tint { get; init; }
-    /// <summary>A VFX on the thing itself, for as long as it is there: in the hand while it is held (right hand by default, at the grip; <see cref="VfxRef.Offset"/> moves it
-    /// up the blade), or on what stands there for a placed thing, as a prop's light. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
+    /// <summary>A VFX on the thing itself: in the hand while it is held (right hand by default, at the grip; <see cref="VfxRef.Offset"/> moves it
+    /// up the blade), or on what stands there for a placed prop or manual station, as <see cref="PropBlock.Light"/>. On a timed station this shares
+    /// the station's single crafting-toggle VFX slot (not guaranteed steady; cannot be combined with <see cref="PropBlock.Light"/> or
+    /// <see cref="RunningBlock.Vfx"/>). A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
     /// <summary>A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip. The item holds it in the hand its

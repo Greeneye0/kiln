@@ -74,7 +74,7 @@ JSON sections: `props`, `stations`, and for parts `placements`, `comforts`, `pro
 All take `Name`, `Description` and `Was`. A field left out is what the block starts from.
 
 - **What it starts from.** A station starts from its `Kind`: `Workbench`, `Carpenter` and `Kitchen` craft at once; `Forge`, `Oven`, `Alchemy`, `DryingRack`, `CharcoalKiln`, `Kiln`, `Smelter`, `Fireplace`, `Grinder`, `Tannery`, `TableSaw` and `Loom` work on their own. A prop starts from its look: `Visual.Like` names a game item that places something, which brings its model, collision and how it places. With only `Visual.Model`, a plain game prop for the surface in `Placement.On` brings the rest.
-- **A station's look.** The Cold Forge above borrows the brazier's placed model, placement ghost and icon. When a station replaces its model, Kiln also removes the starter station's animation graph so rigid or differently-rigged models draw on animated kinds such as `Forge`, `Grinder`, `Tannery`, `TableSaw` and `Loom`. It keeps the forge's collision, workshop, interaction and menu. It does not take the brazier's flame, light or switches. A prop borrows the whole starting template instead. Use `Menu.Like` to change a station's menu independently.
+- **A station's look.** The Cold Forge above borrows the brazier's placed model, placement ghost and icon. When a station replaces its model (via `Visual.Like` or `Visual.Model`, including `"item:<name>"`), Kiln also removes the starter station's animation graph so rigid or differently-rigged models draw on animated kinds such as `Forge`, `Grinder`, `Tannery`, `TableSaw` and `Loom`. It keeps the starter kind's collision, workshop, interaction and menu (so a rigid starter such as `DryingRack` with `Menu.Like = StationKind.Forge` keeps the drying rack's rigid starter and collision while opening the forge's menu). It does not take the donor's flame, light or switches. A prop borrows the whole starting template instead. Use `Menu.Like` to change a station's menu independently.
 - **Choosing a model.** `Visual.Like` on a station needs a game item whose placed template has a model, or an earlier placed block (prop, furniture or station). The item's inventory picture alone is insufficient. Kiln rejects known unsuitable items and non-placed blocks at definition time with a `visual.like` error. On another game build or for an item still loading, the clone checks the donor when it becomes available. Leave `Visual` out to keep the station's look or set `Visual.Model` explicitly to supply your own. An explicit model takes priority. `Model` is a glTF in the mod's folder (`"models/lantern.glb"`), `"item:<name>"`, or the GUID of a model your `assets/assets.json` serves ([models.md](models.md)). A glTF in a block of `blocks/*.json` is cooked by `kiln cook` with nothing else to write: modelcook finds it there, cooks it as a rigid model with its glTF materials, and adds it to `assets/assets.json`. Its GUID follows from `<mod>:model:<path without the extension>`, so the block and the cook agree. A glTF in a block written in code needs a model step in `assets/cook.json` (`{ "op": "model", "gltf": "../models/lantern.glb", "mode": "new", "materials": "gltf", "name": "models/lantern" }`). Until it is cooked, a client shows the starter's look and the block's warnings say so.
 - **Its collision.** With a model of your own, what a player bumps into and what hits stop at is one box: the box around the glTF's meshes, or `Collider = new BoxCollider { Size = new Vector3(1, 0.5f, 1) }` (`Center` moves it; default: standing on the floor). It goes on what stands there, on the item's placement check, and on the box the cursor checks (unless `Placement.Size` says otherwise). On a ceiling the starter's collider is a capsule around the same box. A game item's look, a station and furniture keep the collision they start from, and refuse `Collider`.
 - **Several boxes.** `Colliders` says a list in place of one box: a table's top and its legs, a doorway's two posts (at most 16, each as `Collider`; not with `Collider`). They are all solid and together one shape in the template: the game's collider holds a list of shapes, and Kiln makes the starter's list as long as yours (kiln.gamedata's `growArrays`, [services/gamedata.md](../services/gamedata.md)) before it sets each box by index. The physics shape has one hash for all of them, so a changed box is a new shape. The box a player's cursor checks for room, and the item's placement collider, stay one: the box around them all, unless `Placement.Size` says otherwise. A prop on a ceiling starts from one capsule, so several boxes need a floor or a wall. Only boxes are built: a sphere or a capsule among them is not.
@@ -105,7 +105,35 @@ Blocks.Define("rune-bench", new StationBlock
 - **Where it places.** As its starter: the item is the starter item's in everything the game's placement check reads (box, colliders, angles, base and no-build rules), apart from what `Placement` says.
 - **Comfort.** `Comfort` gives the placed thing the game's comfort, also where its starter had none, and the item's tooltip gets the Comfort row. The game's rule applies: only the best of a category counts near a player.
 - **Rain and roofs.** `GoesOutInRain = false` keeps it lit in any rain. A station that works on its own never checks a roof: the game's don't either, so their recipes refuse `Sheltered`. On a bench recipe, `Sheltered` is the game's own flag.
-- **Light.** A VFX on it for as long as it stands, which is where the game's lamps have their light. `Visual.Vfx` says the same from the look; one of the two.
+- **Light and running VFX.** `Light` (or `Visual.Vfx`, one of the two) attaches a VFX to what stands there. On props and manual stations (`Workbench`, `Carpenter`, `Kitchen`, which carry no crafting toggle) it plays steadily for as long as the thing stands, as on the game's lamps. On timed stations (`Forge`, `Oven`, `Alchemy`, `DryingRack`, `CharcoalKiln`, `Kiln`, `Smelter`, `Fireplace`, `Grinder`, `Tannery`, `TableSaw`, `Loom`) the template carries only one VFX slot and its client crafting toggle drives that slot (`Loom` turns the VFX on and off with crafting; the other timed starters drive crafting state into factory VFX). Combining `Light` or `Visual.Vfx` with `Processing.Running.Vfx` is refused so one cannot silently overwrite the other. Setting `Light` or `Visual.Vfx` alone on a timed station still loads with a warning, but does not guarantee a steady glow: use `Processing.Running.Vfx` for an effect while a timed station runs, `Processing.Running.Sound` alone for a running loop without replacing VFX, or a manual station or separate prop for a steady light.
+```csharp
+// manual station: no crafting toggle, so Light stays steadily lit
+Blocks.Define("lit-bench", new StationBlock
+{
+    Name = "Lit Workbench", Kind = StationKind.Workbench,
+    Light = VfxRef.Game("Prop_Torch01_Wall_On_Craftable"),
+});
+
+// timed station: use Processing.Running.Vfx for its running effect (not Light alongside it)
+Blocks.Define("ember-rack", new StationBlock
+{
+    Name = "Ember Rack", Kind = StationKind.DryingRack,
+    Visual = new VisualBlock { Like = GameItems.Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier },
+    Menu = new MenuBlock { Like = StationKind.Forge },
+    Processing = new ProcessingBlock { Slots = 12, Running = new RunningBlock { Vfx = VfxRef.Game("T1_Forge_Factory") } },
+    Recipes = [new RecipeBlock { Seconds = 10, Needs = { [GameItems.Material_T1_Metal_Scraps] = 1 }, Output = GameItems.Material_T1_Metal_Sheets }],
+});
+```
+```jsonc
+{ "format": 1,
+  "stations": {
+    "lit-bench": { "name": "Lit Workbench", "kind": "workbench", "light": "game:Prop_Torch01_Wall_On_Craftable" },
+    "ember-rack": { "name": "Ember Rack", "kind": "drying-rack",
+      "visual": { "like": "Prop_Decoration_Comfort_T4_Illumination_Floor_HallowHalls_Brazier" },
+      "menu": { "like": "forge" },
+      "processing": { "slots": 12, "running": { "vfx": "game:T1_Forge_Factory" } },
+      "recipes": [ { "seconds": 10, "needs": { "Material_T1_Metal_Scraps": 1 }, "output": "Material_T1_Metal_Sheets" } ] } } }
+```
 
 ### Menus with tabs of their own (since 0.2.0-dev.31)
 A station with a workshop of its own can lay its crafting menu out: tabs with names, sets of recipes in each tab, a
@@ -185,6 +213,7 @@ A wrong block registers nothing, and the message names the block and the field:
 ```
 blocks/forge.json: block station bad, processing: a workbench doesn't work on its own: a player crafts at it at once. Give it a kind that does (forge, oven, ...), or leave processing out
 blocks/forge.json: block station rack, recipes[0].seconds: a station of its own has no recipes of the game to take a time from: say how many seconds
+blocks/forge.json: block station glow-forge, light: it has processing.running.vfx already: a station carries one VFX component, so light would overwrite processing.running.vfx (and a timed station's crafting toggle drives that slot). Keep processing.running.vfx alone, or remove it if you only want one effect
 ```
 
 ### What players' games need
