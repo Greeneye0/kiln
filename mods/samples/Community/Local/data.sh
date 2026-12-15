@@ -25,10 +25,17 @@ for name in Shop Guild Rates MarketPrices MintShop Mint Loyalty Market; do
         -t:KilnPack -p:KilnPackageOutputPath="$dest"
 done
 cp "$KILN_NUMBER_PACKAGES"/{shop,guild}-*.kiln "$KILN_MINT_PACKAGES/"
+# The two providers share one public shape. Their pages pin different package
+# versions, so keep both alongside their respective archives.
+source="$community/MarketPrices/obj/Release/net10.0"
+cmp "$community/../contracts/market.contract.json" "$source/market.contract.json"
+cmp "$community/../../../../docs/kiln/modding/libraries/market-prices.api.md" "$source/market.api.md"
+cp "$source/market.contract.json" "$source/market.api.md" "$KILN_NUMBER_PACKAGES/"
 for provider in Market Mint; do
     id=${provider,,}
     source="$community/$provider/obj/Release/net10.0"
     cmp "$community/../contracts/$id.contract.json" "$source/$id.contract.json"
+    cmp "$community/../../../../docs/kiln/modding/libraries/$id.api.md" "$source/$id.api.md"
     cp "$source/$id.contract.json" "$source/$id.api.md" "$KILN_MINT_PACKAGES/"
 done
 python3 -I "$community/selection.py" "$KILN_NUMBER_PACKAGES/libraries.lock.json" server Guild Rates MarketPrices Shop
