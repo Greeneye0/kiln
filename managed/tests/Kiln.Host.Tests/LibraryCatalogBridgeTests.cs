@@ -74,10 +74,12 @@ public sealed partial class LibraryIntegrationTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public unsafe void CatalogAliasesShareOneCheckedEntryAndOnlyObserveTheCurrentSession(bool reverse, bool install)
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public unsafe void CatalogAliasesShareOneCheckedEntryAndOnlyObserveTheCurrentSession(bool reverse, bool install, bool burst)
     {
         string[] names = ["Skytime", "Barometer", "Weatherlog", "Cloudwatch", "Almanac"];
         for (var i = 0; i < names.Length; ++i) Sample(names[i], true, "archive" + (reverse ? names.Length - i : i));
@@ -131,15 +133,19 @@ public sealed partial class LibraryIntegrationTests
 
             const long sample = -9876543210123;
             WeatherCore.catalog_deliver(native, sample);
+            // A single game tick may sample the weather several times. The
+            // direct listener posts the first, the query reads the latest.
+            var latest = burst ? long.MinValue : sample;
+            if (burst) WeatherCore.catalog_deliver(native, latest);
             Pre();
             Assert.True(host.Has($"Cloudwatch weather timestamp {sample}"), host.Dump());
-            Assert.True(host.Has($"Almanac weather timestamp {sample}"), host.Dump());
-            Assert.Equal(3u, WeatherCore.catalog_originals(native));
+            Assert.True(host.Has($"Almanac weather timestamp {latest}"), host.Dump());
+            Assert.Equal(burst ? 4u : 3u, WeatherCore.catalog_originals(native));
             for (var i = 0; i < 256; i++) WeatherCore.catalog_deliver(native, i);
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < 4096; i++) WeatherCore.catalog_deliver(native, i);
             var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.Equal(4355u, WeatherCore.catalog_originals(native));
+            Assert.Equal(burst ? 4356u : 4355u, WeatherCore.catalog_originals(native));
             SessionCore.Serial++;
             WeatherCore.catalog_deliver(native, 103);
             Pre();

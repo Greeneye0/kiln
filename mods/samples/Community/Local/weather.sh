@@ -13,6 +13,7 @@ for name in Almanac Cloudwatch Weatherlog Barometer Skytime; do
             source="$here/$name/obj/Release/net10.0"
             id=${name,,}
             cmp "$here/../contracts/$id.contract.json" "$source/$id.contract.json"
+            cmp "$here/../../../../docs/kiln/modding/libraries/$id.api.md" "$source/$id.api.md"
             cp "$source/$id.contract.json" "$source/$id.api.md" "$out/"
             ;;
     esac
