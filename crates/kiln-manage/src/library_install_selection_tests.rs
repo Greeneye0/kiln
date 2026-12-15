@@ -71,6 +71,8 @@ fn inspection_is_local_and_confirmation_binds_the_exact_selection_and_profile() 
     let case = Case::new();
     let plan = case.preview().unwrap();
     assert_eq!(plan.order, ["market", "shop"]);
+    assert_eq!(plan.target, crate::community_libraries::Target::fixture());
+    assert!(plan.warnings.iter().any(|s| s.contains("Test binding") && s.contains("cannot load")));
     assert_eq!(plan.selection[0].source, "selected");
     assert_eq!(plan.selection[0].archive_sha256, case.request["sources"][1]["sha256"]);
     assert_eq!(plan.confirmation.len(), 64);
@@ -88,6 +90,8 @@ fn inspection_is_local_and_confirmation_binds_the_exact_selection_and_profile() 
     let after = profile::get(&case.dirs, &case.before.id).unwrap();
     assert_eq!(after.generation, case.before.generation + 1);
     assert_eq!(receipt.generation, after.generation);
+    assert_eq!(receipt.target, plan.target);
+    assert_eq!(receipt.warnings, plan.warnings);
     assert_eq!(after.notes, case.before.notes);
     assert_eq!(after.mods.kiln[0], case.before.mods.kiln[0]);
     assert_eq!(after.mods.kiln.len(), 3);
@@ -102,7 +106,10 @@ fn inspection_is_local_and_confirmation_binds_the_exact_selection_and_profile() 
     assert!(library::record(&case.dirs, &r).unwrap().source.unwrap().from.ends_with("selected.kiln"));
     fs::remove_file(case.lock.with_file_name("selected.kiln")).unwrap();
     fs::remove_file(&case.lock).unwrap();
-    assert_eq!(install::verify(&case.dirs, &after.id, plan.mode).unwrap().generation, after.generation);
+    let verified = install::verify(&case.dirs, &after.id, plan.mode).unwrap();
+    assert_eq!(verified.generation, after.generation);
+    assert_eq!(verified.target, plan.target);
+    assert_eq!(verified.warnings, plan.warnings);
     fs::write(folder.join("market.kiln"), b"modified after install").unwrap();
     assert!(install::verify(&case.dirs, &after.id, plan.mode).is_err());
 }

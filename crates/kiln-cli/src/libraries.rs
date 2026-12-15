@@ -56,6 +56,12 @@ enum Command {
         #[arg(long)] profile: String,
         #[arg(long, value_parser = ["client", "server", "hosted"])] mode: String,
     },
+    /// Verify the trusted Kiln.LibraryCheck companion beside this kiln binary offline.
+    Checker {
+        /// Require library-check/manifest.json and verify every shipped file hash (default in release builds).
+        #[arg(long)]
+        verify_bundle: bool,
+    },
     /// Check a set of exact .kiln files offline. Repeat --server and --client for each selection.
     Offer {
         #[arg(long, required = true)] server: Vec<PathBuf>,
@@ -88,6 +94,11 @@ fn read(paths: &[PathBuf]) -> Result<Vec<Artifact>> {
         .with_context(|| format!("Could not inspect library input {}", i + 1))).collect()
 }
 
+fn describe_target(target: &kiln_manage::community_libraries::Target, warnings: &[String]) {
+    println!("Offline target  Kiln API {}, format {}, C# binding {}", target.api, target.format, target.binding);
+    for reason in warnings { println!("  warning  {reason}"); }
+}
+
 pub fn run(args: Args, machine: bool) -> Result<i32> {
     let mut exit = 0;
     let value = match args.command {
@@ -116,7 +127,11 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                 let done = install::apply(&dirs, &profile, &lock, &source, &token)?;
                 if !machine {
                     println!("Checked profile {profile} generation {}. No game files changed.", done.generation);
-                    if done.restart_required { println!("Restart required. The host must still verify the packages."); }
+                    describe_target(&done.target, &done.warnings);
+                    if done.restart_required && done.target.api == kiln_manage::community_libraries::FIXTURE_API {
+                        println!("The offline test selection changed.");
+                    }
+                    else if done.restart_required { println!("Restart required. The host must still verify the packages."); }
                     else { println!("The profile already selected these exact packages."); }
                 }
                 serde_json::to_value(done)?
@@ -132,8 +147,10 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                         for need in &file.required_by { println!("    {need}"); }
                     }
                     println!("Static order  {}", plan.order.join(" → "));
-                    for reason in &plan.warnings { println!("  optional  {reason}"); }
-                    if plan.restart_required { println!("Restart required after applying the selection."); }
+                    describe_target(&plan.target, &plan.warnings);
+                    if plan.restart_required && plan.target.api != kiln_manage::community_libraries::FIXTURE_API {
+                        println!("Restart required after applying the selection.");
+                    }
                     println!("Code and runtime admission remain unverified. Review the file sources.");
                     println!("To apply, repeat this command with --confirm {}", plan.confirmation);
                 }
@@ -146,9 +163,23 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
             let receipt = install::verify(&DataDirs::at(workspace), &profile, mode)?;
             if !machine {
                 println!("Profile {profile} generation {}. Enabled files checked offline. Runtime unverified.", receipt.generation);
+                describe_target(&receipt.target, &receipt.warnings);
                 println!("Static order  {}", receipt.order.join(" → "));
             }
             serde_json::to_value(receipt)?
+        }
+        Command::Checker { verify_bundle } => {
+            let verified = install::verify_checker(verify_bundle)?;
+            if !machine {
+                let detail = if verified.manifest_verified {
+                    format!("manifest verified, {} files", verified.files_verified)
+                } else {
+                    "dev companion without manifest".to_owned()
+                };
+                println!("Verified {} for Kiln {} (API {}, {}, {detail}).",
+                    verified.checker.display(), verified.kiln, verified.api, verified.platform);
+            }
+            serde_json::to_value(verified)?
         }
         Command::Offer { server, client } => {
             let offer = kiln_manage::community_offers::Offer::read(&server, &client)?;

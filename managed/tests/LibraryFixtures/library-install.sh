@@ -10,8 +10,11 @@ export KILN_INSTALL_TOOLS
 trap 'rm -rf -- "$KILN_INSTALL_TOOLS"' EXIT
 dotnet build managed/Kiln.LibraryCheck -c Release -m:4 --nologo -v quiet -o "$KILN_INSTALL_TOOLS/library-check"
 bash mods/samples/Community/pack.sh "$KILN_INSTALL_PACKAGES"
-cargo test -j 4 -p kiln-cli --test libraries -- --include-ignored --nocapture
-cargo test -j 4 -p kiln-manage --features zip --lib library_install::
+# This job supplies the legacy SDK selection. The separately staged companion
+# test needs two different runtime bundles and local Blocks and Market inputs.
+cargo test --locked -j 4 -p kiln-cli --test libraries -- --nocapture
+cargo test --locked -j 4 -p kiln-cli --test libraries -- --ignored --exact install_sdk_selection_into_a_clean_fixture_profile --nocapture
+cargo test --locked -j 4 -p kiln-manage --features zip --lib library_install::
 export KILN_LIBRARY_PACKAGES="$KILN_INSTALL_PACKAGES/installed"
 # Reject a missing copy before allowing any sample assembly fallback.
 for id in ledger guild shop loyalty market; do

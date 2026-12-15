@@ -17,8 +17,20 @@ internal static class Program
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--identity") return Identity();
+        if (args.Length != 0)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                format = 1,
+                digest = (string?)null,
+                accepted = false,
+                reason = "Unsupported library check arguments.",
+            }));
+            return 1;
+        }
         string? digest = null;
         try
         {
@@ -43,9 +55,74 @@ internal static class Program
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             var reason = error is InvalidDataException
-                ? new string(error.Message.Where(c => !char.IsControl(c)).Take(512).ToArray())
+                ? Sanitize(error.Message)
                 : "The checker could not read the full selection. Restore the original packages and retry.";
             Console.WriteLine(JsonSerializer.Serialize(new { format = 1, digest, accepted = false, reason }));
+            return 1;
+        }
+    }
+
+    private static string Sanitize(string message) =>
+        new(message.Where(c => !char.IsControl(c)).Take(512).ToArray());
+
+    private static SemVersion ReadVersion(Assembly component)
+    {
+        var version = component.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var raw = version?.Split('+')[0];
+        if (string.IsNullOrEmpty(raw) || !SemVersion.TryParse(raw, out var parsed) || parsed.ToString() != raw)
+            throw new InvalidDataException("Restore the matching Kiln CLI and library checker.");
+        return parsed;
+    }
+
+    private static SemVersion InstalledKilnVersion()
+    {
+        var checker = ReadVersion(typeof(Program).Assembly);
+        var host = ReadVersion(typeof(Resolver).Assembly);
+        var api = ReadVersion(typeof(Kiln.Mods).Assembly);
+        if (checker.ToString() != host.ToString() || checker.ToString() != api.ToString())
+            throw new InvalidDataException("Restore a checker with matching Kiln, host and API versions.");
+        return checker;
+    }
+
+    private static Assembly? ResolveMatchingBlocks(SemVersion kiln, out bool versionMismatch)
+    {
+        versionMismatch = false;
+        var blocks = LibraryBlocksService.ResolveInstalled();
+        if (blocks is null) return null;
+        if (ReadVersion(blocks).ToString() != kiln.ToString())
+        {
+            versionMismatch = true;
+            return null;
+        }
+        return blocks;
+    }
+
+    private static int Identity()
+    {
+        try
+        {
+            var kiln = InstalledKilnVersion();
+            var target = LibraryInstallation.Installed ??
+                throw new InvalidDataException("Restore a checker with matching host and API library components.");
+            var blocks = ResolveMatchingBlocks(kiln, out var blocksVersionMismatch);
+            if (blocksVersionMismatch)
+                throw new InvalidDataException("Restore a checker with a matching Kiln.Blocks service version.");
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                format = 1,
+                kiln = kiln.ToString(),
+                api = target.Api.ToString(),
+                bindingPin = target.BindingPin,
+                blocksAvailable = blocks is not null,
+            }));
+            return 0;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            var reason = error is InvalidDataException
+                ? Sanitize(error.Message)
+                : "Restore the matching Kiln CLI and library checker.";
+            Console.WriteLine(JsonSerializer.Serialize(new { format = 1, accepted = false, reason }));
             return 1;
         }
     }
@@ -66,14 +143,18 @@ internal static class Program
             // Keep only metadata for resolution. The reader checks one immutable archive at a time.
             candidates.Add(new ModCandidate { Directory = file.Path, Manifest = manifest, RequiredBlocks = read.LibraryImage?.BlocksVersion });
         }
+        LibraryImage.VerifyRegistryContributors(candidates, id => request.Files.Single(f => f.Id == id).ArchiveSha256);
+        // Both tools derive this version from the same tree's build stamp.
+        var kiln = InstalledKilnVersion();
         var local = !candidates.Any(c => c.Manifest?.Libraries is not null) ||
             candidates.Any(c => c.Manifest?.Libraries?.BindingPin is not null);
         var target = local ? LibraryInstallation.Installed ??
             throw new InvalidDataException("Restore a checker with matching host and API library components.") : LibraryTarget.Fixture;
-        // Both tools derive this version from the same tree's build stamp.
-        var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (version is null || !SemVersion.TryParse(version.Split('+')[0], out var kiln))
-            throw new InvalidDataException("Restore the matching Kiln CLI and library checker.");
+        if (local && candidates.Any(c => c.RequiredBlocks is not null))
+        {
+            var blocks = ResolveMatchingBlocks(kiln, out _);
+            if (blocks is not null) target = target with { BlockService = blocks };
+        }
         var env = new ResolveEnvironment(kiln, target.Api,
             request.Mode == "server" ? ManifestSide.Server : ManifestSide.Client, _ => false, ResolveEnvironment.NoneLoaded)
             { Libraries = target, SelectingLibraryFiles = true, ShareHostedSources = request.Mode == "hosted" };

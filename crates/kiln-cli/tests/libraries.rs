@@ -148,6 +148,19 @@ fn select_files(root: &Path, files: &[(&str, &str)], cli: &Path, refusal: Option
     assert_eq!(plan["runtimeVerified"], false);
     assert_eq!(plan["imagesChecked"], false);
     assert_eq!(plan["layer"], "local");
+    let api = plan["target"]["api"].as_str().unwrap();
+    assert_eq!(plan["target"]["binding"], 1);
+    assert_eq!(plan["target"]["format"], 1);
+    let fixture = api == kiln_manage::community_libraries::FIXTURE_API;
+    if !fixture { assert_eq!(api, kiln_manage::profile::KILN_API); }
+    assert_eq!(plan["warnings"].as_array().unwrap().iter()
+        .any(|warning| warning.as_str().unwrap().contains("Test binding")), fixture);
+    let preview = Command::new(cli).arg("library").args(&args).output().unwrap();
+    assert!(preview.status.success(), "{}", String::from_utf8_lossy(&preview.stderr));
+    let text = String::from_utf8(preview.stdout).unwrap();
+    assert!(text.contains(&format!("Kiln API {api}, format 1, C# binding 1")), "{text}");
+    assert_eq!(text.contains("The installed host cannot load these packages"), fixture, "{text}");
+    assert_eq!(text.contains("Restart required after applying"), !fixture, "{text}");
     assert_eq!(plan["restartRequired"], true);
     assert_eq!(plan["selection"].as_array().unwrap().len(), files.len());
     assert_eq!(profile::get(&dirs, &p.id).unwrap(), p);
@@ -169,10 +182,14 @@ fn select_files(root: &Path, files: &[(&str, &str)], cli: &Path, refusal: Option
     assert_eq!(receipt["runtimeVerified"], false);
     assert_eq!(receipt["imagesChecked"], true);
     assert_eq!(receipt["order"], plan["order"]);
+    assert_eq!(receipt["target"], plan["target"]);
+    assert_eq!(receipt["warnings"], plan["warnings"]);
     assert_eq!(kiln(&args, 1)["ok"], false);
     let verified = kiln(&["verify", "--mode", "server", "--workspace", workspace, "--profile", &p.id], 0);
     assert_eq!(verified["generation"], receipt["generation"]);
     assert_eq!(verified["order"], receipt["order"]);
+    assert_eq!(verified["target"], plan["target"]);
+    assert_eq!(verified["warnings"], plan["warnings"]);
     assert_eq!(verified["runtimeVerified"], false);
     assert_eq!(verified["imagesChecked"], true);
     (dirs, p.id)
@@ -293,4 +310,262 @@ fn add_exports_the_same_public_reference_as_the_sdk_and_never_overwrites_a_pin()
     assert_eq!(kiln(&args, 1)["ok"], false);
     assert_eq!(std::fs::read(&pin).unwrap(), b"previous pin");
     assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_version() {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-checker-integ").unwrap();
+    let cli = scratch.path().join("kiln");
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &cli).unwrap();
+
+    // Standalone CLI without library-check/ still runs non-apply commands cleanly.
+    let ver = Command::new(&cli).arg("--version").output().unwrap();
+    assert!(ver.status.success(), "{}", String::from_utf8_lossy(&ver.stderr));
+    let listed = kiln_at(&cli, &["list", "schema/fixtures/libraries/market.json"], 0);
+    assert_eq!(listed["packages"][0]["id"], "market");
+
+    // Missing companion fails closed on `kiln library checker` and names the offline archive.
+    let missing = kiln_at(&cli, &["checker"], 1);
+    assert_eq!(missing["ok"], false);
+    let msg = missing["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("Kiln.LibraryCheck"), "{msg}");
+    assert!(msg.contains(&format!("kiln-library-check-{}.zip", kiln_manage::VERSION)), "{msg}");
+
+    let required = [
+        "Kiln.LibraryCheck.dll",
+        "Kiln.LibraryCheck.deps.json",
+        "Kiln.LibraryCheck.runtimeconfig.json",
+        "Kiln.Host.dll",
+        "Kiln.Api.dll",
+        "Kiln.Blocks.dll",
+        "Kiln.Libraries.json",
+    ];
+    let dir = scratch.path().join("library-check");
+    let stage = |kiln_ver: &str, blocks: bool, with_manifest: bool| {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let reply = serde_json::json!({
+            "format": 1,
+            "kiln": kiln_ver,
+            "api": kiln_manage::profile::KILN_API,
+            "bindingPin": kiln_manage::community_libraries::LOCAL_PIN,
+            "blocksAvailable": blocks,
+        });
+        let exe = dir.join("Kiln.LibraryCheck");
+        std::fs::write(&exe, format!("#!/bin/sh\nif [ \"$1\" = \"--identity\" ]; then printf '%s\\n' '{reply}'; exit 0; fi\nexit 1\n")).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for name in required {
+            std::fs::write(dir.join(name), format!("fixture {name}")).unwrap();
+        }
+        if with_manifest {
+            let mut files = BTreeMap::new();
+            for name in required.iter().copied().chain(std::iter::once("Kiln.LibraryCheck")) {
+                files.insert(name, kiln_manage::hash::sha256_file(&dir.join(name)).unwrap().0);
+            }
+            let manifest = serde_json::json!({
+                "format": 1,
+                "tool": "Kiln.LibraryCheck",
+                "kiln": kiln_ver,
+                "api": kiln_manage::profile::KILN_API,
+                "bindingPin": kiln_manage::community_libraries::LOCAL_PIN,
+                "platforms": { "linux-x86_64": "Kiln.LibraryCheck" },
+                "files": files,
+            });
+            std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        }
+    };
+
+    stage(kiln_manage::VERSION, true, true);
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        let other = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
+        assert!(other["error"]["message"].as_str().unwrap().contains("does not include platform"), "{other}");
+        return;
+    }
+    let ok = kiln_at(&cli, &["checker", "--verify-bundle"], 0);
+    assert_eq!(ok["ok"], true);
+    assert_eq!(ok["kiln"], kiln_manage::VERSION);
+    assert_eq!(ok["api"], kiln_manage::profile::KILN_API);
+    assert_eq!(ok["bindingPin"], kiln_manage::community_libraries::LOCAL_PIN);
+    assert_eq!(ok["manifestVerified"], true);
+    assert_eq!(ok["blocksAvailable"], true);
+
+    // Tampered file hash fails closed.
+    std::fs::write(dir.join("Kiln.Blocks.dll"), b"tampered").unwrap();
+    let tampered = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
+    assert!(tampered["error"]["message"].as_str().unwrap().contains("SHA-256"), "{tampered}");
+
+    // Unlisted extra file fails closed.
+    stage(kiln_manage::VERSION, true, true);
+    std::fs::write(dir.join("Extra.dll"), b"extra").unwrap();
+    let extra = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
+    assert!(extra["error"]["message"].as_str().unwrap().contains("unlisted"), "{extra}");
+
+    // Mismatched version fails closed both with manifest and without manifest.
+    stage("0.2.0-dev.33.5", true, true);
+    let wrong_ver = kiln_at(&cli, &["checker"], 1);
+    assert!(wrong_ver["error"]["message"].as_str().unwrap().contains("version mismatch"), "{wrong_ver}");
+
+    stage("0.2.0-dev.33.5", true, false);
+    let wrong_ver_live = kiln_at(&cli, &["checker"], 1);
+    assert!(wrong_ver_live["error"]["message"].as_str().unwrap().contains("version mismatch"), "{wrong_ver_live}");
+
+    // Missing manifest fails closed under --verify-bundle, passes live dev check without --verify-bundle.
+    stage(kiln_manage::VERSION, true, false);
+    let no_manifest = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
+    assert!(no_manifest["error"]["message"].as_str().unwrap().contains("manifest.json"), "{no_manifest}");
+    let dev_ok = kiln_at(&cli, &["checker"], 0);
+    assert_eq!(dev_ok["manifestVerified"], false);
+
+    // Symlinked library-check folder fails closed.
+    let real_dir = scratch.path().join("real-lc");
+    std::fs::rename(&dir, &real_dir).unwrap();
+    std::os::unix::fs::symlink(&real_dir, &dir).unwrap();
+    let sym = kiln_at(&cli, &["checker"], 1);
+    assert!(sym["error"]["message"].as_str().unwrap().contains("symlink"), "{sym}");
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires staged companion (KILN_STAGED_CHECKER_SDK, KILN_MISMATCHED_CHECKER_SDK) and local bare-0.2.63 archives (KILN_LOCAL_PACKAGES, KILN_LOCAL_BLOCKS_PACKAGES)"]
+fn staged_companion_archive_runs_real_install_verify_blocks_and_refuses_missing_or_mismatched() {
+    use kiln_manage::hash;
+    use std::os::unix::fs::PermissionsExt;
+
+    let staged_sdk = std::path::PathBuf::from(std::env::var_os("KILN_STAGED_CHECKER_SDK").unwrap());
+    let mismatched_sdk = std::path::PathBuf::from(std::env::var_os("KILN_MISMATCHED_CHECKER_SDK").unwrap());
+    let local_pkgs = std::path::PathBuf::from(std::env::var_os("KILN_LOCAL_PACKAGES").unwrap());
+    let blocks_pkgs = std::path::PathBuf::from(std::env::var_os("KILN_LOCAL_BLOCKS_PACKAGES").unwrap());
+    let companion_zip = staged_sdk.join(format!("kiln-library-check-{}.zip", kiln_manage::VERSION));
+    assert!(companion_zip.is_file(), "missing {}", companion_zip.display());
+
+    let local_files = [("guild", "1.0.0"), ("ledger", "1.0.0"), ("shop", "1.0.0"),
+        ("loyalty", "1.0.0"), ("market", "2.3.1")];
+    let blocks_files = [("wick", "1.0.0"), ("camp-lights", "1.0.0")];
+    let hash_set = |root: &Path, entries: &[(&str, &str)]| -> Vec<(String, String)> {
+        entries.iter().map(|(id, ver)| {
+            let name = format!("{id}-{ver}.kiln");
+            (name.clone(), hash::sha256_file(&root.join(&name)).unwrap().0)
+        }).collect()
+    };
+    let local_before = hash_set(&local_pkgs, &local_files);
+    let blocks_before = hash_set(&blocks_pkgs, &blocks_files);
+
+    let unpack_zip = |zip_path: &Path, dest: &Path| {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(zip_path).unwrap()).unwrap();
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            let rel = entry.enclosed_name().unwrap().to_path_buf();
+            let target = dest.join(rel);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            let mut out = std::fs::File::create(&target).unwrap();
+            std::io::copy(&mut entry, &mut out).unwrap();
+            if let Some(mode) = entry.unix_mode() {
+                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode & 0o777)).unwrap();
+            }
+        }
+    };
+
+    // 1. Standalone layout unpacked from kiln-library-check-<version>.zip beside kiln.
+    let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-staged-e2e").unwrap();
+    let standalone = scratch.path().join("standalone");
+    std::fs::create_dir_all(&standalone).unwrap();
+    let cli = standalone.join("kiln");
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &cli).unwrap();
+
+    // Without companion: standalone preview works, confirm and checker fail closed.
+    let _ = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
+    let missing_root = scratch.path().join("missing-run");
+    std::fs::create_dir_all(&missing_root).unwrap();
+    for (id, ver) in local_files {
+        let name = format!("{id}-{ver}.kiln");
+        std::fs::copy(local_pkgs.join(&name), missing_root.join(&name)).unwrap();
+    }
+    select_files(&missing_root, &local_files, &cli, Some("Kiln.LibraryCheck"));
+
+    // Unpack companion zip beside standalone kiln: checker --verify-bundle passes!
+    unpack_zip(&companion_zip, &standalone);
+    let verified = kiln_at(&cli, &["checker", "--verify-bundle"], 0);
+    assert_eq!(verified["manifestVerified"], true);
+    assert_eq!(verified["blocksAvailable"], true);
+    assert_eq!(verified["api"], kiln_manage::profile::KILN_API);
+    assert_eq!(verified["bindingPin"], "csharp/1/1/0.2.63");
+
+    // 2. Real local 5-archive selection (bare apiVersion 0.2.63) installs & verifies cleanly.
+    let local_run = scratch.path().join("local-run");
+    std::fs::create_dir_all(&local_run).unwrap();
+    for (id, ver) in local_files {
+        let name = format!("{id}-{ver}.kiln");
+        std::fs::copy(local_pkgs.join(&name), local_run.join(&name)).unwrap();
+    }
+    select_files(&local_run, &local_files, &cli, None);
+
+    // 3. Real G2 blocks query pair (Wick + CampLights, bare apiVersion 0.2.63) installs & verifies via LibraryBlocksService.ResolveInstalled().
+    let blocks_run = scratch.path().join("blocks-run");
+    std::fs::create_dir_all(&blocks_run).unwrap();
+    for (id, ver) in blocks_files {
+        let name = format!("{id}-{ver}.kiln");
+        std::fs::copy(blocks_pkgs.join(&name), blocks_run.join(&name)).unwrap();
+    }
+    select_files(&blocks_run, &blocks_files, &cli, None);
+
+    // 4. Dev layout without manifest and without Kiln.Blocks.dll: LibraryTarget.BlockRefusal still blocks CampLights!
+    let noblocks_dir = scratch.path().join("noblocks-cli");
+    std::fs::create_dir_all(&noblocks_dir).unwrap();
+    let noblocks_cli = noblocks_dir.join("kiln");
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &noblocks_cli).unwrap();
+    unpack_zip(&companion_zip, &noblocks_dir);
+    std::fs::remove_file(noblocks_dir.join("library-check/manifest.json")).unwrap();
+    std::fs::remove_file(noblocks_dir.join("library-check/Kiln.Blocks.dll")).unwrap();
+    let noblocks_run = scratch.path().join("noblocks-run");
+    std::fs::create_dir_all(&noblocks_run).unwrap();
+    for (id, ver) in blocks_files {
+        let name = format!("{id}-{ver}.kiln");
+        std::fs::copy(blocks_pkgs.join(&name), noblocks_run.join(&name)).unwrap();
+    }
+    select_files(&noblocks_run, &blocks_files, &noblocks_cli, Some("product queries require the matching host service"));
+
+    // 5. Tampered DLL in unpacked companion fails closed on install confirm & verify.
+    let tampered_dir = scratch.path().join("tampered-cli");
+    std::fs::create_dir_all(&tampered_dir).unwrap();
+    let tampered_cli = tampered_dir.join("kiln");
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &tampered_cli).unwrap();
+    unpack_zip(&companion_zip, &tampered_dir);
+    let mut host_bytes = std::fs::read(tampered_dir.join("library-check/Kiln.Host.dll")).unwrap();
+    host_bytes[0] ^= 0xff;
+    std::fs::write(tampered_dir.join("library-check/Kiln.Host.dll"), &host_bytes).unwrap();
+    let tampered_run = scratch.path().join("tampered-run");
+    std::fs::create_dir_all(&tampered_run).unwrap();
+    for (id, ver) in local_files {
+        let name = format!("{id}-{ver}.kiln");
+        std::fs::copy(local_pkgs.join(&name), tampered_run.join(&name)).unwrap();
+    }
+    select_files(&tampered_run, &local_files, &tampered_cli, Some("SHA-256"));
+
+    // 6. Real mismatched-version compiled companion (built for 0.2.0-dev.33.5) fails closed both WITH and WITHOUT manifest.json!
+    let mismatched_zip = mismatched_sdk.join("kiln-library-check-0.2.0-dev.33.5.zip");
+    assert!(mismatched_zip.is_file(), "missing {}", mismatched_zip.display());
+    for (label, keep_manifest) in [("mismatch-manifest", true), ("mismatch-live-identity", false)] {
+        let mdir = scratch.path().join(label);
+        std::fs::create_dir_all(&mdir).unwrap();
+        let mcli = mdir.join("kiln");
+        std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &mcli).unwrap();
+        unpack_zip(&mismatched_zip, &mdir);
+        if !keep_manifest {
+            std::fs::remove_file(mdir.join("library-check/manifest.json")).unwrap();
+        }
+        let mrun = scratch.path().join(format!("{label}-run"));
+        std::fs::create_dir_all(&mrun).unwrap();
+        for (id, ver) in local_files {
+            let name = format!("{id}-{ver}.kiln");
+            std::fs::copy(local_pkgs.join(&name), mrun.join(&name)).unwrap();
+        }
+        select_files(&mrun, &local_files, &mcli, Some("version mismatch"));
+    }
+
+    // 7. Source archives are completely unchanged byte-for-byte.
+    assert_eq!(hash_set(&local_pkgs, &local_files), local_before);
+    assert_eq!(hash_set(&blocks_pkgs, &blocks_files), blocks_before);
 }

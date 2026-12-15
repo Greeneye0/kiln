@@ -259,7 +259,7 @@ for proj in "$repo"/managed/services/*/*.csproj; do
   [[ -s $out/host/$name.dll ]] || miss "managed service $name: no $out/host/$name.dll"
 done
 compgen -G "$out/host/game/*/Kiln.Game.dll" >/dev/null || miss "required build output: no $out/host/game/<side>-<sha12>/Kiln.Game.dll (tools/typegen/build-game.sh)"
-for required in host/Kiln.Api.dll host/Kiln.Game.dll mods/kiln-admin/Kiln.Admin.dll mods/kiln-admin/kiln.mod.json \
+for required in host/Kiln.Api.dll host/Kiln.Game.dll host/Kiln.Libraries.json mods/kiln-admin/Kiln.Admin.dll mods/kiln-admin/kiln.mod.json \
                 mods/hello/Hello.dll mods/hello/kiln.mod.json cmake/bin/kiln-native-hello.dll; do
   [[ -s $out/$required ]] || miss "required build output: no $out/$required"
 done
