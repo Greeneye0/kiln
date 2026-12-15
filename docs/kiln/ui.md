@@ -3648,7 +3648,7 @@ registered, so the lines of one place come in place-then-id order (the id's byte
 that sorts before one already shown, Kiln.Ui registers the later lines again in order. A colour of 0 is the line's default
 (white); another is `0xRRGGBBAA`. Without Kiln.Ui's claim (an older Kiln.Ui, no client, Kiln.Ui not running) kiln-emf draws the
 lines itself as before, at fixed places that the HUD editor cannot move. The claim holds for five seconds and Kiln.Ui renews it
-every second from the game's UI tick: if the tick stops, kiln-emf draws the lines again. EMF's `notify` notes stay kiln-emf's.
+every second from the game's UI tick; when Kiln.Ui stops it gives up the claim at once, and if the tick stops unexpectedly the claim expires and kiln-emf draws the lines again. EMF's `notify` notes stay kiln-emf's.
 Seen in a game on client 27234833 (single player): the lines of four EMF mods in the bottom left, bottom right and top right boxes, and nothing drawn at kiln-emf's old places. Not seen: the hand-back to kiln-emf's own drawing when Kiln.Ui stops, and the order when a line comes or goes.
 The game's own HUD pieces are arranged separately: see [The game's own HUD parts](#the-games-own-hud-parts).
 Native panel authors can use
@@ -3900,8 +3900,9 @@ Kiln.Ui's own step (`EmfHudImport.cs`): no API, and EMF's files are only read, n
 **When.** Once per profile (the layout file is per profile), at a game UI tick, when all of these hold:
 
 1. there is no marker `emf/hud-import.json` in the profile's config folder;
-2. the profile's `_hud-layout.json` was read and has no entry of a game part (`@kiln` / `game-*`) and no `bars` section (a
-   profile that has them gets the marker `existing-layout` and is never imported into);
+2. the profile's `_hud-layout.json` was read, has no entry of a game part (`@kiln` / `game-*`) and no `bars` section (a
+   profile that has them gets the marker `existing-layout` and is never imported into), and no active unsaved draft on game
+   parts or player bars is open (an open draft defers the import until Apply or Cancel/Discard);
 3. an EMF layout file exists, and the game's UI space has been measured. The measurement comes from the game's HUD parts read
    (`HudPanels.MeasuredGameWidth`); with a layout file present Kiln asks for that read at each tick until it has one, so nothing
    hooks the game's HUD for a player who has no EMF layout. Where the HUD parts are not available on the game build, the import
@@ -3930,7 +3931,7 @@ written.
 |---|---|
 | the 13 game parts: `playerStatusParent` (vitals), `buffRow`, `doActionbar` (hotbar), `compassSurvivalMeterParent`, `meterParent` (shroud), `journalInfo` (quests), `headDiveAndGliderParent` (oxygen), `lootLogRoot`, `bossRoot`, `crosshairAligner`, `chatParent`, `notificationParent`, `multiToolRoot` | the game part's layout (`@kiln` / `game-<part>`, top left): `offsetX = x / 100 × width`, `offsetY = y / 100 × 1080`, at most 4000 either way, `scale` 0.5 to 2, `hidden` as it is. An element at the defaults makes no entry. |
 | `bar:health`, `bar:mana`, `bar:stamina` | the bar's `dx`, `dy` (the same two products, rounded to whole units, at most 4000) and `hidden`. A scale is ignored (a bar has none). |
-| `lines:top_right`, `lines:bottom_right`, `lines:bottom_left` | only `scale` and `hidden` of the matching line box (`TopRight`, `BottomRight`, `BottomLeft`), and only when that box has been drawn already (see the limits). |
+| `lines:top_right`, `lines:bottom_right`, `lines:bottom_left` | only `scale` and `hidden` of the matching line box (`TopRight`, `BottomRight`, `BottomLeft`), at Kiln's own default position, and only when that box has already been drawn and the profile has no saved override or active arrangement draft for it (see the limits). |
 
 | EMF top-level field | Kiln |
 |---|---|
@@ -3947,9 +3948,11 @@ repeated name keeps its last value.
 **Limits.**
 
 - The stacks' places are not imported: a saved line box is absolute (an anchor and an offset from it), and Kiln's boxes start
-  where its look puts them, which is known only after a box has been drawn. Their `scale` and `hidden` are saved only if the
-  box was already drawn when the import ran, at the box's own default place; at the first tick of a profile that is seldom the
-  case, so the marker lists them under `lineBoxesLeftOut` and they stay as Kiln has them.
+  where its look puts them, which is known only after a box has been drawn. These shared line boxes also hold other mods' HUD
+  lines, so Kiln keeps one pass only and never writes a box's look later or overwrites a player's edit: `scale` and `hidden`
+  are saved only when the box was already drawn at import time and has no saved override or arrangement draft in the profile,
+  at Kiln's own default place. Any omitted box is listed under `lineBoxesLeftOut` (with the reason in `notes` and `kiln.log`)
+  and stays as Kiln has it; if nothing was written at all, the marker records `nothing`.
 - The aspect ratio of the screen EMF's layout was made on is not recorded, so a layout made on another ratio lands elsewhere.
 - Only the active layout is read, and only once; later changes in EMF's editor are not followed.
 
