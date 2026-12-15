@@ -103,6 +103,63 @@ public sealed class EventsTests : KilnTest
     }
 
     [Theory]
+    [InlineData("filter", true)]
+    [InlineData("filter", false)]
+    [InlineData("decision", true)]
+    [InlineData("decision", false)]
+    public void Event_code_cannot_inherit_the_previous_listeners_registrations(string path, bool postedByMod)
+    {
+        var poster = postedByMod ? NewMod("publisher") : null;
+        var first = NewMod("first");
+        var next = NewMod("next");
+        var outerSync = SynchronizationContext.Current;
+        var seen = new List<string>();
+        EventSubscription? followUp = null;
+        ModContext? flowed = null;
+        SynchronizationContext? sync = null;
+        void Inspect()
+        {
+            seen.Add("inspect");
+            flowed = ModAttribution.FlowedMod;
+            sync = SynchronizationContext.Current;
+            followUp = Events.On<PingEvent>(_ => seen.Add("follow-up"));
+        }
+        if (path == "filter")
+        {
+            As(first, () => Events.On<FilterProbe>(_ => seen.Add("first")));
+            As(next, () => Events.On<FilterProbe>(_ => seen.Add("next"), EventFilter.ForEntity(new EntityId(17))));
+        }
+        else
+        {
+            As(first, () => Events.On<DecisionProbe>(ev =>
+            {
+                seen.Add("first");
+                ev.BeforeRead = Inspect;
+            }));
+            As(next, () => Events.On<DecisionProbe>(_ => seen.Add("next")));
+        }
+        var previous = ModAttribution.Enter(poster);
+        try
+        {
+            As(poster, () =>
+            {
+                if (path == "filter") Events.Post(new FilterProbe(Inspect));
+                else Events.Post(new DecisionProbe());
+            });
+        }
+        finally { ModAttribution.Restore(previous); }
+        first.Retire();
+        Events.Post(new PingEvent());
+        Assert.Equal(["first", "inspect", "next", "follow-up"], seen);
+        Assert.Equal(poster?.Info.Id ?? "kiln", followUp!.Owner);
+        Assert.Same(poster, flowed);
+        Assert.Same(outerSync, sync);
+        poster?.Retire();
+        Assert.Equal(!postedByMod, followUp.Active);
+        followUp.Dispose();
+    }
+
+    [Theory]
     [InlineData("keep")]
     [InlineData("dispose")]
     [InlineData("replace")]

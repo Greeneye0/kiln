@@ -413,12 +413,24 @@ public static class Events
         var outer = ModContext.CurrentMod;
         var outerSync = SynchronizationContext.Current;
         var outerFlow = ModAttribution.Outer;  // a post inside a mod's entry: each handler's workers descend from its own mod
+        // Involves and Result can execute the poster's code between
+        // handlers. Never charge its registrations to the last listener.
+        void RestorePoster()
+        {
+            ModContext.CurrentMod = outer;
+            if (outerFlow is not null) ModAttribution.Restore(outerFlow);
+            SynchronizationContext.SetSynchronizationContext(outerSync);
+        }
         try
         {
             foreach (var sub in handlers)
             {
                 if (!sub.Active) continue;
-                if (sub.Filter is { } filter && !filter.Passes(ev)) continue;
+                if (sub.Filter is { } filter)
+                {
+                    RestorePoster();
+                    if (!filter.Passes(ev)) continue;
+                }
                 var wasCanceled = cancelable is { Canceled: true };
                 if (wasCanceled && !sub.ReceiveCanceled) continue;
                 var wasResult = decision?.Result ?? EventResult.Default;
@@ -442,6 +454,7 @@ public static class Events
                 }
                 var ticks = Stopwatch.GetTimestamp() - start;
                 RecordCall(sub, ticks);
+                if (decision is not null) RestorePoster();
                 if (cancelable != null && cancelable.Canceled != wasCanceled)
                 {
                     cancelable.CanceledBy = cancelable.Canceled ? sub.Owner : null;
@@ -457,9 +470,7 @@ public static class Events
         finally
         {
             _depth--;
-            ModContext.CurrentMod = outer;
-            if (outerFlow is not null) ModAttribution.Restore(outerFlow);
-            SynchronizationContext.SetSynchronizationContext(outerSync);
+            RestorePoster();
         }
         return ev;
     }
