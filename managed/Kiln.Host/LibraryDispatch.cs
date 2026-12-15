@@ -206,6 +206,7 @@ internal sealed partial class LibraryRuntime
         Link[] snapshot;
         Observation? source;
         var provider = member.Provider;
+        bool ownedRule;
         lock (_gate)
         {
             var status = Admit(right, world);
@@ -217,7 +218,7 @@ internal sealed partial class LibraryRuntime
                 else if ((inputs?.Depth ?? 0) + (member.Number is null ? 1 : 2) > DepthLimit)
                     status = LibraryStatus.DepthExceeded;
                 else if (!product.Current) status = LibraryStatus.Unavailable;
-                else inputs = new ProductPass(product, inputs);
+                else inputs = ProductPass.Acquire(product, inputs);
             }
             if (status == LibraryStatus.Success && (!member.ValidInput(input) || (member.Modifier && !member.ValidValue!(initial))))
                 status = LibraryStatus.InvalidRequest;
@@ -244,6 +245,19 @@ internal sealed partial class LibraryRuntime
             snapshot = member.Chain;
             member.Calls++;
             member.LastCaller = right.User.Id;
+            ownedRule = inputs is null && source is null && right.User == provider &&
+                (member.Modifier || member.Decision || member.Notice);
+            if (ownedRule && snapshot.Length == 0)
+            {
+                // Validation and completion are linearized by this same lock.
+                // No callback can run and no external input needs a final read.
+                var began = Stopwatch.GetTimestamp();
+                var result = member.Decision ? Verdict<R>(member.DefaultAllow) : new LibraryResult<R>(LibraryStatus.Success, initial);
+                if (member.LastStatus != result.Status || member.Calls == 1) Changed();
+                member.LastStatus = result.Status;
+                member.Elapsed += Stopwatch.GetTimestamp() - began;
+                return result;
+            }
             member.Inside++;
             right.User.Inside++;
             provider.Inside++;
@@ -251,11 +265,21 @@ internal sealed partial class LibraryRuntime
 
         var start = Stopwatch.GetTimestamp();
         var work = new MemberWork<T, R>(right, member, input, initial, inputs, implementation, numberCall, snapshot);
-        try { OwnedWork<MemberWork<T, R>>.Invoke(provider, ref work); }
+        try
+        {
+            // A provider running its own chain is already in the issuing mod's
+            // context. Only the broker runs here. Every listener still enters
+            // its own isolated execution context in RunLinks.
+            if (ownedRule) work.Run();
+            else OwnedWork<MemberWork<T, R>>.Invoke(provider, ref work);
+        }
         finally
         {
             lock (_gate)
             {
+                // The final listener drains with the member on every exit, including
+                // a refusal or exception. Intermediate listeners drain in RunLinks.
+                if (work.Admitted is { } last) last.Inside--;
                 ref var answer = ref work.Answer;
                 // Commit the reply under the same gate as world transitions. A
                 // previously admitted callback may finish. Its value belongs
@@ -286,6 +310,7 @@ internal sealed partial class LibraryRuntime
     {
         internal LibraryResult<R> Answer = new(LibraryStatus.ProviderFault);
         internal bool Entered;
+        internal Participant? Admitted;
 
         public void Run()
         {
@@ -314,7 +339,7 @@ internal sealed partial class LibraryRuntime
                     member.Provider.Runtime.Fail(member, Answer.Status);
                 }
             }
-            else Answer = member.Provider.Runtime.RunLinks(member, snapshot, input, initial, ref Entered);
+            else Answer = member.Provider.Runtime.RunLinks(member, snapshot, input, initial, ref Entered, ref Admitted);
         }
     }
 
@@ -338,7 +363,8 @@ internal sealed partial class LibraryRuntime
         ReportManagedFault(member.Provider.Mod, member.Declaration.Id, status);
     }
 
-    private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial, ref bool entered)
+    private LibraryResult<R> RunLinks<T, R>(Member<T, R> member, Link[] snapshot, T input, R initial,
+        ref bool entered, ref Participant? admitted)
     {
         var current = initial;
         foreach (var link in snapshot)
@@ -346,6 +372,13 @@ internal sealed partial class LibraryRuntime
             Delegate? handler;
             lock (_gate)
             {
+                // Leave the previous listener and validate the next under one
+                // lock. No callback or world check runs with a stale admission.
+                if (admitted is not null)
+                {
+                    admitted.Inside--;
+                    admitted = null;
+                }
                 if (t_frame.Inputs is { Current: false }) return new(LibraryStatus.Unavailable, interrupted: entered);
                 if (!member.Provider.Ready || WorldFor(member.Role).Epoch != t_frame.Epoch ||
                     t_frame.Path is { Current: false } || t_frame.Depth > 1 && CheckCallPath() != LibraryStatus.Success)
@@ -358,17 +391,14 @@ internal sealed partial class LibraryRuntime
                     continue;
                 }
                 link.Calls++;
-                link.User.Inside++;
+                admitted = link.User;
+                admitted.Inside++;
                 entered = true;
             }
-            try
-            {
-                var visit = new Visit<T, R>(member, link, handler, input, initial, current);
-                OwnedWork<Visit<T, R>>.Invoke(link.User, ref visit);
-                if (visit.Result is { } answer) return answer;
-                current = visit.Current;
-            }
-            finally { lock (_gate) link.User.Inside--; }
+            var visit = new Visit<T, R>(member, link, handler, input, initial, current);
+            OwnedWork<Visit<T, R>>.Invoke(link.User, ref visit);
+            if (visit.Result is { } answer) return answer;
+            current = visit.Current;
         }
         return member.Decision ? Verdict<R>(member.DefaultAllow) : new(LibraryStatus.Success, current);
     }

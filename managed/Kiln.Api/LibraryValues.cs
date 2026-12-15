@@ -7,7 +7,9 @@ namespace Kiln;
 [Experimental("KILNX036")]
 public readonly struct LibraryOptional<T>(T value)
 {
+    /// <summary>True when the field was supplied, including an explicitly supplied null.</summary>
     public bool HasValue { get; } = true;
+    /// <summary>The supplied value. Reading an absent field throws <see cref="InvalidOperationException"/>.</summary>
     public T Value => HasValue ? value : throw new InvalidOperationException("The field is absent.");
 }
 
@@ -16,12 +18,15 @@ public readonly struct LibraryOptional<T>(T value)
 public sealed class LibraryBytes
 {
     private readonly byte[] _data;
+    /// <summary>Copies up to 65,536 bytes. The caller can reuse its buffer after construction.</summary>
     public LibraryBytes(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length > 65536) throw new ArgumentOutOfRangeException(nameof(bytes));
         _data = bytes.ToArray();
     }
+    /// <summary>Number of bytes in this copy.</summary>
     public int Length => _data.Length;
+    /// <summary>Read-only view of the stored bytes with no additional copy.</summary>
     public ReadOnlySpan<byte> Span => _data;
 }
 
@@ -29,9 +34,38 @@ public sealed class LibraryBytes
 [Experimental("KILNX036")]
 public enum LibraryStatus
 {
-    Unavailable = 0, Success = 1, Rejected = 2, Pending = 3, UnauthorizedOrigin = 4, EffectViolation = 5,
-    WrongRole = 6, WrongThread = 7, StaleGeneration = 8, Reentrant = 9, DepthExceeded = 10,
-    InvalidRequest = 11, InvalidResponse = 12, ProviderFault = 13, ContractMismatch = 14, QueueFull = 15,
+    /// <summary>The integration or a required input is unavailable. A default result has this status.</summary>
+    Unavailable = 0,
+    /// <summary>The operation succeeded or the registration is ready.</summary>
+    Success = 1,
+    /// <summary>The provider or an ordered rule deliberately declined the request.</summary>
+    Rejected = 2,
+    /// <summary>Publication or application of a required input is still pending.</summary>
+    Pending = 3,
+    /// <summary>The executing owner or callback cannot use this operation in the current context.</summary>
+    UnauthorizedOrigin = 4,
+    /// <summary>A read-only call chain attempted an operation with a stronger effect.</summary>
+    EffectViolation = 5,
+    /// <summary>The active world role differs from the one required by this member.</summary>
+    WrongRole = 6,
+    /// <summary>The operation needs an eligible tick thread and phase.</summary>
+    WrongThread = 7,
+    /// <summary>The registration, owner or world has been retired or replaced.</summary>
+    StaleGeneration = 8,
+    /// <summary>This member is already executing on the current call path.</summary>
+    Reentrant = 9,
+    /// <summary>Another nested call or input would exceed the bounded call depth.</summary>
+    DepthExceeded = 10,
+    /// <summary>The input failed the declared shape or value bounds.</summary>
+    InvalidRequest = 11,
+    /// <summary>A handler returned a value or verdict outside the contract.</summary>
+    InvalidResponse = 12,
+    /// <summary>The operation failed inside a provider or listener callback.</summary>
+    ProviderFault = 13,
+    /// <summary>The key or compiled contract does not match the selected declaration.</summary>
+    ContractMismatch = 14,
+    /// <summary>The owner's queue of world-scoped work is full. The new work was refused.</summary>
+    QueueFull = 15,
 }
 
 /// <summary>Whether this attempt reached an implementation and produced a conclusive reply.</summary>
@@ -53,7 +87,9 @@ public readonly struct LibraryAnswer<T>
     private LibraryAnswer(LibraryStatus status, T value) { Status = status; Value = value; }
     internal LibraryStatus Status { get; }
     internal T Value { get; }
+    /// <summary>Return a value for Kiln to validate against the reply contract.</summary>
     public static LibraryAnswer<T> Accept(T value) => new(LibraryStatus.Success, value);
+    /// <summary>Decline the request without faulting the provider.</summary>
     public static LibraryAnswer<T> Reject() => new(LibraryStatus.Rejected, default!);
 }
 
@@ -69,8 +105,11 @@ public readonly struct LibraryResult<T>
         _value = value;
         _interrupted = interrupted;
     }
+    /// <summary>Stable result code for this attempt. Check <see cref="Outcome"/> before considering a retry.</summary>
     public LibraryStatus Status { get; }
+    /// <summary>True when a validated reply is available through <see cref="Value"/>.</summary>
     public bool Succeeded => Status == LibraryStatus.Success;
+    /// <summary>The validated reply. Throws <see cref="InvalidOperationException"/> if the attempt failed.</summary>
     public T Value => Succeeded ? _value : throw new InvalidOperationException(Reason);
     /// <summary>Check this before deciding how to handle an unavailable or stale result.
     /// Losing the required proof during execution differs from a failed admission.</summary>
@@ -80,9 +119,11 @@ public readonly struct LibraryResult<T>
         LibraryStatus.InvalidResponse or LibraryStatus.ProviderFault => LibraryOutcome.Uncertain,
         _ => LibraryOutcome.NeverEntered,
     };
+    /// <summary>Human-readable explanation of the result, including interrupted calls. Branch on <see cref="Status"/>.</summary>
     public string Reason => !_interrupted ? LibraryReasons.Text(Status) :
         Status == LibraryStatus.StaleGeneration ? "The world or registration changed during this request." :
         "A required input changed during this request.";
+    /// <summary>Suggested recovery step for the caller, or an empty string on success.</summary>
     public string Remedy => _interrupted ? LibraryReasons.UncertainRemedy : LibraryReasons.Remedy(Status);
 }
 

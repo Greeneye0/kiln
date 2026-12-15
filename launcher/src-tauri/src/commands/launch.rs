@@ -501,12 +501,19 @@ pub async fn launch_prestart(game_id: String) -> Result<Option<kiln_manage::pres
     blocking(move || kiln_manage::prestart::read(&crate::state::game(&game_id)?)).await
 }
 
+fn read_sanitized_mods(game: &Path) -> Result<Option<kiln_manage::state::ModsJson>, Error> {
+    let Some(mods) = kiln_manage::state::read_mods(game)? else { return Ok(None) };
+    let Ok(mut value) = serde_json::to_value(&mods) else { return Ok(Some(mods)) };
+    kiln_manage::library_state::filter_mods_state(&mut value);
+    Ok(serde_json::from_value(value).ok().or(Some(mods)))
+}
+
 #[tauri::command]
 pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
     blocking(move || {
         let g = crate::state::game(&game_id)?;
         let boot = kiln_manage::stopped_start::boot_state(&g.path);
-        let mods = kiln_manage::state::read_mods(&g.path)?;
+        let mods = read_sanitized_mods(&g.path)?;
         let native = kiln_manage::state::read_native(&g.path)?;
         // under Proton the pid in boot.json is the game's Windows pid: boot_is_current compares write and start times
         let stale = boot.as_ref().is_some_and(|b| !kiln_manage::launch::boot_is_current(&g, b));
@@ -911,5 +918,90 @@ mod guard_tests {
         let plain = LauncherStart::new(at, None, None, None);
         let tl = kiln_manage::start_progress::timeline(&kiln_manage::start_progress::Inputs { launcher: Some(&plain), now: at, ..Default::default() }).unwrap();
         assert!(serde_json::to_value(&tl).unwrap().get("mode").is_none());
+    }
+
+    #[test]
+    fn launch_state_bridge_keeps_verified_local_binding_reports_and_strips_mismatched_ones() {
+        let game = std::env::temp_dir().join(format!("kl-libbridge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        let state_path = game.join("kiln/state/mods.json");
+        let valid_remedy = kiln_manage::library_state::UNSUPPORTED_LOCAL_REMEDY;
+        let valid_summary = format!("market 2.3.1 provides market:api.quote. authority/world Unsupported. {valid_remedy}");
+        let member = serde_json::json!({
+            "id": "market:api.quote",
+            "kind": "call",
+            "direction": "provides",
+            "stage": "invoke",
+            "role": "authority",
+            "scope": "world",
+            "provider": "market",
+            "providerVersion": "2.3.1",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.1.0",
+            "optional": false,
+            "chain": ["market"],
+            "generation": 0,
+            "status": "Unsupported",
+            "conflictField": null,
+            "caller": null,
+            "executionOwner": "market",
+            "lastResult": null,
+            "calls": 0,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": valid_remedy,
+            "summary": valid_summary
+        });
+        let market_row = serde_json::json!({
+            "id": "market",
+            "version": "2.3.1",
+            "state": "failed",
+            "side": "server",
+            "library": {
+                "format": 1, "api": "0.2.63", "build": "0.2.0-dev",
+                "owner": "market", "version": "2.3.1", "side": "server",
+                "generation": 0, "truncated": false, "members": [member]
+            }
+        });
+        let spoof_row = serde_json::json!({
+            "id": "spoof",
+            "version": "1.0.0",
+            "state": "loaded",
+            "side": "server",
+            "library": {
+                "format": 1, "api": "0.2.63", "build": "0.2.0-dev",
+                "owner": "market", "version": "2.3.1", "side": "server",
+                "generation": 0, "truncated": false, "members": []
+            }
+        });
+        let cross_side_row = serde_json::json!({
+            "id": "cross-side",
+            "version": "1.0.0",
+            "state": "loaded",
+            "side": "client",
+            "library": {
+                "format": 1, "api": "0.2.63", "build": "0.2.0-dev",
+                "owner": "cross-side", "version": "1.0.0", "side": "client",
+                "generation": 0, "truncated": false, "members": []
+            }
+        });
+        let payload = serde_json::json!({
+            "format": 1, "pid": 42, "written": "2026-12-15T12:00:00Z",
+            "generation": 2, "side": "server", "api": "0.2.63",
+            "mods": [market_row, spoof_row, cross_side_row]
+        });
+        std::fs::create_dir_all(state_path.parent().unwrap()).unwrap();
+        std::fs::write(&state_path, payload.to_string()).unwrap();
+        let sanitized = read_sanitized_mods(&game).unwrap().unwrap();
+        let serialized = serde_json::to_value(&sanitized).unwrap();
+        assert!(sanitized.mods[0].library_report().is_some());
+        assert!(serialized["mods"][0].get("library").is_some());
+        assert!(serialized["mods"][1].get("library").is_none(), "cross-owner library must be stripped at bridge");
+        assert!(serialized["mods"][2].get("library").is_none(), "cross-side library must be stripped at bridge");
+        let _ = std::fs::remove_dir_all(&game);
     }
 }

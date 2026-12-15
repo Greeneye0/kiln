@@ -4,7 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../../../.."
-out=${1:?"managed.sh <fresh absolute results directory> [--smoke]"}
+out=${1:?"managed.sh <fresh absolute results directory> [--smoke|--precision]"}
 mkdir "$out"
 base=e1a133f43bcaa30c1dd9eb788cc51f239dc973da
 work=$(mktemp -d "${KILN_OUT:?}/managed-measure.XXXXXX")

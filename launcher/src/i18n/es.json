@@ -8377,6 +8377,10 @@
         "title": "El último inicio terminó antes de tiempo mientras {loader} ({file}) estaba presente",
         "text": "El último inicio se detuvo antes de que el juego creara su dispositivo gráfico o llegara al menú principal ({stage}), y {file} se identifica como {loader}. Apartar {file} también impide que se carguen sus plugins .asi, así que esto no demuestra cuál causó el cierre. Prueba un inicio moviendo {file} temporalmente fuera de la carpeta del juego antes de eliminar nada de forma permanente. Kiln no modifica tus archivos.",
         "plugins": "Plugins .asi detectados: {plugins}."
+      },
+      "community-libraries": {
+        "title": "Las bibliotecas comunitarias necesitan configuración o revisión",
+        "text": "Los paquetes de bibliotecas comunitarias requieren un paquete de Kiln verificado con archivos de host y API coincidentes, mods.community_libraries activado en kiln/kiln.json y proveedores compatibles."
       }
     },
     "steps": {

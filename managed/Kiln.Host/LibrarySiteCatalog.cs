@@ -3,8 +3,8 @@ using System.Collections.Immutable;
 
 namespace Kiln.Host;
 
-/// <summary>Host-owned, per-image reservations for contributed functions. Only the fixture host
-/// supplies evidence today. No offsets, slots, resolver handles or private names cross the mod API.</summary>
+/// <summary>Host-owned, per-image reservations for contributed functions.
+/// No offsets, slots, resolver handles or private names cross the mod API.</summary>
 internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, int capacity, bool syntheticActions = false)
 {
     internal interface IResolver
@@ -37,7 +37,8 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
         private volatile bool _held;
         internal void Hold() => _held = true;
         internal bool Held => _held;
-        internal bool Supported => Abi == "win64(u32):void" && Side == "server" && Thread == "serverTick"
+        internal bool Supported => Abi == (Source.Entry.WeatherTimestamp ? "weather.sampleAt/now/i64" : "win64(u32):void")
+            && Side == "server" && Thread == "serverTick"
             && Modes == "observe" && Guard == "checked" && Taps.IsEmpty;
     }
 
@@ -156,6 +157,13 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
             || proof is null || !ReferenceEquals(proof.Source, request) || proof.Held
             || proof.Image != _image || proof.Revision != revision || revision <= 0
             || request.Taps.Length != proof.Taps.Length || proof.Taps.Length > 16) return false;
+        if (request.Entry.WeatherTimestamp)
+            return request.Action is null && request.Taps.IsEmpty && proof.Supported &&
+                request.Entry.Symbol.StartsWith(request.Owner + "/", StringComparison.Ordinal) &&
+                request.Entry.Symbol == proof.Entry.Symbol && request.Entry.Units == "sampleTimestamp" &&
+                request.Entry.Capability == LibraryFunctionMap.WeatherCapability &&
+                proof.Entry.Capability == LibraryFunctionMap.WeatherCapability && proof.Entry.Span.Valid &&
+                proof.Entry.Prerequisite == LibraryFunctionMap.WeatherCatalog;
         bool EndpointMatches(Endpoint e, string name) => name.StartsWith(request.Owner + "/", StringComparison.Ordinal)
             && e.Symbol == name && e.Capability == "sig/" + name && e.Span.Valid
             && !string.IsNullOrWhiteSpace(e.Prerequisite);
@@ -189,7 +197,9 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
             var proof = resolver.Resolve(request);
             if (!Valid(request, proof, revision))
             {
-                result.Refused.Add(request.Id, $"Unavailable: {request.Label} needs independent, current Native mapping evidence. Check the provider and server build.");
+                result.Refused.Add(request.Id, request.Entry.WeatherTimestamp
+                    ? $"Unavailable: {request.Label} needs weather.sample on a verified dedicated server. Review the running Kiln build and restart."
+                    : $"Unavailable: {request.Label} needs independent, current Native mapping evidence. Check the provider and server build.");
                 continue;
             }
             var shape = new Shape(proof!);

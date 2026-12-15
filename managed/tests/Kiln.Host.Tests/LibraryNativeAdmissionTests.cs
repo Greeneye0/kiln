@@ -117,6 +117,49 @@ public sealed class LibraryNativeAdmissionTests : LibraryHarness
     }
 
     [Fact]
+    public void AThrowingObservationReporterCannotUseTheOuterTickOrFaultTheBridge()
+    {
+        Providers();
+        var others = new List<uint>();
+        Stage("watcher", api =>
+        {
+            var watch = api.Observe(Departure, _ => throw new InvalidOperationException("bad observer"));
+            api.Provide(Last, _ => LibraryAnswer<uint>.Accept(1), watch);
+        });
+        LibrarySubscription? healthy = null;
+        Stage("pulse", api =>
+        {
+            // List<T>.Add itself belongs to the BCL. Only the mod's own
+            // callback is eligible for dispatch under the pulse identity.
+            Assert.Equal(LibraryStatus.UnauthorizedOrigin, api.Observe(Leave, others.Add).Status);
+            healthy = api.Observe(Leave, value => others.Add(value));
+        });
+        Publish();
+        LibraryStatus posted = default;
+        string? origin = null;
+        Step("pulse", api =>
+        {
+            Assert.Equal(LibrarySubscriptionState.Ready, healthy!.Readiness.State);
+            ReportingFault = () =>
+            {
+                origin = api.Origin;
+                posted = api.Post(api.World, _ => { });
+                throw new IOException("report unavailable");
+            };
+            _native.Dispatch(5);
+            _native.Dispatch(7);
+            Assert.Equal(LibrarySubscriptionState.Ready, healthy.Readiness.State);
+            Assert.Equal("pulse", api.Origin);
+        });
+        Assert.Equal([5u, 7u], others);
+        Assert.Equal("watcher", Assert.Single(Faults).Owner);
+        Assert.Null(origin);
+        Assert.Equal(LibraryStatus.UnauthorizedOrigin, posted);
+        Assert.Equal(0, _native.ReverseFaults);
+        Assert.Equal(2u, _native.Originals);
+    }
+
+    [Fact]
     public void APhysicalNoticeCannotInheritARetiredCallersAdmission()
     {
         Providers(Package("alpha", uses: "beta:ask"), Package("beta", "ask"));

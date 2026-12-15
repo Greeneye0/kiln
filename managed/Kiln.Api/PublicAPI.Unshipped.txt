@@ -143,6 +143,7 @@ Kiln.ReflectedResource.GetAll<T>(string! listPath, string! fieldPath) -> T[]!
 [KILNX036]Kiln.LibraryVote.Deny = 2 -> Kiln.LibraryVote
 [KILNX036]Kiln.LibraryVote.Pass = 0 -> Kiln.LibraryVote
 [KILNX036]Kiln.LibraryWorld
+[KILNX036]Kiln.LibraryWorld.Equals(Kiln.LibraryWorld other) -> bool
 [KILNX036]Kiln.LibraryWorld.LibraryWorld() -> void
 [KILNX036]Kiln.LibraryWorld.Role.get -> Kiln.LibraryRole
 [KILNX036]Kiln.LibraryWorld.Status.get -> Kiln.LibraryStatus
@@ -170,6 +171,8 @@ Kiln.ReflectedResource.GetAll<T>(string! listPath, string! fieldPath) -> T[]!
 [KILNX036]override Kiln.LibraryNotice<T>.GetHashCode() -> int
 [KILNX036]override Kiln.LibraryObservation<T>.GetHashCode() -> int
 [KILNX036]override Kiln.LibraryReadiness.GetHashCode() -> int
+[KILNX036]override Kiln.LibraryWorld.Equals(object? obj) -> bool
+[KILNX036]override Kiln.LibraryWorld.GetHashCode() -> int
 [KILNX036]static Kiln.LibraryAnswer<T>.Accept(T value) -> Kiln.LibraryAnswer<T>
 [KILNX036]static Kiln.LibraryAnswer<T>.Reject() -> Kiln.LibraryAnswer<T>
 [KILNX036]static Kiln.LibraryCall<TRequest, TReply>.operator !=(Kiln.LibraryCall<TRequest, TReply> left, Kiln.LibraryCall<TRequest, TReply> right) -> bool
@@ -187,6 +190,8 @@ Kiln.ReflectedResource.GetAll<T>(string! listPath, string! fieldPath) -> T[]!
 [KILNX036]static Kiln.LibraryObservation<T>.operator ==(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool
 [KILNX036]static Kiln.LibraryReadiness.operator !=(Kiln.LibraryReadiness left, Kiln.LibraryReadiness right) -> bool
 [KILNX036]static Kiln.LibraryReadiness.operator ==(Kiln.LibraryReadiness left, Kiln.LibraryReadiness right) -> bool
+[KILNX036]static Kiln.LibraryWorld.operator !=(Kiln.LibraryWorld left, Kiln.LibraryWorld right) -> bool
+[KILNX036]static Kiln.LibraryWorld.operator ==(Kiln.LibraryWorld left, Kiln.LibraryWorld right) -> bool
 ~[KILNX036]override Kiln.LibraryCall<TRequest, TReply>.Equals(object obj) -> bool
 ~[KILNX036]override Kiln.LibraryCall<TRequest, TReply>.ToString() -> string
 ~[KILNX036]override Kiln.LibraryDecision<T>.Equals(object obj) -> bool

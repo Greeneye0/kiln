@@ -6,6 +6,104 @@ namespace Kiln.Host.Tests;
 
 public sealed class LibraryRuleTests : LibraryHarness
 {
+    [Fact]
+    public void EmptyRulesStillValidateTheCallerInputAndWorldAndRecordTheirDefaults()
+    {
+        Plan(Package("market", "price/modifier trade/decision sold/notice"), Package("other", "unused"));
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> price = default;
+        LibraryDecisionSource<int> trade = default;
+        LibraryNoticeSource<int> sold = default;
+        var provider = Stage("market", api =>
+        {
+            price = api.Define(key);
+            trade = api.Define(Decision("market:api.trade"));
+            sold = api.Define(Notice("market:api.sold"));
+        });
+        Stage("other", api =>
+        {
+            var unused = Key("other:api.unused");
+            // A method on Kiln.Api is not a handler owned by this package.
+            Assert.Throws<InvalidOperationException>(() => api.Provide(unused, LibraryAnswer<int>.Accept));
+            api.Provide(unused, static value => LibraryAnswer<int>.Accept(value));
+        });
+        Publish();
+        LibraryWorld old = default;
+        Step("market", api =>
+        {
+            old = api.World;
+            var context = ExecutionContext.Capture();
+            Assert.Equal(42, price.Apply(old, 1, 42).Value);
+            Assert.True(trade.Decide(old, 1).Value);
+            Assert.Equal(LibraryStatus.Success, sold.Publish(old, 1));
+            Assert.Same(context, ExecutionContext.Capture());
+            Assert.Equal(LibraryStatus.InvalidRequest, price.Apply(old, 1, -1).Status);
+            Assert.Equal(LibraryStatus.InvalidRequest, trade.Decide(old, -1).Status);
+            Assert.Equal(LibraryStatus.InvalidRequest, sold.Publish(old, -1));
+        });
+        Step("other", api => Assert.Equal(LibraryStatus.UnauthorizedOrigin, price.Apply(api.World, 1, 42).Status));
+        Runtime.WorldChanged(LibraryRole.Authority, 2, "new");
+        Step("market", api =>
+        {
+            Assert.Equal(LibraryStatus.StaleGeneration, price.Apply(old, 1, 42).Status);
+            Assert.Equal(43, price.Apply(api.World, 1, 43).Value);
+        });
+        var member = provider.Members[key.Id];
+        Assert.Equal(2, member.Calls);
+        Assert.Equal(3, member.Refusals);
+        Assert.Equal(0, member.Inside);
+        Assert.Equal(LibraryStatus.Success, member.LastStatus);
+        Assert.Equal("market", member.LastCaller);
+        Assert.Empty(Faults);
+    }
+
+    [Theory]
+    [InlineData("all", LibraryStatus.Success, "alpha,beta,gamma")]
+    [InlineData("skip", LibraryStatus.Success, "alpha,gamma")]
+    [InlineData("refuse", LibraryStatus.Rejected, "alpha,beta")]
+    [InlineData("fault", LibraryStatus.Success, "alpha,beta,gamma")]
+    [InlineData("world", LibraryStatus.StaleGeneration, "alpha")]
+    [InlineData("last-fault", LibraryStatus.Success, "alpha,beta,gamma")]
+    [InlineData("last-refusal", LibraryStatus.Rejected, "alpha,beta,gamma")]
+    [InlineData("last-world", LibraryStatus.StaleGeneration, "alpha,beta,gamma")]
+    public void RuleAdmissionIsHeldOnlyForTheActiveListenerAndDrainsOnEveryExit(
+        string mode, LibraryStatus status, string expected)
+    {
+        string[] users = ["alpha", "beta", "gamma"];
+        Plan([Package("market", "price/modifier"), .. users.Select(id => Package(id, uses: "market:price/modifier"))]);
+        var key = Modifier("market:api.price");
+        LibraryModifierSource<int, int> source = default;
+        var provider = Stage("market", api => source = api.Define(key));
+        var seen = new List<string>();
+        LibrarySubscription? second = null;
+        foreach (var id in users)
+            Stage(id, api =>
+            {
+                var registration = api.Subscribe(key, (_, _, _) =>
+                {
+                    seen.Add(string.Join("+", users.Where(user => Owner(user).Inside != 0)));
+                    if (id == "alpha" && mode == "skip") second!.Dispose();
+                    if (id == "alpha" && mode == "world") Runtime.WorldChanged(LibraryRole.Authority, 2, "next");
+                    if (id == "beta" && mode == "refuse") return LibraryChange<int>.Refuse();
+                    if (id == "beta" && mode == "fault") throw new InvalidOperationException("retire this link");
+                    if (id == "gamma" && mode == "last-fault") throw new InvalidOperationException("last link");
+                    if (id == "gamma" && mode == "last-refusal") return LibraryChange<int>.Refuse();
+                    if (id == "gamma" && mode == "last-world") Runtime.WorldChanged(LibraryRole.Authority, 2, "next");
+                    return LibraryChange<int>.Pass();
+                });
+                if (id == "beta") second = registration;
+            });
+        Publish();
+        LibraryResult<int> result = default;
+        Step("market", api => result = source.Apply(api.World, 1, 10));
+        Assert.Equal(status, result.Status);
+        Assert.Equal(expected.Split(','), seen);
+        Assert.Equal(mode is "fault" or "last-fault" ? 1 : 0, Faults.Count);
+        Assert.All(users, id => Assert.Equal(0, Owner(id).Inside));
+        Assert.Equal(0, provider.Inside);
+        Assert.Equal(0, provider.Members[key.Id].Inside);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

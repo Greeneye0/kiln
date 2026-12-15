@@ -1,0 +1,19 @@
+{
+  "id": "entries",
+  "version": "1.0.0",
+  "apiVersion": "0.2.63",
+  "gate": 1,
+  "entryAssembly": "EntrySelection.dll",
+  "entryType": "Community.Market",
+  "libraries": {
+    "format": 1,
+    "binding": 1,
+    "provides": [
+      {
+        "name": "api.seconds", "version": "1.0.0", "kind": "call",
+        "role": "authority", "thread": "serverTick", "scope": "world", "effect": "query",
+        "input": "u32", "output": "u32", "units": "seconds"
+      }
+    ]
+  }
+}

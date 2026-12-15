@@ -162,7 +162,7 @@ internal static partial class KindCompiler
     // chapter 16d section 5
     internal const int MaxProducts = 33, MaxDepth = 32, MaxNodes = 4096, MaxProductBytes = 64 << 10, MaxPlanBytes = 1 << 20;
 
-    [ThreadStatic] private static BlockCompileContext? _active;
+    [ThreadStatic] private static string? _active;
     private static long _requests;
 
     internal sealed record Identity(Guid Guid, string GameName, Type BlockType, string KindId)
@@ -186,10 +186,12 @@ internal static partial class KindCompiler
     /// <summary>The name a product is staged under in the consumer mod.</summary>
     internal static string StagedName(string outer, string key) => $"kind-{outer}.{key}";
 
+    internal static bool InCompile => _active is not null;
+
     /// <summary>A provider's Compile may not come back into the kinds API: said, instead of a deadlock on its own lock.</summary>
     internal static void RefuseInsideCompile(string what)
     {
-        if (_active is { } c) throw new BlockError($"{c.KindId} {c.Name}", null, $"{what} was called from inside a block kind's Compile: a compiler is pure, and gets what it needs from its context");
+        if (_active is { } label) throw new BlockError(label, null, $"{what} was called from inside a block kind's Compile: a compiler is pure, and gets what it needs from its context");
     }
 
     internal static string BuiltInKindId(Type t) => "kiln:" + t.Name.Replace("Block", "").ToLowerInvariant();
@@ -206,53 +208,87 @@ internal static partial class KindCompiler
         return view;
     }
 
+    // A record constructor, converter, accessor and compiler all run provider
+    // code. None may borrow a calling consumer's tick or change its logical
+    // context. Keep the suspension through both execution context transitions.
+    internal static T Isolated<T>(string label, Func<T> work)
+    {
+        RefuseInsideCompile("Blocks.Compile");
+        using var suspended = new LibraryExecution.Suspension();
+        var previousMod = ModContext.CurrentMod;
+        var previousFlow = ModAttribution.Enter(null);
+        var previousSync = SynchronizationContext.Current;
+        ModContext.CurrentMod = null;
+        SynchronizationContext.SetSynchronizationContext(null);
+        _active = label;
+        try
+        {
+            var context = ExecutionContext.Capture();
+            var suppressed = context is null;
+            if (suppressed)
+            {
+                ExecutionContext.RestoreFlow();
+                try { context = ExecutionContext.Capture(); }
+                finally { _ = ExecutionContext.SuppressFlow(); }
+            }
+            T result = default!;
+            ExecutionContext.Run(context!, state =>
+            {
+                if (suppressed) _ = ExecutionContext.SuppressFlow();
+                result = work();
+            }, null);
+            return result;
+        }
+        finally
+        {
+            _active = null;
+            SynchronizationContext.SetSynchronizationContext(previousSync);
+            ModAttribution.Restore(previousFlow);
+            ModContext.CurrentMod = previousMod;
+        }
+    }
+
     /// <summary>Runs the provider's compiler for one block and returns the frozen plan.</summary>
     internal static BlockPlan Compile(KindOwner consumer, KindEntry kind, string name, IBlock block, IEnumerable<(string, string, Identity)>? provisional = null)
     {
-        RefuseInsideCompile("Blocks.Compile");
-        // Compiling a provider's record can happen inside the consumer's tick
-        // or setup. Neither its serializer nor its compiler owns that frame.
-        using var suspended = new LibraryExecution.Suspension();
         var label = $"{kind.Id} {name}";
-        if (name == null || !NamePattern().IsMatch(name)) throw new BlockError(label, "name", "a block name takes letters, digits, '.', '_' and '-', 1 to 64 of them");
-        var (compile, options, type) = (kind.Compile, kind.Options, kind.RecordType);
-        if (kind.Retired || compile == null || options == null || type == null)
-            throw new BlockError(label, null, $"block kind {kind.Id} is no longer registered: its provider mod was unloaded");
-        if (block.GetType() != type) throw new ArgumentException($"block {label}: a {block.GetType().Name} is not kind {kind.Id}'s record, {type.Name}");
-        // The provider compiles a copy and the handle shows another: neither is the author's object, and neither is read again.
-        var recordJson = KindJson.RecordJson(kind, label, block, options);
-        if (Encoding.UTF8.GetByteCount(recordJson) > MaxPlanBytes) throw new BlockError(label, null, $"the block is larger than {MaxPlanBytes >> 20} MiB");
-        IBlock input, projection;
-        try
+        return Isolated(label, () =>
         {
-            input = (IBlock)(JsonSerializer.Deserialize(recordJson, type, options) ?? throw new JsonException("null"));
-            projection = (IBlock)(JsonSerializer.Deserialize(recordJson, type, options) ?? throw new JsonException("null"));
-        }
-        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException)
-        {
-            throw new BlockError(label, null, $"a block of kind {kind.Id} must read back from its own JSON: {e.Message}");
-        }
-        var request = (ulong)Interlocked.Increment(ref _requests);
-        var context = new BlockCompileContext(kind, consumer, request, name, recordJson, Identities(provisional ?? KindApply.Provisional(consumer)));
-        BlockPlan? plan;
-        lock (kind.CallbackLock)
-        {
-            if (kind.Retired || !kind.Provider.Alive())
+            if (name == null || !NamePattern().IsMatch(name)) throw new BlockError(label, "name", "a block name takes letters, digits, '.', '_' and '-', 1 to 64 of them");
+            var (compile, options, type) = (kind.Compile, kind.Options, kind.RecordType);
+            if (kind.Retired || compile == null || options == null || type == null)
                 throw new BlockError(label, null, $"block kind {kind.Id} is no longer registered: its provider mod was unloaded");
-            _active = context;
-            try { plan = compile(context, input); }
-            finally
+            if (block.GetType() != type) throw new ArgumentException($"block {label}: a {block.GetType().Name} is not kind {kind.Id}'s record, {type.Name}");
+            // The provider compiles a copy and the handle shows another: neither is the author's object, and neither is read again.
+            var recordJson = KindJson.RecordJson(kind, label, block, options);
+            if (Encoding.UTF8.GetByteCount(recordJson) > MaxPlanBytes) throw new BlockError(label, null, $"the block is larger than {MaxPlanBytes >> 20} MiB");
+            IBlock input, projection;
+            try
             {
-                context.Close();
-                _active = null;
+                input = (IBlock)(JsonSerializer.Deserialize(recordJson, type, options) ?? throw new JsonException("null"));
+                projection = (IBlock)(JsonSerializer.Deserialize(recordJson, type, options) ?? throw new JsonException("null"));
             }
-        }
-        if (kind.Retired || !kind.Provider.Alive())
-            throw new BlockError(label, null, $"block kind {kind.Id} retired during Compile: its result was discarded");
-        if (plan == null) throw new ArgumentException($"block kind {kind.Id}: Compile returned null for \"{name}\"; it returns context.Plan(...)");
-        if (!ReferenceEquals(plan.Context, context.Token)) throw new ArgumentException($"block kind {kind.Id}: Compile returned the plan of another compile for \"{name}\"");
-        plan.Projection = projection;
-        return plan;
+            catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                throw new BlockError(label, null, $"a block of kind {kind.Id} must read back from its own JSON: {e.Message}");
+            }
+            var request = (ulong)Interlocked.Increment(ref _requests);
+            var context = new BlockCompileContext(kind, consumer, request, name, recordJson, Identities(provisional ?? KindApply.Provisional(consumer)));
+            BlockPlan? plan;
+            lock (kind.CallbackLock)
+            {
+                if (kind.Retired || !kind.Provider.Alive())
+                    throw new BlockError(label, null, $"block kind {kind.Id} is no longer registered: its provider mod was unloaded");
+                try { plan = compile(context, input); }
+                finally { context.Close(); }
+            }
+            if (kind.Retired || !kind.Provider.Alive())
+                throw new BlockError(label, null, $"block kind {kind.Id} retired during Compile: its result was discarded");
+            if (plan == null) throw new ArgumentException($"block kind {kind.Id}: Compile returned null for \"{name}\"; it returns context.Plan(...)");
+            if (!ReferenceEquals(plan.Context, context.Token)) throw new ArgumentException($"block kind {kind.Id}: Compile returned the plan of another compile for \"{name}\"");
+            plan.Projection = projection;
+            return plan;
+        });
     }
 
     internal static string Hash(string recordJson, string descriptorJson, string primaryKey, BlockProduct[] sorted, KindQuery? query = null)

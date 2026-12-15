@@ -93,7 +93,8 @@ internal static class KindJson
         payload.Remove("format");
         try
         {
-            return payload.Deserialize(type, options) as IBlock ?? throw new BlockError(label, null, "null is no block");
+            return KindCompiler.Isolated(label, () =>
+                payload.Deserialize(type, options) as IBlock ?? throw new BlockError(label, null, "null is no block"));
         }
         catch (JsonException e)
         {

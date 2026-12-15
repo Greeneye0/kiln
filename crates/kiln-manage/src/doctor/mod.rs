@@ -26,6 +26,7 @@
 
 pub mod admin;
 pub mod depot;
+mod libraries;
 pub mod quick;
 pub mod server;
 mod mixed;
@@ -73,6 +74,8 @@ pub enum Check {
     UnlistedMods,
     /// Mods of the profile that need a newer Kiln.
     KilnUpdate,
+    /// A selected community library cannot use the binding in this installation.
+    CommunityLibraries,
     /// Steam runs with Windows' "prefer System32 images" (kiln#241).
     SteamSystem32,
     /// Manually copied EMF mod folders missing their DLL or main Lua file.
@@ -167,8 +170,9 @@ pub struct Fix {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DoctorFinding {
-    /// Stable: `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
-    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`.
+    /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
+    /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`,
+    /// `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -289,7 +293,11 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     let steam_updating = matches!(steam, Ok(true));
     let mut skipped = Vec::new();
     let mut findings = Vec::new();
-    let profile_file = crate::profile::read_game_profile(game).unwrap_or_else(|_| {
+    let profile = crate::profile::read_game_profile(game);
+    if let Ok(file) = &profile {
+        findings.extend(libraries::check(input, file.as_ref()));
+    }
+    let profile_file = profile.unwrap_or_else(|_| {
         skipped.push("Kiln could not read the active profile to check its mods.".into());
         None
     });
@@ -2084,6 +2092,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::KilnFiles => "repair Kiln",
                 Check::UnlistedMods => "review unlisted mods",
                 Check::KilnUpdate => "update Kiln",
+                Check::CommunityLibraries => "check the installed community libraries",
                 Check::SteamSystem32 => "restart Steam",
                 Check::IncompleteEmfMods => "replace incomplete EMF mods",
                 Check::StartupLoader => "check startup loader",

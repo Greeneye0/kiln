@@ -2,7 +2,7 @@
 //! Offline selection of local .kiln archives. A preview is a statement about metadata, never
 //! a claim that a future host will admit the code. Import immutable versions first, then use
 //! the existing generation-checked durable profile save as the only visibility switch.
-use crate::community_libraries::Target;
+use crate::community_libraries::{FIXTURE_API, Target};
 use crate::engine_mods::refuse_symlink_path;
 use crate::library::{self, ImportSource, LibraryRef, TempDir};
 use crate::manifest::{self, KilnManifest, ModKind, RunSide};
@@ -16,7 +16,11 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+mod checker;
 mod images;
+mod registry;
+pub use checker::{VerifiedChecker, verify_checker};
+pub use registry::{RegistryInput, RegistryKind};
 type ImageCheck = fn(&DataDirs, &Profile, Mode, &[String], Option<&Prepared>) -> Result<()>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -40,6 +44,8 @@ struct Source {
     origin: String,
     path: String,
     sha256: String,
+    #[serde(rename = "registryInput", default)]
+    registry_input: Option<RegistryInput>,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,6 +61,8 @@ pub struct Selection {
     pub content_hash: String,
     pub bytes: u64,
     pub required_by: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registry_input: Option<RegistryInput>,
 }
 
 #[derive(Debug, Serialize)]
@@ -64,6 +72,8 @@ pub struct Preview {
     pub generation: u64,
     pub layer: &'static str,
     pub mode: Mode,
+    /// The API modeled by the resolver, independent of a running installation.
+    pub target: Target,
     pub selection: Vec<Selection>,
     pub order: Vec<String>,
     pub warnings: Vec<String>,
@@ -79,6 +89,8 @@ pub struct Receipt {
     pub profile: String,
     pub generation: u64,
     pub mode: Mode,
+    pub target: Target,
+    pub warnings: Vec<String>,
     pub order: Vec<String>,
     pub restart_required: bool,
     pub images_checked: bool,
@@ -203,19 +215,25 @@ fn installed(dirs: &DataDirs, row: &ProfileMod) -> Result<KilnManifest> {
 }
 
 struct Closure {
+    target: Target,
     order: Vec<String>,
     warnings: Vec<String>,
     required_by: BTreeMap<String, Vec<String>>,
 }
 
+struct Staged {
+    manifest: KilnManifest,
+    archive: PathBuf,
+}
+
 fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
-    staged: &BTreeMap<String, KilnManifest>) -> Result<Closure> {
+    staged: &BTreeMap<String, Staged>) -> Result<Closure> {
     let mut candidates = Vec::new();
     let mut required_by = BTreeMap::<String, Vec<String>>::new();
     let mut unavailable_features = Vec::new();
     for entry in profile.mods.kiln.iter().filter(|m| m.enabled) {
         let m = match staged.get(&entry.id) {
-            Some(m) => m.clone(),
+            Some(input) => input.manifest.clone(),
             None => installed(dirs, entry)?,
         };
         for dep in &m.dependencies {
@@ -232,6 +250,7 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
         unavailable_features.extend(m.features.iter().cloned());
         candidates.push(Candidate { dir: m.id.clone(), manifest: Some(m), error: None });
     }
+    registry::declarations(dirs, profile, staged, &candidates)?;
     let target = Target::offline(candidates.iter().filter_map(|c| c.manifest.as_ref()));
     let mut env = Environment {
         kiln: crate::VERSION.into(), api: target.api.clone(), loaded: vec![], unavailable_features,
@@ -239,6 +258,9 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
     };
     let mut order = Vec::new();
     let mut warnings = BTreeSet::new();
+    if target.api == FIXTURE_API {
+        warnings.insert(format!("Test binding {FIXTURE_API} only. The installed host cannot load these packages. Rebuild them with the matching SDK for installation."));
+    }
     for hosting in [false, true] {
         if hosting && mode != Mode::Hosted { break; }
         env.hosting = hosting;
@@ -252,7 +274,7 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
     if let Some(id) = staged.keys().find(|id| !order.contains(id)) {
         return Err(conflict(format!("{id} is outside the selected role. Choose a compatible package and target.")));
     }
-    Ok(Closure { order, warnings: warnings.into_iter().collect(), required_by })
+    Ok(Closure { target, order, warnings: warnings.into_iter().collect(), required_by })
 }
 
 fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<Prepared> {
@@ -266,7 +288,11 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
     let mut total = 0;
     for (index, (source, file)) in chosen.into_iter().enumerate() {
         let copy = scratch.path().join(format!("{index}.kiln"));
-        let (pin, m) = crate::community_offers::snapshot(&file, &copy)?;
+        let (pin, m) = if source.registry_input.is_some() {
+            crate::community_offers::package_snapshot(&file, &copy)?
+        } else {
+            crate::community_offers::snapshot(&file, &copy)?
+        };
         total += pin.size;
         if total > 256 * 1024 * 1024 { return Err(Error::invalid("The selected packages exceed 256 MiB.")); }
         if pin.sha256 != source.sha256 || pin.version != source.version || m.id != source.id {
@@ -286,17 +312,26 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
         selection.push(Selection {
             id: m.id.clone(), version: m.version.clone(), file, source: source.label, previous,
             storage_hash, content_hash, archive_sha256: pin.sha256, bytes: pin.size, required_by: Vec::new(),
+            registry_input: source.registry_input,
         });
-        staged.insert(m.id.clone(), m);
+        staged.insert(m.id.clone(), Staged { manifest: m, archive: copy });
     }
+    registry::review(&selection, &staged, mode)?;
     profile::check_profile(&after)?;
     let mut closure = resolve(dirs, &after, mode, &staged)?;
     for item in &mut selection {
         item.required_by = closure.required_by.remove(&item.id).unwrap_or_default();
+        if let Some(input) = &item.registry_input {
+            let role = match input.kind {
+                RegistryKind::Declaration => "Data-only registry declaration",
+                RegistryKind::Contributor => "Managed registry contributor (runs mod code)",
+            };
+            item.required_by.push(format!("{role} for {}. Runtime application is unverified.", input.provider));
+        }
     }
     let mut preview = Preview {
         profile: id.to_owned(), generation: before.generation, mode, layer: "local", selection,
-        order: closure.order, warnings: closure.warnings, restart_required: before != after,
+        target: closure.target, order: closure.order, warnings: closure.warnings, restart_required: before != after,
         images_checked: false, runtime_verified: false,
         confirmation: String::new(),
     };
@@ -311,9 +346,10 @@ pub fn preview(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Res
     Ok(prepare(dirs, id, lock, labels)?.preview)
 }
 
-fn receipt(profile: &Profile, mode: Mode, order: Vec<String>, restart_required: bool) -> Receipt {
-    Receipt { profile: profile.id.clone(), generation: profile.generation, mode, order, restart_required,
-        images_checked: true, runtime_verified: false }
+fn receipt(profile: &Profile, mode: Mode, target: Target, order: Vec<String>, warnings: Vec<String>,
+    restart_required: bool) -> Receipt {
+    Receipt { profile: profile.id.clone(), generation: profile.generation, mode, target, order,
+        warnings, restart_required, images_checked: true, runtime_verified: false }
 }
 
 /// Works after restart with no original files or network. Validate the entire enabled
@@ -327,7 +363,7 @@ fn verify_with(dirs: &DataDirs, id: &str, mode: Mode, images: ImageCheck) -> Res
     let closure = resolve(dirs, &profile, mode, &BTreeMap::new())?;
     images(dirs, &profile, mode, &closure.order, None)?;
     if base(dirs, id)?.1 != metadata { return Err(conflict("The profile changed while verifying. Check it again.")); }
-    Ok(receipt(&profile, mode, closure.order, false))
+    Ok(receipt(&profile, mode, closure.target, closure.order, closure.warnings, false))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,7 +440,7 @@ fn apply_at(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String], confirmat
             publish_file(dirs, index, item, &copy, &mut point)?;
         }
         let checked = resolve(dirs, &plan.after, mode, &BTreeMap::new())?;
-        if checked.order != plan.preview.order || checked.warnings != plan.preview.warnings {
+        if checked.target != plan.preview.target || checked.order != plan.preview.order || checked.warnings != plan.preview.warnings {
             return Err(conflict("The installed dependencies changed. Review the complete set again."));
         }
         let bytes = read_bounded(&dirs.profile(id).join(profile::META), 16 * 1024 * 1024)?;
@@ -430,7 +466,7 @@ fn apply_at(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String], confirmat
         Ok(Some(raw))
     })?;
     point(Point::Published);
-    Ok(receipt(&saved, mode, plan.preview.order, plan.preview.restart_required))
+    Ok(receipt(&saved, mode, plan.preview.target, plan.preview.order, plan.preview.warnings, plan.preview.restart_required))
 }
 
 #[cfg(test)]

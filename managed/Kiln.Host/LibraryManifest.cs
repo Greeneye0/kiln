@@ -112,7 +112,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
     }
 
-    internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false)
+    internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false,
+        ManifestSide process = ManifestSide.Server)
     {
         if (manifest.Libraries is not { } libraries) return null;
         if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding ||
@@ -120,8 +121,13 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
-        if (!target.HasObservationDriver && libraries.Members.Any(m => m.Kind == "function"))
-            return $"Unavailable: {manifest.Id} requires a shared function binding. Use a target with a qualified mapping.";
+        if (libraries.Members.Any(m => m.Kind == "function"))
+        {
+            if (target.BindingPin == LibraryManifest.LocalPin && process != ManifestSide.Server)
+                return $"Unavailable: {manifest.Id} requires a dedicated server for catalog observations. Remove this integration on the client.";
+            if (!target.HasObservationDriver && !(selectingFiles && target.BindingPin == LibraryManifest.LocalPin))
+                return $"Unavailable: {manifest.Id} requires a shared function binding. Use a target with a qualified mapping.";
+        }
         if (!target.HasNumberReader && libraries.Numbers.Count != 0 && !(selectingFiles && target.BindingPin == LibraryManifest.LocalPin))
             return $"Unavailable: {manifest.Id} requires applied declared data. Use a target with verified data support.";
         if (!target.AllowTestPeers && libraries.Peers.Count != 0)
@@ -253,7 +259,7 @@ internal sealed partial class LibraryManifest
                 throw Bad($"{key} must have at most {MaxMembers} entries");
             foreach (var entry in array.EnumerateArray())
             {
-                var member = Member(entry, id, provides, side, dependencies);
+                var member = Member(entry, id, provides, side, dependencies, api == LocalApi);
                 if (!into.TryAdd(member.Id, member)) throw Bad($"duplicate member '{member.Id}' across kinds");
             }
         }
@@ -384,8 +390,18 @@ internal sealed partial class LibraryManifest
         return options.Contains(s) ? s : throw Bad($"unsupported {key} '{s}'");
     }
 
+    internal static bool WeatherObservation(JsonElement entry)
+    {
+        static bool Only(JsonElement array, string value) => array.ValueKind == JsonValueKind.Array &&
+            array.GetArrayLength() == 1 && array[0].ValueKind == JsonValueKind.String && array[0].ValueEquals(value);
+        return Text(entry, "role") == "authority" && Text(entry, "thread") == "serverTick" &&
+            Text(entry, "units") == "sampleTimestamp" && Text(entry, "input") == "i64" &&
+            Text(entry, "stage") == "observe" && Only(Get(entry, "sides"), "server") &&
+            Only(Get(entry, "capabilities"), "weatherSample");
+    }
+
     private static LibraryMember Member(JsonElement entry, string owner, bool provides, ManifestSide side,
-        List<ManifestDependency> dependencies)
+        List<ManifestDependency> dependencies, bool local = false)
     {
         var name = Text(entry, provides ? "name" : "id");
         SemVersion? version = null;
@@ -446,6 +462,12 @@ internal sealed partial class LibraryManifest
                 OneOf(entry, "order", "points");
                 OneOf(entry, "phase", "final");
                 extra = ["order", "phase"];
+                break;
+            case "function" when local:
+                if (side != ManifestSide.Server || !WeatherObservation(entry))
+                    throw Bad($"{id} requires the dedicated server weather timestamp observation");
+                if (provides && !Identifier.IsMatch(Text(entry, "mapping"))) throw Bad($"invalid mapping for {id}");
+                extra = provides ? ["stage", "sides", "capabilities", "mapping"] : ["stage", "sides", "capabilities"];
                 break;
             case "function":
                 OneOf(entry, "stage", "observe");

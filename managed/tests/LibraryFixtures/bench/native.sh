@@ -4,7 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../../../.."
-out=${1:?"native.sh <fresh absolute results directory> [--actions|--callers] [--smoke]"}
+out=${1:?"native.sh <fresh absolute results directory> [--actions|--callers] [--smoke|--precision]"}
 shift
 mkdir "$out"
 base=e1a133f43bcaa30c1dd9eb788cc51f239dc973da

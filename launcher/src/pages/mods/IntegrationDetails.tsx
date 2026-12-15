@@ -81,19 +81,40 @@ function describeProvider(t: T, catalog: ReturnType<typeof inventory>, owner: st
   return [identity, profileStatus(t, row), contract, sourceLabel(t, row)].filter(Boolean).join(" · ");
 }
 
-export function IntegrationDetails({ row, rows, declarations }: {
+const MATCHING_INSTALLATION_PREFIX = "Community libraries have a matching installation.";
+const RUNTIME_UNVERIFIED_PREFIX = "Community library runtime unverified.";
+
+function communityLibraryNotices(warnings?: readonly string[]): { text: string; warn: boolean }[] {
+  const out: { text: string; warn: boolean }[] = [];
+  for (const w of warnings ?? []) {
+    if (w.startsWith(RUNTIME_UNVERIFIED_PREFIX)) out.push({ text: w, warn: true });
+    else if (w.startsWith(MATCHING_INSTALLATION_PREFIX)) out.push({ text: w, warn: false });
+    if (out.length === 4) break;
+  }
+  return out;
+}
+
+export function IntegrationDetails({ row, rows, declarations, previewWarnings }: {
   row: ModRow;
   rows?: readonly ModRow[];
   declarations: LibraryDeclaration[];
+  previewWarnings?: readonly string[];
 }) {
   const t = useT();
   const catalog = rows && inventory(rows, declarations);
   const clients = clientProtocols(row);
   const source = [profileStatus(t, row), sourceLabel(t, row)].filter(Boolean).join(" · ");
+  const notices = communityLibraryNotices(previewWarnings);
   return (
     <details className="k-mod-detail-changelog k-mod-integrations" data-testid="mod-library-declared">
       <summary>{t("mods.details.declaredLibraries")}</summary>
       <p>{t("mods.details.libraryPreview")}</p>
+      {notices.map((n, i) => (
+        <p key={i} className={n.warn ? "k-tone-warn" : undefined} data-testid="mod-library-preview-notice">{n.text}</p>
+      ))}
+      {row.previewReason && (
+        <p className="k-tone-warn" data-testid="mod-library-preview-reason">{row.previewReason}</p>
+      )}
       {source && <small>{source}</small>}
       <ul>
         {declarations.map((m, i) => {
@@ -106,6 +127,9 @@ export function IntegrationDetails({ row, rows, declarations }: {
                 {packageRequest(t, m)}
                 {catalog && <p><small>{describeProvider(t, catalog, m.id.split(":")[0], m.id)}</small></p>}
               </div>
+            )}
+            {m.observation && (
+              <p><small>{t("mods.details.libraryObservation", { member: m.observation })}</small></p>
             )}
             {m.dataPack && (
               <div>

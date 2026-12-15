@@ -10199,6 +10199,10 @@
         "title": "Ostatnie uruchomienie zakończyło się wcześnie w obecności {loader} ({file})",
         "text": "Ostatnie uruchomienie zatrzymało się, zanim gra utworzyła urządzenie graficzne lub dotarła do menu głównego ({stage}), a plik {file} rozpoznano jako {loader}. Odłożenie pliku {file} blokuje również wczytywanie jego wtyczek .asi, więc nie dowodzi to, co wywołało awarię. Przetestuj jedno uruchomienie z tymczasowo przeniesionym plikiem {file} poza folder gry, zanim cokolwiek trwale usuniesz. Kiln nie zmienia Twoich plików.",
         "plugins": "Wykryte wtyczki .asi: {plugins}."
+      },
+      "community-libraries": {
+        "title": "Biblioteki społeczności wymagają konfiguracji lub sprawdzenia",
+        "text": "Pakiety bibliotek społeczności wymagają zweryfikowanego pakietu Kiln z pasującymi plikami hosta i API, włączonego mods.community_libraries w kiln/kiln.json oraz zgodnych dostawców."
       }
     },
     "steps": {

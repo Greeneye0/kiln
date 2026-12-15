@@ -4,12 +4,16 @@ using System.Text.Json;
 
 namespace Kiln.Host;
 
-// A descriptor is evidence of a declaration, never evidence of a resolved physical site. These
-// readers are shared with the final pack step. Revision 1 admits only a copied u32 server tick
-// observation. The fragment contains descriptors only. No addresses or scanning instructions.
+// A descriptor is a declaration. Only the host can resolve it. The local binding
+// projects a copied value from the existing catalog. The separate fixture binding
+// exercises descriptor-only fragments without accessing a game.
 internal sealed record LibraryFunctionMap(FrozenDictionary<string, LibraryFunctionMap.Entry> Entries, string Digest)
 {
-    internal sealed record Entry(string Id, string Symbol, string Capability, string Display, string Units);
+    internal sealed record Entry(string Id, string Symbol, string Capability, string Display, string Units)
+    {
+        internal bool WeatherTimestamp { get; init; }
+    }
+    internal const string WeatherCatalog = "weather.sampleAt", WeatherCapability = "weather.sample";
     private const string Registry = "gameFunctions.json", Fragment = "sigdb/server.json";
 
     internal static LibraryFunctionMap Read(Manifest manifest, Func<string, Stream> open)
@@ -27,6 +31,23 @@ internal sealed record LibraryFunctionMap(FrozenDictionary<string, LibraryFuncti
             if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() != members.Count || members.Count == 0)
                 throw Bad("expected exactly one row for every declared function");
             var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
+            if (manifest.Libraries.BindingPin == LibraryManifest.LocalPin)
+            {
+                foreach (var row in rows.EnumerateArray())
+                {
+                    Fields(row, "id", "mapping", "catalog", "capability", "argument", "mode");
+                    var id = manifest.Id + ":" + Text(row, "id");
+                    if (!members.Remove(id, out var member) ||
+                        !LibraryManifest.WeatherObservation(member.Definition) ||
+                        Text(member.Definition, "mapping") != Text(row, "mapping") ||
+                        Text(row, "catalog") != WeatherCatalog || Text(row, "capability") != WeatherCapability ||
+                        Text(row, "argument") != "now" || Text(row, "mode") != "observe")
+                        throw Bad($"{id} requires the checked {WeatherCatalog} timestamp projection");
+                    entries.Add(id, new(id, manifest.Id + "/" + Text(row, "mapping"), WeatherCapability,
+                        id, "sampleTimestamp") { WeatherTimestamp = true });
+                }
+                return new(entries.ToFrozenDictionary(StringComparer.Ordinal), registryDigest);
+            }
             foreach (var row in rows.EnumerateArray())
             {
                 Fields(row, "id", "displayName", "side", "thread", "stability", "symbol", "capability",

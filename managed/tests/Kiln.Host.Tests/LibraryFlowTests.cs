@@ -8,6 +8,30 @@ namespace Kiln.Host.Tests;
 public sealed partial class LibraryIntegrationTests
 {
     [Fact]
+    public void LibraryWorldEqualityUsesTheIssuingIdentityEpochRoleAndStatus()
+    {
+        object stamp = new string('a', 2);
+        var world = new LibraryWorld(LibraryStatus.Success, stamp, 7, LibraryRole.Client);
+        var same = new LibraryWorld(LibraryStatus.Success, stamp, 7, LibraryRole.Client);
+        Assert.True(world.Equals(same));
+        Assert.True(world.Equals((object)same));
+        Assert.Equal(world.GetHashCode(), same.GetHashCode());
+        Assert.False(world.Equals(new LibraryWorld(LibraryStatus.Success, new string('a', 2), 7, LibraryRole.Client)));
+        Assert.NotEqual(world, new LibraryWorld(LibraryStatus.Success, stamp, 8, LibraryRole.Client));
+        Assert.NotEqual(world, new LibraryWorld(LibraryStatus.Success, stamp, 7, LibraryRole.Authority));
+        Assert.NotEqual(world, new LibraryWorld(LibraryStatus.Pending, stamp, 7, LibraryRole.Client));
+        Assert.Equal(default, new LibraryWorld(LibraryStatus.Unavailable));
+        Assert.False(world.Equals(null));
+        _ = world.Equals(same);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var count = 0;
+        for (var i = 0; i < 4096; ++i) if (world.Equals(same)) ++count;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(4096, count);
+        Assert.Equal(0L, allocated);
+    }
+
+    [Fact]
     public void WarmPackageTickReusesItsOwnFlowAcrossStepsAndRestoresTheHost()
     {
         // Mirror HostRuntime and TestKit. Without HostDriven the fallback

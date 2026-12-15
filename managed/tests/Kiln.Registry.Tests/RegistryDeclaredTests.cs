@@ -72,7 +72,14 @@ public sealed class RegistryDeclaredTests : IDisposable
         public nint Service(string name, uint minVersion) => 0;
     }
 
-#pragma warning disable KILNX036
+    [Fact]
+    public void ANamedEditIsAvailableToAnOrdinaryExperimentalRegistryMod()
+    {
+        var method = typeof(DataRegistry).GetMethod(nameof(DataRegistry.SetDeclaredNumber))!;
+        var marker = Assert.Single(method.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));
+        Assert.Equal("KILNX031", ((System.Diagnostics.CodeAnalysis.ExperimentalAttribute)marker).DiagnosticId);
+    }
+
     [Fact]
     public void NamedSetPinsOneContributorAndRequiresAnIndependentAuthorityAction()
     {
@@ -118,7 +125,6 @@ public sealed class RegistryDeclaredTests : IDisposable
         }
         finally { LibraryExecution.ReadOnly = priorReadOnly; Backend.Current = previous; mod.Retire(); }
     }
-#pragma warning restore KILNX036
 
     [Fact]
     public void DeclareGoesUnderTheCallingModsOwnerAndNamesEveryRefusal()

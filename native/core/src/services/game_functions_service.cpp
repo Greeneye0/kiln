@@ -112,9 +112,9 @@ std::string env_owner_name(void*, KilnOwner owner) {
 // call(), call_ex(), and prepare_call() check owner_alive and owner_is_advanced_mod on every call with a non-zero
 // owner from any thread: keep an 8-entry per-thread MRU cache keyed by reg::version() so multi-service worker threads
 // never thrash or take the registry/loader mutexes on the hot path.
-// Alive: a "yes" stays valid while reg::version() is unchanged. owner_revoke bumps it after the owner is gone and before
-// its owner-retiring observers run (on_retiring -> revoke_owner takes the core's mutex). A "no" is never cached because
-// owner_create does not bump reg::version().
+// A "yes" stays valid while reg::version() is unchanged. owner_revoke bumps it under the registry lock before erasing
+// the owner. A lookup for that revision takes the same lock and observes the removal even if cleanup is still running.
+// A "no" is never cached because owner_create does not bump reg::version().
 // Advanced-mod status is fixed for an owner's lifetime (owner numbers are never reused).
 struct OwnerCacheEntry {
     KilnOwner owner = 0;

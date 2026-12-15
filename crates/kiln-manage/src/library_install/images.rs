@@ -56,14 +56,12 @@ fn file_pin<'a>(dirs: &DataDirs, row: &'a ProfileMod, plan: Option<&Prepared>) -
 }
 
 pub(super) fn check(dirs: &DataDirs, profile: &Profile, mode: Mode, order: &[String], plan: Option<&Prepared>) -> Result<()> {
-    let exe = std::env::current_exe()?;
-    let parent = exe.parent().ok_or_else(|| conflict("Cannot locate the application directory."))?;
-    let tool = parent.join("library-check").join(format!("Kiln.LibraryCheck{}", std::env::consts::EXE_SUFFIX));
-    refuse_symlink_path(parent, &tool)?;
-    if !tool.is_file() {
-        return Err(Error::new(ErrorCode::Unsupported,
-            "Kiln.LibraryCheck is missing. Use a matching CLI and checker together before changing or verifying a profile."));
-    }
+    // Do the identity and bundle checks here so every caller uses the same
+    // verified companion. apply_at already confirmed the immutable preview,
+    // so a stale token cannot start a process or cause another plan to be made.
+    let tool = verify_checker(false)?.checker;
+    let parent = tool.parent().ok_or_else(|| conflict("Cannot locate the checker directory."))?;
+    refuse_symlink_path(parent.parent().ok_or_else(|| conflict("Cannot locate the application directory."))?, &tool)?;
     let files = profile.mods.kiln.iter().filter(|row| row.enabled)
         .map(|row| file_pin(dirs, row, plan)).collect::<Result<Vec<_>>>()?;
     let request = serde_json::to_vec(&Request { format: 1, mode, order, files })?;
@@ -73,7 +71,7 @@ pub(super) fn check(dirs: &DataDirs, profile: &Profile, mode: Mode, order: &[Str
     let input = temp.path().join("input.json");
     let output = temp.path().join("reply.json");
     fs::write(&input, &request)?;
-    let mut child = Command::new(&tool).current_dir(tool.parent().unwrap())
+    let mut child = Command::new(&tool).current_dir(parent)
         .env_remove("DOTNET_STARTUP_HOOKS").env_remove("DOTNET_ADDITIONAL_DEPS")
         .stdin(fs::File::open(input)?).stdout(fs::File::create_new(&output)?).stderr(Stdio::null())
         .spawn().map_err(|_| conflict("Could not start Kiln.LibraryCheck. Repair the CLI and its .NET runtime."))?;

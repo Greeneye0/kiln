@@ -136,6 +136,20 @@ class CompilerMembers(unittest.TestCase):
             item("Kiln.Box`1.Size", "Property", "Kiln.Box`1", "How big.")), encoding="utf-8")
         self.assertEqual(undocumented.undocumented(self.api), ["Kiln.Box`1.Name"])
 
+    def test_a_multi_arity_generic_record_structs_equals_is_the_compilers(self):
+        (self.api / "Kiln.Call-2.yml").write_text(page(
+            item("Kiln.Call`2", "Struct", "Kiln", "A call."),
+            item("Kiln.Call`2.Equals(Kiln.Call{`0,`1})", "Method", "Kiln.Call`2"),
+            item("Kiln.Call`2.Equals(System.Object)", "Method", "Kiln.Call`2"),
+            item("Kiln.Call`2.GetHashCode", "Method", "Kiln.Call`2"),
+            item("Kiln.Call`2.ToString", "Method", "Kiln.Call`2"),
+            item("Kiln.Call`2.op_Equality(Kiln.Call{`0,`1},Kiln.Call{`0,`1})", "Operator", "Kiln.Call`2"),
+            item("Kiln.Call`2.op_Inequality(Kiln.Call{`0,`1},Kiln.Call{`0,`1})", "Operator", "Kiln.Call`2"),
+            item("Kiln.Call`2.Deconstruct(System.String@,System.String@)", "Method", "Kiln.Call`2"),
+            item("Kiln.Call`2.Id", "Property", "Kiln.Call`2"),
+            item("Kiln.Call`2.Contract", "Property", "Kiln.Call`2", "The contract.")), encoding="utf-8")
+        self.assertEqual(undocumented.undocumented(self.api), ["Kiln.Call`2.Id"])
+
     def test_a_positional_records_property_counts(self):
         # `record Pair(int Left, int Right)` with a <param> for Left only: the compiler writes no summary for Right, and
         # CS1591 stays silent; the list has it

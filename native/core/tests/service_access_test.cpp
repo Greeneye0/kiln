@@ -13,6 +13,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef KILN_READER_LOCKS
+#include <pthread.h>
+thread_local uint64_t reader_locks{};
+extern "C" int __real_pthread_mutex_lock(pthread_mutex_t*);
+extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
+    ++reader_locks;
+    return __real_pthread_mutex_lock(lock);
+}
+#endif
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
@@ -45,6 +54,8 @@ inline std::string_view sv(KilnStr s) { return s.ptr ? std::string_view(s.ptr, s
 bool g_hooks = true;
 std::set<KilnOwner> alive{1, 2, 3, 4, 5, 6};
 namespace reg {
+uint64_t revision = 1;
+uint64_t version() { return revision; }
 bool owner_alive(KilnOwner o) { return o == 0 || alive.count(o); }
 std::string owner_name(KilnOwner o) { return o == 3 ? std::string("mod:Fishing-Plus") : "owner:" + std::to_string(o); }
 std::vector<std::string> host_created;  // the names owner_create_managed_host was given
@@ -138,6 +149,11 @@ void managed_host_view() {
     check(api_service_managed_host(observer, 1) == &gate::game_functions::catalog &&
           !api_service_managed_host(observer, 2) && !api_service(observer, 1) && !api_service_services(observer, 1),
           "only this host sees the matching in-core catalog observation table");
+    g_hooks = false;
+    check(!api_service_managed_host(observer, 1), "safe idle withholds the catalog even if its table exists");
+    g_hooks = true;
+    check(api_service_managed_host(observer, 1) == &gate::game_functions::catalog,
+          "the active managed host can obtain the catalog again");
     check(api_register_service_services(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT &&
           api_register_service(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT,
           "the core reserves the catalog observation name even from signed services");
@@ -406,13 +422,33 @@ void registry_host_view() {
     check(api_service_managed_host(reader, 1) == nullptr, "no reader before publication");
     check(api_register_service(9, reader, &reader_table) == KILN_ERR_INVALID_ARGUMENT, "a plugin cannot supply the private reader");
     check(api_register_service_services(9, reader, &reader_table) == KILN_OK, "the content service supplies the reader");
+#ifdef KILN_READER_LOCKS
+    const auto before_cold = reader_locks;
+#endif
     check(api_service_managed_host(reader, 1) == &reader_table && !api_service_managed_host(reader, 2),
           "the host resolves the supported reader revision only");
+#ifdef KILN_READER_LOCKS
+    const auto before_warm = reader_locks;
+    bool consistent = true;
+    for (unsigned i = 0; i < 4096; ++i)
+        if (api_service_managed_host(reader, 1) != &reader_table) consistent = false;
+    const auto warm = reader_locks - before_warm;
+    std::printf("registry reader: %llu cold locks, %llu writer locks over 4096 warm lookups\n",
+                static_cast<unsigned long long>(before_warm - before_cold), static_cast<unsigned long long>(warm));
+    check(before_warm > before_cold, "the detector sees the publication mutex during cold lookup");
+    check(consistent && warm == 0, "warm reader lookups retain the same table without global locks");
+#endif
+    g_hooks = false;
+    check(!api_service_managed_host(reader, 1), "safe idle invalidates a hot lookup");
+    g_hooks = true;
+    ++reg::revision;
+    check(api_service_managed_host(reader, 1) == &reader_table, "an unrelated registry change retains an active reader");
     check(!api_service(reader, 1) && caps::published == before, "a registry reader stays private");
     const KilnStr other{"kiln.internal.example2", 22};
     check(api_register_service_services(9, other, &table) == KILN_OK && api_service_managed_host(other, 1) == nullptr,
           "another published internal table stays out of the host view");
     alive.erase(9);
+    ++reg::revision;
     check(api_service_managed_host(name, 1) == nullptr, "its owner revoked: gone");
     check(!api_service_managed_host(reader, 1), "a retired registry cannot supply new reads");
 }

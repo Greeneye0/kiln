@@ -5,27 +5,59 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Kiln;
 
-/// <summary>Generated, public contract descriptions contain no permission or provider instance.</summary>
+/// <summary>A generated description of a provider call. Bind it through the consumer's mod context.</summary>
+/// <param name="Id">Provider-qualified member name from the contract.</param>
+/// <param name="Contract">Canonical JSON for the exact input and output shapes and call policy.</param>
 [Experimental("KILNX036")]
 public readonly record struct LibraryCall<TRequest, TReply>(string Id, string Contract);
 
+/// <summary>Key for an ordered vote about one subject. The provider declares the default and fault decisions.</summary>
+/// <param name="Id">Provider-qualified decision name.</param>
+/// <param name="Contract">Canonical JSON for the subject and decision policy.</param>
 [Experimental("KILNX036")]
 public readonly record struct LibraryDecision<T>(string Id, string Contract);
 
+/// <summary>Key for a rule that passes a value through a chain of ordered modifiers.</summary>
+/// <param name="Id">Provider-qualified modifier name.</param>
+/// <param name="Contract">Canonical JSON for the subject, value and composition policy.</param>
 [Experimental("KILNX036")]
 public readonly record struct LibraryModifier<T, TValue>(string Id, string Contract);
 
+/// <summary>Key for a fact published by its declared provider to subscribed consumers.</summary>
+/// <param name="Id">Provider-qualified notice name.</param>
+/// <param name="Contract">Canonical JSON for the notice payload and delivery policy.</param>
 [Experimental("KILNX036")]
 public readonly record struct LibraryNotice<T>(string Id, string Contract);
 
-/// <summary>An advanced function's copied observation, with no address or implicit access.</summary>
+/// <summary>Key for a copied value from a supported game operation. It contains no address or permission.</summary>
+/// <param name="Id">Provider-qualified observation name.</param>
+/// <param name="Contract">Canonical JSON for the copied value and allowed observation phase.</param>
 [Experimental("KILNX036")]
 public readonly record struct LibraryObservation<T>(string Id, string Contract);
 
+/// <summary>Lifecycle of a listener registration, including pending installation and retirement.</summary>
 [Experimental("KILNX036")]
-public enum LibrarySubscriptionState { Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale }
+public enum LibrarySubscriptionState
+{
+    /// <summary>Registration was refused or the required operation is unavailable.</summary>
+    Unavailable,
+    /// <summary>Kiln accepted the listener and owns its lifetime. Wait for delivery to become ready.</summary>
+    AcceptedPending,
+    /// <summary>The listener is eligible for delivery while all required proofs remain current.</summary>
+    Ready,
+    /// <summary>New delivery has stopped and an earlier callback or native reference is draining.</summary>
+    Closing,
+    /// <summary>Kiln stopped the listener after a fault or invalid reply.</summary>
+    Disabled,
+    /// <summary>The registration belongs to a retired generation or has been disposed.</summary>
+    Stale
+}
 
 /// <summary>A snapshot of this registration. Revision changes when readiness changes. It is not an invocation grant.</summary>
+/// <param name="State">Lifecycle state when the snapshot was taken.</param>
+/// <param name="Revision">Change marker local to this registration.</param>
+/// <param name="Status">Result code for operations depending on this listener.</param>
+/// <param name="Reason">Human-readable explanation of the current state.</param>
 [Experimental("KILNX036")]
 public readonly record struct LibraryReadiness(LibrarySubscriptionState State, long Revision, LibraryStatus Status, string Reason)
 {
@@ -50,11 +82,29 @@ public readonly record struct LibraryReadiness(LibrarySubscriptionState State, l
     };
 }
 
+/// <summary>Which local world may execute the operation.</summary>
 [Experimental("KILNX036")]
-public enum LibraryRole { None, Authority, Client }
+public enum LibraryRole
+{
+    /// <summary>No eligible world role is available.</summary>
+    None,
+    /// <summary>The server world of a dedicated server or a hosting player.</summary>
+    Authority,
+    /// <summary>A local client world running a client-side integration.</summary>
+    Client
+}
 
+/// <summary>Response of one decision listener. The first decisive vote ends the chain.</summary>
 [Experimental("KILNX036")]
-public enum LibraryVote { Pass, Allow, Deny }
+public enum LibraryVote
+{
+    /// <summary>Defer to the next listener or the declared default.</summary>
+    Pass,
+    /// <summary>Return a positive decision. The owner must still enforce required policies.</summary>
+    Allow,
+    /// <summary>Return a negative decision and skip later voters.</summary>
+    Deny
+}
 
 /// <summary>Pass preserves the current value. Refuse ends the chain without producing a value.</summary>
 [Experimental("KILNX036")]
@@ -63,14 +113,17 @@ public readonly struct LibraryChange<T>
     private LibraryChange(PointVerdict verdict, T value) { Verdict = verdict; Value = value; }
     internal PointVerdict Verdict { get; }
     internal T Value { get; }
+    /// <summary>Keep the current value and continue to the next modifier.</summary>
     public static LibraryChange<T> Pass() => new(PointVerdict.Pass, default!);
+    /// <summary>Propose a new current value. Kiln validates it before the next modifier sees it.</summary>
     public static LibraryChange<T> Replace(T value) => new(PointVerdict.Set, value);
+    /// <summary>Stop the chain and return <see cref="LibraryStatus.Rejected"/> to its provider.</summary>
     public static LibraryChange<T> Refuse() => new(PointVerdict.Refuse, default!);
 }
 
 /// <summary>A world token belongs to one owner and one live role. Ask for a fresh one at the start of each action.</summary>
 [Experimental("KILNX036")]
-public readonly struct LibraryWorld
+public readonly struct LibraryWorld : IEquatable<LibraryWorld>
 {
     internal LibraryWorld(LibraryStatus status, object? stamp = null, long epoch = 0, LibraryRole role = LibraryRole.None)
     {
@@ -81,8 +134,23 @@ public readonly struct LibraryWorld
     }
     internal object? Stamp { get; }
     internal long Epoch { get; }
+    /// <summary>The world role for which the token was issued.</summary>
     public LibraryRole Role { get; }
+    /// <summary>Result of capturing the token. Kiln checks current validity again at use.</summary>
     public LibraryStatus Status { get; }
+
+    /// <summary>Compares the issuing owner, epoch, role and status. Equal tokens can both be expired.</summary>
+    public bool Equals(LibraryWorld other) => ReferenceEquals(Stamp, other.Stamp) && Epoch == other.Epoch &&
+        Role == other.Role && Status == other.Status;
+    /// <summary>Whether the object is a token for the same issuer, epoch, role and status.</summary>
+    public override bool Equals(object? obj) => obj is LibraryWorld other && Equals(other);
+    /// <summary>Process-local hash of this token. Never persist it as a world identifier.</summary>
+    public override int GetHashCode() => HashCode.Combine(
+        Stamp is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Stamp), Epoch, Role, Status);
+    /// <summary>Compare token identity without checking whether either token is still usable.</summary>
+    public static bool operator ==(LibraryWorld left, LibraryWorld right) => left.Equals(right);
+    /// <summary>Whether the tokens differ in issuer, epoch, role or capture status.</summary>
+    public static bool operator !=(LibraryWorld left, LibraryWorld right) => !left.Equals(right);
 }
 
 /// <summary>A call bound to this consumer and this provider generation. No automatic retries or rebinding.</summary>
@@ -91,13 +159,17 @@ public readonly struct LibraryBinding<TRequest, TReply>
 {
     private readonly LibraryToken<TRequest, TReply> _token;
     internal LibraryBinding(LibraryToken<TRequest, TReply> token) => _token = token;
+    /// <summary>Current availability of this consumer's binding. The next call checks the world separately.</summary>
     public LibraryStatus Status => _token.Status;
+    /// <summary>Human-readable explanation of the current binding status.</summary>
     public string Reason => _token.Reason;
+    /// <summary>Ask the bound provider once, synchronously. Inspect the result before reading its value.</summary>
     public LibraryResult<TReply> TryCall(LibraryWorld world, TRequest request) => _token.Run(world, request, default!);
     internal LibraryResult<TReply> QueryProduct(LibraryWorld world, TRequest request, ILibraryProduct product) =>
         _token.Run(world, request, default!, product);
 }
 
+/// <summary>Provider handle for asking the registered voters about a subject.</summary>
 [Experimental("KILNX036")]
 public readonly struct LibraryDecisionSource<T>
 {
@@ -107,19 +179,23 @@ public readonly struct LibraryDecisionSource<T>
     public LibraryResult<bool> Decide(LibraryWorld world, T subject) => _token.Run(world, subject, false);
 }
 
+/// <summary>Provider handle for applying an ordered chain of changes to a value.</summary>
 [Experimental("KILNX036")]
 public readonly struct LibraryModifierSource<T, TValue>
 {
     private readonly LibraryToken<T, TValue> _token;
     internal LibraryModifierSource(LibraryToken<T, TValue> token) => _token = token;
+    /// <summary>Start with <paramref name="initial"/> and return the final accepted value or the reason the chain stopped.</summary>
     public LibraryResult<TValue> Apply(LibraryWorld world, T subject, TValue initial) => _token.Run(world, subject, initial);
 }
 
+/// <summary>Provider handle for publishing facts to the listeners for one notice.</summary>
 [Experimental("KILNX036")]
 public readonly struct LibraryNoticeSource<T>
 {
     private readonly LibraryToken<T, bool> _token;
     internal LibraryNoticeSource(LibraryToken<T, bool> token) => _token = token;
+    /// <summary>Deliver the fact synchronously in resolved order. A faulting listener is isolated from the others.</summary>
     public LibraryStatus Publish(LibraryWorld world, T fact) => _token.Run(world, fact, true).Status;
 }
 
@@ -136,9 +212,12 @@ public sealed class LibrarySubscription : IDisposable
     /// <summary>AcceptedPending transfers ownership. Only Ready permits dependent operations.</summary>
     public LibraryReadiness Readiness => Registration?.Readiness ??
         LibraryReadiness.From(_registration is null ? _status : LibraryStatus.StaleGeneration, _reason);
+    /// <summary>Current registration status or the original reason a request was refused.</summary>
     public LibraryStatus Status => _registration is null ? _status :
         _registration.TryGetTarget(out var row) ? row.Status : LibraryStatus.StaleGeneration;
+    /// <summary>Human-readable explanation of the registration status.</summary>
     public string Reason => _reason ?? LibraryReadiness.Describe(Status);
+    /// <summary>Stop future delivery. An admitted callback can finish. Repeated disposal is safe.</summary>
     public void Dispose()
     {
         if (_registration is not null && _registration.TryGetTarget(out var row)) row.Dispose();
@@ -177,12 +256,14 @@ public sealed class ModLibraries
         public void Dispose() => _owner?.LeaveEvent();
     }
 
+    /// <summary>Capture a token for this owner and current role. Get a fresh token at the start of each action.</summary>
     public LibraryWorld World => Client?.Capture() ?? default;
     /// <summary>Initial owner of the current action, if any.</summary>
     public string? Origin => Client?.Origin;
     /// <summary>Immediate invoker of this handler, if any.</summary>
     public string? Caller => Client?.Caller;
 
+    /// <summary>Register the implementation of a declared call during setup. Return a deliberate refusal for an unsupported request.</summary>
     public void Provide<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>> handler) =>
         Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)));
     /// <summary>Provide an authority query using the applied integer declared for this member.
@@ -193,21 +274,27 @@ public sealed class ModLibraries
     public void Provide<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>> handler, LibrarySubscription source) =>
         Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)),
             source?.Registration ?? throw new InvalidOperationException("The required observation was not accepted."));
+    /// <summary>Bind a declared import to its resolved provider generation. Check the returned status for optional integrations.</summary>
     public LibraryBinding<TRequest, TReply> Bind<TRequest, TReply>(LibraryCall<TRequest, TReply> key) =>
         new(Client?.Bind<TRequest, TReply>(new(key.Id, key.Contract, "call")) ?? default);
 
+    /// <summary>Define a decision owned by this provider during setup.</summary>
     public LibraryDecisionSource<T> Define<T>(LibraryDecision<T> key) =>
         new(Setup.Declare<T, bool>(new(key.Id, key.Contract, "decision"), null));
+    /// <summary>Define a modifier chain owned by this provider during setup.</summary>
     public LibraryModifierSource<T, TValue> Define<T, TValue>(LibraryModifier<T, TValue> key) =>
         new(Setup.Declare<T, TValue>(new(key.Id, key.Contract, "modifier"), null));
+    /// <summary>Define a notice during setup and keep the publishing handle with its provider.</summary>
     public LibraryNoticeSource<T> Define<T>(LibraryNotice<T> key) =>
         new(Setup.Declare<T, bool>(new(key.Id, key.Contract, "notice"), null));
 
+    /// <summary>Register an ordered voter during setup. Pass to let the next voter decide.</summary>
     public LibrarySubscription Subscribe<T>(LibraryDecision<T> key, Func<T, LibraryVote> vote, PointOrder? order = null) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "decision"), vote, order);
     /// <summary>The callback receives the immutable subject, original value and current value, in that order.</summary>
     public LibrarySubscription Subscribe<T, TValue>(LibraryModifier<T, TValue> key, Func<T, TValue, TValue, LibraryChange<TValue>> modifier, PointOrder? order = null) =>
         Subscribe<T, TValue>(new LibraryDescriptor(key.Id, key.Contract, "modifier"), modifier, order);
+    /// <summary>Listen for a declared provider's facts. Dispose the returned registration to stop listening.</summary>
     public LibrarySubscription Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "notice"), observer, order);
     /// <summary>Request a synchronous, read-only function observation during setup. Declare the subscription and use a supported site.</summary>

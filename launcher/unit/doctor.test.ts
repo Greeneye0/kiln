@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -127,5 +127,33 @@ describe("Kiln Doctor", () => {
     expect(doctorCanUndo(base)).toBe(false);
     expect(doctorCanUndo({ ...base, state: "undone", changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(false);
     expect(doctorCanUndo({ ...base, action: "steam-verify", state: "waiting" })).toBe(false);
+  });
+
+  test("community-libraries reuses Rust per-reason wording when unlocalized and falls back cleanly", () => {
+    const table = flatten(en);
+    const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], "en");
+    for (const reason of ["off", "settings", "receipt", "side", "bundle", "binding", "files", "dedicated", "fixture"]) {
+      const rendered = doctorWords(t, {
+        id: "community-libraries",
+        check: "community-libraries",
+        level: "warning",
+        title: `Community libraries (${reason})`,
+        text: `Enable mods.community_libraries for market, shop (${reason}).`,
+        args: { mods: "market, shop", reason },
+      });
+      expect(rendered.title).toBe(`Community libraries (${reason})`);
+      expect(rendered.text).toBe(`Enable mods.community_libraries for market, shop (${reason}).`);
+    }
+    const fallback = doctorWords(t, {
+      id: "community-libraries",
+      check: "community-libraries",
+      level: "warning",
+      title: "",
+      text: "",
+      args: { mods: "market", reason: "off" },
+    });
+    expect(fallback.title).toBe(table["doctor.finding.community-libraries.title"]);
+    expect(fallback.text).toBe(table["doctor.finding.community-libraries.text"]);
+    expect(fallback.text).not.toContain("{");
   });
 });

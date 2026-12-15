@@ -9737,6 +9737,10 @@
         "title": "L'ultimo avvio si è interrotto presto mentre {loader} ({file}) era presente",
         "text": "L'ultimo avvio si è fermato prima che il gioco creasse il dispositivo grafico o raggiungesse il menu principale ({stage}), e {file} è identificato come {loader}. Spostare {file} impedisce anche il caricamento dei suoi plugin .asi, quindi questo non dimostra quale abbia causato il crash. Prova un avvio spostando temporaneamente {file} fuori dalla cartella del gioco prima di rimuovere qualcosa in modo permanente. Kiln lascia intatti i tuoi file.",
         "plugins": "Plugin .asi rilevati: {plugins}."
+      },
+      "community-libraries": {
+        "title": "Le librerie della community richiedono configurazione o verifica",
+        "text": "I pacchetti di librerie della community richiedono un pacchetto Kiln verificato con file host e API corrispondenti, mods.community_libraries abilitato in kiln/kiln.json e provider compatibili."
       }
     },
     "steps": {

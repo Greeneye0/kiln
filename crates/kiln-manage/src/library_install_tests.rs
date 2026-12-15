@@ -5,6 +5,9 @@ use std::io::Write;
 
 #[path = "library_install_selection_tests.rs"]
 mod selection;
+#[cfg(feature = "zip")]
+#[path = "library_install_registry_tests.rs"]
+mod registry;
 
 // Only storage and interruption tests use placeholders for the images. The packaged
 // CLI tests require the real companion even when every public declaration matches.

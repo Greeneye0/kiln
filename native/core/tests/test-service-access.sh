@@ -26,3 +26,12 @@ for variant in stamped unstamped; do
   printf '%s: ' "$variant"
   "$out/service_access_test_$variant"
 done
+
+# A cold positive control and steady-state lock count on the actual lookup block.
+if [[ $(uname -s) == Linux ]]; then
+  "${CXX:-clang++}" -std=c++20 -O2 -Wall -Wextra -Werror -Wno-unused-function -pthread \
+    -DKILN_VERSION='"0.2.0-dev"' -DKILN_BUILD='"+20261115.ddb9bd4"' -I "$out" \
+    -DKILN_READER_LOCKS -Wl,--wrap=pthread_mutex_lock -I "$here/../abi" "$here/service_access_test.cpp" \
+    -o "$out/service_access_reader_locks"
+  "$out/service_access_reader_locks"
+fi

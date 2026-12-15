@@ -393,14 +393,36 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
+// Every applied-number read must still see the very same live service. Its
+// table has process lifetime and a published name cannot be rebound. Reuse only
+// a successful lookup while no owner has retired (like the call owner cache).
+// Read the revision before lookup so a concurrent withdrawal cannot stamp an
+// old answer with the new revision. Never cache absence during startup.
+const void* number_reader(KilnStr name, uint32_t min_version) {
+    if (!g_hooks) return nullptr;
+    struct Cached {
+        uint64_t revision;
+        const KilnServiceHeader* table;
+    };
+    thread_local Cached cached{};
+    const auto revision = reg::version();
+    if (!cached.table || cached.revision != revision) {
+        const auto* header = static_cast<const KilnServiceHeader*>(lookup_service(name, min_version, true));
+        if (!header) return nullptr;
+        cached = {revision, header};
+    }
+    return cached.table->version >= min_version ? cached.table : nullptr;
+}
+
 constexpr std::string_view kCreatureVisualsHostService = "kiln.internal.creature_visuals";
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
-        return min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
-    if (sv(name) == kRegistryHostService || sv(name) == kRegistryNumbersService ||
+        return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
+    if (sv(name) == kRegistryNumbersService) return number_reader(name, min_version);
+    if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)

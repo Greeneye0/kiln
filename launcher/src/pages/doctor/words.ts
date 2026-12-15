@@ -30,6 +30,12 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";
     return { title, text: [text, plugins].filter(Boolean).join(" ") };
   }
+  if (f.check === "community-libraries") {
+    const { reason } = f.args;
+    const detail = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : "";
+    if (!detail) return { title: f.title || title, text: f.text || text };
+    return { title, text: [detail, text].filter(Boolean).join(" ") };
+  }
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
   const mods = f.args.mods ? t(`${base}.affectedMods`, args) : "";

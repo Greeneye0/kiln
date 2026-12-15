@@ -249,6 +249,7 @@ export type LibraryDeclaration = {
   id: string; direction: "provides" | "uses"; version: string;
   dependency?: { range: string; optional: boolean };
   dataPack?: { id: string; range: string };
+  observation?: string;
 };
 
 // Describe what the exact imported copy requests. Resolution and version matching
@@ -341,6 +342,8 @@ export function declaredLibraries(row: ModRow): LibraryDeclaration[] {
           const d = dependency(manifest.dependencies, pack);
           if (d && !d.optional) declaration.dataPack = { id: pack, range: d.range };
         }
+        const obs = cleanString(asRecord(section.observations)?.[name]);
+        if (obs && qualified(obs)) declaration.observation = obs;
       }
       result.push(declaration);
     }

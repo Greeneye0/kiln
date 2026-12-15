@@ -115,7 +115,9 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 foreach (var grant in grants)
                 {
                     var declaration = owner.Declarations.Provides[grant.Request.Id];
-                    owner.Members.Add(declaration.Id, new Member<uint, bool>(owner, declaration, null) { Grant = grant });
+                    owner.Members.Add(declaration.Id, grant.Request.Entry.WeatherTimestamp
+                        ? new Member<long, bool>(owner, declaration, null) { Grant = grant }
+                        : new Member<uint, bool>(owner, declaration, null) { Grant = grant });
                 }
             return owner;
         }
@@ -330,10 +332,18 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 if (member is null) return new(status, why);
                 if (member.Grant is { } grant)
                 {
-                    if (!Setup || handler is not Action<uint> receive ||
-                        runtime._observations is not { } host || grant.Closed)
+                    if (!Setup || runtime._observations is not { } host || grant.Closed)
                         return new(LibraryStatus.UnauthorizedOrigin);
-                    return new(new Observation(this, member, grant, host.Driver, receive, requested.Priority, ++runtime._serial));
+                    if (grant.Request.Entry.WeatherTimestamp)
+                    {
+                        if (handler is not Action<long> clock || Declarations.BindingPin != LibraryManifest.LocalPin)
+                            return new(LibraryStatus.ContractMismatch);
+                        return new(new Observation(this, member, grant, host.Driver, clock, requested.Priority, ++runtime._serial));
+                    }
+                    if (handler is not Action<uint> receive)
+                        return new(LibraryStatus.UnauthorizedOrigin);
+                    return new(new Observation(this, member, grant, host.Driver, value => receive(checked((uint)value)),
+                        requested.Priority, ++runtime._serial));
                 }
                 var row = new Link(this, member, handler, requested, ++runtime._serial);
                 LastRemoval?.Remove(member.Declaration.Id);

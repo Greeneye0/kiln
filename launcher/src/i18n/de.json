@@ -8377,6 +8377,10 @@
         "title": "Der letzte Start endete früh, während {loader} ({file}) vorhanden war",
         "text": "Der letzte Start brach ab, bevor das Spiel sein Grafikgerät erstellt oder das Hauptmenü erreicht hat ({stage}), und {file} wurde als {loader} erkannt. Wenn du {file} beiseitelegst, werden auch seine .asi-Plugins nicht geladen; das beweist also nicht, welches davon den Absturz verursacht hat. Teste einen Start mit vorübergehend aus dem Spielordner verschobener Datei {file}, bevor du etwas dauerhaft entfernst. Kiln lässt deine Dateien unverändert.",
         "plugins": "Erkannte .asi-Plugins: {plugins}."
+      },
+      "community-libraries": {
+        "title": "Community-Bibliotheken erfordern Einrichtung oder Prüfung",
+        "text": "Community-Bibliothekspakete benötigen ein verifiziertes Kiln-Paket mit passenden Host- und API-Dateien, aktiviertes mods.community_libraries in kiln/kiln.json und kompatible Anbieter."
       }
     },
     "steps": {

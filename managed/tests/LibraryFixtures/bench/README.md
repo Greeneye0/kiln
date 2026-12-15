@@ -17,6 +17,10 @@ The contract freezes 5% and the required matrices. This is an offline experiment
 
 Each managed trial starts fresh processes for the empty host, candidate empty host and each provider count so all three sizes include first-use costs. Host startup covers construction and LoadAll with empty directories. Provider startup covers synthetic manifests, resolver, setup and publication in the controlled harness. Those are different workloads. Binding creates a new authorized reference on each iteration within setup. The attribution row times entering a different mod's logical flow, checking its identity and restoring the caller. It measures an existing cost inside the bound path. It cannot be subtracted to claim a cheaper dispatch implementation. A value-only managed library uses no physical callback slot. The reload row uses the real host reservation catalog and a synthetic resolver with capacity one.
 
+## Repeat with more samples
+
+When a confidence interval crosses the threshold, append `--precision` to the same command with a fresh output directory. This independent follow-up runs exactly 480 pairs on one runner. It retains the original workloads, alternating order, verification, statistics and 5% limit. Keep both studies, including every unresolved row. Do not pool data across machines or select a result based on which one passes.
+
 ## Separate tick action comparison
 
 Run `native.sh <fresh output> --actions` through the same exec runner. Append `--smoke` to check the matrix once. This study has its own output directory, a separate compile flag and the same 24/72-pair collection, statistical controls and 5% rule. Do not combine it with the original observer matrix.

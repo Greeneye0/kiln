@@ -8377,6 +8377,10 @@
         "title": "A última inicialização terminou cedo enquanto {loader} ({file}) estava presente",
         "text": "A última inicialização parou antes de o jogo criar o dispositivo gráfico ou chegar ao menu principal ({stage}), e {file} é identificado como {loader}. Mover {file} para fora também impede o carregamento de seus plugins .asi, então isso não prova qual deles causou a falha. Teste uma inicialização movendo {file} temporariamente para fora da pasta do jogo antes de remover qualquer arquivo permanentemente. O Kiln não altera seus arquivos.",
         "plugins": "Plugins .asi detectados: {plugins}."
+      },
+      "community-libraries": {
+        "title": "As bibliotecas da comunidade precisam de configuração ou verificação",
+        "text": "Pacotes de bibliotecas da comunidade exigem um pacote Kiln verificado com arquivos de host e API correspondentes, mods.community_libraries ativado em kiln/kiln.json e provedores compatíveis."
       }
     },
     "steps": {

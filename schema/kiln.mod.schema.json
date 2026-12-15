@@ -18,9 +18,47 @@
           "id": { "not": { "pattern": "^(kiln|native)\\." } }
         }
       }
+    },
+    {
+      "if": {
+        "required": ["libraries"],
+        "properties": { "apiVersion": { "const": "0.2.63" } }
+      },
+      "then": {
+        "properties": {
+          "libraries": {
+            "properties": {
+              "uses": { "items": { "$ref": "#/$defs/catalogMember" } },
+              "provides": { "items": { "$ref": "#/$defs/catalogMember" } }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "libraries": {
+              "anyOf": [
+                { "required": ["uses"], "properties": { "uses": { "contains": { "properties": { "kind": { "const": "function" } } } } } },
+                { "required": ["provides"], "properties": { "provides": { "contains": { "properties": { "kind": { "const": "function" } } } } } }
+              ]
+            }
+          }
+        },
+        "then": { "properties": { "side": { "const": "server" } } }
+      }
     }
   ],
   "$defs": {
+    "catalogMember": {
+      "if": { "properties": { "kind": { "const": "function" } } },
+      "then": {
+        "description": "The installed C# binding projects the copied signed timestamp of a dedicated server weather sample.",
+        "properties": {
+          "role": { "const": "authority" }, "thread": { "const": "serverTick" },
+          "units": { "const": "sampleTimestamp" }, "input": { "const": "i64" },
+          "sides": { "const": ["server"] }, "capabilities": { "const": ["weatherSample"] }
+        }
+      }
+    },
     "libraryIdentifier": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$" },
     "libraryDecimal": { "type": "string", "pattern": "^(0|-?[1-9][0-9]{0,19})$" },
     "libraryNumber": {
@@ -197,7 +235,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "libraries": {
-      "description": "Experimental, offline C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files.",
+      "description": "Experimental C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files.",
       "type": "object", "additionalProperties": false, "required": ["format", "binding"],
       "anyOf": [
         { "required": ["provides"], "properties": { "provides": { "minItems": 1 } } },

@@ -1,0 +1,13 @@
+{
+  "registrySchema": 1,
+  "entries": [
+    {
+      "id": "api.reading",
+      "mapping": "weatherClock",
+      "catalog": "weather.sampleAt",
+      "capability": "weather.sample",
+      "argument": "now",
+      "mode": "observe"
+    }
+  ]
+}

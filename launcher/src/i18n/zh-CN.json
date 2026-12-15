@@ -8734,6 +8734,10 @@
         "title": "上次启动在存在 {loader}（{file}）时过早终止",
         "text": "上次启动在游戏创建图形设备或进入主菜单之前停止（{stage}），且 {file} 被识别为 {loader}。移开 {file} 也会阻止其 .asi 插件加载，因此这并不能证明究竟是哪一个导致了崩溃。在永久删除任何文件之前，请先将 {file} 临时移出游戏文件夹并测试启动一次。Kiln 不会改动你的文件。",
         "plugins": "检测到的 .asi 插件：{plugins}。"
+      },
+      "community-libraries": {
+        "title": "社区库需要设置或检查",
+        "text": "社区库模组需要经过验证且主机和 API 文件匹配的 Kiln 运行时包、在 kiln/kiln.json 中启用 mods.community_libraries，以及兼容的提供方。"
       }
     },
     "steps": {

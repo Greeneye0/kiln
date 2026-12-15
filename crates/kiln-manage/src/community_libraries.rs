@@ -2,14 +2,14 @@
 //! The portable part of Kiln.Host/LibraryManifest.cs and LibraryImage.cs. Managed pins need the SDK or host.
 //! Discovery does not load the provider, install anything or attest the target's runtime.
 use crate::jsonc::Node;
-use crate::manifest::{Dependency, KilnManifest, Side, is_mod_id};
+use crate::manifest::{Dependency, KilnManifest, RunSide, Side, is_mod_id};
 use crate::semver::{SemVersion, VersionRange};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-mod installed;
+pub(crate) mod installed;
 
 pub const FIXTURE_API: &str = "0.2.63-libraries.1";
 pub const LOCAL_API: &str = "0.2.63";
@@ -106,7 +106,7 @@ impl Target {
         if fixture { Self::fixture() } else { Self { api: crate::profile::KILN_API.into(), format: 1, binding: 1 } }
     }
 
-    pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>, checking_offer: bool) -> Option<String> {
+    pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>, checking_offer: bool, process: RunSide) -> Option<String> {
         let libraries = m.libraries.as_ref()?;
         if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()
             && if m.api_version == LOCAL_API {
@@ -120,7 +120,12 @@ impl Target {
             return Some(format!("Unavailable: {} requires an unqualified mutation. Use a query-only integration.", m.id));
         }
         if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.kind == "function") {
-            return Some(format!("Unavailable: {} requires a shared function binding. Use a target with a qualified mapping.", m.id));
+            if m.api_version != LOCAL_API {
+                return Some(format!("Unavailable: {} requires a shared function binding. Use a target with a qualified mapping.", m.id));
+            }
+            if process != RunSide::Server {
+                return Some(format!("Unavailable: {} requires a dedicated server for catalog observations. Remove this integration on the client.", m.id));
+            }
         }
         // Static file selection for the local binding precedes registry staging.
         // Live admission always requires the content service and an applied revision.
@@ -360,7 +365,7 @@ fn list(obj: &Value, key: &str, valid: fn(&str) -> bool) -> Result<()> {
     Ok(())
 }
 
-fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Dependency]) -> Result<Member> {
+fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Dependency], local: bool) -> Result<Member> {
     let mut allowed = vec!["kind", "role", "thread", "scope", "effect", "input", "units"];
     let (owner, name, version, range, major, optional) = if provides {
         allowed.extend(["name", "version"]);
@@ -415,6 +420,19 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Depend
             one_of(entry, "phase", &["final"])?;
             allowed.extend(["order", "phase"]);
         }
+        "function" if local => {
+            if side != Side::Server || role != "authority" || entry["input"] != "i64" ||
+                entry["units"] != "sampleTimestamp" || entry["stage"] != "observe" ||
+                entry["sides"] != serde_json::json!(["server"]) ||
+                entry["capabilities"] != serde_json::json!(["weatherSample"]) {
+                return Err(bad(format!("{id} requires the dedicated server weather timestamp observation")));
+            }
+            allowed.extend(["stage", "sides", "capabilities"]);
+            if provides {
+                if !identifier(text(entry, "mapping")?) { return Err(bad(format!("invalid mapping for {id}"))); }
+                allowed.push("mapping");
+            }
+        }
         "function" => {
             one_of(entry, "stage", &["observe"])?;
             list(entry, "sides", |s| matches!(s, "client" | "server"))?;
@@ -466,7 +484,7 @@ pub(crate) fn reference(root: &Node) -> Result<(String, BTreeMap<String, Member>
         map.insert("version".into(), row["version"].clone());
         // Private mappings are deliberately absent from a reference.
         if original["kind"] == "function" { map.insert("mapping".into(), "private".into()); }
-        let parsed = member(&entry, owner, true, Side::Both, &[])?;
+        let parsed = member(&entry, owner, true, Side::Both, &[], false)?;
         if parsed.fingerprint != text(row, "sha256")? || serde_json::from_str::<Value>(&parsed.canonical).map_err(bad)? != *original {
             return Err(bad(format!("reference shape changed for {id}. Regenerate it from the provider.")));
         }
@@ -506,7 +524,7 @@ fn peer(row: &Value, owner: &str, side: Side) -> Result<Peer> {
     let items = row["members"].as_array().filter(|v| (1..=8).contains(&v.len()))
         .ok_or_else(|| bad(format!("{name} needs 1 to 8 client members")))?;
     for item in items {
-        let m = member(item, owner, false, Side::Client, &client)?;
+        let m = member(item, owner, false, Side::Client, &client, false)?;
         if m.effect != "query" || members.iter().any(|other| other.id == m.id) {
             return Err(bad(format!("{name} requires distinct query members")));
         }
@@ -539,7 +557,7 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, deps: &[Depende
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
         for row in array.as_array().filter(|a| a.len() <= MAX_MEMBERS).ok_or_else(|| bad(format!("{key} must have at most {MAX_MEMBERS} entries")))? {
-            let m = member(row, id, key == "provides", side, deps)?;
+            let m = member(row, id, key == "provides", side, deps, api == LOCAL_API)?;
             if key == "provides" && m.kind == "function" {
                 result.mappings.insert(m.id.clone(), text(row, "mapping")?.to_owned());
             }
@@ -628,6 +646,7 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
     for export in &m.exports { require(export)?; }
     for f in libraries.provides.values().filter(|f| f.kind == "function") {
         require("gameFunctions.json")?;
+        if m.api_version == LOCAL_API { continue; }
         let shape: Value = serde_json::from_str(&f.canonical).map_err(bad)?;
         for side in shape["sides"].as_array().ok_or_else(|| bad("missing executable sides"))? {
             require(&format!("sigdb/{}.json", side.as_str().ok_or_else(|| bad("invalid executable side"))?))?;
@@ -636,14 +655,19 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
     if let Some(extra) = names.iter().find(|f| !f.contains('/') && f.to_ascii_lowercase().ends_with(".dll") && **f != m.entry_assembly) {
         return Err(bad(format!("AmbiguousExport: additional DLL {extra}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.")));
     }
-    if !libraries.mappings.is_empty() {
+    if !libraries.mappings.is_empty() && m.api_version == LOCAL_API {
+        if names.iter().any(|s| s.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("sigdb/"))) {
+            return Err(bad("a catalog contribution cannot also supply a private sigdb fragment. Keep it in a separate package."));
+        }
+        catalog(m, libraries, read("gameFunctions.json")?)?;
+    } else if !libraries.mappings.is_empty() {
         require("sigdb/server.json")?;
         observations(m, libraries, read("gameFunctions.json")?, read("sigdb/server.json")?)?;
     }
     let mut registries = BTreeMap::new();
     for (query, input) in &libraries.numbers {
         // Foreign schemas are checked only against a selected data pack by the
-        // staging host. The static preview refuses every unverified number.
+        // staging host. Static selection never proves an applied number.
         if input.data_pack.is_some() { continue; }
         let local = input.registry.strip_prefix(&format!("{}:", m.id)).filter(|name| identifier(name))
             .ok_or_else(|| bad("invalid local registry"))?;
@@ -660,7 +684,7 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
 
 // A private input is an additional restriction on the existing declaration. The native
 // composer still checks the whole schema and owns all edit and merge decisions.
-fn declares_number(m: &KilnManifest, n: &DeclaredNumber, schema: &Value) -> bool {
+pub(crate) fn declares_number(m: &KilnManifest, n: &DeclaredNumber, schema: &Value) -> bool {
     let field = &schema["fields"][&n.field];
     let value = &schema["entries"][&n.entry][&n.field];
     let Some(version) = schema["version"].as_str() else { return false };
@@ -686,6 +710,22 @@ pub(crate) fn descriptor(input: impl std::io::Read, name: &str) -> Result<Value>
     unique(&crate::jsonc::parse_tree(source).map_err(|_| invalid())?).map_err(|_| invalid())?;
     // Private files are strict JSON. JSONC remains supported in the manifest itself.
     serde_json::from_str(source).map_err(|_| invalid())
+}
+
+fn catalog(m: &KilnManifest, library: &Libraries, registry: Value) -> Result<()> {
+    use serde_json::json;
+    let mismatch = || bad(format!("{} {} gameFunctions.json: expected a checked weather.sampleAt timestamp projection", m.id, m.version));
+    let entries = registry["entries"].as_array().filter(|a| a.len() == library.mappings.len()).ok_or_else(mismatch)?;
+    if registry["registrySchema"] != 1 || registry.as_object().is_none_or(|r| r.len() != 2) { return Err(mismatch()); }
+    let mut seen = BTreeSet::new();
+    for row in entries {
+        let local = row["id"].as_str().ok_or_else(mismatch)?;
+        if !seen.insert(local) { return Err(mismatch()); }
+        let mapping = library.mappings.get(&format!("{}:{local}", m.id)).ok_or_else(mismatch)?;
+        if row != &json!({"id":local, "mapping":mapping, "catalog":"weather.sampleAt", "capability":"weather.sample",
+                         "argument":"now", "mode":"observe"}) { return Err(mismatch()); }
+    }
+    Ok(())
 }
 
 /// Match LibraryFunctionMap.Read's deliberately narrow, descriptor-only observation shape.

@@ -39,6 +39,49 @@ for (const invalid of [
 }
 console.log("Private observation mapping follows the restricted registry schema.");
 
+const selection = ajv.compile(JSON.parse(read("libraries.lock.schema.json")));
+const source = { label: "amber", origin: "file", id: "amber", version: "1.0.0", path: "data/amber-1.0.0.kiln",
+                 sha256: "ab".repeat(32) };
+const input = { kind: "declaration", provider: "mint" };
+const document = row => ({ format: 1, mode: "server", sources: [{ ...source, ...row }] });
+for (const valid of [{}, { registryInput: input }, { registryInput: { kind: "contributor", provider: "market" } }])
+  assert(selection(document(valid)), JSON.stringify(selection.errors));
+for (const invalid of [{ label: "Bad label" }, { sha256: "ab" }, { origin: "download" }, { url: "remote" },
+  { path: "/amber.kiln" }, { path: "a/../amber.kiln" }, { path: "a//amber.kiln" }, { path: "amber.dll" },
+  { path: "C:\\amber.kiln" }, { registryInput: { kind: "declaration" } },
+  { registryInput: { ...input, kind: "code" } }, { registryInput: { ...input, unchecked: true } }])
+  assert(!selection(document(invalid)), JSON.stringify(invalid));
+assert(!selection({ ...document({}), sources: [source, source] }));
+console.log("Offline lock shape, path and explicit registry input roles validated.");
+
+const sample = (name, file = "kiln.mod.json") =>
+  JSON.parse(read("../mods/samples/Community/Local/" + name + "/" + file));
+for (const name of ["Almanac", "Amber", "Barometer", "Chime", "Clockbook", "Cloudwatch", "Dungeon", "FirstQuote",
+                    "Guild", "Ledger", "Loyalty", "Market", "MarketPrices", "Mint", "MintShop", "QuoteReminder",
+                    "Rates", "Shop", "Skytime", "Timetable", "Travel", "Weatherlog"]) {
+  assert(validate(sample(name)), name + JSON.stringify(validate.errors));
+}
+for (const [name, key] of [["Skytime", "provides"], ["Weatherlog", "uses"]]) {
+  for (const fields of [{ input: "u32" }, { stage: "after" }, { role: "client" }, { units: "ticks" },
+                        { sides: ["client"] }, { capabilities: ["weatherSample", "other"] }]) {
+    const manifest = sample(name);
+    Object.assign(manifest.libraries[key][0], fields);
+    assert.equal(validate(manifest), false, name + JSON.stringify(fields));
+  }
+  assert(!validate({ ...sample(name), side: "both" }));
+}
+for (const name of ["Skytime", "Barometer"]) {
+  const descriptor = sample(name, "gameFunctions.json");
+  assert(functions(descriptor), name + JSON.stringify(functions.errors));
+  for (const fields of [{ id: "foreign:api.field" }, { mapping: "other.label" }, { argument: "at" },
+                        { catalog: "other.function" }, { capability: "other" }, { mode: "call" },
+                        { symbol: "other" }, { address: 4 }, { trusted: true }]) {
+    assert(!functions({ ...descriptor, entries: [{ ...descriptor.entries[0], ...fields }] }), JSON.stringify(fields));
+  }
+  assert(!functions({ ...descriptor, entries: [...descriptor.entries, ...valid.entries] }));
+}
+console.log("Installed C# examples and the checked catalog projection match the editor schema.");
+
 ajv.addSchema(JSON.parse(read("common.schema.json")));
 const state = ajv.compile(JSON.parse(read("state-mods.schema.json")));
 for (const name of ["ordered", "mismatch", "optional", "overridden", "dependency", "unmatched", "recursion", "repacked"]) {

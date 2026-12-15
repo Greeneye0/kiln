@@ -118,7 +118,16 @@ public sealed class DeclaredRegistryValues
 
 /// <summary>Exact input for a named integer edit. Version is a minimum within the declared breaking line.
 /// AllowRelativeChanges must match the field's number operations policy.</summary>
-[Experimental("KILNX036")]
+/// <param name="Registry">Qualified name of the registry that declares the field.</param>
+/// <param name="Entry">Qualified name of the entry to edit.</param>
+/// <param name="Field">Name of the integer field within the entry.</param>
+/// <param name="Version">Minimum compatible schema version.</param>
+/// <param name="Minimum">Declared inclusive lower bound.</param>
+/// <param name="Maximum">Declared inclusive upper bound.</param>
+/// <param name="Default">Default value declared by the schema, independent of the current edit.</param>
+/// <param name="AllowRelativeChanges">Whether the schema permits relative number operations.</param>
+/// <param name="Applies">Point at which the registry applies this field's edits.</param>
+[Experimental("KILNX031")]
 public readonly record struct DeclaredNumberField(string Registry, string Entry, string Field, string Version,
     int Minimum, int Maximum, int Default, bool AllowRelativeChanges, RegistryApplies Applies);
 
@@ -193,7 +202,7 @@ public static partial class Registries
 
     /// <summary>Submit one reversible set under a key local to this mod. Revert the handle before reusing the key.
     /// A successful submission can still be overridden by another writer. Older registry hosts refuse the envelope.</summary>
-    [Experimental("KILNX036"), TickThreadOnly, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031"), TickThreadOnly, RequiresCapability("kiln.registry")]
     public static DeclaredChange SetDeclaredNumber(string key, DeclaredNumberField target, int value)
     {
         var mod = CallingMod();

@@ -139,6 +139,42 @@ fn library_inventory(m: &crate::manifest::KilnManifest, zip: &mut zip::ZipArchiv
 #[cfg(not(feature = "zip"))]
 pub(crate) fn manifest(_: &Path) -> Result<crate::manifest::KilnManifest> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
 
+/// Review a single explicitly named registry input without extracting its payload.
+/// A declaration cannot contain any code. The alternative is one managed contributor
+/// assembly (and optionally its symbols), explicitly shown as code in the preview.
+#[cfg(feature = "zip")]
+pub(crate) fn registry_input(path: &Path, file: &str, code: bool) -> Result<Option<serde_json::Value>> {
+    use crate::manifest;
+    use std::io::Read;
+    let mut zip = archive(path)?;
+    let symbols = file.strip_suffix(".dll").filter(|_| code).map(|name| format!("{name}.pdb"));
+    let mut payload = false;
+    for name in zip.file_names() {
+        let name = name.map_err(zip_error)?;
+        if name == file { payload = true; }
+        else if name != manifest::KILN_MANIFEST && Some(name.as_ref()) != symbols.as_deref() {
+            return Err(Error::invalid(format!("Unexpected registry input file: {name}. Select only the declared payload.")));
+        }
+    }
+    if !payload { return Err(Error::invalid(format!("The registry input is missing {file}."))); }
+    let mut raw = Vec::new();
+    zip.by_name(manifest::KILN_MANIFEST).map_err(zip_error)?.take(256 * 1024 + 1).read_to_end(&mut raw)?;
+    if raw.len() > 256 * 1024 || manifest::gate_generation(&manifest::decode_text(&raw))? != 1 {
+        return Err(Error::invalid("A registry input requires a Gate 1 manifest of at most 256 KiB."));
+    }
+    let entry = zip.by_name(file).map_err(zip_error)?;
+    if code {
+        if entry.size() == 0 { return Err(Error::invalid("The registry contributor assembly is empty.")); }
+        Ok(None)
+    } else {
+        crate::community_libraries::descriptor(entry, file).map(Some)
+    }
+}
+#[cfg(not(feature = "zip"))]
+pub(crate) fn registry_input(_: &Path, _: &str, _: bool) -> Result<Option<serde_json::Value>> {
+    Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
+}
+
 /// (0.2.0-dev.32.25) The files of a package whose names `want` takes, read without extracting anything (what a mod
 /// does to characters, server::effects).
 #[cfg(feature = "zip")]

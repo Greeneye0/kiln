@@ -2872,8 +2872,18 @@
       "libraryClientProof": "Each joining client must confirm its own copy.",
       "libraryProvides": "Provides {member} {version}",
       "libraryUses": "Uses {member} {version}",
+      "libraryObservation": "Backed by observation {member}",
       "libraryStart": "Last start · {side} · Kiln {build}",
+      "libraryLive": "Live session · {side} · Kiln {build}",
+      "libraryStaleMeta": "Previous run (not running) · {version} · API {api} · gen {generation}",
+      "libraryLiveMeta": "Running now · {version} · API {api} · gen {generation}",
       "libraryCounts": "{calls} calls · {refusals} refusals · {result}",
+      "libraryOwners": "caller {caller} · executes as {owner}",
+      "libraryNoCaller": "none",
+      "librarySharedSite": "Shared site · {aliases}",
+      "libraryViaMember": "via {member}",
+      "libraryListenerCalls.one": "{count} call",
+      "libraryListenerCalls.other": "{count} calls",
       "libraryNeverCalled": "No call recorded",
       "libraryRefusal": "{reason} from {caller}",
       "libraryEarlier.one": "{count} earlier call omitted",
@@ -6724,6 +6734,8 @@
       "failedLast": "Failed at the last start",
       "optionalIntegration": "Optional integration unavailable at last start",
       "integrationIssue": "Integration issue at last start",
+      "optionalIntegrationLive": "Optional integration unavailable",
+      "integrationIssueLive": "Integration issue",
       "leftInFolder": "Left in the game folder",
       "partly": "Only partly runs",
       "addonFor": "Add-on for {name}",
@@ -10020,6 +10032,10 @@
         "title": "The last start ended early while {loader} ({file}) was present",
         "text": "The last start stopped before the game created its graphics device or reached the main menu ({stage}), and {file} is identified as {loader}. Moving {file} aside also stops its .asi plugins from loading, so this does not prove which one caused the crash. Test one start with {file} temporarily moved out of the game folder before removing anything permanently. Kiln leaves your files alone.",
         "plugins": "Detected .asi plugins: {plugins}."
+      },
+      "community-libraries": {
+        "title": "Community libraries need setup or attention",
+        "text": "Community library packages require a verified Kiln bundle with matching host and API files, mods.community_libraries enabled in kiln/kiln.json, and compatible providers."
       }
     },
     "steps": {

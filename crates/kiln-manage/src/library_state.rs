@@ -129,15 +129,96 @@ fn result(s: &str) -> bool {
         | "InvalidResponse" | "ProviderFault" | "ContractMismatch" | "QueueFull")
 }
 
+pub const UNSUPPORTED_REMEDY: &str = "Use a verified runtime that supports this binding.";
+pub const UNSUPPORTED_LOCAL_REMEDY: &str =
+    "Use a verified runtime with matching components, enable mods.community_libraries in kiln.json and restart.";
+pub const WITHDRAWN_REMEDY: &str = "The consumer removed its listener. No action is needed.";
+pub const REMOVED_FAILED_REMEDY: &str = "The removed listener failed. Correct the handler and reload its owner.";
+pub const PROVIDER_FAULT_REMEDY: &str =
+    "ProviderFault stopped this member. Check the provider before reloading. Verify the effect before taking further action. Do not replay.";
+pub const INVALID_RESPONSE_REMEDY: &str =
+    "InvalidResponse stopped this member. Check the provider before reloading. Verify the effect before taking further action. Do not replay.";
+pub const PARTIAL_ACTIVE_PREFIX: &str = "One listener is disabled. Another is still active. Fix the handler and reload.";
+pub const PARTIAL_REGISTERED_PREFIX: &str = "One listener is disabled. Another is still registered. Fix the handler and reload.";
+
 impl LibraryReport {
     fn valid(&self) -> bool {
         self.format == 1 && valid_owner(&self.owner) && version(&self.api) && version(&self.build)
             && version(&self.version) && matches!(self.side.as_str(), "client" | "server")
             && self.members.len() <= 64 && self.members.iter().all(|m| m.valid(self))
     }
+
+    pub fn matches_header(&self, side: Option<crate::manifest::RunSide>, api: Option<&str>) -> bool {
+        let side_ok = side.is_none_or(|s| self.side == match s {
+            crate::manifest::RunSide::Client => "client",
+            crate::manifest::RunSide::Server => "server",
+        });
+        let api_ok = api.is_none_or(|a| self.api == a);
+        side_ok && api_ok
+    }
+}
+
+/// Keeps only verified `mods[i].library` blocks whose owner, version, side and API match the enclosing
+/// `state/mods.json`. Strips any misplaced, malformed, tampered or unrecognized `library` objects.
+pub fn filter_mods_state(state: &mut serde_json::Value) {
+    use crate::manifest::RunSide;
+    use serde_json::Value;
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                o.remove("library");
+                o.values_mut().for_each(strip);
+            }
+            Value::Array(rows) => rows.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let Some(root) = state.as_object_mut() else { return strip(state) };
+    root.remove("library");
+    let top_side = match root.get("side") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s == "client" => Ok(Some(RunSide::Client)),
+        Some(Value::String(s)) if s == "server" => Ok(Some(RunSide::Server)),
+        _ => Err(()),
+    };
+    let top_api = match root.get("api") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        _ => Err(()),
+    };
+    let header_ok = top_side.is_ok() && top_api.is_ok();
+    let expected_side = top_side.ok().flatten();
+    let expected_api = top_api.ok().flatten();
+    for (key, value) in root {
+        if key == "mods" && let Some(rows) = value.as_array_mut() {
+            for row in rows {
+                let valid = header_ok && row.get("library").is_some()
+                    && serde_json::from_value::<crate::state::ManagedMod>(row.clone())
+                        .is_ok_and(|m| m.library_report()
+                            .is_some_and(|r| r.matches_header(expected_side, expected_api.as_deref())));
+                let report = row.as_object_mut().and_then(|o| o.remove("library"));
+                strip(row);
+                if valid && let Some(report) = report { row["library"] = report; }
+            }
+        } else {
+            strip(value);
+        }
+    }
 }
 
 impl Member {
+    pub fn is_withdrawn(&self) -> bool {
+        self.status == "Unbound" && self.remedy == WITHDRAWN_REMEDY
+    }
+
+    pub fn has_partial_failure(&self) -> bool {
+        self.remedy.starts_with(PARTIAL_ACTIVE_PREFIX) || self.remedy.starts_with(PARTIAL_REGISTERED_PREFIX)
+    }
+
+    pub fn is_issue(&self) -> bool {
+        self.cycle || self.last_call_refusal.is_some() || self.has_partial_failure()
+            || (!self.is_withdrawn() && !matches!(self.status.as_str(), "Ready" | "Pending"))
+    }
     fn valid(&self, package: &LibraryReport) -> bool {
         let importing = self.direction == "uses";
         let field = self.conflict_field.as_deref();
@@ -196,7 +277,7 @@ impl Member {
             "Pending" if field == Some("restart") => "Restart with a verified registry and a compatible provider.",
             "Pending" if field == Some("worldLoad") => "Load the world again to apply the staged registry revision.",
             "Pending" if field == Some("now") => "Wait for the next authority tick to apply the registry revision.",
-            "Unsupported" => "Use a verified runtime that supports this binding.",
+            "Unsupported" => UNSUPPORTED_REMEDY,
             "MissingDependency" => "Install a compatible provider and reload the integration.",
             "Ambiguous" => "Remove duplicate providers and select one compatible package.",
             "RangeMismatch" => "Choose a compatible package and contract version.",
@@ -210,7 +291,22 @@ impl Member {
             "Ready" => "",
             _ => return false,
         };
-        if self.remedy != advice { return false; }
+        let listener_kind = matches!(self.kind.as_str(), "modifier" | "decision" | "notice");
+        let remedy_ok = self.remedy == advice
+            || (self.status == "Unsupported" && field.is_none() && self.remedy == UNSUPPORTED_LOCAL_REMEDY)
+            || (self.status == "Unbound" && importing && field.is_none() && listener_kind
+                && matches!(self.remedy.as_str(), WITHDRAWN_REMEDY | REMOVED_FAILED_REMEDY))
+            || (self.status == "Unavailable" && field.is_none()
+                && matches!(self.remedy.as_str(), PROVIDER_FAULT_REMEDY | INVALID_RESPONSE_REMEDY))
+            || (importing && listener_kind && matches!(self.status.as_str(), "Ready" | "Pending") && {
+                let prefix = if self.status == "Ready" { PARTIAL_ACTIVE_PREFIX } else { PARTIAL_REGISTERED_PREFIX };
+                if advice.is_empty() {
+                    self.remedy == prefix
+                } else {
+                    self.remedy.strip_prefix(prefix).and_then(|s| s.strip_prefix(' ')) == Some(advice)
+                }
+            });
+        if !remedy_ok { return false; }
         let mut note = format!("{} {} {} {}", package.owner, package.version, self.direction, self.id);
         if let (Some(p), Some(c)) = (&self.package_range, &self.contract_range) {
             note.push_str(&format!(" (package {p}, contract {c}). Found {}, contract {}",
@@ -227,7 +323,7 @@ impl Member {
             }
         }
         note.push('.');
-        if !advice.is_empty() { note.push(' '); note.push_str(advice); }
+        if !self.remedy.is_empty() { note.push(' '); note.push_str(&self.remedy); }
         self.summary == note
     }
 }

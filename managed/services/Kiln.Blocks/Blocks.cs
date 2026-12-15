@@ -46,6 +46,7 @@ public static partial class Blocks
     public static BlockHandle<T> Define<T>(string name, T block) where T : class, IBlock
     {
         ArgumentNullException.ThrowIfNull(block);
+        KindCompiler.RefuseInsideCompile("Blocks.Define");
         // Mod.OnBoot stages with BootDefinitions: a live definition there would register before the generation is checked
         if (BootFrame.Current is { } boot)
             throw new InvalidOperationException($"PhaseClosed: Blocks.Define is refused inside {boot.ModId}'s OnBoot; stage the block with BootDefinitions.For(boot).Define");
@@ -81,6 +82,7 @@ public static partial class Blocks
     public static DefinitionRegistrationResult Define(string name,BuildingMaterialPoolBlock block,DefinitionRegistrationOptions options)
     {
         ArgumentNullException.ThrowIfNull(block);ArgumentNullException.ThrowIfNull(options);
+        KindCompiler.RefuseInsideCompile("Blocks.Define");
         if(BootFrame.Current is {} boot)throw new InvalidOperationException($"PhaseClosed: Blocks.Define is refused inside {boot.ModId}'s OnBoot; stage the block instead");
         Game.AssertTickThread();
         return Compiler.DefinePoolResult(CallerMod(),name,block,options);
@@ -172,7 +174,7 @@ public static partial class Blocks
     // not compile (its error is logged here, and again by the data pass that compiles it).
     private static BlockHandle? CompileOwn(string name)
     {
-        if (BootFrame.Current != null || KindTransaction.Current != null) return null;
+        if (BootFrame.Current != null || KindTransaction.Current != null || KindCompiler.InCompile) return null;
         var id = BlocksBridge.CallerModId!;
         if (BlocksBridge.ModDirectory(id).Length == 0) return null;  // no loaded mod's folder: no data files
         // the data pass compiled them all already (under the owner it chose): a miss is a miss, and the ledger stays as it is
@@ -202,7 +204,7 @@ public static partial class Blocks
     // for the data pass, after its code defined what they may name. False: nothing was due.
     private static bool CompileEarlier(string caller)
     {
-        if (BootFrame.Current != null || KindTransaction.Current != null || !BlocksStartup.PassDue) return false;
+        if (BootFrame.Current != null || KindTransaction.Current != null || KindCompiler.InCompile || !BlocksStartup.PassDue) return false;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
         try
