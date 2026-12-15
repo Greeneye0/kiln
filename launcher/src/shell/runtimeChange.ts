@@ -8,7 +8,7 @@ import { invalidateGame, qk, useRuntimeChanges, type RuntimeChange } from "../ap
 import { installNote, runTask, toast, useToasts } from "../ui";
 import { notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
-import { partsWithout } from "./parts";
+import { GREENEYE_DLL, GREENEYE_PART, partsWithout } from "./parts";
 import { t } from "../i18n";
 
 /** `a` is older than `b`. runtime_list sorts newest first (the version, its build date, then when the bundle was
@@ -24,9 +24,11 @@ export function isOlder(a: string, b: string, list: RuntimeBundle[]): boolean {
 }
 
 /** Runs `start` (a TaskId command) as the game's runtime change. True when it finished; false when it failed (the
- *  error is toasted and kept in useRuntimeChanges). `lead`: a line before the done toast's own (why it ran). */
+ *  error is toasted and kept in useRuntimeChanges). `lead`: a line before the done toast's own (why it ran).
+ *  `opts.narrowPart`: when only one part (GreenEye support) changed, preserve unrelated missingParts/upgradeAvailable
+ *  until the backend status refresh completes. */
 export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what: string, version: string | null, label: string,
-  start: () => Promise<string>, lead?: string): Promise<boolean> {
+  start: () => Promise<string>, lead?: string, opts?: { narrowPart?: string }): Promise<boolean> {
   const { put } = useRuntimeChanges.getState();
   const gid = game.id;
   if (useRuntimeChanges.getState().last[gid]?.state === "running") {
@@ -47,12 +49,17 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
       // until the fresh status names one: the backend decides it (a release build offers only the Kiln it ships, never a
       // newer test build's left in the Library; src-tauri state.rs runtime_policy), and the newest bundle here made Play's
       // Update game banner offer that one for a moment (0.2.0-dev.31.12)
-      const hasGreeneye = r.runtime.components.includes("greeneye") || r.files.some((f) => f.path.toLowerCase() === "kiln/plugins/kiln-greeneye.dll");
+      const hasGreeneye = r.runtime.components.includes(GREENEYE_PART) || r.files.some((f) => f.path.toLowerCase() === GREENEYE_DLL);
+      const narrow = opts?.narrowPart;
       const fix = (s: InstallState | undefined): InstallState | undefined => s && {
         ...s, installed: true, receipt: r,
         greeneye: hasGreeneye ? undefined : s.greeneye === "off" ? "off" : undefined,
         greeneyeCanApply: hasGreeneye ? undefined : s.greeneye === "off" ? s.greeneyeCanApply : undefined,
-        modified: [], missingFiles: [], repairBlocked: undefined, upgradeAvailable: null, missingParts: [],
+        modified: narrow === GREENEYE_PART ? s.modified.filter((f) => f.toLowerCase() !== GREENEYE_DLL) : [],
+        missingFiles: narrow === GREENEYE_PART ? (s.missingFiles ?? []).filter((f) => f.toLowerCase() !== GREENEYE_DLL) : [],
+        repairBlocked: narrow ? s.repairBlocked : undefined,
+        upgradeAvailable: narrow ? s.upgradeAvailable : null,
+        missingParts: narrow ? (s.missingParts ?? []).filter((p) => p !== narrow) : [],
       };
       qc.setQueryData<InstallState>(qk.runtimeStatus(gid), fix);
       qc.setQueryData<api.GameStatus>(qk.gameStatus(gid), (s) => s && { ...s, runtime: fix(s.runtime)! });

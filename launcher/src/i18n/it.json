@@ -8,6 +8,7 @@
     "repair": "Ripara il supporto GreenEye",
     "affected": "Queste mod richiedono il supporto GreenEye. {mods}",
     "quarantine": "Se il file scompare di nuovo, controlla la quarantena dell’antivirus.",
+    "runtimeNarrowHint": "Viene modificato solo il supporto GreenEye (kiln-greeneye.dll); gli altri componenti Runtime, le configurazioni e le impostazioni restano invariati.",
     "wait": "Chiudi il gioco e attendi che Steam completi gli aggiornamenti. Riprova in Mod. La modifica si applicherà al prossimo avvio.",
     "done": "GreenEye sarà disponibile al prossimo avvio",
     "retry": "Riprova",

@@ -8,6 +8,7 @@
     "repair": "Réparer la prise en charge de GreenEye",
     "affected": "Ces mods ont besoin de GreenEye pour fonctionner. {mods}",
     "quarantine": "Si le fichier disparaît à nouveau, vérifiez la quarantaine de votre antivirus.",
+    "runtimeNarrowHint": "Seule la prise en charge de GreenEye (kiln-greeneye.dll) est modifiée ; vos autres composants Runtime, configurations et réglages restent inchangés.",
     "wait": "Une fois le jeu fermé et Steam à jour, réessayez dans Mods. Le changement prendra effet au prochain démarrage.",
     "done": "GreenEye sera disponible au prochain démarrage",
     "retry": "Réessayer",

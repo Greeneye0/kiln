@@ -8,6 +8,7 @@
     "repair": "GreenEye サポートを修復",
     "affected": "次の MOD の実行には GreenEye サポートが必要です。{mods}",
     "quarantine": "ファイルが再び消えた場合は、ウイルス対策ソフトが隔離していないか確認してください。",
+    "runtimeNarrowHint": "変更されるのは GreenEye サポート（kiln-greeneye.dll）のみです。他のランタイムパーツ、設定ファイル、オプションはそのまま維持されます。",
     "wait": "ゲームを終了し、Steam の更新が完了してから MOD で再試行してください。次回の起動時に反映されます。",
     "done": "次回の起動時に GreenEye を使用できます",
     "retry": "再試行",

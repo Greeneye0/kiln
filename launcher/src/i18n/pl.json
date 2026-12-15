@@ -8,6 +8,7 @@
     "repair": "Napraw obsługę GreenEye",
     "affected": "Te mody wymagają obsługi GreenEye. {mods}",
     "quarantine": "Jeśli plik znów zniknie, sprawdź kwarantannę programu antywirusowego.",
+    "runtimeNarrowHint": "Zmieniona zostanie tylko obsługa GreenEye (kiln-greeneye.dll); pozostałe części środowiska uruchomieniowego, konfiguracje i ustawienia pozostaną bez zmian.",
     "wait": "Po zamknięciu gry i zakończeniu aktualizacji Steam spróbuj ponownie w sekcji Mody. Zmiana zadziała przy następnym uruchomieniu.",
     "done": "Obsługa GreenEye będzie dostępna przy następnym uruchomieniu",
     "retry": "Spróbuj ponownie",

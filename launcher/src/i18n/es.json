@@ -8,6 +8,7 @@
     "repair": "Reparar compatibilidad con GreenEye",
     "affected": "Estos mods necesitan compatibilidad con GreenEye para funcionar. {mods}",
     "quarantine": "Si el archivo vuelve a desaparecer, revisa la cuarentena del antivirus.",
+    "runtimeNarrowHint": "Solo se cambia la compatibilidad con GreenEye (kiln-greeneye.dll); tus demás partes del entorno de ejecución, configuraciones y ajustes permanecen igual.",
     "wait": "Cuando se cierre el juego y Steam termine de actualizar, reinténtalo en Mods. El cambio se aplicará en el siguiente inicio.",
     "done": "GreenEye estará disponible en el siguiente inicio",
     "retry": "Reintentar",

@@ -1,0 +1,148 @@
+// #316 RuntimePage narrow confirmed GreenEye activation/repair route (E2E):
+//   Covers deliberately deselected GreenEye (greyed Installed on bundle row), cancel preserving user choices,
+//   confirmed narrow activation preserving other deselected/missing parts, missing-DLL narrow repair,
+//   running/steamUpdating disabled states, repairBlocked and healthy hidden states.
+import { expect, test, type Page } from "@playwright/test";
+
+type Mock = {
+  __kilnMock: {
+    setGreeneyeRuntime: (patch: {
+      components?: string[];
+      deselected?: string[];
+      greeneye?: "off" | "missing" | "modified" | "unverified";
+      greeneyeCanApply?: boolean;
+      modified?: string[];
+      missingFiles?: string[];
+      repairBlocked?: string;
+    }) => void;
+    installCalls: () => { version: string; options: Record<string, unknown> }[];
+    clearInstallCalls: () => void;
+    setSteamUpdating: (on: boolean) => void;
+    startOutside: (secondsAgo: number) => void;
+  };
+};
+
+const INSTALLED = "0.2.0-dev+20261104.0f1ffa6";
+
+async function openRuntime(page: Page) {
+  await page.goto("/#/runtime");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  if (await page.evaluate(() => location.hash !== "#/runtime")) {
+    await page.evaluate(() => { location.hash = "#/runtime"; });
+  }
+  await expect(page.getByRole("row").filter({ hasText: INSTALLED })).toBeVisible();
+}
+
+test("deselected GreenEye keeps bundle Installed disabled, Cancel preserves choices, Confirm installs only GreenEye and keeps other parts", async ({ page }) => {
+  await openRuntime(page);
+  await page.evaluate(() => {
+    const m = (window as unknown as Mock).__kilnMock;
+    m.clearInstallCalls();
+    // Deliberately deselected greeneye + eml, and emf missing as a separate missing part
+    m.setGreeneyeRuntime({
+      components: ["core"],
+      deselected: ["greeneye", "eml"],
+      greeneye: "off",
+      greeneyeCanApply: true,
+    });
+  });
+
+  const partsList = page.getByRole("list", { name: "Parts" });
+  await expect(partsList.getByRole("listitem", { name: "greeneye: Turned off" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "eml: Turned off" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "emf: Missing" })).toBeVisible();
+
+  const geBtn = page.getByTestId("runtime-greeneye-action");
+  await expect(geBtn).toBeEnabled();
+  await expect(geBtn).toHaveText("Install GreenEye support");
+
+  // Open confirmation dialog and Cancel -> nothing written, user choices preserved
+  await geBtn.click();
+  const dialog = page.getByRole("dialog", { name: "Install GreenEye support" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(INSTALLED);
+  await expect(dialog.getByTestId("runtime-greeneye-detail")).toContainText("kiln-greeneye.dll");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls())).toEqual([]);
+  await expect(partsList.getByRole("listitem", { name: "greeneye: Turned off" })).toBeVisible();
+
+  // Reopen and Confirm -> calls narrow { greeneye: "off" } only; eml stays Turned off, emf stays Missing
+  await geBtn.click();
+  await dialog.getByTestId("runtime-greeneye-confirm").click();
+  await expect(page.locator(".k-toast").filter({ hasText: "GreenEye support is ready for the next start" })).toBeVisible({ timeout: 8000 });
+  const calls = await page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls());
+  expect(calls).toEqual([{ version: INSTALLED, options: { greeneye: "off" } }]);
+  await expect(partsList.getByRole("listitem", { name: "greeneye: Installed" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "eml: Turned off" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "emf: Missing" })).toBeVisible();
+  await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
+});
+
+test("deselected-only GreenEye (no missing parts) still lets user turn it on while bundle Installed stays disabled", async ({ page }) => {
+  await openRuntime(page);
+  await page.evaluate(() => {
+    const m = (window as unknown as Mock).__kilnMock;
+    m.setGreeneyeRuntime({
+      components: ["core", "emf", "eml"],
+      deselected: ["greeneye"],
+      greeneye: "off",
+      greeneyeCanApply: true,
+    });
+  });
+  const row = page.getByRole("row").filter({ hasText: INSTALLED });
+  await expect(row.getByRole("button", { name: "Installed" })).toBeDisabled();
+  await expect(page.getByTestId("runtime-greeneye-action")).toBeEnabled();
+  await expect(page.getByTestId("runtime-greeneye-action")).toHaveText("Install GreenEye support");
+
+  // Steam updating and running game disable the narrow button
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setSteamUpdating(true));
+  await expect(page.getByTestId("runtime-greeneye-action")).toBeDisabled();
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setSteamUpdating(false));
+  await expect(page.getByTestId("runtime-greeneye-action")).toBeEnabled();
+
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.startOutside(5));
+  await expect(page.getByTestId("runtime-greeneye-action")).toBeDisabled();
+});
+
+test("missing kiln-greeneye.dll offers narrow Repair with quarantine hint; blocked and healthy hide it", async ({ page }) => {
+  await openRuntime(page);
+  await page.evaluate(() => {
+    const m = (window as unknown as Mock).__kilnMock;
+    m.clearInstallCalls();
+    m.setGreeneyeRuntime({
+      components: ["core", "emf", "eml", "greeneye"],
+      deselected: [],
+      greeneye: "missing",
+      greeneyeCanApply: true,
+      modified: ["kiln/plugins/kiln-greeneye.dll"],
+      missingFiles: ["kiln/plugins/kiln-greeneye.dll"],
+    });
+  });
+
+  const btn = page.getByTestId("runtime-greeneye-action");
+  await expect(btn).toBeEnabled();
+  await expect(btn).toHaveText("Repair GreenEye support");
+  await btn.click();
+  const dialog = page.getByRole("dialog", { name: "Repair GreenEye support" });
+  await expect(dialog.getByTestId("runtime-greeneye-detail")).toContainText("quarantined");
+  await dialog.getByTestId("runtime-greeneye-confirm").click();
+  await expect(page.locator(".k-toast").filter({ hasText: "GreenEye support is ready for the next start" })).toBeVisible({ timeout: 8000 });
+  expect(await page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls())).toEqual([
+    { version: INSTALLED, options: { greeneye: "missing" } },
+  ]);
+  // Healthy now -> hidden
+  await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
+
+  // Blocked -> hidden even when off + greeneyeCanApply
+  await page.evaluate(() => {
+    (window as unknown as Mock).__kilnMock.setGreeneyeRuntime({
+      components: ["core", "emf", "eml"],
+      deselected: ["greeneye"],
+      greeneye: "off",
+      greeneyeCanApply: true,
+      repairBlocked: "Another file occupies dinput8.dll",
+    });
+  });
+  await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
+});

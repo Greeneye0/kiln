@@ -8,6 +8,7 @@
     "repair": "修复 GreenEye 支持",
     "affected": "以下模组需要 GreenEye 支持才能运行。{mods}",
     "quarantine": "如果文件再次消失，请检查杀毒软件是否将其隔离。",
+    "runtimeNarrowHint": "仅更改 GreenEye 支持（kiln-greeneye.dll）；其他运行时组件、配置文件和设置都将保持不变。",
     "wait": "游戏关闭且 Steam 更新完成后，请在模组中重试。更改将在下次启动时生效。",
     "done": "下次启动时即可使用 GreenEye 支持",
     "retry": "重试",

@@ -8,6 +8,7 @@
     "repair": "GreenEye 지원 복구",
     "affected": "다음 모드를 실행하려면 GreenEye 지원이 필요합니다. {mods}",
     "quarantine": "파일이 다시 사라지면 백신에서 격리했는지 확인하세요.",
+    "runtimeNarrowHint": "GreenEye 지원(kiln-greeneye.dll)만 변경됩니다. 다른 런타임 구성 요소, 설정 파일 및 옵션은 그대로 유지됩니다.",
     "wait": "게임이 종료되고 Steam 업데이트가 끝나면 모드에서 다시 시도하세요. 다음 실행부터 적용됩니다.",
     "done": "다음 실행부터 GreenEye를 사용할 수 있습니다",
     "retry": "다시 시도",

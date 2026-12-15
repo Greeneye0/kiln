@@ -66,6 +66,7 @@ export function partRows(b: RuntimeBundle | null, side: RunSide, receipt: Instal
     state: inGame.includes(p.name) ? "installed" : plan.includes(p.name) ? "missing" : off.includes(p.name) ? "off" : "optional",
   }));
   for (const c of inGame) if (!rows.some((r) => r.name === c)) rows.push({ name: c, state: "installed", part: null });
+  for (const c of off) if (!rows.some((r) => r.name === c)) rows.push({ name: c, state: "off", part: null });
   return rows;
 }
 

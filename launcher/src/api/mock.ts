@@ -1602,6 +1602,7 @@ const crashes: CrashReport[] = [{ name: "2026-11-03T22-10-04Z-night-sky.txt", cr
 const assets = { root: "/home/player/.local/share/kiln", editor: { present: true, bytes: 0 }, admin: { map: false, catalog: false, bytes: 0 } };
 /** runtime_install's versions (tests: `__kilnMock.installs()`). */
 const runtimeInstalls: string[] = [];
+const runtimeInstallCalls: { version: string; options: Record<string, unknown> }[] = [];
 // `?tabs=all`: every header tab shown by the player (Settings > General > Tabs, shell/navTabs.ts); absent: no choice yet,
 // the defaults (Catalog, Runtime, Conflicts and Community hidden)
 const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("tabs") : null;
@@ -2257,7 +2258,7 @@ const handlers: Record<string, Handler> = {
     const g = gameOf(gameId);
     if (running[gameId]) reject("game_running", "Close the game first.");
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No bundle ${version}.`);
-    const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null };
+    const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null; greeneye?: "off" | "missing" | "modified" | "unverified" };
     // like the backend: a part this side cannot take is refused before the task starts
     if (opts.components) {
       try { selectParts(b, g.kind, opts.components); }
@@ -2266,6 +2267,7 @@ const handlers: Record<string, Handler> = {
     const fail = failNextInstall;
     failNextInstall = null;
     runtimeInstalls.push(b.version);
+    runtimeInstallCalls.push({ version: b.version, options: clone(opts) });
     // runtime_rollback's own task, as the backend names it (its kind and "Roll back to <version>")
     const back = a.rollback === true;
     return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, ["Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
@@ -2273,9 +2275,22 @@ const handlers: Record<string, Handler> = {
       if (typeof fail === "string") reject("io", fail);
       if (fail) reject(fail.code, fail.message, fail.detail);
       if (st?.proxy?.kind === "shroudforge" && !opts.switchFromShroudforge) reject("refused", "ShroudForge is installed. Switch from ShroudForge to replace it.");
+      const prev = st?.receipt ?? null;
+      if (opts.greeneye) {
+        if (opts.greeneye === "unverified" || !prev) reject("conflict", "GreenEye support or the matching runtime changed. Check Runtime and try again.");
+        const prevComp = prev.runtime.components;
+        const components = opts.greeneye === "off" ? [...new Set([...prevComp, "greeneye"])].sort() : [...prevComp];
+        const deselected = (prev.runtime.deselected ?? []).filter((c) => c !== "greeneye");
+        const receipt: InstallReceipt = { ...baseReceipt, side: g.kind, installed: prev.installed, updated: now(), runtime: { version: b.version, sha256: b.sha256, components, deselected } };
+        const ge = "kiln/plugins/kiln-greeneye.dll";
+        const modified = (st?.modified ?? []).filter((f) => f.toLowerCase() !== ge);
+        const missingFiles = (st?.missingFiles ?? []).filter((f) => f.toLowerCase() !== ge);
+        runtime[gameId] = { ...st, installed: true, receipt, proxy: st?.proxy ?? kilnProxy, modified, missingFiles, greeneye: undefined, greeneyeCanApply: false };
+        emitGame(g.id, "status");
+        return { ...receipt, changedBackedUp: [], backup: null, resumedProfile: null, activation: null } satisfies InstallResult;
+      }
       // like install::resolve_components: an explicit choice records the defaults it leaves out; none keeps the game's
       // parts and adds every new or newly default one not turned off
-      const prev = st?.receipt ?? null;
       const components = opts.components ? selectParts(b, g.kind, opts.components) : resolveParts(b, g.kind, prev);
       const deselected = opts.components ? deselectedFor(b, g.kind, components, prev) : prev?.side === g.kind ? prev.runtime.deselected ?? [] : [];
       const receipt: InstallReceipt = { ...baseReceipt, side: g.kind, installed: st?.receipt?.installed ?? now(), updated: now(), runtime: { version: b.version, sha256: b.sha256, components, deselected } };
@@ -4461,6 +4476,38 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   },
   /** The runtime versions runtime_install put in, in order. */
   installs: () => [...runtimeInstalls],
+  installCalls: () => clone(runtimeInstallCalls),
+  clearInstallCalls: () => { runtimeInstallCalls.length = 0; },
+  /** Opt-in #316 GreenEye runtime state fixture for RuntimePage Playwright specs. */
+  setGreeneyeRuntime: (patch: {
+    components?: string[]; deselected?: string[]; greeneye?: "off" | "missing" | "modified" | "unverified";
+    greeneyeCanApply?: boolean; modified?: string[]; missingFiles?: string[]; repairBlocked?: string;
+  }, gameId = "client-steam") => {
+    const st = runtime[gameId];
+    if (!st?.receipt) return;
+    const b = bundles.find((x) => x.version === st.receipt!.runtime.version);
+    if (b && !b.components.includes("greeneye")) {
+      b.components = [...b.components, "greeneye"];
+      b.parts = [...(b.parts ?? []), mockPart("greeneye")];
+    }
+    runtime[gameId] = {
+      ...st,
+      receipt: {
+        ...st.receipt,
+        runtime: {
+          ...st.receipt.runtime,
+          components: patch.components ?? st.receipt.runtime.components,
+          deselected: patch.deselected ?? st.receipt.runtime.deselected,
+        },
+      },
+      greeneye: patch.greeneye,
+      greeneyeCanApply: patch.greeneyeCanApply,
+      modified: patch.modified ?? [],
+      missingFiles: patch.missingFiles ?? [],
+      repairBlocked: patch.repairBlocked,
+    };
+    emitGame(gameId, "status");
+  },
   pickTransfer: (path: string | null) => { queuedTransferPickPath = path; },
   seedTransferBundle: (path: string, bundle: MockTransferBundle) => { mockTransferBundles.set(path, bundle); },
   kilnDataFiles: (gameId = "client-steam") => clone(gameKilnData(gameId)),

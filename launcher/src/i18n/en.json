@@ -8,6 +8,7 @@
     "repair": "Repair GreenEye support",
     "affected": "These mods need GreenEye support to run. {mods}",
     "quarantine": "If the file disappears again, check whether your antivirus quarantined it.",
+    "runtimeNarrowHint": "Only GreenEye support (kiln-greeneye.dll) is changed; your other runtime parts, configs and settings stay as they are.",
     "wait": "After the game closes and Steam finishes updating, retry in Mods. The change takes effect at the next start.",
     "done": "GreenEye support is ready for the next start",
     "retry": "Retry",
