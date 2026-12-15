@@ -131,16 +131,46 @@ test.describe("desktop", () => {
     await expect(inlineRestore).toHaveCount(0);
     await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
 
-    // Multi-select Switch off on gameplay only -> strip explains settings left behind and Undo restores pinned 1.0.0.
+    // Multi-select Switch off on gameplay only -> strip explains settings left behind; resolving via inline Turn on clears the stale persistent strip!
     await list(page).getByRole("checkbox", { name: "Select Map (Greeneye · unlock-map-markers)" }).click();
     await selbar(page).getByRole("button", { name: "Switch off" }).click();
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("Switched 1 mod off");
     await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
     await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
-    await notice.getByTestId("companion-off-restore").click();
+    await rowByKey(page, "kiln/worst-map-controls").getByTestId("companion-restore").click();
+    await expect(notice).toHaveCount(0);
     await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+
+    // Multi-select Switch off of gameplay + another mod -> resolving ONLY the gameplay companion drops the stale companion warning while keeping plain Undo for the other mod.
+    await list(page).getByRole("checkbox", { name: "Select More Hotbars" }).click();
+    await selbar(page).getByRole("button", { name: "Switch off" }).click();
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Switched 2 mods off");
+    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
+    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+    // Turning gameplay back on via inline button clears the stale companion warning (data-testid="companion-off-notice" gone) while Undo stays for More Hotbars.
+    await rowByKey(page, "kiln/worst-map-controls").getByTestId("companion-restore").click();
+    await expect(notice).toHaveCount(0);
+    const plainUndo = page.locator(".k-mods-undo").filter({ hasText: "Switched 2 mods off" });
+    await expect(plainUndo).toBeVisible();
+    await expect(plainUndo).not.toContainText("settings only");
+    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+    await plainUndo.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => (await profileMods(page)).kiln.find((m) => m.id === "more-hotbars")?.enabled).toBe(true);
     await selbar(page).getByRole("button", { name: "Clear" }).click();
+
+    // Filtered Shown off (Kind = Greeneye hides Kiln Settings · Map) still catches hidden settings companion and Undo restores exact pinned v1.0.0.
+    await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Greeneye" });
+    await page.locator(".k-mods-more").click();
+    await page.getByRole("menuitem", { name: /^Shown off \(/ }).click();
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
+    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+    await notice.getByTestId("companion-off-restore").click();
+    await expect(notice).toHaveCount(0);
+    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+    await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Every kind" });
 
     // Switching declared settings off (deliberate opt-out of settings): no warning strip.
     await rowByKey(page, "kiln/worst-map-controls").getByRole("switch", { name: "Settings · Map (Kiln · worst-map-controls)" }).click();
@@ -253,5 +283,31 @@ test.describe("Deck", () => {
     expect((await sameNote.innerText()).toLowerCase()).not.toMatch(/settings|gameplay/);
     await pad(page, "b");
     await expect(rmDlg).toHaveCount(0);
+
+    // Deck multi-select (L2 + R2): Switch off gameplay warns in persistent notice with Undo; Remove… warns before confirm.
+    await geMap.focus();
+    await pad(page, "lt");
+    await pad(page, "rt");
+    const selMenu = page.locator('[data-deck-dialog="selected"]');
+    await expect(selMenu).toBeVisible();
+    await selMenu.locator('[data-deck-id="sel-off"]').focus();
+    await pad(page, "a");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
+    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+    await notice.getByRole("button", { name: "Undo" }).focus();
+    await pad(page, "a");
+    await expect(notice).toHaveCount(0);
+    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+
+    await pad(page, "rt");
+    await expect(selMenu).toBeVisible();
+    await selMenu.locator('[data-deck-id="sel-remove"]').focus();
+    await pad(page, "a");
+    const rmMany = page.locator('[data-deck-dialog="remove-many"]');
+    await expect(rmMany).toBeVisible();
+    await expect(rmMany.getByTestId("remove-companion-warning")).toContainText("Settings · Map (Kiln · worst-map-controls) stays switched on");
+    await pad(page, "b");
+    await expect(rmMany).toHaveCount(0);
   });
 });

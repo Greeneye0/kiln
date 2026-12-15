@@ -77,9 +77,9 @@ export default function Mods() {
       const rep = await runTask<AddReport>(() => api.foundAdd(game.id, mods.profileId!, f.path), { quiet: true });
       offerAdded(qc, game, rep);
       notifyAdd(rep);
-      if (rep.added.length || rep.already.length) toast.ok(t("deck.shared.isOn", { name: f.name }));
-      else toast.error({ code: "refused", message: rep.import.skipped[0]?.reason ?? t("deck.mods.notTaken") }, t("deck.mods.notTakenTitle", { name: f.name }));
-    } catch (e) { toast.error(e, t("deck.mods.couldNotAdd", { name: f.name })); }
+      if (rep.added.length || rep.already.length) toast.ok(t("deck.shared.isOn", { name: labelOf(r) }));
+      else toast.error({ code: "refused", message: rep.import.skipped[0]?.reason ?? t("deck.mods.notTaken") }, t("deck.mods.notTakenTitle", { name: labelOf(r) }));
+    } catch (e) { toast.error(e, t("deck.mods.couldNotAdd", { name: labelOf(r) })); }
     finally {
       setBusy(null);
       void qc.invalidateQueries({ queryKey: ["found_scan"] });
@@ -175,7 +175,7 @@ export default function Mods() {
     const r = focus;
     actions.push({ button: "y", label: cooking === r.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain"), disabled: running || !!cooking, run: () => {
       setCooking(r.key);
-      void cookAgain(game.id, r.id, r.name).finally(() => {
+      void cookAgain(game.id, r.id, labelOf(r)).finally(() => {
         setCooking(null);
         void qc.invalidateQueries({ queryKey: ["cook_plan"] });
       });

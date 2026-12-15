@@ -33,7 +33,7 @@ import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
 import {
-  bulkPlan, crossEngineNames, engineIdLabel, filterRows, groupMods, isCrossEngineSameName, kindsOf,
+  bulkPlan, changeKey, crossEngineNames, engineIdLabel, filterRows, groupMods, isCrossEngineSameName, kindsOf,
   modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, sideCounts, sideNow as sideAsShown, sidesOf,
   switchOffCompanionMessage, type BulkPlan, type ModRow, type RowSide,
 } from "../../shell/mods";
@@ -48,7 +48,10 @@ import {
 import { canReplaceDll, replacementLabel } from "../../shell/replaceDll";
 import { otherVersions, rollBack, rollbackTargets } from "../../shell/rollback";
 import { NONE, all as selectAll, ownerOf, pick as pickSelected, pruneSelection, range as selectRange, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
-import { companionOffStillApplies, getCompanionOff, setCompanionOff, subscribeCompanionOff, type BulkUndo, type useMods } from "../../shell/useMods";
+import {
+  companionOffStillApplies, companionWatchPairs, forgetBulkUndo, getCompanionOff, setCompanionOff,
+  subscribeCompanionOff, type BulkUndo, type CompanionWatchPair, type useMods,
+} from "../../shell/useMods";
 import { withDropin } from "../profiles/dropins";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
@@ -75,18 +78,39 @@ const RESTORE_SHOWN = 3;
 /** The last bulk switch, for the Undo under the bar: kept outside the list (like the selection), so the list shown
  *  again within its time (back from another page, a start's bar) has it too. No toast: the strip is the one place it
  *  says what the switch did (and what it left out) and offers its Undo (HadToRegister 12-01). */
-interface LastBulk { rec: BulkUndo; text: string; detail?: string; warn?: boolean }
+interface LastBulk { rec: BulkUndo; text: string; detail?: string; baseDetail?: string; warn?: boolean; companionPairs?: CompanionWatchPair[] }
 let lastBulk: LastBulk | null = null;
 const lastBulkSubs = new Set<() => void>();
 function setLastBulk(next: LastBulk | null) {
   lastBulk = next;
   lastBulkSubs.forEach((f) => f());
 }
+function settleBulkCompanion(cur: LastBulk) {
+  const rec = cur.rec;
+  if (rec.changes.every((c) => rec.touched.has(changeKey(c)))) {
+    forgetBulkUndo(rec);
+    setLastBulk(null);
+  } else {
+    const next: LastBulk = { rec, text: cur.text, detail: cur.baseDetail };
+    setLastBulk(next);
+    setTimeout(() => { if (lastBulk === next) { forgetBulkUndo(rec); setLastBulk(null); } }, BULK_UNDO_MS);
+  }
+}
 const subscribeLastBulk = (f: () => void) => { lastBulkSubs.add(f); return () => { lastBulkSubs.delete(f); }; };
 // another profile loaded in its game: the Undo under the bar goes (shell/useMods.ts ends the record too), also when the
 // first profile is loaded again within its time
 onProfileSwitch((gameId, profileId) => {
-  if (lastBulk && lastBulk.rec.gameId === gameId && (profileId === undefined || lastBulk.rec.profileId !== profileId)) setLastBulk(null);
+  if (lastBulk && lastBulk.rec.gameId === gameId && (profileId === undefined || lastBulk.rec.profileId !== profileId)) {
+    forgetBulkUndo(lastBulk.rec);
+    setLastBulk(null);
+  }
+});
+// A newer single-toggle companion notice supersedes an earlier bulk companion warning so only one companion strip shows.
+subscribeCompanionOff(() => {
+  const co = getCompanionOff();
+  if (co && lastBulk?.warn && lastBulk.rec.gameId === co.rec.gameId && lastBulk.rec.profileId === co.rec.profileId) {
+    settleBulkCompanion(lastBulk);
+  }
 });
 /** Undo of a bulk switch, from under the bar: the strip goes, and the list as it is now undoes it. */
 async function undoBulk(rec: BulkUndo, t: ReturnType<typeof useT>) {
@@ -222,11 +246,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           const result = await api.libraryReplaceDll(pid, entry, paths[0], confirmed);
           await Promise.all([qc.invalidateQueries({ queryKey: ["library_list"] }), qc.invalidateQueries({ queryKey: qk.profile(pid) }),
             qc.invalidateQueries({ queryKey: ["profile_resolve"] }), qc.invalidateQueries({ queryKey: ["found_scan"] })]);
-          toast.ok(t("mods.list.replacedDll", { name: r.name }), result.notices.join(" ") || undefined);
+          toast.ok(t("mods.list.replacedDll", { name: labelOf(r) }), result.notices.join(" ") || undefined);
         } catch (e) {
           const err = e as { message?: string; detail?: { replaceDllConfirmation?: boolean } };
           if (!confirmed && err.detail?.replaceDllConfirmation) setReplaceConfirm({ message: err.message ?? t("mods.list.confirmReplacement"), run: () => run(true) });
-          else toast.error(e, t("mods.list.replaceDllFailed", { name: r.name }));
+          else toast.error(e, t("mods.list.replaceDllFailed", { name: labelOf(r) }));
         } finally { setBusy(null); }
       };
       await run(false);
@@ -281,10 +305,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const sharedNames = useMemo(() => crossEngineNames(mods.rows), [mods.rows]);
   const labelOf = (r: ModRow) => rowLabel(r, sharedNames);
   /** A bulk switch done: what it did and its Undo at once, under the bar, for BULK_UNDO_MS or until the next one. */
-  const offerUndo = (undo: BulkUndo, text: string, detail?: string, opts?: { warn?: boolean; persist?: boolean }) => {
-    const mine: LastBulk = { rec: undo, text, detail, warn: opts?.warn };
+  const offerUndo = (undo: BulkUndo, text: string, detail?: string, opts?: { warn?: boolean; persist?: boolean; baseDetail?: string; companionPairs?: CompanionWatchPair[] }) => {
+    if (lastBulk && lastBulk.rec !== undo) forgetBulkUndo(lastBulk.rec);
+    const mine: LastBulk = { rec: undo, text, detail, baseDetail: opts?.baseDetail, warn: opts?.warn, companionPairs: opts?.companionPairs };
     setLastBulk(mine);
-    if (!opts?.persist) setTimeout(() => { if (lastBulk === mine) setLastBulk(null); }, BULK_UNDO_MS);
+    if (!opts?.persist) setTimeout(() => { if (lastBulk === mine) { forgetBulkUndo(mine.rec); setLastBulk(null); } }, BULK_UNDO_MS);
   };
   /** All on / All off, and the selection's Switch on / Switch off: the same plan, one save, the same Undo. */
   const switchRows = (rows: ModRow[], on: boolean, scope: "all" | "shown" | "selected") => {
@@ -295,7 +320,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const left = plan.left.length ? t("mods.list.leftOut", { count: plan.left.length, why: [...new Set(plan.left.map((l) => l.why))].join("; ") }) : undefined;
     if (!on && leftBehind.length) {
       const msg = switchOffCompanionMessage(leftBehind, sharedNames);
-      offerUndo(undo, t("mods.list.switchedOff", { count: n }), [msg.detail, left].filter(Boolean).join(" "), { warn: true, persist: true });
+      offerUndo(undo, t("mods.list.switchedOff", { count: n }), [msg.detail, left].filter(Boolean).join(" "), {
+        warn: true, persist: true, baseDetail: left, companionPairs: companionWatchPairs(leftBehind),
+      });
     } else {
       offerUndo(undo, on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), left);
     }
@@ -315,9 +342,15 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ? companionOff : null;
   useEffect(() => {
     if (!mods.loading && mods.rows.length > 0 && companionOffHere && !companionOffStillApplies(companionOffHere, mods.rows)) {
+      forgetBulkUndo(companionOffHere.rec);
       setCompanionOff(null);
     }
   }, [mods.loading, mods.rows, companionOffHere]);
+  useEffect(() => {
+    if (!mods.loading && mods.rows.length > 0 && undoHere?.companionPairs && !companionOffStillApplies(undoHere.companionPairs, mods.rows)) {
+      settleBulkCompanion(undoHere);
+    }
+  }, [mods.loading, mods.rows, undoHere]);
 
   // ---- the selection (shell/selection.ts): one loaded profile's in one game, kept outside the list, so a hidden list
   // (a start's bar) gets it back; another profile loaded meanwhile (or one made again under the same id) has none ----
@@ -469,10 +502,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       const skipped = rep.import.skipped[0];
       offerAdded(qc, game, rep);
       notifyAdd(rep);
-      if (!rep.added.length && !rep.already.length && skipped) toast.error({ code: "refused", message: skipped.reason }, t("mods.list.libraryRefused", { name: f.name }));
-      else toast.ok(t("mods.list.isOn", { name: f.name }), rep.applied ? t("mods.list.writtenToGame") : undefined);
+      if (!rep.added.length && !rep.already.length && skipped) toast.error({ code: "refused", message: skipped.reason }, t("mods.list.libraryRefused", { name: labelOf(r) }));
+      else toast.ok(t("mods.list.isOn", { name: labelOf(r) }), rep.applied ? t("mods.list.writtenToGame") : undefined);
     } catch (e) {
-      toast.error(e, t("mods.list.addFailed", { name: f.name }));
+      toast.error(e, t("mods.list.addFailed", { name: labelOf(r) }));
     } finally {
       setBusy(null);
       void qc.invalidateQueries({ queryKey: ["found_scan"] });
@@ -485,7 +518,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const takeChanged = async (r: ModRow) => {
     if (!r.changed) return;
     setBusy(r.key);
-    try { await takeOver(qc, r.changed, r.name); } finally { setBusy(null); }
+    try { await takeOver(qc, r.changed, labelOf(r)); } finally { setBusy(null); }
   };
 
   /** Open folder (the mod's own folder in the game, when it has one), Open library copy (always, when the Library has it; the
@@ -526,18 +559,23 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(r.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, onSelect: () => void takeChanged(r) }] : []),
       ...sw,
       ...(canReplaceDll(r.kind, !!r.lib, !!r.entry && !!pid) ? [{ label: t("mods.list.replaceDllMenu"), disabled: !!busy || !api.isTauri(), onSelect: () => void replaceDll(r) }] : []),
-      ...(r.kind && r.entry && SETTINGS_KINDS.includes(r.kind) ? [{ label: t("mods.list.settings"), onSelect: () => setSettings({ kind: r.kind!, id: r.id, name: r.name }) }] : []),
+      ...(r.kind && r.entry && SETTINGS_KINDS.includes(r.kind) ? [{ label: t("mods.list.settings"), onSelect: () => setSettings({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
       ...(withConfig.has(r.id) ? [{ label: t("mods.list.configs"), onSelect: () => setConfigs(r.id) }] : []),
       ...(r.kind === "kiln" && r.on && cookable.has(r.id) ? [{ label: t("mods.list.cookAgain"), disabled: running,
-        onSelect: () => void cookAgain(game.id, r.id, r.name).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
+        onSelect: () => void cookAgain(game.id, r.id, labelOf(r)).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
       ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
       // an earlier version an update kept, with its settings (shell/rollback.ts)
       ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy,
-        onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, r.name, v, mods.edit.flush) })) : []),
+        onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
       { label: t("mods.details.menuItem"), onSelect: () => openDetails(r.key) },
       ...folderItems(offerOf(r)),
-      ...(r.kind && r.lib ? [{ label: t("mods.list.updates"), onSelect: () => setSource({ kind: r.kind!, id: r.id, name: r.name }) }] : []),
-      ...(versions.length > 1 ? versions.filter((v) => v.version !== r.entry?.version).map((v) => ({ label: t("mods.list.removeVersion", { version: v.version }), danger: true, disabled: running, onSelect: () => setRm({ row: r, version: v.version }) })) : []),
+      ...(r.kind && r.lib ? [{ label: t("mods.list.updates"), onSelect: () => setSource({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
+      ...(() => {
+        const distinct = [...new Set(versions.map((v) => v.version))];
+        return distinct.length > 1
+          ? distinct.filter((ver) => ver !== r.entry?.version).map((ver) => ({ label: t("mods.list.removeVersion", { version: ver }), danger: true, disabled: running, onSelect: () => setRm({ row: r, version: ver }) }))
+          : [];
+      })(),
       { label: t("common.remove"), danger: true, disabled: running, onSelect: () => setRm({ row: r, version: null }) },
     ];
   };
@@ -646,7 +684,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <span className="k-mods-undo-text">{undoHere.text}</span>
           {undoHere.detail && <span className="k-hint">{undoHere.detail}</span>}
           <button type="button" className="k-link" data-testid={undoHere.warn ? "companion-off-restore" : undefined} onClick={() => void undoBulk(undoHere.rec, t)}>{t("common.undo")}</button>
-          <button type="button" className="k-link k-mods-undo-close" data-testid={undoHere.warn ? "companion-off-dismiss" : undefined} onClick={() => setLastBulk(null)}>{t("common.ok")}</button>
+          <button type="button" className="k-link k-mods-undo-close" data-testid={undoHere.warn ? "companion-off-dismiss" : undefined} onClick={() => { forgetBulkUndo(undoHere.rec); setLastBulk(null); }}>{t("common.ok")}</button>
         </div>
       )}
       {companionOffHere && (
@@ -654,7 +692,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <span className="k-mods-undo-text">{companionOffHere.title}</span>
           <span className="k-hint">{companionOffHere.detail}</span>
           <button type="button" className="k-link" data-testid="companion-off-restore" onClick={() => void undoBulk(companionOffHere.rec, t)}>{t("companions.turnBackOn")}</button>
-          <button type="button" className="k-link k-mods-undo-close" data-testid="companion-off-dismiss" onClick={() => setCompanionOff(null)}>{t("common.ok")}</button>
+          <button type="button" className="k-link k-mods-undo-close" data-testid="companion-off-dismiss" onClick={() => { forgetBulkUndo(companionOffHere.rec); setCompanionOff(null); }}>{t("common.ok")}</button>
         </div>
       )}
       <Modal open={!!replaceConfirm} title={t("mods.list.replaceDllConfirm")} onClose={() => setReplaceConfirm(null)}
