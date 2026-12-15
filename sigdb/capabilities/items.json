@@ -1877,7 +1877,7 @@
           ],
           "literals": [
             "native/services/items/item_configs_logic.h:22 numeric type hashes and widths",
-            "native/services/items/item_configs_logic.h:32 0x18 ImpactVariable stride, ID +4, type +8 and offset +14",
+            "native/services/abilities/engine.h:63-72 ImpactVariable descriptor with config ID, type, size and offset",
             "native/services/items/item_configs_logic.h:38 four 0x20 byte scaled references",
             "native/services/items/item_configs.cpp:166 stopped bit 0x08"
           ],

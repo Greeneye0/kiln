@@ -38,6 +38,7 @@ native/services/items/client_items.cpp	symbol_lookup 4
 native/services/items/client_stations.cpp	symbol_lookup 2
 native/services/items/dyes.cpp	fn_cast 1, symbol_lookup 1
 native/services/items/gems.cpp	symbol_lookup 1
+native/services/items/item_configs.cpp	fn_cast 1, raw_hook 1, symbol_lookup 1
 native/services/items/items.cpp	symbol_lookup 1
 native/services/items/perks.cpp	fn_cast 1, raw_hook 1, symbol_lookup 1
 native/services/items/pide.cpp	symbol_lookup 3
