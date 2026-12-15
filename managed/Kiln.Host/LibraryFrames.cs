@@ -21,6 +21,7 @@ internal sealed partial class LibraryRuntime
         private readonly ModContext? _previous;
         private readonly SynchronizationContext? _sync;
         private readonly ModAttribution.FlowToken? _flow;
+        private readonly bool _switched;
         private readonly ulong _decision;
         private readonly bool _verified;
         private readonly bool _readOnly;
@@ -36,7 +37,8 @@ internal sealed partial class LibraryRuntime
             _readOnly = LibraryExecution.ReadOnly;
             LibraryExecution.ReadOnly = _readOnly || next.ReadOnly;
             _previous = ModContext.CurrentMod;
-            _flow = ModAttribution.Enter(mod);
+            _switched = !ReferenceEquals(ModAttribution.FlowedMod, mod);
+            if (_switched) _flow = ModAttribution.Enter(mod);
             _sync = SynchronizationContext.Current;
             _decision = Events.DecidedBy;
             ModContext.CurrentMod = mod;
@@ -46,7 +48,7 @@ internal sealed partial class LibraryRuntime
         public void Dispose()
         {
             ModContext.CurrentMod = _previous;
-            ModAttribution.Restore(_flow);
+            if (_switched) ModAttribution.Restore(_flow);
             SynchronizationContext.SetSynchronizationContext(_sync);
             Events.DecidedBy = _decision;
             LibraryExecution.Verified = _verified;

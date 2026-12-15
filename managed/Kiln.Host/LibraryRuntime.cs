@@ -154,6 +154,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
     internal sealed class Participant(LibraryRuntime runtime, LoadedMod mod, Publication set, long generation) : ILibraryClient
     {
         internal readonly LoadedMod Mod = mod;
+        internal readonly OwnerFlow Flow = new(mod.ModContext);
         internal readonly Publication Set = set;
         internal readonly long Generation = generation;
         internal readonly object Stamp = new();

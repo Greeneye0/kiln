@@ -30,7 +30,11 @@ Run `native.sh <fresh output> --actions` through the same exec runner. Append `-
 
 The isolated native site accepts an optional host account lookup at construction. It requests the same owner and target labels as the v1 dispatcher during registration. The host must keep any counter it returns alive until all captured views drain. Handlers share the existing hook timing implementation. This fixture uses steady-clock nanoseconds and pauses a replacement's timer during its call to the original. Keep these counters separate from live hook counters, which use a different clock.
 
-The sanitizer tests enable accounting and check faulted, skipped, retired and shared subscriptions, including tap vs entry costs and both read paths. The matched microbenchmarks and allocation rows use the default setup with no subscriber accounts on either arm. They do not qualify an instrumented runtime.
+The sanitizer tests enable accounting and check faulted, skipped, retired and shared subscriptions, including tap and entry costs and both read paths. Matched throughput runs use no subscriber accounts on either arm. The allocation suite retains 34 original rows and adds eight instrumented rows checking 77,256 callback accounts, including forced publication pinning. This checks allocation and attribution. Instrumented throughput needs a separate study.
+
+## Managed callback isolation
+
+Keep the original attribution control. It measures a direct logical owner switch and restore in a mod's execution context. Cached dispatch may use a derived execution context for the exact current caller. The control is still measured independently, and its cost is never subtracted. Compare the total allocated bytes on each warmed bound quote and on each modifier count. The library flow tests additionally exercise a changed caller context, suppressed flow, workers, callback faults and collection of the previous caller. A passing allocation check does not imply a throughput pass.
 
 ## Cost of many direct callers
 

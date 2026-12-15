@@ -1801,47 +1801,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (mod.Disabled || mod.Library is { Ready: false } || _libraries is not null && mod.ModContext.Unloading) continue;
             var start = PreTiming.Now();
             PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
-            var previous = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
-            HostAccess.Current = mod.ModContext;
-            try
-            {
-                DrainPending(mod);
-                if (!mod.Disabled && mod.ModContext.Messages.HasDeliverable)
-                    mod.ModContext.Messages.Deliver((m, e) => Fault(mod, $"message handler '{m.Method}' (from {m.Sender})", e));
-                if (!mod.Disabled && gameLines.Count > 0 && mod.ModContext.GameLog.HasListeners)
-                    foreach (var (level, text) in gameLines)
-                    {
-                        try
-                        {
-                            if (mod.Library is null) mod.ModContext.GameLog.Raise(level, text);
-                            else mod.ModContext.GameLog.RaiseLibrary(level, text, mod.ModContext.Libraries);
-                        }
-                        catch (Exception e)
-                        {
-                            Fault(mod, "GameLog", e);
-                            if (mod.Disabled) break;
-                        }
-                    }
-                if (!mod.Disabled)
-                {
-                    try
-                    {
-                        if (mod.Library is { } participant) _libraries!.Tick(participant, role, in tick);
-                        else mod.ModContext.Tick.RaisePre(in tick);
-                    }
-                    catch (Exception e)
-                    {
-                        Fault(mod, "Pre", e);
-                    }
-                }
-            }
-            finally
-            {
-                SynchronizationContext.SetSynchronizationContext(previous);
-                HostAccess.Current = null;
-                PreTiming.Leave();
-            }
+            DeliverTick(mod, tick, role, gameLines);
             var ticks = PreTiming.Now() - start;
             Account(mod, ticks, pre: true);
             PreTiming.Account(mod.PreLabel, ticks);  // over 250 ms: "mod <id> took N ms in Pre", once per session
@@ -1862,28 +1822,94 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (mod.Disabled || !mod.ModContext.Tick.HasPost || _libraries is not null && mod.ModContext.Unloading) continue;
             var start = Stopwatch.GetTimestamp();
             PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
-            var previous = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
-            HostAccess.Current = mod.ModContext;
-            try
-            {
-                if (mod.Library is null) mod.ModContext.Tick.RaisePost(in tick);
-                else mod.ModContext.Tick.RaiseLibrary(in tick, mod.ModContext.Libraries, post: true);
-            }
-            catch (Exception e)
-            {
-                Fault(mod, "Post", e);
-            }
-            finally
-            {
-                SynchronizationContext.SetSynchronizationContext(previous);
-                HostAccess.Current = null;
-                PreTiming.Leave();
-            }
+            DeliverTick(mod, tick, LibraryRole.None, null);
             Account(mod, Stopwatch.GetTimestamp() - start, pre: false);
         }
         FlushDeferred();
     }
+
+    // Enter the same cached flow for the whole tick. Creating a fresh outer
+    // AsyncLocal map each step would also invalidate every member's cache.
+    private void DeliverTick(LoadedMod mod, TickInfo tick, LibraryRole role, IReadOnlyList<(LogLevel Level, string Text)>? lines)
+    {
+        try
+        {
+            var work = new TickDelivery(this, mod, tick, role, lines);
+            if (mod.Library is { } owner) LibraryRuntime.OwnedWork<TickDelivery>.Invoke(owner, ref work);
+            else work.Run();
+        }
+        finally { PreTiming.Leave(); }
+    }
+
+    private readonly struct TickDelivery(ModManager manager, LoadedMod mod, TickInfo tick, LibraryRole role,
+        IReadOnlyList<(LogLevel Level, string Text)>? lines) : LibraryRuntime.IOwnedWork
+    {
+        public void Run()
+        {
+            using var ordinary = new LibraryExecution.Suspension();
+            var previous = SynchronizationContext.Current;
+            var prior = ModContext.CurrentMod;
+            var token = ModAttribution.Enter(mod.ModContext);
+            SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
+            ModContext.CurrentMod = mod.ModContext;
+            try
+            {
+                if (lines is not null) manager.DeliverPre(mod, in tick, role, lines);
+                else
+                {
+                    try
+                    {
+                        if (mod.Library is null) mod.ModContext.Tick.RaisePost(in tick);
+                        else mod.ModContext.Tick.RaiseLibrary(in tick, mod.ModContext.Libraries, post: true);
+                    }
+                    catch (Exception e) { manager.Fault(mod, "Post", e); }
+                }
+            }
+            finally
+            {
+                ModContext.CurrentMod = prior;
+                ModAttribution.Restore(token);
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+    }
+
+    private void DeliverPre(LoadedMod mod, in TickInfo tick, LibraryRole role, IReadOnlyList<(LogLevel Level, string Text)> gameLines)
+    {
+        DrainPending(mod);
+        if (!mod.Disabled && mod.ModContext.Messages.HasDeliverable)
+            DeliverMessages(mod);
+        if (!mod.Disabled && gameLines.Count > 0 && mod.ModContext.GameLog.HasListeners)
+            foreach (var (level, text) in gameLines)
+            {
+                try
+                {
+                    if (mod.Library is null) mod.ModContext.GameLog.Raise(level, text);
+                    else mod.ModContext.GameLog.RaiseLibrary(level, text, mod.ModContext.Libraries);
+                }
+                catch (Exception e)
+                {
+                    Fault(mod, "GameLog", e);
+                    if (mod.Disabled) break;
+                }
+            }
+        if (!mod.Disabled)
+        {
+            try
+            {
+                if (mod.Library is { } participant) _libraries!.Tick(participant, role, in tick);
+                else mod.ModContext.Tick.RaisePre(in tick);
+            }
+            catch (Exception e)
+            {
+                Fault(mod, "Pre", e);
+            }
+        }
+    }
+
+    // Allocate a callback for a non-empty inbox only.
+    private void DeliverMessages(LoadedMod mod) =>
+        mod.ModContext.Messages.Deliver((m, e) => Fault(mod, $"message handler '{m.Method}' (from {m.Sender})", e));
 
     /// <summary>Per-mod time spent since the last call, then resets the counters.</summary>
     public IEnumerable<string> TakeStats(double seconds)
