@@ -282,8 +282,6 @@ internal sealed partial class PageHud
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T("hudbars.unavailable", ("why", support.BarsWhy)), GameTextStyle.UiSecondary, 18, UiToken.Warn, maxLines: 4, lineGap: 1.2f) + d.U(10);
         else if (!support.Panel && support.PanelWhy.Length > 0)
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T("hudbars.unavailable_panel", ("why", support.PanelWhy)), GameTextStyle.UiSecondary, 18, UiToken.Warn, maxLines: 4, lineGap: 1.2f) + d.U(10);
-        if (Bars.Dirty)
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("hudbars.unsaved"), GameTextStyle.UiSecondary, 18, UiToken.Info, maxLines: 3, lineGap: 1.2f) + d.U(10);
         return y;
     }
 

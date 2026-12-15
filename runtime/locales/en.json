@@ -1362,7 +1362,6 @@
     "reset_all": "Reset all bars",
     "apply": "Apply",
     "discard": "Discard",
-    "unsaved": "Not saved yet. Apply keeps it, Discard puts the saved bars back.",
     "unavailable": "The bars cannot be changed here: {why}",
     "unavailable_panel": "The panel's colour cannot be changed here: {why}",
     "status": {

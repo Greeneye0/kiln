@@ -3793,7 +3793,8 @@ colour (Kiln does not read the game's colours, so the row says "The game's own" 
 alpha. **Panel and status list** sets the colour of the dark panel behind the bars and whether the status list grows upward from the
 bottom of the food icons. **Reset bar** and **Reset all bars** stage the game's own look.
 
-**Draft, Apply and Discard.** A change is a draft that the game shows at once, as Kiln's own bar edits. While a draft differs from what
+**Draft, Apply and Discard.** A change is a draft that the game shows at once, as Kiln's own bar edits. (Behind the pause menu the
+game draws no HUD, so from there the change is seen once the menu is closed.) While a draft differs from what
 is saved, the page holds the same exclusive arrangement lease as the arrange mode: the page's other edits and **Arrange on screen** are
 off with a note, and a mod's HUD editor gets `Hud.BeginArrangement()` null as it does while any Kiln editor is open. **Apply** saves the
 layout and lets the lease go. **Discard** shows the saved layout again. **Esc** with unsaved changes asks first (Keep editing or
@@ -3843,12 +3844,12 @@ rows `ui.player_bar_edits` and `ui.player_bar_panel` are off, the rows say "Not 
 gives the reason: the capability's sentence, or what the table's status says after an edit went in. The two rows are separate: the panel's
 colour can be off while the rest works. Nothing throws, and a saved `bars` section is kept as it is.
 
-**Not seen in a game.** Everything here was written and run without one (unit tests with a fake table and lease, and the UI preview
-scenes `hud-bars`, `hud-bars-colour`, `hud-bars-panel`, `hud-bars-unsaved`, `hud-bars-discard`, `hud-bars-unavailable`,
-`hud-bars-nopanel` and `hud-bars-controller`). Not verified: that a bar moves, hides, recolours and reorders in the game as the page
-says, and that a colour keeps the game's blink and fade; the live preview while the menu is open over the play view; the picker with a
-mouse drag and with a controller; the page's layout at other resolutions, Kiln sizes and languages; the first call installing the hooks
-from the UI tick; a profile switch, a new world and a mod's own bar edits next to the player's.
+**Seen in a game, and not.** Seen on client 27234833, single player: the page and its picker with the mouse; a moved, recoloured
+and reordered health bar, the panel's colour and the status list's direction applied by **Apply**, written to `_hud-layout.json`
+and drawn in play; the **Esc** question; the saved layout applied again when the game is started anew. Not seen: the stamina bar
+(the test character shows stamina as a ring), hiding a bar from the page, the picker and the list with a controller, other
+resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
+through the debug bridge), and the unavailable states on an older core or game build.
 
 ## Floating damage numbers
 
