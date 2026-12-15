@@ -4963,6 +4963,7 @@
       "auto-loot": "Собственный лог Auto Loot Plus",
       "optiscaler-settings": "Настройки OptiScaler",
       "optiscaler-log": "Собственный лог OptiScaler",
+      "shroudforge-log": "Сообщения о запуске из журнала клиента ShroudForge",
       "mod-log": "Собственный лог другого мода"
     },
     "never": {

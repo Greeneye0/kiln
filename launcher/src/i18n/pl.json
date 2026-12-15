@@ -6205,6 +6205,7 @@
       "auto-loot": "Własny log Auto Loot Plus",
       "optiscaler-settings": "Ustawienia OptiScalera",
       "optiscaler-log": "Własny log OptiScalera",
+      "shroudforge-log": "Wpisy z uruchamiania w dzienniku klienta ShroudForge",
       "mod-log": "Własny log innego moda",
       "mod-data-log": "Własny log moda z jego folderu danych"
     },

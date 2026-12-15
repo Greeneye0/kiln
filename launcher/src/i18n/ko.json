@@ -4885,6 +4885,7 @@
       "auto-loot": "Auto Loot Plus 자체 로그",
       "optiscaler-settings": "OptiScaler 설정",
       "optiscaler-log": "OptiScaler 자체 로그",
+      "shroudforge-log": "ShroudForge 클라이언트 로그의 시작 메시지",
       "mod-log": "다른 모드 자체 로그"
     },
     "never": {

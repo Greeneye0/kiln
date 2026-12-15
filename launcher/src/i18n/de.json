@@ -4783,6 +4783,7 @@
       "auto-loot": "Das eigene Log von Auto Loot Plus",
       "optiscaler-settings": "Die Einstellungen von OptiScaler",
       "optiscaler-log": "Das eigene Log von OptiScaler",
+      "shroudforge-log": "Startmeldungen aus dem Protokoll des ShroudForge-Clients",
       "mod-log": "Das eigene Log einer anderen Mod"
     },
     "never": {

@@ -5,9 +5,32 @@ import { renderToStaticMarkup } from "react-dom/server";
 import "../src/i18n/index";
 import { registerLocale, setLanguage, t } from "../src/i18n";
 import { mockReportContents } from "../src/api/mockReport";
-import { ReportContentsBody, ReportContentsFooter, previewWithTimeout } from "../src/components/ReportContents";
+import { ReportContentsBody, ReportContentsFooter, aboutText, previewWithTimeout, toggled } from "../src/components/ReportContents";
 
 const noop = () => {};
+
+test("the optional ShroudForge file explains exactly which log lines go to support", () => {
+  const c = mockReportContents([]);
+  const path = "game/shroudforge/logs/shroudforge-client.log";
+  const file = { path, group: "mods" as const, about: "shroudforge-log", size: 64, excludable: true, excluded: false, replaced: {} };
+  c.files.push(file);
+  const description = "Startup lines from the ShroudForge client log";
+  expect(aboutText(file)).toBe(description);
+  const html = renderToStaticMarkup(
+    <ReportContentsBody contents={c} error={null} exclude={[]} onExclude={noop} onView={noop} onRetry={noop} />,
+  );
+  expect(html).toContain(description);
+  expect(html).toContain(path);
+  expect(toggled([], c, path)).toEqual([path]);
+  expect(toggled([], c, null)).toContain(path);
+  expect(aboutText({ ...file, about: "unknown-log" })).toBe(t("reportContents.about.mod-log"));
+
+  const dir = join(import.meta.dir, "..", "src", "i18n");
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const data = JSON.parse(readFileSync(join(dir, name), "utf8"));
+    expect(data.reportContents.about["shroudforge-log"], name).toContain("ShroudForge");
+  }
+});
 
 test("previewWithTimeout rejects with a clear error if report_preview hangs", async () => {
   const stalled = () => new Promise<string>(() => {});

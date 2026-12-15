@@ -4699,6 +4699,7 @@
       "auto-loot": "Auto Loot Plus 自身のログ",
       "optiscaler-settings": "OptiScaler の設定",
       "optiscaler-log": "OptiScaler 自身のログ",
+      "shroudforge-log": "ShroudForge クライアントのログにある起動時の記録",
       "mod-log": "ほかのモッド自身のログ"
     },
     "never": {

@@ -6223,6 +6223,7 @@
       "auto-loot": "Auto Loot Plus' own log",
       "optiscaler-settings": "OptiScaler's settings",
       "optiscaler-log": "OptiScaler's own log",
+      "shroudforge-log": "Startup lines from the ShroudForge client log",
       "mod-log": "Another mod's own log",
       "mod-data-log": "A mod's own log from its data folder"
     },

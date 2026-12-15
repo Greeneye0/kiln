@@ -5169,6 +5169,7 @@
       "auto-loot": "Auto Loot Plus 自己的日志",
       "optiscaler-settings": "OptiScaler 的设置",
       "optiscaler-log": "OptiScaler 自己的日志",
+      "shroudforge-log": "ShroudForge 客户端日志中的启动信息",
       "mod-log": "其他模组自己的日志"
     },
     "never": {
