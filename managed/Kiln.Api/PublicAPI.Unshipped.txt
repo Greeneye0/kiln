@@ -75,6 +75,19 @@
 [KILNX036]Kiln.LibraryOutcome.Completed = 1 -> Kiln.LibraryOutcome
 [KILNX036]Kiln.LibraryOutcome.NeverEntered = 0 -> Kiln.LibraryOutcome
 [KILNX036]Kiln.LibraryOutcome.Uncertain = 2 -> Kiln.LibraryOutcome
+[KILNX036]Kiln.LibraryReadiness
+[KILNX036]Kiln.LibraryReadiness.Deconstruct(out Kiln.LibrarySubscriptionState State, out long Revision, out Kiln.LibraryStatus Status, out string! Reason) -> void
+[KILNX036]Kiln.LibraryReadiness.Equals(Kiln.LibraryReadiness other) -> bool
+[KILNX036]Kiln.LibraryReadiness.LibraryReadiness() -> void
+[KILNX036]Kiln.LibraryReadiness.LibraryReadiness(Kiln.LibrarySubscriptionState State, long Revision, Kiln.LibraryStatus Status, string! Reason) -> void
+[KILNX036]Kiln.LibraryReadiness.Reason.get -> string!
+[KILNX036]Kiln.LibraryReadiness.Reason.init -> void
+[KILNX036]Kiln.LibraryReadiness.Revision.get -> long
+[KILNX036]Kiln.LibraryReadiness.Revision.init -> void
+[KILNX036]Kiln.LibraryReadiness.State.get -> Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibraryReadiness.State.init -> void
+[KILNX036]Kiln.LibraryReadiness.Status.get -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryReadiness.Status.init -> void
 [KILNX036]Kiln.LibraryResult<T>
 [KILNX036]Kiln.LibraryResult<T>.LibraryResult() -> void
 [KILNX036]Kiln.LibraryResult<T>.Outcome.get -> Kiln.LibraryOutcome
@@ -106,8 +119,16 @@
 [KILNX036]Kiln.LibraryStatus.WrongThread = 7 -> Kiln.LibraryStatus
 [KILNX036]Kiln.LibrarySubscription
 [KILNX036]Kiln.LibrarySubscription.Dispose() -> void
+[KILNX036]Kiln.LibrarySubscription.Readiness.get -> Kiln.LibraryReadiness
 [KILNX036]Kiln.LibrarySubscription.Reason.get -> string!
 [KILNX036]Kiln.LibrarySubscription.Status.get -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibrarySubscriptionState.AcceptedPending = 1 -> Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibrarySubscriptionState.Closing = 3 -> Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibrarySubscriptionState.Disabled = 4 -> Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibrarySubscriptionState.Ready = 2 -> Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibrarySubscriptionState.Stale = 5 -> Kiln.LibrarySubscriptionState
+[KILNX036]Kiln.LibrarySubscriptionState.Unavailable = 0 -> Kiln.LibrarySubscriptionState
 [KILNX036]Kiln.LibraryVote
 [KILNX036]Kiln.LibraryVote.Allow = 1 -> Kiln.LibraryVote
 [KILNX036]Kiln.LibraryVote.Deny = 2 -> Kiln.LibraryVote
@@ -123,9 +144,11 @@
 [KILNX036]Kiln.ModLibraries.Define<T, TValue>(Kiln.LibraryModifier<T, TValue> key) -> Kiln.LibraryModifierSource<T, TValue>
 [KILNX036]Kiln.ModLibraries.Define<T>(Kiln.LibraryDecision<T> key) -> Kiln.LibraryDecisionSource<T>
 [KILNX036]Kiln.ModLibraries.Define<T>(Kiln.LibraryNotice<T> key) -> Kiln.LibraryNoticeSource<T>
+[KILNX036]Kiln.ModLibraries.Observe<T>(Kiln.LibraryObservation<T> key, System.Action<T>! observer, int priority = 0) -> Kiln.LibrarySubscription!
 [KILNX036]Kiln.ModLibraries.Origin.get -> string?
 [KILNX036]Kiln.ModLibraries.Post(Kiln.LibraryWorld world, System.Action<Kiln.LibraryWorld>! action) -> Kiln.LibraryStatus
 [KILNX036]Kiln.ModLibraries.Provide<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! handler) -> void
+[KILNX036]Kiln.ModLibraries.Provide<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! handler, Kiln.LibrarySubscription! source) -> void
 [KILNX036]Kiln.ModLibraries.Subscribe<T, TValue>(Kiln.LibraryModifier<T, TValue> key, System.Func<T, TValue, TValue, Kiln.LibraryChange<TValue>>! modifier, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
 [KILNX036]Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryDecision<T> key, System.Func<T, Kiln.LibraryVote>! vote, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
 [KILNX036]Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryNotice<T> key, System.Action<T>! observer, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
@@ -135,6 +158,7 @@
 [KILNX036]override Kiln.LibraryModifier<T, TValue>.GetHashCode() -> int
 [KILNX036]override Kiln.LibraryNotice<T>.GetHashCode() -> int
 [KILNX036]override Kiln.LibraryObservation<T>.GetHashCode() -> int
+[KILNX036]override Kiln.LibraryReadiness.GetHashCode() -> int
 [KILNX036]static Kiln.LibraryAnswer<T>.Accept(T value) -> Kiln.LibraryAnswer<T>
 [KILNX036]static Kiln.LibraryAnswer<T>.Reject() -> Kiln.LibraryAnswer<T>
 [KILNX036]static Kiln.LibraryCall<TRequest, TReply>.operator !=(Kiln.LibraryCall<TRequest, TReply> left, Kiln.LibraryCall<TRequest, TReply> right) -> bool
@@ -150,6 +174,8 @@
 [KILNX036]static Kiln.LibraryNotice<T>.operator ==(Kiln.LibraryNotice<T> left, Kiln.LibraryNotice<T> right) -> bool
 [KILNX036]static Kiln.LibraryObservation<T>.operator !=(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool
 [KILNX036]static Kiln.LibraryObservation<T>.operator ==(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool
+[KILNX036]static Kiln.LibraryReadiness.operator !=(Kiln.LibraryReadiness left, Kiln.LibraryReadiness right) -> bool
+[KILNX036]static Kiln.LibraryReadiness.operator ==(Kiln.LibraryReadiness left, Kiln.LibraryReadiness right) -> bool
 ~[KILNX036]override Kiln.LibraryCall<TRequest, TReply>.Equals(object obj) -> bool
 ~[KILNX036]override Kiln.LibraryCall<TRequest, TReply>.ToString() -> string
 ~[KILNX036]override Kiln.LibraryDecision<T>.Equals(object obj) -> bool
@@ -160,3 +186,5 @@
 ~[KILNX036]override Kiln.LibraryNotice<T>.ToString() -> string
 ~[KILNX036]override Kiln.LibraryObservation<T>.Equals(object obj) -> bool
 ~[KILNX036]override Kiln.LibraryObservation<T>.ToString() -> string
+~[KILNX036]override Kiln.LibraryReadiness.Equals(object obj) -> bool
+~[KILNX036]override Kiln.LibraryReadiness.ToString() -> string

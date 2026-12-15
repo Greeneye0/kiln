@@ -21,6 +21,24 @@ public readonly record struct LibraryNotice<T>(string Id, string Contract);
 public readonly record struct LibraryObservation<T>(string Id, string Contract);
 
 [Experimental("KILNX036")]
+public enum LibrarySubscriptionState { Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale }
+
+/// <summary>A snapshot of this registration. Revision changes when readiness changes. It is not an invocation grant.</summary>
+[Experimental("KILNX036")]
+public readonly record struct LibraryReadiness(LibrarySubscriptionState State, long Revision, LibraryStatus Status, string Reason)
+{
+    internal static LibraryReadiness From(LibraryStatus status, string? reason = null) => new(status switch
+    {
+        LibraryStatus.Pending => LibrarySubscriptionState.AcceptedPending,
+        LibraryStatus.Success => LibrarySubscriptionState.Ready,
+        LibraryStatus.StaleGeneration => LibrarySubscriptionState.Stale,
+        LibraryStatus.ProviderFault => LibrarySubscriptionState.Disabled,
+        _ => LibrarySubscriptionState.Unavailable,
+    }, status == LibraryStatus.StaleGeneration ? long.MaxValue : status == LibraryStatus.Pending ? 1 : 2,
+        status, reason ?? LibraryReasons.Text(status));
+}
+
+[Experimental("KILNX036")]
 public enum LibraryRole { None, Authority, Client }
 
 [Experimental("KILNX036")]
@@ -100,6 +118,10 @@ public sealed class LibrarySubscription : IDisposable
     private readonly string? _reason;
     internal LibrarySubscription(ILibraryRegistration registration) => _registration = new(registration);
     internal LibrarySubscription(LibraryStatus status, string? reason = null) { _status = status; _reason = reason; }
+    internal ILibraryRegistration? Registration => _registration is not null && _registration.TryGetTarget(out var row) ? row : null;
+    /// <summary>AcceptedPending transfers ownership. Only Ready permits dependent operations.</summary>
+    public LibraryReadiness Readiness => Registration?.Readiness ??
+        LibraryReadiness.From(_registration is null ? _status : LibraryStatus.StaleGeneration, _reason);
     public LibraryStatus Status => _registration is null ? _status :
         _registration.TryGetTarget(out var row) ? row.Status : LibraryStatus.StaleGeneration;
     public string Reason => _reason ?? LibraryReasons.Text(Status);
@@ -128,6 +150,10 @@ public sealed class ModLibraries
 
     public void Provide<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>> handler) =>
         Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)));
+    /// <summary>Register a query whose availability follows the exact observation declared in the package.</summary>
+    public void Provide<TRequest, TReply>(LibraryCall<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>> handler, LibrarySubscription source) =>
+        Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, "call"), handler ?? throw new ArgumentNullException(nameof(handler)),
+            source?.Registration ?? throw new InvalidOperationException("The required observation was not accepted."));
     public LibraryBinding<TRequest, TReply> Bind<TRequest, TReply>(LibraryCall<TRequest, TReply> key) =>
         new(Client?.Bind<TRequest, TReply>(new(key.Id, key.Contract, "call")) ?? default);
 
@@ -145,6 +171,9 @@ public sealed class ModLibraries
         Subscribe<T, TValue>(new LibraryDescriptor(key.Id, key.Contract, "modifier"), modifier, order);
     public LibrarySubscription Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "notice"), observer, order);
+    /// <summary>Request a synchronous, read-only function observation during setup. Both parties require Native access.</summary>
+    public LibrarySubscription Observe<T>(LibraryObservation<T> key, Action<T> observer, int priority = 0) =>
+        Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "function"), observer, new PointOrder { Priority = priority });
     private LibrarySubscription Subscribe<T, TValue>(LibraryDescriptor descriptor, Delegate handler, PointOrder? order) =>
         Client?.Subscribe<T, TValue>(descriptor, handler ?? throw new ArgumentNullException(nameof(handler)), order ?? PointOrder.Default)
             ?? new(LibraryStatus.Unavailable);
@@ -161,7 +190,7 @@ internal interface ILibraryClient
     LibraryWorld Capture();
     string? Origin { get; }
     string? Caller { get; }
-    LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation);
+    LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null);
     LibraryToken<T, R> Bind<T, R>(LibraryDescriptor key);
     LibrarySubscription Subscribe<T, R>(LibraryDescriptor key, Delegate handler, PointOrder order);
     LibraryStatus Post(LibraryWorld world, Action<LibraryWorld> action);
@@ -170,6 +199,7 @@ internal interface ILibraryClient
 internal interface ILibraryRegistration : IDisposable
 {
     LibraryStatus Status { get; }
+    LibraryReadiness Readiness => LibraryReadiness.From(Status);
 }
 
 internal interface ILibraryInvocation<T, R>

@@ -28,6 +28,8 @@ internal sealed partial class ModManager
                 return $"Unavailable: {old.Id} is still retiring. Wait for retirement before another update.";
             if (GateGeneration.Of(replacement.Manifest!) != old.ModContext.GateGeneration)
                 return $"RestartRequired: {old.Id} changes the Gate generation frozen at startup. Check the composition diff and restart.";
+            if (old.Library is { } participant && !_libraries!.CompatibleMappings(participant, replacement))
+                return $"RestartRequired: {old.Id} {old.Manifest.Version} cannot verify a compatible observation mapping for {replacement.Manifest!.Version}. Keep the current provider or restart with a verified mapping.";
             previous[i] = prior;
             next[i] = replacement;
         }
@@ -78,12 +80,14 @@ internal sealed partial class ModManager
 
     // Binding 1 can restore local, stateless code packages. Changes to other surfaces, including
     // arbitrary data files, require their own readiness and recovery policy.
-    private static bool Stageable(ModCandidate candidate) =>
+    private bool Stageable(ModCandidate candidate) =>
         candidate is { Manifest: { Libraries: { } libraries, Boot: ManifestBoot.None, Clients: ManifestClients.None } m,
             LibraryImage: not null, Package: { } package } &&
         m.Exports.Count == 0 && !m.SteamMessages &&
-        libraries.Members.All(member => member.Kind != "function" && member.Effect == "query") &&
+        libraries.Members.All(member => member.Effect == "query" && (member.Kind != "function" ||
+            _options.Side == ManifestSide.Server && _options.Observations is not null)) &&
         package.Names.All(file => file == Manifest.FileName || file == m.EntryAssembly
+            || candidate.LibraryImage.Functions is not null && file is "gameFunctions.json" or "sigdb/server.json"
             || file.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
             || file.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
 

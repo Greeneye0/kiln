@@ -14,6 +14,8 @@ internal sealed partial class LibraryRuntime
         internal readonly bool Modifier = declaration.Kind == "modifier";
         internal readonly bool Decision = declaration.Kind == "decision";
         internal readonly bool Notice = declaration.Kind == "notice";
+        internal LibrarySiteCatalog.Grant? Grant;
+        internal Observation? Source;
         internal readonly HashSet<Right> Rights = [];
         internal readonly List<Link> Links = [];
         internal Link[] Chain = [];
@@ -38,7 +40,7 @@ internal sealed partial class LibraryRuntime
         {
             var shape = declaration.Definition;
             ValidInput = LibraryProjection.Compile<T>(shape.GetProperty("input"));
-            if (Decision || Notice)
+            if (Decision || Notice || declaration.Kind == "function")
             {
                 if (typeof(R) != typeof(bool)) throw new InvalidDataException("ContractMismatch: invalid rule result.");
                 if (Decision)
@@ -55,7 +57,7 @@ internal sealed partial class LibraryRuntime
             }
         }
 
-        internal override void Release() { Call = null; Chain = []; Links.Clear(); }
+        internal override void Release() { Call = null; Source = null; Chain = []; Links.Clear(); }
     }
 
     internal abstract class Right
@@ -82,7 +84,8 @@ internal sealed partial class LibraryRuntime
 
         internal LibraryStatus Availability => Removed || User.Closing || Target.Provider.Closing
             ? LibraryStatus.StaleGeneration : Target.Faulted ? LibraryStatus.Unavailable
-            : User.Ready && Target.Provider.Ready ? LibraryStatus.Success : LibraryStatus.Pending;
+            : !User.Ready || !Target.Provider.Ready ? LibraryStatus.Pending
+            : Target.Source?.Effective ?? LibraryStatus.Success;
         public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
     }
 
@@ -121,7 +124,8 @@ internal sealed partial class LibraryRuntime
     private LibraryStatus Admit(Right right, LibraryWorld world)
     {
         var target = right.Target;
-        if (right.Availability != LibraryStatus.Success) return right.Availability;
+        var available = right.Availability;
+        if (available != LibraryStatus.Success) return available;
         // Preserve the stronger effect restriction even in a public callback nested inside a query.
         if (!target.Query && t_frame.ReadOnly) return LibraryStatus.EffectViolation;
         if (LibraryExecution.InObservation) return LibraryStatus.WrongThread;
@@ -139,12 +143,16 @@ internal sealed partial class LibraryRuntime
     {
         Func<T, LibraryAnswer<R>>? implementation;
         Link[] snapshot;
+        Observation? source;
         var provider = member.Provider;
         lock (_gate)
         {
             var status = Admit(right, world);
             if (status == LibraryStatus.Success && (!member.ValidInput(input) || (member.Modifier && !member.ValidValue!(initial))))
                 status = LibraryStatus.InvalidRequest;
+            source = member.Source;
+            if (status == LibraryStatus.Success && source is not null && !source.TryEnter())
+                status = LibraryStatus.Unavailable;
             if (status != LibraryStatus.Success)
             {
                 member.Refusals++;
@@ -196,6 +204,7 @@ internal sealed partial class LibraryRuntime
             {
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
+                source?.Exit();
                 member.Inside--;
                 provider.Inside--;
                 right.User.Inside--;

@@ -5,9 +5,11 @@ namespace Kiln.Host;
 
 /// <summary>One broker for the resolved mod set. The gate protects membership, admission counts and world
 /// epochs. No delegate supplied by a mod runs under it. Resolution, activation and dispatch have separate lifetimes.</summary>
-internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Action<LoadedMod, string, LibraryStatus> fault)
+internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Action<LoadedMod, string, LibraryStatus> fault,
+    LibraryObservationHost? observations = null)
 {
     private readonly object _gate = new();
+    private readonly LibraryObservationHost? _observations = observations;
     private readonly Dictionary<string, Participant> _owners = new(StringComparer.Ordinal);
     private long _generation;
     private long _serial;
@@ -15,6 +17,8 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
     internal sealed class Publication
     {
         internal readonly List<string> Ids = [];
+        internal readonly Dictionary<string, List<LibrarySiteCatalog.Grant>> Functions = new(StringComparer.Ordinal);
+        internal string? Refusal;
         internal bool Open;
     }
 
@@ -48,7 +52,9 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
         lock (_gate)
             foreach (var use in declarations.Uses.Values)
                 if (!use.Optional && (!_owners.TryGetValue(use.Owner, out var owner) || owner.Closing || !owner.Configured
-                    || !owner.Members.TryGetValue(use.Id, out var member) || member.Faulted))
+                    || !owner.Members.TryGetValue(use.Id, out var member) || member.Faulted ||
+                    member.Source is { } source && (source.Removed ||
+                        owner.Ready && source.Effective is LibraryStatus.Unavailable or LibraryStatus.StaleGeneration)))
                     return $"Unavailable: {manifest.Id} {manifest.Version} requires {use.Id}. The provider did not register a healthy implementation. Repair it before loading this consumer.";
         return null;
     }
@@ -57,10 +63,17 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
     {
         lock (_gate)
         {
-            var owner = new Participant(this, mod, set, ++_generation);
+            set.Functions.Remove(mod.Id, out var grants);
+            var owner = new Participant(this, mod, set, grants?[0].Request.Instance ?? Interlocked.Increment(ref _generation));
             _owners.Add(mod.Id, owner);
             mod.ModContext.Libraries = new ModLibraries(owner);
             mod.ModContext.UnloadStarting += owner.Close;
+            if (grants is not null)
+                foreach (var grant in grants)
+                {
+                    var declaration = owner.Declarations.Provides[grant.Request.Id];
+                    owner.Members.Add(declaration.Id, new Member<uint, bool>(owner, declaration, null) { Grant = grant });
+                }
             return owner;
         }
     }
@@ -72,13 +85,19 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
         {
             foreach (var set in sets.Values.Distinct())
             {
-                if (set.Ids.All(id => _owners.TryGetValue(id, out var mod) && mod.Configured && !mod.Closing))
+                if (set.Refusal is null && set.Ids.All(id => _owners.TryGetValue(id, out var mod)
+                    && mod.Set == set && mod.Configured && !mod.Closing) && PublishObservations(set))
                     set.Open = true;
                 else
+                {
                     failed.AddRange(set.Ids);
+                    // Do not let another alias publish a ticket left behind by a failed candidate.
+                    foreach (var id in set.Ids)
+                        if (_owners.TryGetValue(id, out var owner) && owner.Set == set) owner.CloseLocked();
+                    foreach (var group in set.Functions.Values)
+                        foreach (var grant in group) grant.Close();
+                }
             }
-            foreach (var id in failed)
-                if (_owners.TryGetValue(id, out var owner)) owner.CloseLocked();
         }
         return failed.ToArray();
     }
@@ -102,7 +121,7 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
         internal string Id => Mod.Id;
         internal LibraryManifest Declarations => Mod.Manifest.Libraries!;
         internal bool Configured, Closing;
-        internal int Inside;
+        internal int Inside, Outstanding;
         internal bool Ready => !Closing && Set.Open && Configured && !Mod.Disabled && Mod.ModContext.Alive && !Mod.ModContext.Unloading;
 
         internal void Configure()
@@ -114,8 +133,12 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
             {
                 if (Closing) throw new InvalidOperationException("The participant retired during setup.");
                 foreach (var entryPoint in Declarations.Provides.Keys)
-                    if (!Members.ContainsKey(entryPoint))
+                {
+                    if (!Members.TryGetValue(entryPoint, out var member))
                         throw new InvalidOperationException($"Missing library binding {entryPoint}. Register every provision during OnLoad.");
+                    if (member.Source is { Removed: true })
+                        throw new InvalidOperationException($"{entryPoint} needs its observation to remain registered at the end of setup.");
+                }
                 Configured = true;
             }
         }
@@ -125,7 +148,9 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
             lock (runtime._gate)
             {
                 CloseLocked();
-                return Inside == 0 ? null : $"library generation {Generation} has {Inside} active admissions";
+                var pending = Volatile.Read(ref Outstanding);
+                return Inside == 0 && pending == 0 ? null :
+                    $"library generation {Generation} has {Inside} active admissions and {pending} retiring observations";
             }
         }
 
@@ -138,6 +163,7 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
             foreach (var member in Members.Values)
             {
                 foreach (var right in member.Rights.ToArray()) right.Detach();
+                member.Grant?.Close();
                 member.Release();
             }
             Members.Clear();
@@ -160,7 +186,7 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
 
         private bool Setup => Authenticated(this) && t_frame.Setup && !Configured && !Closing;
 
-        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation)
+        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null)
         {
             if (!Setup || string.IsNullOrEmpty(key.Id) || !Declarations.Provides.TryGetValue(key.Id, out var declaration) ||
                 declaration.Kind != key.Kind || declaration.Canonical != key.Contract ||
@@ -169,6 +195,15 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
             var member = new Member<T, R>(this, declaration, implementation);
             lock (runtime._gate)
             {
+                if (Declarations.Observations.TryGetValue(key.Id, out var expected))
+                {
+                    if (source is not Observation row || row.User != this || row.Removed || row.Target.Declaration.Id != expected
+                        || row.Target.Provider.Closing || row.Target.Grant is null)
+                        throw new InvalidOperationException($"{key.Id} requires your exact {expected} observation during setup.");
+                    member.Source = row;
+                }
+                else if (source is not null)
+                    throw new InvalidOperationException($"Declare the required observation for {key.Id} before binding it.");
                 if (!Setup || !Members.TryAdd(key.Id, member))
                     throw new InvalidOperationException($"Duplicate or late binding for {declaration.Id}.");
                 return new(new Invocation<T, R>(this, member));
@@ -210,6 +245,13 @@ internal sealed partial class LibraryRuntime(Action<LogLevel, string> log, Actio
                     return new(LibraryStatus.UnauthorizedOrigin);
                 var (member, status, why) = Resolve<T, R>(key);
                 if (member is null) return new(status, why);
+                if (member.Grant is { } grant)
+                {
+                    if (!Setup || !Mod.Manifest.Advanced || handler is not Action<uint> receive ||
+                        runtime._observations is not { } host || grant.Closed)
+                        return new(LibraryStatus.UnauthorizedOrigin);
+                    return new(new Observation(this, member, grant, host.Driver, receive, requested.Priority, ++runtime._serial));
+                }
                 var row = new Link(this, member, handler, requested, ++runtime._serial);
                 member.Links.Add(row);
                 member.Reorder();

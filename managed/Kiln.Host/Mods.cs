@@ -31,6 +31,7 @@ internal sealed class ModManagerOptions
 {
     // The fixture host must supply explicit evidence. No config flag on a released runtime creates it.
     internal LibraryTarget? Libraries { get; init; }
+    internal LibraryObservationHost? Observations { get; init; }
     public ManifestSide Side { get; init; } = ManifestSide.Server;
 
     /// <summary>Client: load <c>side: "server"</c> mods while this client hosts a world (kiln.json
@@ -245,7 +246,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         _apiVersion = _options.Libraries?.Api ?? SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
         if (_options.Libraries is not null)
             _libraries = new LibraryRuntime(host.Log, (mod, id, status) =>
-                Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status))));
+                Fault(mod, $"library {id}", new InvalidOperationException(LibraryReasons.Text(status))),
+                _options.Side == ManifestSide.Server ? _options.Observations : null);
         Events.HandlerFaulted += OnHandlerFaulted;
     }
 
@@ -496,7 +498,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             Hosting = hosting && _options.HostedServerMods,
             ShareHostedSources = _options.HostedServerMods,
             Capability = _options.Capability,
-            Libraries = _options.Libraries,
+            Libraries = _options.Libraries is { } target ? target with
+            {
+                AllowTestObservations = _options.Side == ManifestSide.Server && _options.Observations is not null,
+            } : null,
         };
 
     private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates) =>
@@ -509,7 +514,6 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private List<string> LoadSet(IReadOnlyList<ModCandidate> candidates, bool joint = false)
     {
         var result = ResolveRuntime(candidates);
-        var publications = _libraries is null ? null : LibraryRuntime.Plan(result.Order, joint);
         foreach (var (_, _, why) in result.OptionalLibraries) _host.Log(LogLevel.Warn, $"optional library: {why}");
         foreach (var c in candidates)
             if (c.Manifest is { } m)
@@ -533,6 +537,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         if (joint && result.Rejected.Count > 0) return [];
+        var publications = _libraries?.Prepare(result.Order, joint);
         var loaded = new List<string>();
         var position = 0UL;
         var count = (ulong)result.Order.Count;
@@ -596,7 +601,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var refused = _libraries!.Publish(publications);
             foreach (var id in loaded.Where(refused.Contains).Reverse().ToArray())
             {
-                var why = $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.";
+                var why = publications[id].Refusal ??
+                    $"library activation failed for {id}: a required participant failed setup. Repair the component and retry.";
                 _host.Log(LogLevel.Error, why);
                 if (Find(id) is { } mod) UnloadOne(mod, ModState.Failed, why);
                 loaded.Remove(id);
@@ -701,7 +707,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             error = $"libraries: {manifest.Id} has no verified assembly image. Recheck the package.";
             return false;
         }
-        if (_libraries?.Preflight(manifest) is { } missing)
+        if ((publication?.Refusal ?? _libraries?.Preflight(manifest)) is { } missing)
         {
             _host.Log(LogLevel.Error, missing);
             error = missing;

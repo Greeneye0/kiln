@@ -254,6 +254,23 @@ internal sealed class LibrarySiteCatalog(LibrarySiteCatalog.IResolver resolver, 
         return result;
     }
 
+    // Check an update while the old grant still serves calls. Never transfer this detached
+    // proof to the next instance. Staging resolves its exact selected bytes again after drain.
+    internal bool CanReplace(Grant current, Request candidate)
+    {
+        if (current.Catalog != this || current.Request.Id != candidate.Id ||
+            current.Request.Instance == candidate.Instance || !candidate.Advanced) return false;
+        var revision = resolver.Revision;
+        var proof = resolver.Resolve(candidate);
+        lock (_gate)
+        {
+            if (revision != resolver.Revision || !SameImage || current.Closed ||
+                _active.GetValueOrDefault(candidate.Id) != current || _sites[current.Slot].Blocked ||
+                proof is not { Supported: true } || !Valid(candidate, proof, revision)) return false;
+            return _sites[current.Slot].Shape.Difference(new(proof)) is null;
+        }
+    }
+
     internal bool Publish(IReadOnlyCollection<Grant> grants)
     {
         lock (_gate)

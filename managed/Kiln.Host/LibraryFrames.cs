@@ -9,7 +9,8 @@ internal sealed partial class LibraryRuntime
     // A non-flowing stack. Only real setup, host tick and captured work install a root.
     // All popped slots are cleared, including exceptions and nested faults.
     private readonly record struct Frame(Participant Owner, Participant? Caller, string Origin, LibraryRole Role,
-        long Epoch, bool Setup, bool ReadOnly, int Depth, Member? Active = null, Participant[]? Ancestors = null);
+        long Epoch, bool Setup, bool ReadOnly, int Depth, Member? Active = null, Participant[]? Ancestors = null,
+        Observation? FromObservation = null);
 
     [ThreadStatic] private static Frame t_frame;
     [ThreadStatic] private static Frame[]? t_stack;
@@ -159,7 +160,7 @@ internal sealed partial class LibraryRuntime
     }
 
     internal sealed record Deferred(LibraryWorld World, long Turn, string Origin, bool ReadOnly,
-        Participant[] Participants, Action<LibraryWorld> Run);
+        Participant[] Participants, Action<LibraryWorld> Run, Observation? FromObservation);
 
     private LibraryStatus Post(Participant owner, LibraryWorld world, Action<LibraryWorld> action)
     {
@@ -171,8 +172,13 @@ internal sealed partial class LibraryRuntime
             if (owner.Pending.Count >= QueueLimit) return LibraryStatus.QueueFull;
             var path = new HashSet<Participant>(t_frame.Ancestors ?? []) { owner };
             for (var i = 1; i < t_count; i++) path.Add(t_stack![i].Owner);
+            if (t_frame.FromObservation is { } source)
+            {
+                if (source.Effective != LibraryStatus.Success) return LibraryStatus.Unavailable;
+                path.Add(source.Target.Provider);
+            }
             if (path.Any(p => !p.Ready)) return LibraryStatus.StaleGeneration;
-            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path.ToArray(), action));
+            owner.Pending.Enqueue(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path.ToArray(), action, t_frame.FromObservation));
             return LibraryStatus.Success;
         }
     }
@@ -208,11 +214,17 @@ internal sealed partial class LibraryRuntime
                     owner.Pending.Enqueue(work);
                     continue;
                 }
-                if (work.World.Epoch != world.Epoch || world.Id is null || work.Participants.Any(p => !p.Ready)) continue;
+                if (work.World.Epoch != world.Epoch || world.Id is null || work.Participants.Any(p => !p.Ready)
+                    || work.FromObservation is { } source && !source.TryEnter()) continue;
             }
-            using var scope = new FrameScope(t_frame with { Origin = work.Origin, ReadOnly = work.ReadOnly, Ancestors = work.Participants });
+            using var scope = new FrameScope(t_frame with
+            {
+                Origin = work.Origin, ReadOnly = work.ReadOnly, Ancestors = work.Participants,
+                FromObservation = work.FromObservation,
+            });
             try { work.Run(work.World); }
             catch (Exception) { fault(owner.Mod, "scoped work", LibraryStatus.ProviderFault); }
+            finally { if (work.FromObservation is { } source) lock (_gate) source.Exit(); }
         }
     }
 }

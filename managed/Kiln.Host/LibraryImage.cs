@@ -80,6 +80,8 @@ internal sealed class LibraryImage
                 expected.Add("Kiln.Library.v1." + member.Id, member.Fingerprint);
                 expected.Add("Kiln.Library.Shape.v1." + member.Id, member.Canonical);
             }
+            foreach (var (query, source) in manifest.Libraries.Observations)
+                expected.Add("Kiln.Library.Observation.v1." + query, source);
             foreach (var handle in assembly.GetCustomAttributes())
             {
                 var a = metadata.GetCustomAttribute(handle);
