@@ -7387,7 +7387,22 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.5",
+      "status": "next",
+      "title": "Hotfix: mod items no longer turn into empty slots after joining",
+      "summary": "A player whose game paused for a few seconds right after joining could see every mod item in their bag as an empty slot. Kiln no longer mistakes that pause for a lost server, and a game that reconnects asks the server for its mod content again. Only players need this update.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Mod items stay visible after a slow join",
+          "text": "A pause of more than about 3 seconds in your own game right after joining made Kiln reconnect and drop the server's list of mod content, so mod items showed as empty slots. Nothing was lost. Kiln now ignores pauses in your own game and asks for the content again after a reconnect. Reported through support.",
+          "area": "servers"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
