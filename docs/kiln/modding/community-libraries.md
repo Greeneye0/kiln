@@ -1,0 +1,84 @@
+# Writing a community library
+
+**Private C# fixture.** The projects on this branch target an artificial host with `apiVersion` set to `=0.2.63-libraries.1`. The feature stays off on ordinary hosts. Keep these packages in a disposable workspace. A successful build, static check or profile update does not establish that a game session can use them.
+
+Start with [the five-mod pricing example](../../../mods/samples/Community/README.md). Market publishes an API, Shop calls it, Loyalty and Guild modify a price, and Guild and Ledger observe the answer. The consumer builds from a JSON pin without a copy of the provider's DLL. A second provider can independently publish its own `api.quote`.
+
+## Give a package a public name
+
+The loader takes the owner from the selected manifest. In [Market's manifest](../../../schema/fixtures/libraries/market.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
+
+Use small lower-camel segments. Dots separate areas. Avoid a leaf that is also a parent, such as `api.quote` and `api.quote.net`. The SDK rejects that pair. For package IDs, punctuation is encoded by character code so `my-mod`, `my.mod` and `my_mod` stay distinct. The generated page always uses the actual C# spelling.
+
+For a provider, declare each member in `libraries.provides`. Keep `format` and `binding` at 1. Record the Gate generation the package already uses. Changing a Gate generation affects data composition. Use `kiln library migrate kiln.mod.json --frozen 0` to preview an explicit pin for a package whose existing generation was 0. Review the output before replacing any file.
+
+Register the declared endpoints synchronously during setup. [MarketMod.cs](../../../mods/samples/Community/Market/MarketMod.cs) defines two sources and supplies a query handler.
+
+```csharp
+_discount = Context.Libraries.Define(Market.Api.Discount);
+_quoted = Context.Libraries.Define(Market.Api.Quoted);
+Context.Libraries.Provide(Market.Api.Quote, Quote);
+```
+
+A setup failure revokes the staged members together. Keep world work out of setup. Queries must return synchronously. Validate both the request and domain limits before producing a result. A quote in this fixture never debits a player. For an unpredictable or failed effect, inspect the recorded status and avoid automatic retries.
+
+## Import only what you use
+
+1. Choose a local provider archive. Inspect it with `kiln library list market-2.3.1.kiln` and `kiln library show market-2.3.1.kiln market:api.quote`.
+2. Save its public contract with `kiln library add market-2.3.1.kiln --out contracts/market.contract.json`. Create the parent directory first. Use `--sha256` with a separately verified archive hash to enforce the exact source. The tool refuses an existing destination. Commit the JSON pin alongside your project.
+3. Add `<KilnLibraryReference Include="contracts/market.contract.json" />` in an MSBuild `ItemGroup`. Add a direct package dependency and the precise members in your manifest. The [Shop project](../../../mods/samples/Community/Shop/Shop.csproj) and [Shop manifest](../../../schema/fixtures/libraries/shop.json) show both declarations. The project item alone never supplies a grant.
+4. Import `Kiln` and `Kiln.Contracts`. Bind once during setup, then use the current world on the authorized tick. See [ShopMod.cs](../../../mods/samples/Community/Shop/ShopMod.cs) for the complete code.
+
+```csharp
+private LibraryBinding<(string currency, long amount), long> _quote;
+
+public override void OnLoad()
+{
+    _quote = Context.Libraries.Bind(Market.Api.Quote);
+    Context.Tick.Pre += OnTick;
+}
+
+private void OnTick(in TickInfo tick)
+{
+    var result = _quote.TryCall(Context.Libraries.World, ("market:gold", 100L));
+    if (result.Succeeded) Log.Info($"Quote = {result.Value} gold");
+    else Log.Info($"{result.Reason} {result.Remedy}");
+}
+```
+
+Shop accepts Market package `^2.3` and quote member `^1.0` with major 1. Both ranges must match. So must the public shape, including the names and order of record fields. Future member additions leave unchanged imports usable. Changing gold to silver breaks an existing quote contract, even if the CLR types and version strings stay the same.
+
+Set an optional package dependency only for a feature you can omit. Missing optional members leave the base mod usable. [Ledger](../../../mods/samples/Community/Ledger/LedgerMod.cs) checks its subscription and keeps its own tick. A present optional package must still satisfy the existing package version rule. Binding 1 accepts one private entry assembly using the supported platform and Kiln API references. Keep a CLR integration in a separate required adapter. A hidden optional assembly reference in the base DLL fails package checks.
+
+## Choose the right kind
+
+| Kind | Provider | Consumer | How multiple authors interact |
+| --- | --- | --- | --- |
+| Call | `Provide` | `Bind` then `TryCall` | The admitted owner supplies one implementation. Missing or incompatible requirements block dependent features. |
+| Modifier | `Define` then `Apply` | `Subscribe` | Each listener sees the subject, original value and current value. Pass, replace or refuse. The provider validates the final result. |
+| Decision | `Define` then `Decide` | `Subscribe` | The first decisive vote wins. The declared default applies when everyone passes. The declared fault policy handles a broken voter. Mandatory provider checks still run. |
+| Notice | `Define` then `Publish` | `Subscribe` | Each reached observer sees one immutable final fact. A failed listener cannot undo the result. |
+| Function | Private host fixture and approved mapping | `Observe` | Direct observation requires Native access. Equivalent declarations share one physical site. Their owners retire independently. |
+
+Package dependencies determine readiness. The Points order controls callbacks. Before and after constraints precede numeric priority. Remaining ties use ordinal owner ID and registration order. A cycle produces a diagnostic and the deterministic base order. The [Guild example](../../../mods/samples/Community/Guild/GuildMod.cs) requests priority 0 after Loyalty at priority 10. That yields 100 → 90 → 85. Reversing file discovery produces the same answer.
+
+The advanced prototype refuses conflicting new claims together. A later incompatible claim loses to an incumbent. A core reservation takes precedence. A data registry uses its own schema and merge rules. A valid declaration alone cannot establish that an edit took effect. See [the qualification fixtures](libraries-qualification.md) and [portable contract rules](libraries-contract.md).
+
+## Inspect a change
+
+See the generated pages for [Market 2.3.1](libraries/market.api.md) and [Travel 1.0.0](libraries/travel.api.md). The example pack job compares these pages and the public pins against fresh SDK output.
+
+The SDK writes `<owner>.contract.json` and `<owner>.api.md` under the provider's intermediate output. The Markdown contains the typed spelling, setup example, consumer JSON, units, member versions, SHA-256 fingerprints and common refusal remedies. Only the public shapes enter these files. Keep each published contract so you can reconstruct a member's history from your own releases.
+
+```sh
+kiln library history market:api.quote previous.contract.json market.contract.json
+kiln library diff previous.contract.json market.contract.json
+kiln library validate market-2.3.1.kiln shop-1.0.0.kiln
+kiln library status path/to/state/mods.json
+```
+
+Use `diff` in author CI. It exits 1 on removal or a changed public shape. Review version-only changes and behavior separately. `validate` checks the supplied graph offline. A static preview cannot authorize a switch or attest current availability. `status` describes a host snapshot, including the last reason, effective order and suggested remedy. Recheck after a reload or world transition.
+
+For a test in your own project, create a `KilnHarness` with `CommunityLibraries = true`. Load each separate archive with `LoadLibraryPackage`. If you set `WaitForWorldRunning = true`, check that requests stay unavailable before `ReportWorldRunning()` and wait for the next world proof before asserting replies. [The TestKit tests](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs) exercise dedicated and hosted roles using the production loader.
+
+[Offline profile review](library-install.md) covers selecting, confirming and recovering a local closure. No automatic downloads, public C or Lua adapter, live function mapping or mandatory network upgrade is enabled.

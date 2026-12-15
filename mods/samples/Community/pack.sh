@@ -12,6 +12,9 @@ for name in Shop Loyalty Guild Ledger Market Travel; do
             reference="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]').contract.json"
             cmp "$here/contracts/$reference" "$here/$name/obj/Release/net10.0/$reference"
             cp "$here/$name/obj/Release/net10.0/$reference" "$out/"
+            page="${reference%.contract.json}.api.md"
+            cmp "$here/../../../docs/kiln/modding/libraries/$page" "$here/$name/obj/Release/net10.0/$page"
+            cp "$here/$name/obj/Release/net10.0/$page" "$out/"
             ;;
     esac
 done
