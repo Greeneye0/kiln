@@ -324,3 +324,89 @@ test("runtimeGreeneyeAction contract and localization across all 11 locales", ()
   expect(deAct?.action).toBe("GreenEye-Unterstützung installieren");
   expect(deAct?.detail).toContain("kiln-greeneye.dll");
 });
+
+test("review regressions: RuntimePage wait/busy copy stays on Runtime, loading/errored bundles hide action, and installWithout cache marks greeneye off", async () => {
+  const st: InstallState = {
+    installed: true,
+    receipt: makeReceipt(["core", "emf"], ["greeneye"]),
+    proxy: null,
+    modified: [],
+    missingFiles: [],
+    upgradeAvailable: null,
+    greeneye: "off",
+    greeneyeCanApply: true,
+  };
+  // Waiting copy on Runtime must describe Runtime waiting (never telling the user to "retry in Mods").
+  const runAct = runtimeGreeneyeAction(st, { hasBundle: true, running: true })!;
+  expect(runAct.disabled).toBe(true);
+  expect(runAct.detail).toContain("Close the game");
+  expect(runAct.detail).not.toContain("retry in Mods");
+
+  const steamAct = runtimeGreeneyeAction(st, { hasBundle: true, steamUpdating: true })!;
+  expect(steamAct.disabled).toBe(true);
+  expect(steamAct.detail).toContain("Steam is updating");
+  expect(steamAct.detail).not.toContain("retry in Mods");
+
+  const busyAct = runtimeGreeneyeAction(st, { hasBundle: true, busy: true })!;
+  expect(busyAct.disabled).toBe(true);
+  expect(busyAct.detail).toContain("A runtime change is already running");
+
+  // While bundles query has not succeeded (loading or error), RuntimePage must not expose an unverified narrow button.
+  tableSpy?.mockRestore();
+  tableSpy = spyOn(virtual, "useVirtualizer").mockReturnValue({ getTotalSize: () => 50, getVirtualItems: () => [] } as never);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+  clients.push(qc);
+  qc.setQueryData(qk.games, [game]);
+  qc.setQueryData(qk.settings, { defaultGameId: game.id });
+  qc.setQueryData(qk.gameStatus(game.id), { running: false, steamUpdating: false, runtime: st });
+  qc.setQueryData(qk.launchState(game.id), { boot: null, stale: true });
+  qc.setQueryData(qk.runtimeStatus(game.id), st);
+  // runtimeList intentionally absent (loading state)
+  const loadingHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/runtime"]}>
+        <RuntimePage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(loadingHtml).not.toContain('data-testid="runtime-greeneye-action"');
+
+  // Full installWithout("greeneye") transitions optimistic cache to greeneye: "off".
+  const { installWithout } = await import("../src/shell/runtimeChange");
+  const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+  clients.push(qc2);
+  const beforeMissing: InstallState = {
+    installed: true,
+    receipt: makeReceipt(["core", "emf", "greeneye"], []),
+    proxy: null,
+    modified: [GREENEYE_DLL],
+    missingFiles: [GREENEYE_DLL],
+    missingParts: [],
+    upgradeAvailable: null,
+    greeneye: "missing",
+    greeneyeCanApply: true,
+  };
+  qc2.setQueryData(qk.runtimeStatus(game.id), beforeMissing);
+  qc2.setQueryData(qk.gameStatus(game.id), { running: false, steamUpdating: false, runtime: beforeMissing });
+  const afterOff: InstallResult = {
+    ...makeReceipt(["core", "emf"], [GREENEYE_PART]),
+    changedBackedUp: [],
+    backup: null,
+    resumedProfile: null,
+    activation: null,
+  };
+  const installSpy = spyOn(api, "runtimeInstall").mockResolvedValue("task-without-ge");
+  const taskSpy = spyOn(ui, "runTask").mockImplementation(async (start) => {
+    await start();
+    return afterOff as never;
+  });
+  const notifySpy = spyOn(ui.toast, "info").mockImplementation(() => "");
+  try {
+    expect(await installWithout(qc2, game, bundle, [bundle], beforeMissing.receipt, GREENEYE_PART)).toBe(true);
+    expect(qc2.getQueryData<InstallState>(qk.runtimeStatus(game.id))?.greeneye).toBe("off");
+  } finally {
+    installSpy.mockRestore();
+    taskSpy.mockRestore();
+    notifySpy.mockRestore();
+  }
+});

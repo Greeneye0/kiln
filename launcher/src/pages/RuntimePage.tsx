@@ -57,9 +57,9 @@ export default function RuntimePage() {
     running: !!status.data?.running,
     steamUpdating: !!status.data?.steamUpdating,
     busy,
-    hasBundle: bundles.isSuccess ? !!installedBundle : undefined,
+    hasBundle: !!installedBundle,
   });
-  const hasGreeneyeAct = !!greeneyeAct;
+  const greeneyeKey = greeneyeAct ? `${greeneyeAct.version}:${greeneyeAct.issue}` : "";
   const focusRepair = wantRepair && !!status.data && !!fresh.data && !fresh.isFetching;
   // Play can also be pressed while Runtime is already open: focus the existing button, not just on mount.
   useEffect(() => {
@@ -69,7 +69,7 @@ export default function RuntimePage() {
   }, [focusRepair, game, rt, bundles.data, busy, status.data?.running, status.data?.steamUpdating, setParams]);
   useEffect(() => {
     setConfirmGreeneye(false);
-  }, [game?.id, hasGreeneyeAct]);
+  }, [game?.id, greeneyeKey]);
   useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
