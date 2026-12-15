@@ -7,6 +7,37 @@ namespace Kiln.TestKit.Tests;
 public sealed class CapabilitiesTests
 {
     [Fact]
+    public void RepeatedOwnerChecksKeepTheLiveOverrideWithoutAllocating()
+    {
+        var registry = new OfflineCapabilities();
+        const string name = "blocks.apply.item";
+        registry.Report("service", name, CapState.Available, CapReason.None, "", "blocks");
+        registry.Report("test", name, CapState.Pending, CapReason.Session, "waiting", "world");
+        static int Probe(OfflineCapabilities rows, int iterations)
+        {
+            int found = 0;
+            for (int i = 0; i < iterations; i++)
+                if (rows.TryGetReport("test", name, out var row) && row.State == CapState.Pending &&
+                    row.SessionDependent && row.ReasonText == "waiting" && row.Source == "world" &&
+                    !rows.TryGetReport("absent", name, out _) && !rows.TryGetReport("test", "missing", out _) &&
+                    rows.HasReports("test") && !rows.HasReports("absent")) found++;
+            return found;
+        }
+        Assert.Equal(1024, Probe(registry, 1024));
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        int observed = Probe(registry, 4096);
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(4096, observed);
+        Assert.Equal(0, bytes);
+        registry.Withdraw("test", name);
+        Assert.False(registry.HasReports("test"));
+        Assert.False(registry.TryGetReport("test", name, out _));
+        Assert.True(registry.TryGetReport("service", name, out var service));
+        Assert.Equal(CapState.Available, service.State);
+        Assert.True(service.SessionDependent);
+    }
+
+    [Fact]
     public void AConflictKeepsTheNativeReasonAndNamesTheModule()
     {
         var registry = new OfflineCapabilities();

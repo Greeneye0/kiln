@@ -148,10 +148,17 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
     {
         lock (_lock)
         {
-            if (_reports.TryGetValue(name, out var list) && list.FirstOrDefault(r => r.Owner == owner) is { } e)
+            // Capability reads consult the current test override even on a miss.
+            // A captured predicate here allocated for every applied-input check.
+            if (_reports.TryGetValue(name, out var list))
             {
-                row = new CapRow(name, e.State, e.Reason, e.Text, e.Source) { SessionDependent = _session.Contains(name) };
-                return true;
+                foreach (var entry in list)
+                {
+                    if (entry.Owner != owner) continue;
+                    row = new CapRow(name, entry.State, entry.Reason, entry.Text, entry.Source)
+                        { SessionDependent = _session.Contains(name) };
+                    return true;
+                }
             }
         }
         row = default;
@@ -160,7 +167,13 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
 
     public bool HasReports(string owner)
     {
-        lock (_lock) return _reports.Values.Any(list => list.Exists(r => r.Owner == owner));
+        lock (_lock)
+        {
+            foreach (var pair in _reports)
+                foreach (var entry in pair.Value)
+                    if (entry.Owner == owner) return true;
+            return false;
+        }
     }
 
     private void Change(string name, Action<List<Entry>> edit)
