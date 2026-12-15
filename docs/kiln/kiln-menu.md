@@ -99,12 +99,22 @@ in `kiln/state/mod-changelog.json`, one for the game and not per launcher profil
 
 A list of what has settings: **Kiln** and **Graphics** first, then your mods. A mod marked **Modified** has a value
 that is not its default; **Needs restart** has a saved value that only applies at the next launch. Search the list by
-name.
+name or mod id, and (since the next release) by the names of a mod's settings too: "chest" lists Treasure Tweaks if one of
+its settings is "Hide world chests", and its row says which settings matched ("Settings: Hide world chests, Hide dungeon
+chests"). The name of a setting, the heading it sits under and its raw name in the mod's file count; its description does
+not.
 
 Open one to change its settings:
 
 - **Changes apply as you make them.** There is no Apply button. **Undo** takes back your last change there.
   **Reset to defaults** asks first (the safe choice, **Keep settings**, is focused) and can be undone too.
+- **Search inside a mod's settings** (since the next release): the box under the mod's name shows only the settings whose
+  name, heading or raw name has what you type (any case, part of a word is enough), each under its own heading; clear the
+  box to see them all again, and a line says so when nothing matches. **Ctrl+F** or **Y** (Triangle) jumps to the box.
+  A mod's action buttons stay when their name matches; its own page and the notes under the settings are hidden while you
+  search. **Reset to defaults** still resets every setting of the mod, not only the ones shown. If you opened the mod from
+  a list search that matched one of its settings (and not its name), the box starts with that search; otherwise it starts
+  empty, and it is emptied when you leave the mod's settings.
 - **The side panel** explains the setting you point at or move to: what it does, its value and default, its range or
   choices, who can change it and when it takes effect. **# Show raw ID** shows the setting's name in the mod's file.
 - **Sliders**: drag them, use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting
