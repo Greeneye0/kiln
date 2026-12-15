@@ -25,6 +25,8 @@ uint64_t step = 40, epoch = 3;
 uint32_t phase = KILN_WINDOW_PRE, reads = 0;
 bool inside_program = false, hosting = false;
 uint32_t session_state = KILN_SESSION_DEDICATED;
+uint32_t engine_status = KILN_ENGINE_EXACT;
+const char* active_profile = "enshrouded-server-27410843";
 // The scan's own phase: the provider reads the window clock before the scan and again after it. A change armed here
 // lands on the clock's next reading after the scan (window_reads counts them), as a world step or reload would.
 uint32_t window_reads = 0, change_at_read = 0;
@@ -51,8 +53,8 @@ const KilnEngineApi engine = [] {
     KilnEngineApi api{};
     api.header = {sizeof(api), KILN_ENGINE_VERSION};
     api.identity = [](KilnEngineIdentity* out) -> KilnResult {
-        out->status = KILN_ENGINE_EXACT;
-        std::strcpy(out->profile_id, hosting ? "enshrouded-client-27234833" : "enshrouded-server-27235125");
+        out->status = engine_status;
+        std::strcpy(out->profile_id, active_profile);
         return KILN_OK;
     };
     return api;
@@ -90,6 +92,7 @@ void logf(int, const char*, ...) {}
 int main(int argc, char**) {
     hosting = argc > 1;
     session_state = hosting ? KILN_SESSION_HOST : KILN_SESSION_DEDICATED;
+    active_profile = hosting ? "enshrouded-client-27410447" : "enshrouded-server-27410843";
     KilnApi api{};
     api.on_tick_thread = [] { return true; };
     api.server_world = []() -> uintptr_t { return world_at; };
@@ -119,6 +122,26 @@ int main(int argc, char**) {
 
     KilnWorldPlacementOriginRequest request{epoch, step, {0, 0, 0}, {1, 1, 1}};
     KilnWorldPlacementOriginResult result{};
+    // Profile qualification gate: exact qualified profiles pass; unknown, prefix-suffixed and non-exact profiles refuse.
+    phase = KILN_WINDOW_SIM;
+    for (const char* ok_profile : {"enshrouded-server-27054986", "enshrouded-server-27235125",
+                                   "enshrouded-server-27410843", "enshrouded-client-27234833",
+                                   "enshrouded-client-27410447"}) {
+        active_profile = ok_profile;
+        assert(scan->origin_overlap(&request, &result) == KILN_OK &&
+               result.status == KILN_WORLD_ORIGIN_UNREADABLE && reads == 0);
+    }
+    for (const char* bad_profile : {"", "enshrouded-server-99999999", "enshrouded-client-99999999",
+                                    "enshrouded-server-27410843-other", "enshrouded-client-27410447-other",
+                                    "enshrouded-client-27063612"}) {
+        active_profile = bad_profile;
+        assert(scan->origin_overlap(&request, &result) == KILN_ERR_UNAVAILABLE && reads == 0);
+    }
+    active_profile = hosting ? "enshrouded-client-27410447" : "enshrouded-server-27410843";
+    engine_status = KILN_ENGINE_EXACT + 1;
+    assert(scan->origin_overlap(&request, &result) == KILN_ERR_UNAVAILABLE && reads == 0);
+    engine_status = KILN_ENGINE_EXACT;
+    phase = KILN_WINDOW_PRE;
     if (hosting) {
         session_state = KILN_SESSION_REMOTE;
         assert(scan->origin_overlap(&request, &result) == KILN_OK && reads == 0);

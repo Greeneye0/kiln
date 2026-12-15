@@ -4,6 +4,7 @@
 #include "server_transport.h"
 #include "server_wire.h"
 #include "kiln_hook.hpp"
+#include "services/kiln_caps.h"
 #include "services/kiln_players.h"
 
 #include <cstdio>
@@ -68,14 +69,35 @@ bool matches(const char* name, size_t offset) {
     return field(name, value) && value == offset;
 }
 
-const char* qualify(bool identities) {
+void report_capability(uint32_t state, uint32_t reason, const char* text) {
+    if (!api || !api->service) return;
+    const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
+    caps->report(owner, str("characters.server"), state, reason, text ? str(text) : KilnStr{});
+}
+
+const char* qualify(bool identities, bool simulated, uint32_t& reason) {
     KilnBuildInfo build{};
     build.size = sizeof build;
-    if (api->build_info(&build) != KILN_OK) return "Cannot identify the dedicated server build.";
-    if (auto why = refusal(build, identities, api->feature(str("characters.server")),
-                           api->feature(str("qualified/characters.server")))) return why;
+    if (api->build_info(&build) != KILN_OK) {
+        reason = KILN_CAP_REASON_FAULTED;
+        return "Cannot identify the dedicated server build.";
+    }
+    const bool feature = api->feature(str("characters.server"));
+    const bool qualified = api->feature(str("qualified/characters.server"));
+    if (auto why = refusal(build, identities, feature, qualified)) {
+        if (build.side != KILN_SIDE_SERVER) reason = KILN_CAP_REASON_WRONG_SIDE;
+        else if (!build.verified || !build.hooks_enabled) reason = KILN_CAP_REASON_POLICY;
+        else if (!identities) reason = simulated ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING;
+        else if (!feature) reason = KILN_CAP_REASON_SYMBOL_MISSING;
+        else reason = KILN_CAP_REASON_POLICY;
+        return why;
+    }
     result_format = upload_result(build.exe_sha256);
-    if (result_format == UploadResult::Unknown) return "Unknown character parser result format on this server build.";
+    if (result_format == UploadResult::Unknown) {
+        reason = KILN_CAP_REASON_POLICY;
+        return "Unknown character parser result format on this server build.";
+    }
     if (!field("labbot/save2.slots", layout.slots) || !field("players/rec.stride", layout.stride) ||
         !field("players/rec.count", layout.count) || !field("players/rec.name", layout.name) ||
         !field("players/rec.account", layout.account) || !field("characters/rec.character", layout.character) ||
@@ -88,8 +110,10 @@ const char* qualify(bool identities) {
         !matches("labbot/save.state", offsetof(Replication, state)) ||
         !matches("labbot/save.version", offsetof(Replication, version)) ||
         !matches("labbot/save.final", offsetof(Replication, final_sent)) ||
-        !matches("labbot/save.upload", offsetof(Replication, wire)))
+        !matches("labbot/save.upload", offsetof(Replication, wire))) {
+        reason = KILN_CAP_REASON_SYMBOL_MISSING;
         return "The server character save or player record layout does not match this build.";
+    }
     if (!field("characters/knowledge.stride", layout.knowledge_stride) ||
         !field("characters/knowledge.base", layout.knowledge_base) ||
         !field("characters/knowledge.ready", layout.knowledge_ready) ||
@@ -97,15 +121,20 @@ const char* qualify(bool identities) {
         !field("players/know.single", layout.single) || !field("players/know.blocks", layout.blocks) ||
         !field("players/know.block_stride", layout.block_stride) || !field("players/know.block_valid", layout.block_valid) ||
         layout.knowledge_base >= layout.knowledge_stride || layout.knowledge_ready >= layout.knowledge_full ||
-        layout.knowledge_full >= layout.knowledge_stride - layout.knowledge_base || layout.block_valid >= layout.block_stride)
+        layout.knowledge_full >= layout.knowledge_stride - layout.knowledge_base || layout.block_valid >= layout.block_stride) {
+        reason = KILN_CAP_REASON_SYMBOL_MISSING;
         return "The player knowledge replication layout does not match this build.";
+    }
     if (!address("characters/StartUpload", targets.start) || !address("characters/ParseUpload", targets.parse) ||
         !address("saves/PublishCharacters", targets.publish) || !address("characters/WriteReply", targets.write) ||
         !address("characters/SendReply", targets.send) || !address("characters/SelectSpawn", targets.spawn) ||
         !address("characters/SpawnScene", targets.scene) || !address("characters/SpawnTransform", targets.transform) ||
-        !address("characters/PlanKnowledge", targets.knowledge) || !address("characters/DecodeEntity", targets.decode))
+        !address("characters/PlanKnowledge", targets.knowledge) || !address("characters/DecodeEntity", targets.decode)) {
+        reason = KILN_CAP_REASON_SYMBOL_MISSING;
         return "Missing a required server character symbol.";
+    }
     decoder = reinterpret_cast<Decoder>(targets.decode);
+    reason = KILN_CAP_REASON_NONE;
     return nullptr;
 }
 
@@ -435,10 +464,14 @@ SpawnResult* spawn(SpawnResult* out, uint8_t* record, uint8_t* server) {
 }
 } // namespace
 
-void initialize(const KilnApi* a, KilnOwner o, bool identities) {
+void initialize(const KilnApi* a, KilnOwner o, bool identities, bool simulated) {
     api = a;
     owner = o;
-    unavailable.store(qualify(identities));
+    uint32_t reason = KILN_CAP_REASON_NONE;
+    const char* why = qualify(identities, simulated, reason);
+    unavailable.store(why);
+    report_capability(why ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
+                      why ? reason : static_cast<uint32_t>(KILN_CAP_REASON_NONE), why);
 }
 
 KilnResult KILN_CALL availability(KilnStr* reason, uint32_t* enabled) {
@@ -456,7 +489,10 @@ KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
     if (auto existing = active.load()) return dispatch == existing ? KILN_OK : KILN_ERR_UNAVAILABLE;
     players = static_cast<const KilnPlayersApi*>(api->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     if (!players || players->header.size < sizeof(KilnPlayersApi) || !players->status) {
-        unavailable.store("Server characters require the matching kiln.players service.");
+        const char* why = "Server characters require the matching kiln.players service.";
+        unavailable.store(why);
+        report_capability(KILN_CAP_UNAVAILABLE,
+                          players ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SERVICE_MISSING, why);
         return KILN_ERR_UNAVAILABLE;
     }
     struct Link {
@@ -478,7 +514,9 @@ KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
         if (!link.hook.install(api, owner, link.target, link.handler, link.name)) {
             report(KILN_LOG_ERROR, 0, link.name);
             for (auto& installed : links) installed.hook.revoke();
-            unavailable.store("Cannot install the complete server character transport. Check kiln.log for the failed hook.");
+            const char* why = "Cannot install the complete server character transport. Check kiln.log for the failed hook.";
+            unavailable.store(why);
+            report_capability(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
             return KILN_ERR_UNAVAILABLE;
         }
     }

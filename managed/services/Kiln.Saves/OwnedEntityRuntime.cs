@@ -362,7 +362,8 @@ internal static unsafe class OwnedEntityEngine
         // and untracked SpawnTime can be shared by creations in one step: the incarnation comes only from kiln.world's
         // lifetime ledger, available only where its points are qualified on this exact build.
         (profile.StartsWith("enshrouded-server-27054986\0"u8) ||
-         profile.StartsWith("enshrouded-server-27235125\0"u8))
+         profile.StartsWith("enshrouded-server-27235125\0"u8) ||
+         profile.StartsWith("enshrouded-server-27410843\0"u8))
             ? OwnedSpawnQualification.Transient | (incarnations ? OwnedSpawnQualification.Incarnation : OwnedSpawnQualification.None)
             : OwnedSpawnQualification.None;
 }

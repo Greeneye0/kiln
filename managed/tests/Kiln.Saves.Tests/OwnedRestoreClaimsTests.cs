@@ -51,10 +51,16 @@ public sealed class OwnedRestoreClaimsTests
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986\0"u8));
         Assert.Equal(OwnedSpawnQualification.Transient,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27235125\0"u8));
+        Assert.Equal(OwnedSpawnQualification.Transient,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27410843\0"u8));
         Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986-other\0"u8));
         Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27235125-other\0"u8));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27410843-other\0"u8));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-99999999\0"u8));
     }
 
     [Fact]
@@ -64,14 +70,22 @@ public sealed class OwnedRestoreClaimsTests
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986\0"u8, incarnations: true));
         Assert.Equal(OwnedSpawnQualification.Transient | OwnedSpawnQualification.Incarnation,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27235125\0"u8, incarnations: true));
+        Assert.Equal(OwnedSpawnQualification.Transient | OwnedSpawnQualification.Incarnation,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27410843\0"u8, incarnations: true));
         Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986-other\0"u8, incarnations: true));
         Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-server-27235125-other\0"u8, incarnations: true));
         Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27410843-other\0"u8, incarnations: true));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-99999999\0"u8, incarnations: true));
+        Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-client-27063612\0"u8, incarnations: true));
         Assert.Equal(OwnedSpawnQualification.None,
             OwnedEntityEngine.QualificationForProfile("enshrouded-client-27234833\0"u8, incarnations: true));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-client-27410447\0"u8, incarnations: true));
         Assert.Equal("world.entity_incarnation", OwnedEntityEngine.EntityIncarnation);
     }
 

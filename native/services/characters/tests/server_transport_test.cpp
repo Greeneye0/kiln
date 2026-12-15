@@ -2,6 +2,7 @@
 // Drive the production transport and its actual detour handlers through a fake API. No exe, game, or Wine.
 #include "../server_transport.h"
 #include "../server_wire.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_players.h"
 
@@ -16,11 +17,23 @@ using namespace server_characters;
 int checks;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
 KilnApi host{};
+KilnCapsApi caps{};
 KilnHooksApi hooks{};
 KilnPlayersApi players{};
 bool verified = true, qualified = true, tick = true, feature = true, server = true, missing = false;
+bool hooks_enabled = true, fail_build_info = false;
+bool players_missing = false;
 int plans, fail_install, installs, revokes, swaps, saves, sends, writes, parses;
-constexpr char current_sha[] = "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3";
+constexpr char sha_27235125[] = "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3";
+constexpr char sha_27410843[] = "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427";
+constexpr char sha_unknown[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const char* active_sha = sha_27410843;
+struct CapReport {
+    int calls = 0;
+    uint32_t state = UINT32_MAX;
+    uint32_t reason = UINT32_MAX;
+    std::string text;
+} cap_report{};
 bool unknown_build, second_creator, missing_knowledge, bad_knowledge_layout;
 bool fail_plan, keep_spawn, fail_save, final, invalid_swap, creator, advance, refuse, fail_second, pass_through;
 uint32_t wanted_scene;
@@ -170,17 +183,30 @@ void setup() {
         }
     };
     host.build_info = [](KilnBuildInfo* b) -> KilnResult {
-        if (!unknown_build) std::memcpy(b->exe_sha256, current_sha, sizeof current_sha);
+        if (fail_build_info) return KILN_ERR_UNAVAILABLE;
+        const char* sha = unknown_build ? sha_unknown : active_sha;
+        std::memcpy(b->exe_sha256, sha, 65);
         b->verified = verified;
         b->side = server ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
-        b->hooks_enabled = 1;
+        b->hooks_enabled = hooks_enabled;
         return KILN_OK;
     };
     host.feature = [](KilnStr n) { return key(n) == "characters.server" ? feature : qualified; };
     host.on_tick_thread = [] { return tick; };
     host.service = [](KilnStr n, uint32_t) -> const void* {
-        if (key(n) == KILN_PLAYERS_SERVICE) return &players;
-        return &hooks;
+        if (key(n) == KILN_PLAYERS_SERVICE) return players_missing ? nullptr : &players;
+        if (key(n) == KILN_CAPS_SERVICE) return &caps;
+        if (key(n) == KILN_HOOKS_SERVICE) return &hooks;
+        return nullptr;
+    };
+    caps.header = {sizeof caps, KILN_CAPS_VERSION};
+    caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
+        CHECK(key(name) == "characters.server");
+        ++cap_report.calls;
+        cap_report.state = state;
+        cap_report.reason = reason;
+        cap_report.text = key(text);
+        return KILN_OK;
     };
     players.header = {sizeof players, 1};
     players.status = [](KilnPlayersStatus* status) -> KilnResult {
@@ -240,24 +266,57 @@ void setup() {
 void gates() {
     KilnStr message{};
     uint32_t enabled = 0;
-    auto blocked = [&](const char* why) {
-        initialize(&host, 1, true);
+    auto blocked = [&](const char* why, uint32_t expected_reason, bool identities = true, bool simulated = false) {
+        cap_report = {};
+        initialize(&host, 1, identities, simulated);
         CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
         CHECK(key(message).find(why) != std::string::npos && enable(dispatch) == KILN_ERR_UNAVAILABLE && installs == 0);
+        CHECK(cap_report.calls == 1 && cap_report.state == KILN_CAP_UNAVAILABLE &&
+              cap_report.reason == expected_reason && cap_report.text == key(message));
     };
-    verified = false; blocked("unverified"); verified = true;
-    qualified = false; blocked("qualified"); qualified = true;
-    unknown_build = true; blocked("parser result"); unknown_build = false;
-    feature = false; blocked("switch"); feature = true;
-    server = false; blocked("dedicated"); server = true;
-    missing = true; blocked("symbol"); missing = false;
-    bad_knowledge_layout = true; blocked("knowledge replication layout"); bad_knowledge_layout = false;
-    missing_knowledge = true; blocked("symbol"); missing_knowledge = false;
+    fail_build_info = true; blocked("Cannot identify", KILN_CAP_REASON_FAULTED); fail_build_info = false;
+    verified = false; blocked("unverified", KILN_CAP_REASON_POLICY); verified = true;
+    hooks_enabled = false; blocked("game hooks", KILN_CAP_REASON_POLICY); hooks_enabled = true;
+    qualified = false; blocked("qualified", KILN_CAP_REASON_POLICY); qualified = true;
+    unknown_build = true; blocked("parser result", KILN_CAP_REASON_POLICY); unknown_build = false;
+    feature = false; blocked("switch", KILN_CAP_REASON_SYMBOL_MISSING); feature = true;
+    server = false; blocked("dedicated", KILN_CAP_REASON_WRONG_SIDE); server = true;
+    blocked("identity tracking", KILN_CAP_REASON_SYMBOL_MISSING, false, false);
+    blocked("identity tracking", KILN_CAP_REASON_POLICY, false, true);
+    missing = true; blocked("symbol", KILN_CAP_REASON_SYMBOL_MISSING); missing = false;
+    bad_knowledge_layout = true; blocked("knowledge replication layout", KILN_CAP_REASON_SYMBOL_MISSING); bad_knowledge_layout = false;
+    missing_knowledge = true; blocked("symbol", KILN_CAP_REASON_SYMBOL_MISSING); missing_knowledge = false;
+    for (const char* sha : {sha_27235125, sha_27410843}) {
+        active_sha = sha;
+        cap_report = {};
+        initialize(&host, 1, true);
+        CHECK(availability(&message, &enabled) == KILN_OK && !enabled && installs == 0);
+        CHECK(cap_report.calls == 1 && cap_report.state == KILN_CAP_AVAILABLE &&
+              cap_report.reason == KILN_CAP_REASON_NONE && cap_report.text.empty());
+    }
+    players_missing = true;
+    cap_report = {};
+    CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && installs == 0);
+    CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
+    CHECK(cap_report.calls == 1 && cap_report.state == KILN_CAP_UNAVAILABLE &&
+          cap_report.reason == KILN_CAP_REASON_SERVICE_MISSING && cap_report.text == key(message));
+    players_missing = false;
+    initialize(&host, 1, true);
+    players.header.size = sizeof(KilnServiceHeader);
+    cap_report = {};
+    CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && installs == 0);
+    CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
+    CHECK(cap_report.calls == 1 && cap_report.state == KILN_CAP_UNAVAILABLE &&
+          cap_report.reason == KILN_CAP_REASON_SERVICE_OLDER && cap_report.text == key(message));
+    players.header.size = sizeof players;
     initialize(&host, 1, true);
     CHECK(availability(&message, &enabled) == KILN_OK && !enabled && installs == 0);
     fail_install = 7;
+    cap_report = {};
     CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && revokes == 6);
     CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
+    CHECK(cap_report.calls == 1 && cap_report.state == KILN_CAP_UNAVAILABLE &&
+          cap_report.reason == KILN_CAP_REASON_FAULTED && cap_report.text == key(message));
     // An in-flight handler after rollback must still call the unmodified game function.
     pass_through = true;
     hook<game_start>()(save.data(), Handle);
@@ -272,7 +331,10 @@ void gates() {
     CHECK(knowledge_updates == 1 && !full_maps && !replication[PlayerFull]);
     pass_through = false;
     writes = sends = 0;
+    cap_report = {};
     initialize(&host, 1, true);
+    CHECK(cap_report.calls == 1 && cap_report.state == KILN_CAP_AVAILABLE &&
+          cap_report.reason == KILN_CAP_REASON_NONE);
     fail_install = 0;
     CHECK(enable(dispatch) == KILN_OK && enable(dispatch) == KILN_OK && installs == 14);
     CHECK(availability(&message, &enabled) == KILN_OK && enabled);
@@ -477,23 +539,29 @@ void second_player() {
 }
 
 void wire() {
-    const auto current = upload_result(current_sha);
-    CHECK(current == UploadResult::HasEntity && upload_result("") == UploadResult::Unknown);
-    // 27410843 (game build 1326332) keeps 27235125's parser: without it every join on that server was refused.
-    CHECK(upload_result("8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427") == UploadResult::HasEntity);
-    Result saved{};
-    saved.entity_flag = 1;
-    CHECK(saved_entity(saved, current) && !saved_entity(Result{}, current));
+    for (auto sha : {sha_27235125, sha_27410843}) {
+        const auto current = upload_result(sha);
+        CHECK(current == UploadResult::HasEntity);
+        Result saved{};
+        saved.entity_flag = 1;
+        CHECK(saved_entity(saved, current) && !saved_entity(Result{}, current));
+        saved.error = 9;
+        CHECK(!saved_entity(saved, current));
+    }
+    CHECK(upload_result("") == UploadResult::Unknown && upload_result(sha_unknown) == UploadResult::Unknown);
+    CHECK(upload_result("8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a428") == UploadResult::Unknown);
     for (auto sha : {"c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
                      "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
                      "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
                      "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"}) {
         const auto old = upload_result(sha);
+        Result saved{};
+        saved.entity_flag = 1;
         CHECK(old == UploadResult::IsNew && saved_entity(Result{}, old) && !saved_entity(saved, old));
     }
+    Result saved{};
+    saved.entity_flag = 1;
     CHECK(!saved_entity(saved, UploadResult::Unknown) && !saved_entity(Result{}, UploadResult::Unknown));
-    saved.error = 9;
-    CHECK(!saved_entity(saved, current));
     CHECK(canonical(replacement));
     for (size_t i = 0; i < replacement.size(); ++i) CHECK(!canonical(View(replacement).first(i)));
     Bytes bad = replacement;
