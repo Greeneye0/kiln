@@ -7459,9 +7459,21 @@
         },
         {
           "title": "Installed Mods",
-          "text": "Reloading a mod refreshes the author and description in the menu. If Kiln cannot read the new details, it shows a warning and keeps the previous text.",
+          "text": "While open, Installed Mods checks every two seconds for new descriptions and author names. Copy the full folder path under View installation. Thanks to Maskinen and Greeneye0.",
           "area": "content",
           "kind": "fix"
+        },
+        {
+          "title": "Refresh mod details without reloading code",
+          "text": "Use kiln refresh-metadata to check the details of one mod or every mod. The local MCP tool kiln_refresh_metadata also reports which entries changed or failed.",
+          "area": "core"
+        },
+        {
+          "title": "Custom effects on Enshrouded 1.0.2.5",
+          "text": "Mods can once again change the colour, size and other parameters of the game’s own visual effects. The game update check now verifies the effects catalog.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         },
         {
           "title": "Reading long resource lists",
