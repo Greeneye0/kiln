@@ -153,6 +153,36 @@ public sealed class WorldConfigTests : KilnTest
     }
 
     [Fact]
+    public void An_equal_stamp_edit_during_world_change_notification_is_watched()
+    {
+        var cfg = Register(NewMod("wcopening"));
+        Open(WorldDir("aaaa"));
+        cfg.Set("maxHomes", 7);
+        var sources = new List<ConfigChangeSource>();
+        cfg.Changed += e =>
+        {
+            sources.Add(e.Source);
+            if (e.Source != ConfigChangeSource.World) return;
+            // An editor can finish a replacement after the read, while mods still process the switch.
+            var path = cfg.FilePath;
+            var tmp = path + ".edit";
+            File.WriteAllText(tmp, File.ReadAllText(path).Replace("\"maxHomes\": 3", "\"maxHomes\": 5"));
+            File.SetLastWriteTimeUtc(tmp, File.GetLastWriteTimeUtc(path));
+            File.Move(tmp, path, overwrite: true);
+        };
+        Open(WorldDir("bbbb"));
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Contains("\"maxHomes\": 5", File.ReadAllText(cfg.FilePath));
+        Assert.Equal(cfg.Stamp, ConfigFile.DiskStamp(cfg.FilePath));
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Step();
+            return cfg.Value.MaxHomes == 5;
+        }, TimeSpan.FromSeconds(10)));
+        Assert.Equal([ConfigChangeSource.World, ConfigChangeSource.File], sources);
+    }
+
+    [Fact]
     public void Switching_worlds_discards_a_queued_load_and_watches_a_same_stamp_replacement_in_the_new_world()
     {
         var cfg = Register(NewMod("wcrename"));

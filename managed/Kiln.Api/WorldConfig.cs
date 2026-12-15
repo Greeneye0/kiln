@@ -65,8 +65,9 @@ public static partial class Config
         file.ReportTagWarnings();
         try
         {
-            file.BindWorld(WorldConfigs.Current());
-            WorldConfigs.Watch(file.WorldDirectory);
+            var directory = WorldConfigs.Current();
+            WorldConfigs.Watch(directory);
+            file.BindWorld(directory);
             if (ServerValuesFor?.Invoke(file) is { } server) file.ApplyServerValues(server.Values, initial: true, all: server.All);
         }
         catch (Exception e)
@@ -115,11 +116,17 @@ internal static class WorldConfigs
     internal static void Announce(string? directory)
     {
         _directory = directory;
-        var any = false;
+        var watching = false;
         foreach (var f in Config.All)
         {
             if (!f.PerWorld) continue;
-            any = true;
+            // BindWorld can notify mods immediately. Watch the incoming directory before the
+            // first read so a same-stamp replacement during those callbacks cannot be lost.
+            if (!watching)
+            {
+                Watch(directory);
+                watching = true;
+            }
             try
             {
                 f.BindWorld(directory);
@@ -129,7 +136,6 @@ internal static class WorldConfigs
                 Backend.Current.Log(0, LogLevel.Error, $"config {f.Id}: could not follow the world change: {e}");
             }
         }
-        if (any) Watch(directory);
         // Registry dispatch is an observer, not a reason for a save open/adoption to fail.
         try { RegistryRuntime.WorldChanged?.Invoke(directory); }
         catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, $"registry: world settings notification failed: {e.Message}"); }

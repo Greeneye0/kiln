@@ -390,8 +390,7 @@ public abstract class ConfigFile
         if (RegistryInputOnly) throw new RegistryContextException(RegistryContextError.ReadOnly, "registry input snapshots are read-only; register live settings in OnLoad");
         if (Game.InBoot) throw new InvalidOperationException(Game.NotInBoot("ConfigFile.Reload"));
         Game.AssertTickThread();
-        _lastText = null;
-        Load(initial: false);
+        Load(initial: false, force: true);
     }
 
     /// <summary>The schema and values as JSON (for the dashboard and an in-game editor).</summary>
@@ -605,7 +604,7 @@ public abstract class ConfigFile
     /// <summary>Reads (or creates) the file, applies its values, rewrites it in canonical form when needed.
     /// <paramref name="adopted"/>: what the mod's OnBoot read of this file (<see cref="LoadForBoot"/>); while the file is unchanged
     /// since, its text is used and the file is not read again.</summary>
-    internal void Load(bool initial, Config.BootRead? adopted = null)
+    internal void Load(bool initial, Config.BootRead? adopted = null, bool force = false)
     {
         if (FilePath.Length == 0) return;  // a per-world config while no world is open: the defaults, in memory
         if (adopted is not null)
@@ -621,7 +620,7 @@ public abstract class ConfigFile
             }
             else Log(LogLevel.Warn, $"config {Id}: {FilePath} changed after the mod's OnBoot read it; OnBoot used the earlier values, from now on the file's apply");
         }
-        if (ReadText(initial, write: true, out _) is { } text) Apply(text, initial, write: true);
+        if (ReadText(initial, write: true, out _) is { } text) Apply(text, initial, write: true, force);
     }
 
     /// <summary>OnBoot (the boot thread, before the first tick): the file's values (or the defaults when there is none) without writing
@@ -693,12 +692,13 @@ public abstract class ConfigFile
         _lastBadText = null;
     }
 
-    private void Apply(string text, bool initial, bool write)
+    private void Apply(string text, bool initial, bool write, bool force = false)
     {
         Seen = new(_readStamp ?? ReadStamp(), text);
         _readStamp = null;
         if (text == _lastBadText) return;
-        if (text == _lastText)
+        // Reload must reapply even unchanged values, but a refused reload must keep the last good text.
+        if (!force && text == _lastText)
         {
             // Undoing a broken edit repairs the file without replaying any pending restart changes.
             if (LastError is not null)
@@ -741,6 +741,8 @@ public abstract class ConfigFile
             foreach (var (node, chain) in _values)
             {
                 var v = read.TryGetValue(node.Path, out var fv) ? fv : ConfigSchema.Copy(node, node.Default);
+                var alreadyPending = node.RequiresRestart && _file.TryGetValue(node.Path, out var previous) &&
+                    ConfigSchema.ValueEquals(previous, v);
                 _file[node.Path] = v;
                 if (_server.ContainsKey(node.Path)) continue;  // the server's value runs; this one comes back on leave
                 var holder = Holder(chain);
@@ -748,7 +750,7 @@ public abstract class ConfigFile
                 if (ConfigSchema.ValueEquals(running, v)) continue;
                 if (!initial && node.RequiresRestart)
                 {
-                    pending.Add(node.Path);
+                    if (!alreadyPending) pending.Add(node.Path);
                     continue;
                 }
                 node.Set(holder, ConfigSchema.Copy(node, v));
@@ -758,12 +760,11 @@ public abstract class ConfigFile
             foreach (var w in warnings) Log(LogLevel.Warn, $"config {Id}: {w}");
             if (unknown.Count > 0)
                 Log(LogLevel.Warn, $"config {Id}: unknown key(s) kept: {string.Join(", ", unknown.SelectMany(kv => kv.Value.Select(k => (kv.Key.Length > 0 ? kv.Key + "." : "") + k.Item1)))}");
+            // These values now reflect the edit. A successful rewrite replaces this text with the
+            // canonical one, but even if it fails, restoring the previous file must undo the edit.
+            _lastText = text;
             var canonical = Generate();
-            if (canonical != text)
-            {
-                if (write) Write(canonical);
-            }
-            else _lastText = text;
+            if (write && canonical != text) Write(canonical);
             LoadedAt = DateTime.UtcNow;
             if (!initial)
             {
@@ -1173,6 +1174,7 @@ public static partial class Config
         }
         if (mod is not null) mod.Retiring += () => Unregister(file);
         file.Load(initial: true, TakeBootRead(id, file.ModId));
+        StartWatching(); // cover snapshot work and registration callbacks even for the first config
         file.WriteSnapshot();
         file.ReportTagWarnings();
         try
@@ -1183,7 +1185,6 @@ public static partial class Config
         {
             Backend.Current.Log(0, LogLevel.Error, $"config {id}: server values could not be applied: {e.Message}");
         }
-        StartWatching();
         RegistryChanged?.Invoke();
         return file;
     }

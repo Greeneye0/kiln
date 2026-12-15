@@ -117,6 +117,37 @@ public sealed class ConfigTests : KilnTest
     }
 
     [Fact]
+    public void The_first_config_is_watched_during_registration_callbacks()
+    {
+        var previous = Config.ServerValuesFor;
+        ModConfig<TestConfig> cfg;
+        try
+        {
+            Config.ServerValuesFor = file =>
+            {
+                var path = file.FilePath;
+                var tmp = path + ".edit";
+                System.IO.File.WriteAllText(tmp, System.IO.File.ReadAllText(path).Replace("\"maxHomes\": 3", "\"maxHomes\": 5"));
+                System.IO.File.SetLastWriteTimeUtc(tmp, System.IO.File.GetLastWriteTimeUtc(path));
+                System.IO.File.Move(tmp, path, overwrite: true);
+                return null;
+            };
+            cfg = Register(NewMod("opening"));
+        }
+        finally
+        {
+            Config.ServerValuesFor = previous;
+        }
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Equal(cfg.Stamp, ConfigFile.DiskStamp(cfg.FilePath));
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Step();
+            return cfg.Value.MaxHomes == 5;
+        }, TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
     public void An_unrelated_file_and_a_save_superseding_a_queued_edit_do_not_cause_a_tick_read()
     {
         var quiet = Register(NewMod("untouched"));
@@ -296,6 +327,65 @@ public sealed class ConfigTests : KilnTest
         }, TimeSpan.FromSeconds(10)));
         Assert.Equal(3, cfg.Value.MaxHomes);
         Assert.Empty(events);
+    }
+
+    [Fact]
+    public void A_refused_manual_reload_keeps_the_last_good_text_for_watcher_recovery()
+    {
+        var cfg = Register(NewMod("manualrepair"));
+        cfg.Set("port", 9090);
+        var good = System.IO.File.ReadAllText(cfg.FilePath);
+        var events = new List<ConfigChangedEvent>();
+        cfg.Changed += events.Add;
+        System.IO.File.WriteAllText(cfg.FilePath, "{ oops");
+        cfg.Reload();
+        Assert.NotNull(cfg.LastError);
+        Assert.Equal(["port"], cfg.PendingRestart);
+        cfg.Value.MaxHomes = 12;
+        System.IO.File.WriteAllText(cfg.FilePath, good);
+        Config.Poll();
+        Assert.Null(cfg.LastError);
+        // The file snapshot lists every live/file difference, including the unsaved edit.
+        Assert.Equal(["maxHomes", "port"], cfg.PendingRestart);
+        Assert.Equal(12, cfg.Value.MaxHomes);
+        Assert.Empty(events);
+
+        cfg.Reload(); // a successful explicit reload still replaces in-memory edits
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Equal(["port"], cfg.PendingRestart);
+        var restored = Assert.Single(events);
+        Assert.Equal(["maxHomes"], restored.Changed);
+        Assert.Empty(restored.PendingRestart);
+
+        System.IO.File.WriteAllText(cfg.FilePath, "[]");
+        Config.Poll();
+        Assert.NotNull(cfg.LastError);
+        System.IO.File.WriteAllText(cfg.FilePath, good);
+        cfg.Reload(); // a manual repair also must not re-announce the port
+        Assert.Null(cfg.LastError);
+        Assert.Single(events);
+    }
+
+    [Fact]
+    public void A_failed_canonical_rewrite_does_not_hide_a_user_undo()
+    {
+        var cfg = Register(NewMod("undorewrite"));
+        var original = System.IO.File.ReadAllText(cfg.FilePath);
+        var tmp = cfg.FilePath + ".tmp";
+        System.IO.Directory.CreateDirectory(tmp); // the file can be edited, but Kiln cannot rewrite it
+        System.IO.File.WriteAllText(cfg.FilePath, """{ "maxHomes": 12 }""");
+        Config.Poll();
+        Assert.Equal(12, cfg.Value.MaxHomes);
+        Assert.NotNull(cfg.LastWriteError);
+        System.IO.Directory.Delete(tmp);
+
+        var events = new List<ConfigChangedEvent>();
+        cfg.Changed += events.Add;
+        System.IO.File.WriteAllText(cfg.FilePath, original);
+        Config.Poll();
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Equal(["maxHomes"], Assert.Single(events).Changed);
+        Assert.Equal(original, System.IO.File.ReadAllText(cfg.FilePath));
     }
 
     [Fact]
